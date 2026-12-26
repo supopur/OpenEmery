@@ -23,6 +23,15 @@ door_close_sound = "mod:Audio/FX/Vehicles/CarDoorClose.wav"
 EFPEventCarTheft = 1
 
 [lists]
+# Civilian prototype labels eligible to enter a bank or take hostages.
+house_robbers = [
+    "Civil Docker 01", "Civil Man 01", "Civil Man 01 Blue", "Civil Man 01 White", "Civil Man 01 White 2",
+    "Civil Man 02 Blue", "Civil Man 02 Silver", "Civil Man 03 Green", "Civil Man 03 Grey", "Civil Man 03 Red",
+    "Civil Man 04", "Civil Sailor", "Civil Ski 01", "Civil Ski 02a", "Civil Ski 02b", "Civil Woman 03 Blue",
+    "Civil Woman 03 Grey", "Civil Woman 03 Red", "Civil Woman 03 White", "Civil Woman 06 Red",
+    "Civil Woman 06 Yellow", "Civil Worker 01", "Street Racer 01", "Street Racer 02", "Street Racer 03",
+    "Civil Minister", "Civil Woman 02 Red",
+]
 # Candidate prototype labels and driver asset for free play vehicle crimes.
 car_thieves = ["Gangster 02", "Gangster 03", "Gangster 04a", "Gangster 04b", "Gangster 04c", "Soldier 01", "Soldier 02"]
 amok_drivers = ["mod:Prototypes/Persons/Civil/streetracer03.e4p"]

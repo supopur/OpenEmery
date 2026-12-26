@@ -8,6 +8,7 @@
 #include "oe/codec/legacy/terrain_types.hpp"
 #include "oe/codec/legacy/units.hpp"
 #include "oe/codec/native/compat.hpp"
+#include "oe/model/vehicle_type.hpp"
 #include "oe/sim/queries.hpp"
 #include "oe/sim/simulation.hpp"
 #include "oe/sim/vec.hpp"
@@ -649,15 +650,21 @@ TEST_CASE("sim freeplay: base hostage sites use placed residents and an actual d
         auto bytes = v->read(path);
         return bytes.ok() ? std::optional<Bytes>(std::move(*bytes)) : std::nullopt;
     };
+    bool bank = false;
+    SUBCASE("hostage taking") {}
+    SUBCASE("bank robbery") { bank = true; }
+    const auto* site = bank ? "bank" : "hostages";
+    const std::string car = "mod:Prototypes/Vehicles/Police/getawaycar.e4p";
     SimSetup setup;
-    setup.units = codec::legacy::unit_prototypes(read, data->map);
+    setup.compat = codec::native::built_in_compat();
+    setup.units = codec::legacy::unit_prototypes(read, data->map, {}, {car});
     setup.freeplay = true;
     setup.person_traits = codec::legacy::person_traits;
     auto& fp = setup.freeplay_params.emplace();
     fp.initial_event_wait_duration = 0;
     fp.rating.upper_limit_hard = 100000;
     auto& event = fp.events.emplace_back();
-    event.name = "EFPHostageTaking";
+    event.name = bank ? "EFPBankRobbery" : "EFPHostageTaking";
     event.enabled = true;
     event.average_frequency = 100000;
     Simulation sim(data->map, setup);
@@ -667,7 +674,7 @@ TEST_CASE("sim freeplay: base hostage sites use placed residents and an actual d
     bool approaching = false;
     for (const auto& m : w.movers()) {
         if (m.actions.empty() || m.actions.back().type != Action::Type::EnterHouse) continue;
-        CHECK(w.name(w.slot(m.actions.back().other)) == "hostages");
+        CHECK(w.name(w.slot(m.actions.back().other)) == site);
         approaching = true;
     }
     REQUIRE(approaching);
@@ -676,11 +683,26 @@ TEST_CASE("sim freeplay: base hostage sites use placed residents and an actual d
     const auto guard = sim.freeplay_events().front().target;
     const auto home = w.mover(guard)->house;
     REQUIRE(home);
-    CHECK(w.name(w.slot(home)) == "hostages");
+    CHECK(w.name(w.slot(home)) == site);
     CHECK(std::ranges::any_of(w.movers(), [&](const Mover& m) {
         return m.house == home && w.name(m.slot) == "house_person" &&
                sim.persons().find(m.id)->behaviour == kBehaviourCivilianHostage;
     }));
+    if (bank) return;
+    const auto front = sim.house_door_point(home, sim.unit(home)->entrance_door()->id, 300);
+    REQUIRE(front);
+    const auto delivery = w.next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, car, "", *front, 0, kHostPlayer});
+    REQUIRE(sim.vehicle_type(delivery) == model::vehicle_type::kPoliceGetaway);
+    for (int i = 0; i < 400 && w.mover(delivery) && w.mover(delivery)->object_path < 0; ++i) sim.tick();
+    REQUIRE(w.mover(delivery));
+    CHECK(w.mover(delivery)->object_path >= 0);
+    CHECK(sim.vehicle_type(delivery) == model::vehicle_type::kGangsterGetaway);
+    CHECK(w.combat(delivery).has_rifle);
+    CHECK(w.combat(delivery).auto_shoot);
+    REQUIRE(w.mover(guard));
+    CHECK(w.mover(guard)->vehicle == delivery);
+    CHECK(sim.freeplay_events().size() == 1);
 }
 
 TEST_CASE("sim freeplay: base car theft uses a marked parking spot and a civilian prototype label" *

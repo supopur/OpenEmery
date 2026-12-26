@@ -1025,15 +1025,13 @@ bool Simulation::may_command(PlayerId player, ObjectId object, std::string* reas
 
 namespace {
 
-// Two legacy VehicleType numbers model::vehicle_type does not name.
-constexpr std::int32_t kPoliceGetawayType = 19; // VT_POLICE_GETAWAY
 constexpr std::int32_t kThwRecoveryType = 100;  // VT_THW_FGRR_RL
 
 // Squad vehicle types of the legacy VehicleType (likely; the same set as the script API's
 // is_squad_vehicle): no traffic (taxi, bus, driver car), no getaway car, no TV helicopter.
 bool squad_vehicle_type(std::int32_t t) {
     namespace vt = model::vehicle_type;
-    return (t > vt::kNone && t <= vt::kAmbulanceRtw && t != kPoliceGetawayType) || t == kThwRecoveryType ||
+    return (t > vt::kNone && t <= vt::kAmbulanceRtw && t != vt::kPoliceGetaway) || t == kThwRecoveryType ||
            t == vt::kThwTrailer || t == vt::kThwRescueHeli || t == vt::kFireSquad || t == vt::kPoliceSquad ||
            t == vt::kEvacuationAircraft || t == vt::kAllSquadVehicles;
 }
@@ -2837,10 +2835,11 @@ void Simulation::remove_finished_action(Mover& m, std::size_t index, bool succes
         if (freeplay_.track->approach == done.serial) {
             if (success) freeplay_.track->approach = 0;
             else freeplay_.track.reset();
-        } else if (success && done.type == Action::Type::Order &&
-                   static_cast<OrderKind>(done.mode) == OrderKind::Negotiate) {
-            negotiate_track_rescue(done.other);
         }
+    }
+    if (success && done.type == Action::Type::Order && static_cast<OrderKind>(done.mode) == OrderKind::Negotiate) {
+        if (freeplay_.track) negotiate_track_rescue(done.other);
+        negotiate_hostages(done.other);
     }
     if (success && done.type == Action::Type::Order && static_cast<OrderKind>(done.mode) == OrderKind::Use &&
         done.rounds > 0) {
@@ -2877,7 +2876,14 @@ void Simulation::remove_finished_action(Mover& m, std::size_t index, bool succes
             if (scene.on_foot) return scene.driver == m.id;
             return scene.car == m.id && std::ranges::find(m.passengers, scene.driver) != m.passengers.end();
         });
-        if (escaped || path.on_finish_delete_object) doomed_.push_back(m.id);
+        bool left_on_foot = false;
+        for (auto* scene : {&freeplay_.bank_scene, &freeplay_.hostage_scene}) {
+            if (*scene && (*scene)->suspect == m.id && (*scene)->escape_route == done.serial) {
+                (*scene)->escaped = true;
+                left_on_foot = true;
+            }
+        }
+        if (escaped || left_on_foot || path.on_finish_delete_object) doomed_.push_back(m.id);
         if (mission_running()) {
             MissionCall call;
             call.kind = MissionCall::Kind::PathFinished;
@@ -7878,6 +7884,7 @@ void Simulation::retire_traffic() {
         if (m && ((freeplay_.car_theft && freeplay_.car_theft->thief == t.id) ||
                   (freeplay_.pickpocket && freeplay_.pickpocket->suspect == t.id) ||
                   (freeplay_.hostage_scene && freeplay_.hostage_scene->suspect == t.id) ||
+                  (freeplay_.bank_scene && freeplay_.bank_scene->suspect == t.id) ||
                   (freeplay_.track && freeplay_.track->person == t.id))) {
             ++k;
             continue;
@@ -7885,6 +7892,8 @@ void Simulation::retire_traffic() {
         // A stopped event actor is still needed for arrest, rescue or pursuit resolution.
         if (m && m->actions.empty() && (!freeplay_.active_events.empty()) &&
             (std::ranges::any_of(freeplay_.active_events, [&](const auto& e) { return e.target == t.id; }) ||
+             (freeplay_.bank_scene && std::ranges::any_of(freeplay_.bank_scene->residents,
+                 [&](const auto& h) { return h.person == t.id; })) ||
              (freeplay_.hostage_scene && std::ranges::any_of(freeplay_.hostage_scene->residents,
                  [&](const auto& h) { return h.person == t.id; })) ||
              std::ranges::any_of(freeplay_.casualties, [&](const auto& group) {

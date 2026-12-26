@@ -145,22 +145,44 @@ void Simulation::dispatch_getaway(const model::FreeplayEventDef& def, ObjectId c
                                                                     0, false, paths_[*foot_path].name}});
     }
     apply(CommandMessage{kSystemPlayer, cmd::SetVehicleRole{car, model::vehicle_type::kGangsterGetaway}});
+    const auto id = announce_freeplay_event(def, car, world_.position(world_.slot(car)));
+    if (id) start_getaway_route(id, car, driver, path, foot_path);
+}
+
+void Simulation::start_getaway_route(std::int32_t event, ObjectId car, ObjectId driver, std::uint32_t path,
+                                     std::optional<std::uint32_t> foot_path) {
     cmd::PathOptions options;
     options.id = path + 1;
     apply(CommandMessage{kSystemPlayer, cmd::SetObjectPath{car, paths_[path].name, options}});
     apply(CommandMessage{kSystemPlayer,
                          cmd::FollowPath{car, paths_[path].name, ActionInsert::NewList, options}});
-    const auto route = action_serial_;
-    const auto id = announce_freeplay_event(def, car, world_.position(world_.slot(car)));
-    if (id) {
-        freeplay_.getaways.emplace(id, FreeplayState::Getaway{car, driver, foot_path, route, false, false, {}});
+    freeplay_.getaways.emplace(event, FreeplayState::Getaway{car, driver, foot_path, action_serial_,
+                                                            false, false, {}});
+}
+
+bool Simulation::dead_suspect_removed(ObjectId suspect, double& fail_at) {
+    const auto* m = world_.mover(suspect);
+    const auto* p = persons_.find(suspect);
+    if (!m || !p) return true;
+    if (fail_at < 0) {
+        const float wait = setup_.freeplay_params->cleanup.wait_min;
+        fail_at = time() + 0.9 * std::max(0.f, wait);
     }
+    if (time() < fail_at || m->vehicle || p->carried_by || p->led_by || (world_.flags(m->slot) & kHidden))
+        return false;
+    apply(CommandMessage{kSystemPlayer, cmd::Remove{suspect}});
+    return true;
 }
 
 bool Simulation::getaway_finished(FreeplayState::Getaway& scene, bool& success) {
     auto* car = world_.mover(scene.car);
     const auto* m = world_.mover(scene.driver);
     const auto* p = persons_.find(scene.driver);
+    if (car && freeplay_.hostage_scene && freeplay_.hostage_scene->getaway == scene.car &&
+        (!m || m->vehicle != scene.car || !p || p->dead || p->injured || car->gave_up) &&
+        world_.combat(scene.car).auto_shoot) {
+        apply(CommandMessage{kSystemPlayer, cmd::SetCombat{scene.car, CombatValue::AutoShoot, 0, kNoObject}});
+    }
     if (car && car->gave_up && car->object_path >= 0)
         apply(CommandMessage{kSystemPlayer, cmd::SetObjectPath{scene.car, ""}});
     if (car && scene.foot_path && (!m || m->vehicle != scene.car || car->gave_up)) {
@@ -180,16 +202,9 @@ bool Simulation::getaway_finished(FreeplayState::Getaway& scene, bool& success) 
         return true;
     }
     if (p->dead) {
-        if (scene.fail_at < 0) {
-            const float wait = setup_.freeplay_params->cleanup.wait_min;
-            scene.fail_at = time() + 0.9 * std::max(0.f, wait);
-            scene.captured = false;
-        }
-        if (time() < scene.fail_at || m->vehicle || p->carried_by || p->led_by ||
-            (world_.flags(m->slot) & kHidden)) return false;
+        scene.captured = false;
         success = false;
-        apply(CommandMessage{kSystemPlayer, cmd::Remove{scene.driver}});
-        return true;
+        return dead_suspect_removed(scene.driver, scene.fail_at);
     }
     if (p->arrested || (m->vehicle && m->vehicle != scene.car && is_player_unit(m->vehicle))) {
         scene.captured = true;

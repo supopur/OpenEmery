@@ -1968,8 +1968,13 @@ class Simulation {
     void close_track_rescue();
     bool event_civilian(ObjectId id, ObjectId house = {}) const;
     void start_hostage_taking(const model::FreeplayEventDef& def);
-    void update_hostage_entry();
-    void release_hostages();
+    void update_hostage_entry(std::optional<FreeplayState::HostageScene>& pending);
+    void release_hostages(FreeplayState::HostageScene& scene);
+    void negotiate_hostages(ObjectId house);
+    bool standoff_finished(FreeplayState::HostageScene& scene, bool& success);
+    bool dead_suspect_removed(ObjectId suspect, double& fail_at);
+    void start_getaway_route(std::int32_t event, ObjectId car, ObjectId driver, std::uint32_t path,
+                             std::optional<std::uint32_t> foot_path);
     void start_pickpocket(const model::FreeplayEventDef& def);
     void update_pickpocket();
     ObjectId start_shoplifting(const model::FreeplayEventDef& def, Vec3& pos);

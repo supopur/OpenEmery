@@ -3162,21 +3162,35 @@ Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy
   scoring on rescue or loss, and testing the footprint of a moving track vehicle at
   the person's height. The train schedule is independent of the call. The base-map test disables
   ordinary placed paths to isolate which pedestrian the director sends to the tracks.
-- **Hostage taking** (`freeplay_hostages.cpp`). The director picks an outdoor
-  civilian and a populated, unlocked open house named `hostages` strictly within
-  `MaxDistance` (50 world units per metre, including height). The suspect walks
-  to the front entrance and goes inside. The call opens at the building only
-  once entry succeeds and at least one resident is still available. Failed or
-  interrupted approaches create no task. The guard gets a pistol, the residents
-  become hostages and the house accepts a megaphone. Arrest or death of the
-  guard releases the residents. Losing a hostage fails the call. Closing the
-  call restores surviving hostages' prior behaviours and removes only a
-  megaphone flag the event added.
-  **Approximations** include a 60-second approach timeout and accepting one
-  designated `house_person` in place of the usual two eligible occupants.
-  Each of the three base sites has just one such resident and the simulation
-  lacks indoor pedestrian traffic. The getaway-car demand and `TimeFlightCar`
-  countdown remain open.
+- **Bank robbery and hostage taking** (`freeplay_hostages.cpp`). The director
+  picks an outdoor civilian whose prototype label matches the mod's
+  `house_robbers` list and an unlocked open house named `bank` or `hostages`.
+  The distance must be strictly below `MaxDistance` in metres, including height.
+  The call opens at the building only after the suspect walks through its
+  entrance and finds a resident. The guard draws a pistol and the residents
+  become hostages. A dead hostage fails the standoff. Releasing the survivors
+  restores their prior behaviours and clears only a megaphone flag added by
+  this incident. The director allows one scene of each kind at a time.
+  The 60-second approach limit is an approximation. Banks need one resident.
+  A hostage site needs two, or one designated `house_person` as on the base
+  map, where indoor pedestrian traffic is still missing.
+- **Bank exit.** After `TimeInBank` (default 15 seconds) the robber releases
+  the residents, leaves on foot and heads for the nearest `escapepath*`.
+  Arrest or removal resolves the call. Finishing the escape route fails it.
+  A dead robber fails it after the same cleanup delay as a dead car thief.
+- **Getaway demand.** A hostage site accepts a megaphone. The initial window
+  is 300 seconds. A completed negotiation at that building shows
+  `ID_FLIGHT_CAR` and restarts the clock with `TimeFlightCar`. Expiry fails
+  the call and the guard attacks the captives using normal combat rules.
+  A stopped police getaway car (type 19) within 25 metres can be handed over
+  even before negotiation. OpenEmery requires an empty, usable car and a
+  `carescapepath*` on the map. The guard releases the captives and walks
+  outside to board. The car loses player control, becomes a one-seat gangster
+  getaway (type 28) and takes the nearest matching route. Its `rifle` child,
+  if present, enables automatic fire while occupied. The original task stays
+  open through pursuit and bailout. Escape fails it and removing a suspect
+  taken into custody succeeds. If the car disappears before boarding,
+  OpenEmery falls back to the pedestrian exit.
 - **Specialized events (2026-12-21).** The following are approximations. Earthquakes shake the
   camera, ignite houses and injure civilians. The task tracks every selected house and casualty.
   Hail uses the victim limits and shows precipitation for 30 seconds. Flash strikes ignite
@@ -3184,7 +3198,7 @@ Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy
   biologically and radioactive clouds atomically. Arsonists periodically ignite nearby fuel.
   Snipers use an active shooter with longer range. Window incidents require an indoor
   civilian and resolve through rescue or a timed change of mind or injury.
-- **Open:** bank and hostage getaway-car scenes, window staging and negotiation, area damage,
+- **Open:** window staging and negotiation, area damage,
   hail vehicle damage, calendar events, several Deluxe incidents and full editor script support.
 
 ## Purchase

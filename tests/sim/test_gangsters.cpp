@@ -1,4 +1,6 @@
 // Gangster behaviours, crowds and the active shooter (docs/sim.md "Gangsters and crowds").
+#include "oe/model/vehicle_type.hpp"
+#include "sim_test_maps.hpp"
 #include "oe/sim/simulation.hpp"
 #include "oe/sim/vec.hpp"
 
@@ -526,6 +528,204 @@ TEST_CASE("gangsters: a demonstration with a unit of ours near goes home after C
     run(sim, 80);
     REQUIRE(!sim.freeplay_tasks().empty());
     CHECK(sim.freeplay_tasks().front().state == TaskState::Complete); // calmed down and gone
+}
+
+TEST_CASE("sim freeplay: bank robbery and hostage demands share only the indoor standoff") {
+    namespace vt = model::vehicle_type;
+    enum class Outcome { Death, Foot, Removed, Interrupted, Timeout, Car, Intercept, LostCar, NoRoute };
+    Outcome outcome = Outcome::Death;
+    SUBCASE("death waits for cleanup and fails the robbery") {}
+    SUBCASE("the bank robber escapes on foot") { outcome = Outcome::Foot; }
+    SUBCASE("removing the suspect resolves the robbery") { outcome = Outcome::Removed; }
+    SUBCASE("interrupted negotiation leaves the original deadline in force") { outcome = Outcome::Interrupted; }
+    SUBCASE("timeout starts an attack and closes the call") { outcome = Outcome::Timeout; }
+    SUBCASE("the stopped delivery car is taken over and escapes with the suspect") { outcome = Outcome::Car; }
+    SUBCASE("interception stops the rifle and custody closes the task") { outcome = Outcome::Intercept; }
+    SUBCASE("a missing delivery during boarding leaves a foot chase") { outcome = Outcome::LostCar; }
+    SUBCASE("a missing exit leaves the police unit available") { outcome = Outcome::NoRoute; }
+    const bool bank = outcome == Outcome::Death || outcome == Outcome::Foot || outcome == Outcome::Removed;
+    auto options = freeplay_setup(bank ? "EFPBankRobbery" : "EFPHostageTaking",
+                                  {{"MaxDistance", "20"}, {"TimeInBank", "2"}, {"TimeFlightCar", "2"}});
+    auto& fp = *options.freeplay_params;
+    fp.events.front().average_frequency = 100000;
+    fp.initial_event_wait_duration = 0;
+    fp.event_scores[bank ? "BankRobbery" : "HostageTaking"] = 70;
+    fp.cleanup.wait_min = 2;
+    options.units["home"].doors = {{{200, 0, 0}, model::DoorUse::None, true, {}, {}, 1}};
+    options.units["walker"].label = "Civil Man 01";
+    options.compat.lists["house_robbers"] = {"civil man 01"};
+    options.units["delivery"].type = vt::kPoliceGetaway;
+    options.units["heli"].type = vt::kPoliceHeli;
+    options.units["heli"].mover_class = model::MoverClass::Airplane;
+    if (outcome == Outcome::Intercept) options.units["delivery"].children.emplace_back().name = "Rifle";
+    auto map = test::flat_map();
+    for (const auto* name : {"EscapePath1", "carEscapePath1", "CarEscapePath2"}) {
+        if (outcome == Outcome::NoRoute && !map.entities.empty()) break;
+        auto& path = map.entities.emplace_back();
+        path.kind = model::MapEntityKind::Path;
+        path.name = name;
+        const float y = map.entities.size() == 2 ? 1500.f : 0.f;
+        path.points = {{250, y, 0}, {1600, y, 0}};
+    }
+    Simulation sim(map, options);
+    const auto& w = sim.world();
+    auto house = w.next_id();
+    sim.execute(cmd::Spawn{ObjectKind::OpenHouse, "home", bank ? "bank01" : "hostages", {}, 0, kNoPlayer});
+    const auto resident = person(sim, "", {-100, 0, 0});
+    behave(sim, resident, cmd::BehaviourSetting::EnteredHouse, static_cast<float>(house.value));
+    if (!bank) {
+        const auto other = person(sim, "", {0, 50, 0});
+        behave(sim, other, cmd::BehaviourSetting::EnteredHouse, static_cast<float>(house.value));
+    }
+    const auto bystander = person(sim, "", {400, 200, 0});
+    run(sim, 1);
+    CHECK(w.mover(bystander)->actions.empty());
+    const auto guard = person(sim, "walker", {550, 0, 0});
+    if (bank) {
+        run(sim, 1);
+        CHECK(w.mover(guard)->actions.empty());
+        behave(sim, resident, cmd::BehaviourSetting::EnteredHouse, 0);
+        sim.execute(cmd::Remove{house});
+        house = w.next_id();
+        sim.execute(cmd::Spawn{ObjectKind::OpenHouse, "home", "Bank", {}, 0, kNoPlayer});
+        behave(sim, resident, cmd::BehaviourSetting::EnteredHouse, static_cast<float>(house.value));
+    }
+    sim.tick();
+    CHECK(sim.freeplay_tasks().empty());
+    wait_for_event(sim);
+    sim.execute(cmd::SetEventFrequency{0});
+    REQUIRE(sim.freeplay_events().front().target == guard);
+    CHECK(w.mover(guard)->house == house);
+    CHECK(sim.persons().find(resident)->behaviour == kBehaviourCivilianHostage);
+    CHECK(((sim.object_flags(house) & 1024) != 0) == !bank);
+    if (bank) {
+        if (outcome == Outcome::Death) {
+            sim.execute(cmd::KillPerson{guard, InjuryReason::Shot});
+            run(sim, 1);
+            CHECK_FALSE(sim.freeplay_events().empty());
+            run(sim, 2);
+            CHECK_FALSE(w.exists(guard));
+        }
+        if (outcome == Outcome::Foot) {
+            run(sim, 1);
+            CHECK(sim.persons().find(resident)->behaviour == kBehaviourCivilianHostage);
+            run(sim, 2);
+            REQUIRE(w.exists(guard));
+            CHECK(w.mover(guard)->object_path == 0);
+            CHECK(sim.persons().find(resident)->behaviour == 0);
+            CHECK(sim.persons().find(guard)->behaviour == static_cast<int>(GangsterBehaviour::AttackSquad));
+            run(sim, 30);
+            CHECK_FALSE(w.exists(guard));
+        }
+        if (outcome == Outcome::Removed) {
+            sim.execute(cmd::Remove{guard});
+            sim.tick();
+            CHECK(sim.freeplay_events().empty());
+            CHECK(sim.persons().find(resident)->behaviour == 0);
+            CHECK(sim.money() == 70);
+            return;
+        }
+    } else {
+        const auto officer = person(sim, "cop.e4p", {400, 400, 0});
+        cmd::PushOrder talk;
+        talk.kind = OrderKind::Negotiate;
+        talk.object = officer;
+        talk.target = house;
+        sim.execute(talk);
+        run(sim, 4);
+        REQUIRE_FALSE(sim.freeplay_events().empty());
+        const auto demanded = [&] {
+            return std::ranges::any_of(sim.messages(), [](const auto& msg) { return msg.text == "ID_FLIGHT_CAR"; });
+        };
+        CHECK_FALSE(demanded());
+        if (outcome == Outcome::Interrupted) {
+            sim.execute(cmd::ClearActions{officer});
+            run(sim, 10);
+            CHECK_FALSE(demanded());
+            CHECK_FALSE(sim.freeplay_events().empty());
+            return;
+        }
+        for (int i = 0; i < 150 && !demanded(); ++i) sim.tick();
+        REQUIRE(demanded());
+        if (outcome == Outcome::Timeout) {
+            run(sim, 1);
+            CHECK_FALSE(sim.freeplay_events().empty());
+            CHECK(run(sim, 4).shots_by(guard) > 0);
+        } else {
+            sim.execute(cmd::Remove{officer});
+            const auto car = w.next_id();
+            sim.execute(cmd::Spawn{ObjectKind::Vehicle, "delivery", "", {1750, 0, 0}, 0, PlayerId{1}});
+            sim.execute(cmd::SetCommandable{car, true});
+            sim.tick();
+            CHECK(sim.vehicle_type(car) == vt::kPoliceGetaway);
+            sim.execute(cmd::SetPosition{car, {700, 0, 0}});
+            sim.execute(cmd::MoveTo{car, {1600, 0, 0}});
+            sim.tick();
+            CHECK(sim.vehicle_type(car) == vt::kPoliceGetaway);
+            sim.execute(cmd::ClearActions{car});
+            for (int i = 0; i < 10 && sim.vehicle_type(car) == vt::kPoliceGetaway; ++i) sim.tick();
+            if (outcome == Outcome::NoRoute) {
+                CHECK(sim.vehicle_type(car) == vt::kPoliceGetaway);
+                CHECK(sim.is_player_unit(car));
+                CHECK(sim.persons().find(resident)->behaviour == kBehaviourCivilianHostage);
+                return;
+            }
+            REQUIRE(sim.vehicle_type(car) == vt::kGangsterGetaway);
+            CHECK_FALSE(sim.is_player_unit(car));
+            CHECK(w.mover(car)->max_passengers == 1);
+            CHECK(sim.persons().find(resident)->behaviour == 0);
+            CHECK((sim.object_flags(house) & 1024) == 0);
+            if (outcome == Outcome::LostCar) {
+                sim.execute(cmd::Remove{car});
+                sim.tick();
+                REQUIRE(w.mover(guard));
+                CHECK(w.mover(guard)->object_path == 0);
+                run(sim, 30);
+                CHECK_FALSE(w.exists(guard));
+                CHECK(sim.freeplay_events().empty());
+                CHECK(sim.money() == -70);
+                return;
+            }
+            for (int i = 0; i < 250 && w.mover(car) && w.mover(car)->object_path < 0; ++i) sim.tick();
+            REQUIRE(w.mover(car));
+            REQUIRE(w.mover(guard));
+            REQUIRE(w.mover(guard)->vehicle == car);
+            CHECK(w.mover(car)->object_path == 2);
+            CHECK(sim.freeplay_events().size() == 1);
+            if (outcome == Outcome::Intercept) {
+                CHECK(w.combat(car).has_rifle);
+                CHECK(w.combat(car).auto_shoot);
+                const auto heli = w.next_id();
+                sim.execute(cmd::Spawn{ObjectKind::Vehicle, "heli", "", {400, 0, 0}, 0, kHostPlayer});
+                sim.execute(cmd::WaterAirAction{heli, WaterAirKind::HeliFollow, car, 0, ActionInsert::NewList});
+                for (int i = 0; i < 80 && w.mover(guard) && w.mover(guard)->vehicle; ++i) sim.tick();
+                REQUIRE(w.mover(guard));
+                REQUIRE_FALSE(w.mover(guard)->vehicle);
+                CHECK_FALSE(w.combat(car).auto_shoot);
+                CHECK(sim.freeplay_score() == 0);
+                const auto cop = person(sim, "cop.e4p", pos(sim, guard));
+                sim.execute(cmd::Arrest{cop, guard, false, ActionInsert::NewList});
+                for (int i = 0; i < 120 && !sim.persons().find(guard)->arrested; ++i) sim.tick();
+                REQUIRE(sim.persons().find(guard)->arrested);
+                sim.tick();
+                sim.execute(cmd::Remove{guard});
+                sim.tick();
+                CHECK(sim.freeplay_events().empty());
+                CHECK(sim.freeplay_score() == 100);
+                CHECK(sim.money() == 70);
+                return;
+            }
+            CHECK_FALSE(w.combat(car).has_rifle);
+            run(sim, 25);
+            CHECK_FALSE(w.exists(car));
+            CHECK_FALSE(w.exists(guard));
+        }
+    }
+    REQUIRE(sim.freeplay_tasks().size() == 1);
+    CHECK(sim.freeplay_tasks().front().state == TaskState::Failed);
+    CHECK(sim.freeplay_events().empty());
+    CHECK(sim.freeplay_score() == -100);
+    CHECK(sim.money() == -70);
 }
 
 TEST_CASE("sim freeplay: hostage taking waits for entry and releases every resident") {

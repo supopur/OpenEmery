@@ -22,6 +22,7 @@ inline constexpr std::int32_t kBoatTrailer = 13;         // VT_FIREFIGHTERS_TFMB
 inline constexpr std::int32_t kPoliceCar = 14;           // VT_POLICE_SW
 inline constexpr std::int32_t kPoliceMtw = 15;           // VT_POLICE_MTW
 inline constexpr std::int32_t kPoliceHeli = 16;          // VT_POLICE_PHC
+inline constexpr std::int32_t kPoliceGetaway = 19;       // VT_POLICE_GETAWAY
 inline constexpr std::int32_t kAmbulanceItw = 20;        // VT_AMBULANCE_ITW
 inline constexpr std::int32_t kAmbulanceNef = 21;        // VT_AMBULANCE_NEF
 inline constexpr std::int32_t kAmbulanceRhc = 22;        // VT_AMBULANCE_RHC

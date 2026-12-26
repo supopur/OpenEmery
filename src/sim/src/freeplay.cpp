@@ -363,7 +363,16 @@ bool Simulation::apply_freeplay(const CommandMessage& msg) {
         }
         freeplay_.opened.erase(it->id);
         freeplay_.burn_seen.erase(it->id);
-        if (freeplay_.hostage_scene && freeplay_.hostage_scene->event == c->id) release_hostages();
+        for (auto* scene : {&freeplay_.hostage_scene, &freeplay_.bank_scene}) {
+            if (*scene && (*scene)->event == c->id) {
+                const auto car = (*scene)->getaway;
+                if (car && world_.exists(car) && world_.combat(car).auto_shoot) {
+                    apply(CommandMessage{kSystemPlayer, cmd::SetCombat{car, CombatValue::AutoShoot, 0, {}}});
+                }
+                release_hostages(**scene);
+                scene->reset();
+            }
+        }
         freeplay_.incidents.erase(c->id);
         freeplay_.quake_fires.erase(c->id);
         freeplay_.casualties.erase(c->id);
@@ -580,13 +589,9 @@ void Simulation::update_freeplay() {
         } else if (auto drive = freeplay_.getaways.find(ev.id); drive != freeplay_.getaways.end()) {
             resolved = getaway_finished(drive->second, success);
         } else if (freeplay_.hostage_scene && freeplay_.hostage_scene->event == ev.id) {
-            const auto& incident = *freeplay_.hostage_scene;
-            const auto* guard = persons_.find(ev.target);
-            success = world_.exists(incident.house) && std::ranges::all_of(incident.residents, [&](const auto& h) {
-                const auto* p = persons_.find(h.person);
-                return p && !p->dead;
-            });
-            resolved = !success || !guard || guard->dead || guard->arrested;
+            resolved = standoff_finished(*freeplay_.hostage_scene, success);
+        } else if (freeplay_.bank_scene && freeplay_.bank_scene->event == ev.id) {
+            resolved = standoff_finished(*freeplay_.bank_scene, success);
         } else if (freeplay_.track && freeplay_.track->event == ev.id) {
             resolved = track_rescue_finished(success);
         } else if (ev.type == "EFPEventRailwayCrossingFailure") {
@@ -666,7 +671,11 @@ void Simulation::update_freeplay() {
         if (!freeplay_.track || freeplay_.track->event) return;
     }
     if (freeplay_.hostage_scene && !freeplay_.hostage_scene->event) {
-        update_hostage_entry();
+        update_hostage_entry(freeplay_.hostage_scene);
+        return;
+    }
+    if (freeplay_.bank_scene && !freeplay_.bank_scene->event) {
+        update_hostage_entry(freeplay_.bank_scene);
         return;
     }
     if (freeplay_.car_theft) {
@@ -739,6 +748,7 @@ void Simulation::update_freeplay() {
         spawn_freeplay_event(*def);
         if (freeplay_.next_event_id != before || freeplay_.pickpocket || freeplay_.car_theft ||
             (freeplay_.hostage_scene && !freeplay_.hostage_scene->event) ||
+            (freeplay_.bank_scene && !freeplay_.bank_scene->event) ||
             (!approaching && freeplay_.track && !freeplay_.track->event)) return;
     }
     if (repeat) {
@@ -992,7 +1002,7 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def) {
         start_track_rescue(def);
         return;
     }
-    if (def.name == "EFPHostageTaking") {
+    if (def.name == "EFPHostageTaking" || def.name == "EFPBankRobbery") {
         start_hostage_taking(def);
         return;
     }

@@ -220,8 +220,12 @@ struct FreeplayState {
         std::int32_t event = 0; // zero until the suspect has entered
         std::vector<Hostage> residents;
         bool added_megaphone = false;
+        ObjectId getaway;
+        std::uint64_t escape_route = 0;
+        bool escaped = false;
+        double fail_at = -1;
     };
-    std::optional<HostageScene> hostage_scene;
+    std::optional<HostageScene> hostage_scene, bank_scene;
     std::map<std::int32_t, std::vector<ObjectId>> quake_fires;
     std::map<std::int32_t, std::vector<ObjectId>> casualties;
     std::set<ObjectId> rescued;
@@ -262,6 +266,7 @@ struct FreeplayState {
         hail_until = 0;
         quake_fires.clear();
         hostage_scene.reset();
+        bank_scene.reset();
         casualties.clear();
         rescued.clear();
         died.clear();
