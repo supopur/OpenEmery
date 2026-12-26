@@ -2010,6 +2010,7 @@ class Simulation {
     void start_crossing_failure(const model::FreeplayEventDef& def);
     FreeplayState::RailCrossing* failed_crossing(ObjectId arm);
     void restore_crossing(FreeplayState::RailCrossing& crossing);
+    std::optional<Vec3> gate_centre(const FreeplayState::RailGate& gate) const;
     float rail_stop_ahead(Vec3 nose, Vec3 forward, float reach) const;
     bool waits_at_crossing(const Mover& m, std::optional<Vec3> entering = {}) const;
     void negotiate_track_rescue(ObjectId person);

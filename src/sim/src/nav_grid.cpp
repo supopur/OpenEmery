@@ -385,8 +385,9 @@ bool NavGrid::shut_to_traffic(float x, float y) const {
     if (!cell || closed_.empty()) {
         return false;
     }
-    return closed_[*cell] || rail_gate_blocks(MoverClass::Traffic, {x, y, 0}) ||
-           (!passable(MoverClass::Traffic, x, y) && passable(MoverClass::Car, x, y));
+    // Rail gates have a direction. The crossing test lets traffic exit over the far gate.
+    return closed_[*cell] || (!terrain_passable(MoverClass::Traffic, x, y) &&
+                              terrain_passable(MoverClass::Car, x, y));
 }
 
 float NavGrid::road_share(Vec3 centre, float half_length, float half_width, float heading) const {

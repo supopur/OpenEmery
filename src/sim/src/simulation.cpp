@@ -6164,12 +6164,14 @@ bool Simulation::drive(Mover& m) {
             m.ignore_area = false;
         }
         // Traffic waits at a red light (traffic_lights.cpp).
-        if ((!signals_.empty() || !freeplay_.trains.empty()) && !chasing &&
-            m.response == Response::None && world_.owner(m.slot) == kNoPlayer) {
+        const bool obey_signals = !chasing && m.response == Response::None && world_.owner(m.slot) == kNoPlayer;
+        if ((!signals_.empty() && obey_signals) || !freeplay_.trains.empty()) {
             const Vec3 forward{std::cos(m.heading), std::sin(m.heading), 0};
             const float stopping = m.speed * m.speed / (2 * std::max(decel, 1.0f));
-            const float line = red_light_ahead(pos + forward * (p.length * 0.5f), forward,
-                                               std::max(250.0f, stopping + 150), stopping);
+            const auto nose = pos + forward * (p.length * 0.5f);
+            const auto reach = std::max(250.0f, stopping + 150);
+            const float line = obey_signals ? red_light_ahead(nose, forward, reach, stopping)
+                                            : rail_stop_ahead(nose, forward, reach);
             if (line < 1e29f) {
                 target = std::min(target, std::sqrt(2 * decel * std::max(0.0f, line - 30)));
                 at_light = true;

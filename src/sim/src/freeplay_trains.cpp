@@ -285,29 +285,32 @@ void Simulation::restore_crossing(FreeplayState::RailCrossing& crossing) {
     crossing.repaired = false;
 }
 
-// Stop ordinary road traffic at the near edge of a lowered barrier's footprint.
+std::optional<Vec3> Simulation::gate_centre(const FreeplayState::RailGate& gate) const {
+    if (gate.area && !virtual_areas_[*gate.area].polygon.empty())
+        return virtual_object_position(*gate.area);
+    if (world_.exists(gate.arm)) return world_.position(world_.slot(gate.arm));
+    return std::nullopt;
+}
+
+// Stop road traffic at the near edge of a lowered barrier's footprint.
 float Simulation::rail_stop_ahead(Vec3 nose, Vec3 forward, float reach) const {
     float best = 1e30f;
     for (const auto& train : freeplay_.trains) {
         if (!train.run) continue;
         for (const auto& crossing : train.crossings) {
-            const auto middle = [&](const FreeplayState::RailGate& side) {
-                Vec3 sum{};
-                const auto& points = virtual_areas_[*side.area].polygon;
-                for (const auto& point : points) sum = sum + point;
-                return sum * (1.f / static_cast<float>(points.size()));
-            };
-            if (!crossing.sides[0].area || !crossing.sides[1].area) continue;
-            const Vec3 centre = (middle(crossing.sides[0]) + middle(crossing.sides[1])) * .5f;
-            const Vec3 ahead = centre - nose;
-            // Past the middle of the crossing: get off the rails.
-            if (ahead.x * forward.x + ahead.y * forward.y <= 0) continue;
+            const auto a = gate_centre(crossing.sides[0]);
+            const auto b = gate_centre(crossing.sides[1]);
             for (const auto& gate : crossing.sides) {
-                if (!gate.closed) continue;
-                // Only the barrier on the near side of the rails stops a vehicle.
-                const Vec3 side = middle(gate) - centre;
-                if (side.x * forward.x + side.y * forward.y >= 0) continue;
+                if (!gate.closed || !gate.area) continue;
                 const auto& polygon = virtual_areas_[*gate.area].polygon;
+                if (polygon.size() < 3) continue;
+                if (a && b) {
+                    const Vec3 centre = (*a + *b) * .5f;
+                    const Vec3 ahead = centre - nose;
+                    const Vec3 side = (&gate == &crossing.sides[0] ? *a : *b) - centre;
+                    if (ahead.x * forward.x + ahead.y * forward.y <= 0 ||
+                        side.x * forward.x + side.y * forward.y > 0) continue;
+                }
                 // Already under it: carry on rather than stop for its far edge.
                 bool inside = false;
                 Vec3 last = polygon.back();
@@ -342,19 +345,18 @@ bool Simulation::waits_at_crossing(const Mover& m, std::optional<Vec3> entering)
         if (!cell) return false;
         entering = grid_.cell_center(*cell);
     }
-    if (!entering && (m.actions.empty() || m.actions.front().type != Action::Type::FollowPath ||
-                      world_.owner(m.slot) != kNoPlayer)) return false;
+    if (world_.owner(m.slot) != kNoPlayer) return false;
+    if (!entering && (m.actions.empty() || m.actions.front().type != Action::Type::FollowPath)) return false;
     for (const auto& train : freeplay_.trains) {
         if (!train.run) continue;
         for (const auto& crossing : train.crossings) {
             // Some trigger polygons cover the rails as well as the waiting area.
             // A walker already between the two arms must finish crossing.
-            const auto left = world_.slot(crossing.sides[0].arm);
-            const auto right = world_.slot(crossing.sides[1].arm);
-            if (left != World::kNoSlot && right != World::kNoSlot) {
-                const auto a = world_.position(left);
-                const auto span = world_.position(right) - a;
-                const auto delta = world_.position(m.slot) - a;
+            const auto left = gate_centre(crossing.sides[0]);
+            const auto right = gate_centre(crossing.sides[1]);
+            if (left && right) {
+                const auto span = *right - *left;
+                const auto delta = world_.position(m.slot) - *left;
                 const auto along = delta.x * span.x + delta.y * span.y;
                 if (along > 0 && along < span.x * span.x + span.y * span.y) continue;
             }
