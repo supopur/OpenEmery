@@ -138,6 +138,17 @@ TEST_CASE("violence: the legacy mode shoots instantly and always hits, whatever 
     const ObjectId a = person(sim, "gangster.e4p", {0, 0, 0});
     const ObjectId b = person(sim, "", {1500, 0, 0});
     spawn(sim, ObjectKind::Vehicle, "car.e4p", {700, 0, 0}); // a wall in between: ignored
+    SUBCASE("both people outside") {}
+    SUBCASE("the target is inside") {
+        const auto room = spawn(sim, ObjectKind::OpenHouse, "", {1500, 0, 0});
+        sim.execute(cmd::SetPersonBehaviour{b, cmd::BehaviourSetting::EnteredHouse, 0, false, {}, room});
+        REQUIRE(sim.world().mover(b)->house == room);
+    }
+    SUBCASE("the shooter is inside") {
+        const auto room = spawn(sim, ObjectKind::OpenHouse, "", {});
+        sim.execute(cmd::SetPersonBehaviour{a, cmd::BehaviourSetting::EnteredHouse, 0, false, {}, room});
+        REQUIRE(sim.world().mover(a)->house == room);
+    }
     sim.execute(cmd::Shoot{a, b});
     const auto shots = run(sim, 3);
     REQUIRE(shots.size() == 1); // one shot per action

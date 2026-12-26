@@ -79,18 +79,26 @@ void Simulation::update_jumppads() {
             }
             continue;
         }
-        if (pad.state != JumpPad::State::Installing) continue;
+        const bool inflating = pad.state == JumpPad::State::Installing;
+        if (!inflating && !pad.check_occupants) continue;
         const auto slot = world_.slot(pad.object);
-        if (pad.ready_at == 0) {
-            // Once the firefighter has stepped out, the clip runs uninterrupted.
-            if (!jumppad_clear(world_.position(slot), world_.rotation(slot), pad.object)) continue;
+        if (inflating && pad.ready_at == 0) {
+            if (time() < pad.retry_at) continue;
+            if (!jumppad_clear(world_.position(slot), world_.rotation(slot), pad.object, pad.installer)) {
+                pad.retry_at = time() + 0.25;
+                continue;
+            }
             pad.ready_at = time() + setup_.jump_pad.inflate;
             apply(CommandMessage{kSystemPlayer, cmd::SetObjectAnimation{pad.object, cmd::AnimOp::Play, "blowup"}});
         }
-        if (time() < pad.ready_at) continue;
-        apply(CommandMessage{kSystemPlayer, cmd::SetObjectAnimation{pad.object, cmd::AnimOp::Stop, {}}});
-        if (!setup_.jump_pad.packed_model.empty()) world_.set_model(slot, {});
-        pad.state = JumpPad::State::Installed;
+        if (inflating) {
+            if (time() < pad.ready_at) continue;
+            apply(CommandMessage{kSystemPlayer, cmd::SetObjectAnimation{pad.object, cmd::AnimOp::Stop, {}}});
+            if (!setup_.jump_pad.packed_model.empty()) world_.set_model(slot, {});
+            pad.state = JumpPad::State::Installed;
+        }
+        pad.check_occupants = false;
+        if (!pad.house) continue;
         // Mission scripts assign stranded people to a virtual upper floor.
         // Leave people who walked in through a door or need carrying alone.
         for (const Mover& occupant : world_.movers()) {
@@ -109,7 +117,7 @@ void Simulation::update_jumppads() {
             jump.point = world_.position(world_.slot(pad.object));
             apply(CommandMessage{kSystemPlayer, jump});
         }
-        if (mission_running()) {
+        if (inflating && mission_running()) {
             MissionCall call;
             call.kind = MissionCall::Kind::PostAction;
             call.object = pad.object;
@@ -123,9 +131,10 @@ void Simulation::update_jumppads() {
 void Simulation::pickup_jumppad(Mover& m, Action& a, JumpPad& pad) {
     const auto slot = world_.slot(pad.object);
     const auto* target = world_.mover(pad.object);
+    const bool packed = pad.state == JumpPad::State::Installing && pad.ready_at == 0;
     if (slot == World::kNoSlot || world_.kind(m.slot) != ObjectKind::Person || m.equipment || hose_of(m.id) ||
         (target && !target->actions.empty()) || (world_.flags(slot) & (kHidden | kUnplaced)) ||
-        (pad.state != JumpPad::State::Installed && (pad.picker != m.id || pad.pickup_serial != a.serial))) {
+        (!packed && pad.state != JumpPad::State::Installed && (pad.picker != m.id || pad.pickup_serial != a.serial))) {
         finish_action(m, false);
         return;
     }
@@ -143,6 +152,13 @@ void Simulation::pickup_jumppad(Mover& m, Action& a, JumpPad& pad) {
         std::abs(person.z - at.z) >= height(m.slot, profile.person_height) + height(slot, profile.pad_height))
         return;
 
+    if (packed) {
+        m.equipment = model::kEquipJumppad;
+        pad.state = JumpPad::State::Deinstalling;
+        doomed_.push_back(pad.object);
+        finish_action(m, true);
+        return;
+    }
     if (pad.state == JumpPad::State::Installed) {
         a.phase = 1;
         pad.state = JumpPad::State::Deinstalling;
@@ -876,6 +892,7 @@ void Simulation::equipment_step(Mover& m, Action& a) {
             // Inflation belongs to the pad. The firefighter can already walk away.
             JumpPad& pad = ensure_jumppad(object);
             pad.house = a.other;
+            pad.installer = m.id;
             pad.state = JumpPad::State::Installing;
             if (!setup_.jump_pad.packed_model.empty())
                 world_.set_model(world_.slot(object), setup_.jump_pad.packed_model);

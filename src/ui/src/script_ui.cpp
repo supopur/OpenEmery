@@ -766,21 +766,19 @@ void ScriptUi::apply_dialog(Dialog& d, const model::Widget& w) {
         const float oy = d.y + (cy > 512 ? dy : cy > 256 ? dy * 0.5f : 0.0f);
         const render::UiRect placed{r.x0 + ox, r.y0 + oy, r.x1 + ox, r.y1 + oy};
         p.set_rect(c, placed);
-        if (p.node(c).visible && r.x0 < 1024.0f && r.y0 < 768.0f) {
-            // Empty padding on a container may extend off screen. Montana's dispatch
-            // buttons line up with the navigator only if we clamp the controls themselves.
-            const auto& node = p.node(c);
+        // Transparent layout boxes can have padding beyond the screen at any depth.
+        const auto visit = [&](auto&& self, int index) -> void {
+            const auto& node = p.node(index);
+            const auto& rect = node.rect;
+            if (!node.visible || rect.x0 - ox >= 1024 || rect.y0 - oy >= 768) return;
             if (node.element->kind == model::UiKind::Box && !node.element->look.image &&
-                (placed.x1 > layout_width_ || placed.y1 > layout_height_)) {
-                for (const int child : node.children) {
-                    const auto& part = p.node(child);
-                    if (part.visible && part.rect.x0 - ox < 1024 && part.rect.y0 - oy < 768)
-                        include(part.rect);
-                }
+                !node.children.empty()) {
+                for (const int child : node.children) self(self, child);
             } else {
-                include(placed);
+                include(rect);
             }
-        }
+        };
+        visit(visit, c);
     }
     if (any) {
         const float shift_x = max_x > layout_width_ ? std::max(layout_width_ - max_x, -min_x) : 0.0f;

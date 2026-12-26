@@ -133,6 +133,7 @@ Result<std::vector<std::string>> apply_compat(std::string_view text, model::Comp
     read.length(root, "bridge_segment_length", rules.bridge_segment_length);
     read.length(root, "bridge_segment_height", rules.bridge_segment_height);
     read.string(root, "deployed_jumppad", rules.deployed_jumppad);
+    read.string(root, "packed_jumppad", rules.packed_jumppad);
     read.string(root, "door_close_sound", rules.door_close_sound);
     if (const Table* t = read.table(root, "default_transports")) {
         for (const auto& [key, value] : t->entries) {

@@ -19,12 +19,12 @@ constexpr float kHaltHold = 0.5f;      // seconds a unit stays held; renewed eve
 constexpr float kTalkReach = 100;      // horizontal edge gap to the negotiation target
 constexpr float kMegaphoneReach = 225; // open houses
 constexpr float kAskReach = 50;
-constexpr int kAskUpdates = 50;        // upper bound while the talk animation runs
+constexpr float kAskSeconds = 2.5f;        // upper bound while the talk animation runs
 constexpr float kScoutReach = 750;
 constexpr float kSitDown = 2.333f;     // adult scout_sitdown
 constexpr float kOpenLaptop = 1.5f;
 constexpr float kScan = 3.5f;          // from laptop deployment, including opening
-constexpr float kRepairGain = 2.5f;    // energy per vehicle update
+constexpr float kRepairRate = 50;      // energy per simulation second
 constexpr float kRepairReach = 100;    // gap between the worker and vehicle footprints
 constexpr float kPutToolbag = 0.633f;  // seconds for the adult putobj clip
 constexpr float kLiftToolbag = 0.500f; // putobj_b
@@ -118,6 +118,7 @@ bool Simulation::start_order(Mover& m, Action& a) {
             a.timer = 4;
             a.rounds = fault->event;
         }
+        if (a.rounds && m.equipment != model::kEquipThwCase) return false;
         a.value = kPickUpReach + world_.radius_xy(ts);
         return distance_xy(world_.position(m.slot), a.target) <= a.value || plan_walk(m, world_.position(m.slot), a.target);
     }
@@ -170,8 +171,8 @@ bool Simulation::start_order(Mover& m, Action& a) {
 }
 
 bool Simulation::is_transporter(ObjectId id) const {
-    const model::UnitPrototype* u = unit(id);
-    return u && (u->type == model::vehicle_type::kThwTrailer || u->type == model::vehicle_type::kBoatTrailer);
+    const auto role = vehicle_type(id);
+    return role == model::vehicle_type::kThwTrailer || role == model::vehicle_type::kBoatTrailer;
 }
 
 // Puts `load` on `carrier` (one load at a time, **likely**): it rides above it and cannot act.
@@ -186,7 +187,8 @@ bool Simulation::attach_load(Mover& carrier, ObjectId load) {
         return false;
     }
     if (lm && vehicle_type(carrier.id) == model::vehicle_type::kBoatTrailer) {
-        if (!lm->passengers.empty() || !lm->transports.empty() || !lm->carried_objects.empty()) return false;
+        if (!lm->passengers.empty() || !lm->transports.empty() || lm->stretcher_patient ||
+            !lm->carried_objects.empty()) return false;
         world_.set_flags(ls, (world_.flags(ls) | kNotSelectable) & ~kCommandable);
         deselect_all(ls);
     }
@@ -428,15 +430,17 @@ void Simulation::order_step(Mover& m, Action& a) {
             ++m.anim_serial;
             a.timer = length;
         };
-        if (a.phase == 0) {
-            if (distance_xy(pos, world_.position(slot)) >
+        if ((m.equipment && m.equipment != model::kEquipThwCase) || hose_of(m.id) ||
+            (traffic_light && m.equipment != model::kEquipThwCase) ||
+            distance_xy(pos, world_.position(slot)) >
                 world_.radius_xy(m.slot) + world_.radius_xy(slot) + kRepairReach) {
-                finish_action(m, false);
-                break;
-            }
+            finish_action(m, false);
+            break;
+        }
+        if (a.phase == 0) {
             play(1, "putobj", kPutToolbag);
         } else if (a.phase == 3) {
-            if (traffic_light || fire_.energy(a.other) > fire_.max_energy(a.other)) {
+            if (traffic_light || fire_.energy(a.other) >= fire_.max_energy(a.other)) {
                 play(4, "putobj", kPutToolbag);
             }
         } else {
@@ -447,7 +451,6 @@ void Simulation::order_step(Mover& m, Action& a) {
                 } else if (a.phase == 2) {
                     play(3, "useobjmidloop", 0);
                 } else if (a.phase == 4) {
-                    m.equipment = model::kEquipThwCase;
                     play(5, "putobj_b", kLiftToolbag);
                 } else {
                     finish_action(m, true);
@@ -455,10 +458,9 @@ void Simulation::order_step(Mover& m, Action& a) {
                 }
             }
         }
-        // The vehicle gains energy throughout setup, work and cleanup, including above maximum.
-        if (!traffic_light) {
-            fire_.set_value(world_, a.other, {}, FireValue::Energy, fire_.energy(a.other) + kRepairGain,
-                            fire_events_);
+        if (!traffic_light && fire_.energy(a.other) < fire_.max_energy(a.other)) {
+            const float energy = std::min(fire_.max_energy(a.other), fire_.energy(a.other) + kRepairRate * dt_);
+            fire_.set_value(world_, a.other, {}, FireValue::Energy, energy, fire_events_);
         }
         break;
     }
@@ -503,14 +505,15 @@ void Simulation::order_step(Mover& m, Action& a) {
             break;
         }
         const bool ask = kind == OrderKind::AskPerson;
+        const bool person = world_.kind(slot) == ObjectKind::Person;
+        const float reach = ask ? kAskReach : person ? kTalkReach : kMegaphoneReach;
+        if ((!person && world_.kind(slot) != ObjectKind::OpenHouse) ||
+            ((!ask || !a.phase) && distance_xy(pos, world_.position(slot)) >
+                world_.radius_xy(m.slot) + world_.radius_xy(slot) + reach)) {
+            finish_action(m, false);
+            break;
+        }
         if (!a.phase) {
-            const bool person = world_.kind(slot) == ObjectKind::Person;
-            const float reach = ask ? kAskReach : world_.kind(slot) == ObjectKind::OpenHouse
-                                                      ? kMegaphoneReach : kTalkReach;
-            if (distance_xy(pos, world_.position(slot)) > world_.radius_xy(m.slot) + world_.radius_xy(slot) + reach) {
-                finish_action(m, false);
-                break;
-            }
             if (ask) {
                 const auto* witness = persons_.find(a.other);
                 if (!witness || !witness->can_be_asked || witness->role == PersonRole::Gangster) {
@@ -518,13 +521,18 @@ void Simulation::order_step(Mover& m, Action& a) {
                     break;
                 }
                 if (world_.owner(slot) == kNoPlayer) {
-                    apply(CommandMessage{kSystemPlayer, cmd::TurnTo{a.other, pos}});
-                    apply(CommandMessage{kSystemPlayer, cmd::Wait{a.other, 5, ActionInsert::Append}});
+                    apply(CommandMessage{kSystemPlayer, cmd::TurnTo{a.other, pos, ActionInsert::Insert}});
+                    apply(CommandMessage{kSystemPlayer, cmd::Wait{a.other, 5, ActionInsert::InsertAfterFirst}});
                 }
+                a.timer = kAskSeconds;
                 show_reply(*witness, m.id);
                 if (m.equipment == model::kEquipMegaphone)
                     apply(CommandMessage{kSystemPlayer, cmd::SetEquipment{m.id, 0}});
             } else {
+                if ((m.equipment && m.equipment != model::kEquipMegaphone) || hose_of(m.id)) {
+                    finish_action(m, false);
+                    break;
+                }
                 const std::uint32_t item = person ? 0u : model::kEquipMegaphone;
                 apply(CommandMessage{kSystemPlayer, cmd::SetEquipment{m.id, item}});
                 a.timer = person ? 3.0f : 5.0f;
@@ -533,7 +541,7 @@ void Simulation::order_step(Mover& m, Action& a) {
             m.speed = 0;
         }
         if (ask) {
-            if (++a.rounds > kAskUpdates) finish_action(m, true);
+            if ((a.timer -= dt_) < -0.00001f) finish_action(m, true);
         } else {
             a.timer -= dt_;
             if (a.timer <= 0.00001f) finish_action(m, true);
@@ -625,7 +633,7 @@ void Simulation::order_step(Mover& m, Action& a) {
     }
     case OrderKind::Use: {
         const std::uint32_t ts = world_.slot(a.other);
-        if (ts == World::kNoSlot) {
+        if (ts == World::kNoSlot || (a.rounds && m.equipment != model::kEquipThwCase)) {
             finish_action(m, false);
             break;
         }
@@ -703,7 +711,7 @@ void Simulation::order_step(Mover& m, Action& a) {
             break;
         }
         if (is_roadblock(a.other)) {
-            if (world_.kind(m.slot) != ObjectKind::Person || hose_of(m.id)) {
+            if (world_.kind(m.slot) != ObjectKind::Person || m.equipment || hose_of(m.id)) {
                 finish_action(m, false);
                 break;
             }

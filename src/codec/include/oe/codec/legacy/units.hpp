@@ -24,7 +24,8 @@
 
 namespace oe::codec::legacy {
 
-model::JumpPadProfile jump_pad_profile(const FileReader& read, const std::string& deployed);
+model::JumpPadProfile jump_pad_profile(const FileReader& read, const std::string& deployed,
+                                       const std::string& folded);
 
 // Runtime only. A named object inside an open house is a script target in its own right.
 void place_house_controls(const FileReader& read, model::Map& map);

@@ -44,6 +44,7 @@ void Simulation::start_vehicle_crime(const model::FreeplayEventDef& def) {
     }
     if (cars.empty()) return;
     if (theft) {
+        if (freeplay_.car_theft) return;
         const float radius = def.param_float("MaxRadius", 50);
         if (!std::isfinite(radius) || radius <= 0) return;
         // Give each eligible pedestrian one draw, even beside several marked cars.
@@ -94,7 +95,6 @@ void Simulation::start_vehicle_crime(const model::FreeplayEventDef& def) {
     if (!path || !foot) return;
     const auto& prototype = list->second[rng_index(freeplay_.rng, list->second.size())];
     if (prototype.empty()) return;
-    ensure_prototype(prototype);
     if (setup_.load_prototype && std::ranges::none_of(setup_.units, [&](const auto& entry) {
             return same_command_name(entry.first, prototype);
         })) return;
@@ -124,6 +124,14 @@ void Simulation::update_car_theft() {
     if (!scene.boarding && driver && car && p && !p->dead && !p->injured && !p->arrested &&
         driver->vehicle == scene.car && !fire_.destroyed(scene.car) && !fire_.is_burning(scene.car) &&
         !car->passengers.empty() && car->passengers.front() == scene.thief && !is_player_unit(scene.car)) {
+        auto& parking = freeplay_.theft_parking[scene.car];
+        const auto slot = car->slot;
+        parking.spec = {{}, ObjectKind::Vehicle, world_.name(slot), world_.prototype(slot),
+                        world_.position(slot), world_.rotation(slot), kNoPlayer, world_.flags(slot),
+                        world_.radius(slot), world_.radius_xy(slot), {}};
+        for (const auto& command : world_.commands(slot)) parking.spec.commands.push_back(command.name);
+        parking.params = car->params;
+        parking.seats = scene.seats;
         dispatch_getaway(scene.definition, scene.car, scene.thief, scene.path, std::nullopt);
     } else {
         if (boarding) apply(CommandMessage{kSystemPlayer, cmd::ClearActions{scene.thief}});
@@ -192,7 +200,7 @@ bool Simulation::getaway_finished(FreeplayState::Getaway& scene, bool& success) 
             apply(CommandMessage{kSystemPlayer, cmd::SetObjectFlags{scene.car, flags | kTransportable}});
     }
     if (!m || !p) {
-        success = scene.captured;
+        success = scene.captured || freeplay_.rescued.contains(scene.driver);
         // A reckless driver can leave casualties and a car for the recovery service.
         if (scene.foot_path && (car || std::ranges::any_of(scene.casualties, [&](ObjectId id) {
                 const auto* victim = persons_.find(id);
@@ -226,7 +234,7 @@ bool Simulation::getaway_finished(FreeplayState::Getaway& scene, bool& success) 
         return false;
     }
     if (scene.foot_path && std::abs(car->speed) > 0) {
-        std::vector<QueryHit> hits;
+        auto& hits = incident_hits_;
         collect_pedestrians(world_, *car, hits);
         for (const auto& hit : hits) {
             const auto* person = persons_.find(hit.id);

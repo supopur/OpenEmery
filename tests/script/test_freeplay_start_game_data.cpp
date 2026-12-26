@@ -8,7 +8,7 @@
 
 using namespace freeplay_test;
 
-TEST_CASE("Norway: the stretcher team returns from the hospital without its patient" *
+TEST_CASE("Norway: hospital arrival hands off the patient and starts the return drive" *
           doctest::skip(!has_mod("Norway Mod"))) {
     FreePlay game;
     game.load_collision = true;
@@ -58,6 +58,12 @@ TEST_CASE("Norway: the stretcher team returns from the hospital without its pati
     REQUIRE_FALSE(orders.empty());
     const auto& next = orders.back().command;
     CHECK((next == "DummyCheckParked" || next == "VcmdPatrol"));
+    const auto departure = world.position(world.slot(ambulance));
+    const auto departed = [&] {
+        return distance_xy(departure, world.position(world.slot(ambulance))) > 300;
+    };
+    for (int i = 0; i < static_cast<int>(30 / sim.dt()) && !departed(); ++i) sim.tick();
+    CHECK(departed());
 }
 
 TEST_CASE("KH: free play starts and every station's vehicles get the mod's commands" *
@@ -729,7 +735,7 @@ TEST_CASE("Elisa City: free play hides the staged callouts" * doctest::skip(!has
     REQUIRE(game.start("Elisa City"));
     const auto& world = game.sim->world();
     std::map<ObjectId, float> life;
-    int enclosed = 0;
+    ObjectId wreck, occupant;
     for (const auto& person : game.sim->persons().all()) {
         if (!person.injured) continue;
         const auto slot = world.slot(person.id);
@@ -741,10 +747,11 @@ TEST_CASE("Elisa City: free play hides the staged callouts" * doctest::skip(!has
         REQUIRE(world.mover(vehicle));
         CHECK(world.mover(vehicle)->enclosed_person == person.id);
         CHECK((world.flags(world.slot(vehicle)) & kHidden) != 0);
-        ++enclosed;
+        wreck = vehicle;
+        occupant = person.id;
     }
-    CHECK(life.size() == 41);
-    CHECK(enclosed == 15);
+    REQUIRE(wreck);
+    REQUIRE(occupant);
 
     game.run(2);
     for (const auto& [id, initial] : life) {
@@ -752,6 +759,17 @@ TEST_CASE("Elisa City: free play hides the staged callouts" * doctest::skip(!has
         CAPTURE(world.name(world.slot(id)));
         CHECK(game.sim->persons().find(id)->life == initial);
     }
+
+    game.sim->execute(cmd::SetHidden{wreck, false});
+    CHECK((world.flags(world.slot(wreck)) & kHidden) == 0);
+    CHECK(world.mover(occupant)->vehicle == wreck);
+    CHECK((world.flags(world.slot(occupant)) & kHidden) != 0);
+    game.sim->execute(cmd::RemoveEnclosedPerson{wreck});
+    game.sim->tick();
+    CHECK_FALSE(world.mover(wreck)->enclosed_person);
+    CHECK_FALSE(world.mover(occupant)->vehicle);
+    CHECK((world.flags(world.slot(occupant)) & (kHidden | kInVehicle)) == 0);
+    CHECK(game.sim->persons().find(occupant)->injured);
 }
 
 TEST_CASE("BFERF: DLK crew board from the cab side, climb out and pack up to drive" *

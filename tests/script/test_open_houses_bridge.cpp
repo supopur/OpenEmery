@@ -293,7 +293,7 @@ std::filesystem::path montana_command_dir() {
 }
 } // namespace
 
-TEST_CASE("Montana: police search stages burglary suspects inside the assigned building" *
+TEST_CASE("Montana: police search script stages suspects in a synthetic closed house" *
           doctest::skip(montana_command_dir().empty())) {
     vfs::Vfs files;
     auto mod = vfs::DirectoryMount::open(montana_command_dir());
@@ -324,8 +324,9 @@ TEST_CASE("Montana: police search stages burglary suspects inside the assigned b
         CHECK(sim.world().position(slot) == at);
         REQUIRE(view.find(p.id));
         CHECK((view.find(p.id)->flags & kHidden) != 0);
-        CHECK((sim.world().flags(slot) & kHidden) == 0);
+        CHECK((sim.world().flags(slot) & kUnplaced) != 0);
         sim.execute(cmd::SetPosition{p.id, {720, 540, 0}});
+        CHECK((sim.world().flags(slot) & kUnplaced) == 0);
     }
     CHECK(count >= 1);
     CHECK(count <= 3);

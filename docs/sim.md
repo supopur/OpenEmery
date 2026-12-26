@@ -1,5 +1,9 @@
 # Simulation (`src/sim`)
 
+This page describes **OpenEmery**. Unless a value is tied to a named file,
+script or play observation, treat timings, distances and thresholds here as
+implementation choices. Their accuracy for the original game is **unknown**.
+
 The game world and how it changes: objects, vehicles and people, the commands
 that change them, navigation, and the fixed-tick update. Runs without a GPU or a
 window (`oe-sim`, tests). Decisions: D-017 to D-019, D-023 and D-024 in [decisions.md](decisions.md).
@@ -182,8 +186,8 @@ Chain 4 of [legacy/scripts.md](legacy/scripts.md) (`src/sim/src/equipment.cpp`, 
   feet for the fully inflated pad. The check ignores the firefighter. A blocked placement leaves
   the pad in hand. Interrupting `putobj03` keeps the pad and reports its equipment ID
   to the mission. After the clip the firefighter can walk away empty-handed.
-  The packed model waits for everyone including the firefighter to clear the area before
-  starting `blowup`. Only the start needs clearance. The house keeps one pad ID through
+  The packed model ignores its installer when checking clearance for `blowup`.
+  A blocked pad can be recovered before inflation. Moving it breaks its link to the house. The house keeps one pad ID through
   installation, use and packing. `HasJumppad` covers all three phases. `GetJumppadID` returns
   zero when there is no pad. The `Houses for jumppad` counter counts visible houses with a target,
   even when occupied by a pad. `Installed Jumppads` counts visible pad objects independently
@@ -767,7 +771,9 @@ built, at `Spawn` and for traffic people:
   `hospital_entry` and queues `PushActionPutInBase` before it walks back. This hands the
   patient over and empties the stretcher. Otherwise boarding reloads the patient and
   `VcmdToFireStation` sends the occupied ambulance back to the hospital. The Norway test in
-  `test_freeplay_start_game_data.cpp` runs the mod's own arrival command.
+  `test_freeplay_start_game_data.cpp` loads the team and casualty directly and starts the
+  mod's internal arrival command without checking the player's departure order.
+  It verifies the handoff, reboarding and the first 300 units of the return drive.
   Stretcher teams and people in a transport place get in and out at the
   vehicle's rear (`Special`) door where it has one (`uses_rear_door`; **likely**: BFERF's `entercar`
   and `emptycar` send its teams to the rear point `POS_G2`).
@@ -980,17 +986,15 @@ The live `Repairable cars` counter counts visible, surviving vehicles in that ra
 `Game::ExistsRepairableCar` and the command bar test whether the counter is positive,
 including changes made by mission scripts.
 
-The scripts queue a move and turn before `PushActionRepair`. At the start of
-`EActionRepair` the gap between the worker and vehicle footprints may be at most
-100 units. Moving the vehicle later does not repeat the distance check.
-One mechanic works on a vehicle at a time. Each active simulation tick adds 2.5
-energy, including the time spent setting down and picking up the toolbag. Cancelling
-keeps the energy already gained. Removing or hiding the vehicle, destroying it or
-reducing its energy to zero stops the work. Explicit smoke is independent of repair.
+The scripts queue a move and turn before `PushActionRepair`. OpenEmery checks
+the 100-unit gap between footprints throughout the action. One mechanic works
+on a vehicle at a time, adding 50 energy per simulation second up to maximum.
+Cancelling keeps the energy gained. Hiding, removing or destroying the vehicle
+stops the work. Repair leaves the worker's equipment intact and refuses a
+connected hose or unrelated equipment. Timed event repairs require the toolbag.
 
 The mechanic plays `putobj` (0.633 s) and `putobj_b` (0.500 s), works in
-`useobjmidloop` until energy is strictly above maximum, then repeats the first two
-clips. The toolbag leaves the hand after the first bend and returns after the second.
+`useobjmidloop` until energy reaches maximum, then repeats the first two clips.
 The simulation uses the base adult clip lengths and its own update rate. The original
 update frequency, the separate bag on the ground, garage sound and temporary command
 lock on the vehicle remain open.
@@ -1011,15 +1015,16 @@ All numbers are **likely**; the original's are unknown.
 - `traffic_control.cpp` samples officers and stationary vehicle lights before movement.
   A stop takes precedence over redirection. Player units, responders and chase vehicles
   ignore these signals. See [traffic](#traffic) for vehicle-mounted controls.
-- **Negotiate** checks the horizontal gap between footprints at the start. A profiler
-  within 100 units of a person puts equipment away and talks for three seconds.
+- **Negotiate** checks the horizontal gap throughout the conversation. A profiler
+  within 100 units of a person talks for three seconds. Put other tools away first.
   An open house allows 225 units. The profiler stands outside, uses a megaphone
   and talks for five seconds. Removing either target interrupts the conversation.
 - **AskPerson** needs a gap of at most 50 units and an [available reply](legacy/compatibility-checks.md#questioning-people).
   A civilian witness turns towards the officer, waits five seconds and answers
   immediately on the asker's ticker. Each question draws a fresh line from the
   reply group (the map's groups list `talk.xml` keys). The officer puts away
-  a megaphone and talks for up to 50 updates. Special gangster responses are open.
+  a megaphone and talks for about 2.5 seconds. The turn and pause go ahead
+  of the witness's pending orders. Special gangster responses are open.
   **SendPeople** makes civilians within the radius flee.
 - **ScoutHouse** and **ScoutArea** share `EActionScout`. The scout sits down, puts
   the laptop to work and scans for 3.5 seconds, including the opening delay.
@@ -1180,8 +1185,8 @@ Order kinds `Pull`, `StopPull`, `LoadUp`, `Unload`, `LiftWithCrane`, `DropWithCr
   behind the train, spaced by their bounding radii.
 - `PutInBase` delivers a carried patient or an escorted prisoner. A vehicle delivers its
   arrested transports. The script chooses the drop-off location.
-- `Mover::uplift` (0 down, 1 moving, 2 up) is what `Vehicle::IsUplifted/IsUplifting` read; no action
-  sets it yet (ladder basket).
+- `Vehicle::IsUplifted` reads the raised, stationary basket state in `World::ladder`.
+  `IsUplifting` covers basket motion in either direction.
 
 ## Violence
 
@@ -2642,7 +2647,8 @@ for the requested time in a dive area. EmptyBoat puts everyone ashore.
 `HasEngineerOnBoard` looks for an actual passenger with the `Repair`
 command, including dynamic assignments. LetDownEngineer takes that crew
 member out of the technical helicopter after two seconds and places them
-on nearby ground.
+on nearby ground. The placement check requires a walkable spot within vertical
+reach. The engineer does not descend on an animated cable.
 
 The script flies to a casualty before LiftWithRope. The action checks
 a horizontal gap of at most 30 units between the two footprints. The
@@ -2682,13 +2688,13 @@ return still use the direct flight path without the two waits.
 If the approach heading fits at ground level, the helicopter keeps it.
 Otherwise it turns in place toward the requested axis before descending.
 A turn greater than 90 degrees tries the opposite heading first, provided
-the tail clears the obstacles there. The turn runs at up to 0.3 radians per
-update. The descent step is 30 units above 500 units of clearance. Below
-that it falls with the remaining height to a minimum of 5 units.
+the tail clears the obstacles there. The turn runs at up to 6 radians per
+second. Descent starts at 600 units per second and eases below 500 units
+of clearance to a minimum of 100 units per second.
 
-Each descent step tests the proposed position against fixed obstacles,
-people and vehicles at that height. On obstruction the helicopter tries to
-regain cruising height in 30-unit steps and the order fails. If the climb
+Flight steps test the proposed pose against fixed obstacles, people and vehicles
+at that height. A blocked descent waits half a second before trying to regain
+cruising height at 600 units per second and failing the order. If the climb
 is also blocked it holds at the last clear position. The simulation treats
 the highest landing surface below the aircraft as ground, including a deck
 over water. Deck tops and moving blockers use boxes, so sloping surfaces,
@@ -3123,7 +3129,9 @@ Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy
   world units). Each qualifying pedestrian gets one draw. The thief walks to
   the car and boards before dispatch. Interrupted boarding releases the seat
   reservation. OpenEmery gives the approach 30 seconds. The driver takes the
-  nearest `carthief*` lane and uses the attack-squad behaviour.
+  nearest `carthief*` lane and uses the attack-squad behaviour. OpenEmery
+  replenishes the parking spot after cleanup once both ends are clear of
+  players, the site is free and the vehicle is no longer being handled.
 - **Amok driving** (`EFPAmokDrive`). A civilian traffic car already assigned
   to a path needs an `amokdrivepath*` lane closer than `MaxPathDistance`
   (default 1000 world units) and a pedestrian `escapepath*`. The director
@@ -3133,9 +3141,10 @@ Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy
   casualties from the scene.
 - **Pursuit and scoring.** Both calls use occupied getaway cars, so normal
   pursuit and bailouts apply. A spikestrip can stop either car without
-  an active ground pursuit. The car and driver escape together
+  an active ground pursuit. The tyre trap uses its oriented footprint. The car and driver escape together
   on completing their route. A stop alone earns no points. The director
-  remembers custody until the driver leaves the map. Death starts a timer
+  remembers custody until the driver leaves the map. A living injured thief
+  taken to hospital also counts as rescued. Death starts a timer
   lasting 90% of the minimum cleanup wait. Once that expires, an exposed
   body on the ground is removed and the call fails.
   Both calls and breakdowns exclude player units and rolling stock, including
@@ -3232,13 +3241,15 @@ Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy
   immediate scoring on arrest or death and the civilian filters. The base map has three
   empty shops. Until indoor traffic is simulated, a completely empty shop can draw two
   temporary actors from enabled pedestrian spawn points. Existing occupants take precedence.
+  The cleanup pass retires temporary actors from shops and window rescues
+  when their scene and actions are over and they no longer need care or custody.
 - **Automatic trains** (`freeplay_trains.cpp`). The first unassigned vehicle named
-  `train<number>` leads up to nine more with the same name in placement order.
+  `train<number>` leads the remaining cars with the same name in placement order.
   A matching open path is required. Names ignore case. Cars wait 8000 units back
   along the first segment. Once more than `TrainCycle` seconds have passed, the
   train follows the path forward and continues 5000 units beyond its end before
   the next wait starts. Zero allows departure on the next tick. Pausing event
-  selection leaves trains running. The track mover starts at the entrance and
+  selection or losing a challenge leaves trains running. The track mover starts at the entrance and
   uses 1500 world units/s (**likely**). Cars follow in a straight line as above.
   The simulation checks the locomotive and each carriage against nearby mover
   footprints with a 100-unit height tolerance (**approximation**). A struck
@@ -3249,6 +3260,8 @@ Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy
   pairs `railgate_aI_N` with `railgate_bI_N`. The two sides can have
   `railgatelight_` lamps and `railgatearea_` virtual objects with the same suffixes.
   During a run, pedestrians following paths wait in the `railtrigger_I_N` strips.
+  Those already between the arms can finish crossing. Each moving arm
+  plays its own sound at its location.
   Every ten ticks the lamps turn red and each arm checks its own area. A person
   or vehicle in the way delays that arm. Closing changes the area to Barricade
   where the terrain types are available. Civilian drivers brake at its edge.
@@ -3260,7 +3273,8 @@ Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy
   through phase changes and gains `OF_USABLE`. The base engineer's `Use` takes
   ten seconds (an OpenEmery estimate, as for crossings). Interrupted work
   leaves the call open. Completion removes the flag and restores the current
-  signal colour. The other lamps and vehicle routing keep their normal phases.
+  signal colour. The other lamps keep their normal phases.
+  Drivers ignore the signal when the whole group is dark.
   A script can also close the event or queue a direct repair.
 - **Railway crossing failure** (`EFPEventRailwayCrossingFailure`). The director
   draws a train and then a pair. It cannot fail a crossing during a run. The
@@ -3286,8 +3300,8 @@ Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy
   Acceptance ends the countdown and the civilian leaves after ten seconds.
   Refusal adds `WaitingTimeIncrease` to the remaining `WaitingTime`. A jump pad
   stops the countdown during inflation and the rescue completes on landing.
-  A linked civilian must be released outside. The countdown checks for an
-  idle civilian once on expiry. An idle civilian falls at that point. OpenEmery
+  A linked civilian must be released outside. On expiry OpenEmery waits for
+  the civilian to become idle, then starts the fall. OpenEmery
   places them on the ground 150 units ahead immediately. Both rescue calls
   defer failure after death until cleanup (90% of the minimum cleanup wait).
 - **Railway rescue** (`EFPEventSuicideTrack`, `freeplay_track.cpp`). The director looks for
@@ -3301,8 +3315,8 @@ Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy
   rescuer also succeeds. The task fails if the person dies or disappears without rescue.
   **Approximations** include choosing among civilians already near a path, immediate
   scoring on rescue or loss, and testing the footprint of a moving track vehicle at
-  the person's height. The train schedule is independent of the call. The base-map test disables
-  ordinary placed paths to isolate which pedestrian the director sends to the tracks.
+  the person's height. The train schedule is independent of the call. The base-map check
+  leaves ordinary placed paths running.
 - **Bank robbery and hostage taking** (`freeplay_hostages.cpp`). The director
   picks an outdoor civilian whose prototype label matches the mod's
   `house_robbers` list and an unlocked open house named `bank` or `hostages`.
@@ -3312,7 +3326,8 @@ Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy
   become hostages. A dead hostage fails the standoff. Releasing the survivors
   restores their prior behaviours and clears only a megaphone flag added by
   this incident. The director allows one scene of each kind at a time.
-  The 60-second approach limit is an approximation. Banks need one resident.
+  OpenEmery reserves the participants during the approach while other
+  call types remain eligible. The 60-second approach limit is an approximation. Banks need one resident.
   A hostage site needs two, or one designated `house_person` as on the base
   map, where indoor pedestrian traffic is still missing.
 - **Bank exit.** After `TimeInBank` (default 15 seconds) the robber releases
@@ -3320,18 +3335,20 @@ Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy
   Arrest or removal resolves the call. Finishing the escape route fails it.
   A dead robber fails it after the same cleanup delay as a dead car thief.
 - **Getaway demand.** A hostage site accepts a megaphone. The initial window
-  is 300 seconds. A completed negotiation at that building shows
-  `ID_FLIGHT_CAR` and restarts the clock with `TimeFlightCar`. Expiry fails
+  is 300 seconds. The first completed negotiation at that building shows
+  `ID_FLIGHT_CAR` and restarts the clock with `TimeFlightCar` once. Expiry fails
   the call and the guard attacks the captives using normal combat rules.
   A stopped police getaway car (type 19) within 25 metres can be handed over
   even before negotiation. OpenEmery requires an empty, usable car and a
   `carescapepath*` on the map. The guard releases the captives and walks
-  outside to board. The car loses player control, becomes a one-seat gangster
+  outside to board. If boarding stalls for 60 seconds, OpenEmery sends the
+  guard on foot instead. The car loses player control, becomes a one-seat gangster
   getaway (type 28) and takes the nearest matching route. Its `rifle` child,
   if present, enables automatic fire while occupied. The original task stays
   open through pursuit and bailout. Escape fails it and removing a suspect
-  taken into custody succeeds. If the car disappears before boarding,
-  OpenEmery falls back to the pedestrian exit.
+  taken into custody succeeds. Boarding retries at most once per second.
+  If the car disappears or boarding takes a minute, OpenEmery falls back
+  to the pedestrian exit.
 - **Area hazards.** Earthquakes schedule house fires and injuries during the shake. Hail damages
   vehicles and injures people over ten seconds. An electrical fault stays live until a worker
   finishes using the box. Flash strikes can hit several people and fire points. Gas and bomb

@@ -310,11 +310,12 @@ Read by `codec::legacy::unit_prototype()` (`src/codec/src/legacy/units.cpp`) int
   followed by the end, a space or a digit, and does not contain "sign" (**likely**:
   base `hydrant01.e4p` is "Hydrant 1"; mods have "Hydrant 2", KH "Hydrant 2 open"; the
   signs "Hydrant Sign" and "Hydrantenschild" and KH's vehicle "Z Hydrant" are left out).
-  The original checks the first seven characters against "Hydrant". Whether signs
+  Whether signs
   also behave as usable hose connections in play is **unknown**.
 - Jump pads (**confirmed** for the two base equipment prototypes). The deployed cushion
   has `Name` equal to `Jump Pad 02`, ignoring case. `Jump Pad 01` is the packed model.
-  The filename and the name given to a map placement do not determine the equipment type.
+  The server also recognizes the placement prototype configured by
+  `deployed_jumppad` in `OpenEmery/compat.toml`. `packed_jumppad` supplies the folded clip.
 - The unit loader keeps placed objects and houses with flags, connectors, doors, animations,
   surface terrain or a recognized hydrant or jump pad name.
 

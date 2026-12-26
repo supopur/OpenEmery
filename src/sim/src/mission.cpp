@@ -28,7 +28,9 @@ std::string fold(std::string_view s) {
     return out;
 }
 
-bool same_ci(std::string_view a, std::string_view b) { return fold(a) == fold(b); }
+bool same_ci(std::string_view a, std::string_view b) {
+    return same_command_name(a, b);
+}
 
 CasualtyGroup group_of(PersonRole role) {
     switch (role) {
@@ -663,7 +665,7 @@ std::int32_t Simulation::mission_counter(std::string_view name) const {
             if (!m) return false;
             if (kind == Count::FreeBoats)
                 return role == model::vehicle_type::kRescueBoat && !m->loaded_on &&
-                       m->passengers.empty() && m->transports.empty();
+                       m->passengers.empty() && m->transports.empty() && !m->stretcher_patient;
             if (kind == Count::EmptyLoaders) return role == model::vehicle_type::kBulldozer && !m->loaded_on;
             const auto trailer = kind == Count::FreeTrailers ? model::vehicle_type::kBoatTrailer
                                                              : model::vehicle_type::kThwTrailer;

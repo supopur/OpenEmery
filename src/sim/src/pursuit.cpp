@@ -6,6 +6,7 @@
 #include "oe/model/vehicle_type.hpp"
 #include "oe/sim/simulation.hpp"
 #include "oe/sim/vec.hpp"
+#include "vehicle_geometry.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -195,15 +196,21 @@ bool Simulation::has_roadblock() const noexcept {
                        [&](ObjectId id) { return world_.exists(id); });
 }
 
+bool Simulation::hit_strip(const Mover& car) const {
+    const auto pos = world_.position(car.slot);
+    const auto body = mover_box(pos, car);
+    return std::ranges::any_of(roadblocks_, [&](ObjectId strip) {
+        const auto slot = world_.slot(strip);
+        const auto at = world_.position(slot);
+        if (std::abs(at.z - pos.z) > 60) return false;
+        const float length = world_.radius_xy(slot);
+        return overlaps(body, Obstacle{at.x, at.y, std::max(60.f, length), 10.f,
+                                        heading_of(world_.rotation(slot)), at.z, at.z + 10, strip});
+    });
+}
+
 void Simulation::update_pursuits() {
     std::erase_if(roadblocks_, [&](ObjectId id) { return !world_.exists(id); });
-    const auto hit_strip = [&](const Mover& car) {
-        const auto pos = world_.position(car.slot);
-        const float reach = car.params.length * 0.5f + 60.0f;
-        return std::ranges::any_of(roadblocks_, [&](ObjectId strip) {
-            return distance_xy(pos, world_.position(world_.slot(strip))) <= reach;
-        });
-    };
     // A free play route can cross an installed strip before anyone starts a pursuit.
     if (!roadblocks_.empty()) {
         for (const auto& [id, scene] : freeplay_.getaways) {

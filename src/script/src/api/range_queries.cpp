@@ -317,7 +317,11 @@ std::optional<Vec3> crane_approach(const sim::Simulation& s, const sim::Mover& c
                 return bridge::equal_ci(c.name, name);
             });
         };
-        const auto arm = child("arm"), hook = child("hook");
+        const auto& lists = s.compat_rules().lists;
+        const auto it = lists.find("crane_parts");
+        const bool configured = it != lists.end() && it->second.size() == 2;
+        const auto arm = child(configured ? it->second[0] : "arm");
+        const auto hook = child(configured ? it->second[1] : "hook");
         if (arm != unit->children.end() && hook != unit->children.end()) {
             const float length = sim::distance_xy(arm->position, hook->position);
             if (length < sim::kCraneReach) fixed = length;

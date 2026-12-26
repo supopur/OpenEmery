@@ -287,15 +287,19 @@ void Start()
         run(3);
         CHECK(sim.fire().energy(car) == 100);
     }
-    SUBCASE("worker has already started") {
+    SUBCASE("moving away during work preserves only the completed repair") {
         run(2);
         const float partial = sim.fire().energy(car);
         CHECK(partial > 100);
         CHECK(partial < 200);
         sim.execute(cmd::SetPosition{car, {2000, 0, 0}});
         run(4);
-        CHECK(sim.fire().energy(car) > 200);
-        CHECK(sim.fire().is_smoking(car));
+        CHECK(sim.fire().energy(car) == partial);
+    }
+    SUBCASE("scripted repair with empty hands returns no free case") {
+        run(8);
+        CHECK(sim.fire().energy(car) == 200);
+        CHECK(sim.equipment(sim.world().find_by_name("mechanic")) == 0);
     }
     SUBCASE("vehicle lost its remaining energy") {
         run(2);

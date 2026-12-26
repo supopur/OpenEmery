@@ -172,6 +172,39 @@ void Simulation::update_cleanup(const model::FreeplayParams& params) {
         if (world_.owner(m.slot) != kNoPlayer) players.push_back(world_.position(m.slot));
         if (m.vehicle) occupied.push_back(m.vehicle);
     }
+    // Only restore theft scenery, never a confiscated player vehicle. Wait
+    // for the original bay to clear and leave anyone handling a car alone.
+    std::erase_if(freeplay_.theft_parking, [&](const auto& entry) {
+        const auto& [old, parking] = entry;
+        if (parking.restore_at < 0 || time() < parking.restore_at) return false;
+        const auto* car = world_.mover(old);
+        if (car && (world_.owner(car->slot) != kNoPlayer || !car->passengers.empty() ||
+                    !car->transports.empty() || car->stretcher_patient || car->enclosed_person ||
+                    car->loaded_on || car->pulling || !car->actions.empty() || fire_.is_burning(old)))
+            return false;
+        const auto at = parking.spec.position;
+        const auto radius = c.delete_object_radius * kCleanupUnitsPerMetre;
+        if (std::ranges::any_of(players, [&](Vec3 p) {
+                return distance_xy(p, at) <= radius ||
+                       (car && distance_xy(p, world_.position(car->slot)) <= radius);
+            })) return false;
+        if (std::ranges::any_of(world_.movers(), [&](const Mover& other) {
+                return other.id != old && !(world_.flags(other.slot) & (kHidden | kUnplaced)) &&
+                       distance_xy(world_.position(other.slot), at) <
+                           world_.radius_xy(other.slot) + parking.spec.radius_xy;
+            })) return false;
+        if (car) apply(CommandMessage{kSystemPlayer, cmd::Remove{old}});
+        if (world_.exists(old)) return false;
+        const auto id = world_.create(parking.spec);
+        if (!id) return false;
+        auto& replacement = world_.ensure_mover(id, parking.params);
+        init_unit(replacement, parking.spec.prototype);
+        replacement.initially_parked = true;
+        replacement.max_passengers = parking.seats;
+        fire_.add_object(world_, id);
+        created_.push_back(id);
+        return true;
+    });
     std::map<ObjectId, double> due;
     std::vector<ObjectId> remove;
     const auto consider = [&](ObjectId id, float radius_metres) {
@@ -209,7 +242,19 @@ void Simulation::update_cleanup(const model::FreeplayParams& params) {
         if ((world_.flags(s) & kHidden) || (m && (m->vehicle || m->house))) continue;
         consider(p.id, c.killed_person_radius);
     }
+    std::erase_if(freeplay_.temporary_people, [&](ObjectId id) {
+        const auto* p = persons_.find(id);
+        const auto* m = world_.mover(id);
+        if (!p || !m || p->dead) return true;
+        if (p->injured || p->arrested || p->carried_by || p->led_by || p->fleeing || m->vehicle ||
+            !m->actions.empty() || world_.owner(m->slot) != kNoPlayer || freeplay_.reserved_for_rescue(id) ||
+            std::ranges::any_of(freeplay_.active_events, [&](const auto& ev) { return ev.target == id; }))
+            return false;
+        consider(id, c.delete_object_radius);
+        return false;
+    });
     for (const ObjectId id : remove) {
+        freeplay_.temporary_people.erase(id);
         due.erase(id);
         apply(CommandMessage{kSystemPlayer, cmd::Remove{id}});
     }
@@ -249,7 +294,8 @@ bool Simulation::apply_freeplay(const CommandMessage& msg) {
             for (const auto& w : setup_.freeplay_params->climate) {
                 if (w.name == c->state) {
                     freeplay_.weather = {w.name,  w.fog,         w.fog_red, w.fog_green,     w.fog_blue,
-                                         w.rain,  w.storm,       w.storm_speed, w.flash,     w.change_seconds};
+                                         w.rain,  w.storm,       w.storm_speed, w.flash,     w.change_seconds,
+                                         freeplay_.weather.hail, freeplay_.weather.flash_until};
                 }
             }
         }
@@ -296,6 +342,11 @@ bool Simulation::apply_freeplay(const CommandMessage& msg) {
         }
         if (auto drive = freeplay_.getaways.extract(c->id); !drive.empty()) {
             const auto car = drive.mapped().car;
+            if (auto slot = freeplay_.theft_parking.find(car); slot != freeplay_.theft_parking.end()) {
+                const auto wait = setup_.freeplay_params ? setup_.freeplay_params->cleanup.wait_min : 0;
+                slot->second.restore_at = time() + wait;
+            }
+            freeplay_.rescued.erase(drive.mapped().driver);
             freeplay_.wrecks.erase(car);
             if (!world_.exists(car)) object_flags_.erase(car);
             for (const auto id : drive.mapped().casualties) freeplay_.rescued.erase(id);
@@ -343,6 +394,7 @@ bool Simulation::apply_freeplay(const CommandMessage& msg) {
             }
             for (const auto person : scene.mapped().people) {
                 freeplay_.rescued.erase(person);
+                freeplay_.died.erase(person);
             }
             reset_accident(std::move(scene.mapped()));
         }
@@ -391,7 +443,12 @@ bool Simulation::apply_freeplay(const CommandMessage& msg) {
         }
         freeplay_.incidents.erase(c->id);
         freeplay_.flash_fires.erase(c->id);
-        freeplay_.casualties.erase(c->id);
+        if (auto people = freeplay_.casualties.extract(c->id)) {
+            for (const auto id : people.mapped()) {
+                freeplay_.rescued.erase(id);
+                freeplay_.died.erase(id);
+            }
+        }
         if (it->type == "EFPEventTrafficLightFailure") {
             repair_traffic_light(it->target);
         }
@@ -476,10 +533,10 @@ void Simulation::update_freeplay() {
 
     update_climate(params);
     update_cleanup(params);
+    update_freeplay_trains();
     if (freeplay_.over) return;
     if (freeplay_.earthquake) update_earthquake();
     if (freeplay_.hail) update_hail();
-    update_freeplay_trains();
     // The limits rise by TimeFactor each tick (the mode file's own comment).
     const float rise = params.rating.time_factor * static_cast<float>(tick_);
     const float limit = params.rating.upper_limit_hard + rise;
@@ -700,22 +757,16 @@ void Simulation::update_freeplay() {
         update_track_approach();
         if (!freeplay_.track || freeplay_.track->event) return;
     }
-    if (freeplay_.hostage_scene && !freeplay_.hostage_scene->event) {
-        update_hostage_entry(freeplay_.hostage_scene);
-        return;
+    // Approaches reserve one slot each. Only dispatch starts the gap between announcements.
+    const auto next_id = freeplay_.next_event_id;
+    for (auto* scene : {&freeplay_.hostage_scene, &freeplay_.bank_scene}) {
+        if (*scene && !(*scene)->event) update_hostage_entry(*scene);
+        if (freeplay_.next_event_id != next_id) return;
     }
-    if (freeplay_.bank_scene && !freeplay_.bank_scene->event) {
-        update_hostage_entry(freeplay_.bank_scene);
-        return;
-    }
-    if (freeplay_.car_theft) {
-        update_car_theft();
-        return;
-    }
-    if (freeplay_.pickpocket) {
-        update_pickpocket();
-        return;
-    }
+    if (freeplay_.car_theft) update_car_theft();
+    if (freeplay_.next_event_id != next_id) return;
+    if (freeplay_.pickpocket) update_pickpocket();
+    if (freeplay_.next_event_id != next_id) return;
     if (freeplay_.event_frequency_factor <= 0.0f) {
         return;
     }
@@ -735,7 +786,11 @@ void Simulation::update_freeplay() {
     const bool walking_to_water = freeplay_.water && !freeplay_.water->event;
     const bool awaiting_hail = freeplay_.hail && !freeplay_.hail->event;
     const bool awaiting_quake = freeplay_.earthquake && !freeplay_.earthquake->event;
-    const auto running = open + approaching + walking_to_water + awaiting_hail + awaiting_quake;
+    const bool taking_hostages = freeplay_.hostage_scene && !freeplay_.hostage_scene->event;
+    const bool entering_bank = freeplay_.bank_scene && !freeplay_.bank_scene->event;
+    const bool stealing = freeplay_.car_theft.has_value(), picking = freeplay_.pickpocket.has_value();
+    const auto running = open + approaching + walking_to_water + awaiting_hail + awaiting_quake +
+                         taking_hostages + entering_bank + stealing + picking;
     if (freeplay_.open_limit <= 3 && running >= freeplay_.open_limit) return;
 
     // Idle time starts when the last scene closes. The boost multiplies
@@ -784,11 +839,12 @@ void Simulation::update_freeplay() {
         freeplay_.attempted_event = true;
         const auto before = freeplay_.next_event_id;
         spawn_freeplay_event(*def);
-        if (freeplay_.next_event_id != before || freeplay_.pickpocket || freeplay_.car_theft ||
+        if (freeplay_.next_event_id != before || (!picking && freeplay_.pickpocket) ||
+            (!stealing && freeplay_.car_theft) ||
             (!awaiting_quake && freeplay_.earthquake) ||
             (!awaiting_hail && freeplay_.hail) ||
-            (freeplay_.hostage_scene && !freeplay_.hostage_scene->event) ||
-            (freeplay_.bank_scene && !freeplay_.bank_scene->event) ||
+            (!taking_hostages && freeplay_.hostage_scene && !freeplay_.hostage_scene->event) ||
+            (!entering_bank && freeplay_.bank_scene && !freeplay_.bank_scene->event) ||
             (!walking_to_water && freeplay_.water && !freeplay_.water->event) ||
             (!approaching && freeplay_.track && !freeplay_.track->event)) return;
     }
@@ -1016,7 +1072,7 @@ bool Simulation::accident_finished(const AccidentScene& scene, bool& success) {
 bool Simulation::available_getaway(const Mover& m, bool parked) const {
     if (world_.kind(m.slot) != ObjectKind::Vehicle || world_.owner(m.slot) != kNoPlayer ||
         (world_.flags(m.slot) & (kHidden | kUnplaced)) || m.loaded_on || m.enclosed_person ||
-        m.chasing || m.gave_up || m.airborne || !m.passengers.empty() || !m.transports.empty() ||
+        m.chasing || m.gave_up || m.airborne || m.stretcher_patient || !m.passengers.empty() || !m.transports.empty() ||
         !m.carried_objects.empty() || freeplay_.wrecks.contains(m.id) || freeplay_.breakdowns.contains(m.id) ||
         fire_.is_burning(m.id) || fire_.destroyed(m.id) || is_player_unit(m.id) ||
         rail_vehicle(setup_.compat, world_, m)) return false;

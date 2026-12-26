@@ -29,7 +29,7 @@ const ScriptSound* Simulation::find_sound(std::uint32_t id) const {
 
 bool Simulation::sound_playing(std::uint32_t id) const {
     const ScriptSound* s = find_sound(id);
-    return s && (s->loop || static_cast<double>(tick_ - s->start_tick) * dt_ < static_cast<double>(s->length));
+    return s && (s->loop || static_cast<double>(tick_ - s->start_tick) * base_dt_ < static_cast<double>(s->length));
 }
 
 bool Simulation::apply_sounds(const CommandMessage& msg) {
@@ -76,7 +76,8 @@ bool Simulation::apply_sounds(const CommandMessage& msg) {
                         return true; // it ended: scripts keep old handles
                     }
                     if constexpr (std::is_same_v<T, cmd::StopSound>) {
-                        if (it->object && sound_playing(it->id)) {
+                        const auto* owner = world_.mover(it->object);
+                        if (it->object && (!owner || owner->rotor_sound != it->id) && sound_playing(it->id)) {
                             world_.events().raise({"SoundEnded", it->object, {}, static_cast<int>(it->id),
                                                    0, 0.0f, {}, 0});
                         }
@@ -145,7 +146,7 @@ void Simulation::update_sounds() {
         auto play = [&](const char* suffix, float length, bool loop) {
             silence();
             if (length <= 0 || sounds_.size() >= kMaxScriptSounds) return;
-            std::string path = technical ? "mod:Audio/FX/Vehicles/Thwrotor" : "mod:Audio/FX/Vehicles/Rotor";
+            std::string path = technical ? kTechnicalRotorPrefix : kRotorPrefix;
             path += suffix;
             m.rotor_sound = next_sound_id();
             apply(CommandMessage{kSystemPlayer, cmd::PlaySound{std::move(path), at, true, loop, length, m.id}});
@@ -153,7 +154,9 @@ void Simulation::update_sounds() {
         if (m.rotor != next) {
             const char* clip = next == Phase::Starting ? "start" : next == Phase::Stopping ? "stop"
                                   : next == Phase::Flying ? "fly" : "still";
-            apply(CommandMessage{kSystemPlayer, cmd::SetObjectAnimation{m.id, cmd::AnimOp::Play, clip}});
+            const auto& current = world_.anim_state(m.id).animation;
+            if (current.empty() || current == "start" || current == "stop" || current == "fly" || current == "still")
+                apply(CommandMessage{kSystemPlayer, cmd::SetObjectAnimation{m.id, cmd::AnimOp::Play, clip}});
             if (next == Phase::Starting || next == Phase::Stopping) {
                 events_.push_back(event::RotorDust{m.id, at, time()});
                 if (next == Phase::Starting) play("02.wav", samples.start, false);
@@ -180,11 +183,13 @@ void Simulation::update_sounds() {
         }
         // Notify at the end of playback, before the client replication grace period.
         const auto ticks = tick_ - s.start_tick;
-        if (s.object && !s.loop && ticks > 0 && static_cast<double>(ticks - 1) * dt_ < s.length &&
-            static_cast<double>(ticks) * dt_ >= s.length) {
-            world_.events().raise({"SoundEnded", s.object, {}, static_cast<int>(s.id), 1, 0.0f, {}, 0});
+        if (s.object && !s.loop && ticks > 0 && static_cast<double>(ticks - 1) * base_dt_ < s.length &&
+            static_cast<double>(ticks) * base_dt_ >= s.length) {
+            const auto* owner = world_.mover(s.object);
+            if (!owner || owner->rotor_sound != s.id)
+                world_.events().raise({"SoundEnded", s.object, {}, static_cast<int>(s.id), 1, 0.0f, {}, 0});
         }
-        return !s.loop && static_cast<double>(ticks) * dt_ >= static_cast<double>(s.length + kScriptSoundLinger);
+        return !s.loop && static_cast<double>(ticks) * base_dt_ >= static_cast<double>(s.length + kScriptSoundLinger);
     });
 }
 

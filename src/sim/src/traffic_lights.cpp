@@ -220,6 +220,10 @@ float Simulation::red_light_ahead(Vec3 nose, Vec3 forward, float reach, float co
         }
         for (const SignalGroup& g : s.groups) {
             const bool mine = g.phase == s.phase;
+            // Stop lines without physical lamps still use the junction clock.
+            if (!g.lamps.empty() && std::ranges::none_of(g.lamps, [&](ObjectId lamp) {
+                    return world_.exists(lamp) && !freeplay_.failed_traffic_lights.contains(lamp);
+                })) continue;
             if (mine && s.step == 0) {
                 continue;
             }

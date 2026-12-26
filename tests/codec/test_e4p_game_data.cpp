@@ -15,7 +15,9 @@
 
 TEST_CASE("all base game prototypes read and round-trip" * doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
     using namespace oe::codec::legacy;
-    auto mount = oe::vfs::DirectoryMount::open(std::filesystem::path(std::getenv("OE_GAME_DIR")) / "Data");
+    auto root = std::filesystem::path(std::getenv("OE_GAME_DIR"));
+    if (std::filesystem::is_directory(root / "Data")) root /= "Data";
+    auto mount = oe::vfs::DirectoryMount::open(root);
     REQUIRE(mount.ok());
     oe::vfs::Vfs vfs;
     vfs.add_mount("base", std::move(*mount));
@@ -96,7 +98,9 @@ TEST_CASE("base helicopter prototypes supply airframe shapes for spawned units" 
 }
 
 TEST_CASE("base game jump pad clips and clearance" * doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
-    auto mount = oe::vfs::DirectoryMount::open(std::filesystem::path(std::getenv("OE_GAME_DIR")) / "Data");
+    auto root = std::filesystem::path(std::getenv("OE_GAME_DIR"));
+    if (std::filesystem::is_directory(root / "Data")) root /= "Data";
+    auto mount = oe::vfs::DirectoryMount::open(root);
     REQUIRE(mount.ok());
     oe::vfs::Vfs vfs;
     vfs.add_mount("base", std::move(*mount));
@@ -105,7 +109,8 @@ TEST_CASE("base game jump pad clips and clearance" * doctest::skip(std::getenv("
         if (!data) return std::nullopt;
         return std::move(*data);
     };
-    const auto profile = oe::codec::legacy::jump_pad_profile(read, "mod:Prototypes/Objects/Equipment/jumppad02.e4p");
+    const auto profile = oe::codec::legacy::jump_pad_profile(
+        read, "mod:Prototypes/Objects/Equipment/jumppad02.e4p", "mod:Prototypes/Objects/Equipment/jumppad01.e4p");
     CHECK_FALSE(profile.packed_model.empty());
     REQUIRE(profile.shapes.size() == 1);
     CHECK(profile.pad_height == doctest::Approx(137.102));

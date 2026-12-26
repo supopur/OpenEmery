@@ -1,4 +1,5 @@
 #include "oe/model/vehicle_type.hpp"
+#include "oe/sim/crew.hpp"
 #include "oe/sim/simulation.hpp"
 
 #include <bit>
@@ -125,7 +126,8 @@ bool Simulation::is_decontaminating(ObjectId vehicle) const {
 bool Simulation::board_dekon(Mover& vehicle, Mover& entrant, const PersonState& person) {
     // A clean dog handler with a linked person uses a crew seat.
     const ObjectId companion = person.carrying ? person.carrying : person.leading;
-    const bool crew = person.leading && !person.contamination && world_.find_command(entrant.slot, "SendDog");
+    const bool crew = person.leading && !person.contamination &&
+                      has_crew_command(world_, entrant.slot, setup_.compat, "handler_orders", {"SendDog"});
     // Check both spaces before detaching anyone, including the handler case.
     const auto places = companion ? 2u : 1u;
     if (vehicle.transports.size() + places > vehicle.max_transports ||

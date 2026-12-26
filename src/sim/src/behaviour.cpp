@@ -117,6 +117,9 @@ void Simulation::apply_behaviour(const cmd::SetPersonBehaviour& c) {
             }
             if (hs != World::kNoSlot) {
                 m->house = c.house;
+                for (auto& pad : jumppads_) {
+                    if (pad.house == m->house) pad.check_occupants = true;
+                }
                 world_.set_flags(m->slot, world_.flags(m->slot) | kInHouse);
             } else if (m->house) {
                 m->house = kNoObject;

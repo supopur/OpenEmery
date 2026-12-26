@@ -95,8 +95,13 @@ bool Simulation::track_rescue_finished(bool& success) {
         success = false;
         return true;
     }
-    if (std::ranges::any_of(world_.movers(), [&](const Mover& train) {
-            return train_overlaps(world_, train, pos);
+    QueryFilter filter;
+    filter.kinds = kQueryVehicles;
+    query_radius(world_, pos, std::max(300.f, world_.spatial().max_reach(SpatialGroup::Vehicle)),
+                 filter, incident_hits_);
+    if (std::ranges::any_of(incident_hits_, [&](const QueryHit& hit) {
+            const auto* train = world_.mover(hit.id);
+            return train && train_overlaps(world_, *train, pos);
         })) {
         apply(CommandMessage{kSystemPlayer, cmd::KillPerson{scene.person, InjuryReason::Energy}});
         success = false;

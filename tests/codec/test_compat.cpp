@@ -18,6 +18,7 @@ bridge_segment = "mod:segment.e4p"
 bridge_segment_length = 200
 bridge_segment_height = 12.5
 deployed_jumppad = "mod:pad"
+packed_jumppad = "mod:folded"
 door_close_sound = "mod:door.wav"
 [default_transports]
 400 = 8
@@ -47,6 +48,7 @@ at_trigger_prototype = "part02"
     CHECK(r.bridge_segment_length == 200);
     CHECK(r.bridge_segment_height == 12.5f);
     CHECK(r.deployed_jumppad == "mod:pad");
+    CHECK(r.packed_jumppad == "mod:folded");
     CHECK(r.door_close_sound == "mod:door.wav");
     CHECK(r.default_transports.at(400) == 8);
     CHECK(r.max_open_events.at("SomeEvent") == 2);

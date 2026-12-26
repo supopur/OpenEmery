@@ -756,6 +756,20 @@ TEST_CASE("nav_mesh scripted flight stays marked and takes a walkable route to t
     CHECK(end.x <= 1024);
 }
 
+TEST_CASE("nav_mesh validates triangle lists before applying their height bounds") {
+    oe::sim::NavMesh::WalkMesh mesh;
+    mesh.vertices = {{0, 0, 0}, {0, 1, 0}, {1, 1, 0}};
+    mesh.indices = {0, 1, 2};
+    CHECK(mesh.valid());
+    mesh.indices[2] = 3;
+    CHECK_FALSE(mesh.valid());
+    mesh.indices.pop_back();
+    CHECK_FALSE(mesh.valid());
+    mesh.indices.push_back(2);
+    mesh.vertices[0].z = 1e9f;
+    CHECK_FALSE(mesh.valid());
+}
+
 TEST_CASE("nav_mesh batched crowd orders resolve distinct standing spots before routing") {
     using namespace oe::sim;
     Simulation sim(flat_map(), SimSetup{});

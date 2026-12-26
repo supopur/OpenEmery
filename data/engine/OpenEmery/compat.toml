@@ -10,6 +10,7 @@ bridge_segment = "mod:Prototypes/Vehicles/TEC/fgrb_ponton_super.e4p"
 # (likely: read off the model).
 bridge_segment_length = 225
 bridge_segment_height = 34
+packed_jumppad = "mod:Prototypes/Objects/Equipment/jumppad01.e4p"
 deployed_jumppad = "mod:Prototypes/Objects/Equipment/jumppad02.e4p"
 door_close_sound = "mod:Audio/FX/Vehicles/CarDoorClose.wav"
 
@@ -23,6 +24,12 @@ door_close_sound = "mod:Audio/FX/Vehicles/CarDoorClose.wav"
 EFPEventCarTheft = 1
 
 [lists]
+# Live assignments used by squad lists, rescue helicopters and decontamination.
+police_commands = ["Arrest", "Aim", "ScoutHouse", "Negotiate", "Shoot"]
+repair_commands = ["Repair"]
+handler_orders = ["SendDog"]
+# Attachment names for the stowed boom length estimate.
+crane_parts = ["arm", "hook"]
 # Window rescue actors, selected from the prototypes available on this map.
 window_civilians = [
     "mod:Prototypes/Persons/Civil/civildocker01.e4p",

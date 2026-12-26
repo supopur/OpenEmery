@@ -29,6 +29,11 @@ using namespace oe::sim;
 
 namespace {
 
+std::filesystem::path game_data() {
+    const std::filesystem::path root = std::getenv("OE_GAME_DIR");
+    return std::filesystem::is_directory(root / "Data") ? root / "Data" : root;
+}
+
 std::optional<vfs::Vfs> mount(const std::filesystem::path& dir) {
     auto m = vfs::DirectoryMount::open(dir);
     if (!m.ok()) {
@@ -128,7 +133,7 @@ void drive_everyone(const Loaded& l, std::size_t min_streets) {
 } // namespace
 
 TEST_CASE("sim: the base game's maps" * doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
-    auto v = mount(std::filesystem::path(std::getenv("OE_GAME_DIR")) / "Data");
+    auto v = mount(game_data());
     REQUIRE(v);
     auto types = codec::legacy::read_terrain_types(*v->read("Specs/terrain.xml"));
     REQUIRE(types.ok());
@@ -173,7 +178,7 @@ TEST_CASE("sim: the test mods' freeplay maps" *
 
 TEST_CASE("sim queries: on the base game's freeplay map" *
           doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
-    auto v = mount(std::filesystem::path(std::getenv("OE_GAME_DIR")) / "Data");
+    auto v = mount(game_data());
     REQUIRE(v);
     auto l = load(*v, "Maps/freeplay.e4m");
     REQUIRE(l);
@@ -300,7 +305,7 @@ TEST_CASE("sim freeplay: prepared accident layouts in base, BFERF and KH" *
             }
         }
     };
-    check(std::filesystem::path(std::getenv("OE_GAME_DIR")) / "Data", 12, 20);
+    check(game_data(), 12, 20);
     check(mods_dir() / "BFERF v1.0.2", 28, 50);
     check(mods_dir() / "Kralovske Hradiste mod", 0, 0);
 }
@@ -309,7 +314,7 @@ TEST_CASE("sim traffic: vehicle paths keep their own lanes without a street grap
           doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
     // Isolate each traffic stream from queues, signals and parked vehicles. The
     // path must give a car a continuous lane even when there are no streets.
-    for (const auto& dir : {std::filesystem::path(std::getenv("OE_GAME_DIR")) / "Data",
+    for (const auto& dir : {game_data(),
                             mods_dir() / "Kralovske Hradiste Next Gen", mods_dir() / "BFERF v1.0.2"}) {
         if (!std::filesystem::exists(dir)) {
             MESSAGE("skipped, not found: ", dir);
@@ -373,7 +378,7 @@ TEST_CASE("sim traffic: vehicle paths keep their own lanes without a street grap
 
 TEST_CASE("sim: campaign debris covers flagged casualties in missions 4 and 17" *
           doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
-    auto v = mount(std::filesystem::path(std::getenv("OE_GAME_DIR")) / "Data");
+    auto v = mount(game_data());
     REQUIRE(v);
     const auto check = [&](const char* path, const char* name, int expected) {
         auto level = load(*v, path);
@@ -398,7 +403,7 @@ TEST_CASE("sim: Montana mutual aid drives from spawn05 onto CR70" *
           doctest::skip(std::getenv("OE_GAME_DIR") == nullptr || montana_dir().empty())) {
     auto montana = vfs::DirectoryMount::open(montana_dir());
     REQUIRE(montana.ok());
-    auto v = mount(std::filesystem::path(std::getenv("OE_GAME_DIR")) / "Data");
+    auto v = mount(game_data());
     REQUIRE(v);
     v->add_mount("mod", std::move(*montana));
     auto data = load(*v, "Maps/00_missionscript_freeplay.e4m");
@@ -450,7 +455,7 @@ TEST_CASE("sim: Montana mutual aid drives from spawn05 onto CR70" *
 
 TEST_CASE("sim freeplay: base shoplifting sends the thief out on an escape path" *
           doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
-    auto v = mount(std::filesystem::path(std::getenv("OE_GAME_DIR")) / "Data");
+    auto v = mount(game_data());
     REQUIRE(v);
     auto data = load(*v, "Maps/freeplay.e4m");
     REQUIRE(data);
@@ -483,13 +488,12 @@ TEST_CASE("sim freeplay: base shoplifting sends the thief out on an escape path"
 
 TEST_CASE("sim freeplay: base railway rescue uses a placed pedestrian and a track approach" *
           doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
-    auto v = mount(std::filesystem::path(std::getenv("OE_GAME_DIR")) / "Data");
+    auto v = mount(game_data());
     REQUIRE(v);
     auto data = load(*v, "Maps/freeplay.e4m");
     REQUIRE(data);
     SimSetup setup;
     setup.freeplay = true;
-    setup.start_placed_paths = false;
     setup.person_traits = codec::legacy::person_traits;
     auto& fp = setup.freeplay_params.emplace();
     fp.initial_event_wait_duration = 0;
@@ -521,7 +525,7 @@ TEST_CASE("sim freeplay: base railway rescue uses a placed pedestrian and a trac
 
 TEST_CASE("sim freeplay: base train runs on its named track with both carriages" *
           doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
-    auto v = mount(std::filesystem::path(std::getenv("OE_GAME_DIR")) / "Data");
+    auto v = mount(game_data());
     REQUIRE(v);
     auto data = load(*v, "Maps/freeplay.e4m");
     REQUIRE(data);
@@ -547,7 +551,7 @@ TEST_CASE("sim freeplay: base train runs on its named track with both carriages"
 
 TEST_CASE("sim: Montana barricaded suspect enters a populated ground floor and stays under the roof" *
           doctest::skip(std::getenv("OE_GAME_DIR") == nullptr || montana_dir().empty())) {
-    auto v = mount(std::filesystem::path(std::getenv("OE_GAME_DIR")) / "Data");
+    auto v = mount(game_data());
     REQUIRE(v);
     auto mod = vfs::DirectoryMount::open(montana_dir());
     REQUIRE(mod.ok());
@@ -601,7 +605,7 @@ TEST_CASE("sim: Montana barricaded suspect enters a populated ground floor and s
 
 TEST_CASE("sim freeplay: base railway crossing selects a numbered pair and leaves its neighbours working" *
           doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
-    auto v = mount(std::filesystem::path(std::getenv("OE_GAME_DIR")) / "Data");
+    auto v = mount(game_data());
     REQUIRE(v);
     auto data = load(*v, "Maps/freeplay.e4m");
     REQUIRE(data);
@@ -642,7 +646,7 @@ TEST_CASE("sim freeplay: base railway crossing selects a numbered pair and leave
 
 TEST_CASE("sim freeplay: base hostage sites use placed residents and an actual door crossing" *
           doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
-    auto v = mount(std::filesystem::path(std::getenv("OE_GAME_DIR")) / "Data");
+    auto v = mount(game_data());
     REQUIRE(v);
     auto data = load(*v, "Maps/freeplay.e4m");
     REQUIRE(data);
@@ -707,7 +711,7 @@ TEST_CASE("sim freeplay: base hostage sites use placed residents and an actual d
 
 TEST_CASE("sim freeplay: base car theft uses a marked parking spot and a civilian prototype label" *
           doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
-    auto v = mount(std::filesystem::path(std::getenv("OE_GAME_DIR")) / "Data");
+    auto v = mount(game_data());
     REQUIRE(v);
     auto data = load(*v, "Maps/freeplay.e4m");
     REQUIRE(data);
@@ -750,7 +754,7 @@ TEST_CASE("sim freeplay: base car theft uses a marked parking spot and a civilia
 
 TEST_CASE("sim freeplay: base water approaches and upper windows use the authored locations" *
           doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
-    auto v = mount(std::filesystem::path(std::getenv("OE_GAME_DIR")) / "Data");
+    auto v = mount(game_data());
     REQUIRE(v);
     auto data = load(*v, "Maps/freeplay.e4m");
     REQUIRE(data);
@@ -795,6 +799,26 @@ TEST_CASE("sim freeplay: base water approaches and upper windows use the authore
         sim.write_snapshot(snap);
         REQUIRE(snap.find(person));
         CHECK((snap.find(person)->flags & kHidden) == 0);
+    }
+    SUBCASE("the director dispatches with normal map traffic and the original residents") {
+        event.name = "EFPEventSuicideDrowning";
+        // Add an eligible pedestrian by the river. Keep the residents, placed
+        // routes and traffic running while the director makes its own draw.
+        Simulation sim(data->map, setup);
+        const auto& paths = sim.paths();
+        const auto path = std::ranges::find(paths, "drowning01", &Simulation::MapPath::name);
+        REQUIRE(path != paths.end());
+        REQUIRE(path->points.size() > 1);
+        const auto start = path->points[path->points.size() - 2];
+        sim.execute(cmd::Spawn{ObjectKind::Person, "", "", start, 0, kNoPlayer});
+        for (int i = 0; i < 1800 && sim.freeplay_events().empty(); ++i) sim.tick();
+        REQUIRE(sim.freeplay_events().size() == 1);
+        const auto id = sim.freeplay_events().front().target;
+        sim.execute(cmd::SetEventFrequency{0});
+        for (int i = 0; i < 40; ++i) sim.tick();
+        REQUIRE(sim.persons().find(id));
+        CHECK(sim.persons().find(id)->drowning());
+        CHECK(sim.inside_water(id));
     }
     SUBCASE("a civilian walks the last stretch of a riverside path before jumping") {
         event.name = "EFPEventSuicideDrowning";

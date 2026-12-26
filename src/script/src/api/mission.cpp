@@ -419,7 +419,7 @@ bool IsCivilianInTrigger(const char* name, unsigned int typeMask, bool injured_o
             if (person->role == sim::PersonRole::Civilian && (!injured_only || person->injured)) return true;
         } else if (s->world().kind(s->world().slot(id)) == sim::ObjectKind::Vehicle) {
             const auto* mover = s->world().mover(id);
-            if (!squad_vehicle(*s, id) || (mover && !mover->transports.empty())) return true;
+            if (!squad_vehicle(*s, id) || (mover && (mover->stretcher_patient || !mover->transports.empty()))) return true;
         }
     }
     return false;

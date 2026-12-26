@@ -549,6 +549,14 @@ NavMesh::~NavMesh() = default;
 NavMesh::NavMesh(NavMesh&&) noexcept = default;
 NavMesh& NavMesh::operator=(NavMesh&&) noexcept = default;
 
+bool NavMesh::WalkMesh::valid() const {
+    if (vertices.empty() || indices.empty() || indices.size() % 3 != 0) return false;
+    const auto bounded = [](float v) { return std::abs(v) <= 1'000'000; };
+    return std::ranges::all_of(vertices, [&](Vec3 v) {
+        return bounded(v.x) && bounded(v.y) && bounded(v.z);
+    }) && std::ranges::all_of(indices, [&](auto index) { return index < vertices.size(); });
+}
+
 NavMesh NavMesh::build(const model::Map& map, const Options& options) {
     const auto& hf = map.terrain;
     if (hf.width < 2 || hf.height < 2 || hf.heights.size() != std::size_t{hf.width} * hf.height ||
@@ -589,14 +597,8 @@ NavMesh NavMesh::build(const model::Map& map, const Options& options) {
             }
         }
     }
-    auto mesh_valid = [&](const WalkMesh& m) {
-        return std::all_of(m.vertices.begin(), m.vertices.end(), [&](const Vec3& v) {
-            return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z) &&
-                   valid(v.x) && valid(v.y) && valid(v.z);
-        });
-    };
     for (const auto& m : options.meshes) {
-        if (!mesh_valid(m)) {
+        if (!m.valid()) {
             continue;
         }
         for (const auto& v : m.vertices) {
@@ -653,19 +655,7 @@ NavMesh NavMesh::build(const model::Map& map, const Options& options) {
     impl->ny = ny;
     impl->inputs.resize(nx * ny);
     for (const auto& m : options.meshes) {
-        if (!mesh_valid(m) || m.vertices.empty() || m.indices.size() < 3 || m.indices.size() % 3 != 0) {
-            continue;
-        }
-        bool indices_ok = true;
-        for (const std::uint32_t idx : m.indices) {
-            if (idx >= m.vertices.size()) {
-                indices_ok = false;
-                break;
-            }
-        }
-        if (!indices_ok) {
-            continue;
-        }
+        if (!m.valid()) continue;
         float min_x = m.vertices.front().x, max_x = min_x;
         float min_y = m.vertices.front().y, max_y = min_y;
         for (const auto& v : m.vertices) {

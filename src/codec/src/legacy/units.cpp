@@ -541,7 +541,8 @@ Result<std::unordered_map<std::string, int>> read_vehicle_speeds(ByteView data) 
     return out;
 }
 
-model::JumpPadProfile jump_pad_profile(const FileReader& read, const std::string& deployed) {
+model::JumpPadProfile jump_pad_profile(const FileReader& read, const std::string& deployed,
+                                       const std::string& folded) {
     model::JumpPadProfile profile;
     if (deployed.empty()) return profile;
 
@@ -590,7 +591,7 @@ model::JumpPadProfile jump_pad_profile(const FileReader& read, const std::string
         }
     };
     load(deployed, false);
-    load("mod:Prototypes/Objects/Equipment/jumppad01.e4p", true);
+    if (!folded.empty()) load(folded, true);
     float put_speed = 1, lift_speed = 1;
     if (const auto data = read("mod:Specs/animationinfo.xml")) {
         const auto doc = read_legacy_xml(*data);
@@ -736,13 +737,19 @@ struct ChildProto {
     model::PropertyDocument doc;
     model::UnitPrototype unit;
 };
-using ChildCache = std::unordered_map<std::string, std::shared_ptr<const ChildProto>>; // null: unreadable
+struct ChildCache {
+    std::unordered_map<std::string, std::shared_ptr<const ChildProto>> prototypes; // null if unreadable
+    struct Timing {
+        float start = 0, stop = 0;
+    };
+    std::unordered_map<std::string, Timing> rotors;
+};
 // Attached prototypes one vehicle may hold: a few files that each list many could ask for millions.
 constexpr int kMaxAttached = 1024;
 
 const ChildProto* child_prototype(const FileReader& read, const std::string& file, const std::string& key,
                                   ChildCache& cache) {
-    const auto [it, fresh] = cache.try_emplace(key);
+    const auto [it, fresh] = cache.prototypes.try_emplace(key);
     if (fresh) {
         if (auto doc = read_prototype_tree(read, file)) {
             model::UnitPrototype unit = unit_prototype(*doc);
@@ -754,24 +761,34 @@ const ChildProto* child_prototype(const FileReader& read, const std::string& fil
 
 // Rotor clips may live on the aircraft body or a separate animated child.
 // Only a mesh with a flight loop controls the timing of the flight action.
-void read_rotor_times(const FileReader& read, const model::PropertyNode& proto, model::UnitPrototype& out) {
-    const auto path = proto.get_string("ModelName");
-    if (!path || path->empty()) return;
-    const auto bytes = read(*path);
-    if (!bytes) return;
+ChildCache::Timing rotor_times(const FileReader& read, const std::string& path) {
+    const auto bytes = read(path);
+    if (!bytes) return {};
     const auto mesh = read_v3o(*bytes);
     if (!mesh || !std::ranges::any_of(mesh->morph_animations, [](const auto& clip) {
             return equal_ci(clip.name, "fly");
-        })) return;
+        })) return {};
+    ChildCache::Timing timing;
     for (const auto& clip : mesh->morph_animations) {
         const bool start = equal_ci(clip.name, "start");
         if (!start && !equal_ci(clip.name, "stop")) continue;
         double ms = 0;
         for (const auto& key : clip.keys) ms += key.duration_ms;
         if (!(ms > 0 && ms <= 120000)) continue;
-        auto& seconds = start ? out.rotor_start_seconds : out.rotor_stop_seconds;
+        auto& seconds = start ? timing.start : timing.stop;
         seconds = std::max(seconds, static_cast<float>(ms / 1000));
     }
+    return timing;
+}
+
+void read_rotor_times(const FileReader& read, const model::PropertyNode& proto, model::UnitPrototype& out,
+                      ChildCache& cache) {
+    const auto path = proto.get_string("ModelName");
+    if (!path || path->empty()) return;
+    const auto [it, fresh] = cache.rotors.try_emplace(lower(*path));
+    if (fresh) it->second = rotor_times(read, *path);
+    out.rotor_start_seconds = std::max(out.rotor_start_seconds, it->second.start);
+    out.rotor_stop_seconds = std::max(out.rotor_stop_seconds, it->second.stop);
 }
 
 // `instantiated`: every attachment on the way here is on at the start.
@@ -827,7 +844,7 @@ void merge_children_recursive(const FileReader& read, const model::PropertyNode&
             // Spawned vehicles can show optional children even when the map
             // default is off. Bound extra mesh reads for deeply nested mods.
             if (out.flying() && budget >= kMaxAttached - 32)
-                read_rotor_times(read, *child_proto, out);
+                read_rotor_times(read, *child_proto, out, cache);
             if (target_child) {
                 target_child->carries |= cu.carries;
                 for (const std::string& cmd : cu.commands) {
@@ -868,7 +885,7 @@ void merge_child_unit_prototypes(const FileReader& read, const model::PropertyDo
     if (!proto) {
         return;
     }
-    if (out.flying()) read_rotor_times(read, *proto, out);
+    if (out.flying()) read_rotor_times(read, *proto, out, cache);
     std::vector<std::string> visiting{lower(path)};
     int budget = kMaxAttached;
     merge_children_recursive(read, *proto, Mat4::identity(), 0, {}, nullptr, true, out, visiting, cache, budget);

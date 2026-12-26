@@ -38,8 +38,7 @@ TEST_CASE("campaign: Mission 16 festival objectives with forced setup" *
         scene.teleport(ff, scene.at(rw));
         order(scene, ff, "GetJumppad", rw);
         REQUIRE(scene.until([&] { return s.equipment(ff) == model::kEquipJumppad; }, 250));
-        // Approach from beside the target so the scripted retreat has a direction.
-        scene.teleport(ff, {pad->x + 100, pad->y, pad->z});
+        scene.teleport(ff, *pad);
         order(scene, ff, "UseJumppad", pylon);
         REQUIRE(scene.until([&] {
             const auto& actions = world.mover(ff)->actions;

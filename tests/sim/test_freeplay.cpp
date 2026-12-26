@@ -159,6 +159,14 @@ TEST_CASE("sim freeplay: the weather walks the climate's chain") {
     Simulation sim(setup);
     sim.tick();
     CHECK(sim.weather().name == "fair");
+    sim.execute(cmd::SetAtmosphere{0, {1, 1, 1}, true});
+    sim.execute(cmd::FlashNow{});
+    const auto until = sim.weather().flash_until;
+    REQUIRE(until > sim.time());
+    sim.execute(cmd::SetWeather{"rain"});
+    CHECK(sim.weather().hail);
+    CHECK(sim.weather().flash_until == until);
+    sim.execute(cmd::SetWeather{"fair"});
     for (int i = 0; i < 2 * setup.tick_rate + 2; ++i) {
         sim.tick();
     }
@@ -1090,6 +1098,13 @@ TEST_CASE("sim freeplay: water rescue starts at the bank and stays open through 
     CHECK(sim.freeplay_events().front().target == person);
     CHECK(sim.freeplay_events().front().position.y == doctest::Approx(200));
     CHECK_FALSE(sim.persons().find(person)->drowning());
+    SUBCASE("cancelling the jump cannot leave a permanent rescue on dry land") {
+        sim.execute(cmd::ClearActions{person});
+        sim.tick();
+        CHECK(sim.freeplay_events().empty());
+        CHECK(sim.freeplay_score() == -4);
+        return;
+    }
     run_rescue(sim, 1);
     REQUIRE(sim.persons().find(person)->drowning());
     CHECK(sim.persons().find(person)->injured);
@@ -1217,13 +1232,18 @@ TEST_CASE("sim freeplay: window rescue waits for a civilian to be released outsi
     sim.execute(cmd::SetEventFrequency{0});
     REQUIRE(sim.freeplay_events().size() == 1);
     const auto person = sim.freeplay_events().front().target;
-    SUBCASE("a busy civilian does not fall after finishing the action") {
+    SUBCASE("a wait defers expiry until the civilian is idle") {
         sim.execute(cmd::Wait{person, 3, ActionInsert::NewList});
-        run_rescue(sim, 4);
-        REQUIRE(w.exists(person));
-        CHECK(w.mover(person)->actions.empty());
+        run_rescue(sim, 2.5f);
+        REQUIRE(sim.persons().find(person));
         CHECK_FALSE(sim.persons().find(person)->dead);
-        CHECK(sim.freeplay_events().size() == 1);
+        run_rescue(sim, 0.6f);
+        REQUIRE(sim.persons().find(person));
+        CHECK(sim.persons().find(person)->dead);
+        run_rescue(sim, setup.freeplay_params->cleanup.wait_min + 1);
+        CHECK(sim.freeplay_events().empty());
+        CHECK(sim.freeplay_score() == -120);
+        return;
     }
     SUBCASE("the rescuer links the civilian before time expires") {}
     const auto rescuer = w.next_id();
@@ -1885,6 +1905,10 @@ TEST_CASE("sim freeplay: electric shock needs a named box and a four second Use 
         use.kind = OrderKind::Use;
         use.target = box;
         sim.execute(use);
+        sim.tick();
+        CHECK(sim.world().mover(engineer)->actions.empty());
+        sim.execute(cmd::SetEquipment{engineer, model::kEquipThwCase});
+        sim.execute(use);
         run_rescue(sim, 3.5f);
         CHECK(sim.object_flags(box) == 132);
         sim.execute(cmd::SetPosition{outside, {0, 10, 0}});
@@ -2041,6 +2065,13 @@ TEST_CASE("sim freeplay: car theft dispatches only after boarding and follows th
         CHECK(sim.freeplay_events().empty());
         CHECK(sim.freeplay_score() == -def.worth);
         CHECK(sim.money() == -70);
+        run_rescue(sim, 4);
+        const auto parked = sim.world().find_by_name("StolenCar");
+        REQUIRE(sim.world().mover(parked));
+        CHECK(parked != car);
+        CHECK(sim.world().mover(parked)->initially_parked);
+        CHECK(sim.world().mover(parked)->max_passengers == seats);
+        CHECK(sim.vehicle_type(parked) != model::vehicle_type::kGangsterGetaway);
     }
 }
 
@@ -2398,6 +2429,7 @@ TEST_CASE("sim freeplay: traffic light failure disables a signal lamp and resolv
     cmd::PushOrder order;
     order.object = engineer;
     order.target = lamp;
+    sim.execute(cmd::SetEquipment{engineer, model::kEquipThwCase});
     SUBCASE("a scripted repair") {
         order.kind = OrderKind::Repair;
         sim.execute(order);

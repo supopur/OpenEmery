@@ -46,6 +46,7 @@ class NavMesh {
         std::vector<Vec3> vertices;
         std::vector<std::uint32_t> indices; // triangle list (3 indices per triangle)
         bool walkable = true;               // true: slope-filtered surface; false: unwalkable blocker
+        bool valid() const;
     };
     struct Options {
         const model::TerrainTypes* terrain_types = nullptr;

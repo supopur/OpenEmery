@@ -168,7 +168,13 @@ bool Simulation::rescue_finished(const ActiveFreeplayEvent& event, bool& success
         success = false;
         return remove_dead_after_delay(id, fail_at);
     }
-    if (water || p->injured || p->carried_by || p->led_by || m->vehicle) return false;
+    if (p->injured || p->carried_by || p->led_by || m->vehicle) return false;
+    if (water) {
+        // Dispatch starts at the bank. A script can cancel the jump before splashdown.
+        if (jumping(*m) || p->drowning()) return false;
+        success = false;
+        return true;
+    }
 
     auto& scene = *freeplay_.window;
     if (!m->house) return !jumping(*m);
@@ -181,11 +187,11 @@ bool Simulation::rescue_finished(const ActiveFreeplayEvent& event, bool& success
         apply(CommandMessage{kSystemPlayer, cmd::Remove{id}});
         return true;
     }
-    if (house_jumppad(scene.house)) scene.deadline = 0;
+    if (house_jumppad(scene.house)) return false;
     if (scene.deadline > 0 && time() >= scene.deadline) {
-        // Expiry checks the queue once. It does not schedule another attempt after a rescue action.
-        scene.deadline = 0;
+        // A temporary order can defer the fall, but cannot cancel the deadline.
         if (!m->actions.empty()) return false;
+        scene.deadline = 0;
         const auto at = world_.position(m->slot);
         const auto angle = heading_of(world_.rotation(m->slot));
         Vec3 landing{at.x + 150 * std::cos(angle), at.y + 150 * std::sin(angle), 0};
@@ -212,6 +218,7 @@ void Simulation::close_window_rescue() {
             apply(CommandMessage{kSystemPlayer, cmd::SetPersonBehaviour{
                 scene.person, cmd::BehaviourSetting::Behaviour, 0, false, {}}});
     }
+    if (world_.exists(scene.person)) freeplay_.temporary_people.insert(scene.person);
     freeplay_.rescued.erase(scene.person);
     freeplay_.window.reset();
 }

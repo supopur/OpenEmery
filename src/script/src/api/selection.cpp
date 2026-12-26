@@ -3,6 +3,7 @@
 #include "api/bridge.hpp"
 
 #include "legacy_api.hpp"
+#include "oe/sim/crew.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -44,11 +45,9 @@ bool contains_unit(const GameObjectList& list, ListTest test) {
             if (test == ListTest::Civilian && p->role == sim::PersonRole::Civilian) return true;
             if (p->role != sim::PersonRole::Squad) continue;
             if (test == ListTest::Squad) return true;
-            if (test == ListTest::Police) {
-                for (const auto* command : {"Arrest", "Aim", "ScoutHouse", "Negotiate", "Shoot"}) {
-                    if (world.find_command(slot, command)) return true;
-                }
-            }
+            if (test == ListTest::Police &&
+                sim::has_crew_command(world, slot, s->compat_rules(), "police_commands",
+                                      {"Arrest", "Aim", "ScoutHouse", "Negotiate", "Shoot"})) return true;
         }
     }
     return false;

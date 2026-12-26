@@ -2,6 +2,7 @@
 // (docs/sim.md, "Water and air"). Everything the original does that is not documented is
 // marked likely.
 #include "oe/model/vehicle_type.hpp"
+#include "oe/sim/crew.hpp"
 #include "oe/sim/simulation.hpp"
 #include "oe/sim/vec.hpp"
 
@@ -23,11 +24,13 @@ constexpr float kFollowArrival = 1000;
 constexpr float kGroundClearance = 15;
 constexpr float kBridgePointRadius = 300;
 
-ObjectId engineer_passenger(const World& world, ObjectId vehicle) {
+ObjectId engineer_passenger(const Simulation& sim, ObjectId vehicle) {
+    const auto& world = sim.world();
     if (const auto* m = world.mover(vehicle)) {
         for (const ObjectId id : m->passengers) {
             const auto slot = world.slot(id);
-            if (slot != World::kNoSlot && world.find_command(slot, "Repair")) return id;
+            if (slot != World::kNoSlot &&
+                has_crew_command(world, slot, sim.compat_rules(), "repair_commands", {"Repair"})) return id;
         }
     }
     return kNoObject;
@@ -200,7 +203,7 @@ bool Simulation::has_engineer_on_board(ObjectId vehicle) const {
     if (slot == World::kNoSlot || world_.kind(slot) != ObjectKind::Vehicle) return false;
     const auto override_value = world_.water_air(vehicle).engineer_on_board;
     if (override_value >= 0) return override_value != 0;
-    return bool(engineer_passenger(world_, vehicle));
+    return bool(engineer_passenger(*this, vehicle));
 }
 
 ObjectId Simulation::follow_target(ObjectId vehicle) const {
@@ -258,19 +261,6 @@ bool Simulation::valid_engineer_drop(ObjectId vehicle, Vec3 p) const {
 
 bool Simulation::bridge_layer_empty(ObjectId vehicle) const {
     return world_.water_air(vehicle).bridge_empty;
-}
-
-bool Simulation::exists_empty_vehicle_of_type(std::int32_t type) const {
-    for (std::uint32_t s = 0; s < world_.size(); ++s) {
-        if (world_.kind(s) != ObjectKind::Vehicle || vehicle_type(world_.id(s)) != type) {
-            continue;
-        }
-        const Mover* m = world_.mover(world_.id(s));
-        if (!m || (m->carried_objects.empty() && m->transports.empty())) {
-            return true;
-        }
-    }
-    return false;
 }
 
 // --- Commands -----------------------------------------------------------------------
@@ -460,14 +450,18 @@ void Simulation::water_air_step(Mover& m, Action& a) {
     case WaterAirKind::LetDownEngineer:
         a.value -= dt_;
         if (a.value <= 0) {
-            const auto engineer = engineer_passenger(world_, m.id);
+            const auto engineer = engineer_passenger(*this, m.id);
             if (vehicle_type(m.id) != model::vehicle_type::kThwRescueHeli || !engineer ||
                 !has_engineer_on_board(m.id)) {
                 finish_action(m, false);
                 break;
             }
             Vec3 spot = grid_.nearest_passable(MoverClass::Civilian, pos, 200).value_or(pos);
-            spot.z = ground_height(spot.x, spot.y);
+            spot.z = landing_height({spot.x, spot.y, pos.z});
+            if (!valid_engineer_drop(m.id, spot) || pos.z < spot.z || pos.z - spot.z > kFlyHeight) {
+                finish_action(m, false);
+                break;
+            }
             apply(CommandMessage{kSystemPlayer, cmd::RemovePassenger{m.id, engineer}});
             world_.set_position(world_.slot(engineer), spot);
             world_.edit_water_air(m.id).engineer_on_board = -1;
@@ -482,7 +476,7 @@ void Simulation::water_air_step(Mover& m, Action& a) {
         }
         const Vec3 tp = world_.position(ts);
         const float distance = distance_xy(pos, tp);
-        const bool aloft = pos.z > ground_height(pos.x, pos.y) + kGroundClearance;
+        const bool aloft = pos.z > landing_height(pos) + kGroundClearance;
         if (!a.phase && aloft && distance <= kFollowArrival) {
             a.phase = 1;
             MissionCall call;

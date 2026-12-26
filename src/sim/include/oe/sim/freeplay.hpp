@@ -141,6 +141,14 @@ struct FreeplayState {
         double deadline;
     };
     std::optional<CarTheft> car_theft;
+    struct TheftParking {
+        World::ObjectSpec spec;
+        MoverParams params;
+        std::uint32_t seats = 0;
+        double restore_at = -1;
+    };
+    std::map<ObjectId, TheftParking> theft_parking;
+    std::set<ObjectId> temporary_people; // only actors generated for a single call
     struct Getaway {
         ObjectId car, driver;
         std::optional<std::uint32_t> foot_path; // only amok drivers have a designated exit
@@ -171,7 +179,11 @@ struct FreeplayState {
     };
     std::optional<WaterRescue> water;
     bool reserved_for_rescue(ObjectId person) const {
-        return (track && track->person == person) || (water && water->person == person);
+        return (track && track->person == person) || (water && water->person == person) ||
+               (pickpocket && (pickpocket->suspect == person || pickpocket->victim == person)) ||
+               (car_theft && car_theft->thief == person) ||
+               (hostage_scene && hostage_scene->suspect == person) ||
+               (bank_scene && bank_scene->suspect == person);
     }
     struct WindowRescue {
         ObjectId person, house;
@@ -272,6 +284,8 @@ struct FreeplayState {
         ObjectId getaway;
         std::uint64_t escape_route = 0;
         bool escaped = false;
+        bool negotiated = false;
+        double board_until = 0, retry_at = 0;
         double fail_at = -1;
     };
     std::optional<HostageScene> hostage_scene, bank_scene;
@@ -309,6 +323,8 @@ struct FreeplayState {
         weather = {};
         weather_until = 0.0;
         cleanup_due.clear();
+        theft_parking.clear();
+        temporary_people.clear();
         layouts.clear();
         accidents.clear();
         wrecks.clear();

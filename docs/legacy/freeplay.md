@@ -6,7 +6,10 @@ Research for **Stage S7** of [script-roadmap.md](../script-roadmap.md). Sources 
 - OpenEmery codebase: `src/script/src/api/{freeplay.cpp,game_queries.cpp}`, `src/script/generated/legacy_api*.cpp`, `src/server/src/session.cpp`.
 
 Confidence markers used throughout:
-- **confirmed** — directly observed in XML files, scripts, or OpenEmery source.
+- **confirmed** — directly observed in files, scripts or play. An OpenEmery
+  test or log establishes only what OpenEmery does. Unless attributed to a
+  specific source, event formulas, distances and timings describe our director.
+  Their accuracy for the original game is **unknown**.
 - **likely** — inferred from parameter names, values, supervisor keys, and mod behaviour; not verified against the original binary.
 - **unknown** — exact formula, threshold, or engine-internal detail not observable from data files alone.
 
@@ -51,6 +54,10 @@ The multiplayer map uses the usual `ccar*` layouts.
 
 **Inferred.** The vehicle links take effect before startup scripts run, so a trapped
 person waits with the hidden wreck and needs extraction once it appears.
+
+**OpenEmery check.** The installed-map test reveals a staged wreck and
+checks the transition from a trapped occupant to a released casualty.
+It does not exercise every collision variant or prove the original timing.
 
 ### FUBMP
 
@@ -154,8 +161,8 @@ Controls city-chaos rating (used to gate new events and trigger Challenge-mode g
 ### `<cleanup>`
 Background sweeper that removes leftover wrecks, corpses, debris, and chopped trees when no player unit/person is nearby (**likely**).
 - `<wait min="..." max="..."/>` gives the cleanup delay range in seconds
-  (`300..600` base, `240..480` MP, `340..580` BFERF/KH). Vehicle theft and
-  amok driving also use 90% of `min` as the dead driver's failure delay (**confirmed**).
+  (`300..600` base, `240..480` MP, `340..580` BFERF/KH). OpenEmery uses 90% of `min`
+  for the failure delay after a driver dies in a theft or amok call.
 - `<choppedtree safetyradius_nopeople="8.0" safetyradius_nofire="50.0"/>`: clearance from persons and fire before deleting felled trees (**likely**).
 - `<killedperson safetyradius="..."/>`: clearance before removing dead bodies (`20.0` base, `200.0` BFERF, `2000000000.0` KH to disable corpse cleanup) (**confirmed** KH disables it).
 - `<deleteobject safetyradius="20.0"/>`: clearance before deleting temporary debris (**likely**).

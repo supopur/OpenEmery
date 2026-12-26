@@ -192,6 +192,7 @@ struct SimSetup {
     // Unset: they leave at once.
     std::optional<Vec3> base;
     // Defaults for simulations without mounted audio.
+    float crossing_bell_seconds = 6.24f, gate_seconds = 4;
     RotorSamples rotor{7.515f, 7.272f, 5.673f};
     RotorSamples technical_rotor{9.617f, 6.298f, 7.545f};
     // Dedicated departure lanes for ships and aircraft. Use the entry when there is no exit.
@@ -233,6 +234,9 @@ struct JumpPad {
     double ready_at = 0;
     ObjectId picker{};
     std::uint64_t pickup_serial = 0;
+    ObjectId installer{};
+    double retry_at = 0;
+    bool check_occupants = false;
 };
 
 // A hose from a hydrant or a vehicle's connector to the person holding its nozzle.
@@ -1112,8 +1116,6 @@ class Simulation {
     bool valid_engineer_drop(ObjectId vehicle, Vec3 p) const;
     // A bridge layer that carries its bridge (not laid).
     bool bridge_layer_empty(ObjectId vehicle) const;
-    // A vehicle of the type (100 bulldozer, 101 low-loader) that carries nothing exists.
-    bool exists_empty_vehicle_of_type(std::int32_t type) const;
 
     // --- Equipment and hoses (equipment.cpp; docs/sim.md, "Equipment and hoses") ---
     // What a person holds (model::Equipment; 0 for anything else).
@@ -1128,8 +1130,6 @@ class Simulation {
     std::uint32_t object_flags(ObjectId object) const;
     bool has_blocked_person(ObjectId object) const;
     bool is_decontaminating(ObjectId vehicle) const;
-    // A rescue dog nobody leads and that can run: alive, not injured, carried or in a vehicle.
-    bool exists_free_rescue_dog() const { return nearest_free_dog({}) != kNoObject; }
     // The person whose equipment location the object is attached to (none: unattached).
     ObjectId attached_to(ObjectId object) const;
     bool is_hydrant(ObjectId object) const;
@@ -1231,7 +1231,8 @@ class Simulation {
     bool start_equipment(Mover& m, Action& a);
     JumpPad& ensure_jumppad(ObjectId object);
     void update_jumppads();
-    bool jumppad_clear(Vec3 pos, const Mat3& rotation, ObjectId ignore) const;
+    bool jumppad_clear(Vec3 pos, const Mat3& rotation, ObjectId ignore, ObjectId installer = {});
+    std::vector<QueryHit> pad_hits_;
     void pickup_jumppad(Mover& m, Action& a, JumpPad& pad);
     void equipment_step(Mover& m, Action& a);
     void cool_step(Mover& m, Action& a);
@@ -1865,6 +1866,7 @@ class Simulation {
     void evade_step(Mover& m, Action& a);
     void plan_chase(Mover& m, Action& a, Vec3 to);
     void plan_evasion(Mover& m);
+    bool hit_strip(const Mover& car) const;
     void stop_getaway(Mover& m);
     void bail_out(Mover& m);
     std::unordered_map<std::uint32_t, std::vector<Vec3>> trails_; // by quarry id
@@ -1942,6 +1944,8 @@ class Simulation {
     std::vector<WidgetInput> pending_ui_; // clicks applied this tick
     std::vector<std::pair<std::string, ObjectId>> area_occupants_; // sorted (area_name, object_id)
     FreeplayState freeplay_;
+    std::vector<QueryHit> incident_hits_; // reused by sequential director queries
+    std::vector<ObjectId> train_contacts_;
     Weather weather_;
     // cmd::SetLook (simulation_look.cpp).
     bool apply_look(const CommandMessage& msg);

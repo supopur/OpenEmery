@@ -162,7 +162,8 @@ void Simulation::release_hostages(FreeplayState::HostageScene& scene) {
 
 void Simulation::negotiate_hostages(ObjectId house) {
     auto& scene = freeplay_.hostage_scene;
-    if (!scene || !scene->event || scene->house != house || scene->residents.empty()) return;
+    if (!scene || !scene->event || scene->house != house || scene->residents.empty() || scene->negotiated) return;
+    scene->negotiated = true;
     apply(CommandMessage{kSystemPlayer, cmd::ShowMessage{MessageKind::Ticker, kNoObject, "ID_FLIGHT_CAR",
                                                          -1.f, {1, 1, 1}}});
     scene->deadline = deadline(time(), scene->definition.param_float("TimeFlightCar", kInitialDemandSeconds));
@@ -201,7 +202,7 @@ bool Simulation::standoff_finished(FreeplayState::HostageScene& scene, bool& suc
     const Vec3 at = world_.position(m->slot);
     // If a script removes the delivery before boarding, the suspect still has a way out.
     const bool lost_car = scene.getaway && !m->vehicle &&
-                          (!world_.exists(scene.getaway) || fire_.destroyed(scene.getaway));
+                          (!world_.exists(scene.getaway) || fire_.destroyed(scene.getaway) || time() >= scene.board_until);
     if (bank || lost_car || scene.escape_route) {
         if (lost_car || (scene.deadline > 0 && time() >= scene.deadline)) {
             scene.getaway = {};
@@ -226,7 +227,8 @@ bool Simulation::standoff_finished(FreeplayState::HostageScene& scene, bool& suc
                         scene.getaway, CombatValue::AutoShoot, 1, kNoObject}});
                 start_getaway_route(scene.event, scene.getaway, guard, *path, std::nullopt);
             }
-        } else if (m->actions.empty() && !m->vehicle) {
+        } else if (m->actions.empty() && !m->vehicle && time() >= scene.retry_at) {
+            scene.retry_at = time() + 1;
             // Retry an interrupted walk without replacing a script's orders.
             if (m->house) apply(CommandMessage{kSystemPlayer, cmd::LeaveHouse{guard, m->house}});
             apply(CommandMessage{kSystemPlayer, cmd::EnterVehicle{guard, scene.getaway, ActionInsert::Append}});
@@ -245,23 +247,26 @@ bool Simulation::standoff_finished(FreeplayState::HostageScene& scene, bool& suc
             insert = ActionInsert::Append;
             apply(CommandMessage{kSystemPlayer, cmd::Wait{guard, 2, insert}});
         }
+        apply(CommandMessage{kSystemPlayer, cmd::LeaveHouse{guard, scene.house, insert}});
         return true;
     }
 
     QueryFilter filter;
     filter.kinds = kQueryVehicles;
-    std::vector<QueryHit> nearby;
+    auto& nearby = incident_hits_;
     query_radius(world_, at, kDeliveryRadius, filter, nearby);
     for (const auto& hit : nearby) {
         if (vehicle_type(hit.id) != model::vehicle_type::kPoliceGetaway) continue;
         const auto* car = world_.mover(hit.id);
         if (!car || !car->ground_vehicle() || car->moving() ||
-            !car->passengers.empty() || !car->transports.empty() || car->enclosed_person || car->loaded_on ||
+            !car->passengers.empty() || !car->transports.empty() || car->stretcher_patient || car->enclosed_person || car->loaded_on ||
             (world_.flags(car->slot) & (kHidden | kUnplaced)) || fire_.destroyed(hit.id) ||
             fire_.is_burning(hit.id)) continue;
         // Don't confiscate a unit on a map with no usable exit.
         if (!nearest_event_path(at, "carescapepath", anywhere)) break;
         scene.getaway = hit.id;
+        scene.board_until = time() + 60;
+        scene.retry_at = time() + 1;
         scene.deadline = 0;
         release_hostages(scene);
         apply(CommandMessage{kSystemPlayer, cmd::SetVehicleRole{hit.id, model::vehicle_type::kGangsterGetaway}});

@@ -75,8 +75,9 @@ script visibility overrides, ladder entry and civilians remaining inside.
 selects a civilian already in a ground-accessible open house. It marks a second
 person as fleeing, places them in front of the entrance and orders them inside
 to guard the hostage. A gangster's pending entry takes priority over automatic
-flight. The Montana map test checks the placement, crossing and roof visibility
-with simulation commands.
+flight in OpenEmery. The map test manually issues those simulation commands
+to check the crossing and roof visibility. It does not start the mod's incident
+or verify the script's choice of victim.
 
 The separate burglarized-house call selects an ordinary house with a scripted
 entry point. It can choose a suspect who has escaped, a search with suspects
@@ -85,13 +86,14 @@ reveal a hidden suspect outdoors. This call does not use a cutaway floor.
 
 For the indoor branch the mod assigns the police search command to the house
 and tags each suspect with the search command and the house ID. It places them
-at the house origin. OpenEmery hides these suspects in the snapshot while
-they are staged there, leaving the script's person lists and visibility flags
-alone. Moving a suspect out, arresting them or ending the search removes that
-concealment. This is a compatibility rule for the scripted search.
+at the house origin. OpenEmery treats placement of a healthy gangster
+at the exact origin of the closed house referenced by their user data as
+staging. This is a heuristic. The server marks the actor unplaced and the
+client hides them. The script can still look them up. Moving the actor away
+clears the unplaced flag. This check is independent of command names.
 
 The installed command also has a numeric switch label missing its colon before
 a local integer constant. This can stop execution even in the preceding case.
 The script loader restores the separator for that token pattern. The optional
-Montana script test runs the burglary setup on an ordinary house and checks
+Montana script test runs the burglary setup on a synthetic closed house and checks
 the occupants before and after moving them outside.

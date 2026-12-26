@@ -100,15 +100,17 @@ void apply_default_transports(model::UnitPrototype& unit,
     if (const auto it = places.find(unit.type); it != places.end()) unit.transports = it->second;
 }
 
+float sample_duration(const vfs::Vfs& vfs, const std::string& path) {
+    const auto bytes = vfs.read(path);
+    if (!bytes) return 0.f;
+    const auto info = codec::audio::probe_sound(*bytes);
+    if (!info || !info->sample_rate) return 0.f;
+    return static_cast<float>(info->frames) / static_cast<float>(info->sample_rate);
+}
+
 sim::RotorSamples rotor_samples(const vfs::Vfs& vfs, const std::string& prefix) {
-    const auto duration = [&](const char* suffix) {
-        const auto bytes = vfs.read(prefix + suffix);
-        if (!bytes) return 0.f;
-        const auto info = codec::audio::probe_sound(*bytes);
-        if (!info || !info->sample_rate) return 0.f;
-        return static_cast<float>(info->frames) / static_cast<float>(info->sample_rate);
-    };
-    return {duration("02.wav"), duration("01.wav"), duration("03.wav")};
+    return {sample_duration(vfs, prefix + "02.wav"), sample_duration(vfs, prefix + "01.wav"),
+            sample_duration(vfs, prefix + "03.wav")};
 }
 
 // Cache durations once. The server sends only a path and timing, as for script sounds.
@@ -722,9 +724,11 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     }
     sim::SimSetup setup;
     setup.compat = compat;
-    setup.rotor = rotor_samples(vfs, "mod:Audio/FX/Vehicles/Rotor");
-    setup.technical_rotor = rotor_samples(vfs, "mod:Audio/FX/Vehicles/Thwrotor");
-    setup.jump_pad = codec::legacy::jump_pad_profile(read, compat.deployed_jumppad);
+    setup.rotor = rotor_samples(vfs, sim::kRotorPrefix);
+    setup.technical_rotor = rotor_samples(vfs, sim::kTechnicalRotorPrefix);
+    setup.crossing_bell_seconds = sample_duration(vfs, sim::kCrossingBell);
+    setup.gate_seconds = sample_duration(vfs, sim::kGateMotor);
+    setup.jump_pad = codec::legacy::jump_pad_profile(read, compat.deployed_jumppad, compat.packed_jumppad);
     setup.terrain_types = session->terrain_types ? &*session->terrain_types : nullptr;
     setup.multiplayer = options.multiplayer;
     setup.traffic = options.traffic;
@@ -780,6 +784,10 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
                     wm.indices.push_back(t.vertices[2]);
                 }
                 wm.walkable = part.walkable;
+                if (!wm.valid()) {
+                    session->notes.push_back("Ignoring invalid interior walk mesh in " + object.prototype);
+                    continue;
+                }
                 parts.push_back(std::move(wm));
             }
             if (!parts.empty()) {
@@ -822,7 +830,30 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     for (const std::string& path : squad_persons) {
         if (!path.empty()) more.push_back(path);
     }
+    if (!compat.deployed_jumppad.empty()) more.push_back(compat.deployed_jumppad);
     setup.units = codec::legacy::unit_prototypes(read, *map, seats, more);
+    if (auto pad = setup.units.find(lower_ascii(compat.deployed_jumppad)); pad != setup.units.end())
+        pad->second.jumppad = true;
+    if (setup.freeplay) {
+        for (const auto* key : {"house_robbers", "car_thieves"}) {
+            const auto list = compat.lists.find(key);
+            if (list == compat.lists.end() || list->second.empty()) continue;
+            const auto eligible = [&](const auto& item) {
+                return item.second.person && std::ranges::any_of(list->second, [&](const auto& label) {
+                    return sim::same_command_name(item.second.label, label);
+                });
+            };
+            if (std::ranges::none_of(setup.units, eligible))
+                session->notes.push_back(std::string("Free play has no matching loaded person for [lists].") +
+                                         key + " in OpenEmery/compat.toml");
+        }
+        auto& drivers = setup.compat.lists["amok_drivers"];
+        std::erase_if(drivers, [&](const auto& path) {
+            if (!path.empty() && vfs.exists(path)) return false;
+            session->notes.push_back("Missing free play driver in OpenEmery/compat.toml: " + path);
+            return true;
+        });
+    }
     for (const auto& u : session->catalog.units) {
         if (!u.vehicle || u.prototype.empty() || u.speed <= 0) continue;
         if (auto it = setup.units.find(lower_ascii(u.prototype)); it != setup.units.end() && it->second.speed <= 0) {

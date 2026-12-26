@@ -34,8 +34,8 @@ bool sheltered(const Simulation& sim, const Mover& shooter, ObjectId target, boo
     const auto& world = sim.world();
     const auto* person = world.mover(target);
     if (!person || world.kind(person->slot) != ObjectKind::Person) return false;
-    if (person->house || shooter.house) return person->house != shooter.house;
     if (instant) return false;
+    if (person->house || shooter.house) return person->house != shooter.house;
     const Vec3 at = world.position(person->slot);
     const Vec3 from = world.position(shooter.slot);
     const float r = world.spatial().max_reach(SpatialGroup::House);
@@ -207,10 +207,11 @@ bool Simulation::can_see(ObjectId from, ObjectId to) const {
 }
 
 bool Simulation::sees_target(ObjectId shooter, ObjectId target) const {
+    if (setup_.combat.instant_hits) return true;
     const auto* from = world_.mover(shooter);
     const auto* to = world_.mover(target);
     if (from && to && from->house != to->house) return false;
-    return setup_.combat.instant_hits || can_see(shooter, target);
+    return can_see(shooter, target);
 }
 
 bool Simulation::target_down(ObjectId target) const {

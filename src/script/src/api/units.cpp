@@ -177,9 +177,18 @@ oe::Vec3 target_point_of(const Actor& target, const Actor* caller, TargetPoint t
             direction.z = 0;
             const auto distance = sim::length_xy(direction);
             const float gap = w.radius_xy(w.slot(tid)) + w.radius_xy(w.slot(cid)) + kMegaphoneGap;
-            auto p = centre + (distance > 0 ? direction * (gap / distance) : oe::Vec3{gap, 0, 0});
-            p.z = s->ground_height(p.x, p.y);
-            return p;
+            const auto offset = distance > 0 ? direction * (gap / distance) : oe::Vec3{gap, 0, 0};
+            // Search alternately to either side, keeping the same talking range.
+            for (int i = 0; i < 16; ++i) {
+                const int step = (i % 2 ? 1 : -1) * ((i + 1) / 2);
+                const auto angle = static_cast<float>(step) * std::numbers::pi_v<float> / 8;
+                auto p = centre + oe::Vec3{std::cos(angle) * offset.x - std::sin(angle) * offset.y,
+                                           std::sin(angle) * offset.x + std::cos(angle) * offset.y, 0};
+                if (!s->grid().empty() && !s->grid().passable(sim::MoverClass::Squad, p.x, p.y)) continue;
+                p.z = s->ground_height(p.x, p.y);
+                if (!s->open_house_at(p)) return p;
+            }
+            return from;
         }
         return target_point(*s, tid, from, tp, reach);
     }
@@ -486,6 +495,8 @@ void GameObject::PushActionEnterHouse(ActionInsertMode mode, int house_id) {
 void GameObject::PushActionLeaveHouse(ActionInsertMode mode, Actor* house) {
     const sim::ObjectId id = bridge::as_object(*this);
     const sim::ObjectId hid = bridge::valid_ptr(house) ? bridge::as_object(*house) : sim::kNoObject;
+    // Only an omitted house means "leave the current house".
+    if (house && (!hid || !bridge::simulation() || !bridge::simulation()->world().exists(hid))) return;
     if (id) {
         push(sim::cmd::LeaveHouse{id, hid, bridge::insert_mode(mode)});
     }
@@ -714,8 +725,7 @@ bool free_vehicle(std::initializer_list<VehicleType> types, int crew, int transp
     for (const auto& m : s->world().movers()) {
         if (s->world().kind(m.slot) != sim::ObjectKind::Vehicle || m.loaded_on ||
             (s->world().flags(m.slot) & (sim::kHidden | sim::kUnplaced))) continue;
-        const auto* unit = s->unit(m.id);
-        if (!unit || std::ranges::find(types, static_cast<VehicleType>(unit->type)) == types.end()) continue;
+        if (std::ranges::find(types, static_cast<VehicleType>(s->vehicle_type(m.id))) == types.end()) continue;
         if (s->fire().destroyed(m.id)) continue;
         if (m.passengers.size() + static_cast<std::size_t>(crew) <= m.max_passengers &&
             m.transports.size() + static_cast<std::size_t>(transport) <= m.max_transports) return true;
@@ -838,8 +848,7 @@ VehicleList::VehicleList(VehicleType from, VehicleType to) {
             continue;
         }
         const sim::ObjectId id = s->world().id(slot);
-        const model::UnitPrototype* u = s->unit(id);
-        const int vt = u ? static_cast<int>(u->type) : static_cast<int>(VT_NOSQUAD);
+        const int vt = s->vehicle_type(id);
         if (vt >= lo && vt <= hi) {
             items.push_back({bridge::kObject, id.value});
         }

@@ -909,8 +909,8 @@ TEST_CASE("sim equipment: a jump pad evacuates a civilian assigned to the upper 
     CHECK(uses == 1);
     CHECK(inflations == 0);
     CHECK(sim.world().mover(victim)->house == house);
-    sim.execute(cmd::Remove{ff});
     run(sim, 5);
+    CHECK(sim.world().exists(ff));
     CHECK(inflations == 1);
     CHECK_FALSE(sim.world().mover(victim)->house);
     CHECK(pos(sim, victim) == *pad);
@@ -1078,13 +1078,23 @@ TEST_CASE("sim equipment: jump pad placement tests the rotated shape and waits f
     const auto pad = sim.house_jumppad(house)->object;
     CHECK(pos(sim, pad) == at);
     CHECK(sim.world().model(sim.world().slot(pad)) == "folded");
-    run(sim, 1);
-    CHECK(sim.jumppad(pad)->state == JumpPad::State::Installing);
-    CHECK(sim.world().anim_state(pad).animation.empty());
-    sim.execute(cmd::SetPosition{ff, {90, 0, 0}});
+    SUBCASE("a new obstruction lets the installer recover the packed pad") {
+        sim.execute(cmd::SetPosition{bystander, {30, 80, 0}});
+        run(sim, 1);
+        CHECK(sim.world().anim_state(pad).animation.empty());
+        cmd::PushOrder pickup;
+        pickup.object = ff;
+        pickup.kind = OrderKind::PickUp;
+        pickup.target = pad;
+        sim.execute(pickup);
+        run(sim, 1);
+        CHECK_FALSE(sim.world().exists(pad));
+        CHECK_FALSE(sim.house_jumppad(house));
+        CHECK(sim.equipment(ff) == model::kEquipJumppad);
+        return;
+    }
     sim.tick();
     CHECK(sim.world().anim_state(pad).animation == "blowup");
-    sim.execute(cmd::SetPosition{ff, at});
     sim.tick();
     sim.tick();
     CHECK(sim.jumppad(pad)->state == JumpPad::State::Installing);
@@ -1141,7 +1151,7 @@ TEST_CASE("sim equipment: jump pad pickup checks both heights and completes thre
     CHECK(sim.world().mover(ff)->actions.empty());
 }
 
-TEST_CASE("sim equipment: repair gains once per vehicle tick through setup and cleanup") {
+TEST_CASE("sim equipment: repair stops at capacity and preserves the original equipment") {
     Simulation sim(setup());
     const auto car = spawn(sim, ObjectKind::Vehicle, "gtf.e4p", {});
     const auto worker = spawn(sim, ObjectKind::Person, "mechanic", {});
@@ -1183,21 +1193,19 @@ TEST_CASE("sim equipment: repair gains once per vehicle tick through setup and c
         CHECK(sim.fire().energy(car) == 135);
         CHECK(sim.equipment(worker) == model::kEquipThwCase);
     }
-    SUBCASE("the worker finishes only after exceeding maximum energy") {
+    SUBCASE("cleanup adds no energy above the maximum") {
         for (int i = 14; i < 40; ++i) sim.tick();
         CHECK(clip() == "useobjmidloop");
         CHECK(sim.fire().energy(car) == 200);
         sim.tick();
-        CHECK(clip() == "useobjmidloop");
-        CHECK(sim.fire().energy(car) == 202.5f);
-        sim.tick();
+        CHECK(sim.fire().energy(car) == 200);
         CHECK(clip() == "putobj");
         for (int i = 0; i < 13; ++i) sim.tick();
         CHECK(clip() == "putobj_b");
         CHECK(sim.equipment(worker) == model::kEquipThwCase);
         REQUIRE(run_until_idle(sim, worker, 1));
         const float final_energy = sim.fire().energy(car);
-        CHECK(final_energy == 260);
+        CHECK(final_energy == 200);
         run(sim, 1);
         CHECK(sim.fire().energy(car) == final_energy);
     }

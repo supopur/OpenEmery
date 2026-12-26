@@ -10,7 +10,6 @@
 namespace oe::sim {
 namespace {
 constexpr float kTrainSpeed = 30 * 50; // world units per second
-constexpr std::size_t kMaxCars = 10;
 constexpr std::uint32_t kUsable = 4, kTransportable = 16;
 constexpr std::uint32_t kYellow = 2, kRed = 3;
 
@@ -63,7 +62,6 @@ void Simulation::init_freeplay_trains() {
             train->path = *path;
             train->exit = extend(points.back(), points[points.size() - 2], 5000);
         }
-        if (train->cars.size() == kMaxCars) continue;
         train->cars.push_back(mover.id);
         const Vec3 at = world_.position(mover.slot);
         const Vec3 staging = at + (extend(points[0], points[1], 8000) - points[0]);
@@ -75,9 +73,11 @@ void Simulation::init_freeplay_trains() {
 
 void Simulation::update_freeplay_trains() {
     const float cycle = setup_.freeplay_params->train_cycle;
-    std::vector<QueryHit> nearby;
-    std::vector<ObjectId> contacts;
+    auto& nearby = incident_hits_;
+    auto& contacts = train_contacts_;
+    contacts.clear();
     for (auto& train : freeplay_.trains) {
+        if (train.cars.empty()) continue;
         const ObjectId lead = train.cars.front();
         const auto* mover = world_.mover(lead);
         if (train.run) {
@@ -93,7 +93,11 @@ void Simulation::update_freeplay_trains() {
             train.stopped = tick_;
             update_rail_gates(train, false);
         }
-        if (!mover) continue;
+        if (!mover) {
+            std::erase_if(train.cars, [&](ObjectId car) { return !world_.exists(car); });
+            continue;
+        }
+        if (freeplay_.over) continue;
         if (!std::isfinite(cycle) || cycle < 0 || static_cast<float>(tick_ - train.stopped) * base_dt_ <= cycle ||
             !mover->actions.empty() || (world_.flags(mover->slot) & (kHidden | kUnplaced))) continue;
         for (const auto car : train.cars) {
@@ -188,7 +192,7 @@ void Simulation::bind_rail_crossings() {
 void Simulation::update_rail_gates(FreeplayState::Train& train, bool running) {
     QueryFilter filter;
     filter.kinds = kQueryPersons | kQueryVehicles;
-    std::vector<QueryHit> occupants;
+    auto& occupants = incident_hits_;
     for (auto& crossing : train.crossings) {
         if (!running && !crossing.triggers.empty()) {
             const auto& name = triggers_[crossing.triggers.front()].name;
@@ -213,14 +217,14 @@ void Simulation::update_rail_gates(FreeplayState::Train& train, bool running) {
                 apply(CommandMessage{kSystemPlayer,
                                      cmd::SetObjectAnimation{gate.arm, cmd::AnimOp::Play, running ? "Close" : "Open"}});
             }
-            if (&gate == &crossing.sides[0] && world_.exists(gate.arm)) {
+            if (world_.exists(gate.arm)) {
                 const auto at = world_.position(world_.slot(gate.arm));
-                apply(CommandMessage{kSystemPlayer,
-                                     cmd::PlaySound{"mod:Audio/FX/misc/railcrossing01.wav", at, true, false,
-                                                    6.24f, gate.arm}});
-                apply(CommandMessage{kSystemPlayer,
-                                     cmd::PlaySound{"mod:Audio/FX/misc/gate01.wav", at, true, false,
-                                                    4.f, gate.arm}});
+                if (setup_.crossing_bell_seconds > 0)
+                    apply(CommandMessage{kSystemPlayer, cmd::PlaySound{kCrossingBell, at, true, false,
+                                                                       setup_.crossing_bell_seconds, gate.arm}});
+                if (setup_.gate_seconds > 0)
+                    apply(CommandMessage{kSystemPlayer, cmd::PlaySound{kGateMotor, at, true, false,
+                                                                       setup_.gate_seconds, gate.arm}});
             }
             const auto* types = setup_.terrain_types;
             if (types && types->find("Barricade") && types->find(gate.terrain)) {
@@ -232,17 +236,21 @@ void Simulation::update_rail_gates(FreeplayState::Train& train, bool running) {
 }
 
 void Simulation::start_crossing_failure(const model::FreeplayEventDef& def) {
-    auto& trains = freeplay_.trains;
-    if (trains.empty()) return;
-    auto& train = trains[rng_index(freeplay_.rng, trains.size())];
-    if (train.run || !world_.exists(train.cars.front()) || train.crossings.empty()) return;
-    auto& crossing = train.crossings[rng_index(freeplay_.rng, train.crossings.size())];
-    if (crossing.event) return;
-    for (const auto& gate : crossing.sides) {
-        const auto slot = world_.slot(gate.arm);
-        if (slot == World::kNoSlot || (world_.flags(slot) & (kHidden | kUnplaced)) || gate.closed ||
-            fire_.destroyed(gate.arm) || (object_flags(gate.arm) & kUsable)) return;
+    FreeplayState::RailCrossing* choice = nullptr;
+    std::size_t count = 0;
+    for (auto& train : freeplay_.trains) {
+        if (train.run || train.cars.empty() || !world_.exists(train.cars.front())) continue;
+        for (auto& pair : train.crossings) {
+            if (pair.event || std::ranges::any_of(pair.sides, [&](const auto& gate) {
+                    const auto slot = world_.slot(gate.arm);
+                    return slot == World::kNoSlot || (world_.flags(slot) & (kHidden | kUnplaced)) ||
+                           gate.closed || fire_.destroyed(gate.arm) || (object_flags(gate.arm) & kUsable);
+                })) continue;
+            if (rng_index(freeplay_.rng, ++count) == 0) choice = &pair;
+        }
     }
+    if (!choice) return;
+    auto& crossing = *choice;
     const auto target = crossing.sides[0].arm;
     crossing.event = announce_freeplay_event(def, target, world_.position(world_.slot(target)));
     if (!crossing.event) return;
@@ -310,6 +318,17 @@ bool Simulation::waits_at_crossing(const Mover& m) const {
     for (const auto& train : freeplay_.trains) {
         if (!train.run) continue;
         for (const auto& crossing : train.crossings) {
+            // Some trigger polygons cover the rails as well as the waiting area.
+            // A walker already between the two arms must finish crossing.
+            const auto left = world_.slot(crossing.sides[0].arm);
+            const auto right = world_.slot(crossing.sides[1].arm);
+            if (left != World::kNoSlot && right != World::kNoSlot) {
+                const auto a = world_.position(left);
+                const auto span = world_.position(right) - a;
+                const auto delta = world_.position(m.slot) - a;
+                const auto along = delta.x * span.x + delta.y * span.y;
+                if (along > 0 && along < span.x * span.x + span.y * span.y) continue;
+            }
             for (const auto index : crossing.triggers) {
                 const auto& trigger = triggers_[index];
                 if (trigger.active && point_in_area(trigger.polygon, world_.position(m.slot))) return true;

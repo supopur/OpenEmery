@@ -638,7 +638,7 @@ something and says so:
 - `PushActionMove`'s `bool` and `PushActionTurnTo`'s `float` are ignored (meaning
   **unknown**).
 - `PushActionFlyTo`'s landing direction is read as degrees (FlyToLanding passes
-  `Vehicle::GetValidLandingAngle`, still a stub that returns 0) (**unknown**).
+  `Vehicle::GetValidLandingAngle`, which searches four axes and returns a negative number on failure).
 - `TARGET_MEGAPHONE_DISTANCE` adds 200 units beyond the footprints and keeps a
   profiler outside the target house. Other `GetTargetPoint` gaps are estimates.
   Doors and the engine use 60 units, treatment 40, safe distance from a house 600,
@@ -804,8 +804,11 @@ each used by 20 or 21 of the 21 missions, and the mission callbacks above.
 `SetObjectsSelectable` are real. Hidden objects are treated as not drawn, not selectable
 and without collision (**likely**); hiding or marking an object unselectable clears its
 selection and blocks `Select()` (**likely**). `ContainsSquad` / `ContainsPoliceSquad` /
-`ContainsNonSquad` classify people by `PersonRole::Squad` and `squad_type == 2` and
-vehicles by `VehicleType` (**likely**).
+`ContainsNonSquad` use the squad role. Police classification also checks assigned
+commands such as `Arrest` and `Aim`. Mods that rename these commands can
+replace `police_commands` under `[lists]` in `OpenEmery/compat.toml`. The same
+section provides `repair_commands` for engineers, `handler_orders` for dog
+handlers and `crane_parts` for attachment names used to estimate reach.
 
 Implemented `Game::` queries (`src/script/src/api/game_queries.cpp`): `IsFreeplay` (reads `SimSetup::freeplay`), `IsMultiplayer` (returns `false`), `GetTime()`, `GetTime(int&,int&,int&)`/`SetTime(int,int,int)` (via system-only `cmd::SetTimeOfDay`; **likely**: advances at 1 game second per sim second, wrapping at 24 h), `GetLastTickDuration`, `HasNamePrefix`, `GetActor`, `GetGroundHeight`, `GetFloorHeight` (**likely**: matches `Simulation::ground_height`, which includes street/bridge decks and terrain, without separate building-roof heights), `IsWater` (**likely**: uses `NavGrid::water_cell`, which excludes bridges and does not yet distinguish shallow vs deep water), `GetGameString` (via `LegacyScriptHost::Options::game_string` hook; **likely**: writes the key itself into `buffer` and returns `false` when unset or missing), and `GetGlobalEventFrequencyFactor`/`SetGlobalEventFrequencyFactor` (stored locally).
 
@@ -898,7 +901,7 @@ Compared line by line after unwrapping, without comments:
 - The other 46 keep 65–99 % of BFERF's lines; KH's `1.script` and `mp_challenge` are nearly
   identical to BFERF's.
 
-Water and air (S5, `src/script/src/api/water_air.cpp`, rules in docs/sim.md "Water and air"): `FindLandingStage`, `FindLandingStageFMB`, `IsInLandingStage` (**likely**: the argument is how many radii out from the stage centre, along its direction, the returned point lies; -1 when none), `GetValidLandingAngle` (degrees; **likely**), `GetHeliSound` (**likely**: 1 airborne), `GetFollowTarget`, `HasEngineerOnBoard`, `IsValidEngineerDropPosition`, `PushActionDive/EmptyBoat/LiftWithRope/LetDownEngineer/HeliFollow`, `IsInsideWater`, `SetInsideWater`, `SetFloatage`, `IsBridge`, `GetBridgeInstallPoint`, `Game::ExistsFreeLandingStage/ExistsDiveArea/IsSubmergible/ExistsFreeBridgeInstallPoint/ExistsEmptyFGRR_RL/_TRL`, `IsFGRBEmpty`. Bridge install points: where the map stores them is **unknown**; entities named `bridge_install*` stand in. `IsFGRBEmpty` is false until the (not yet written) install code sets the bridge-empty value.
+Water and air (S5, `src/script/src/api/water_air.cpp`, rules in docs/sim.md "Water and air"): `FindLandingStage`, `FindLandingStageFMB`, `IsInLandingStage` (**likely**: the argument is how many radii out from the stage centre, along its direction, the returned point lies; -1 when none), `GetValidLandingAngle` (degrees; **likely**), `GetHeliSound` (currently returns 0, with no controllable rotor handle), `GetFollowTarget`, `HasEngineerOnBoard`, `IsValidEngineerDropPosition`, `PushActionDive/EmptyBoat/LiftWithRope/LetDownEngineer/HeliFollow`, `IsInsideWater`, `SetInsideWater`, `SetFloatage`, `IsBridge`, `GetBridgeInstallPoint`, `Game::ExistsFreeLandingStage/ExistsDiveArea/IsSubmergible/ExistsFreeBridgeInstallPoint/ExistsEmptyFGRR_RL/_TRL`, `IsFGRBEmpty`. Bridge install points: where the map stores them is **unknown**; entities named `bridge_install*` stand in. `IsFGRBEmpty` is false until the (not yet written) install code sets the bridge-empty value.
 
 ## Open questions
 

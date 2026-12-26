@@ -58,6 +58,7 @@ void Simulation::start_thief_escape(ObjectId suspect, GangsterBehaviour behaviou
 }
 
 void Simulation::start_pickpocket(const model::FreeplayEventDef& def) {
+    if (freeplay_.pickpocket) return;
     const float radius = std::min(parameter(def, "MaxDistance", 50), 2000.f) * 50;
     std::vector<ObjectId> pool;
     for (const auto& p : persons_.all()) {
@@ -188,7 +189,17 @@ ObjectId Simulation::start_shoplifting(const model::FreeplayEventDef& def, Vec3&
         const auto victim = draw(people, freeplay_.rng);
         const Vec3 start = world_.position(world_.slot(suspect));
         const auto path = nearest_event_path(start, "escapepath", kMapRange);
-        if (!path) continue;
+        if (!path) {
+            if (!occupied) {
+                apply(CommandMessage{kSystemPlayer, cmd::Remove{victim}});
+                apply(CommandMessage{kSystemPlayer, cmd::Remove{suspect}});
+            }
+            continue;
+        }
+        if (!occupied) {
+            freeplay_.temporary_people.insert(suspect);
+            freeplay_.temporary_people.insert(victim);
+        }
         pos = world_.position(world_.slot(victim));
         const bool armed = rng_unit(freeplay_.rng) < parameter(def, "IsArmed", .5f) / 100;
         start_thief_escape(suspect, armed ? GangsterBehaviour::CivilArmed : GangsterBehaviour::CivilUnarmed,

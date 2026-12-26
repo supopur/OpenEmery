@@ -265,7 +265,7 @@ bool Simulation::update_electric_shock(bool& success) {
         }
         QueryFilter filter;
         filter.kinds = kQueryPersons;
-        std::vector<QueryHit> nearby;
+        auto& nearby = incident_hits_;
         query_radius(world_, pos, fault.radius, filter, nearby);
         for (const auto& hit : nearby) {
             const auto* p = persons_.find(hit.id);

@@ -146,6 +146,10 @@ TEST_CASE("sim freeplay: railway crossing failure marks both arms until either i
         use.kind = OrderKind::Use;
         use.target = b;
         sim.execute(use);
+        sim.tick();
+        CHECK(sim.world().mover(engineer)->actions.empty());
+        sim.execute(cmd::SetEquipment{engineer, model::kEquipThwCase});
+        sim.execute(use);
         for (int i = 0; i < 50; ++i) sim.tick();
         sim.execute(cmd::ClearActions{engineer});
         CHECK(sim.object_flags(a) == 12);
@@ -191,6 +195,33 @@ TEST_CASE("sim freeplay: crossing gates wait for clear areas and reopen when the
     CHECK(sim.world().anim_state(b).animation == "Open");
 }
 
+TEST_CASE("sim freeplay: ending the challenge lets a running train clear both gates") {
+    Simulation sim(crossing_map(), failure_setup(0));
+    for (int i = 0; i < 10; ++i) sim.tick();
+    REQUIRE(sim.is_trigger_active("railtrigger_2_1"));
+    sim.execute(cmd::EndFreeplay{});
+    for (int i = 0; i < 120; ++i) sim.tick();
+    CHECK_FALSE(sim.is_trigger_active("railtrigger_2_1"));
+    CHECK(sim.world().anim_state(ObjectId{4}).animation == "Open");
+    CHECK(sim.world().anim_state(ObjectId{5}).animation == "Open");
+}
+
+TEST_CASE("sim freeplay: a long train can depart after losing the original lead") {
+    auto map = train_map();
+    for (unsigned id = 4; id <= 13; ++id) {
+        auto car = map.objects.front();
+        car.id = id;
+        map.objects.push_back(car);
+    }
+    Simulation sim(map, train_setup(.5f));
+    sim.execute(cmd::Remove{ObjectId{1}});
+    for (int i = 0; i < 12; ++i) sim.tick();
+    const auto* lead = sim.world().mover(ObjectId{2});
+    REQUIRE(lead);
+    CHECK_FALSE(lead->actions.empty());
+    CHECK(lead->waggons.size() == 11);
+}
+
 TEST_CASE("sim freeplay: railway crossing failure cannot target an unmatched pair") {
     auto map = crossing_map();
     map.objects[4].name = "railgate_b3_1";
@@ -219,7 +250,9 @@ TEST_CASE("sim freeplay: a closed rail gate blocks road traffic and holds pedest
     Simulation sim(map, setup);
     for (int i = 0; i < 50; ++i) sim.tick();
     CHECK_FALSE(sim.grid().passable(MoverClass::Car, 600, 500));
-    CHECK(sim.sounds().size() == 2);
+    REQUIRE(sim.sounds().size() == 4);
+    CHECK(sim.sounds()[0].position.y == 500);
+    CHECK(sim.sounds()[2].position.y == -500);
     const auto car = sim.world().next_id();
     sim.execute(cmd::Spawn{ObjectKind::Vehicle, "", "traffic", {600, 1700, 0}, -kPi / 2, kNoPlayer});
     const auto walker = sim.world().next_id();

@@ -317,6 +317,26 @@ TEST_CASE("water air: the clicked surface permits landing on a deck over water")
     CHECK_FALSE(sim.world().mover(heli)->airborne);
 }
 
+TEST_CASE("water air: a passing pedestrian delays touchdown without cancelling it") {
+    Simulation sim(setup());
+    const auto heli = spawn(sim, ObjectKind::Vehicle, "heli.e4p", {0, 0, 100});
+    const auto walker = spawn(sim, ObjectKind::Person, "p.e4p", {});
+    sim.execute(cmd::FlyTo{heli, {}, true, 0});
+    run(sim, 0.25f);
+    CHECK(sim.world().position(sim.world().slot(heli)).z >= 90);
+    sim.execute(cmd::SetPosition{walker, {0, 500, 0}});
+    run(sim, 3);
+    CHECK(helicopter_on_ground(sim, heli));
+}
+
+TEST_CASE("water air: grounded land here skips the shutdown sequence") {
+    Simulation sim(setup());
+    const auto heli = spawn(sim, ObjectKind::Vehicle, "heli.e4p", {});
+    sim.execute(cmd::FlyTo{heli, {}, true, 0});
+    sim.tick();
+    CHECK(sim.world().mover(heli)->actions.empty());
+}
+
 TEST_CASE("water air: a helicopter climbs back to cruise if its landing site becomes blocked") {
     Simulation sim(setup());
     const auto heli = spawn(sim, ObjectKind::Vehicle, "heli.e4p", {0, 0, 300});
@@ -424,6 +444,21 @@ TEST_CASE("water air: a rescue helicopter hoists a person, lowers its engineer, 
     sim.execute(cmd::AddPassenger{heli, engineer});
     CHECK(sim.has_engineer_on_board(heli));
     sim.execute(cmd::RemoveCommand{engineer, "Repair"});
+    CHECK_FALSE(sim.has_engineer_on_board(heli));
+}
+
+TEST_CASE("water air: engineer detection follows the mod's live repair command list") {
+    auto options = setup();
+    options.compat.lists["repair_commands"] = {"FixTruck"};
+    Simulation sim(options);
+    const auto heli = spawn(sim, ObjectKind::Vehicle, "heli.e4p", {});
+    const auto crew = spawn(sim, ObjectKind::Person, "p.e4p", {});
+    sim.execute(cmd::AddPassenger{heli, crew});
+    sim.execute(cmd::AssignCommand{crew, "Repair"});
+    CHECK_FALSE(sim.has_engineer_on_board(heli));
+    sim.execute(cmd::AssignCommand{crew, "fixtruck"});
+    CHECK(sim.has_engineer_on_board(heli));
+    sim.execute(cmd::RemoveCommand{crew, "FixTruck"});
     CHECK_FALSE(sim.has_engineer_on_board(heli));
 }
 
@@ -569,7 +604,10 @@ TEST_CASE("water air: bridges and empty transporters") {
     // Only the game sets these.
     sim.execute(CommandMessage{PlayerId{3}, cmd::SetWaterAir{b, WaterAirValue::IsBridge, 0}});
     CHECK(sim.world().water_air(b).is_bridge);
-    CHECK_FALSE(sim.exists_empty_vehicle_of_type(100));
+    CHECK(sim.mission_counter("Empty FGRR_RL") == 0);
+    const auto loader = spawn(sim, ObjectKind::Vehicle, "loader", {});
+    sim.execute(cmd::SetVehicleRole{loader, model::vehicle_type::kBulldozer});
+    CHECK(sim.mission_counter("Empty FGRR_RL") == 1);
 }
 
 TEST_CASE("water air: boat rescue uses transport seats and survivors can be treated ashore") {

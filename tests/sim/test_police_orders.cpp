@@ -132,6 +132,15 @@ TEST_CASE("orders: questioning turns a witness and sends the reply immediately")
     ask.target = witness;
     sim.execute(cmd::SetEquipment{officer, model::kEquipMegaphone});
     bool invalid = false;
+    SUBCASE("the witness resumes the previously queued walk") {
+        sim.execute(cmd::MoveTo{witness, {900, 0, 0}});
+        sim.execute(ask);
+        run(sim, 2);
+        CHECK(pos(sim, witness).x == doctest::Approx(90));
+        run(sim, 7);
+        CHECK(pos(sim, witness).x > 90);
+        return;
+    }
     SUBCASE("the horizontal gap is exactly 50") {}
     SUBCASE("the witness has no reply") {
         sim.execute(cmd::SetMessageGroup{"missing", witness});
@@ -181,7 +190,7 @@ TEST_CASE("orders: questioning turns a witness and sends the reply immediately")
     CHECK(second);
 }
 
-TEST_CASE("orders: negotiating in person checks range at the start and target throughout") {
+TEST_CASE("orders: negotiating in person checks range and target throughout") {
     Simulation sim(order_setup());
     const auto officer = spawn(sim, ObjectKind::Person, "cop", {}, PlayerId{1});
     const auto person = spawn(sim, ObjectKind::Person, "visitor", {140, 0, 0});
@@ -197,14 +206,19 @@ TEST_CASE("orders: negotiating in person checks range at the start and target th
         CHECK(sim.world().mover(officer)->actions.empty());
         CHECK(sim.equipment(officer) == model::kEquipMegaphone);
     }
-    SUBCASE("the person can move while the profiler talks for three seconds") {
+    SUBCASE("a held pad cannot be discarded by negotiation") {
+        sim.execute(cmd::SetEquipment{officer, model::kEquipJumppad});
+        sim.execute(talk);
+        sim.tick();
+        CHECK(sim.equipment(officer) == model::kEquipJumppad);
+        CHECK(sim.world().mover(officer)->actions.empty());
+    }
+    SUBCASE("a person leaving earshot interrupts the conversation") {
         sim.execute(talk);
         sim.tick();
         CHECK(sim.equipment(officer) == 0);
         sim.execute(cmd::SetPosition{person, {800, 0, 0}});
-        run(sim, 2.8f);
-        CHECK_FALSE(sim.world().mover(officer)->actions.empty());
-        run(sim, 0.3f);
+        sim.tick();
         CHECK(sim.world().mover(officer)->actions.empty());
     }
     SUBCASE("a removed target aborts instead of completing the negotiation") {
