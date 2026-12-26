@@ -637,3 +637,47 @@ TEST_CASE("sim freeplay: base railway crossing selects a numbered pair and leave
     }
     CHECK(failures == 1);
 }
+
+TEST_CASE("sim freeplay: base hostage sites use placed residents and an actual door crossing" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    auto v = mount(std::filesystem::path(std::getenv("OE_GAME_DIR")) / "Data");
+    REQUIRE(v);
+    auto data = load(*v, "Maps/freeplay.e4m");
+    REQUIRE(data);
+    const auto read = [&](const std::string& path) -> std::optional<Bytes> {
+        auto bytes = v->read(path);
+        return bytes.ok() ? std::optional<Bytes>(std::move(*bytes)) : std::nullopt;
+    };
+    SimSetup setup;
+    setup.units = codec::legacy::unit_prototypes(read, data->map);
+    setup.freeplay = true;
+    setup.person_traits = codec::legacy::person_traits;
+    auto& fp = setup.freeplay_params.emplace();
+    fp.initial_event_wait_duration = 0;
+    fp.rating.upper_limit_hard = 100000;
+    auto& event = fp.events.emplace_back();
+    event.name = "EFPHostageTaking";
+    event.enabled = true;
+    event.average_frequency = 100000;
+    Simulation sim(data->map, setup);
+    const auto& w = sim.world();
+    sim.tick();
+    REQUIRE(sim.freeplay_tasks().empty());
+    bool approaching = false;
+    for (const auto& m : w.movers()) {
+        if (m.actions.empty() || m.actions.back().type != Action::Type::EnterHouse) continue;
+        CHECK(w.name(w.slot(m.actions.back().other)) == "hostages");
+        approaching = true;
+    }
+    REQUIRE(approaching);
+    for (int i = 0; i < 1200 && sim.freeplay_events().empty(); ++i) sim.tick();
+    REQUIRE(sim.freeplay_events().size() == 1);
+    const auto guard = sim.freeplay_events().front().target;
+    const auto home = w.mover(guard)->house;
+    REQUIRE(home);
+    CHECK(w.name(w.slot(home)) == "hostages");
+    CHECK(std::ranges::any_of(w.movers(), [&](const Mover& m) {
+        return m.house == home && w.name(m.slot) == "house_person" &&
+               sim.persons().find(m.id)->behaviour == kBehaviourCivilianHostage;
+    }));
+}

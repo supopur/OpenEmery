@@ -353,9 +353,8 @@ void Simulation::update_crowds() {
 bool Simulation::spawn_gang_event(const model::FreeplayEventDef& def, ObjectId& target, Vec3& pos) {
     const std::string& name = def.name;
     const bool crowd_event = name == "EFPDemonstration" || name == "EFPRiotMob" || name == "EFPPunchFest";
-    const bool hostage = name == "EFPHostageTaking";
     const bool sniper = name == "EFPSniper";
-    if (!crowd_event && !hostage && !sniper && name != "EFPRowdy" && name != "EFPRunningAmok" && name != "EFPBecomingMurderer") {
+    if (!crowd_event && !sniper && name != "EFPRowdy" && name != "EFPRunningAmok" && name != "EFPBecomingMurderer") {
         return false;
     }
     if (!setup_.gangsters.enabled) {
@@ -401,20 +400,6 @@ bool Simulation::spawn_gang_event(const model::FreeplayEventDef& def, ObjectId& 
     auto combat = [&](CombatValue what, float value) {
         apply(CommandMessage{kSystemPlayer, cmd::SetCombat{target, what, value, kNoObject}});
     };
-    if (hostage) {
-        const auto victim = victim_near(std::max(0.f, def.param_float("MaxDistance", 50)) * kUnitsPerMetre);
-        if (!victim) {
-            target = kNoObject;
-            return true;
-        }
-        freeplay_.hostages[freeplay_.next_event_id] = {victim, persons_.find(victim)->behaviour};
-        for (auto id : {victim, target}) apply(CommandMessage{kSystemPlayer, cmd::ClearActions{id}});
-        make_rioter(target, RiotKind::Gun);
-        behaviour(cmd::BehaviourSetting::Behaviour, static_cast<float>(GB::GuardHostage), false);
-        apply(CommandMessage{kSystemPlayer, cmd::SetPersonBehaviour{
-            victim, cmd::BehaviourSetting::Behaviour, kBehaviourCivilianHostage, false, {}}});
-        return true;
-    }
     if (sniper || name == "EFPRunningAmok") {
         // A gunman: shoots at anybody it sees within ReactionRange, ahead within SightAngle.
         const CombatRules& cr = setup_.combat;

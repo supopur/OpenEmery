@@ -1961,6 +1961,9 @@ class Simulation {
     bool track_rescue_finished(bool& success);
     void close_track_rescue();
     bool event_civilian(ObjectId id, ObjectId house = {}) const;
+    void start_hostage_taking(const model::FreeplayEventDef& def);
+    void update_hostage_entry();
+    void release_hostages();
     void start_pickpocket(const model::FreeplayEventDef& def);
     void update_pickpocket();
     ObjectId start_shoplifting(const model::FreeplayEventDef& def, Vec3& pos);

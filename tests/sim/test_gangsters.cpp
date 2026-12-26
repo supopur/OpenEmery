@@ -493,16 +493,82 @@ TEST_CASE("gangsters: a demonstration with a unit of ours near goes home after C
     CHECK(sim.freeplay_tasks().front().state == TaskState::Complete); // calmed down and gone
 }
 
-TEST_CASE("sim freeplay: hostage taking releases the civilian when the guard is stopped") {
-    Simulation sim(freeplay_setup("EFPHostageTaking", {{"MaxDistance", "20"}}));
-    auto a = person(sim, "", {0, 0, 0});
-    auto b = person(sim, "", {100, 0, 0});
+TEST_CASE("sim freeplay: hostage taking waits for entry and releases every resident") {
+    auto options = freeplay_setup("EFPHostageTaking", {{"MaxDistance", "20"}});
+    options.freeplay_params->events.front().average_frequency = 100000;
+    options.freeplay_params->initial_event_wait_duration = 0;
+    options.units["home"].doors = {{{200, 0, 0}, model::DoorUse::None, true, {}, {}, 1}};
+    Simulation sim(options);
+    const auto home = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::OpenHouse, "home", "hostages", {}, 0, kNoPlayer});
+    const auto a = person(sim, "", {-100, 0, 0});
+    const auto b = person(sim, "", {0, 50, 0});
+    const auto guard = person(sim, "", {550, 0, 0});
+    for (const auto id : {a, b})
+        behave(sim, id, cmd::BehaviourSetting::EnteredHouse, static_cast<float>(home.value));
+    behave(sim, a, cmd::BehaviourSetting::Behaviour, 1);
+    bool interrupted = false, unavailable = false, fatal = false;
+    SUBCASE("guard stopped") {}
+    SUBCASE("a victim dies") { fatal = true; }
+    SUBCASE("a script replaces the approach") { interrupted = true; }
+    SUBCASE("one ordinary resident is insufficient") {
+        behave(sim, b, cmd::BehaviourSetting::EnteredHouse, 0);
+        unavailable = true;
+    }
+    SUBCASE("locked house") {
+        sim.execute(cmd::SetHouseState{home, 1, false, true});
+        unavailable = true;
+    }
+    SUBCASE("strict range in metres") {
+        sim.execute(cmd::SetPosition{guard, {1000, 0, 0}});
+        unavailable = true;
+    }
+    sim.tick();
+    CHECK(sim.freeplay_tasks().empty());
+    CHECK(sim.persons().find(guard)->role == PersonRole::Civilian);
+    CHECK(sim.persons().find(a)->behaviour == 1);
+    if (unavailable) {
+        run(sim, 2);
+        CHECK(sim.world().mover(guard)->actions.empty());
+        CHECK(sim.freeplay_tasks().empty());
+        return;
+    }
+    REQUIRE_FALSE(sim.world().mover(guard)->actions.empty());
+    sim.execute(cmd::SetEventFrequency{0});
+    if (interrupted) {
+        sim.execute(cmd::Wait{guard, 10, ActionInsert::NewList});
+        run(sim, 2);
+        CHECK(sim.freeplay_tasks().empty());
+        CHECK(sim.persons().find(a)->behaviour == 1);
+        REQUIRE_FALSE(sim.world().mover(guard)->actions.empty());
+        CHECK(sim.world().mover(guard)->actions.front().type == Action::Type::Wait);
+        return;
+    }
     wait_for_event(sim);
-    const auto guard = sim.freeplay_events().front().target;
-    const auto victim = guard == a ? b : a;
-    CHECK(sim.persons().find(victim)->behaviour == kBehaviourCivilianHostage);
-    sim.execute(cmd::KillPerson{guard, InjuryReason::Shot});
+    CHECK(sim.freeplay_events().front().target == guard);
+    CHECK(sim.freeplay_events().front().position == pos(sim, home));
+    CHECK(sim.world().mover(guard)->house == home);
+    CHECK(sim.equipment(guard) == model::kEquipPistol);
+    CHECK(sim.persons().find(guard)->behaviour == static_cast<int>(GangsterBehaviour::GuardHostage));
+    CHECK((sim.object_flags(home) & 1024) != 0);
+    for (auto id : {a, b}) CHECK(sim.persons().find(id)->behaviour == kBehaviourCivilianHostage);
+    sim.execute(cmd::KillPerson{fatal ? b : guard, InjuryReason::Shot});
     sim.tick();
     CHECK(sim.freeplay_events().empty());
-    CHECK(sim.persons().find(victim)->behaviour != kBehaviourCivilianHostage);
+    CHECK(sim.freeplay_tasks().front().state == (fatal ? TaskState::Failed : TaskState::Complete));
+    CHECK((sim.object_flags(home) & 1024) == 0);
+    CHECK(sim.persons().find(a)->behaviour == 1);
+    if (!fatal) CHECK(sim.persons().find(b)->behaviour == 0);
+}
+
+TEST_CASE("sim freeplay: a street pair cannot trigger a barricaded suspect with autonomous AI off") {
+    auto options = freeplay_setup("EFPHostageTaking", {});
+    options.freeplay_params->events.front().average_frequency = 100000;
+    options.freeplay_params->initial_event_wait_duration = 0;
+    options.gangsters.enabled = false;
+    Simulation sim(options);
+    person(sim, "", {});
+    person(sim, "", {100, 0, 0});
+    run(sim, 1);
+    CHECK(sim.freeplay_tasks().empty());
 }

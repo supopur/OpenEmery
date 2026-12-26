@@ -3122,13 +3122,27 @@ Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy
   scoring on rescue or loss, and testing the footprint of a moving track vehicle at
   the person's height. The train schedule is independent of the call. The base-map test disables
   ordinary placed paths to isolate which pedestrian the director sends to the tracks.
+- **Hostage taking** (`freeplay_hostages.cpp`). The director picks an outdoor
+  civilian and a populated, unlocked open house named `hostages` strictly within
+  `MaxDistance` (50 world units per metre, including height). The suspect walks
+  to the front entrance and goes inside. The call opens at the building only
+  once entry succeeds and at least one resident is still available. Failed or
+  interrupted approaches create no task. The guard gets a pistol, the residents
+  become hostages and the house accepts a megaphone. Arrest or death of the
+  guard releases the residents. Losing a hostage fails the call. Closing the
+  call restores surviving hostages' prior behaviours and removes only a
+  megaphone flag the event added.
+  **Approximations** include a 60-second approach timeout and accepting one
+  designated `house_person` in place of the usual two eligible occupants.
+  Each of the three base sites has just one such resident and the simulation
+  lacks indoor pedestrian traffic. The getaway-car demand and `TimeFlightCar`
+  countdown remain open.
 - **Specialized events (2026-12-21).** The following are approximations. Earthquakes shake the
   camera, ignite houses and injure civilians. The task tracks every selected house and casualty.
   Hail uses the victim limits and shows precipitation for 30 seconds. Flash strikes ignite
   a target with a flash. Bomb explosions use the gas explosion path. Bird flu contaminates
   biologically and radioactive clouds atomically. Arsonists periodically ignite nearby fuel.
-  Snipers use an active shooter with longer range. A hostage guard takes a nearby civilian,
-  whose previous behaviour is restored on closure. Runaway drivers and stolen cars use road
+  Snipers use an active shooter with longer range. Runaway drivers and stolen cars use road
   evasion for up to 120 seconds before pursuit, with success on surrender. Window incidents
   require an indoor civilian and resolve through rescue or a timed change of mind or injury.
 - **Open:** bank and getaway-car scenes, window staging and negotiation, area damage,

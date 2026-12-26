@@ -356,15 +356,7 @@ bool Simulation::apply_freeplay(const CommandMessage& msg) {
         }
         freeplay_.opened.erase(it->id);
         freeplay_.burn_seen.erase(it->id);
-        if (auto h = freeplay_.hostages.find(c->id); h != freeplay_.hostages.end()) {
-            const auto* p = persons_.find(h->second.person);
-            if (p && !p->dead && p->behaviour == kBehaviourCivilianHostage) {
-                apply(CommandMessage{kSystemPlayer, cmd::SetPersonBehaviour{
-                    p->id, cmd::BehaviourSetting::Behaviour, static_cast<float>(h->second.previous_behaviour),
-                    false, {}}});
-            }
-            freeplay_.hostages.erase(h);
-        }
+        if (freeplay_.hostage_scene && freeplay_.hostage_scene->event == c->id) release_hostages();
         freeplay_.incidents.erase(c->id);
         freeplay_.quake_fires.erase(c->id);
         freeplay_.casualties.erase(c->id);
@@ -585,10 +577,13 @@ void Simulation::update_freeplay() {
             resolved = !car || car->gave_up || car->actions.empty() ||
                        car->actions.front().type != Action::Type::Evade;
             success = car && car->gave_up;
-        } else if (const auto h = freeplay_.hostages.find(ev.id); h != freeplay_.hostages.end()) {
-            const auto* victim = persons_.find(h->second.person);
+        } else if (freeplay_.hostage_scene && freeplay_.hostage_scene->event == ev.id) {
+            const auto& incident = *freeplay_.hostage_scene;
             const auto* guard = persons_.find(ev.target);
-            success = victim && !victim->dead;
+            success = world_.exists(incident.house) && std::ranges::all_of(incident.residents, [&](const auto& h) {
+                const auto* p = persons_.find(h.person);
+                return p && !p->dead;
+            });
             resolved = !success || !guard || guard->dead || guard->arrested;
         } else if (freeplay_.track && freeplay_.track->event == ev.id) {
             resolved = track_rescue_finished(success);
@@ -668,6 +663,10 @@ void Simulation::update_freeplay() {
         update_track_approach();
         if (!freeplay_.track || freeplay_.track->event) return;
     }
+    if (freeplay_.hostage_scene && !freeplay_.hostage_scene->event) {
+        update_hostage_entry();
+        return;
+    }
     if (freeplay_.pickpocket) {
         update_pickpocket();
         return;
@@ -733,6 +732,7 @@ void Simulation::update_freeplay() {
         const auto before = freeplay_.next_event_id;
         spawn_freeplay_event(*def);
         if (freeplay_.next_event_id != before || freeplay_.pickpocket ||
+            (freeplay_.hostage_scene && !freeplay_.hostage_scene->event) ||
             (!approaching && freeplay_.track && !freeplay_.track->event)) return;
     }
     if (repeat) {
@@ -969,6 +969,10 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def) {
     }
     if (def.name == "EFPEventSuicideTrack") {
         start_track_rescue(def);
+        return;
+    }
+    if (def.name == "EFPHostageTaking") {
+        start_hostage_taking(def);
         return;
     }
     if (def.name == "EFPPickpocketing") {

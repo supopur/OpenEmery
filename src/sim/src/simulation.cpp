@@ -7859,6 +7859,7 @@ void Simulation::retire_traffic() {
         }
         // Keep traffic actors through the gap between arrival and the director opening a call.
         if (m && ((freeplay_.pickpocket && freeplay_.pickpocket->suspect == t.id) ||
+                  (freeplay_.hostage_scene && freeplay_.hostage_scene->suspect == t.id) ||
                   (freeplay_.track && freeplay_.track->person == t.id))) {
             ++k;
             continue;
@@ -7866,7 +7867,8 @@ void Simulation::retire_traffic() {
         // A stopped event actor is still needed for arrest, rescue or pursuit resolution.
         if (m && m->actions.empty() && (!freeplay_.active_events.empty()) &&
             (std::ranges::any_of(freeplay_.active_events, [&](const auto& e) { return e.target == t.id; }) ||
-             std::ranges::any_of(freeplay_.hostages, [&](const auto& h) { return h.second.person == t.id; }) ||
+             (freeplay_.hostage_scene && std::ranges::any_of(freeplay_.hostage_scene->residents,
+                 [&](const auto& h) { return h.person == t.id; })) ||
              std::ranges::any_of(freeplay_.casualties, [&](const auto& group) {
                  return std::ranges::find(group.second, t.id) != group.second.end();
              }))) {

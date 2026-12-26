@@ -194,7 +194,16 @@ struct FreeplayState {
         ObjectId person;
         std::int32_t previous_behaviour = 0;
     };
-    std::map<std::int32_t, Hostage> hostages;
+    struct HostageScene {
+        ObjectId suspect, house;
+        model::FreeplayEventDef definition;
+        double deadline = 0;
+        std::uint64_t approach = 0, entry = 0;
+        std::int32_t event = 0; // zero until the suspect has entered
+        std::vector<Hostage> residents;
+        bool added_megaphone = false;
+    };
+    std::optional<HostageScene> hostage_scene;
     std::map<std::int32_t, std::vector<ObjectId>> quake_fires;
     std::map<std::int32_t, std::vector<ObjectId>> casualties;
     std::set<ObjectId> rescued;
@@ -232,7 +241,7 @@ struct FreeplayState {
         incidents.clear();
         hail_until = 0;
         quake_fires.clear();
-        hostages.clear();
+        hostage_scene.reset();
         casualties.clear();
         rescued.clear();
         died.clear();

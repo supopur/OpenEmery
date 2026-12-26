@@ -46,6 +46,7 @@ add_library(oe_sim
   src/timers.cpp
   src/events.cpp
   src/freeplay.cpp
+  src/freeplay_hostages.cpp
   src/freeplay_theft.cpp
   src/freeplay_track.cpp
   src/freeplay_trains.cpp
