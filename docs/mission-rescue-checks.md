@@ -16,7 +16,10 @@ missions are playable within the available time, budget and command options.
 Mission 15's suspects are arrested, loaded and taken to base through client orders,
 with teleported journeys. The test clears the entry lane after each dispatch
 so the server can send the next patrol. Each patrol needs its own free parking
-space and an accessible door for the officer.
+space and an accessible door for the officer. Patrols unload away from the
+escape trigger. The test places each officer inside the suspect's building as
+well as at their coordinates, then moves the officer outside for boarding.
+Otherwise the officer walks back to the entrance while the suspect escapes.
 
 | Mission | Exercised | Still to check |
 |---|---|---|

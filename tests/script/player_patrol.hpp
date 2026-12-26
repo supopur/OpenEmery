@@ -64,9 +64,9 @@ inline void player_escort_all(Scene& scene, const std::vector<sim::ObjectId>& su
         teams.push_back({suspect, car, world.mover(car)->passengers.front(), scene.at(car)});
         // Clear the shared entry before requesting another patrol. Otherwise
         // the server queues it until the first car has driven off the lane.
+        // Stage outside the house trigger until all officers have dismounted.
         auto park = scene.at(suspect);
-        park.x += 350;
-        // Suspects may stand closer together than the width of a patrol car.
+        park.x += 3200;
         const auto bay = scene.s.nearest_free_place(car, park, world.mover(car)->heading, 2000);
         REQUIRE(bay);
         scene.teleport(car, *bay);
@@ -78,6 +78,12 @@ inline void player_escort_all(Scene& scene, const std::vector<sim::ObjectId>& su
         REQUIRE(scene.until([&] { return world.mover(t.car)->passengers.empty(); }, 180));
     }
     for (const auto& t : teams) {
+        // Match the room as well as the coordinates, so the follow order
+        // does not send an officer back outside to approach the front door.
+        const auto house = world.mover(t.suspect)->house;
+        if (house)
+            scene.s.execute(sim::cmd::SetPersonBehaviour{t.cop, sim::cmd::BehaviourSetting::EnteredHouse,
+                                                         static_cast<float>(house.value), false, {}});
         scene.teleport(t.cop, scene.at(t.suspect));
         order(scene, t.cop, "Arrest", t.suspect);
     }
@@ -86,6 +92,8 @@ inline void player_escort_all(Scene& scene, const std::vector<sim::ObjectId>& su
         REQUIRE(scene.until([&] { return world.mover(t.cop)->linked == t.suspect; }, 300));
         const auto door = scene.s.door_point(t.car, model::DoorUse::Person, scene.at(t.cop));
         REQUIRE(door);
+        scene.s.execute(sim::cmd::SetPersonBehaviour{t.cop, sim::cmd::BehaviourSetting::EnteredHouse,
+                                                     0, false, {}});
         scene.teleport(t.cop, *door);
         order(scene, t.cop, "PutInCar", t.car);
     }
