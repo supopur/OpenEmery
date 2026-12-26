@@ -113,7 +113,6 @@ bool refresh_profile(Simulation& sim) {
 
 bool map_profile(model::Map map, SimSetup setup, const std::string& event) {
     setup.freeplay = true;
-    setup.seed = 1;
     auto& params = setup.freeplay_params.emplace();
     params.initial_event_wait_duration = 0;
     params.rating.upper_limit_hard = 100000;
