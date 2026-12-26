@@ -325,6 +325,7 @@ struct Mover {
     bool initially_parked = false; // Map placement default for Vehicle::IsParking.
     bool path_paused = false;      // it stands where it is on the path it follows (SetPathPaused)
     ObjectId house;                   // people: the building they are in
+    bool staged_in_building = false; // script position is real even while excluded from spatial queries
     bool walked_in = false;           // through its door (not a script's SetEnteredHouseID)
     ObjectId linked;                  // people: the person they lead or carry (PersonState::carrying)
     enum class RotorPhase : std::uint8_t { Idle, Starting, Flying, Stopping };

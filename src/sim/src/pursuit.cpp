@@ -201,6 +201,7 @@ bool Simulation::hit_strip(const Mover& car) const {
     const auto body = mover_box(pos, car);
     return std::ranges::any_of(roadblocks_, [&](ObjectId strip) {
         const auto slot = world_.slot(strip);
+        if (slot == World::kNoSlot || (world_.flags(slot) & (kHidden | kUnplaced))) return false;
         const auto at = world_.position(slot);
         if (std::abs(at.z - pos.z) > 60) return false;
         const float length = world_.radius_xy(slot);
@@ -290,8 +291,6 @@ void Simulation::update_pursuits() {
         const Vec3 pos = world_.position(t->slot);
         // Driving over an installed spikestrip / roadblock stops the getaway immediately.
         if (hit_strip(*t)) {
-            stop_getaway(*t);
-            t->bail_time = 0;
             bail_out(*t);
             continue;
         }
@@ -310,8 +309,6 @@ void Simulation::update_pursuits() {
         // goes on on foot at once. (Until 2026-12-21 it also gave up by itself after two
         // minutes once pursuers had been close for a while: the car stopped in open road.)
         if ((boxed && t->stall_time > kStallLimit) || t->stall_time > kStuckLimit) {
-            stop_getaway(*t);
-            t->bail_time = 0;
             bail_out(*t);
             continue;
         }
@@ -452,18 +449,8 @@ void Simulation::stop_getaway(Mover& m) {
 
 // Everyone inside gets out and runs from where the car stands.
 void Simulation::bail_out(Mover& m) {
-    m.gave_up = true;
-    m.chasing = false;
-    m.boost = 1.0f;
-    m.actions.clear();
-    m.route.clear();
-    m.next = 0;
-    m.speed = 0;
-    m.slide = 0;
-    m.planning = 0;
-    m.reverse_time = 0;
-    m.backing = false;
-    m.jam_time = 0;
+    stop_getaway(m);
+    m.bail_time = 0;
     std::vector<ObjectId> inside = m.passengers;
     inside.insert(inside.end(), m.transports.begin(), m.transports.end());
     const Vec3 here = world_.position(m.slot);

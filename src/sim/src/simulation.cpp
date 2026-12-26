@@ -2165,6 +2165,7 @@ void Simulation::apply(const CommandMessage& msg) {
                         }
                     }
                     world_.set_position(m.slot, c.position);
+                    m.staged_in_building = false;
                     // Scripts can stage a suspect at the exact origin of the closed
                     // building identified by their user data. Keep script access but
                     // exclude the actor from play until their next real placement.
@@ -2175,6 +2176,7 @@ void Simulation::apply(const CommandMessage& msg) {
                         const auto house = world_.slot(ObjectId{static_cast<std::uint32_t>(ref)});
                         if (house != World::kNoSlot && world_.kind(house) == ObjectKind::House &&
                             world_.position(house) == c.position) {
+                            m.staged_in_building = true;
                             world_.set_flags(m.slot, world_.flags(m.slot) | kUnplaced);
                             return;
                         }
