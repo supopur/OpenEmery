@@ -2876,6 +2876,9 @@ void Simulation::remove_finished_action(Mover& m, std::size_t index, bool succes
         done.rounds > 0) {
         if (auto* crossing = failed_crossing(done.other); crossing && crossing->event == done.rounds) {
             crossing->repaired = true;
+        } else if (const auto& fault = freeplay_.electrical;
+                   fault && fault->box == done.other && fault->event == done.rounds) {
+            disarm_electrical_box();
         }
     }
     // Only commit departures once post-action callbacks have accepted completion.

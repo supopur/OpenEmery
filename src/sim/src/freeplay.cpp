@@ -18,10 +18,6 @@ bool is_fire_event(std::string_view type) {
     return type == "EFPForestFire";
 }
 
-bool is_medical_event(std::string_view type) {
-    return type == "EFPElectricShock";
-}
-
 bool is_hazmat_event(std::string_view type) {
     return type == "EFPBirdFlu" || type == "EFPRadioactiveCloud";
 }
@@ -383,8 +379,17 @@ bool Simulation::apply_freeplay(const CommandMessage& msg) {
             freeplay_.hail.reset();
             freeplay_.hail_until = 0;
         }
+        if (freeplay_.earthquake && freeplay_.earthquake->event == c->id) {
+            for (const auto id : freeplay_.earthquake->people) freeplay_.rescued.erase(id);
+            freeplay_.earthquake.reset();
+        }
+        if (freeplay_.electrical && freeplay_.electrical->event == c->id) {
+            disarm_electrical_box();
+            for (const auto id : freeplay_.electrical->patients) freeplay_.rescued.erase(id);
+            freeplay_.electrical.reset();
+        }
         freeplay_.incidents.erase(c->id);
-        freeplay_.quake_fires.erase(c->id);
+        freeplay_.flash_fires.erase(c->id);
         freeplay_.casualties.erase(c->id);
         freeplay_.active_events.erase(it);
         return true;
@@ -468,6 +473,7 @@ void Simulation::update_freeplay() {
     update_climate(params);
     update_cleanup(params);
     if (freeplay_.over) return;
+    if (freeplay_.earthquake) update_earthquake();
     if (freeplay_.hail) update_hail();
     update_freeplay_trains();
     // The limits rise by TimeFactor each tick (the mode file's own comment).
@@ -500,8 +506,11 @@ void Simulation::update_freeplay() {
             resolved = hail_finished(success);
         } else if (auto call = freeplay_.patients.find(ev.id); call != freeplay_.patients.end()) {
             resolved = patient_call_finished(call->second, success);
-        } else if (ev.type == "EFPEarthquake" || ev.type == "EFPEventFlashStrike" ||
-                   is_medical_event(ev.type) || is_hazmat_event(ev.type)) {
+        } else if (freeplay_.earthquake && ev.id == freeplay_.earthquake->event) {
+            resolved = earthquake_finished(success);
+        } else if (freeplay_.electrical && ev.id == freeplay_.electrical->event) {
+            resolved = update_electric_shock(success);
+        } else if (ev.type == "EFPEventFlashStrike" || is_hazmat_event(ev.type)) {
             // Ends when every casualty has left the map alive or is gone; fails when most of
             // them died (one casualty: when it died). Play observation, 2026-12-17.
             const auto found = freeplay_.casualties.find(ev.id);
@@ -526,7 +535,7 @@ void Simulation::update_freeplay() {
                 success = false;
             } else {
                 resolved = open == 0;
-                if (const auto fires = freeplay_.quake_fires.find(ev.id); fires != freeplay_.quake_fires.end()) {
+                if (const auto fires = freeplay_.flash_fires.find(ev.id); fires != freeplay_.flash_fires.end()) {
                     for (const ObjectId house : fires->second) {
                         if (world_.exists(house) && fire_.is_burning(house)) resolved = false;
                     }
@@ -714,7 +723,8 @@ void Simulation::update_freeplay() {
     const auto open = std::ranges::count_if(freeplay_.active_events, [](const auto& e) { return bool(e.target); });
     const bool walking_to_water = freeplay_.water && !freeplay_.water->event;
     const bool awaiting_hail = freeplay_.hail && !freeplay_.hail->event;
-    const auto running = open + (approaching ? 1 : 0) + (walking_to_water ? 1 : 0) + (awaiting_hail ? 1 : 0);
+    const bool awaiting_quake = freeplay_.earthquake && !freeplay_.earthquake->event;
+    const auto running = open + approaching + walking_to_water + awaiting_hail + awaiting_quake;
     if (freeplay_.open_limit <= 3 && running >= freeplay_.open_limit) return;
 
     // Idle time starts when the last scene closes. The boost multiplies
@@ -730,6 +740,8 @@ void Simulation::update_freeplay() {
         if (!ev.enabled || ev.average_frequency <= 0 || (ev.name == kAccident && freeplay_.layouts.empty())) {
             continue;
         }
+        if (freeplay_.earthquake && ev.name == "EFPEarthquake") continue;
+        if (freeplay_.electrical && ev.name == "EFPElectricShock") continue;
         if (ev.name == "EFPHail" && (freeplay_.hail || freeplay_.weather.rain < 0.5f)) continue;
         if (freeplay_.track && ev.name == "EFPEventSuicideTrack") continue;
         if (freeplay_.water && ev.name == "EFPEventSuicideDrowning") continue;
@@ -762,6 +774,7 @@ void Simulation::update_freeplay() {
         const auto before = freeplay_.next_event_id;
         spawn_freeplay_event(*def);
         if (freeplay_.next_event_id != before || freeplay_.pickpocket || freeplay_.car_theft ||
+            (!awaiting_quake && freeplay_.earthquake) ||
             (!awaiting_hail && freeplay_.hail) ||
             (freeplay_.hostage_scene && !freeplay_.hostage_scene->event) ||
             (freeplay_.bank_scene && !freeplay_.bank_scene->event) ||
@@ -1015,6 +1028,10 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def) {
         start_crossing_failure(def);
         return;
     }
+    if (def.name == "EFPElectricShock") {
+        start_electric_shock(def);
+        return;
+    }
     if (def.name == "EFPHail") {
         start_hail(def);
         return;
@@ -1070,43 +1087,9 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def) {
         return world_.exists(id) ? id : kNoObject;
     };
 
-    std::vector<ObjectId> victims, fires;
     if (def.name == "EFPEarthquake") {
-        // Sample without replacement. Cap scene sizes even for corrupt mode data.
-        auto count = [&](const char* key, int fallback) {
-            const int mean = std::clamp(def.param_int(key, fallback), 0, 64);
-            return mean > 1 ? mean - mean / 2 + static_cast<int>(rng_index(freeplay_.rng, mean + 1)) : mean;
-        };
-        std::vector<ObjectId> houses;
-        for (std::uint32_t slot = 0; slot < world_.size(); ++slot) {
-            const auto kind = world_.kind(slot);
-            const auto id = world_.id(slot);
-            if ((kind == ObjectKind::House || kind == ObjectKind::OpenHouse) &&
-                world_.owner(slot) == kNoPlayer && !(world_.flags(slot) & kHidden) &&
-                fire_.has_fire(id) && !fire_.is_burning(id)) houses.push_back(id);
-        }
-        for (int n = count("AverageNumberOfBurningHouses", 2); n > 0 && !houses.empty(); --n) {
-            auto& chosen = houses[rng_index(freeplay_.rng, houses.size())];
-            const auto house = chosen;
-            chosen = houses.back();
-            houses.pop_back();
-            apply(CommandMessage{kSystemPlayer, cmd::Ignite{house, {}, 0.0f}});
-            if (fire_.is_burning(house)) fires.push_back(house);
-        }
-        const int total = count("AverageNumberOfInjuredPersons", 5);
-        for (int n = total; n > 0; --n) {
-            const auto person = pick_civilian();
-            if (!person) break;
-            apply(CommandMessage{kSystemPlayer, cmd::InjurePerson{person, InjuryReason::Unknown}});
-            if (const auto* p = persons_.find(person); p && p->injured) victims.push_back(person);
-        }
-        if (!fires.empty()) target = fires.front();
-        if (!victims.empty()) target = victims.front();
-        if (target) {
-            pos = world_.position(world_.slot(target));
-            apply(CommandMessage{kSystemPlayer, cmd::CameraShake{def.param_float("CameraShakeStrength", 1),
-                                                                  def.param_float("CameraShakeDuration", 3)}});
-        }
+        start_earthquake(def);
+        return;
     } else if (is_fire_event(def.name)) {
         std::vector<ObjectId> burnables;
         for (std::uint32_t s = 0; s < world_.size(); ++s) {
@@ -1126,16 +1109,12 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def) {
                 target = kNoObject; // it did not catch: no call
             }
         }
-    } else if (is_medical_event(def.name) || is_hazmat_event(def.name)) {
+    } else if (is_hazmat_event(def.name)) {
         target = pick_civilian();
         if (target) {
             pos = world_.position(world_.slot(target));
-            if (is_hazmat_event(def.name)) {
-                apply(CommandMessage{kSystemPlayer, cmd::Contaminate{target, def.name == "EFPBirdFlu"
-                    ? cmd::ContaminationKind::Biological : cmd::ContaminationKind::Atomic, true}});
-            } else {
-                apply(CommandMessage{kSystemPlayer, cmd::InjurePerson{target, InjuryReason::Unknown}});
-            }
+            apply(CommandMessage{kSystemPlayer, cmd::Contaminate{target, def.name == "EFPBirdFlu"
+                ? cmd::ContaminationKind::Biological : cmd::ContaminationKind::Atomic, true}});
         }
     } else if (def.name == kAccident) {
         target = start_accident(def);
@@ -1183,10 +1162,7 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def) {
             freeplay_.incidents[id] = {time(), std::max(1.f, def.param_float("TimeToNextArson", 45)),
                                        std::clamp(def.param_float("MaxDistance", 50), 0.f, 500.f) * 100};
         }
-        if (def.name == "EFPEarthquake") {
-            freeplay_.casualties[id] = std::move(victims);
-            if (!fires.empty()) freeplay_.quake_fires[id] = std::move(fires);
-        } else if (target && (is_medical_event(def.name) || is_hazmat_event(def.name))) {
+        if (is_hazmat_event(def.name)) {
             freeplay_.casualties[id] = {target};
         }
     }

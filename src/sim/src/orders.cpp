@@ -104,6 +104,9 @@ bool Simulation::start_order(Mover& m, Action& a) {
         if (const auto* crossing = failed_crossing(a.other)) {
             a.timer = 10;
             a.rounds = crossing->event;
+        } else if (const auto& fault = freeplay_.electrical; fault && !fault->repaired && fault->box == a.other) {
+            a.timer = 4;
+            a.rounds = fault->event;
         }
         a.value = kPickUpReach + world_.radius_xy(ts);
         return distance_xy(world_.position(m.slot), a.target) <= a.value || plan_walk(m, world_.position(m.slot), a.target);

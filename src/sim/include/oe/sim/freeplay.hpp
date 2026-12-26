@@ -229,6 +229,24 @@ struct FreeplayState {
         float interval = 0, radius = 0;
     };
     std::map<std::int32_t, TimedIncident> incidents;
+    struct Earthquake {
+        model::FreeplayEventDef definition;
+        int people_left = 0, fires_left = 0;
+        double end = 0, next_person = 0, next_fire = 0;
+        std::vector<ObjectId> people, buildings;
+        std::int32_t event = 0;
+        double fail_at = -1;
+    };
+    struct ElectricalBox {
+        ObjectId box;
+        std::int32_t event = 0;
+        float radius = 0;
+        double next_spark = 0, fail_at = -1;
+        bool repaired = false;
+        std::vector<ObjectId> patients;
+    };
+    std::optional<Earthquake> earthquake;
+    std::optional<ElectricalBox> electrical;
     struct Hail {
         model::FreeplayEventDef definition;
         int people_left = 0, cars_left = 0;
@@ -263,7 +281,7 @@ struct FreeplayState {
         double fail_at = -1;
     };
     std::map<std::int32_t, PatientCall> patients;
-    std::map<std::int32_t, std::vector<ObjectId>> quake_fires;
+    std::map<std::int32_t, std::vector<ObjectId>> flash_fires;
     std::map<std::int32_t, std::vector<ObjectId>> casualties;
     std::set<ObjectId> rescued;
     std::set<ObjectId> died;
@@ -303,10 +321,12 @@ struct FreeplayState {
         window_markers.clear();
         trains.clear();
         incidents.clear();
+        earthquake.reset();
+        electrical.reset();
         hail.reset();
         hail_until = 0;
         patients.clear();
-        quake_fires.clear();
+        flash_fires.clear();
         hostage_scene.reset();
         bank_scene.reset();
         casualties.clear();

@@ -1,4 +1,4 @@
-// Free play incidents involving a single patient, a local fire, or both.
+// Free play medical calls, fires and area hazards.
 #include "oe/sim/simulation.hpp"
 
 #include "oe/sim/queries.hpp"
@@ -8,6 +8,23 @@
 
 namespace oe::sim {
 namespace {
+
+constexpr std::uint32_t kUsable = 4;
+constexpr std::string_view kBoxPrefix = "ebox";
+
+// The earthquake and hail trackers schedule two independent kinds of damage.
+// Retry a missed draw over the remaining time and flush leftovers at the deadline.
+template <class Hit>
+void advance_damage(double now, double end, int& left, double& next, Hit hit) {
+    if (left <= 0 || now <= next) return;
+    if (now > end) {
+        while (left > 0 && hit()) --left;
+        left = 0;
+    } else {
+        if (hit()) --left;
+        next = now + (end - now) / std::max(1, left);
+    }
+}
 
 struct MedicalCall {
     std::string_view type;
@@ -88,6 +105,187 @@ void Simulation::start_explosion(const model::FreeplayEventDef& def) {
         freeplay_.patients[id] = {{}, target};
 }
 
+void Simulation::start_earthquake(const model::FreeplayEventDef& def) {
+    auto count = [&](const char* key, float fallback) {
+        const float mean = def.param_float(key, fallback);
+        if (!std::isfinite(mean) || mean <= 0) return 0;
+        const double scale = 0.75 + 0.5 * rng_unit(freeplay_.rng);
+        return static_cast<int>(std::round(std::min(64.0, scale * mean)));
+    };
+    const float duration = std::clamp(def.param_float("CameraShakeDuration", 5), 0.f, 600.f);
+    if (!std::isfinite(duration)) return;
+    auto& q = freeplay_.earthquake.emplace();
+    q.definition = def;
+    q.fires_left = count("AverageNumberOfBurningHouses", 3);
+    q.people_left = count("AverageNumberOfInjuredPersons", 8);
+    q.end = time() + duration;
+    q.next_fire = time() + static_cast<double>(duration) / std::max(1, q.fires_left);
+    q.next_person = time() + static_cast<double>(duration) / std::max(1, q.people_left);
+    apply(CommandMessage{kSystemPlayer, cmd::CameraShake{def.param_float("CameraShakeStrength", 20), duration}});
+    apply(CommandMessage{kSystemPlayer,
+                         cmd::PlaySound{"mod:Audio/FX/misc/earthquake.wav", {}, false, false, 10.f, {}}});
+}
+
+void Simulation::update_earthquake() {
+    auto& q = *freeplay_.earthquake;
+    const auto now = time();
+    if (q.event && !q.fires_left && !q.people_left) return;
+    advance_damage(now, q.end, q.fires_left, q.next_fire, [&] {
+        // Prefer ordinary buildings, falling back to whichever type this map has.
+        const auto first = rng_index(freeplay_.rng, 5) ? ObjectKind::House : ObjectKind::OpenHouse;
+        ObjectId building;
+        FireId point;
+        std::size_t count = 0;
+        for (std::uint32_t slot = 0; slot < world_.size(); ++slot) {
+            const auto kind = world_.kind(slot);
+            if ((kind != ObjectKind::House && kind != ObjectKind::OpenHouse) ||
+                world_.owner(slot) != kNoPlayer || (world_.flags(slot) & (kHidden | kUnplaced))) continue;
+            const auto id = world_.id(slot);
+            if (fire_.burn_status(id) == BurnStatus::FullBurned || !fire_.has_fire(id)) continue;
+            if (building && world_.kind(world_.slot(building)) == first && kind != first) continue;
+            FireId child;
+            std::size_t points = 0;
+            for (std::size_t n = 0; n < fire_.num_fire_children(id); ++n) {
+                const auto f = fire_.fire_child(id, n);
+                const auto info = fire_.fire(f);
+                if (info && info->active && info->fuel > 0 && !info->burnt_out && !info->burning &&
+                    !rng_index(freeplay_.rng, ++points)) child = f;
+            }
+            if (!child) continue;
+            if (building && world_.kind(world_.slot(building)) != kind) count = 0;
+            if (!rng_index(freeplay_.rng, ++count)) {
+                building = id;
+                point = child;
+            }
+        }
+        if (!building) return false;
+        apply(CommandMessage{kSystemPlayer, cmd::Ignite{building, point, 0}});
+        if (!fire_.is_burning(building)) return false;
+        q.buildings.push_back(building);
+        return true;
+    });
+    advance_damage(now, q.end, q.people_left, q.next_person, [&] {
+        ObjectId person;
+        std::size_t count = 0;
+        for (const auto& p : persons_.all()) {
+            const auto* mover = world_.mover(p.id);
+            if (!mover || freeplay_.reserved_for_rescue(p.id) || !event_civilian(p.id, mover->house)) continue;
+            if (!rng_index(freeplay_.rng, ++count)) person = p.id;
+        }
+        if (!person) return false;
+        apply(CommandMessage{kSystemPlayer, cmd::InjurePerson{person, InjuryReason::Unknown}});
+        q.people.push_back(person);
+        return true;
+    });
+    if (q.event || (q.buildings.empty() && now <= q.end)) return;
+    for (const auto* group : {&q.buildings, &q.people}) {
+        for (const auto id : *group) {
+            if (!world_.exists(id)) continue;
+            q.event = announce_freeplay_event(q.definition, id, world_.position(world_.slot(id)));
+            if (q.event) return;
+        }
+    }
+    for (const auto id : q.people) freeplay_.rescued.erase(id);
+    freeplay_.earthquake.reset();
+}
+
+bool Simulation::disaster_patients_pending(const std::vector<ObjectId>& people, double& fail_at) const {
+    bool pending = false;
+    for (const auto id : people) {
+        const auto* p = persons_.find(id);
+        if (!p || freeplay_.rescued.contains(id)) continue;
+        pending = true;
+        if (p->dead && fail_at < 0)
+            fail_at = time() + 0.9 * std::max(0.f, setup_.freeplay_params->cleanup.wait_min);
+    }
+    return pending || fail_at >= 0;
+}
+
+bool Simulation::earthquake_finished(bool& success) {
+    auto& q = *freeplay_.earthquake;
+    bool pending = disaster_patients_pending(q.people, q.fail_at);
+    bool burnt = false;
+    for (const auto id : q.buildings) {
+        if (!world_.exists(id)) continue;
+        if (fire_.is_burning(id)) pending = true;
+        if (fire_.burn_status(id) == BurnStatus::FullBurned) burnt = true;
+    }
+    if ((q.fail_at >= 0 && time() >= q.fail_at) || burnt) {
+        success = false;
+        return true;
+    }
+    return time() > q.end && !pending;
+}
+
+void Simulation::start_electric_shock(const model::FreeplayEventDef& def) {
+    const float radius = def.param_float("AreaRadius", 250);
+    if (!std::isfinite(radius) || radius < 0) return;
+    ObjectId box;
+    std::size_t count = 0;
+    for (std::uint32_t slot = 0; slot < world_.size(); ++slot) {
+        if (world_.kind(slot) != ObjectKind::Object || (world_.flags(slot) & (kHidden | kUnplaced))) continue;
+        const auto id = world_.id(slot);
+        const auto name = std::string_view(world_.name(slot));
+        if (!same_command_name(name.substr(0, kBoxPrefix.size()), kBoxPrefix) ||
+            (object_flags(id) & kUsable) || fire_.destroyed(id) || fire_.is_burning(id)) continue;
+        if (!rng_index(freeplay_.rng, ++count)) box = id;
+    }
+    if (!box) return;
+    const auto event = announce_freeplay_event(def, box, world_.position(world_.slot(box)));
+    if (!event) return;
+    auto& fault = freeplay_.electrical.emplace();
+    fault.box = box;
+    fault.event = event;
+    fault.radius = std::min(radius, 100000.f);
+    fault.next_spark = time() + 10 + 5 * rng_unit(freeplay_.rng);
+    apply(CommandMessage{kSystemPlayer, cmd::SetObjectFlags{box, object_flags(box) | kUsable}});
+}
+
+void Simulation::disarm_electrical_box() {
+    auto& fault = *freeplay_.electrical;
+    if (fault.repaired) return;
+    fault.repaired = true;
+    if (world_.exists(fault.box))
+        apply(CommandMessage{kSystemPlayer, cmd::SetObjectFlags{fault.box, object_flags(fault.box) & ~kUsable}});
+}
+
+bool Simulation::update_electric_shock(bool& success) {
+    auto& fault = *freeplay_.electrical;
+    if (!fault.repaired) {
+        const auto slot = world_.slot(fault.box);
+        if (slot == World::kNoSlot || fire_.destroyed(fault.box)) {
+            success = false;
+            return true;
+        }
+        const auto pos = world_.position(slot);
+        if (time() >= fault.next_spark) {
+            apply(CommandMessage{kSystemPlayer, cmd::PlaySound{"mod:Audio/FX/misc/electricity01.wav",
+                                                              pos, true, false, 2.048f, {}}});
+            fault.next_spark = time() + 4 + 2.5 * rng_unit(freeplay_.rng);
+        }
+        QueryFilter filter;
+        filter.kinds = kQueryPersons;
+        std::vector<QueryHit> nearby;
+        query_radius(world_, pos, fault.radius, filter, nearby);
+        for (const auto& hit : nearby) {
+            const auto* p = persons_.find(hit.id);
+            const auto* m = world_.mover(hit.id);
+            if (!p || !m || p->dead || p->injured || p->carried_by || m->vehicle || m->house ||
+                (world_.flags(m->slot) & kUnplaced) || world_.find_command(m->slot, "Use")) continue;
+            const float life = p->max_life * 0.5f;
+            apply(CommandMessage{kSystemPlayer, cmd::InjurePerson{hit.id, InjuryReason::Energy}});
+            apply(CommandMessage{kSystemPlayer, cmd::SetPersonValue{hit.id, PersonValue::Life, life}});
+            fault.patients.push_back(hit.id);
+        }
+    }
+    const bool pending = disaster_patients_pending(fault.patients, fault.fail_at);
+    if (fault.fail_at >= 0 && time() >= fault.fail_at) {
+        success = false;
+        return true;
+    }
+    return fault.repaired && !pending;
+}
+
 void Simulation::start_hail(const model::FreeplayEventDef& def) {
     auto count = [&](const char* minimum, const char* maximum) {
         const int low = std::clamp(def.param_int(minimum, 1), 0, 64);
@@ -115,19 +313,7 @@ void Simulation::update_hail() {
     const auto end = freeplay_.hail_until;
     if (now > end && hail.event && !hail.people_left && !hail.cars_left) return;
 
-    // Space both schedules independently. A failed draw gets another chance
-    // with the time still available. Drain the remaining draws on the final tick.
-    auto advance = [&](int& left, double& next, auto hit) {
-        if (left <= 0 || now <= next) return;
-        if (now > end) {
-            while (left > 0 && hit()) --left;
-            left = 0;
-        } else {
-            if (hit()) --left;
-            next = now + (end - now) / std::max(1, left);
-        }
-    };
-    advance(hail.cars_left, hail.next_car, [&] {
+    advance_damage(now, end, hail.cars_left, hail.next_car, [&] {
         ObjectId car;
         std::size_t count = 0;
         for (const auto& m : world_.movers()) {
@@ -147,7 +333,7 @@ void Simulation::update_hail() {
         hail.cars.push_back(car);
         return true;
     });
-    advance(hail.people_left, hail.next_person, [&] {
+    advance_damage(now, end, hail.people_left, hail.next_person, [&] {
         ObjectId person;
         std::size_t count = 0;
         for (const auto& p : persons_.all()) {
@@ -273,7 +459,7 @@ bool Simulation::try_patient_or_fire_call(const model::FreeplayEventDef& def) {
                     freeplay_.patients[id] = {target, {}};
                 } else {
                     freeplay_.casualties[id] = {};
-                    freeplay_.quake_fires[id] = std::move(fires);
+                    freeplay_.flash_fires[id] = std::move(fires);
                 }
             }
             break;

@@ -1776,7 +1776,8 @@ TEST_CASE("sim freeplay: lightning ignites a target and flashes once") {
 }
 
 TEST_CASE("sim freeplay: earthquake remains open until both house and patient are resolved") {
-    auto setup = make_freeplay_setup(19);
+    auto setup = make_freeplay_setup(19, 0, 100000);
+    setup.freeplay_params->cleanup.wait_min = 2;
     auto& def = setup.freeplay_params->events.front();
     def.name = "EFPEarthquake";
     def.params = {{"AverageNumberOfBurningHouses", "1"}, {"AverageNumberOfInjuredPersons", "1"}};
@@ -1785,17 +1786,131 @@ TEST_CASE("sim freeplay: earthquake remains open until both house and patient ar
     sim.execute(cmd::Spawn{ObjectKind::House, "crate.e4p", "home", {}, 0, kNoPlayer});
     const auto patient = sim.world().next_id();
     sim.execute(cmd::Spawn{ObjectKind::Person, "", "patient", {5000, 0, 0}, 0, kNoPlayer});
-    for (int i = 0; i < 40 && sim.freeplay_events().empty(); ++i) sim.tick();
+    const auto sound = sim.next_sound_id();
+    sim.tick();
+    sim.execute(cmd::SetEventFrequency{0});
+    CHECK(sim.script_camera().shake_seconds == 5);
+    CHECK(sim.script_camera().shake_strength == 20);
+    REQUIRE(sim.find_sound(sound));
+    CHECK_FALSE(sim.find_sound(sound)->positional);
+    CHECK(sim.find_sound(sound)->path.ends_with("earthquake.wav"));
+    run_rescue(sim, 4.8f);
+    CHECK(sim.freeplay_events().empty());
+    CHECK_FALSE(sim.fire().is_burning(house));
+    CHECK_FALSE(sim.persons().find(patient)->injured);
+    run_rescue(sim, 0.5f);
     REQUIRE(sim.freeplay_events().size() == 1);
-    CHECK(sim.freeplay_events()[0].target == patient);
+    CHECK(sim.freeplay_events()[0].target == house);
+    REQUIRE(sim.persons().find(patient)->injured);
     REQUIRE(sim.fire().is_burning(house));
     sim.execute(cmd::StopBurning{house, {}});
     sim.tick();
     REQUIRE(sim.freeplay_events().size() == 1);
     sim.execute(cmd::KillPerson{patient, InjuryReason::Unknown});
-    sim.tick();
+    run_rescue(sim, 1.5f);
+    REQUIRE(sim.freeplay_events().size() == 1);
+    run_rescue(sim, 0.6f);
     CHECK(sim.freeplay_events().empty());
     CHECK(sim.freeplay_tasks().front().state == TaskState::Failed);
+}
+
+TEST_CASE("sim freeplay: earthquake draws from existing civilians and staggers injuries") {
+    auto setup = make_freeplay_setup(20, 0, 100000);
+    auto& def = setup.freeplay_params->events.front();
+    def.name = "EFPEarthquake";
+    def.params = {{"AverageNumberOfBurningHouses", "0"}, {"AverageNumberOfInjuredPersons", "4"},
+                  {"CameraShakeDuration", "4"}, {"CameraShakeStrength", "12"}};
+    Simulation sim(setup);
+    std::vector<ObjectId> people;
+    for (int i = 0; i < 2; ++i) {
+        people.push_back(sim.world().next_id());
+        sim.execute(cmd::Spawn{ObjectKind::Person, "", "patient", {}, 0, kNoPlayer});
+    }
+    const auto next = sim.world().next_id();
+    sim.tick();
+    sim.execute(cmd::SetEventFrequency{0});
+    CHECK(sim.script_camera().shake_strength == 12);
+    run_rescue(sim, 1.5f);
+    CHECK(sim.freeplay_events().empty());
+    CHECK(std::ranges::count_if(people, [&](auto id) { return sim.persons().find(id)->injured; }) == 1);
+    run_rescue(sim, 2.8f);
+    REQUIRE(sim.freeplay_events().size() == 1);
+    CHECK(sim.world().next_id() == next);
+    for (auto id : people) {
+        REQUIRE(sim.persons().find(id)->injured);
+        sim.execute(cmd::Remove{id});
+    }
+    sim.tick();
+    CHECK(sim.freeplay_score() == 120);
+}
+
+TEST_CASE("sim freeplay: electric shock needs a named box and a four second Use action") {
+    auto setup = make_freeplay_setup(21, 0, 100000);
+    auto& def = setup.freeplay_params->events.front();
+    def.name = "EFPElectricShock";
+    def.params["AreaRadius"] = "100";
+    Simulation sim(setup);
+    const auto patient = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "passerby", {50, 0, 0}, 0, kNoPlayer});
+    sim.execute(cmd::SetPersonValue{patient, PersonValue::MaxLife, 1600});
+    sim.execute(cmd::SetPersonValue{patient, PersonValue::InjuredLifeDrain, 0});
+    const auto engineer = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "engineer", {0, 50, 0}, 0, kHostPlayer});
+    sim.execute(cmd::AssignCommand{engineer, "uSe"});
+    const auto outside = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "outside", {500, 0, 0}, 0, kNoPlayer});
+    sim.execute(cmd::Spawn{ObjectKind::Object, "", "not_ebox", {}, 0, kNoPlayer});
+    sim.tick();
+    CHECK(sim.freeplay_events().empty());
+    CHECK_FALSE(sim.persons().find(patient)->injured);
+
+    const auto box = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Object, "", "EBox01", {}, 0, kNoPlayer});
+    sim.execute(cmd::SetObjectFlags{box, 128});
+    sim.tick();
+    sim.execute(cmd::SetEventFrequency{0});
+    REQUIRE(sim.freeplay_events().size() == 1);
+    CHECK(sim.freeplay_events().front().target == box);
+    CHECK(sim.object_flags(box) == 132);
+    sim.tick();
+    REQUIRE(sim.persons().find(patient)->injured);
+    CHECK(sim.persons().find(patient)->reason == InjuryReason::Energy);
+    CHECK(sim.persons().find(patient)->life == 800);
+    CHECK_FALSE(sim.persons().find(outside)->injured);
+    CHECK_FALSE(sim.persons().find(engineer)->injured);
+
+    SUBCASE("the fault stays dangerous until Use finishes and rescue is still required") {
+        cmd::PushOrder use;
+        use.object = engineer;
+        use.kind = OrderKind::Use;
+        use.target = box;
+        sim.execute(use);
+        run_rescue(sim, 3.5f);
+        CHECK(sim.object_flags(box) == 132);
+        sim.execute(cmd::SetPosition{outside, {0, 10, 0}});
+        run_rescue(sim, 1);
+        CHECK(sim.persons().find(outside)->injured);
+        CHECK(sim.object_flags(box) == 128);
+        REQUIRE(sim.freeplay_events().size() == 1);
+        sim.execute(cmd::Remove{patient});
+        sim.execute(cmd::Remove{outside});
+        sim.tick();
+        CHECK(sim.freeplay_score() == 120);
+    }
+    SUBCASE("periodic sparks and manual cancellation") {
+        const auto sound = sim.next_sound_id();
+        run_rescue(sim, 9.5f);
+        CHECK(sim.next_sound_id() == sound);
+        for (int i = 0; i < 150 && !sim.find_sound(sound); ++i) sim.tick();
+        REQUIRE(sim.find_sound(sound));
+        CHECK(sim.find_sound(sound)->positional);
+        CHECK(sim.find_sound(sound)->path.ends_with("electricity01.wav"));
+        sim.execute(cmd::FinishFreeplayEvent{sim.freeplay_events().front().id, false, 0});
+        CHECK(sim.object_flags(box) == 128);
+        sim.execute(cmd::SetPosition{outside, {0, 10, 0}});
+        sim.tick();
+        CHECK_FALSE(sim.persons().find(outside)->injured);
+    }
 }
 
 namespace {

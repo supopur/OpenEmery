@@ -1953,6 +1953,13 @@ class Simulation {
     void dispatch_getaway(const model::FreeplayEventDef& def, ObjectId car, ObjectId driver,
                           std::uint32_t path, std::optional<std::uint32_t> foot_path);
     bool getaway_finished(FreeplayState::Getaway& scene, bool& success);
+    void start_earthquake(const model::FreeplayEventDef& def);
+    void update_earthquake();
+    bool earthquake_finished(bool& success);
+    void start_electric_shock(const model::FreeplayEventDef& def);
+    bool update_electric_shock(bool& success);
+    void disarm_electrical_box();
+    bool disaster_patients_pending(const std::vector<ObjectId>& people, double& fail_at) const;
     void start_hail(const model::FreeplayEventDef& def);
     void update_hail();
     bool hail_finished(bool& success);

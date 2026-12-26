@@ -3273,14 +3273,14 @@ Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy
   open through pursuit and bailout. Escape fails it and removing a suspect
   taken into custody succeeds. If the car disappears before boarding,
   OpenEmery falls back to the pedestrian exit.
-- **Specialized events (2026-12-21).** The following are approximations. Earthquakes shake the
-  camera, ignite houses and injure civilians. The task tracks every selected house and casualty.
-  Hail uses the victim limits and shows precipitation for 30 seconds. Flash strikes ignite
-  a target with a flash. Bomb explosions use the gas explosion path. Bird flu contaminates
-  biologically and radioactive clouds atomically. Arsonists periodically ignite nearby fuel.
-  Snipers use an active shooter with longer range.
-- **Open:** window fall animation, area damage,
-  hail vehicle damage, calendar events, several Deluxe incidents and full editor script support.
+- **Area hazards.** Earthquakes schedule house fires and injuries during the shake. Hail damages
+  vehicles and injures people over ten seconds. An electrical fault stays live until a worker
+  finishes using the box. Flash strikes can hit several people and fire points. Gas and bomb
+  explosions use separate marker materials. See [freeplay events](legacy/freeplay.md) for
+  eligibility, timing and completion. Bird flu contaminates biologically and radioactive clouds
+  atomically. Arsonists periodically ignite nearby fuel. Snipers use a longer-range active shooter.
+- **Open** work includes window fall animation, area damage, calendar events, several Deluxe
+  incidents and full editor script support.
 
 ## Purchase
 

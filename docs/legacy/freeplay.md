@@ -234,7 +234,7 @@ Common child elements on every `<EFP*>` block (all use `value="..."`):
 | `EFPEventShortCircuit` | `ID_SUPERV_EVENT03` | `InjureInhousePersons` (`50`/`60`/`80`), `BurnHouse` (`50`/`100`/`80`) | Independent percentage rolls for a fire and one injured resident. Only the open house branch (one in five) can injure someone. Active in all 8. |
 | `EFPRunningAmok` | `ID_SUPERV_EVENT40` | `ReactionRange`, `ShootRange`, `Spread`, `ShootPower`, `ShotDuration`, `SightAngle`, `ResistanceShot` | Armed gunman shoots civilians/police (**likely**). Active in all 8. |
 | `EFPBecomingMurderer` | `ID_SUPERV_EVENT39` | `MaxDistanceToVictim` (`25.0`) | Civilian becomes murderer and attacks nearby victim (**likely**). Absent in `base_mp`. |
-| `EFPEarthquake` | `ID_SUPERV_EVENT16` | `AverageNumberOfBurningHouses`, `AverageNumberOfInjuredPersons`, `CameraShakeDuration`, `CameraShakeStrength` | Map-wide earthquake shaking camera, igniting houses, injuring civilians (**likely**). Active in all 8. |
+| `EFPEarthquake` | `ID_SUPERV_EVENT16` | `AverageNumberOfBurningHouses`, `AverageNumberOfInjuredPersons`, `CameraShakeDuration`, `CameraShakeStrength` | Schedules house fires and injuries separately over the shake duration. Active in all 8. |
 
 ### B. Base multiplayer-only events (4 in `base_mp`; 2 adopted by BFERF/KH)
 
@@ -264,9 +264,34 @@ and values), and so are the units (metres for the distances, world units for `In
 | `EFPHomicide` | `ID_SUPERV_EVENT_D08` | `AttractorRadius` (`1000.0`) | `base_deluxe` only: homicide investigation (**likely**). |
 | `EFPRadioactiveCloud` | `ID_SUPERV_EVENT_D09` | `ContaminationRadius` (`1000.0`) | `base_deluxe` only: radioactive hazard cloud (**likely**). |
 | `EFPSniper` | `ID_SUPERV_EVENT_D10` | `MinDurationBetweenEventsOffset` (`30.0`) | `base_deluxe` only: sniper incident (**likely**). |
-| `EFPElectricShock` | `ID_SUPERV_EVENT_D11` | `AreaRadius` (`100.0`) | `base_deluxe` (enabled), BFERF (`Enabled=0`): electrocution hazard (**likely**). |
+| `EFPElectricShock` | `ID_SUPERV_EVENT_D11` | `AreaRadius` (`100.0`) | `base_deluxe` (enabled), BFERF (`Enabled=0`). A live `ebox*` shocks passersby until a worker uses it. |
 | `EFPZombie` | `ID_SUPERV_EVENT_D12` | `IgnoreDate` (`0`) | `base_deluxe` & BFERF (enabled): Halloween/date-gated zombie event (**likely**). |
 | `EFPSylvester` | `ID_SUPERV_EVENT_D13` | `Duration` (`90.0`), `IgnoreDate` (`0`) | `base_deluxe` only: New Year's Eve fireworks/fires (**likely**). |
+
+### Earthquakes and electrical boxes
+
+An earthquake starts with `earthquake.wav` and camera shake. The default
+duration is five seconds and strength is 20. Both averages are floats, with
+defaults of three buildings and eight patients. Each count is independently
+scaled by 0.75 to 1.25, then rounded to a whole number. Over the shake,
+fires and injuries follow independent schedules. A missed draw can be retried
+and any remaining draws are attempted at the end. The first fire anchors the
+call. Without a fire, OpenEmery announces an existing injured civilian when
+the shaking stops. An empty scene produces no task. The director caps each
+count at 64 and approximates the two building pools with ordinary and open
+houses. It tracks direct fires, including fires at interior points.
+
+The Deluxe electrical fault requires a map object whose name starts with
+`ebox`. The chosen box gains `OF_USABLE`. Until repaired, it repeatedly checks
+outdoor people within `AreaRadius` (default 250 world units), including new
+arrivals. Having the `Use` command protects a worker. Other exposed people
+suffer an energy injury and start at half their maximum life. The positional
+`electricity01.wav` cue first plays after 10–15 seconds and repeats every
+4–6.5 seconds. A completed four-second `Use` removes the flag and stops the
+hazard. OpenEmery uses a horizontal radius and has no spark particles yet.
+
+Clear the fires or repair the box and rescue the patients. A death starts
+a failure delay of 90% of the minimum cleanup wait.
 
 ### Explosion sites and hail
 
