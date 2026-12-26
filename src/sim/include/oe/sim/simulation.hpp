@@ -1849,6 +1849,7 @@ class Simulation {
     void shooter_step(ActiveShooter& s, std::uint64_t every);
     void update_crowds();
     void set_active_shooter(PersonState& p, Mover* m, bool on, float radius);
+    void give_crowd_sign(ObjectId person, std::uint32_t sign);
     void release_crowd_sign(ObjectId person);
     void order_riot(ObjectId person, RiotKind kind);
     void make_rioter(ObjectId person, RiotKind kind);

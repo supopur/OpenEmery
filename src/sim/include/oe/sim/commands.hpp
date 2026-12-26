@@ -609,7 +609,6 @@ struct RemoveEquipment {
 struct SetEquipment {
     ObjectId person;
     std::uint32_t equipment = 0;
-    bool crowd_sign = false; // temporary prop, released only by its issuing crowd
 };
 // The person uses its equipment on `target` (or at `point` without a target) for `seconds`.
 // With a hose: connects it to a hydrant or a free vehicle connector, or disconnects it

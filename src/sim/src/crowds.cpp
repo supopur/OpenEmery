@@ -67,6 +67,14 @@ void Simulation::join_crowd(Crowd& c, ObjectId person) {
     }
 }
 
+void Simulation::give_crowd_sign(ObjectId person, std::uint32_t sign) {
+    auto* m = world_.mover(person);
+    if (!m || m->equipment || hose_of(person)) return;
+    apply(CommandMessage{kSystemPlayer, cmd::SetEquipment{person, sign}});
+    // The issuing crowd owns the loan. Any subsequent equipment command ends it.
+    if (m->equipment == sign) m->crowd_sign = true;
+}
+
 void Simulation::release_crowd_sign(ObjectId person) {
     const auto* m = world_.mover(person);
     if (m && m->crowd_sign && is_demo_sign(m->equipment))
@@ -391,8 +399,7 @@ void Simulation::update_crowds() {
                             model::kEquipDemoSign02,
                             model::kEquipDemoSign03,
                         };
-                        apply(CommandMessage{kSystemPlayer, cmd::SetEquipment{
-                            hit.id, kDemoSigns[(c.members.size() - 1) % kDemoSigns.size()], true}});
+                        give_crowd_sign(hit.id, kDemoSigns[(c.members.size() - 1) % kDemoSigns.size()]);
                     }
                     const float angle = random01() * 2 * kPi;
                     const float dist = random01() * r.crowd_gather_radius;
@@ -564,8 +571,7 @@ bool Simulation::spawn_gang_event(const model::FreeplayEventDef& def, ObjectId& 
         // rises to 1 in MaxMolCockTime and one of them throws molotovs at the police; with police
         // near it falls to 0 in CalmDownTime and they go home.
         fc.kind = FreeplayCrowd::Kind::Demonstration;
-        if (auto* leader = world_.mover(target); leader && !leader->equipment)
-            apply(CommandMessage{kSystemPlayer, cmd::SetEquipment{target, model::kEquipDemoSign01, true}});
+        give_crowd_sign(target, model::kEquipDemoSign01);
         Action curse;
         curse.type = Action::Type::SwitchAnim;
         curse.path = animation_index("curse");
