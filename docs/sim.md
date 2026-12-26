@@ -1001,7 +1001,9 @@ All numbers are **likely**; the original's are unknown.
   It shares a countdown with waiting, NOP and DogDig. Scripts can distinguish
   these actions by name with `IsCurrentAction`.
 - `PushActionDisappear` schedules a single delayed removal. The fade and final flag are unmodelled.
-- `Vehicle::SetVehicleRole` sets the type the unit reports (`cmd::SetVehicleRole`).
+- `Vehicle::GetVehicleType` reads the vehicle's current role. Both a free play
+  getaway and `Vehicle::SetVehicleRole` change that role on one instance
+  through `cmd::SetVehicleRole`. Other vehicles sharing its prototype keep their own roles.
 - **Tag**: `event::ActionTag{object, tag}`; a campaign mission hears it as `OnActionTag` ("Missions and triggers").
 - **PickUp** (within 600) / **Drop**: `Mover::carried_objects`; objects are hidden and ride at the carrier's
   position; a drop puts them 80 units in front. Persons carried stay `PersonState::carrying`.

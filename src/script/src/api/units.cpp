@@ -590,8 +590,7 @@ int Person::GetEnteredHouseID() const {
 VehicleType Vehicle::GetVehicleType() const {
     sim::ObjectId id;
     sim::Simulation* s = bound(*this, id);
-    const model::UnitPrototype* u = s && is_kind(*s, id, sim::ObjectKind::Vehicle) ? s->unit(id) : nullptr;
-    return u ? static_cast<VehicleType>(u->type) : VT_NOSQUAD;
+    return s ? static_cast<VehicleType>(s->vehicle_type(id)) : VT_NOSQUAD;
 }
 
 bool Vehicle::IsOnGround() const {

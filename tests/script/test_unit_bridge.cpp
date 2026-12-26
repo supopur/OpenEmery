@@ -157,6 +157,17 @@ int CheckQueueQueries()
     return 1;
 }
 
+int CheckGetawayRole()
+{
+    Vehicle van(Find("van"));
+    Vehicle other(Find("other"));
+    if (van.GetVehicleType() != VT_AMBULANCE_RTW) return -1;
+    van.SetVehicleRole(VT_GANGSTER_GETAWAY);
+    if (van.GetVehicleType() != VT_GANGSTER_GETAWAY) return -2;
+    if (other.GetVehicleType() != VT_AMBULANCE_RTW) return -3;
+    return 1;
+}
+
 int QueueOrder()
 {
     GameObject *p = Find("medic");
@@ -236,6 +247,20 @@ int Priority()
 )";
 
 } // namespace
+
+TEST_CASE("script: a getaway reports its new vehicle role without changing its prototype") {
+    Simulation sim(unit_setup());
+    spawn(sim, ObjectKind::Vehicle, "rtw.e4p", "van", {});
+    spawn(sim, ObjectKind::Vehicle, "rtw.e4p", "other", {500, 0, 0});
+    vfs::Vfs empty_vfs;
+    auto host = LegacyScriptHost::create(empty_vfs);
+    REQUIRE(host);
+    (*host)->set_simulation(&sim);
+    auto sid = (*host)->load_source("Scripts/Game/Command/unit_test.script", kScript);
+    REQUIRE(sid);
+    CHECK(call_int(**host, *sid, "CheckGetawayRole") == 1);
+    (*host)->set_simulation(nullptr);
+}
 
 TEST_CASE("script: queue queries distinguish waiting, movement and single-entry actions") {
     Simulation sim(unit_setup());
