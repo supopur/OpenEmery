@@ -511,7 +511,7 @@ ObjectId Simulation::nearby_civilian(Vec3 centre, float radius) {
     ObjectId victim;
     float best = radius * radius;
     for (const auto& hit : incident_hits_) {
-        if (hit.distance_sq <= best && event_civilian(hit.id)) {
+        if (hit.distance_sq <= best && !freeplay_.reserved_for_rescue(hit.id) && event_civilian(hit.id)) {
             best = hit.distance_sq;
             victim = hit.id;
         }
@@ -522,8 +522,7 @@ ObjectId Simulation::nearby_civilian(Vec3 centre, float radius) {
 bool Simulation::event_civilian(ObjectId id, ObjectId house) const {
     const auto* p = persons_.find(id);
     const auto* m = world_.mover(id);
-    return p && m && !freeplay_.reserved_for_rescue(id) && !m->vehicle_like() && !m->vehicle &&
-           m->house == house &&
+    return p && m && !m->vehicle_like() && !m->vehicle && m->house == house &&
            world_.owner(m->slot) == kNoPlayer && !(world_.flags(m->slot) & (kHidden | kUnplaced)) &&
            p->role == PersonRole::Civilian && p->behaviour != kBehaviourCivilianHostage &&
            !p->carried_by && !p->led_by && !p->dead && !p->injured && !p->arrested && !p->fleeing &&

@@ -153,7 +153,7 @@ ObjectId Simulation::start_shoplifting(const model::FreeplayEventDef& def, Vec3&
         for (const auto& m : world_.movers()) {
             if (m.house != shop) continue;
             occupied = true;
-            if (event_civilian(m.id, shop)) people.push_back(m.id);
+            if (!freeplay_.reserved_for_rescue(m.id) && event_civilian(m.id, shop)) people.push_back(m.id);
         }
         // The base map has empty shop floors. Until indoor pedestrians are simulated,
         // stage a pair from the map's pedestrian traffic only in a completely empty shop.

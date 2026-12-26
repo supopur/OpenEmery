@@ -58,6 +58,10 @@ void Simulation::update_track_approach() {
         return;
     }
     if (scene.approach) {
+        if (waits_at_crossing(*mover)) {
+            scene.progress_at = -1;
+            return;
+        }
         if (approach_stalled(world_.position(mover->slot), scene.progress, scene.progress_at)) {
             apply(CommandMessage{kSystemPlayer, cmd::ClearActions{person}});
             freeplay_.track.reset();

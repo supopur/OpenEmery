@@ -109,7 +109,8 @@ void Simulation::update_hostage_entry(std::optional<FreeplayState::HostageScene>
     }
     if (m->house != house) return;
     for (const auto& p : persons_.all()) {
-        if (p.id != guard && event_civilian(p.id, house)) scene.residents.push_back({p.id, p.behaviour});
+        if (p.id != guard && !freeplay_.reserved_for_rescue(p.id) && event_civilian(p.id, house))
+            scene.residents.push_back({p.id, p.behaviour});
     }
     if (scene.residents.empty()) {
         apply(CommandMessage{kSystemPlayer, cmd::LeaveHouse{guard, house}});

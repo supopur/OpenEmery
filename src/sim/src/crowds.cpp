@@ -426,7 +426,7 @@ bool Simulation::spawn_gang_event(const model::FreeplayEventDef& def, ObjectId& 
     // Someone of nobody's, up and outside.
     std::vector<ObjectId> pool;
     for (const PersonState& p : persons_.all()) {
-        if (!event_civilian(p.id)) continue;
+        if (freeplay_.reserved_for_rescue(p.id) || !event_civilian(p.id)) continue;
         pool.push_back(p.id);
     }
     if (pool.empty()) {

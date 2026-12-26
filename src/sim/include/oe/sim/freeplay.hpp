@@ -180,10 +180,12 @@ struct FreeplayState {
         double fail_at = -1;
         Vec3 progress{};
         double progress_at = -1;
+        bool jumping = false;
     };
     std::optional<WaterRescue> water;
     bool reserved_for_rescue(ObjectId person) const {
-        return (window && window->person == person) || (track && track->person == person) || (water && water->person == person) ||
+        return (window && window->person == person) || (track && track->person == person) ||
+               (water && water->person == person) ||
                (pickpocket && (pickpocket->suspect == person || pickpocket->victim == person)) ||
                (car_theft && car_theft->thief == person) ||
                (hostage_scene && hostage_scene->suspect == person) ||
