@@ -320,7 +320,8 @@ void Simulation::update_hail() {
             if (world_.kind(m.slot) != ObjectKind::Vehicle || world_.owner(m.slot) != kNoPlayer ||
                 (world_.flags(m.slot) & (kHidden | kUnplaced)) || m.loaded_on || m.airborne ||
                 freeplay_.wrecks.contains(m.id) || fire_.destroyed(m.id) || fire_.is_smoking(m.id) ||
-                !fire_.has_fire(m.id)) continue;
+                !fire_.has_fire(m.id) || !m.passengers.empty() ||
+                !m.transports.empty() || m.enclosed_person || m.chasing || reserved_vehicle(m.id)) continue;
             if (!rng_index(freeplay_.rng, ++count)) car = m.id;
         }
         if (!car) return false;
@@ -366,8 +367,12 @@ bool Simulation::hail_finished(bool& success) {
     bool wreck = false;
     for (const auto car : hail.cars) {
         if (!world_.exists(car)) continue;
-        wreck |= fire_.destroyed(car);
-        pending |= fire_.is_smoking(car);
+        if (fire_.destroyed(car)) {
+            wreck = true; // lost: nothing left to wait for once it is out
+            pending |= fire_.is_burning(car);
+        } else {
+            pending |= fire_.is_smoking(car);
+        }
     }
     for (const auto id : hail.people) {
         const auto* p = persons_.find(id);
@@ -380,7 +385,9 @@ bool Simulation::hail_finished(bool& success) {
         success = false;
         return true;
     }
-    return !pending && !wreck;
+    if (pending) return false;
+    success = !wreck;
+    return true;
 }
 
 bool Simulation::try_patient_or_fire_call(const model::FreeplayEventDef& def) {
@@ -426,6 +433,8 @@ bool Simulation::try_patient_or_fire_call(const model::FreeplayEventDef& def) {
                         origin.y + height * static_cast<float>(rng_unit(rng)), 0};
             query_radius(world_, strike, radius + reach, filter, hits);
             ObjectId target;
+            std::vector<ObjectId> people;
+            fires.clear();
             for (const auto& hit : hits) {
                 const auto slot = world_.slot(hit.id);
                 if (world_.owner(slot) != kNoPlayer || (world_.flags(slot) & (kHidden | kUnplaced))) continue;
@@ -434,6 +443,7 @@ bool Simulation::try_patient_or_fire_call(const model::FreeplayEventDef& def) {
                         freeplay_.reserved_for_rescue(hit.id)) continue;
                     apply(CommandMessage{kSystemPlayer, cmd::InjurePerson{hit.id, InjuryReason::Energy}});
                     target = hit.id;
+                    people.push_back(hit.id);
                     continue;
                 }
                 bool lit = false;
@@ -453,14 +463,10 @@ bool Simulation::try_patient_or_fire_call(const model::FreeplayEventDef& def) {
             }
             if (!target) continue;
             strike.z = ground_height(strike.x, strike.y);
-            // The final hit selects the objective, even when the bolt hit several objects.
+            // The final hit marks the call; it stays open for every victim and fire of the bolt.
             if (const auto id = announce_freeplay_event(def, target, strike)) {
-                if (persons_.find(target)) {
-                    freeplay_.patients[id] = {target, {}};
-                } else {
-                    freeplay_.casualties[id] = {};
-                    freeplay_.flash_fires[id] = std::move(fires);
-                }
+                freeplay_.casualties[id] = std::move(people);
+                freeplay_.flash_fires[id] = std::move(fires);
             }
             break;
         }
@@ -568,7 +574,13 @@ bool Simulation::patient_call_finished(FreeplayState::PatientCall& call, bool& s
         return remove_dead_after_delay(call.patient, call.fail_at);
     }
     success = call.fail_at < 0;
-    return !call.fire || !world_.exists(call.fire) || !fire_.is_burning(call.fire);
+    if (!call.fire) return true;
+    if (!world_.exists(call.fire)) {
+        success = false;
+        return true;
+    }
+    if (fire_.burn_status(call.fire) == BurnStatus::FullBurned) success = false; // left to burn down
+    return !fire_.is_burning(call.fire);
 }
 
 } // namespace oe::sim

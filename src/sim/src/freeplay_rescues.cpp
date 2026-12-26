@@ -59,6 +59,19 @@ void Simulation::start_water_rescue(const model::FreeplayEventDef& def) {
         freeplay_.water = FreeplayState::WaterRescue{person, landing, action_serial_, def};
 }
 
+// A walker that has got nowhere for this long is blocked: the scene is given up, so that
+// it does not hold back every other call.
+bool Simulation::approach_stalled(Vec3 at, Vec3& progress, double& progress_at) const {
+    constexpr float kStep = 50;
+    constexpr double kPatience = 30;
+    if (progress_at < 0 || distance_xy(at, progress) > kStep) {
+        progress = at;
+        progress_at = time();
+        return false;
+    }
+    return time() - progress_at > kPatience;
+}
+
 void Simulation::update_water_approach() {
     auto& scene = *freeplay_.water;
     const auto* m = world_.mover(scene.person);
@@ -68,7 +81,13 @@ void Simulation::update_water_approach() {
         freeplay_.water.reset();
         return;
     }
-    if (scene.approach) return;
+    if (scene.approach) {
+        if (approach_stalled(world_.position(m->slot), scene.progress, scene.progress_at)) {
+            apply(CommandMessage{kSystemPlayer, cmd::ClearActions{scene.person}});
+            freeplay_.water.reset();
+        }
+        return;
+    }
     const auto from = world_.position(m->slot);
     cmd::PushOrder jump;
     jump.object = scene.person;

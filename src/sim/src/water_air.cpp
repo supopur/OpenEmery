@@ -424,6 +424,7 @@ void Simulation::water_air_step(Mover& m, Action& a) {
         const auto type = vehicle_type(m.id);
         const bool technical = type == model::vehicle_type::kThwRescueHeli;
         if (!t || !person || t->vehicle || (t->house && !a.agent) || person->carried_by ||
+            (world_.flags(t->slot) & kUnplaced) || ((world_.flags(t->slot) & kHidden) && !t->house) ||
             person->led_by || m.stretcher_patient ||
             (technical ? !has_engineer_on_board(m.id) : type != model::vehicle_type::kAmbulanceRhc)) {
             finish_action(m, false);
@@ -451,7 +452,15 @@ void Simulation::water_air_step(Mover& m, Action& a) {
             break;
         }
         if (person->drowning()) rescue_from_water(*person);
+        // Whatever they were doing ends: nobody stays carried, led or hose in hand behind them.
+        abort_actions(*t);
+        if (t->sustained) end_sustained(*t, false);
+        drop_carried(*t);
+        release_led(*t, false);
+        disconnect_hose(t->id);
         t->actions.clear();
+        t->route.clear();
+        t->next = 0;
         if (t->house) {
             apply_behaviour(cmd::SetPersonBehaviour{t->id, cmd::BehaviourSetting::EnteredHouse, 0, false, {}});
         }
@@ -490,7 +499,8 @@ void Simulation::water_air_step(Mover& m, Action& a) {
         }
         const Vec3 tp = world_.position(ts);
         const float distance = distance_xy(pos, tp);
-        const bool aloft = pos.z > landing_height(pos) + kGroundClearance;
+        const float above = pos.z - landing_height(pos);
+        const bool aloft = above > kGroundClearance;
         if (!a.phase && aloft && distance <= kFollowArrival) {
             a.phase = 1;
             MissionCall call;
@@ -498,17 +508,21 @@ void Simulation::water_air_step(Mover& m, Action& a) {
             call.object = m.id;
             call.other = a.other;
             queue_mission_call(std::move(call));
-            if (setup_.freeplay && vehicle_type(m.id) == model::vehicle_type::kPoliceHeli &&
-                vehicle_type(a.other) == model::vehicle_type::kGangsterGetaway) {
-                const auto car = a.other;
-                m.speed = 0;
-                apply(CommandMessage{kSystemPlayer, cmd::ClearActions{m.id}});
-                apply(CommandMessage{kSystemPlayer, cmd::ClearActions{car}});
-                if (auto* target = world_.mover(car); target && !target->gave_up) bail_out(*target);
-                return;
-            }
         }
-        if (!aloft || distance > kFollowDistance) {
+        // A police helicopter stops a chase once it is properly up over it, not as it lifts off.
+        // An empty car still waiting at a bank or hostage scene is not a chase.
+        if (setup_.freeplay && above >= kFlyHeight * 0.5f && distance <= kFollowArrival &&
+            vehicle_type(m.id) == model::vehicle_type::kPoliceHeli &&
+            vehicle_type(a.other) == model::vehicle_type::kGangsterGetaway &&
+            world_.mover(a.other) && !world_.mover(a.other)->passengers.empty()) {
+            const auto car = a.other;
+            m.speed = 0;
+            apply(CommandMessage{kSystemPlayer, cmd::ClearActions{m.id}});
+            apply(CommandMessage{kSystemPlayer, cmd::ClearActions{car}});
+            if (auto* target = world_.mover(car); target && !target->gave_up) bail_out(*target);
+            return;
+        }
+        if (above < kFlyHeight - kGroundClearance || distance > kFollowDistance) {
             Action f;
             f.type = Action::Type::Fly;
             f.target = tp;

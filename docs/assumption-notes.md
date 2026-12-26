@@ -389,6 +389,7 @@ call in execute_command.cpp and distinguish the position flag in units.cpp.
 - [source](../src/script/src/api/water_air.cpp) `GameObject::IsBridge` — likely: a laid bridge (set by the bridge layer) or an object whose prototype is called a bridge.
 - [source](../src/script/src/api/water_air.cpp) `GameObject::GetBridgeInstallPoint` — likely: the id of the bridge point the object lies on, -1 if none.
 - [source](../src/script/src/api/water_air.cpp) `Vehicle::IsFGRBEmpty` — likely: the bridge layer (FGRB) carries its bridge until it has laid it.
+- [source](../src/script/src/api/water_air.cpp) `Vehicle::GetHeliSound` — likely: the rotor sound handle, 0 while silent.
 
 ### src/legacy_command_dispatch.cpp
 

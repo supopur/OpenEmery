@@ -16,6 +16,7 @@ namespace {
 // How close (world units) a person must be to what it takes equipment from or connects a
 // hose to, beyond the object's own size.
 constexpr float kHandReach = 250;
+constexpr float kPadPickupPatience = 5; // seconds out of reach
 constexpr float kPadPickupReach = 70; // measured from the two footprints
 // A hose's way is recorded this far apart, at most so many points; from a vehicle's
 // connector it drops to the ground this far beside the body.
@@ -149,8 +150,11 @@ void Simulation::pickup_jumppad(Mover& m, Action& a, JumpPad& pad) {
     const float reach = kPadPickupReach + world_.radius_xy(m.slot) +
                         (profile.pad_radius > 0 ? profile.pad_radius : world_.radius_xy(slot));
     if (distance_xy(person, centre) >= reach ||
-        std::abs(person.z - at.z) >= height(m.slot, profile.person_height) + height(slot, profile.pad_height))
+        std::abs(person.z - at.z) >= height(m.slot, profile.person_height) + height(slot, profile.pad_height)) {
+        // Nothing here walks closer: wait a little, then give the order up.
+        if ((a.timer += dt_) > kPadPickupPatience) finish_action(m, false);
         return;
+    }
 
     if (packed) {
         m.equipment = model::kEquipJumppad;

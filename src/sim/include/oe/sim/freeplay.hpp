@@ -167,6 +167,8 @@ struct FreeplayState {
         std::int32_t previous_behaviour;
         std::int32_t event = 0; // zero during the walk to the rails
         double leave_at = 0;
+        Vec3 progress{};          // where the walker last got somewhere, and when
+        double progress_at = -1;  // negative: not watched yet
     };
     std::optional<TrackRescue> track;
     struct WaterRescue {
@@ -176,6 +178,8 @@ struct FreeplayState {
         model::FreeplayEventDef definition;
         std::int32_t event = 0;
         double fail_at = -1;
+        Vec3 progress{};
+        double progress_at = -1;
     };
     std::optional<WaterRescue> water;
     bool reserved_for_rescue(ObjectId person) const {
@@ -276,6 +280,13 @@ struct FreeplayState {
         ObjectId person;
         std::int32_t previous_behaviour = 0;
     };
+    // What a confiscated police car was, to give it back.
+    struct VehicleBefore {
+        PlayerId owner = kNoPlayer;
+        std::uint32_t seats = 0;
+        std::int32_t role = 0;
+        bool commandable = true, rifle = false;
+    };
     struct HostageScene {
         ObjectId suspect, house;
         model::FreeplayEventDef definition;
@@ -285,6 +296,7 @@ struct FreeplayState {
         std::vector<Hostage> residents;
         bool added_megaphone = false;
         ObjectId getaway;
+        VehicleBefore getaway_before{};
         std::uint64_t escape_route = 0;
         bool escaped = false;
         bool negotiated = false;

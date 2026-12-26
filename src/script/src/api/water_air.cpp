@@ -348,9 +348,12 @@ GameObject Vehicle::GetFollowTarget() const {
     return object_handle(s ? s->follow_target(id) : sim::kNoObject);
 }
 
-// The legacy query returns zero even while the internal rotor voice is playing.
+// The handle of the rotor sound, for Audio::SetVolume; 0 while the rotor is silent.
 int Vehicle::GetHeliSound() {
-    return 0;
+    sim::ObjectId id;
+    const sim::Simulation* s = sim_of(*this, id);
+    const sim::Mover* m = s ? s->world().mover(id) : nullptr;
+    return m ? static_cast<int>(m->rotor_sound) : 0;
 }
 
 } // namespace oe::legacy_api

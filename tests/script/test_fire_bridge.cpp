@@ -299,6 +299,7 @@ void Start()
     SUBCASE("scripted repair with empty hands returns no free case") {
         run(8);
         CHECK(sim.fire().energy(car) == 200);
+        CHECK_FALSE(sim.fire().is_smoking(car));
         CHECK(sim.equipment(sim.world().find_by_name("mechanic")) == 0);
     }
     SUBCASE("vehicle lost its remaining energy") {

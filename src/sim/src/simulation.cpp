@@ -4035,8 +4035,9 @@ bool Simulation::start_action(Mover& m, Action& a) {
         return !inside && me && me->leading;
     }
     case Action::Type::CallDog:
-        if (!a.other) a.other = nearest_free_dog(pos);
-        return !inside && !m.linked && a.other != m.id && dog_is_free(a.other);
+        if (!a.other) a.other = nearest_free_dog(pos, world_.owner(m.slot));
+        return !inside && !m.linked && a.other != m.id && dog_is_free(a.other) &&
+               may_command(world_.owner(m.slot), a.other);
     case Action::Type::DogSearch: {
         // Runs to the nearest casualty that is still on the ground (likely: the original's dogs
         // find the trapped by smell; here the injured within kDogSearchRange).
@@ -7816,11 +7817,11 @@ bool Simulation::dog_is_free(ObjectId dog) const {
            !(object_flags(dog) & kHiddenObject);
 }
 
-ObjectId Simulation::nearest_free_dog(Vec3 from) const {
+ObjectId Simulation::nearest_free_dog(Vec3 from, PlayerId caller) const {
     ObjectId best;
     float best_d = 0;
     for (const PersonState& p : persons_.all()) {
-        if (!p.rescue_dog || !dog_is_free(p.id)) {
+        if (!p.rescue_dog || !dog_is_free(p.id) || !may_command(caller, p.id)) {
             continue;
         }
         const float d = distance_xy(from, world_.position(world_.slot(p.id)));

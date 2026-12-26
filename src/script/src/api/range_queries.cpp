@@ -327,19 +327,27 @@ std::optional<Vec3> crane_approach(const sim::Simulation& s, const sim::Mover& c
             if (length < sim::kCraneReach) fixed = length;
         }
     }
-    const auto candidate = [&](float extension, float angle) {
-        const float reach = std::lerp(fixed, sim::kCraneReach, extension);
-        const Vec3 point{target.x + reach * std::cos(angle), target.y + reach * std::sin(angle), target.z};
-        return s.nearest_free_place(crane.id, point, crane.heading, 50);
-    };
     constexpr float extensions[] = {0.25f, 0.4f, 0.55f, 0.7f, 0.85f};
+    constexpr int kAngles = 18; // every 20 degrees
+    // The near side first, then each ring; searched together against one set of obstacles.
+    std::vector<Vec3> points;
+    points.reserve(std::size(extensions) * (kAngles + 1));
+    const auto add = [&](float extension, float angle) {
+        const float reach = std::lerp(fixed, sim::kCraneReach, extension);
+        points.push_back({target.x + reach * std::cos(angle), target.y + reach * std::sin(angle), target.z});
+    };
+    for (float extension : extensions) add(extension, bearing);
     for (float extension : extensions) {
-        if (auto result = candidate(extension, bearing)) return result;
+        for (int i = 0; i < kAngles; ++i) add(extension, static_cast<float>(-180 + 20 * i) * sim::kPi / 180);
     }
-    for (float extension : extensions) {
+    const auto places = s.free_places(crane.id, points, target, crane.heading, 50);
+    for (std::size_t i = 0; i < std::size(extensions); ++i) {
+        if (places[i]) return places[i];
+    }
+    for (std::size_t ring = 0; ring < std::size(extensions); ++ring) {
         std::optional<Vec3> best;
-        for (float angle = -180; angle < 180; angle += 20) {
-            const auto p = candidate(extension, angle * sim::kPi / 180);
+        for (std::size_t i = 0; i < kAngles; ++i) {
+            const auto& p = places[std::size(extensions) + ring * kAngles + i];
             if (p && (!best || sim::distance_sq_xy(*p, here) < sim::distance_sq_xy(*best, here))) best = p;
         }
         if (best) return best;

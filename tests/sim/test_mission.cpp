@@ -218,6 +218,16 @@ TEST_CASE("sim mission: a rescue dog can only be recalled by one handler at a ti
     CHECK(sim.persons().find(second)->leading == b);
     CHECK(sim.mission_counter("Free rescue dogs") == 0);
 
+    // A led rescue dog is not a prisoner to leave at the base.
+    cmd::PushOrder base;
+    base.object = first;
+    base.kind = OrderKind::PutInBase;
+    sim.execute(base);
+    sim.tick();
+    sim.tick();
+    REQUIRE(sim.world().exists(a));
+    CHECK(sim.persons().find(first)->leading == a);
+
     sim.execute(cmd::InjurePerson{a, InjuryReason::Shot});
     sim.tick();
     CHECK_FALSE(sim.world().mover(first)->linked);

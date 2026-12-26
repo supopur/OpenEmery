@@ -415,6 +415,8 @@ TEST_CASE("water air: only a free play police helicopter stops a getaway at foll
     CHECK(sim.follow_target(heli) == car); // still taking off
     CHECK_FALSE(sim.world().mover(car)->gave_up);
     run(sim, 0.6f);
+    CHECK_FALSE(sim.world().mover(car)->gave_up); // barely off the ground
+    run(sim, 6);
     if (options.freeplay && getaway && options.units["heli.e4p"].type == model::vehicle_type::kPoliceHeli) {
         CHECK(sim.follow_target(heli) == kNoObject);
         CHECK(sim.world().mover(car)->gave_up);
@@ -427,6 +429,16 @@ TEST_CASE("water air: only a free play police helicopter stops a getaway at foll
         CHECK_FALSE(sim.world().mover(car)->actions.empty());
         CHECK(sim.world().mover(driver)->vehicle == car);
     }
+}
+
+TEST_CASE("water air: a helicopter following a near target still climbs to cruise height") {
+    Simulation sim(water_map(), setup());
+    const auto person = spawn(sim, ObjectKind::Person, "p.e4p", {200, 1000, 0});
+    const auto heli = spawn(sim, ObjectKind::Vehicle, "heli.e4p", {0, 1000, 0});
+    sim.execute(cmd::WaterAirAction{heli, WaterAirKind::HeliFollow, person, 0, ActionInsert::NewList});
+    run(sim, 8);
+    const auto slot = sim.world().slot(heli);
+    CHECK(sim.world().position(slot).z > Simulation::kFlyHeight * 0.9f);
 }
 
 TEST_CASE("water air: a rescue helicopter hoists a person, lowers its engineer, follows") {

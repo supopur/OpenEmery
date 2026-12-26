@@ -1123,6 +1123,12 @@ TEST_CASE("sim equipment: jump pad pickup checks both heights and completes thre
     sim.execute(pickup);
     sim.tick();
     CHECK(sim.jumppad(pad)->state == JumpPad::State::Installed);
+    SUBCASE("an order that stays out of reach is given up") {
+        for (int i = 0; i < static_cast<int>(6 / sim.dt()); ++i) sim.tick();
+        CHECK(sim.world().mover(ff)->actions.empty());
+        CHECK(sim.jumppad(pad)->state == JumpPad::State::Installed);
+        return;
+    }
     sim.execute(cmd::SetPosition{ff, {0, 0, 80}});
     sim.tick();
     CHECK(sim.jumppad(pad)->state == JumpPad::State::Installed);
