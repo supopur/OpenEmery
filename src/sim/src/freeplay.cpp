@@ -299,6 +299,7 @@ bool Simulation::apply_freeplay(const CommandMessage& msg) {
         if (it == freeplay_.active_events.end()) {
             return true;
         }
+        if (freeplay_.track && freeplay_.track->event == c->id) close_track_rescue();
         if (c->success) {
             freeplay_.score += c->score;
             // The event's closing clip, if its parameters name one (every one of the base game is empty;
@@ -402,6 +403,41 @@ float Simulation::freeplay_chaos_rating(const model::FreeplayRatingWeights& w) c
         }
     }
     return rating;
+}
+
+bool Simulation::event_civilian(ObjectId id, ObjectId house) const {
+    const auto* p = persons_.find(id);
+    const auto* m = world_.mover(id);
+    return p && m && !m->vehicle_like() && !m->vehicle && m->house == house &&
+           world_.owner(m->slot) == kNoPlayer && !(world_.flags(m->slot) & (kHidden | kUnplaced)) &&
+           p->role == PersonRole::Civilian && p->behaviour != kBehaviourCivilianHostage &&
+           !p->carried_by && !p->led_by && !p->dead && !p->injured && !p->arrested && !p->fleeing &&
+           npc_.crowd_of(id) == 0 &&
+           std::ranges::none_of(freeplay_.active_events, [id](const auto& e) { return e.target == id; });
+}
+
+std::optional<std::uint32_t> Simulation::nearest_event_path(Vec3 pos, std::string_view prefix,
+                                                             float max_distance) const {
+    std::optional<std::uint32_t> nearest;
+    float best = max_distance * max_distance;
+    for (std::uint32_t i = 0; i < paths_.size(); ++i) {
+        const auto& path = paths_[i];
+        if (path.mode > 1 && prefix == "path_suicide_track") continue;
+        if (!same_command_name(std::string_view(path.name).substr(0, prefix.size()), prefix)) continue;
+        for (std::size_t j = 1; j < path.points.size(); ++j) {
+            const Vec3 a = path.points[j - 1], d = path.points[j] - a;
+            const float length2 = d.x * d.x + d.y * d.y;
+            const float t = length2 > 0
+                                ? std::clamp(((pos.x - a.x) * d.x + (pos.y - a.y) * d.y) / length2, 0.f, 1.f)
+                                : 0.f;
+            const float dist = distance_sq_xy(pos, a + d * t);
+            if (std::isfinite(dist) && (dist < best || (!nearest && dist == best))) {
+                best = dist;
+                nearest = i;
+            }
+        }
+    }
+    return nearest;
 }
 
 void Simulation::update_freeplay() {
@@ -550,6 +586,8 @@ void Simulation::update_freeplay() {
             const auto* guard = persons_.find(ev.target);
             success = victim && !victim->dead;
             resolved = !success || !guard || guard->dead || guard->arrested;
+        } else if (freeplay_.track && freeplay_.track->event == ev.id) {
+            resolved = track_rescue_finished(success);
         } else if (ev.type == "EFPEventShopLifting" || ev.type == "EFPPickpocketing") {
             const auto* p = persons_.find(ev.target);
             const auto* m = world_.mover(ev.target);
@@ -616,6 +654,10 @@ void Simulation::update_freeplay() {
         ++i;
     }
 
+    if (freeplay_.track && !freeplay_.track->event) {
+        update_track_approach();
+        if (!freeplay_.track || freeplay_.track->event) return;
+    }
     if (freeplay_.pickpocket) {
         update_pickpocket();
         return;
@@ -634,8 +676,9 @@ void Simulation::update_freeplay() {
         return;
     }
 
-    const auto running = std::ranges::count_if(freeplay_.active_events,
-                                               [](const auto& event) { return bool(event.target); });
+    const bool approaching = freeplay_.track && !freeplay_.track->event;
+    const auto open = std::ranges::count_if(freeplay_.active_events, [](const auto& e) { return bool(e.target); });
+    const auto running = open + (approaching ? 1 : 0);
     if (freeplay_.open_limit <= 3 && running >= freeplay_.open_limit) return;
 
     // Idle time starts when the last scene closes. The boost multiplies
@@ -651,6 +694,7 @@ void Simulation::update_freeplay() {
         if (!ev.enabled || ev.average_frequency <= 0 || (ev.name == kAccident && freeplay_.layouts.empty())) {
             continue;
         }
+        if (freeplay_.track && ev.name == "EFPEventSuicideTrack") continue;
         const auto cap = setup_.compat.max_open_events.find(ev.name);
         const auto maximum = cap == setup_.compat.max_open_events.end() ? 1 : cap->second;
         if (std::ranges::count_if(freeplay_.active_events, [&](const auto& event) {
@@ -678,7 +722,8 @@ void Simulation::update_freeplay() {
         freeplay_.attempted_event = true;
         const auto before = freeplay_.next_event_id;
         spawn_freeplay_event(*def);
-        if (freeplay_.next_event_id != before || freeplay_.pickpocket) return;
+        if (freeplay_.next_event_id != before || freeplay_.pickpocket ||
+            (!approaching && freeplay_.track && !freeplay_.track->event)) return;
     }
     if (repeat) {
         freeplay_.attempted_event = true;
@@ -908,6 +953,10 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def) {
         pos = roads_.nodes()[rng_index(freeplay_.rng, roads_.nodes().size())];
     }
 
+    if (def.name == "EFPEventSuicideTrack") {
+        start_track_rescue(def);
+        return;
+    }
     if (def.name == "EFPPickpocketing") {
         start_pickpocket(def);
         return;
@@ -921,6 +970,7 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def) {
     auto pick_civilian = [&]() -> ObjectId {
         std::vector<ObjectId> pool;
         for (const PersonState& p : persons_.all()) {
+            if (freeplay_.track && freeplay_.track->person == p.id) continue;
             const std::uint32_t s = world_.slot(p.id);
             if (s == World::kNoSlot || (world_.flags(s) & kHidden) || world_.owner(s) != kNoPlayer) continue;
             const auto* mover = world_.mover(p.id);

@@ -10,6 +10,8 @@
 namespace oe::sim {
 namespace {
 
+constexpr float kMapRange = std::numeric_limits<float>::infinity();
+
 float parameter(const model::FreeplayEventDef& def, const char* key, float fallback) {
     const float value = def.param_float(key, fallback);
     return std::isfinite(value) ? std::max(0.f, value) : fallback;
@@ -28,40 +30,6 @@ ObjectId draw(std::vector<ObjectId>& pool, std::mt19937& rng) {
 }
 
 } // namespace
-
-bool Simulation::theft_participant(ObjectId id, ObjectId house) const {
-    const auto* p = persons_.find(id);
-    const auto* m = world_.mover(id);
-    return p && m && !m->vehicle_like() && !m->vehicle && m->house == house &&
-           world_.owner(m->slot) == kNoPlayer && !(world_.flags(m->slot) & (kHidden | kUnplaced)) &&
-           p->role == PersonRole::Civilian && p->behaviour != kBehaviourCivilianHostage &&
-           !p->carried_by && !p->led_by && !p->dead && !p->injured && !p->arrested && !p->fleeing &&
-           npc_.crowd_of(id) == 0 &&
-           std::ranges::none_of(freeplay_.active_events, [id](const auto& e) { return e.target == id; });
-}
-
-std::optional<std::uint32_t> Simulation::nearest_escape_path(Vec3 pos) const {
-    constexpr std::string_view prefix = "escapepath";
-    std::optional<std::uint32_t> nearest;
-    float best = std::numeric_limits<float>::max();
-    for (std::uint32_t i = 0; i < paths_.size(); ++i) {
-        const auto& path = paths_[i];
-        if (!same_command_name(std::string_view(path.name).substr(0, prefix.size()), prefix)) continue;
-        for (std::size_t j = 1; j < path.points.size(); ++j) {
-            const Vec3 a = path.points[j - 1], d = path.points[j] - a;
-            const float length2 = d.x * d.x + d.y * d.y;
-            const float t = length2 > 0
-                                ? std::clamp(((pos.x - a.x) * d.x + (pos.y - a.y) * d.y) / length2, 0.f, 1.f)
-                                : 0.f;
-            const float dist = distance_sq_xy(pos, a + d * t);
-            if (dist < best) {
-                best = dist;
-                nearest = i;
-            }
-        }
-    }
-    return nearest;
-}
 
 void Simulation::start_thief_escape(ObjectId suspect, GangsterBehaviour behaviour,
                                     std::optional<std::uint32_t> path) {
@@ -93,7 +61,8 @@ void Simulation::start_pickpocket(const model::FreeplayEventDef& def) {
     const float radius = std::min(parameter(def, "MaxDistance", 50), 2000.f) * 50;
     std::vector<ObjectId> pool;
     for (const auto& p : persons_.all()) {
-        if (theft_participant(p.id)) pool.push_back(p.id);
+        if (freeplay_.track && freeplay_.track->person == p.id) continue;
+        if (event_civilian(p.id)) pool.push_back(p.id);
     }
     QueryFilter filter;
     filter.kinds = kQueryPersons;
@@ -106,7 +75,7 @@ void Simulation::start_pickpocket(const model::FreeplayEventDef& def) {
         filter.exclude = suspect;
         query_radius(world_, here, radius, filter, nearby);
         std::erase_if(nearby, [&](const QueryHit& hit) {
-            return !theft_participant(hit.id) ||
+            return (freeplay_.track && freeplay_.track->person == hit.id) || !event_civilian(hit.id) ||
                    separation_sq(here, world_.position(world_.slot(hit.id))) > radius * radius;
         });
         if (nearby.empty()) continue;
@@ -123,7 +92,7 @@ void Simulation::update_pickpocket() {
     const auto* m = world_.mover(suspect);
     const bool busy = m && !m->actions.empty();
     const bool own_order = busy && scene.action && m->actions.front().serial == scene.action;
-    if (time() >= scene.deadline || !theft_participant(suspect) || !theft_participant(victim) ||
+    if (time() >= scene.deadline || !event_civilian(suspect) || !event_civilian(victim) ||
         (scene.action && !own_order)) {
         if (own_order) apply(CommandMessage{kSystemPlayer, cmd::ClearActions{suspect}});
         freeplay_.pickpocket.reset();
@@ -137,7 +106,7 @@ void Simulation::update_pickpocket() {
         const bool armed = rng_unit(freeplay_.rng) < parameter(scene.definition, "Armed", 10) / 100;
         if (armed) apply(CommandMessage{kSystemPlayer, cmd::SetEquipment{suspect, model::kEquipPistol}});
         start_thief_escape(suspect, armed ? GangsterBehaviour::AttackSquad : GangsterBehaviour::CivilUnarmed,
-                           nearest_escape_path(here));
+                           nearest_event_path(here, "escapepath", kMapRange));
         apply(CommandMessage{kSystemPlayer, cmd::SwitchAnim{victim, "demonstrate", ActionInsert::Insert, 20}});
         announce_freeplay_event(scene.definition, suspect, here);
         freeplay_.pickpocket.reset();
@@ -183,12 +152,12 @@ ObjectId Simulation::start_shoplifting(const model::FreeplayEventDef& def, Vec3&
         for (const auto& m : world_.movers()) {
             if (m.house != shop) continue;
             occupied = true;
-            if (theft_participant(m.id, shop)) people.push_back(m.id);
+            if (event_civilian(m.id, shop)) people.push_back(m.id);
         }
         // The base map has empty shop floors. Until indoor pedestrians are simulated,
         // stage a pair from the map's pedestrian traffic only in a completely empty shop.
         if (!occupied) {
-            if (!nearest_escape_path(*door)) continue;
+            if (!nearest_event_path(*door, "escapepath", kMapRange)) continue;
             std::vector<const model::MapSpawnChoice*> choices;
             for (const auto& spawner : spawners_) {
                 if (!spawner.enabled || spawner.vehicles) continue;
@@ -207,9 +176,9 @@ ObjectId Simulation::start_shoplifting(const model::FreeplayEventDef& def, Vec3&
                 apply(CommandMessage{kSystemPlayer,
                                      cmd::SetPersonBehaviour{id, cmd::BehaviourSetting::EnteredHouse,
                                                              static_cast<float>(shop.value), false, {}}});
-                if (!theft_participant(id, shop)) break;
+                if (!event_civilian(id, shop)) break;
             }
-            if (people.size() != 2 || !theft_participant(people.back(), shop)) {
+            if (people.size() != 2 || !event_civilian(people.back(), shop)) {
                 for (const auto id : people) apply(CommandMessage{kSystemPlayer, cmd::Remove{id}});
                 continue;
             }
@@ -218,7 +187,7 @@ ObjectId Simulation::start_shoplifting(const model::FreeplayEventDef& def, Vec3&
         const auto suspect = draw(people, freeplay_.rng);
         const auto victim = draw(people, freeplay_.rng);
         const Vec3 start = world_.position(world_.slot(suspect));
-        const auto path = nearest_escape_path(start);
+        const auto path = nearest_event_path(start, "escapepath", kMapRange);
         if (!path) continue;
         pos = world_.position(world_.slot(victim));
         const bool armed = rng_unit(freeplay_.rng) < parameter(def, "IsArmed", .5f) / 100;

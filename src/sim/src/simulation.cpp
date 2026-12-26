@@ -2800,6 +2800,15 @@ void Simulation::remove_finished_action(Mover& m, std::size_t index, bool succes
         if (success) freeplay_.pickpocket->action = 0;
         else freeplay_.pickpocket.reset();
     }
+    if (freeplay_.track) {
+        if (freeplay_.track->approach == done.serial) {
+            if (success) freeplay_.track->approach = 0;
+            else freeplay_.track.reset();
+        } else if (success && done.type == Action::Type::Order &&
+                   static_cast<OrderKind>(done.mode) == OrderKind::Negotiate) {
+            negotiate_track_rescue(done.other);
+        }
+    }
     // Only commit departures once post-action callbacks have accepted completion.
     if (success && done.type == Action::Type::DeleteOwner) {
         doomed_.push_back(m.id);
@@ -7805,8 +7814,9 @@ void Simulation::retire_traffic() {
                 continue;
             }
         }
-        // A pickpocket may finish a move or turn just before the director checks for contact.
-        if (m && freeplay_.pickpocket && freeplay_.pickpocket->suspect == t.id) {
+        // Keep traffic actors through the gap between arrival and the director opening a call.
+        if (m && ((freeplay_.pickpocket && freeplay_.pickpocket->suspect == t.id) ||
+                  (freeplay_.track && freeplay_.track->person == t.id))) {
             ++k;
             continue;
         }

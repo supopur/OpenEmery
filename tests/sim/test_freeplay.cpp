@@ -762,6 +762,107 @@ TEST_CASE("sim freeplay: a relocated prop burns at the incident and a smoking ma
     }
 }
 
+TEST_CASE("sim freeplay: railway rescue starts on path arrival and responds to negotiation") {
+    auto setup = make_freeplay_setup(48);
+    auto& def = setup.freeplay_params->events.front();
+    def.name = "EFPEventSuicideTrack";
+    def.average_frequency = 100000;
+    def.params["ChanceChangeMind"] = "100";
+    auto map = test::flat_map();
+    auto& path = map.entities.emplace_back();
+    path.kind = model::MapEntityKind::Path;
+    path.name = "Path_Suicide_Track_02";
+    path.points = {{0, 0, 0}, {300, 0, 0}};
+    auto& rail = map.entities.emplace_back();
+    rail.kind = model::MapEntityKind::Path;
+    rail.name = "rail";
+    rail.points = {{-1000, 0, 0}, {1500, 0, 0}};
+
+    enum class Outcome { ChangeMind, Refuse, Interrupt, Train, Finish };
+    auto outcome = Outcome::ChangeMind;
+    SUBCASE("a successful negotiation sends the person back along the approach") {}
+    SUBCASE("refusal leaves the task open") {
+        def.params["ChanceChangeMind"] = "0";
+        outcome = Outcome::Refuse;
+    }
+    SUBCASE("an interrupted walk never announces the scene") { outcome = Outcome::Interrupt; }
+    SUBCASE("a moving train reaches the person") { outcome = Outcome::Train; }
+    SUBCASE("a script closes the call") { outcome = Outcome::Finish; }
+    Simulation sim(map, setup);
+    const auto person = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "pedestrian", {0, 51, 0}, 0, kNoPlayer});
+    const auto officer = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "profiler", {0, 0, 0}, 0, kHostPlayer});
+    sim.tick();
+    CHECK(sim.world().mover(person)->actions.empty());
+    CHECK(sim.world().mover(officer)->actions.empty());
+    sim.execute(cmd::SetPosition{person, {0, 50, 0}});
+    sim.tick();
+    sim.execute(cmd::SetEventFrequency{0});
+    REQUIRE_FALSE(sim.world().mover(person)->actions.empty());
+    CHECK(sim.world().mover(person)->actions.front().type == Action::Type::FollowPath);
+    CHECK(sim.freeplay_tasks().empty());
+    if (outcome == Outcome::Interrupt) {
+        sim.execute(cmd::Wait{person, 10, ActionInsert::NewList});
+        for (int i = 0; i < 100; ++i) sim.tick();
+        CHECK(sim.freeplay_tasks().empty());
+        CHECK(sim.persons().find(person)->role == PersonRole::Civilian);
+        REQUIRE_FALSE(sim.world().mover(person)->actions.empty());
+        CHECK(sim.world().mover(person)->actions.front().type == Action::Type::Wait);
+        return;
+    }
+    for (int i = 0; i < 200 && sim.freeplay_events().empty(); ++i) sim.tick();
+    REQUIRE(sim.freeplay_events().size() == 1);
+    const auto call = sim.freeplay_events().front();
+    CHECK(call.target == person);
+    CHECK(call.position.x == doctest::Approx(300).epsilon(.05));
+    CHECK(sim.persons().find(person)->role == PersonRole::Gangster);
+    CHECK_FALSE(sim.persons().find(person)->injured);
+    CHECK(sim.animation_name(sim.world().mover(person)->animation) == "layingwounded03");
+    if (outcome == Outcome::Train) {
+        const auto engine = sim.world().next_id();
+        sim.execute(cmd::Spawn{ObjectKind::Vehicle, "", "engine", {-1000, 0, 0}, 0, kNoPlayer});
+        sim.execute(cmd::SetMoverClass{engine, static_cast<std::uint8_t>(MoverClass::TrackVehicle)});
+        sim.execute(cmd::SetObjectPath{engine, "rail", {500, cmd::PathDirection::Forward}});
+        for (int i = 0; i < 90 && !sim.freeplay_events().empty(); ++i) sim.tick();
+        CHECK(sim.persons().find(person)->dead);
+        CHECK(sim.freeplay_events().empty());
+        CHECK(sim.freeplay_score() == -def.worth);
+        return;
+    }
+    if (outcome == Outcome::Finish) {
+        sim.execute(cmd::FinishFreeplayEvent{call.id, true, 10});
+        sim.tick();
+        CHECK(sim.freeplay_events().empty());
+        CHECK(sim.persons().find(person)->role == PersonRole::Civilian);
+        CHECK(sim.world().mover(person)->animation == 0);
+        CHECK(sim.freeplay_score() == 10);
+        return;
+    }
+    cmd::PushOrder talk;
+    talk.kind = OrderKind::Negotiate;
+    talk.object = officer;
+    talk.target = person;
+    sim.execute(talk);
+    for (int i = 0; i < 200 && !sim.world().mover(officer)->actions.empty(); ++i) sim.tick();
+    REQUIRE(sim.world().mover(officer)->actions.empty());
+    for (int i = 0; i < 10; ++i) sim.tick();
+    CHECK_FALSE(sim.freeplay_events().empty());
+    for (int i = 0; i < 20; ++i) sim.tick();
+    if (outcome == Outcome::Refuse) {
+        CHECK_FALSE(sim.freeplay_events().empty());
+        CHECK(sim.persons().find(person)->role == PersonRole::Gangster);
+        CHECK(sim.freeplay_score() == 0);
+        return;
+    }
+    CHECK(sim.freeplay_events().empty());
+    CHECK(sim.freeplay_score() == def.worth);
+    CHECK(sim.persons().find(person)->role == PersonRole::Civilian);
+    CHECK(sim.world().mover(person)->animation == 0);
+    for (int i = 0; i < 100; ++i) sim.tick();
+    CHECK(sim.world().position(sim.world().slot(person)).x < 20);
+}
+
 TEST_CASE("sim freeplay: a pickpocket must reach a second civilian before the call") {
     auto setup = make_freeplay_setup(42);
     auto& def = setup.freeplay_params->events.front();

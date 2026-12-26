@@ -478,3 +478,41 @@ TEST_CASE("sim freeplay: base shoplifting sends the thief out on an escape path"
     CHECK_FALSE(sim.world().mover(id)->house);
     CHECK(sim.persons().find(id)->fleeing);
 }
+
+TEST_CASE("sim freeplay: base railway rescue uses a placed pedestrian and a track approach" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    auto v = mount(std::filesystem::path(std::getenv("OE_GAME_DIR")) / "Data");
+    REQUIRE(v);
+    auto data = load(*v, "Maps/freeplay.e4m");
+    REQUIRE(data);
+    SimSetup setup;
+    setup.freeplay = true;
+    setup.start_placed_paths = false;
+    setup.person_traits = codec::legacy::person_traits;
+    auto& fp = setup.freeplay_params.emplace();
+    fp.initial_event_wait_duration = 0;
+    fp.rating.upper_limit_hard = 100000;
+    auto& event = fp.events.emplace_back();
+    event.name = "EFPEventSuicideTrack";
+    event.enabled = true;
+    event.average_frequency = 100000;
+    Simulation sim(data->map, setup);
+    sim.tick();
+    REQUIRE(sim.freeplay_events().empty());
+    ObjectId person;
+    Vec3 destination;
+    for (const auto& m : sim.world().movers()) {
+        if (m.actions.empty() || m.actions.front().type != Action::Type::FollowPath) continue;
+        const auto& path = sim.paths()[m.actions.front().path];
+        if (!path.name.starts_with("path_suicide_track")) continue;
+        REQUIRE_FALSE(person);
+        person = m.id;
+        destination = path.points.back();
+    }
+    REQUIRE(person);
+    sim.execute(cmd::SetEventFrequency{0});
+    for (int i = 0; i < 1600 && sim.freeplay_events().empty(); ++i) sim.tick();
+    REQUIRE(sim.freeplay_events().size() == 1);
+    CHECK(sim.freeplay_events().front().target == person);
+    CHECK(distance_xy(sim.freeplay_events().front().position, destination) < 80);
+}

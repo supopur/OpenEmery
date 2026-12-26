@@ -3084,6 +3084,19 @@ Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy
   immediate scoring on arrest or death and the civilian filters. The base map has three
   empty shops. Until indoor traffic is simulated, a completely empty shop can draw two
   temporary actors from enabled pedestrian spawn points. Existing occupants take precedence.
+- **Railway rescue** (`EFPEventSuicideTrack`, `freeplay_track.cpp`). The director looks for
+  an available civilian within 50 world units of a `path_suicide_track*` segment. A loop,
+  a path without a second point or an interrupted walk cannot open a call. The walk reserves
+  a director slot. On arrival the person lies down in `layingwounded03` and takes the
+  unarmed gangster role so the profiler can target them. They remain uninjured.
+  A completed `Negotiate` on this person rolls `ChanceChangeMind` as a percentage.
+  Refusal allows another attempt. On success the person waits one second, resumes their
+  civilian role and takes the same path back. Arrest or removal from the tracks by a
+  rescuer also succeeds. The task fails if the person dies or disappears without rescue.
+  **Approximations** include choosing among civilians already near a path, immediate
+  scoring on rescue or loss, and testing the footprint of a moving track vehicle at
+  the person's height. The event does not schedule trains. The base-map test disables
+  ordinary placed paths to isolate which pedestrian the director sends to the tracks.
 - **Specialized events (2026-12-21).** The following are approximations. Earthquakes shake the
   camera, ignite houses and injure civilians. The task tracks every selected house and casualty.
   Hail uses the victim limits and shows precipitation for 30 seconds. Flash strikes ignite

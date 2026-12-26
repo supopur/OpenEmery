@@ -133,6 +133,16 @@ struct FreeplayState {
         bool turning = false;
     };
     std::optional<Pickpocket> pickpocket;
+    struct TrackRescue {
+        ObjectId person;
+        std::uint32_t path;
+        std::uint64_t approach;
+        model::FreeplayEventDef definition;
+        std::int32_t previous_behaviour;
+        std::int32_t event = 0; // zero during the walk to the rails
+        double leave_at = 0;
+    };
+    std::optional<TrackRescue> track;
     std::mt19937 rng{1};
     double last_event_time = 0.0;
     float next_min_gap = 0.0f;
@@ -196,6 +206,7 @@ struct FreeplayState {
         wrecks.clear();
         breakdowns.clear();
         pickpocket.reset();
+        track.reset();
         incidents.clear();
         hail_until = 0;
         quake_fires.clear();
