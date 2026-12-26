@@ -26,6 +26,7 @@ struct TrafficInstruction {
     const Mover* source;
     TrafficControl mode;
     float radius;
+    bool directional = true;
 };
 
 bool driving(const Mover& car) {
@@ -58,8 +59,9 @@ Request request_for(Mover& car, const World& world, const std::vector<TrafficIns
         const Vec3 face = forward_of(source);
         const float alignment = along(face, fwd);
         if (!source.vehicle_like()) {
-            // A constable faces the approaching traffic. Measure range to the front bumper.
-            if (alignment > -0.5f || along(d, face) >= 0 ||
+            // A halt or placed sign faces the approaching traffic; a redirecting officer
+            // turns oncoming traffic from any approach. Measure range to the front bumper.
+            if ((signal.directional && (alignment > -0.5f || along(d, face) >= 0)) ||
                 std::hypot(std::max(0.f, ahead - car.params.length * 0.5f), side) > signal.radius)
                 continue;
         } else {
@@ -114,9 +116,9 @@ void Simulation::update_traffic_controls() {
             const Action& a = m.actions.front();
             const auto kind = static_cast<OrderKind>(a.mode);
             if (kind == OrderKind::Halt && a.agent != 0) {
-                signals.push_back({&m, TrafficControl::Stop, a.value});
+                signals.push_back({&m, TrafficControl::Stop, a.value, true});
             } else if (kind == OrderKind::Redirect) {
-                signals.push_back({&m, TrafficControl::Closed, 500});
+                signals.push_back({&m, TrafficControl::Closed, 500, !persons_.find(m.id)});
             }
             continue;
         }

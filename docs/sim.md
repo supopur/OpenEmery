@@ -934,7 +934,8 @@ All numbers are **likely**; the original's are unknown.
   `HALT_VEHICLES` stops approaching civilian vehicles in front of the officer, measuring
   the script radius to each front bumper. `HALT_BOTH` does both. Turning away or clearing
   the order releases the vehicles and clears `Vehicle::WasStoppedByRoadblock()`.
-- **Redirect** turns oncoming traffic back within 500 units. **RedirectCar** orders a specific
+- **Redirect** turns oncoming traffic back within 500 units (from any approach on a person;
+  from the faced approach on a non-person object). **RedirectCar** orders a specific
   vehicle to turn around. The two legacy flags remain uninterpreted. A vehicle without a map
   path continues 3000 units in the return direction after turning.
 - `traffic_control.cpp` samples officers and stationary vehicle lights before movement.

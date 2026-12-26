@@ -1422,15 +1422,16 @@ TEST_CASE("traffic control: special lights, a closure or an officer turn traffic
     map.entities.push_back(path);
     const ObjectId driver{1}, sign{2};
     map.objects.push_back(placed(model::MapObjectKind::Vehicle, 1, {-1800, -150, 0}));
-    bool officer = false, legacy = false, individual = false;
+    bool officer = false, legacy = false, individual = false, sideways = false;
     bool veto = false;
     SUBCASE("script redirects one car on the path") { individual = true; }
     SUBCASE("special lights") { legacy = true; }
     SUBCASE("native closure") {}
     SUBCASE("police redirect") { officer = true; }
+    SUBCASE("police redirect facing sideways") { officer = sideways = true; }
     SUBCASE("the mission refuses a police redirect") { officer = veto = true; }
     map.objects.push_back(placed(officer ? model::MapObjectKind::Person : model::MapObjectKind::Vehicle,
-                                 2, {300, -150, 0}, officer ? kPi : 0));
+                                 2, {300, -150, 0}, officer ? (sideways ? kPi * 0.5f : kPi) : 0));
     Simulation sim(map, {});
     if (veto) {
         sim.set_mission_handler([&](const MissionCall& call) {
