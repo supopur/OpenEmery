@@ -23,6 +23,10 @@ door_close_sound = "mod:Audio/FX/Vehicles/CarDoorClose.wav"
 EFPEventCarTheft = 1
 
 [lists]
+# Candidate prototype labels and driver asset for free play vehicle crimes.
+car_thieves = ["Gangster 02", "Gangster 03", "Gangster 04a", "Gangster 04b", "Gangster 04c", "Soldier 01", "Soldier 02"]
+amok_drivers = ["mod:Prototypes/Persons/Civil/streetracer03.e4p"]
+
 # Folders under Prototypes/ whose objects are houses: the photographic scene style lets their
 # windows reflect. hochhaeuser is where the New York submod keeps its high-rises.
 house_prototype_folders = ["houses", "openhouses", "hochhaeuser"]

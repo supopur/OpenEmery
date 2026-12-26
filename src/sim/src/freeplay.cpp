@@ -300,6 +300,12 @@ bool Simulation::apply_freeplay(const CommandMessage& msg) {
         if (it == freeplay_.active_events.end()) {
             return true;
         }
+        if (auto drive = freeplay_.getaways.extract(c->id); !drive.empty()) {
+            const auto car = drive.mapped().car;
+            freeplay_.wrecks.erase(car);
+            if (!world_.exists(car)) object_flags_.erase(car);
+            for (const auto id : drive.mapped().casualties) freeplay_.rescued.erase(id);
+        }
         if (freeplay_.track && freeplay_.track->event == c->id) close_track_rescue();
         if (it->type == "EFPEventRailwayCrossingFailure") {
             if (auto* crossing = failed_crossing(it->target)) restore_crossing(*crossing);
@@ -409,21 +415,23 @@ bool Simulation::event_civilian(ObjectId id, ObjectId house) const {
 }
 
 std::optional<std::uint32_t> Simulation::nearest_event_path(Vec3 pos, std::string_view prefix,
-                                                             float max_distance) const {
+                                                             float max_distance, bool strict) const {
     std::optional<std::uint32_t> nearest;
     float best = max_distance * max_distance;
     for (std::uint32_t i = 0; i < paths_.size(); ++i) {
         const auto& path = paths_[i];
         if (path.mode > 1 && prefix == "path_suicide_track") continue;
         if (!same_command_name(std::string_view(path.name).substr(0, prefix.size()), prefix)) continue;
-        for (std::size_t j = 1; j < path.points.size(); ++j) {
-            const Vec3 a = path.points[j - 1], d = path.points[j] - a;
+        if (path.points.size() < 2) continue;
+        const auto count = path.points.size() + (path.mode == 2 ? 1u : 0u);
+        for (std::size_t j = 1; j < count; ++j) {
+            const Vec3 a = path.points[j - 1], d = path.points[j % path.points.size()] - a;
             const float length2 = d.x * d.x + d.y * d.y;
             const float t = length2 > 0
                                 ? std::clamp(((pos.x - a.x) * d.x + (pos.y - a.y) * d.y) / length2, 0.f, 1.f)
                                 : 0.f;
             const float dist = distance_sq_xy(pos, a + d * t);
-            if (std::isfinite(dist) && (dist < best || (!nearest && dist == best))) {
+            if (std::isfinite(dist) && (dist < best || (!strict && !nearest && dist == best))) {
                 best = dist;
                 nearest = i;
             }
@@ -569,11 +577,8 @@ void Simulation::update_freeplay() {
                 }
                 resolved = true;
             }
-        } else if (ev.type == "EFPAmokDrive" || ev.type == "EFPEventCarTheft") {
-            const auto* car = world_.mover(ev.target);
-            resolved = !car || car->gave_up || car->actions.empty() ||
-                       car->actions.front().type != Action::Type::Evade;
-            success = car && car->gave_up;
+        } else if (auto drive = freeplay_.getaways.find(ev.id); drive != freeplay_.getaways.end()) {
+            resolved = getaway_finished(drive->second, success);
         } else if (freeplay_.hostage_scene && freeplay_.hostage_scene->event == ev.id) {
             const auto& incident = *freeplay_.hostage_scene;
             const auto* guard = persons_.find(ev.target);
@@ -664,6 +669,10 @@ void Simulation::update_freeplay() {
         update_hostage_entry();
         return;
     }
+    if (freeplay_.car_theft) {
+        update_car_theft();
+        return;
+    }
     if (freeplay_.pickpocket) {
         update_pickpocket();
         return;
@@ -728,7 +737,7 @@ void Simulation::update_freeplay() {
         freeplay_.attempted_event = true;
         const auto before = freeplay_.next_event_id;
         spawn_freeplay_event(*def);
-        if (freeplay_.next_event_id != before || freeplay_.pickpocket ||
+        if (freeplay_.next_event_id != before || freeplay_.pickpocket || freeplay_.car_theft ||
             (freeplay_.hostage_scene && !freeplay_.hostage_scene->event) ||
             (!approaching && freeplay_.track && !freeplay_.track->event)) return;
     }
@@ -953,6 +962,21 @@ bool Simulation::accident_finished(const AccidentScene& scene, bool& success) {
     return !open;
 }
 
+bool Simulation::available_getaway(const Mover& m, bool parked) const {
+    if (world_.kind(m.slot) != ObjectKind::Vehicle || world_.owner(m.slot) != kNoPlayer ||
+        (world_.flags(m.slot) & (kHidden | kUnplaced)) || m.loaded_on || m.enclosed_person ||
+        m.chasing || m.gave_up || m.airborne || !m.passengers.empty() || !m.transports.empty() ||
+        !m.carried_objects.empty() || freeplay_.wrecks.contains(m.id) || freeplay_.breakdowns.contains(m.id) ||
+        fire_.is_burning(m.id) || fire_.destroyed(m.id) || is_player_unit(m.id) ||
+        rail_vehicle(setup_.compat, world_, m)) return false;
+    const auto kind = m.params.mover_class;
+    if (kind != MoverClass::Car && kind != MoverClass::Traffic && kind != MoverClass::Offroad) return false;
+    if (parked)
+        return m.initially_parked && m.actions.empty() && same_command_name(world_.name(m.slot), "stolencar");
+    return vehicle_type(m.id) == model::vehicle_type::kNone &&
+           (m.actions.empty() ? m.object_path >= 0 : m.actions.front().type == Action::Type::FollowPath);
+}
+
 void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def) {
     ObjectId target;
     Vec3 pos{};
@@ -1105,31 +1129,8 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def) {
             pos = world_.position(world_.slot(target));
         }
     } else if (def.name == "EFPAmokDrive" || def.name == "EFPEventCarTheft") {
-        std::vector<ObjectId> cars;
-        const float reach = std::clamp(def.param_float("MaxPathDistance", 2000), 0.f, 4000.f);
-        for (const Mover& m : world_.movers()) {
-            if (world_.kind(m.slot) != ObjectKind::Vehicle || world_.owner(m.slot) != kNoPlayer ||
-                (world_.flags(m.slot) & (kHidden | kUnplaced)) || m.loaded_on || m.enclosed_person ||
-                m.chasing || m.gave_up || m.airborne || !m.passengers.empty() || !m.transports.empty() ||
-                !m.carried_objects.empty() || freeplay_.wrecks.contains(m.id) || fire_.is_burning(m.id) ||
-                fire_.exploded(m.id) || is_player_unit(m.id)) continue;
-            const auto type = vehicle_type(m.id);
-            namespace vt = model::vehicle_type;
-            if (type != vt::kNone && type != vt::kTaxi && type != vt::kDriverCar) continue;
-            if (rail_vehicle(setup_.compat, world_, m)) continue;
-            const auto kind = m.params.mover_class;
-            if (kind != MoverClass::Car && kind != MoverClass::Traffic && kind != MoverClass::Offroad) continue;
-            const auto& name = world_.name(m.slot);
-            if (!m.traffic && !name.empty() && !same_command_name(name, "Unnamed") &&
-                !same_command_name(name, "parking")) continue;
-            if (!m.actions.empty() && m.actions.front().type != Action::Type::FollowPath) continue;
-            if (roads_.nearest(world_.position(m.slot), false, reach)) cars.push_back(m.id);
-        }
-        if (!cars.empty()) {
-            target = cars[rng_index(freeplay_.rng, cars.size())];
-            pos = world_.position(world_.slot(target));
-            apply(CommandMessage{kSystemPlayer, cmd::Escape{target, 120}});
-        }
+        start_vehicle_crime(def);
+        return;
     } else if (spawn_gang_event(def, target, pos)) {
         // A gunman, rowdy, murderer, demonstration, riot mob or brawl (crowds.cpp).
     } else if (is_crime_event(def.name)) {

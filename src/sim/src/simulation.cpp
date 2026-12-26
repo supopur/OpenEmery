@@ -2827,6 +2827,8 @@ void Simulation::finish_action(Mover& m, bool success) {
 
 void Simulation::remove_finished_action(Mover& m, std::size_t index, bool success) {
     const Action& done = m.actions[index];
+    if (success && freeplay_.car_theft && freeplay_.car_theft->boarding == done.serial)
+        freeplay_.car_theft->boarding = 0;
     if (freeplay_.pickpocket && freeplay_.pickpocket->action == done.serial) {
         if (success) freeplay_.pickpocket->action = 0;
         else freeplay_.pickpocket.reset();
@@ -2868,7 +2870,14 @@ void Simulation::remove_finished_action(Mover& m, std::size_t index, bool succes
     } else if (success && done.type == Action::Type::FollowPath && done.path < paths_.size()) {
         const auto& path = paths_[done.path];
         m.traffic_arrived = m.traffic && m.actions.size() == 1 && world_.owner(m.slot) == kNoPlayer;
-        if (path.on_finish_delete_object) doomed_.push_back(m.id);
+        // An event route takes the getaway and its occupants off the map together.
+        const bool escaped = std::ranges::any_of(freeplay_.getaways, [&](const auto& entry) {
+            const auto& scene = entry.second;
+            if (scene.captured || scene.route != done.serial) return false;
+            if (scene.on_foot) return scene.driver == m.id;
+            return scene.car == m.id && std::ranges::find(m.passengers, scene.driver) != m.passengers.end();
+        });
+        if (escaped || path.on_finish_delete_object) doomed_.push_back(m.id);
         if (mission_running()) {
             MissionCall call;
             call.kind = MissionCall::Kind::PathFinished;
@@ -7866,7 +7875,8 @@ void Simulation::retire_traffic() {
             }
         }
         // Keep traffic actors through the gap between arrival and the director opening a call.
-        if (m && ((freeplay_.pickpocket && freeplay_.pickpocket->suspect == t.id) ||
+        if (m && ((freeplay_.car_theft && freeplay_.car_theft->thief == t.id) ||
+                  (freeplay_.pickpocket && freeplay_.pickpocket->suspect == t.id) ||
                   (freeplay_.hostage_scene && freeplay_.hostage_scene->suspect == t.id) ||
                   (freeplay_.track && freeplay_.track->person == t.id))) {
             ++k;

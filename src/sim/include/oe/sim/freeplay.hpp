@@ -133,6 +133,24 @@ struct FreeplayState {
         bool turning = false;
     };
     std::optional<Pickpocket> pickpocket;
+    struct CarTheft {
+        ObjectId car, thief;
+        model::FreeplayEventDef definition;
+        std::uint32_t path, seats;
+        std::uint64_t boarding;
+        double deadline;
+    };
+    std::optional<CarTheft> car_theft;
+    struct Getaway {
+        ObjectId car, driver;
+        std::optional<std::uint32_t> foot_path; // only amok drivers have a designated exit
+        std::uint64_t route; // serial of this scene's driving or pedestrian escape order
+        bool captured = false;
+        bool on_foot = false;
+        std::vector<ObjectId> casualties;
+        double fail_at = -1;
+    };
+    std::map<std::int32_t, Getaway> getaways;
     struct TrackRescue {
         ObjectId person;
         std::uint32_t path;
@@ -236,6 +254,8 @@ struct FreeplayState {
         wrecks.clear();
         breakdowns.clear();
         pickpocket.reset();
+        car_theft.reset();
+        getaways.clear();
         track.reset();
         trains.clear();
         incidents.clear();

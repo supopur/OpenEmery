@@ -1946,6 +1946,12 @@ class Simulation {
     float freeplay_chaos_rating(const model::FreeplayRatingWeights& w) const;
     void update_freeplay();
     std::int32_t announce_freeplay_event(const model::FreeplayEventDef& def, ObjectId target, Vec3 pos);
+    bool available_getaway(const Mover& m, bool parked) const;
+    void start_vehicle_crime(const model::FreeplayEventDef& def);
+    void update_car_theft();
+    void dispatch_getaway(const model::FreeplayEventDef& def, ObjectId car, ObjectId driver,
+                          std::uint32_t path, std::optional<std::uint32_t> foot_path);
+    bool getaway_finished(FreeplayState::Getaway& scene, bool& success);
     void start_track_rescue(const model::FreeplayEventDef& def);
     void update_track_approach();
     void init_freeplay_trains();
@@ -1968,7 +1974,7 @@ class Simulation {
     void update_pickpocket();
     ObjectId start_shoplifting(const model::FreeplayEventDef& def, Vec3& pos);
     std::optional<std::uint32_t> nearest_event_path(Vec3 pos, std::string_view prefix,
-                                                    float max_distance) const;
+                                                    float max_distance, bool strict = false) const;
     void start_thief_escape(ObjectId suspect, GangsterBehaviour behaviour,
                             std::optional<std::uint32_t> path);
     void update_climate(const model::FreeplayParams& params);

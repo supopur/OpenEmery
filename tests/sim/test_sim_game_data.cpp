@@ -7,6 +7,7 @@
 #include "oe/codec/legacy/e4m.hpp"
 #include "oe/codec/legacy/terrain_types.hpp"
 #include "oe/codec/legacy/units.hpp"
+#include "oe/codec/native/compat.hpp"
 #include "oe/sim/queries.hpp"
 #include "oe/sim/simulation.hpp"
 #include "oe/sim/vec.hpp"
@@ -680,4 +681,47 @@ TEST_CASE("sim freeplay: base hostage sites use placed residents and an actual d
         return m.house == home && w.name(m.slot) == "house_person" &&
                sim.persons().find(m.id)->behaviour == kBehaviourCivilianHostage;
     }));
+}
+
+TEST_CASE("sim freeplay: base car theft uses a marked parking spot and a civilian prototype label" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    auto v = mount(std::filesystem::path(std::getenv("OE_GAME_DIR")) / "Data");
+    REQUIRE(v);
+    auto data = load(*v, "Maps/freeplay.e4m");
+    REQUIRE(data);
+    const auto read = [&](const std::string& path) -> std::optional<Bytes> {
+        auto bytes = v->read(path);
+        return bytes.ok() ? std::optional<Bytes>(std::move(*bytes)) : std::nullopt;
+    };
+    SimSetup setup;
+    setup.compat = codec::native::built_in_compat();
+    const std::string prototype = "mod:Prototypes/Persons/Civil/gangster02.e4p";
+    setup.units = codec::legacy::unit_prototypes(read, data->map, {}, {prototype});
+    setup.freeplay = true;
+    auto& fp = setup.freeplay_params.emplace();
+    fp.initial_event_wait_duration = 0;
+    fp.rating.upper_limit_hard = 100000;
+    auto& event = fp.events.emplace_back();
+    event.name = "EFPEventCarTheft";
+    event.params["MaxRadius"] = "75";
+    event.enabled = true;
+    event.average_frequency = 100000;
+    Simulation sim(data->map, setup);
+    const auto& w = sim.world();
+    const auto spot = w.find_by_name("stolencar");
+    REQUIRE(spot);
+    REQUIRE(w.mover(spot));
+    CHECK(w.mover(spot)->initially_parked);
+    const auto at = w.position(w.slot(spot)) + Vec3{0, 100, 0};
+    sim.execute(cmd::Spawn{ObjectKind::Person, prototype, "", at, 0, kNoPlayer});
+    sim.tick();
+    CHECK(sim.freeplay_events().empty());
+    for (int i = 0; i < 160 && sim.freeplay_events().empty(); ++i) sim.tick();
+    REQUIRE(sim.freeplay_events().size() == 1);
+    const auto car = sim.freeplay_events().front().target;
+    REQUIRE(w.mover(car));
+    CHECK(w.name(w.slot(car)) == "stolencar");
+    REQUIRE(w.mover(car)->passengers.size() == 1);
+    CHECK(sim.persons().find(w.mover(car)->passengers.front())->role == PersonRole::Gangster);
+    CHECK(w.mover(car)->object_path >= 0);
 }

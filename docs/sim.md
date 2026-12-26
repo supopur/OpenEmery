@@ -3002,7 +3002,7 @@ Facts to get from play observation of the original game (not to guess):
 Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy::read_freeplay_params` into `model::FreeplayParams`, `src/sim/src/freeplay.cpp`, `src/sim/include/oe/sim/freeplay.hpp`).
 
 - **State (`FreeplayState`):** deterministic RNG (`std::mt19937` seeded from `FreeplayParams::seed`, falling back to `SimSetup::seed`; the server sets that to a new number each game, `OE_SEED=<n>` repeats one, D-151), `event_frequency_factor` (initialized from `GlobalEventFrequencyFactor`, changed via `cmd::SetEventFrequency`), active `ActiveFreeplayEvent` list (`cmd::ShowFreeplayEvent`, `cmd::FinishFreeplayEvent`), and `freeplay_score` — all replicated in `Snapshot`, as are `freeplay_over` and `weather` (protocol version 10). The task list `FreeplayState::tasks` keeps every event shown (type, ticker key, start time of day, state open/complete/failed, points, and where it happens: the event's position and, for a director event, its target object, which a click on the task's row looks at), the oldest finished dropped past `kKeptTasks` (64); `Snapshot::freeplay_tasks` shares it (a new list only when it changes) and `Snapshot::freeplay` says the map is free play: the HUD's Tasks tab and score (protocol 26).
-- **Director (`Simulation::update_freeplay`):** runs when `SimSetup::freeplay` and `SimSetup::freeplay_params` are set and `event_frequency_factor > 0`. Respects `InitialEventWaitDuration`, `MinDurationBetweenEvents` (+ per-event `MinDurationBetweenEventsOffset`), `MaxIdleDuration`, `InitialEventFrequencyBoost`, and chaos rating (`UpperLimitHard` with `Rating` weights). Spawns `EFP*` events through sim commands (`Ignite`, `ExplodeAt`, `InjurePerson`, `Contaminate`, `SetPersonBehaviour`) and auto-completes them when their primary target is extinguished, rescued, or arrested (casualties: see "Free play casualties" below). Random numbers come from `std::mt19937` through our own mapping (the standard distributions differ between compilers). The three freeplay commands are accepted from the game only. `EFPRunningAmok`, `EFPRowdy`, `EFPBecomingMurderer`, `EFPDemonstration`, `EFPRiotMob` and `EFPPunchFest` are played out ("Gangsters and crowds"); the other crime events turn an available civilian into an unarmed gangster who keeps fleeing while the event is open. The snapshot marks fleeing gangsters and vehicles executing `Evade` with `kFleeingSuspect` for the running-person radar and overhead icons. Panicking civilians stay unmarked. A crowd event ends when its crowd has gone, not when its first member is arrested. Player-owned units are never dispatched by the director.
+- **Director (`Simulation::update_freeplay`):** runs when `SimSetup::freeplay` and `SimSetup::freeplay_params` are set and `event_frequency_factor > 0`. Respects `InitialEventWaitDuration`, `MinDurationBetweenEvents` (+ per-event `MinDurationBetweenEventsOffset`), `MaxIdleDuration`, `InitialEventFrequencyBoost`, and chaos rating (`UpperLimitHard` with `Rating` weights). Spawns `EFP*` events through sim commands (`Ignite`, `ExplodeAt`, `InjurePerson`, `Contaminate`, `SetPersonBehaviour`) and auto-completes them when their primary target is extinguished, rescued, or arrested (casualties: see "Free play casualties" below). Random numbers come from `std::mt19937` through our own mapping (the standard distributions differ between compilers). The three freeplay commands are accepted from the game only. `EFPRunningAmok`, `EFPRowdy`, `EFPBecomingMurderer`, `EFPDemonstration`, `EFPRiotMob` and `EFPPunchFest` are played out ("Gangsters and crowds"); crime events without a dedicated scene use a fleeing civilian converted to an unarmed gangster. The snapshot marks fleeing gangsters, occupied getaway cars and vehicles executing `Evade` with `kFleeingSuspect` for the running-person radar and overhead icons. Panicking civilians stay unmarked. A crowd event ends when its crowd has gone, not when its first member is arrested. Player-owned units are never dispatched by the director.
 - **Opening calls.** The director starts with one slot. Closing a scene, including
   failure, raises the limit to two, then three. At three, closing an event with
   ID above two lifts this limit. Script notifications consume no slots and
@@ -3019,11 +3019,28 @@ Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy
   latest task last so single-class scenarios still work. With a climate, lightning frequency
   scales with the current weather's flash factor. LA v2.1 endless sets theft
   to 50 and lightning to 90 per ten minutes, against 0.7 for each medical type.
-- **Runaway vehicles.** Theft and amok driving use ordinary civilian cars,
-  taxis and driver cars near roads. These calls and breakdowns exclude
-  vehicles pulling wagons and prototypes under `Train` or `Trains` (case
-  insensitive). This folder check is a heuristic for uncoupled rolling stock
-  that shares a mover class with road vehicles.
+- **Car theft** (`EFPEventCarTheft`). A civilian with a matching prototype label
+  from `compat.toml`'s `car_thieves` list needs an unoccupied parked vehicle named
+  `stolencar`. Horizontal edge distance must be below `MaxRadius` (default 50
+  world units). Each qualifying pedestrian gets one draw. The thief walks to
+  the car and boards before dispatch. Interrupted boarding releases the seat
+  reservation. OpenEmery gives the approach 30 seconds. The driver takes the
+  nearest `carthief*` lane and uses the attack-squad behaviour.
+- **Amok driving** (`EFPAmokDrive`). A civilian traffic car already assigned
+  to a path needs an `amokdrivepath*` lane closer than `MaxPathDistance`
+  (default 1000 world units) and a pedestrian `escapepath*`. The director
+  seats an unarmed gangster from `amok_drivers` and announces the call at once.
+  A moving car can injure pedestrians on contact. After a stop the driver
+  takes the pedestrian path. Recovery includes towing the car and clearing
+  casualties from the scene.
+- **Pursuit and scoring.** Both calls use occupied getaway cars, so normal
+  pursuit, spikestrips and bailouts apply. The car and driver escape together
+  on completing their route. A stop alone earns no points. The director
+  remembers custody until the driver leaves the map. Death starts a timer
+  lasting 90% of the minimum cleanup wait. Once that expires, an exposed
+  body on the ground is removed and the call fails.
+  Both calls and breakdowns exclude player units and rolling stock, including
+  vehicles identified by the `rail_vehicle_folders` compatibility list.
 - **Civilian breakdowns** (`EFPEventCivilcarDefect`). The director prefers civilian traffic
   and path followers, falling back to anonymous or parking cars. It stops the car and
   sets it on fire before announcing the call. Traffic retirement and wreck cleanup leave
@@ -3158,10 +3175,9 @@ Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy
   Hail uses the victim limits and shows precipitation for 30 seconds. Flash strikes ignite
   a target with a flash. Bomb explosions use the gas explosion path. Bird flu contaminates
   biologically and radioactive clouds atomically. Arsonists periodically ignite nearby fuel.
-  Snipers use an active shooter with longer range. Runaway drivers and stolen cars use road
-  evasion for up to 120 seconds before pursuit, with success on surrender. Window incidents
-  require an indoor civilian and resolve through rescue or a timed change of mind or injury.
-- **Open:** bank and getaway-car scenes, window staging and negotiation, area damage,
+  Snipers use an active shooter with longer range. Window incidents require an indoor
+  civilian and resolve through rescue or a timed change of mind or injury.
+- **Open:** bank and hostage getaway-car scenes, window staging and negotiation, area damage,
   hail vehicle damage, calendar events, several Deluxe incidents and full editor script support.
 
 ## Purchase

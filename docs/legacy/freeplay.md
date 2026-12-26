@@ -153,7 +153,9 @@ Controls city-chaos rating (used to gate new events and trigger Challenge-mode g
 
 ### `<cleanup>`
 Background sweeper that removes leftover wrecks, corpses, debris, and chopped trees when no player unit/person is nearby (**likely**).
-- `<wait min="..." max="..."/>`: delay range in seconds before cleanup (`300..600` base, `240..480` MP, `340..580` BFERF/KH) (**likely**).
+- `<wait min="..." max="..."/>` gives the cleanup delay range in seconds
+  (`300..600` base, `240..480` MP, `340..580` BFERF/KH). Vehicle theft and
+  amok driving also use 90% of `min` as the dead driver's failure delay (**confirmed**).
 - `<choppedtree safetyradius_nopeople="8.0" safetyradius_nofire="50.0"/>`: clearance from persons and fire before deleting felled trees (**likely**).
 - `<killedperson safetyradius="..."/>`: clearance before removing dead bodies (`20.0` base, `200.0` BFERF, `2000000000.0` KH to disable corpse cleanup) (**confirmed** KH disables it).
 - `<deleteobject safetyradius="20.0"/>`: clearance before deleting temporary debris (**likely**).
@@ -212,7 +214,7 @@ Common child elements on every `<EFP*>` block (all use `value="..."`):
 | `EFPRandomFire` | `ID_SUPERV_EVENT33` (`34` mods) | *(common only)* | Ignites a random burnable object/house (**confirmed**). Absent in `base_mp`. |
 | `EFPEventCigarette` | `ID_SUPERV_EVENT28` | `MaxDropDistance` (`10.0` base) | Pedestrian drops cigarette starting a fire within `MaxDropDistance` (**likely**). Absent in `base_mp`. |
 | `EFPEventShopLifting` | `ID_SUPERV_EVENT23` | `IsArmed` (`0.5`/`0.3`), `VictimWaitTime` (`3.0`), `VictimMoveDistance` (`4.0`/`5.0`), `VictimWaveTime` (`30.0`) | Two occupants of a house named `shop`. The suspect uses the nearest `escapepath*`. The witness waits, walks outside, waves and returns. Absent in `base_mp`. |
-| `EFPEventCarTheft` | `ID_SUPERV_EVENT02` | `MaxRadius` (`75.0`/`300.0`) | Gangster steals a parked/traffic car within `MaxRadius` (**likely**). Absent in `base_mp`. |
+| `EFPEventCarTheft` | `ID_SUPERV_EVENT02` | `MaxRadius` (`75.0`/`300.0`) | A civilian with an eligible prototype label boards an empty parked `stolencar` within `MaxRadius` and follows the nearest `carthief*` lane. The call opens on boarding (**confirmed**). Absent in `base_mp`. |
 | `EFPEventCarAccident` | `ID_SUPERV_EVENT01` (`45` MP/mods) | `SafetyRadius` (`12`/`6`/`0.1`), `LifeDrain` (`2.0` base) | Vehicle collision/wreck with trapped/injured driver; `LifeDrain` drains victim health (**likely**). Active in all 8. |
 | `EFPRabidDog` | `ID_SUPERV_EVENT15` | `Resistance` (`10000.0`), `MaxDistance` (`50.0`) | Aggressive dog attacks civilians (**likely**). Absent in `base_mp` & KH. |
 | `EFPEventTrafficLightFailure` | `ID_SUPERV_EVENT37` | *(common only)* | Traffic light fails causing intersection jam/crash (**likely**). Disabled in `bferf_mp`, enabled in `kh_mp`, absent in `base_mp`/`bferf_endless`/`kh_endless`. |
@@ -254,7 +256,7 @@ and values), and so are the units (metres for the distances, world units for `In
 |---|---|---|---|
 | `EFPBirdFlu` | `ID_SUPERV_EVENT_D01` | `ContamRange` (`5.0`) | `base_deluxe` & BFERF (enabled): contaminated birds/area (**likely**). |
 | `EFPHail` | `ID_SUPERV_EVENT_D02` | `MinVictims` (`4`), `MaxVictims` (`8`), `MinDamagedVehicles` (`1`), `MaxDamagedVehicles` (`3`) | `base_deluxe` only: hailstorm injuring persons and damaging vehicles (**likely**). |
-| `EFPAmokDrive` | `ID_SUPERV_EVENT_D03` | `MaxPathDistance` (`2000.0`), `MinDurationBetweenEventsOffset` (`30.0`) | `base_deluxe` (enabled), BFERF (`Enabled=0`): runaway driver (**likely**). |
+| `EFPAmokDrive` | `ID_SUPERV_EVENT_D03` | `MaxPathDistance` (`2000.0`), `MinDurationBetweenEventsOffset` (`30.0`) | `base_deluxe` (enabled), BFERF (`Enabled=0`). A civilian car on a path needs an `amokdrivepath*` lane strictly within range and a separate `escapepath*` for its driver (**confirmed**). |
 | `EFPSaboteur` | `ID_SUPERV_EVENT_D04` | `SaboteurTime` (`15`), `WaitTime` (`30`), `AverageTimeTillExplode` (`90`), `MinDurationBetweenEventsOffset` (`60`) | `base_deluxe` only: saboteur plants explosive/sabotages object (**likely**). |
 | `EFPTrafficJam` | `ID_SUPERV_EVENT_D05` | `NumCarsStart` (`20`), `NumCarsFinish` (`10`), `CountdownTime` (`300.0`) | `base_deluxe` only: traffic congestion threshold event (**likely**). |
 | `EFPHydrantDamaged` | `ID_SUPERV_EVENT_D06` | *(common only)* | `base_deluxe` only: burst hydrant flooding/requiring repair (**likely**). |

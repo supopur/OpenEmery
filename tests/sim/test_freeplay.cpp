@@ -1,4 +1,5 @@
 // Script-less freeplay director (oe::sim::Simulation, Specs/fp_params_*.xml).
+#include "oe/model/vehicle_type.hpp"
 #include "oe/sim/simulation.hpp"
 
 #include "sim_test_maps.hpp"
@@ -1122,32 +1123,277 @@ TEST_CASE("sim freeplay: earthquake remains open until both house and patient ar
     CHECK(sim.freeplay_tasks().front().state == TaskState::Failed);
 }
 
-TEST_CASE("sim freeplay: a runaway car needs a road and cannot commandeer a squad vehicle") {
-    auto setup = make_freeplay_setup(21);
-    setup.freeplay_params->events.front().name = "EFPAmokDrive";
+namespace {
+
+void add_drive_path(model::Map& map, const std::string& name, float y) {
+    auto& path = map.entities.emplace_back();
+    path.kind = model::MapEntityKind::Path;
+    path.name = name;
+    path.points = {{-1600, y, 0}, {1600, y, 0}};
+}
+
+void add_theft_scene(model::Map& map, SimSetup& setup) {
+    setup.compat.lists["car_thieves"] = {"Gangster 02"};
+    setup.units["walker"].label = "gangster 02";
+    auto& car = map.objects.emplace_back();
+    car.id = 1;
+    car.kind = model::MapObjectKind::Vehicle;
+    car.name = "StolenCar";
+    car.prototype = "saloon";
+    car.parked = true;
+    add_drive_path(map, "CarThief01", 500);
+    add_drive_path(map, "carthief02", 0);
+}
+
+} // namespace
+
+TEST_CASE("sim freeplay: car theft checks the label, parked marker, edge distance and route before entry") {
+    auto setup = make_freeplay_setup(21, 0, 100000);
+    auto& def = setup.freeplay_params->events.front();
+    def.name = "EFPEventCarTheft";
+    def.params["MaxRadius"] = "75";
+    auto map = test::flat_map();
+    add_theft_scene(map, setup);
+    float gap = 75;
+    SUBCASE("the radius is exclusive") {}
+    SUBCASE("ordinary bystander with a matching placement name") {
+        setup.units["walker"].label = "Passerby";
+        gap = 20;
+    }
+    SUBCASE("unmarked parking space") {
+        map.objects.front().name = "parking";
+        gap = 20;
+    }
+    SUBCASE("a stationary vehicle is not necessarily parked") {
+        map.objects.front().parked = false;
+        gap = 20;
+    }
+    SUBCASE("no theft route") {
+        map.entities.clear();
+        gap = 20;
+    }
+    Simulation sim(map, setup);
+    const auto car = sim.world().movers().front().id;
+    const auto thief = sim.world().next_id();
+    const float distance = gap + sim.world().radius_xy(sim.world().slot(car)) + 20;
+    sim.execute(cmd::Spawn{ObjectKind::Person, "walker", "Gangster 02", {0, distance, 0}, 0, kNoPlayer});
+    sim.tick();
+    CHECK(sim.world().mover(thief)->actions.empty());
+    CHECK(sim.freeplay_tasks().empty());
+    CHECK(sim.persons().find(thief)->role == PersonRole::Civilian);
+}
+
+TEST_CASE("sim freeplay: car theft dispatches only after boarding and follows the nearest route") {
+    auto setup = make_freeplay_setup(21, 0, 100000);
+    auto& def = setup.freeplay_params->events.front();
+    def.name = "EFPEventCarTheft";
+    def.params["MaxRadius"] = "300";
+    setup.freeplay_params->event_scores["CarTheft"] = 70;
+    setup.freeplay_params->cleanup.wait_min = 2;
+    auto map = test::flat_map();
+    add_theft_scene(map, setup);
+    Simulation sim(map, setup);
+    const auto car = sim.world().find_by_name("StolenCar");
+    REQUIRE(car);
+    const auto seats = sim.world().mover(car)->max_passengers;
+    const auto thief = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "walker", "", {0, 260, 0}, 0, kNoPlayer});
+    sim.tick();
+    sim.execute(cmd::SetEventFrequency{0});
+    REQUIRE(sim.freeplay_tasks().empty());
+    REQUIRE_FALSE(sim.world().mover(thief)->actions.empty());
+    CHECK(sim.world().mover(thief)->actions.front().type == Action::Type::EnterVehicle);
+    SUBCASE("interrupting the approach releases the car without a score") {
+        sim.execute(cmd::ClearActions{thief});
+        sim.tick();
+        CHECK(sim.world().mover(car)->max_passengers == seats);
+        CHECK(sim.freeplay_tasks().empty());
+        CHECK(sim.freeplay_score() == 0);
+        return;
+    }
+    SUBCASE("a spikestrip starts the foot chase and a dead thief fails after the cleanup delay") {
+        const auto officer = sim.world().next_id();
+        sim.execute(cmd::Spawn{ObjectKind::Person, "", "officer", {0, 0, 0}, 0, kHostPlayer});
+        sim.execute(cmd::SetEquipment{officer, model::kEquipRoadblock});
+        cmd::UseEquipment place;
+        place.person = officer;
+        place.point = {};
+        place.seconds = 0.1f;
+        sim.execute(place);
+        const auto police = sim.world().next_id();
+        sim.execute(cmd::Spawn{ObjectKind::Vehicle, "", "police", {-450, 0, 0}, 0, kHostPlayer});
+        for (int i = 0; i < 150 && sim.freeplay_events().empty(); ++i) sim.tick();
+        REQUIRE(sim.has_roadblock());
+        REQUIRE(sim.freeplay_events().size() == 1);
+        sim.execute(cmd::Pursue{police, car});
+        for (int i = 0; i < 20 && sim.world().mover(thief)->vehicle; ++i) sim.tick();
+        REQUIRE(sim.world().mover(car)->gave_up);
+        REQUIRE_FALSE(sim.world().mover(thief)->vehicle);
+        CHECK(sim.freeplay_score() == 0);
+        sim.execute(cmd::KillPerson{thief, InjuryReason::Shot});
+        for (int i = 0; i < 35; ++i) sim.tick();
+        CHECK(sim.freeplay_events().size() == 1);
+        for (int i = 0; i < 4; ++i) sim.tick();
+        CHECK(sim.freeplay_events().empty());
+        CHECK_FALSE(sim.world().exists(thief));
+        CHECK(sim.freeplay_score() == -def.worth);
+    }
+    SUBCASE("the car leaves the map with its driver") {
+        for (int i = 0; i < 150 && sim.freeplay_events().empty(); ++i) sim.tick();
+        REQUIRE(sim.freeplay_events().size() == 1);
+        CHECK(sim.freeplay_events().front().target == car);
+        CHECK(sim.persons().find(thief)->role == PersonRole::Gangster);
+        CHECK(sim.persons().find(thief)->behaviour == static_cast<int>(GangsterBehaviour::AttackSquad));
+        CHECK(sim.world().mover(thief)->vehicle == car);
+        CHECK(sim.world().mover(car)->object_path == 1);
+        CHECK(sim.vehicle_type(car) == model::vehicle_type::kGangsterGetaway);
+        for (int i = 0; i < 300 && sim.world().exists(car); ++i) sim.tick();
+        CHECK_FALSE(sim.world().exists(car));
+        CHECK_FALSE(sim.world().exists(thief));
+        CHECK(sim.freeplay_events().empty());
+        CHECK(sim.freeplay_score() == -def.worth);
+        CHECK(sim.money() == -70);
+    }
+}
+
+TEST_CASE("sim freeplay: amok driving requires an assigned civilian path and both escape routes") {
+    auto setup = make_freeplay_setup(21, 0, 100000);
+    auto& def = setup.freeplay_params->events.front();
+    def.name = "EFPAmokDrive";
+    def.params["MaxPathDistance"] = "150";
+    setup.compat.lists["amok_drivers"] = {"racer"};
     setup.compat.lists["rail_vehicle_folders"] = {"train"};
     auto map = test::flat_map();
-    test::add_street(map, {{-1500, 0, 0}, {1500, 0, 0}}, 150, "road");
+    add_drive_path(map, "traffic", 0);
+    add_drive_path(map, "AmokDrivePath_1", 150);
+    add_drive_path(map, "EscapePath_A", 0);
+    SUBCASE("exact path limit") {}
+    SUBCASE("no pedestrian route") {
+        map.entities.pop_back();
+        def.params["MaxPathDistance"] = "151";
+    }
+    SUBCASE("missing driver asset") {
+        def.params["MaxPathDistance"] = "151";
+        setup.load_prototype = [](const std::string&) { return model::PrototypeData{}; };
+    }
+    SUBCASE("taxi on a permitted path") {
+        def.params["MaxPathDistance"] = "151";
+        setup.units["car"].type = model::vehicle_type::kTaxi;
+    }
     Simulation sim(map, setup);
-    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "car", "", {}, 0, kHostPlayer});
-    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "Vehicles/Train/dieselloc01", "", {-500, 0, 0}, 0, kNoPlayer});
-    for (int i = 0; i < 30; ++i) sim.tick();
-    CHECK(sim.freeplay_events().empty());
     const auto car = sim.world().next_id();
-    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "car", "", {500, 0, 0}, 0, kNoPlayer});
-    for (int i = 0; i < 30 && sim.freeplay_events().empty(); ++i) sim.tick();
-    REQUIRE(sim.freeplay_events().size() == 1);
-    CHECK(sim.freeplay_events().front().target == car);
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "car", "", {}, 0, kNoPlayer});
+    sim.execute(cmd::FollowPath{car, "traffic"});
+    const auto next = sim.world().next_id();
+    sim.tick();
+    CHECK(sim.freeplay_tasks().empty());
+    CHECK(sim.world().next_id() == next);
+    CHECK(sim.world().mover(car)->passengers.empty());
     REQUIRE_FALSE(sim.world().mover(car)->actions.empty());
-    CHECK(sim.world().mover(car)->actions.front().type == Action::Type::Evade);
+    CHECK(sim.world().mover(car)->actions.front().path == 0);
+}
+
+TEST_CASE("sim freeplay: amok driving hands the chase to the driver and waits for recovery") {
+    auto setup = make_freeplay_setup(21, 0, 100000);
+    auto& def = setup.freeplay_params->events.front();
+    def.name = "EFPAmokDrive";
+    setup.compat.lists["amok_drivers"] = {"racer"};
+    setup.compat.lists["rail_vehicle_folders"] = {"train"};
+    setup.freeplay_params->event_scores["AmokDrive"] = 90;
+    auto map = test::flat_map();
+    add_drive_path(map, "traffic", 0);
+    add_drive_path(map, "amokdrivepath1", 400);
+    add_drive_path(map, "AmokDrivePath2", 0);
+    add_drive_path(map, "EscapePath_A", 150);
+    Simulation sim(map, setup);
+    const auto squad = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "car", "", {800, 700, 0}, 0, kHostPlayer});
+    sim.execute(cmd::FollowPath{squad, "traffic"});
+    const auto train = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "Vehicles/Train/dieselloc01", "", {-500, 700, 0}, 0, kNoPlayer});
+    sim.execute(cmd::FollowPath{train, "traffic"});
+    const auto car = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "car", "", {}, 0, kNoPlayer});
+    sim.tick();
+    CHECK(sim.freeplay_events().empty());
+    sim.execute(cmd::FollowPath{car, "traffic"});
+    sim.tick();
+    REQUIRE(sim.freeplay_events().size() == 1);
+    sim.execute(cmd::SetEventFrequency{0});
+    CHECK(sim.freeplay_events().front().target == car);
+    const auto* vehicle = sim.world().mover(car);
+    REQUIRE(vehicle->passengers.size() == 1);
+    const auto driver = vehicle->passengers.front();
+    CHECK(sim.world().prototype(sim.world().slot(driver)) == "racer");
+    CHECK(sim.persons().find(driver)->role == PersonRole::Gangster);
+    CHECK(sim.persons().find(driver)->behaviour == static_cast<int>(GangsterBehaviour::CivilUnarmed));
+    CHECK(sim.persons().find(driver)->escape_path == "EscapePath_A");
+    REQUIRE_FALSE(vehicle->actions.empty());
+    CHECK(vehicle->actions.front().type == Action::Type::FollowPath);
+    CHECK(vehicle->actions.front().path == 2);
     Snapshot snap;
     sim.write_snapshot(snap);
     REQUIRE(snap.find(car));
     CHECK((snap.find(car)->flags & kFleeingSuspect) != 0);
-    sim.execute(cmd::ClearActions{car});
-    sim.write_snapshot(snap);
-    REQUIRE(snap.find(car));
-    CHECK((snap.find(car)->flags & kFleeingSuspect) == 0);
+
+    SUBCASE("pedestrians hit by the moving car must be recovered") {
+        const auto victim = sim.world().next_id();
+        sim.execute(cmd::Spawn{ObjectKind::Person, "", "walker", {0, 0, 0}, 0, kNoPlayer});
+        sim.tick();
+        REQUIRE(sim.persons().find(victim)->injured);
+        CHECK(sim.persons().find(victim)->reason == InjuryReason::Energy);
+        sim.execute(cmd::Remove{car});
+        sim.tick();
+        REQUIRE(sim.freeplay_events().size() == 1);
+        sim.execute(cmd::Remove{victim});
+        sim.tick();
+        CHECK(sim.freeplay_events().empty());
+        CHECK(sim.freeplay_score() == -def.worth);
+    }
+    SUBCASE("losing the driver is a failure") {
+        sim.execute(cmd::Remove{car});
+        sim.tick();
+        CHECK(sim.freeplay_events().empty());
+        CHECK(sim.freeplay_score() == -def.worth);
+        CHECK(sim.money() == -90);
+    }
+    SUBCASE("stopping alone gives no points and arrest is remembered until removal") {
+        sim.execute(cmd::ClearActions{car});
+        for (int i = 0; i < 80 && sim.world().mover(driver)->vehicle; ++i) sim.tick();
+        REQUIRE_FALSE(sim.world().mover(driver)->vehicle);
+        CHECK(sim.world().mover(driver)->object_path == 3);
+        CHECK(sim.freeplay_events().size() == 1);
+        CHECK(sim.freeplay_score() == 0);
+        CHECK((sim.object_flags(car) & 16) != 0);
+        sim.write_snapshot(snap);
+        REQUIRE(snap.find(car));
+        CHECK((snap.find(car)->flags & kFleeingSuspect) == 0);
+        const auto officer = sim.world().next_id();
+        const auto at = sim.world().position(sim.world().slot(driver));
+        sim.execute(cmd::Spawn{ObjectKind::Person, "", "officer", at, 0, kHostPlayer});
+        sim.execute(cmd::Arrest{officer, driver, false, ActionInsert::NewList});
+        for (int i = 0; i < 120 && !sim.persons().find(driver)->arrested; ++i) sim.tick();
+        REQUIRE(sim.persons().find(driver)->arrested);
+        sim.tick();
+        sim.execute(cmd::Remove{driver});
+        sim.tick();
+        CHECK(sim.freeplay_events().size() == 1);
+        const auto tow = sim.world().next_id();
+        sim.execute(cmd::Spawn{ObjectKind::Vehicle, "", "tow", {200, 0, 0}, 0, kHostPlayer});
+        cmd::PushOrder load;
+        load.kind = OrderKind::LoadUp;
+        load.object = tow;
+        load.target = car;
+        sim.execute(load);
+        for (int i = 0; i < 4; ++i) sim.tick();
+        REQUIRE(sim.world().mover(car)->loaded_on == tow);
+        sim.execute(cmd::ReturnToBase{tow});
+        for (int i = 0; i < 4; ++i) sim.tick();
+        CHECK_FALSE(sim.world().exists(car));
+        CHECK(sim.freeplay_events().empty());
+        CHECK(sim.freeplay_score() == def.worth);
+        CHECK(sim.money() == 90);
+    }
 }
 
 TEST_CASE("sim freeplay: opening call limits grow only as director scenes close") {
@@ -1226,15 +1472,14 @@ TEST_CASE("sim freeplay: an open theft leaves room for medical calls in fair wea
     params.events.push_back(medical);
     params.events.push_back(lightning);
     auto map = test::flat_map();
-    test::add_street(map, {{-1500, 0, 0}, {1500, 0, 0}}, 150, "road");
+    add_theft_scene(map, setup);
     Simulation sim(map, setup);
     sim.execute(cmd::Spawn{ObjectKind::Object, "crate.e4p", "crate", {}, 0, kNoPlayer});
-    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "car", "", {-500, 0, 0}, 0, kNoPlayer});
-    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "car", "", {500, 0, 0}, 0, kNoPlayer});
     sim.tick();
     REQUIRE(sim.freeplay_events().size() == 1);
     sim.execute(cmd::FinishFreeplayEvent{sim.freeplay_events().front().id, true, 0});
-    for (int i = 0; i < 5; ++i) sim.tick();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "walker", "", {0, 80, 0}, 0, kNoPlayer});
+    for (int i = 0; i < 100 && sim.freeplay_events().size() < 2; ++i) sim.tick();
     REQUIRE(sim.freeplay_events().size() == 2);
     const auto& events = sim.freeplay_events();
     CHECK(std::ranges::count(events, "EFPEventCarTheft", &ActiveFreeplayEvent::type) == 1);
