@@ -330,6 +330,7 @@ TEST_CASE("person prototypes: Shot resistance and the OpenEmery vest") {
     PropertyNode proto = named("Prototype");
     proto.set("Role", std::int32_t{2});
     proto.set("SquadType", std::int32_t{2});
+    proto.set("Name", std::string{"Patrol Officer"});
     proto.set("OEVest", 0.7f);
     PropertyNode res = named("Resistance");
     PropertyNode shot = named("Type");
@@ -339,6 +340,7 @@ TEST_CASE("person prototypes: Shot resistance and the OpenEmery vest") {
     proto.children.push_back(res);
     doc.root.children.push_back(proto);
     const UnitPrototype u = unit_prototype(doc);
+    CHECK(u.label == "Patrol Officer");
     REQUIRE(u.person);
     CHECK(u.person->squad_type == 2);
     CHECK(u.person->resistance[2] == doctest::Approx(100));

@@ -411,9 +411,9 @@ model::UnitPrototype unit_prototype(const model::PropertyDocument& doc) {
     if (voice >= 0 && (gender == 0 || gender == 1)) {
         out.command_voice = std::string(gender == 1 ? "woman/" : "man/") + std::to_string(voice);
     }
-    const auto prototype_label = proto->get_string("Name").value_or("");
-    out.hydrant = is_hydrant_name(prototype_label);
-    out.jumppad = equal_ci(prototype_label, "Jump Pad 02");
+    out.label = prototype_name(doc);
+    out.hydrant = is_hydrant_name(out.label);
+    out.jumppad = equal_ci(out.label, "Jump Pad 02");
     out.surface_terrain = proto->get_string("TerrainNameN").value_or("");
     out.collision = proto->get_int("Collision").value_or(1) != 0;
     // Hose connectors: attached children named connector0, connector1, … (the GTF's

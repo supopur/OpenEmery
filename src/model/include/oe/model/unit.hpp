@@ -150,6 +150,7 @@ struct UnitPrototype {
     std::uint32_t carries = 0;
     // A hydrant: a hose can be connected to it.
     bool hydrant = false;
+    std::string label; // prototype display name, independent of file and placement names
     bool jumppad = false; // a deployed cushion, including one placed directly on a map
     // Terrain type for walking onto this object's normal surface.
     std::string surface_terrain;

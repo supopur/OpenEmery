@@ -332,6 +332,10 @@ Read by `codec::legacy::unit_prototype()` (`src/codec/src/legacy/units.cpp`) int
 
 ### Person data
 
+**Confirmed.** The simulation retains the prototype's `Name` as the unit
+label. Free play checks that label when choosing a car thief. A map object
+can have a different name, and multiple files can share a label.
+
 Only person prototypes carry these keys (**confirmed**: no vehicle or object prototype
 has them). Read by `codec::legacy::unit_prototype()` into `model::PersonPrototype`:
 
