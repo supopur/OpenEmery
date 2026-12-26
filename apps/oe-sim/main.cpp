@@ -100,6 +100,7 @@ struct Loaded {
     // With `full` (drive-check): collision shapes and unit data as the server loads them, and the
     // file system kept for prototypes the game spawns.
     std::unordered_map<std::string, std::vector<model::CollisionShape>> collision;
+    std::unordered_map<std::string, std::vector<sim::NavMesh::WalkMesh>> interior_meshes;
     std::unordered_map<std::string, model::UnitPrototype> units;
     std::unordered_map<std::string, std::pair<int, int>> seats;
     std::shared_ptr<vfs::Vfs> vfs;
@@ -118,6 +119,7 @@ sim::SimSetup make_setup(const Loaded& l) {
     setup.fire.map_fires = l.map_fires;
     setup.person_traits = codec::legacy::person_traits; // map casualties drain from the start
     setup.collision = l.collision;
+    setup.interior_meshes = l.interior_meshes;
     setup.units = l.units;
     if (l.vfs) {
         setup.load_prototype = [vfs = l.vfs, seats = l.seats](const std::string& path) {
@@ -213,12 +215,41 @@ std::optional<Loaded> load(const std::vector<std::string>& positional, bool with
             for (char& c : key) {
                 c = c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
             }
-            if (key.empty() || l.collision.contains(key)) {
+            if (key.empty()) {
+                continue;
+            }
+            const bool need_collision = !l.collision.contains(key);
+            const bool need_interior =
+                object.kind == model::MapObjectKind::OpenHouse && !l.interior_meshes.contains(key);
+            if (!need_collision && !need_interior) {
                 continue;
             }
             const auto doc = codec::legacy::read_prototype_tree(reader, object.prototype);
-            l.collision.emplace(std::move(key), doc ? codec::legacy::collision_shapes(*doc)
-                                                    : std::vector<model::CollisionShape>{});
+            if (need_collision) {
+                l.collision.emplace(key, doc ? codec::legacy::collision_shapes(*doc)
+                                             : std::vector<model::CollisionShape>{});
+            }
+            if (need_interior && doc) {
+                std::vector<sim::NavMesh::WalkMesh> parts;
+                for (const auto& part : codec::legacy::open_house_meshes(reader, *doc)) {
+                    sim::NavMesh::WalkMesh wm;
+                    wm.vertices.reserve(part.mesh.vertices.size());
+                    for (const auto& v : part.mesh.vertices) {
+                        wm.vertices.push_back(v.position);
+                    }
+                    wm.indices.reserve(part.mesh.triangles.size() * 3);
+                    for (const auto& t : part.mesh.triangles) {
+                        wm.indices.push_back(t.vertices[0]);
+                        wm.indices.push_back(t.vertices[1]);
+                        wm.indices.push_back(t.vertices[2]);
+                    }
+                    wm.walkable = part.walkable;
+                    parts.push_back(std::move(wm));
+                }
+                if (!parts.empty()) {
+                    l.interior_meshes.emplace(std::move(key), std::move(parts));
+                }
+            }
         }
         if (auto xml = vfs.read("Specs/vehicles.xml")) {
             if (auto seats = codec::legacy::read_vehicle_seats(*xml)) {

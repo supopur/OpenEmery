@@ -161,9 +161,11 @@ Simulation::LaneProbe Simulation::probe_lane(const Mover& m, const LanePath& lan
         box.heading = heading;
         box.half_length = hl + margin * 0.5f;
         box.half_width = hw + margin;
-        box.z_min = here.z + 30;
-        box.z_max = here.z + 150;
+        box.z_min = c.z + 30;
+        box.z_max = c.z + 150;
         if (!grid_.empty()) {
+            const bool center_passable = shift == 0 && margin == kHardMargin &&
+                                         grid_.passable(m.params.mover_class, c.x, c.y);
             const float cs = std::cos(heading), sn = std::sin(heading);
             for (const float al : {-0.9f, 0.9f}) {
                 for (const float ac : {-1.0f, 1.0f}) {
@@ -171,6 +173,7 @@ Simulation::LaneProbe Simulation::probe_lane(const Mover& m, const LanePath& lan
                     const float y = c.y + sn * al * hl + cs * ac * box.half_width;
                     if (grid_.passable(m.params.mover_class, x, y)) continue;
                     const auto cell = grid_.cell_at(x, y);
+                    if (center_passable && cell && grid_.water_cell(*cell)) continue;
                     if (!arriving || !cell || grid_.type_of_cell(*cell) != NavGrid::kOutside) return false;
                 }
             }

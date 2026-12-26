@@ -587,3 +587,61 @@ TEST_CASE("local driving: a stopped car at the side of a wide street is passed w
     CHECK(distance_xy(position_of(sim, car), {1700, -150, 0}) < 200);
     CHECK(sim.driving_stats().vehicle_blocks == 0);
 }
+
+TEST_CASE("local driving: bridge crossing keeps height smooth and does not slow or block on bridge collision") {
+    model::Map map = test::flat_map();
+    // River valley from x = -600 to +600 sloping down to z = -200, with water in the middle.
+    for (std::uint32_t row = 0; row < map.terrain.height; ++row) {
+        for (std::uint32_t col = 0; col < map.terrain.width; ++col) {
+            const float x = map.terrain.origin.x + static_cast<float>(col) * map.terrain.spacing;
+            if (std::abs(x) < 600.0f) {
+                const float t = 1.0f - std::abs(x) / 600.0f;
+                map.terrain.heights[std::size_t{row} * map.terrain.width + col] = -200.0f * t;
+            }
+        }
+    }
+    test::set_area(map, 108, 0, 148, 255, 253); // water band across the valley
+    test::add_street(map, {{-1800, 0, 0}, {1800, 0, 0}}, 65); // narrow bridge (half_width = 130)
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, 7, {-1500, -50, 0}));
+    auto bridge = placed(model::MapObjectKind::Object, 8, {0, 0, 0}, {600, 180, 0});
+    bridge.prototype = "Prototypes/Objects/Bridges/bridge01.e4p";
+    map.objects.push_back(bridge);
+
+    SimSetup setup;
+    setup.collision["prototypes/objects/bridges/bridge01.e4p"] = {
+        // End abutments across the road (like bridge01.e4p) and side railings beside it.
+        {model::CollisionShape::Type::Box, {-500, 0, 0}, {100, 200, 150}, {}},
+        {model::CollisionShape::Type::Box, {500, 0, 0}, {100, 200, 150}, {}},
+        {model::CollisionShape::Type::Box, {0, -180, 50}, {500, 10, 80}, {}},
+        {model::CollisionShape::Type::Box, {0, 180, 50}, {500, 10, 80}, {}},
+    };
+    Simulation sim(map, setup);
+    CHECK(sim.ground_height(0, 0) == doctest::Approx(0.0f));
+
+    const ObjectId car{7};
+    sim.submit(cmd::SetOwner{car, PlayerId{1}});
+    sim.submit(cmd::MoveTo{car, {1500, -50, 0}});
+    float min_z = 0, max_dz = 0, min_bridge_speed = 1e9f;
+    float prev_z = position_of(sim, car).z;
+    bool reached = false;
+    for (int i = 0; i < 400; ++i) {
+        sim.tick();
+        const Mover* m = sim.world().mover(car);
+        const Vec3 p = position_of(sim, car);
+        min_z = std::min(min_z, p.z);
+        max_dz = std::max(max_dz, std::abs(p.z - prev_z));
+        prev_z = p.z;
+        if (p.x > -800 && p.x < 800) {
+            min_bridge_speed = std::min(min_bridge_speed, m->speed);
+        }
+        if (m->actions.empty()) {
+            reached = true;
+            break;
+        }
+    }
+    CHECK(reached);
+    CHECK(min_z >= -1.0f);
+    CHECK(max_dz < 5.0f);
+    CHECK(min_bridge_speed > 200.0f);
+    CHECK(sim.driving_stats().static_blocks == 0);
+}

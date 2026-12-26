@@ -116,6 +116,7 @@ NavGrid NavGrid::build(const model::Map& map, const Options& options) {
     g.deck_.assign(g.types_.size(), std::numeric_limits<float>::quiet_NaN());
     g.ground_ = g.types_;
     g.street_.assign(g.types_.size(), false);
+    g.water_bridge_.assign(g.types_.size(), false);
     g.built_.assign(g.types_.size(), 0);
     g.closed_.assign(g.types_.size(), false);
     // 2. Areas with a terrain type that restricts someone (rivers drawn as "Deep Water"...).
@@ -209,9 +210,12 @@ void NavGrid::install_bridge(Vec3 a, Vec3 b, float half) {
             if (segment_distance_sq(center.x, center.y, a, b) <= half * half) {
                 street_[cell] = true;
             }
-            const bool replaceable = under == kLand || under == kWater || under == kRoad ||
-                                     (under != kOutside && water_cell(static_cast<std::uint32_t>(cell)));
+            const bool was_water = under == kWater || (under != kOutside && water_cell(static_cast<std::uint32_t>(cell)));
+            const bool replaceable = under == kLand || under == kRoad || was_water;
             if (replaceable && segment_distance_sq(center.x, center.y, a, b) <= half * half) {
+                if (was_water && cell < water_bridge_.size()) {
+                    water_bridge_[cell] = true;
+                }
                 types_[cell] = kRoad;
                 const float dx = b.x - a.x, dy = b.y - a.y, len = dx * dx + dy * dy;
                 const float t = len > 0 ? std::clamp(((center.x - a.x) * dx + (center.y - a.y) * dy) / len,

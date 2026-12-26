@@ -179,6 +179,7 @@ struct TileInput {
     std::array<std::uint8_t, kSide * kSide> terrain{}, open{};
     std::vector<std::pair<int, float>> decks;
     std::map<NavMesh::WalkRect, unsigned> obstacles;
+    std::vector<std::size_t> meshes;
     std::vector<std::shared_ptr<const Override>> edits;
     bool dirty = false;
     bool footprints_changed = false;
@@ -190,6 +191,7 @@ struct Builder {
     Point origin{};
     float ceiling = 0;
     int nx = 0, ny = 0;
+    std::vector<NavMesh::WalkMesh> meshes;
     std::vector<TileInput> inputs;
 
     Point corner(int tx, int ty) const {
@@ -224,11 +226,11 @@ struct Builder {
         }
     }
 
-    bool rasterize(rcContext& ctx, rcHeightfield& field) const;
+    bool rasterize(int tx, int ty, rcContext& ctx, rcHeightfield& field) const;
     bool build_tile(int tx, int ty, Tile& out) const;
 };
 
-bool Builder::rasterize(rcContext& ctx, rcHeightfield& field) const {
+bool Builder::rasterize(int tx, int ty, rcContext& ctx, rcHeightfield& field) const {
     const auto a = from_recast(field.bmin), b = from_recast(field.bmax);
     auto index = [&](float distance, unsigned limit) {
         return static_cast<unsigned>(std::clamp(distance / hf.spacing, 0.f, static_cast<float>(limit)));
@@ -257,6 +259,37 @@ bool Builder::rasterize(rcContext& ctx, rcHeightfield& field) const {
             }
         }
     }
+    const auto& input = inputs[ty * nx + tx];
+    std::vector<float> mesh_verts;
+    std::vector<int> mesh_tris;
+    std::vector<unsigned char> mesh_ids;
+    for (const std::size_t idx : input.meshes) {
+        const auto& m = meshes[idx];
+        const int nverts = static_cast<int>(m.vertices.size());
+        const int ntris = static_cast<int>(m.indices.size() / 3);
+        if (nverts <= 0 || ntris <= 0) {
+            continue;
+        }
+        mesh_verts.resize(static_cast<std::size_t>(nverts) * 3);
+        for (int i = 0; i < nverts; ++i) {
+            const auto p = to_recast(m.vertices[i]);
+            mesh_verts[3 * i + 0] = p[0];
+            mesh_verts[3 * i + 1] = p[1];
+            mesh_verts[3 * i + 2] = p[2];
+        }
+        mesh_tris.resize(static_cast<std::size_t>(ntris) * 3);
+        for (int i = 0; i < ntris * 3; ++i) {
+            mesh_tris[i] = static_cast<int>(m.indices[i]);
+        }
+        mesh_ids.assign(static_cast<std::size_t>(ntris), RC_NULL_AREA);
+        if (m.walkable) {
+            rcMarkWalkableTriangles(&ctx, kSlope, mesh_verts.data(), nverts, mesh_tris.data(), ntris, mesh_ids.data());
+        }
+        if (!rcRasterizeTriangles(&ctx, mesh_verts.data(), nverts, mesh_tris.data(), mesh_ids.data(), ntris, field,
+                                  kClimb)) {
+            return false;
+        }
+    }
     return true;
 }
 
@@ -267,7 +300,7 @@ bool Builder::build_tile(int tx, int ty, Tile& out) const {
     const Point hi{lo[0] + kSide * kCell, ceiling, lo[2] + kSide * kCell};
     rcHeightfield field;
     if (!rcCreateHeightfield(&ctx, field, kSide, kSide, lo.data(), hi.data(), kCell, kVertical) ||
-        !rasterize(ctx, field)) {
+        !rasterize(tx, ty, ctx, field)) {
         return false;
     }
 
@@ -556,6 +589,14 @@ NavMesh NavMesh::build(const model::Map& map, const Options& options) {
             }
         }
     }
+    for (const auto& m : options.meshes) {
+        for (const auto& v : m.vertices) {
+            if (!std::isfinite(v.x) || !std::isfinite(v.y) || !std::isfinite(v.z) ||
+                !valid(v.x) || !valid(v.y) || !include(v.z)) {
+                return {};
+            }
+        }
+    }
     bottom -= kVertical;
     top += kVertical;
     if (top - bottom >= RC_SPAN_MAX_HEIGHT * kVertical) {
@@ -605,6 +646,35 @@ NavMesh NavMesh::build(const model::Map& map, const Options& options) {
     impl->nx = nx;
     impl->ny = ny;
     impl->inputs.resize(nx * ny);
+    for (const auto& m : options.meshes) {
+        if (m.vertices.empty() || m.indices.size() < 3 || m.indices.size() % 3 != 0) {
+            continue;
+        }
+        bool indices_ok = true;
+        for (const std::uint32_t idx : m.indices) {
+            if (idx >= m.vertices.size()) {
+                indices_ok = false;
+                break;
+            }
+        }
+        if (!indices_ok) {
+            continue;
+        }
+        float min_x = m.vertices.front().x, max_x = min_x;
+        float min_y = m.vertices.front().y, max_y = min_y;
+        for (const auto& v : m.vertices) {
+            min_x = std::min(min_x, v.x);
+            max_x = std::max(max_x, v.x);
+            min_y = std::min(min_y, v.y);
+            max_y = std::max(max_y, v.y);
+        }
+        const std::size_t mesh_idx = impl->meshes.size();
+        impl->meshes.push_back(m);
+        impl->overlap({min_x, min_y, 0}, {max_x, max_y, 0}, [mesh_idx](TileInput& t, int, int) {
+            t.meshes.push_back(mesh_idx);
+            return false;
+        });
+    }
     for (const auto& r : options.obstacles) {
         impl->obstacle(r, true, true);
     }

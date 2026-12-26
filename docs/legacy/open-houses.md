@@ -42,7 +42,7 @@ describes the available door data.
   locked the axe work still succeeds. `OpenDoor` unlocks and opens (**likely**).
   The simulation tracks door state separately from roof visibility. The viewer
   swings standard upright hinged doors and picks the moving mesh. Other door types
-  keep their rest pose. Interior walking does not route around partitions.
+  keep their rest pose. When the open house's floor/wall `.v3o` meshes are loaded into `NavMesh`, interior walking routes around partitions at the mesh's height; without interior meshes it falls back to straight lines.
 - The first active squad member reveals the house. The last leaving requests
   closure. Civilians alone do not reveal it. All players currently share the same
   view.

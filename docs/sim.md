@@ -96,7 +96,7 @@ What the legacy `GameObject::PushAction…` calls of command scripts become
 | Fly | `FlyTo` | Climbs to `kFlyHeight` (1000), turns and flies straight to the point; with `land` it descends and stands on the ground facing `heading` (radians 0..2π, negative: any). Without `land` it stays in the air. A unit in the air is `kAirborne`. |
 | Enter, leave a vehicle | `EnterVehicle`, `LeaveVehicle` | A person walks to the vehicle's person door and gets in if a seat is free (`max_passengers`). People leaving stand side by side along the vehicle at that door. Leaving fails while the vehicle is in the air. |
 | Put in a vehicle | `PutInVehicle` | A unit puts the person it leads (or the given person) into a transport place (`max_transports`). If the escort is already within 60 units of the rear loading point it loads there. Otherwise it walks to the crew door. Vehicles without a rear door use a point 60 units behind the body. Transports ride along like passengers. |
-| Enter, leave a house | `EnterHouse`, `LeaveHouse` | Entering walks through the first marked entrance after checking reach, lock and space (waiting for room), then updates membership and `kInHouse`; leaving never strands anybody. Ladder entry is separate. Inside, people walk straight lines. See [open houses](legacy/open-houses.md). |
+| Enter, leave a house | `EnterHouse`, `LeaveHouse` | Entering walks through the first marked entrance after checking reach, lock and space (waiting for room), then updates membership and `kInHouse`; leaving never strands anybody. Ladder entry is separate. Inside, people route on the open house's interior floor/wall meshes when loaded (`SimSetup::interior_meshes`), or walk straight lines without one. See [open houses](legacy/open-houses.md). |
 | Return to base | `ReturnToBase` | Drives, walks or flies to `SimSetup::base`, then leaves the game with its passengers (`Removed` events). Without a base (today: no map gives one) it leaves at once. |
 | Delete | `DeleteOwner` | Leaves the game when the action is reached; any object. |
 | Animation | `SwitchAnim` | Records the animation name (`Simulation::animation_name`); snapshots carry it with the held equipment and the current action (`ObjectState::animation`, `equipment`, `action`), from which the viewer picks the clip ([legacy/animations.md](legacy/animations.md)). With a `duration` over 0 it is the legacy `PushActionInterruptAnim` with a time: the clip shows while the action is at the front, for that many seconds, and the recorded name stays. `ObjectState::pose` (`PoseState`) adds the other person (target, opponent, leader, led), pose bits (led, leading, aiming, kneeling, hostage, panic, police, gangster), the front action's mode, agent and phase, and counters of shots, blows, hits, throws and animation switches, so the client plays each one-shot clip once even when it misses snapshots. |
@@ -1614,8 +1614,10 @@ part of its results. It shares the index's cell arithmetic (`cell_coord`, `cell_
 - Waggons coupled behind a vehicle and what it carries are never in its way; vehicles
   loaded on or inside another are not in the collision index.
 - On the ground: a vehicle stands on the terrain under its wheels (4 points at 0.4 of
-  its length and width; on a crest, not into it) and tilts with it; on a bridge (a
-  street more than 80 units above the terrain) on the street, tilted by its slope.
+  its length and width; on a crest, not into it) and tilts with it; on a road, each wheel
+  takes the higher of the terrain and the street deck so bridge crossings transition
+  smoothly without dipping into the bank (streets more than 80 units below the terrain
+  keep their own height as tunnels).
   Tilted vehicles are not `kUpright`; drawing blends their rotation between ticks.
 - Off the network: targets closer than 800 units are driven to straight if the
   ground allows. Otherwise the vehicle drives along the roads to the point nearest

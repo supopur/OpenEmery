@@ -42,9 +42,15 @@ class NavMesh {
         float x = 0, y = 0, half_length = 0, half_width = 0, heading = 0;
         auto operator<=>(const WalkRect&) const = default;
     };
+    struct WalkMesh {
+        std::vector<Vec3> vertices;
+        std::vector<std::uint32_t> indices; // triangle list (3 indices per triangle)
+        bool walkable = true;               // true: slope-filtered surface; false: unwalkable blocker
+    };
     struct Options {
         const model::TerrainTypes* terrain_types = nullptr;
         std::span<const WalkRect> obstacles{};
+        std::span<const WalkMesh> meshes{};
         unsigned threads = 0; // zero selects a bounded hardware default
     };
 

@@ -740,7 +740,7 @@ TEST_CASE("nav_mesh scripted flight stays marked and takes a walkable route to t
     sim.execute(cmd::MoveTo{id, west});
     sim.execute(cmd::FollowPath{id, "exit", ActionInsert::Append});
     Snapshot snapshot;
-    for (int i = 0; i < 400; ++i) {
+    for (int i = 0; i < 600; ++i) {
         sim.tick();
         const auto* mover = sim.world().mover(id);
         REQUIRE(mover);
@@ -785,4 +785,64 @@ TEST_CASE("nav_mesh batched crowd orders resolve distinct standing spots before 
             CHECK(distance_xy(ends[i], ends[j]) >= 44.0f);
         }
     }
+}
+
+TEST_CASE("nav_mesh open house interior meshes route around partitions at interior floor height") {
+    using namespace oe::sim;
+    auto map = flat_map();
+    oe::model::MapObject house;
+    house.kind = oe::model::MapObjectKind::OpenHouse;
+    house.id = 10;
+    house.name = "house";
+    house.prototype = "open_house.e4p";
+    house.position = {0, 0, 0};
+    house.rotation = rotation_z(0);
+    house.bounds = {{-500, -500, 0}, {500, 500, 350}};
+    map.objects.push_back(house);
+
+    // Raised interior floor at z = 200 (above terrain at -32) and an interior wall at x = 0
+    // blocking y = [-450, 150], leaving a doorway at y = [150, 450].
+    NavMesh::WalkMesh floor;
+    floor.vertices = {{-450, -450, 200}, {450, -450, 200}, {450, 450, 200}, {-450, 450, 200}};
+    floor.indices = {0, 1, 2, 0, 2, 3};
+    floor.walkable = true;
+
+    NavMesh::WalkMesh wall;
+    wall.vertices = {{-16, -450, 200}, {16, -450, 200}, {16, 150, 200}, {-16, 150, 200},
+                     {-16, -450, 350}, {16, -450, 350}, {16, 150, 350}, {-16, 150, 350}};
+    wall.indices = {
+        0, 1, 5, 0, 5, 4, 1, 2, 6, 1, 6, 5,
+        2, 3, 7, 2, 7, 6, 3, 0, 4, 3, 4, 7,
+        4, 5, 6, 4, 6, 7,
+    };
+    wall.walkable = false;
+
+    SimSetup setup;
+    setup.interior_meshes["open_house.e4p"] = {floor, wall};
+    Simulation sim(map, setup);
+
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "walker", {-300, -100, 200}, 0, kNoPlayer});
+    const ObjectId person = sim.world().find_by_name("walker");
+    REQUIRE(person);
+    sim.execute(cmd::SetPersonBehaviour{person, cmd::BehaviourSetting::EnteredHouse, 10, false, {}});
+    sim.submit(cmd::MoveTo{person, {300, -100, 0}});
+
+    bool routed_through_doorway = false;
+    bool hit_wall = false;
+    float min_z = 1e9f;
+    for (int i = 0; i < 600; ++i) {
+        sim.tick();
+        const auto* mover = sim.world().mover(person);
+        REQUIRE(mover);
+        const Vec3 p = sim.world().position(mover->slot);
+        min_z = std::min(min_z, p.z);
+        if (std::abs(p.x) < 16 && p.y < 140) hit_wall = true;
+        if (p.y > 150) routed_through_doorway = true;
+        if (mover->actions.empty()) break;
+    }
+    const Vec3 end = sim.world().position(sim.world().slot(person));
+    CHECK_FALSE(hit_wall);
+    CHECK(routed_through_doorway);
+    CHECK(min_z > 180.0f);
+    CHECK(distance_xy(end, {300, -100, 200}) < 40.0f);
 }

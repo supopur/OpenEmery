@@ -4417,7 +4417,11 @@ bool Simulation::plan_walk(Mover& m, Vec3 from, Vec3 target) {
         ok = true;
         note("Inside a building: walk straight.");
     } else if (!use_grid) {
-        ok = walk_batch_->route(nav_mesh_, m, from, target, *nav_scratch_, walk_points_, /*allow_partial=*/true);
+        Vec3 walk_target = target;
+        if (house_mesh) {
+            walk_target.z = from.z;
+        }
+        ok = walk_batch_->route(nav_mesh_, m, from, walk_target, *nav_scratch_, walk_points_, /*allow_partial=*/true);
         if (plan) {
             note(ok ? "Detour funnel: " + std::to_string(walk_points_.size()) + " points."
                     : "Detour found no complete walkable path.");
@@ -4475,9 +4479,14 @@ bool Simulation::plan_walk(Mover& m, Vec3 from, Vec3 target) {
     if (ok) {
         const bool on_ground = !swim && !m.house;
         m.route.push_back({from, 0, on_ground});
-        for (Vec3 p : walk_points_) {
+        for (std::size_t i = 0; i < walk_points_.size(); ++i) {
+            Vec3 p = walk_points_[i];
             if (!m.house) {
                 p.z = swim ? world_.position(casualty).z : ground_height(p.x, p.y);
+            } else if (house_mesh && i + 1 == walk_points_.size()) {
+                if (const auto snapped = nav_mesh_.nearest_passable(cls, p, 60, *nav_scratch_)) {
+                    p.z = snapped->z;
+                }
             }
             m.route.push_back({p, 0, on_ground});
         }
