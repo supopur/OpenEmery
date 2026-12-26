@@ -3702,7 +3702,7 @@ bool Simulation::fly(Mover& m, Action& a) {
         pos.y = a.target.y;
         const bool landing = a.land && !going_around;
         const bool descending = landing && a.phase == kFlightDescending;
-        const float goal_z = landing ? ground_here : std::max(pos.z, cruise);
+        const float goal_z = landing ? ground_here : cruise;
         float vertical_step = climb;
         if (descending) {
             // Ease the last 500 units of the approach.
@@ -3722,9 +3722,9 @@ bool Simulation::fly(Mover& m, Action& a) {
         // Test the next pose before moving. Traffic below us can clear while
         // we descend, and a suspended object may block only one altitude.
         if (descending && !helicopter_pose_clear(m, next, m.heading, MoverClass::HeliLanding)) {
-            // Give crossing foot traffic half a second to clear the rotor footprint.
+            // Hold above crossing traffic. A persistent obstruction calls for a go-around.
             a.timer += dt_;
-            if (a.timer >= 0.5f) a.phase = kFlightGoAround;
+            if (a.timer >= kGiveUpTime) a.phase = kFlightGoAround;
         } else if (going_around && !helicopter_pose_clear(m, next, m.heading, MoverClass::Airplane)) {
             done = true; // trapped between obstacles, hold the last safe position
         } else {
@@ -3736,6 +3736,12 @@ bool Simulation::fly(Mover& m, Action& a) {
     if ((a.type == Action::Type::Move || a.phase == kFlightCruising) &&
         !helicopter_pose_clear(m, pos, m.heading, MoverClass::Airplane)) {
         const auto here = world_.position(m.slot);
+        // Having climbed over an obstruction, settle back to normal hover
+        // height if possible. Never climb again just because descent is blocked.
+        if (d <= 1 && !a.land && here.z > cruise && pos.z < here.z) {
+            m.heading = previous_heading;
+            return true;
+        }
         // Keep the extra clearance while passing over the obstacle. Otherwise
         // climb in place and retry the original destination on the next step.
         pos.z = here.z;
@@ -7112,10 +7118,18 @@ void Simulation::update(Mover& m) {
             const float turn = kHeliLandingTurn * dt_;
             const float next = wrap_angle(m.heading + std::clamp(error, -turn, turn));
             if (!helicopter_pose_clear(m, world_.position(m.slot), next, MoverClass::Airplane)) {
-                a.phase = kFlightCruising;
-                a.timer = 0;
+                auto higher = world_.position(m.slot);
+                higher.z += kClimbRate * dt_;
+                if (higher.z <= landing_height(higher) + 2 * kFlyHeight &&
+                    helicopter_pose_clear(m, higher, m.heading, MoverClass::Airplane)) {
+                    place(m, higher);
+                    a.timer = 0;
+                } else if ((a.timer += dt_) >= kGiveUpTime) {
+                    finish_action(m, false);
+                }
                 break;
             }
+            a.timer = 0;
             m.heading = next;
             world_.set_rotation(m.slot, rotation_z(m.heading));
             if (std::abs(error) <= turn) a.phase = kFlightDescending;
