@@ -192,7 +192,7 @@ bool is_service_helicopter(std::int32_t type) {
 bool helicopter_on_ground(const Simulation& sim, ObjectId id) {
     if (!is_service_helicopter(sim.vehicle_type(id))) return false;
     const auto at = sim.world().position(sim.world().slot(id));
-    return at.z <= sim.ground_height(at.x, at.y) + kGroundClearance;
+    return at.z <= sim.landing_height(at) + kGroundClearance;
 }
 
 bool Simulation::has_engineer_on_board(ObjectId vehicle) const {
@@ -215,18 +215,36 @@ ObjectId Simulation::follow_target(ObjectId vehicle) const {
                : kNoObject;
 }
 
-bool helicopter_landing_clear(const Simulation& sim, ObjectId id, Vec3 point, float heading) {
-    const auto& grid = sim.grid();
-    return (grid.empty() || grid.passable(MoverClass::HeliLanding, point.x, point.y)) &&
-           sim.place_free(id, point, heading);
+float Simulation::landing_height(Vec3 point) const {
+    float z = ground_height(point.x, point.y);
+    // Flat decks have a solid shape as well as a terrain class. Do not snap an
+    // aircraft underneath one up onto it, or onto an ordinary building roof.
+    const Obstacle centre{point.x, point.y, 0, 0, 0, 0, 0, {}};
+    aerial_obstacles_.near(point.x, point.y, 0, [&](const Obstacle& o) {
+        if (o.z_max <= z || o.z_max > point.z || !overlaps(o, centre)) return;
+        const auto slot = world_.slot(o.id);
+        if (slot != World::kNoSlot && surface_lets_in(world_.prototype(slot), {MoverClass::HeliLanding}))
+            z = o.z_max;
+    });
+    return z;
 }
 
-float Simulation::valid_landing_angle(ObjectId vehicle, ObjectId, Vec3 p) const {
-    if (!world_.mover(vehicle) || !is_service_helicopter(vehicle_type(vehicle)) ||
+float Simulation::valid_landing_angle(ObjectId vehicle, ObjectId clicked, Vec3 p) const {
+    const auto* heli = world_.mover(vehicle);
+    if (!heli || !is_service_helicopter(vehicle_type(vehicle)) ||
         !std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) return -1;
-    // The four axes cover all orientations of the symmetric landing footprint.
+    const auto cls = MoverClass::HeliLanding;
+    if (clicked && setup_.terrain_types) {
+        const auto slot = world_.slot(clicked);
+        if (slot == World::kNoSlot || !surface_lets_in(world_.prototype(slot), {cls})) return -1;
+    } else if (!grid_.empty() && !grid_.passable(cls, p.x, p.y)) {
+        return -1;
+    }
+    // Leave room around each shape when accepting the order. The approach
+    // itself checks the actual pose, without this extra clearance.
+    constexpr float margin = 8;
     for (const int degrees : {0, 45, 90, 135}) {
-        if (helicopter_landing_clear(*this, vehicle, p, static_cast<float>(degrees) * kPi / 180))
+        if (helicopter_pose_clear(*heli, p, static_cast<float>(degrees) * kPi / 180, cls, margin))
             return static_cast<float>(degrees);
     }
     return -1;

@@ -1101,6 +1101,8 @@ class Simulation {
     bool has_engineer_on_board(ObjectId vehicle) const;
     // Whom the helicopter follows now (its current action), or none.
     ObjectId follow_target(ObjectId vehicle) const;
+    // Ground, street deck or the highest landing surface below this point.
+    float landing_height(Vec3 point) const;
     // The heading in degrees a helicopter may land with at `p`, or a negative number if it may not.
     float valid_landing_angle(ObjectId vehicle, ObjectId clicked, Vec3 p) const;
     // The engineer may be let down at `p`.
@@ -1419,7 +1421,7 @@ class Simulation {
     void update(Mover& m);
     bool start_action(Mover& m, Action& a);
     // Moves a flying unit towards a.target; true when there (and landed, if a.land).
-    bool fly(Mover& m, const Action& a);
+    bool fly(Mover& m, Action& a);
     // Gives a new mover of a vehicle its seats and how it moves from SimSetup::units.
     // The commands objects made from this prototype get (SimSetup::units).
     std::vector<std::string> prototype_commands(const std::string& prototype) const;
@@ -1631,6 +1633,8 @@ class Simulation {
     // Whether the prototype's surface type (TerrainNameN) lets every one of `movers` in: its
     // shapes are then no obstacle to them ("Road" on a gate). Unknown types block.
     bool surface_lets_in(const std::string& prototype, std::initializer_list<MoverClass> movers) const;
+    bool helicopter_pose_clear(const Mover& m, Vec3 point, float heading, MoverClass cls,
+                               float margin = 0) const;
     void add_walk_shapes(ObjectId object, const std::vector<model::CollisionShape>& shapes);
     void move_walk_obstacle(ObjectId object);
     void refresh_dragged_obstacles(const std::vector<ObjectId>& dragged);

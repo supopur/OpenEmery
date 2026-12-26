@@ -241,6 +241,9 @@ TEST_CASE("script: water and air bridge") {
     for (int i = 0; i < 5; ++i) sim.tick();
     CHECK_FALSE(sim.world().mover(patient)->vehicle);
     CHECK(sim.world().mover(rider)->vehicle == h);
+    // The hoist just released the patient inside the landing footprint.
+    CHECK(sim.valid_landing_angle(h, {}, {0, 1000, 0}) < 0);
+    sim.execute(cmd::SetPosition{patient, {1000, 1000, 0}});
     CHECK(call_int(host, *sid, "TestHeli") == 63);
     for (int i = 0; i < 100; ++i) {
         sim.tick();

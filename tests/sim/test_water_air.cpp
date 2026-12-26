@@ -156,6 +156,30 @@ TEST_CASE("water air: landing checks service roles and tries the four footprint 
     CHECK(sim.valid_landing_angle(heli, {}, {}) < 0);
 }
 
+TEST_CASE("water air: a custom rotor timeline controls takeoff and release after landing") {
+    auto options = setup();
+    auto& aircraft = options.units["heli.e4p"];
+    aircraft.rotor_start_seconds = 1.5f;
+    aircraft.rotor_stop_seconds = 2.5f;
+    Simulation sim(options);
+    const auto heli = spawn(sim, ObjectKind::Vehicle, "heli.e4p", {});
+    const auto height = [&] { return sim.world().position(sim.world().slot(heli)).z; };
+    sim.execute(cmd::FlyTo{heli, {}, false, -1});
+    run(sim, 1);
+    CHECK(height() == 0);
+    run(sim, 1);
+    CHECK(height() > 0);
+    run(sim, 5);
+    sim.execute(cmd::FlyTo{heli, {}, true, 0});
+    for (int i = 0; i < 150 && height() > 0; ++i) sim.tick();
+    REQUIRE(height() == 0);
+    run(sim, 2);
+    REQUIRE_FALSE(sim.world().mover(heli)->actions.empty());
+    CHECK(sim.world().mover(heli)->actions.front().phase == kFlightStopping);
+    run(sim, 1);
+    CHECK(sim.world().mover(heli)->actions.empty());
+}
+
 TEST_CASE("water air: helicopter flight waits for start and stop clips and flares near the ground") {
     auto options = setup();
     options.units["heli.e4p"].animations = {"start", "stop"};
@@ -172,7 +196,7 @@ TEST_CASE("water air: helicopter flight waits for start and stop clips and flare
     sim.execute(cmd::FlyTo{heli, {}, true, kPi / 2});
     sim.tick();
     CHECK(at().z == doctest::Approx(970));
-    CHECK(sim.world().mover(heli)->heading == doctest::Approx(0.3f));
+    CHECK(sim.world().mover(heli)->heading == doctest::Approx(0.f)); // approach already fits
     for (int i = 0; i < 80 && at().z > 250; ++i) sim.tick();
     const float z = at().z;
     REQUIRE(z > 200);
@@ -184,6 +208,113 @@ TEST_CASE("water air: helicopter flight waits for start and stop clips and flare
     CHECK(sim.world().mover(heli)->actions.front().phase == kFlightStopping);
     run(sim, 7);
     CHECK(sim.world().mover(heli)->actions.empty());
+}
+
+TEST_CASE("water air: blocked approach turns toward the nearer clear end of the landing axis") {
+    auto options = setup();
+    options.vehicle_sizes["truck"] = {80, 80};
+    Simulation sim(options);
+    const auto heli = spawn(sim, ObjectKind::Vehicle, "heli.e4p", {0, 0, 500});
+    sim.execute(cmd::SetHeading{heli, 2 * kPi / 3});
+    spawn(sim, ObjectKind::Vehicle, "truck", {-125, 216, 0});
+    REQUIRE(sim.valid_landing_angle(heli, {}, {}) == 0);
+    sim.execute(cmd::FlyTo{heli, {}, true, 0});
+    sim.tick();
+    const auto* mover = sim.world().mover(heli);
+    REQUIRE_FALSE(mover->actions.empty());
+    CHECK(mover->actions.front().phase == kFlightTurning);
+    CHECK(mover->heading == doctest::Approx(2 * kPi / 3 + 0.3f));
+    CHECK(sim.world().position(mover->slot).z == 500);
+    run(sim, 6);
+    CHECK_FALSE(mover->airborne);
+    CHECK(std::abs(mover->heading) == doctest::Approx(kPi));
+}
+
+TEST_CASE("water air: the tail must clear the opposite heading before a shorter landing turn") {
+    auto options = setup();
+    options.vehicle_sizes["truck"] = {80, 80};
+    options.load_prototype = [](const std::string& path) {
+        model::PrototypeData data;
+        if (path == "Heli.e4p") {
+            data.airframe.push_back({model::CollisionShape::Type::Box, {-250, 0, 60}, {50, 40, 35}, {}});
+        }
+        return data;
+    };
+    Simulation sim(options);
+    const auto heli = spawn(sim, ObjectKind::Vehicle, "Heli.e4p", {0, 0, 500});
+    sim.execute(cmd::SetHeading{heli, 2 * kPi / 3});
+    spawn(sim, ObjectKind::Vehicle, "truck", {125, -216, 0}); // approach
+    spawn(sim, ObjectKind::Vehicle, "truck", {250, 0, 0});    // opposite
+    REQUIRE(sim.valid_landing_angle(heli, {}, {}) == 0);
+    sim.execute(cmd::FlyTo{heli, {}, true, 0});
+    sim.tick();
+    const auto* mover = sim.world().mover(heli);
+    CHECK(mover->heading == doctest::Approx(2 * kPi / 3 - 0.3f));
+    run(sim, 6);
+    CHECK_FALSE(mover->airborne);
+    CHECK(mover->heading == doctest::Approx(0.f));
+}
+
+TEST_CASE("water air: a helicopter checks each descent step and does not climb through another aircraft") {
+    auto site = test::flat_map();
+    auto options = setup();
+    options.collision["beam"].push_back({model::CollisionShape::Type::Box, {}, {400, 40, 20}, {}});
+    auto& beam = site.objects.emplace_back();
+    beam.prototype = "beam";
+    beam.position = {0, 0, 420};
+    beam.id = 1;
+    Simulation sim(site, options);
+    const auto heli = spawn(sim, ObjectKind::Vehicle, "heli.e4p", {0, 0, 900});
+    REQUIRE(sim.valid_landing_angle(heli, {}, {}) == 0); // clear at ground level
+    sim.execute(cmd::FlyTo{heli, {}, true, 0});
+    const auto at = [&] { return sim.world().position(sim.world().slot(heli)); };
+    run(sim, 0.5f);
+    CHECK(at().z < 900);
+    CHECK(at().z >= 440);
+    SUBCASE("climb clear") {
+        run(sim, 4);
+        CHECK(at().z == Simulation::kFlyHeight);
+    }
+    SUBCASE("hold between the two obstructions") {
+        spawn(sim, ObjectKind::Vehicle, "heli.e4p", {0, 0, 800});
+        run(sim, 4);
+        CHECK(at().z >= 440);
+        CHECK(at().z <= 625);
+    }
+    CHECK(sim.world().mover(heli)->airborne);
+    CHECK(sim.world().mover(heli)->actions.empty());
+}
+
+TEST_CASE("water air: the clicked surface permits landing on a deck over water") {
+    auto map = water_map();
+    auto& pad = map.objects.emplace_back();
+    pad.id = 1;
+    pad.prototype = pad.name = "pad";
+    pad.position = {0, 0, 150};
+    model::TerrainTypes types;
+    auto& deck = types.types.emplace_back();
+    deck.name = "Landing";
+    deck.speed[static_cast<std::size_t>(MoverClass::HeliLanding)] = 1;
+    types.types.emplace_back().name = "Blocked";
+    auto options = setup();
+    options.terrain_types = &types;
+    options.units["pad"].surface_terrain = "Landing";
+    options.units["blocked"].surface_terrain = "Blocked";
+    options.collision["pad"].push_back({model::CollisionShape::Type::Box, {}, {400, 350, 50}, {}});
+    Simulation sim(map, options);
+    const auto heli = spawn(sim, ObjectKind::Vehicle, "heli.e4p", {0, 0, 800});
+    const auto blocked = spawn(sim, ObjectKind::Object, "blocked", {0, 1000, 0});
+    const auto deck_id = sim.world().find_by_name("pad");
+    REQUIRE(deck_id);
+    CHECK(sim.valid_landing_angle(heli, blocked, {0, 1000, 0}) < 0);
+    CHECK(sim.valid_landing_angle(heli, {}, {0, 0, 200}) < 0);
+    CHECK(sim.valid_landing_angle(heli, deck_id, {0, 0, 200}) == 0);
+    CHECK(sim.landing_height({0, 0, 100}) == 0);
+    sim.execute(cmd::FlyTo{heli, {0, 0, 200}, true, 0});
+    run(sim, 6);
+    CHECK(sim.world().position(sim.world().slot(heli)).z == 200);
+    CHECK(helicopter_on_ground(sim, heli));
+    CHECK_FALSE(sim.world().mover(heli)->airborne);
 }
 
 TEST_CASE("water air: a helicopter climbs back to cruise if its landing site becomes blocked") {

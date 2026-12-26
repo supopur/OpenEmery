@@ -394,7 +394,8 @@ struct DisableAllCommands {
 // --- Units: the rest of the legacy unit actions (docs/sim.md, "Unit actions"). ---
 
 // Flies straight to `target` at flying height (helicopters, planes). With `land`, lands
-// there, facing `heading` (radians around +Z, 0 to 2 pi) unless it is negative.
+// there. Helicopters use `heading` (radians around +Z, 0 to 2 pi) as a fallback landing
+// axis if the approach heading is blocked. A negative value leaves the direction open.
 struct FlyTo {
     ObjectId object;
     Vec3 target;

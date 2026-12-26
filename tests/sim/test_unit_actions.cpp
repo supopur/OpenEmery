@@ -237,13 +237,13 @@ TEST_CASE("unit actions: a helicopter takes off, flies and lands") {
     CHECK(sim.world().mover(heli)->airborne);
     CHECK(distance_xy(pos(sim, medic), pos(sim, heli)) < 1);
 
-    // Land facing south (-Y); headings of FlyTo run from 0 to 2 pi.
+    // The requested landing axis is a fallback when the approach does not fit.
     const float south = 1.5f * kPi;
     sim.execute(cmd::FlyTo{heli, {3500, 500, 0}, true, south});
     REQUIRE(run_until_idle(sim, heli, 60));
     CHECK_FALSE(sim.world().mover(heli)->airborne);
     CHECK(pos(sim, heli).z == doctest::Approx(0).epsilon(0.01));
-    CHECK(std::abs(wrap_angle(sim.world().mover(heli)->heading - south)) < 0.05f);
+    CHECK(std::abs(wrap_angle(sim.world().mover(heli)->heading - kPi / 4)) < 0.05f);
     sim.execute(cmd::LeaveVehicle{medic});
     sim.tick();
     CHECK_FALSE(sim.world().mover(medic)->vehicle);

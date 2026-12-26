@@ -138,6 +138,8 @@ struct UnitPrototype {
     std::int32_t wheels = 0;
     // Unit speed from unit.xml `<speed value="..." />` or Specs/vehicles.xml `speed="..."` (0: default).
     float speed = 0;
+    // Longest active rotor clip in seconds. Zero if the model has no matching timeline.
+    float rotor_start_seconds = 0, rotor_stop_seconds = 0;
     // The names (lower case) of the prototype's `<animations>`: what HasAnimation finds.
     std::vector<std::string> animations;
     // The commands the prototype gives every object made from it (`<commands>`), in

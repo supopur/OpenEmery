@@ -161,17 +161,21 @@ constexpr std::uint8_t kEntryLane = 1; // Move action mode for the map's approac
 constexpr float kDirectDrive = 800;      // closer targets are driven to straight if the ground allows
 constexpr float kRoadReach = 4000;       // how far a vehicle looks for a road to join
 constexpr std::uint32_t kGridBudget = 150000; // cells a walk search may expand
-// FlyTo waits for rotor clips. The simulation has clip names, but no model timelines.
+// Use the mounted model's timeline, with stock estimates for name-only prototypes.
 // Use the service fleet's timings when a prototype declares a matching clip.
 float rotor_wait(const model::UnitPrototype* unit, std::int32_t role, bool starting) {
+    if (unit) {
+        const float seconds = starting ? unit->rotor_start_seconds : unit->rotor_stop_seconds;
+        if (seconds > 0 && std::isfinite(seconds)) return seconds;
+    }
     if (!unit || std::ranges::find(unit->animations, starting ? "start" : "stop") == unit->animations.end())
         return 0.5f;
     if (starting) return 3;
     namespace vt = model::vehicle_type;
     switch (role) {
-    case vt::kAmbulanceRhc: return 5.101f;
-    case vt::kPoliceHeli: return 4.6f;
-    case vt::kThwRescueHeli: return 6.733f;
+    case vt::kAmbulanceRhc:
+    case vt::kPoliceHeli: return 5.101f;
+    case vt::kThwRescueHeli: return 7.501f;
     case vt::kTvHeli: return 2.934f;
     default: return 0.5f;
     }
@@ -713,6 +717,58 @@ bool Simulation::surface_lets_in(const std::string& prototype,
     }
     const model::TerrainType* type = setup_.terrain_types->find(it->second.surface_terrain);
     return type && std::ranges::all_of(movers, [type](MoverClass c) { return type->speed_of(c) > 0; });
+}
+
+bool Simulation::helicopter_pose_clear(const Mover& m, Vec3 point, float heading, MoverClass cls,
+                                       float margin) const {
+    // Landing uses the entire aircraft, including offset parts such as the tail.
+    // The parking test projects all vehicles onto the ground and misses overhead obstacles.
+    const auto clear = [&](Obstacle box) {
+        box.half_length += margin;
+        box.half_width += margin;
+        box.z_min -= margin;
+        box.z_max += margin;
+        const float radius = std::hypot(box.half_length, box.half_width);
+        bool hit = false;
+        aerial_obstacles_.near(box.x, box.y, radius, [&](const Obstacle& o) {
+            if (hit || o.id == m.id || o.z_max <= box.z_min || o.z_min >= box.z_max || !overlaps(box, o))
+                return;
+            const auto slot = world_.slot(o.id);
+            hit = slot != World::kNoSlot && !surface_lets_in(world_.prototype(slot), {cls});
+        });
+        if (hit) return false;
+        const auto& spatial = world_.spatial();
+        for (auto group : {SpatialGroup::Person, SpatialGroup::Vehicle}) {
+            // Include the largest supported vehicle even for spawns without map bounds.
+            const float size = group == SpatialGroup::Person ? 20.f : 1600.f;
+            const float range = radius + std::max(size, spatial.max_reach(group));
+            spatial.for_box(group, box.x - range, box.y - range, box.x + range, box.y + range,
+                            [&](const SpatialIndex::Entry& e) {
+                if (hit || e.slot == m.slot || (world_.flags(e.slot) &
+                    (kHidden | kInVehicle | kInHouse | kUnplaced))) return;
+                const auto* other = world_.mover(world_.id(e.slot));
+                if (!other || !other->collides || other->loaded_on || other->vehicle) return;
+                const auto pos = world_.position(e.slot);
+                const bool vehicle = group == SpatialGroup::Vehicle;
+                const float top = pos.z + (vehicle ? 175.f : 90.f);
+                if (top <= box.z_min || pos.z >= box.z_max) return;
+                const float length = vehicle ? other->params.length / 2 : 18.f;
+                const float width = vehicle ? other->params.width / 2 : 18.f;
+                hit = overlaps(box, {pos.x, pos.y, length, width, other->heading, pos.z, top, other->id});
+            });
+            if (hit) return false;
+        }
+        return true;
+    };
+    const auto shapes = setup_.collision.find(world_.prototype(m.slot));
+    if (shapes == setup_.collision.end() || shapes->second.empty()) {
+        return clear({point.x, point.y, m.params.length / 2, m.params.width / 2, heading,
+                      point.z, point.z + 175, m.id});
+    }
+    const auto rotation = rotation_z(heading);
+    return std::ranges::all_of(shapes->second, [&](const auto& shape) {
+        return clear(obstacle_of(shape, point, rotation, m.id));
+    });
 }
 
 void Simulation::add_walk_obstacle(ObjectId object, WalkRect r) {
@@ -3189,6 +3245,7 @@ void Simulation::ensure_prototype(const std::string& prototype) {
     if (data.size) {
         setup_.vehicle_sizes.emplace(key, *data.size);
     }
+    if (!data.airframe.empty()) setup_.collision.try_emplace(key, std::move(data.airframe));
     if (data.unit && !known_unit) {
         setup_.units.emplace(std::move(key), std::move(*data.unit));
     }
@@ -3262,6 +3319,12 @@ void Simulation::init_unit(Mover& m, const std::string& prototype) {
     }
     if (u.transports >= 0) {
         m.max_transports = static_cast<std::uint32_t>(u.transports);
+    }
+    // Cache the spelling used by this aircraft so each descent step can
+    // look up the shapes without allocating a lower-case prototype path.
+    if (u.flying() && prototype != it->first && !setup_.collision.contains(prototype)) {
+        const auto shapes = setup_.collision.find(it->first);
+        if (shapes != setup_.collision.end()) setup_.collision.emplace(prototype, shapes->second);
     }
     // Watercraft, like aircraft, must bypass parking and land vehicle planning.
     if (u.flying() || u.mover_class == MoverClass::Boat || u.mover_class == MoverClass::Ship) {
@@ -3544,10 +3607,10 @@ const std::string& Simulation::animation_name(std::uint32_t index) const {
     return index < animations_.size() ? animations_[index] : animations_[0];
 }
 
-bool Simulation::fly(Mover& m, const Action& a) {
+bool Simulation::fly(Mover& m, Action& a) {
     Vec3 pos = world_.position(m.slot);
-    const float ground_here = ground_height(pos.x, pos.y);
-    const float cruise = std::max(ground_here, ground_height(a.target.x, a.target.y)) + kFlyHeight;
+    const float ground_here = landing_height(pos);
+    const float cruise = std::max(ground_here, landing_height(a.target)) + kFlyHeight;
     const bool going_around = a.type == Action::Type::Fly && a.phase == kFlightGoAround;
     const float climb = going_around ? kHeliVerticalStep : kClimbRate * dt_;
     const float d = distance_xy(pos, a.target);
@@ -3574,7 +3637,7 @@ bool Simulation::fly(Mover& m, const Action& a) {
         pos.y = a.target.y;
         const bool landing = a.land && !going_around;
         const bool descending = landing && a.phase == kFlightDescending;
-        const float goal_z = landing ? ground_height(pos.x, pos.y) : std::max(pos.z, cruise);
+        const float goal_z = landing ? ground_here : std::max(pos.z, cruise);
         float vertical_step = climb;
         if (descending) {
             // Ease the last 500 units of the approach. These are per-update distances.
@@ -3582,17 +3645,27 @@ bool Simulation::fly(Mover& m, const Action& a) {
             vertical_step = std::clamp(scaled, kHeliMinDescent, kHeliVerticalStep);
         }
         bool facing = true;
-        if (landing && a.value >= 0) {
+        if (landing && !descending && a.value >= 0) {
             const float err = wrap_angle(a.value - m.heading);
-            const float turn = descending ? kHeliLandingTurn : kFlyTurnRate * dt_;
+            const float turn = kFlyTurnRate * dt_;
             m.heading = wrap_angle(m.heading + std::clamp(err, -turn, turn));
             facing = std::abs(err) <= turn;
         }
-        pos.z += std::clamp(goal_z - pos.z, -vertical_step, vertical_step);
-        if (std::abs(goal_z - pos.z) < 0.5f) pos.z = goal_z;
-        done = pos.z == goal_z && facing;
+        Vec3 next = pos;
+        next.z += std::clamp(goal_z - pos.z, -vertical_step, vertical_step);
+        if (std::abs(goal_z - next.z) < 0.5f) next.z = goal_z;
+        // Test the next pose before moving. Traffic below us can clear while
+        // we descend, and a suspended object may block only one altitude.
+        if (descending && !helicopter_pose_clear(m, next, m.heading, MoverClass::HeliLanding)) {
+            a.phase = kFlightGoAround;
+        } else if (going_around && !helicopter_pose_clear(m, next, m.heading, MoverClass::Airplane)) {
+            done = true; // trapped between obstacles, hold the last safe position
+        } else {
+            pos = next;
+            done = pos.z == goal_z && facing;
+        }
     }
-    m.airborne = pos.z > ground_height(pos.x, pos.y) + 1;
+    m.airborne = pos.z > landing_height(pos) + 1;
     place(m, pos);
     world_.set_rotation(m.slot, rotation_z(m.heading));
     world_.set_flags(m.slot, (world_.flags(m.slot) | kUpright) & ~kAirborne);
@@ -3752,7 +3825,7 @@ bool Simulation::start_action(Mover& m, Action& a) {
         if (inside || m.params.mover_class != MoverClass::Airplane) return false;
         const auto role = vehicle_type(m.id);
         const bool helicopter = is_service_helicopter(role) || role == model::vehicle_type::kTvHeli;
-        if (helicopter && pos.z <= ground_height(pos.x, pos.y) + 15 &&
+        if (helicopter && pos.z <= landing_height(pos) + 15 &&
             (!a.land || distance_xy(pos, a.target) > 1)) {
             a.phase = kFlightStarting;
             a.timer = rotor_wait(unit(m.id), role, true);
@@ -6895,19 +6968,30 @@ void Simulation::update(Mover& m) {
         }
         const auto role = vehicle_type(m.id);
         const bool helicopter = is_service_helicopter(role) || role == model::vehicle_type::kTvHeli;
-        if (helicopter && a.land && a.phase != kFlightGoAround) {
+        if (helicopter && a.land && a.phase == kFlightCruising) {
             const auto at = world_.position(m.slot);
             if (distance_xy(at, a.target) <= 1) {
-                const float above = at.z - ground_height(at.x, at.y);
-                // Check at the start of descent and again before touchdown. The landing
-                // area can become occupied after the script accepted the destination.
-                if (a.phase != kFlightDescending || above <= kHeliMinDescent + 1) {
-                    const float heading = a.value >= 0 ? a.value : m.heading;
-                    a.phase = helicopter_landing_clear(*this, m.id, a.target, heading)
-                                  ? kFlightDescending
-                                  : kFlightGoAround;
+                m.speed = 0;
+                const Vec3 site{at.x, at.y, landing_height(at)};
+                const auto fits = [&](float heading) {
+                    return helicopter_pose_clear(m, site, heading, MoverClass::HeliLanding);
+                };
+                // The script supplies a fallback axis. Keep the approach heading
+                // when it fits. Otherwise try the nearer end of that axis first.
+                a.phase = kFlightDescending;
+                if (a.value >= 0 && !fits(m.heading)) {
+                    const float error = std::abs(wrap_angle(a.value - m.heading));
+                    if (error > kPi / 2 && fits(a.value + kPi)) a.value = wrap_angle(a.value + kPi);
+                    a.phase = kFlightTurning;
                 }
             }
+        }
+        if (a.phase == kFlightTurning) {
+            const float error = wrap_angle(a.value - m.heading);
+            m.heading = wrap_angle(m.heading + std::clamp(error, -kHeliLandingTurn, kHeliLandingTurn));
+            world_.set_rotation(m.slot, rotation_z(m.heading));
+            if (std::abs(error) <= kHeliLandingTurn) a.phase = kFlightDescending;
+            break;
         }
         if (!fly(m, a)) break;
         if (a.phase == kFlightDescending) {

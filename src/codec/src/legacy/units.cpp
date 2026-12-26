@@ -752,6 +752,28 @@ const ChildProto* child_prototype(const FileReader& read, const std::string& fil
     return it->second.get();
 }
 
+// Rotor clips may live on the aircraft body or a separate animated child.
+// Only a mesh with a flight loop controls the timing of the flight action.
+void read_rotor_times(const FileReader& read, const model::PropertyNode& proto, model::UnitPrototype& out) {
+    const auto path = proto.get_string("ModelName");
+    if (!path || path->empty()) return;
+    const auto bytes = read(*path);
+    if (!bytes) return;
+    const auto mesh = read_v3o(*bytes);
+    if (!mesh || !std::ranges::any_of(mesh->morph_animations, [](const auto& clip) {
+            return equal_ci(clip.name, "fly");
+        })) return;
+    for (const auto& clip : mesh->morph_animations) {
+        const bool start = equal_ci(clip.name, "start");
+        if (!start && !equal_ci(clip.name, "stop")) continue;
+        double ms = 0;
+        for (const auto& key : clip.keys) ms += key.duration_ms;
+        if (!(ms > 0 && ms <= 120000)) continue;
+        auto& seconds = start ? out.rotor_start_seconds : out.rotor_stop_seconds;
+        seconds = std::max(seconds, static_cast<float>(ms / 1000));
+    }
+}
+
 // `instantiated`: every attachment on the way here is on at the start.
 void merge_children_recursive(const FileReader& read, const model::PropertyNode& proto, const Mat4& parent_xf,
                               int depth, const std::string& root_attachment, model::UnitChild* root_child,
@@ -802,6 +824,10 @@ void merge_children_recursive(const FileReader& read, const model::PropertyNode&
             }
             const model::UnitPrototype& cu = parsed->unit;
             const bool on = instantiated && c.get_int("Instantiate").value_or(1) != 0;
+            // Spawned vehicles can show optional children even when the map
+            // default is off. Bound extra mesh reads for deeply nested mods.
+            if (out.flying() && budget >= kMaxAttached - 32)
+                read_rotor_times(read, *child_proto, out);
             if (target_child) {
                 target_child->carries |= cu.carries;
                 for (const std::string& cmd : cu.commands) {
@@ -842,6 +868,7 @@ void merge_child_unit_prototypes(const FileReader& read, const model::PropertyDo
     if (!proto) {
         return;
     }
+    if (out.flying()) read_rotor_times(read, *proto, out);
     std::vector<std::string> visiting{lower(path)};
     int budget = kMaxAttached;
     merge_children_recursive(read, *proto, Mat4::identity(), 0, {}, nullptr, true, out, visiting, cache, budget);
@@ -859,6 +886,7 @@ model::PrototypeData prototype_data(const FileReader& read, const std::string& p
     out.unit = unit_prototype(*doc);
     ChildCache children;
     merge_child_unit_prototypes(read, *doc, path, *out.unit, children);
+    if (out.unit->flying()) out.airframe = collision_shapes(*doc);
     apply_seats(*out.unit, seats, lower(path));
     out.fire = fire_prototype(*doc);
     if (const auto b = prototype_model_bounds(read, path)) {

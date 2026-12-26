@@ -149,7 +149,7 @@ struct Action {
     ObjectId subject;     // PutInVehicle: the person put in (none: Mover::linked)
     float value = 0;      // Wait, UseEquipment, SwitchAnim mode 1 (InterruptAnim): seconds left; Flee: radius;
                           // Extinguish, Cool: agent units per second;
-                          // Fly: heading after landing (negative: any)
+                          // Fly: fallback landing axis (negative: any)
     FireId fire;          // Extinguish: one fire of the target, if set
     std::uint8_t agent = 0, mode = 0; // Extinguish, Cool: Agent, ExtinguishMode; Heal: mode 1 keeps alive only;
                                       // Arrest: mode 1 only links (not arrested), agent 1 the

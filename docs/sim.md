@@ -93,7 +93,7 @@ What the legacy `GameObject::PushAction…` calls of command scripts become
 |---|---|---|
 | Move | `MoveTo` | Vehicles on the road graph, people on the grid; a unit of the airplane class flies there instead. |
 | Turn, wait | `TurnTo`, `Wait` | |
-| Fly | `FlyTo` | Climbs to `kFlyHeight` (1000), turns and flies straight to the point; with `land` it descends and stands on the ground facing `heading` (radians 0..2π, negative: any). Without `land` it stays in the air. A unit in the air is `kAirborne`. |
+| Fly | `FlyTo` | Climbs to `kFlyHeight` (1000), turns and flies straight to the point; with `land` it descends. For helicopters, `heading` supplies a fallback landing axis (radians 0..2π, negative for any). Without `land` it stays in the air. A unit in the air is `kAirborne`. |
 | Enter, leave a vehicle | `EnterVehicle`, `LeaveVehicle` | A person walks to the vehicle's person door and gets in if a seat is free (`max_passengers`). People leaving stand side by side along the vehicle at that door. Leaving fails while the vehicle is in the air. |
 | Put in a vehicle | `PutInVehicle` | A unit puts the person it leads (or the given person) into a transport place (`max_transports`). If the escort is already within 60 units of the rear loading point it loads there. Otherwise it walks to the crew door. Vehicles without a rear door use a point 60 units behind the body. Transports ride along like passengers. |
 | Enter, leave a house | `EnterHouse`, `LeaveHouse` | Entering walks through the first marked entrance after checking reach, lock and space (waiting for room), then updates membership and `kInHouse`; leaving never strands anybody. Ladder entry is separate. Inside, people route on the open house's interior floor/wall meshes when loaded (`SimSetup::interior_meshes`), or walk straight lines without one. See [open houses](legacy/open-houses.md). |
@@ -2637,24 +2637,36 @@ A landing stage is free when no vehicle stands in its circle.
 try 0, 45, 90 and 135 degrees in that order. Both return a negative value
 when the site is blocked. Only police, medical and technical helicopters
 use the search. Other callers get −1 from the vector method and 0 from
-the coordinate method. OpenEmery checks helicopter terrain at the centre
-and the aircraft footprint against obstacles and vehicles. It does not yet
-use surface properties of the clicked object or sweep the full descent path.
+the coordinate method. When terrain types are available, a clicked object
+must admit the helicopter landing class on its surface. A ground click
+uses the terrain at that point. The search allows an extra 8 units around
+each aircraft collision shape. Spawned aircraft also load these shapes.
+Without them the simulation uses a box based on the vehicle dimensions.
 
 For helicopter `FlyTo` orders, takeoff waits for the start animation.
 After touchdown the stop animation runs before the next action. The
-simulation estimates these durations from base fleet clips when a prototype
-lists them. Start takes 3 s. Stop takes 5.101 s on the medical helicopter,
-4.6 s on the police helicopter, 6.733 s on the technical helicopter and
-2.934 s on the TV helicopter. Missing clip names use a half-second wait.
-These timings are approximations for mods. Follow and base return still use
-the direct flight path without the two waits.
+simulation waits for the longest matching clip on the body or a rotor
+attachment with a `fly` animation. The loader looks at up to 32 attachments
+and ignores durations over two minutes. If only clip names are available,
+start takes 3 s and stop takes 5.101 s on the medical and police
+helicopters, 7.501 s on the technical helicopter and 2.934 s on
+the TV helicopter. Missing clips use a half-second wait. Follow and base
+return still use the direct flight path without the two waits.
 
-The landing turn runs at up to 0.3 radians per update. The descent step is
-30 units above 500 units of clearance. Below that it falls with the remaining
-height to a minimum of 5 units. OpenEmery checks the site again at the start
-of descent and before touchdown. On obstruction the helicopter regains
-cruising height in 30-unit steps and the order fails.
+If the approach heading fits at ground level, the helicopter keeps it.
+Otherwise it turns in place toward the requested axis before descending.
+A turn greater than 90 degrees tries the opposite heading first, provided
+the tail clears the obstacles there. The turn runs at up to 0.3 radians per
+update. The descent step is 30 units above 500 units of clearance. Below
+that it falls with the remaining height to a minimum of 5 units.
+
+Each descent step tests the proposed position against fixed obstacles,
+people and vehicles at that height. On obstruction the helicopter tries to
+regain cruising height in 30-unit steps and the order fails. If the climb
+is also blocked it holds at the last clear position. The simulation treats
+the highest landing surface below the aircraft as ground, including a deck
+over water. Deck tops and moving blockers use boxes, so sloping surfaces,
+thin shapes and unusual vehicles can differ from their visible outlines.
 
 ## Cost
 

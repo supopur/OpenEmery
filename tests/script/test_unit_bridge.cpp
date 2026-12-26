@@ -398,10 +398,12 @@ TEST_CASE("script: unit actions move units in the simulation") {
 
     // A helicopter flies off and lands; a vehicle goes back to base; a person removes itself.
     CHECK(call_int(*host, *sid, "TakeOff") == 1);
+    REQUIRE_FALSE(sim.world().mover(heli)->actions.empty());
+    CHECK(sim.world().mover(heli)->actions.front().value == doctest::Approx(kPi / 2));
     REQUIRE(run_until_idle(sim, heli, 60));
     CHECK(pos(sim, heli).x == doctest::Approx(2000));
     CHECK_FALSE(sim.world().mover(heli)->airborne);
-    CHECK(std::abs(wrap_angle(sim.world().mover(heli)->heading - kPi / 2)) < 0.05f);
+    CHECK(std::abs(wrap_angle(sim.world().mover(heli)->heading - std::atan2(-3000.f, 2000.f))) < 0.05f);
     CHECK(call_int(*host, *sid, "Away") == 1);
     for (int i = 0; i < 40; ++i) {
         sim.tick();
