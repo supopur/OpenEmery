@@ -193,6 +193,7 @@ struct SimSetup {
     std::optional<Vec3> base;
     // Defaults for simulations without mounted audio.
     float scout_laptop_seconds = 0;
+    std::vector<std::pair<std::string, float>> demonstration_chants;
     float crossing_bell_seconds = 6.24f, gate_seconds = 4;
     RotorSamples rotor{7.515f, 7.272f, 5.673f};
     RotorSamples technical_rotor{9.617f, 6.298f, 7.545f};

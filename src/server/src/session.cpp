@@ -839,9 +839,25 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     if (auto pad = setup.units.find(lower_ascii(compat.deployed_jumppad)); pad != setup.units.end())
         pad->second.jumppad = true;
     if (setup.freeplay) {
+        auto chants = compat.lists.find("demonstration_chants");
+        const auto add_chant = [&](const std::string& path) {
+            if (const float seconds = sample_duration(vfs, path); seconds > 0)
+                setup.demonstration_chants.emplace_back(path, seconds);
+            else
+                session->notes.push_back("Cannot load demonstration chant " + path);
+        };
+        if (chants == compat.lists.end()) {
+            add_chant("mod:Audio/FX/misc/crowd01.wav");
+            add_chant("mod:Audio/FX/misc/crowd02.wav");
+        } else {
+            for (const auto& path : chants->second) add_chant(path);
+        }
         for (const auto* key : {"house_robbers", "car_thieves"}) {
             const auto list = compat.lists.find(key);
-            if (list == compat.lists.end() || list->second.empty()) continue;
+            if (list == compat.lists.end() || list->second.empty()) {
+                session->notes.push_back(std::string("No free play actors configured for [lists].") + key);
+                continue;
+            }
             const auto eligible = [&](const auto& item) {
                 return item.second.person && std::ranges::any_of(list->second, [&](const auto& label) {
                     return sim::same_command_name(item.second.label, label);
@@ -852,6 +868,7 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
                                          key + " in OpenEmery/compat.toml");
         }
         auto& drivers = setup.compat.lists["amok_drivers"];
+        if (drivers.empty()) session->notes.push_back("No free play actors configured for [lists].amok_drivers");
         std::erase_if(drivers, [&](const auto& path) {
             if (!path.empty() && vfs.exists(path)) return false;
             session->notes.push_back("Missing free play driver in OpenEmery/compat.toml: " + path);
