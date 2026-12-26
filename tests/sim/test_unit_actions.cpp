@@ -727,3 +727,52 @@ TEST_CASE("open house: non-squad person crossing doorway closes door when no squ
     CHECK_FALSE(sim.world().mover(civ)->house);
     CHECK_FALSE(sim.world().house_state(h).doors.at(7700).first);
 }
+
+TEST_CASE("open house: placed residents start under the roof regardless of map order") {
+    model::Map map;
+    for (unsigned i = 1; i <= 5; ++i) {
+        auto& person = map.objects.emplace_back();
+        person.id = i;
+        person.kind = model::MapObjectKind::Person;
+        person.position = {100, 100, 10};
+    }
+    map.objects[1].name = "notinhouse";
+    map.objects[2].position.x = 299; // on the outer edge
+    map.objects[3].position.z = 500;
+    map.objects[4].path = "street";
+    auto& building = map.objects.emplace_back();
+    building.id = 6;
+    building.kind = model::MapObjectKind::OpenHouse;
+    building.prototype = "house.e4p";
+    building.position = {100, 100, 0};
+    building.rotation = rotation_z(0);
+    building.bounds = {{-100, -200, 0}, {300, 400, 15}};
+    Simulation sim(map, unit_setup());
+    const ObjectId resident{1}, home{6};
+    CHECK(sim.world().mover(resident)->house == home);
+    for (unsigned i = 2; i <= 5; ++i) CHECK_FALSE(sim.world().mover(ObjectId{i})->house);
+    Snapshot view;
+    sim.write_snapshot(view);
+    REQUIRE(view.find(resident));
+    CHECK((view.find(resident)->flags & kHidden) != 0);
+    CHECK((sim.world().flags(sim.world().slot(resident)) & kHidden) == 0);
+    sim.execute(cmd::ShowCeiling{home, false});
+    sim.write_snapshot(view);
+    CHECK((view.find(resident)->flags & kHidden) == 0);
+}
+
+TEST_CASE("open house: scripted entry takes priority over a gangster's automatic flight") {
+    Simulation sim(unit_setup());
+    const auto home = spawn(sim, ObjectKind::OpenHouse, "house.e4p", "home", {});
+    const auto guard = spawn(sim, ObjectKind::Person, "", "guard", {0, -360, 0});
+    sim.execute(cmd::SetPersonValue{guard, PersonValue::Role, static_cast<float>(PersonRole::Gangster)});
+    sim.execute(cmd::SetPersonBehaviour{guard, cmd::BehaviourSetting::Behaviour,
+                                        static_cast<float>(GangsterBehaviour::GuardHostage), false, {}});
+    sim.execute(cmd::SetPersonBehaviour{guard, cmd::BehaviourSetting::Fleeing, 0, true, {}});
+    sim.execute(cmd::EnterHouse{guard, home, ActionInsert::NewList});
+    sim.execute(cmd::MoveTo{guard, {0, 0, 0}, ActionInsert::Append});
+    REQUIRE(run_until_idle(sim, guard, 10));
+    CHECK(sim.world().mover(guard)->house == home);
+    CHECK_FALSE(sim.persons().find(guard)->fleeing);
+    CHECK(distance_xy(pos(sim, guard), {}) < 30);
+}

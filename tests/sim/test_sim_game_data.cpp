@@ -542,3 +542,57 @@ TEST_CASE("sim freeplay: base train runs on its named track with both carriages"
     }
     CHECK(moving == 1);
 }
+
+TEST_CASE("sim: Montana barricaded suspect enters a populated ground floor and stays under the roof" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr || montana_dir().empty())) {
+    auto v = mount(std::filesystem::path(std::getenv("OE_GAME_DIR")) / "Data");
+    REQUIRE(v);
+    auto mod = vfs::DirectoryMount::open(montana_dir());
+    REQUIRE(mod.ok());
+    v->add_mount("mod", std::move(*mod));
+    auto data = load(*v, "Maps/00_missionscript_freeplay.e4m");
+    REQUIRE(data);
+    const auto read = [&](const std::string& path) -> std::optional<Bytes> {
+        auto bytes = v->read(path);
+        return bytes.ok() ? std::optional<Bytes>(std::move(*bytes)) : std::nullopt;
+    };
+    SimSetup setup;
+    setup.units = codec::legacy::unit_prototypes(read, data->map);
+    Simulation sim(data->map, setup);
+    const auto& world = sim.world();
+    ObjectId victim, house, suspect;
+    Vec3 front;
+    for (const auto& m : world.movers()) {
+        const auto* p = sim.persons().find(m.id);
+        if (!p || p->role != PersonRole::Civilian || p->dead || p->injured) continue;
+        if (!m.house) {
+            suspect = m.id;
+            continue;
+        }
+        const auto* u = sim.unit(m.house);
+        if (!u || !u->has_ground_entrance() || !u->entrance_door() || (sim.object_flags(m.house) & 2)) continue;
+        if (auto door = sim.house_door_point(m.house, u->entrance_door()->id, 60)) {
+            house = m.house;
+            front = *door;
+            victim = m.id;
+        }
+    }
+    REQUIRE(house);
+    REQUIRE(suspect);
+    sim.execute(cmd::SetPersonValue{suspect, PersonValue::Role, static_cast<float>(PersonRole::Gangster)});
+    sim.execute(cmd::SetPersonBehaviour{suspect, cmd::BehaviourSetting::Behaviour,
+                                        static_cast<float>(GangsterBehaviour::GuardHostage), false, {}});
+    sim.execute(cmd::SetPersonBehaviour{suspect, cmd::BehaviourSetting::Fleeing, 0, true, {}});
+    sim.execute(cmd::SetPosition{suspect, front});
+    sim.execute(cmd::EnterHouse{suspect, house, ActionInsert::NewList});
+    sim.execute(cmd::MoveTo{suspect, world.position(world.slot(victim)), ActionInsert::Append});
+    for (int i = 0; i < 180 && !world.mover(suspect)->house; ++i) sim.tick();
+    REQUIRE(world.mover(suspect)->house == house);
+    Snapshot view;
+    sim.write_snapshot(view);
+    for (const auto id : {suspect, victim}) {
+        REQUIRE(view.find(id));
+        CHECK((view.find(id)->flags & kHidden) != 0);
+        CHECK((world.flags(world.slot(id)) & kHidden) == 0);
+    }
+}

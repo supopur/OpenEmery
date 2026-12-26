@@ -356,6 +356,8 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
         }
     }
     std::vector<std::pair<ObjectId, std::uint32_t>> on_paths;
+    std::vector<std::pair<std::size_t, Aabb>> interiors;
+    std::vector<ObjectId> residents;
     std::vector<ObjectId> map_ids;
     map_ids.reserve(map.objects.size());
     for (const auto& o : map.objects) {
@@ -445,6 +447,7 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
             const std::size_t before = building_footprints_.size();
             add_building_footprint(id, o.bounds, heading_of(o.rotation));
             if (spec.kind == ObjectKind::OpenHouse) {
+                if (building_footprints_.size() > before) interiors.emplace_back(before, o.bounds);
                 if (const auto it = setup_.interior_meshes.find(lower_ascii(o.prototype));
                     it != setup_.interior_meshes.end() && !it->second.empty()) {
                     interior_houses_.insert(id.value);
@@ -472,6 +475,7 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
             const std::optional<model::PersonTraits> traits =
                 setup.person_traits ? setup.person_traits(o) : std::nullopt;
             add_person(id, o.prototype, traits ? &*traits : nullptr, false);
+            if (o.path.empty() && !equal_ci(o.name, "notinhouse")) residents.push_back(id);
             // A mission may wait for a click before promoting a civilian to a squad
             // member. Only offer inspection, and only for commands on this placement.
             if (!setup.multiplayer && !setup.freeplay && !o.commands.empty() &&
@@ -492,6 +496,26 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
                     on_paths.emplace_back(id, i);
                     break;
                 }
+            }
+        }
+    }
+    // Resolve stationary residents after both sides have loaded, before the mission
+    // queries them. Street traffic and placements named notinhouse stay outside.
+    for (const auto& [index, bounds] : interiors) {
+        const auto& floor = building_footprints_[index];
+        const float c = std::cos(floor.heading), s = std::sin(floor.heading);
+        for (const auto id : residents) {
+            auto* m = world_.mover(id);
+            if (!m || m->house) continue;
+            const auto at = world_.position(m->slot);
+            const float dx = at.x - floor.x, dy = at.y - floor.y;
+            // Keep the outside edge clear. The saved box may cover only the floor.
+            if (std::abs(dx * c + dy * s) <= floor.half_length - 15 &&
+                std::abs(dy * c - dx * s) <= floor.half_width - 15 &&
+                at.z >= bounds.min.z - 15 && at.z <= bounds.max.z + 15) {
+                m->house = floor.id;
+                m->walked_in = true;
+                world_.set_flags(m->slot, world_.flags(m->slot) | kInHouse);
             }
         }
     }
@@ -8505,7 +8529,7 @@ void Simulation::write_snapshot(Snapshot& out) const {
         s.id = m.id;
         s.flags = world_.flags(m.slot) | (m.actions.empty() ? 0u : static_cast<std::uint32_t>(kBusy)) |
                   (is_player_unit(m.id) ? static_cast<std::uint32_t>(kPlayerUnit) : 0u);
-        // Under a roof: only who walked in. A script's "virtual house" people stand out in the
+        // Under a roof: map residents and people who walked in. A script's "virtual house" people stand out in the
         // world, and a casualty stays in sight to be found.
         const auto house_slot = m.house && m.walked_in ? world_.slot(m.house) : World::kNoSlot;
         const PersonState* indoors = house_slot != World::kNoSlot ? persons_.find(m.id) : nullptr;

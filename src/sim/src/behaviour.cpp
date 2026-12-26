@@ -454,7 +454,13 @@ void Simulation::update_behaviour() {
                                   std::ranges::any_of(m->actions, [](const Action& a) {
                                       return a.type == Action::Type::Shoot;
                                   });
-            if (running || scripted || jumping || shooting) {
+            // A barricaded suspect can be marked as fleeing before the script
+            // places them at the door. Let the approach and crossing finish.
+            const bool entering = p.role == PersonRole::Gangster &&
+                                  std::ranges::any_of(m->actions, [](const Action& a) {
+                                      return a.type == Action::Type::EnterHouse;
+                                  });
+            if (running || scripted || jumping || shooting || entering) {
                 continue;
             }
             const float d = distance_xy(world_.position(m->slot), p.flee_from);

@@ -46,8 +46,13 @@ describes the available door data.
 - The first active squad member reveals the house. The last leaving requests
   closure. Civilians alone do not reveal it. All players currently share the same
   view.
-- With the roof on, snapshots hide only people who walked in and are not
-  casualties. People a script assigned (`SetEnteredHouseID`, "virtual houses")
+- At map load the simulation assigns stationary people to open houses before
+  the mission selects residents. **Approximation** using the rotated footprint
+  inset by 15 units and the saved height range with 15 units of tolerance for
+  floor-only bounds. People with a path or the name `notinhouse` stay outside.
+  The first matching house in map order wins.
+- With the roof on, snapshots hide residents and people who walked in.
+  Casualties remain visible. People a script assigned (`SetEnteredHouseID`, "virtual houses")
   stay visible where they stand.
 - `IsOpen()` and `IsCeilingOpen()` read the current view. `ShowCeiling(false)`
   forces it open until released with `ShowCeiling(true)`. The second argument
@@ -62,3 +67,18 @@ The script tests exercise the base command scripts with mission 9's locked house
 including its placement, prototype and terrain. Set `OE_GAME_DIR` to include
 that case. Synthetic tests cover grouped doors, distance, a removed target,
 script visibility overrides, ladder entry and civilians remaining inside.
+
+
+## Montana police calls
+
+**Confirmed from the mission and command scripts.** The barricaded gunman call
+selects a civilian already in a ground-accessible open house. It marks a second
+person as fleeing, places them in front of the entrance and orders them inside
+to guard the hostage. A gangster's pending entry takes priority over automatic
+flight. The Montana map test checks the placement, crossing and roof visibility
+with simulation commands.
+
+The separate burglarized-house call selects an ordinary house with a scripted
+entry point. It can choose a suspect who has escaped, a search with suspects
+inside, or a search without a suspect. Officers arriving at the scene can
+reveal a hidden suspect outdoors. This call does not use a cutaway floor.
