@@ -66,11 +66,9 @@ FireId ignition_point(const FireSystem& fire, ObjectId id, bool circuit, std::mt
 
 } // namespace
 
-void Simulation::start_explosion(const model::FreeplayEventDef& def) {
-    const bool gas = def.name == "EFPGasExplosion";
+ObjectId Simulation::explosion_marker(bool gas) {
     const auto material = gas ? "gasexplosion" : "bombexplosion";
     ObjectId target;
-    FireId point;
     std::size_t count = 0;
     for (std::uint32_t slot = 0; slot < world_.size(); ++slot) {
         if (world_.kind(slot) != ObjectKind::Object || world_.owner(slot) != kNoPlayer ||
@@ -80,11 +78,19 @@ void Simulation::start_explosion(const model::FreeplayEventDef& def) {
             fire_.burn_status(id) == BurnStatus::FullBurned) continue;
         const auto child = fire_.fire_child(id, std::size_t{0});
         const auto info = fire_.fire(child);
-        if (!info || !same_command_name(info->material, material) || rng_index(freeplay_.rng, ++count)) continue;
-        target = id;
-        point = child;
+        if (!info || !same_command_name(info->material, material)) continue;
+        if (std::ranges::any_of(freeplay_.incidents, [id](const auto& entry) {
+                return entry.second.charge == id;
+            })) continue;
+        if (!rng_index(freeplay_.rng, ++count)) target = id;
     }
-    if (!target) return;
+    return target;
+}
+
+bool Simulation::ignite_charge(ObjectId target) {
+    if (!world_.exists(target) || fire_.num_fire_children(target) != 1 || fire_.destroyed(target) ||
+        fire_.burn_status(target) == BurnStatus::FullBurned) return false;
+    const auto point = fire_.fire_child(target, std::size_t{0});
 
     // The marker material supplies the charge time and blast. A second area
     // explosion here would damage the surroundings twice.
@@ -92,7 +98,13 @@ void Simulation::start_explosion(const model::FreeplayEventDef& def) {
     apply(CommandMessage{kSystemPlayer, cmd::SetFireValue{target, point, FireValue::Temperature, 0}});
     apply(CommandMessage{kSystemPlayer, cmd::SetFireValue{target, point, FireValue::Active, 1}});
     apply(CommandMessage{kSystemPlayer, cmd::Ignite{target, point, 0}});
-    if (!fire_.is_burning(target)) return;
+    return fire_.is_burning(target);
+}
+
+void Simulation::start_explosion(const model::FreeplayEventDef& def) {
+    const bool gas = def.name == "EFPGasExplosion";
+    const auto target = explosion_marker(gas);
+    if (!target || !ignite_charge(target)) return;
     auto call = def;
     if (!gas && rng_index(freeplay_.rng, 2) && def.supervisor_start == "ID_SUPERV_EVENT41")
         call.supervisor_start = "ID_SUPERV_EVENT42";

@@ -1992,6 +1992,9 @@ class Simulation {
     void start_hail(const model::FreeplayEventDef& def);
     void update_hail();
     bool hail_finished(bool& success);
+    ObjectId explosion_marker(bool gas);
+    bool ignite_charge(ObjectId marker);
+    ObjectId nearby_civilian(Vec3 centre, float radius);
     void start_explosion(const model::FreeplayEventDef& def);
     bool try_patient_or_fire_call(const model::FreeplayEventDef& def);
     bool patient_call_finished(FreeplayState::PatientCall& call, bool& success);

@@ -2,6 +2,7 @@
 #include "oe/sim/freeplay.hpp"
 
 #include "oe/sim/person_presence.hpp"
+#include "oe/sim/queries.hpp"
 #include "oe/sim/simulation.hpp"
 
 #include <algorithm>
@@ -501,10 +502,26 @@ float Simulation::freeplay_chaos_rating(const model::FreeplayRatingWeights& w) c
     return rating;
 }
 
+ObjectId Simulation::nearby_civilian(Vec3 centre, float radius) {
+    QueryFilter filter;
+    filter.kinds = kQueryPersons;
+    query_radius(world_, centre, radius, filter, incident_hits_);
+    ObjectId victim;
+    float best = radius * radius;
+    for (const auto& hit : incident_hits_) {
+        if (hit.distance_sq <= best && event_civilian(hit.id)) {
+            best = hit.distance_sq;
+            victim = hit.id;
+        }
+    }
+    return victim;
+}
+
 bool Simulation::event_civilian(ObjectId id, ObjectId house) const {
     const auto* p = persons_.find(id);
     const auto* m = world_.mover(id);
-    return p && m && !m->vehicle_like() && !m->vehicle && m->house == house &&
+    return p && m && !freeplay_.reserved_for_rescue(id) && !m->vehicle_like() && !m->vehicle &&
+           m->house == house &&
            world_.owner(m->slot) == kNoPlayer && !(world_.flags(m->slot) & (kHidden | kUnplaced)) &&
            p->role == PersonRole::Civilian && p->behaviour != kBehaviourCivilianHostage &&
            !p->carried_by && !p->led_by && !p->dead && !p->injured && !p->arrested && !p->fleeing &&
@@ -726,55 +743,32 @@ void Simulation::update_freeplay() {
             }
         } else if (ev.type == "EFPBomber") {
             const PersonState* p = persons_.find(ev.target);
-            const bool bomber_done = !p || p->arrested || p->dead;
             auto timer = freeplay_.incidents.find(ev.id);
-            if (!bomber_done && timer != freeplay_.incidents.end() && !timer->second.detonated &&
-                time() >= timer->second.due) {
-                timer->second.detonated = true;
-                Vec3 blast_pos = timer->second.position;
-                const ObjectId building = timer->second.building;
-                if (building && world_.exists(building)) {
-                    blast_pos = world_.position(world_.slot(building));
-                }
-                apply(CommandMessage{kSystemPlayer, cmd::ExplodeAt{blast_pos, 2000.0f, 300.0f}});
-                if (building && world_.exists(building) && fire_.has_fire(building) &&
-                    !fire_.is_burning(building) && !fire_.destroyed(building)) {
-                    apply(CommandMessage{kSystemPlayer, cmd::Ignite{building, {}, 0.0f}});
+            resolved = !p || p->arrested || p->dead || timer == freeplay_.incidents.end();
+            success = p && p->arrested && !p->dead && timer != freeplay_.incidents.end();
+            if (!resolved) {
+                const auto& incident = timer->second;
+                if (time() >= incident.due || !world_.exists(incident.charge) ||
+                    fire_.is_burning(incident.charge) || fire_.destroyed(incident.charge)) {
+                    if (time() >= incident.due && !fire_.is_burning(incident.charge))
+                        ignite_charge(incident.charge);
+                    resolved = true;
+                    success = false;
                 }
             }
-            resolved = bomber_done;
-            success = p && p->arrested && !p->dead && timer != freeplay_.incidents.end() &&
-                      !timer->second.detonated;
         } else if (is_crime_event(ev.type)) {
             const PersonState* p = persons_.find(ev.target);
             resolved = !p || p->arrested || p->dead || (ev.type == "EFPRabidDog" && p->injured);
             if (!p && !freeplay_.rescued.contains(ev.target)) success = false;
             if (!resolved && ev.type == "EFPRabidDog") {
-                const Mover* dog = world_.mover(ev.target);
-                if (dog && dog->actions.empty()) {
-                    const Vec3 dog_pos = world_.position(dog->slot);
-                    const float max_dist_sq = (50.0f * 50.0f) * (50.0f * 50.0f);
-                    ObjectId victim;
-                    float best_d = max_dist_sq;
-                    for (const PersonState& cand : persons_.all()) {
-                        const std::uint32_t s = world_.slot(cand.id);
-                        const Mover* m = world_.mover(cand.id);
-                        if (s == World::kNoSlot || !m || (world_.flags(s) & (kHidden | kUnplaced)) ||
-                            world_.owner(s) != kNoPlayer || cand.role != PersonRole::Civilian ||
-                            cand.dead || cand.injured || cand.arrested || cand.carried_by || cand.led_by ||
-                            m->vehicle || m->house || m->vehicle_like()) {
-                            continue;
-                        }
-                        const float d = distance_sq_xy(dog_pos, world_.position(s));
-                        if (d <= best_d) {
-                            best_d = d;
-                            victim = cand.id;
-                        }
-                    }
-                    if (victim) {
+                const auto* dog = world_.mover(ev.target);
+                auto timer = freeplay_.incidents.find(ev.id);
+                if (dog && dog->actions.empty() && timer != freeplay_.incidents.end() &&
+                    time() >= timer->second.due) {
+                    timer->second.due = time() + timer->second.interval;
+                    if (auto victim = nearby_civilian(world_.position(dog->slot), timer->second.radius))
                         apply(CommandMessage{kSystemPlayer,
                                              cmd::FistFight{ev.target, victim, false, ActionInsert::NewList}});
-                    }
                 }
             }
         }
@@ -1226,8 +1220,7 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def) {
         return world_.exists(id) ? id : kNoObject;
     };
 
-    ObjectId bomb_building;
-    Vec3 bomb_pos{};
+    ObjectId charge;
     double bomber_fuse = 0.0;
     if (def.name == "EFPEventTrafficLightFailure") {
         std::vector<ObjectId> lamps;
@@ -1312,33 +1305,17 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def) {
             }
             dogs.push_back(p.id);
         }
-        const float max_dist = std::max(0.0f, def.param_float("MaxDistance", 50.0f)) * 50.0f;
-        const float max_dist_sq = max_dist * max_dist;
+        const float radius = std::clamp(def.param_float("MaxDistance", 50), 0.f, 500.f) * 100;
         while (!dogs.empty()) {
-            const std::size_t idx = rng_index(freeplay_.rng, dogs.size());
-            const ObjectId dog = dogs[idx];
+            const auto idx = rng_index(freeplay_.rng, dogs.size());
+            const auto dog = dogs[idx];
             dogs[idx] = dogs.back();
             dogs.pop_back();
-            const Vec3 dog_pos = world_.position(world_.slot(dog));
-            std::vector<ObjectId> nearby_victims;
-            for (const PersonState& p : persons_.all()) {
-                const std::uint32_t s = world_.slot(p.id);
-                const Mover* m = world_.mover(p.id);
-                if (s == World::kNoSlot || !m || (world_.flags(s) & (kHidden | kUnplaced)) ||
-                    world_.owner(s) != kNoPlayer || p.role != PersonRole::Civilian ||
-                    p.behaviour == kBehaviourCivilianHostage || p.dead || p.injured || p.arrested ||
-                    p.carried_by || p.led_by || m->vehicle || m->house || m->vehicle_like()) {
-                    continue;
-                }
-                if (distance_sq_xy(dog_pos, world_.position(s)) <= max_dist_sq) {
-                    nearby_victims.push_back(p.id);
-                }
-            }
-            if (!nearby_victims.empty()) {
+            pos = world_.position(world_.slot(dog));
+            if (const auto victim = nearby_civilian(pos, radius)) {
                 target = dog;
-                pos = dog_pos;
-                const ObjectId victim = nearby_victims[rng_index(freeplay_.rng, nearby_victims.size())];
-                persons_.set_resistance(dog, InjuryReason::Energy, def.param_float("Resistance", 10000.0f));
+                apply(CommandMessage{kSystemPlayer, cmd::SetPersonResistance{
+                    dog, InjuryReason::Energy, def.param_float("Resistance", 10000)}});
                 apply(CommandMessage{kSystemPlayer, cmd::FistFight{dog, victim, false, ActionInsert::NewList}});
                 break;
             }
@@ -1346,52 +1323,25 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def) {
     } else if (spawn_gang_event(def, target, pos)) {
         // A gunman, rowdy, murderer, demonstration, riot mob or brawl (crowds.cpp).
     } else if (def.name == "EFPBomber") {
-        target = pick_civilian();
-        if (target) {
-            pos = world_.position(world_.slot(target));
-            if (auto* suspect = persons_.find(target)) {
-                suspect->role = PersonRole::Gangster;
-                suspect->behaviour = static_cast<std::int32_t>(GangsterBehaviour::CivilUnarmed);
-            }
-            apply(CommandMessage{kSystemPlayer,
-                                 cmd::SetPersonBehaviour{target, cmd::BehaviourSetting::Fleeing, 0.0f, true, {}}});
-            std::vector<ObjectId> buildings;
-            for (std::uint32_t slot = 0; slot < world_.size(); ++slot) {
-                const auto kind = world_.kind(slot);
-                const auto id = world_.id(slot);
-                if ((kind == ObjectKind::House || kind == ObjectKind::OpenHouse) &&
-                    world_.owner(slot) == kNoPlayer && !(world_.flags(slot) & (kHidden | kUnplaced)) &&
-                    !fire_.destroyed(id)) {
-                    buildings.push_back(id);
-                }
-            }
-            if (!buildings.empty()) {
-                bomb_building = buildings[rng_index(freeplay_.rng, buildings.size())];
-                bomb_pos = world_.position(world_.slot(bomb_building));
-            } else {
-                bomb_pos = pos;
-            }
-            float min_fuse = def.param_float("MinTimeToExplosion", -1.0f);
-            if (min_fuse < 0.0f) min_fuse = def.param_float("MinBombTime", -1.0f);
-            if (min_fuse < 0.0f) min_fuse = def.param_float("WaitTime", 60.0f);
-            float max_fuse = def.param_float("MaxTimeToExplosion", -1.0f);
-            if (max_fuse < 0.0f) max_fuse = def.param_float("MaxBombTime", min_fuse);
-            min_fuse = std::max(0.0f, min_fuse);
-            max_fuse = std::max(min_fuse, max_fuse);
-            bomber_fuse = static_cast<double>(min_fuse) +
-                          rng_unit(freeplay_.rng) * static_cast<double>(max_fuse - min_fuse);
-        }
+        // The map charge supplies the position, damage and blast radius.
+        // Reserve it until the fuse expires or the suspect is caught.
+        charge = explosion_marker(false);
+        if (!charge) return;
+        pos = world_.position(world_.slot(charge));
+        const auto radius = std::clamp(def.param_float("MaxDistance", 75), 0.f, 500.f) * 100;
+        target = nearby_civilian(pos, radius);
+        if (!target) return;
+        const bool armed = rng_unit(freeplay_.rng) * 100 < def.param_float("Armed", 75);
+        if (armed) apply(CommandMessage{kSystemPlayer, cmd::SetEquipment{target, model::kEquipPistol}});
+        start_thief_escape(target, armed ? GangsterBehaviour::CivilArmed : GangsterBehaviour::CivilUnarmed, {});
+        const float lo = std::max(0.f, def.param_float("MinBombTime", 90));
+        const float hi = std::max(lo, def.param_float("MaxBombTime", 120));
+        bomber_fuse = lo + rng_unit(freeplay_.rng) * (hi - lo);
     } else if (is_crime_event(def.name)) {
         target = pick_civilian();
         if (target) {
             pos = world_.position(world_.slot(target));
-            // A suspect must be arrestable and run from squad members, like a script-created gangster.
-            if (auto* suspect = persons_.find(target)) {
-                suspect->role = PersonRole::Gangster;
-                suspect->behaviour = static_cast<std::int32_t>(GangsterBehaviour::CivilUnarmed);
-            }
-            apply(CommandMessage{kSystemPlayer,
-                                 cmd::SetPersonBehaviour{target, cmd::BehaviourSetting::Fleeing, 0.0f, true, {}}});
+            start_thief_escape(target, GangsterBehaviour::CivilUnarmed, {});
         }
     }
 
@@ -1411,9 +1361,12 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def) {
         if (def.name == "EFPArsonist") {
             freeplay_.incidents[id] = {time(), std::max(1.f, def.param_float("TimeToNextArson", 45)),
                                        std::clamp(def.param_float("MaxDistance", 50), 0.f, 500.f) * 100,
-                                       {}, {}, false};
+                                       {}};
+        } else if (def.name == "EFPRabidDog") {
+            freeplay_.incidents[id] = {time(), .5f, std::clamp(def.param_float("MaxDistance", 50), 0.f, 500.f) * 100,
+                                       {}};
         } else if (def.name == "EFPBomber") {
-            freeplay_.incidents[id] = {time() + bomber_fuse, 0.0f, 0.0f, bomb_building, bomb_pos, false};
+            freeplay_.incidents[id] = {time() + bomber_fuse, 0.f, 0.f, charge};
         }
         if (is_hazmat_event(def.name)) {
             freeplay_.casualties[id] = {target};

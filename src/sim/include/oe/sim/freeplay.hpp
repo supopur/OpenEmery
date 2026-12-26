@@ -183,7 +183,7 @@ struct FreeplayState {
     };
     std::optional<WaterRescue> water;
     bool reserved_for_rescue(ObjectId person) const {
-        return (track && track->person == person) || (water && water->person == person) ||
+        return (window && window->person == person) || (track && track->person == person) || (water && water->person == person) ||
                (pickpocket && (pickpocket->suspect == person || pickpocket->victim == person)) ||
                (car_theft && car_theft->thief == person) ||
                (hostage_scene && hostage_scene->suspect == person) ||
@@ -243,9 +243,7 @@ struct FreeplayState {
     struct TimedIncident {
         double due = 0;
         float interval = 0, radius = 0;
-        ObjectId building;
-        Vec3 position{};
-        bool detonated = false;
+        ObjectId charge;
     };
     std::map<std::int32_t, TimedIncident> incidents;
     struct Earthquake {
