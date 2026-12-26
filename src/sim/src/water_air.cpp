@@ -21,7 +21,6 @@ constexpr float kHoistSeconds = 3;     // likely
 constexpr float kEngineerSeconds = 2;  // before the engineer leaves the passenger seat
 constexpr float kFollowDistance = 400; // preferred following distance
 constexpr float kFollowArrival = 1000;
-constexpr float kGroundClearance = 15;
 constexpr float kBridgePointRadius = 300;
 
 ObjectId engineer_passenger(const Simulation& sim, ObjectId vehicle) {
@@ -30,7 +29,8 @@ ObjectId engineer_passenger(const Simulation& sim, ObjectId vehicle) {
         for (const ObjectId id : m->passengers) {
             const auto slot = world.slot(id);
             if (slot != World::kNoSlot &&
-                has_crew_command(world, slot, sim.compat_rules(), "repair_commands", {"Repair"})) return id;
+                (has_person_task(sim.unit(id), kEngineerTask) ||
+                 has_crew_command(world, slot, sim.compat_rules(), "repair_commands", {"Repair"}))) return id;
         }
     }
     return kNoObject;
@@ -158,6 +158,18 @@ bool Simulation::is_submergible(Vec3 p) const {
     return !grid_.empty() && grid_.speed(MoverClass::Diver, p.x, p.y) > 0 && grid_.speed(MoverClass::Car, p.x, p.y) == 0;
 }
 
+bool Simulation::water_at(Vec3 point) const {
+    const auto cell = grid_.cell_at(point.x, point.y);
+    if (!cell || !grid_.water_cell(*cell) || grid_.deck_height(point.x, point.y)) return false;
+    // The flood footprint can extend under a raised casualty. Only discount
+    // the water when a solid surface separates the person from it.
+    if (point.z > terrain_height(point.x, point.y) + 20) {
+        const auto support = engineer_support(point + Vec3{0, 0, 20});
+        if (support && *support > terrain_height(point.x, point.y)) return false;
+    }
+    return true;
+}
+
 bool Simulation::inside_water(ObjectId object) const {
     const WaterAirState& st = world_.water_air(object);
     if (st.inside_water >= 0) {
@@ -168,8 +180,7 @@ bool Simulation::inside_water(ObjectId object) const {
         return false;
     }
     const Vec3 p = world_.position(s);
-    const auto cell = grid_.cell_at(p.x, p.y);
-    if (!cell || !grid_.water_cell(*cell) || grid_.deck_height(p.x, p.y)) return false;
+    if (!water_at(p)) return false;
     // A wreck on a high trestle may overhang the river with no road deck
     // under its centre. Allow for deep riverbeds until surface heights are known.
     return world_.kind(s) != ObjectKind::Vehicle || p.z <= terrain_height(p.x, p.y) + 800;
@@ -195,7 +206,7 @@ bool is_service_helicopter(std::int32_t type) {
 bool helicopter_on_ground(const Simulation& sim, ObjectId id) {
     if (!is_service_helicopter(sim.vehicle_type(id))) return false;
     const auto at = sim.world().position(sim.world().slot(id));
-    return at.z <= sim.landing_height(at) + kGroundClearance;
+    return at.z <= sim.landing_height(at) + kHeliGroundClearance;
 }
 
 bool Simulation::has_engineer_on_board(ObjectId vehicle) const {
@@ -253,10 +264,37 @@ float Simulation::valid_landing_angle(ObjectId vehicle, ObjectId clicked, Vec3 p
     return -1;
 }
 
+std::optional<float> Simulation::engineer_support(Vec3 point) const {
+    std::optional<float> height;
+    if (grid_.empty() || grid_.passable(MoverClass::Civilian, point.x, point.y))
+        height = ground_height(point.x, point.y);
+    if (auto deck = grid_.deck_height(point.x, point.y); deck && *deck <= point.z)
+        height = deck;
+    // A roof may support the crew without being a helicopter landing pad.
+    constexpr float radius = 18;
+    aerial_obstacles_.near(point.x, point.y, radius, [&](Obstacle box) {
+        if (box.z_max > point.z || (height && box.z_max <= *height) ||
+            box.half_length < radius || box.half_width < radius) return;
+        const auto slot = world_.slot(box.id);
+        if (slot == World::kNoSlot || fire_.destroyed(box.id) ||
+            (world_.flags(slot) & (kHidden | kUnplaced))) return;
+        box.half_length -= radius;
+        box.half_width -= radius;
+        if (!overlaps(box, {point.x, point.y, 0, 0, 0, 0, 0, {}})) return;
+        const auto kind = world_.kind(slot);
+        if (kind == ObjectKind::House || kind == ObjectKind::OpenHouse ||
+            surface_lets_in(world_.prototype(slot), {MoverClass::Civilian}))
+            height = box.z_max;
+    });
+    return height;
+}
+
 bool Simulation::valid_engineer_drop(ObjectId vehicle, Vec3 p) const {
-    // likely: where a person could stand.
-    return vehicle_type(vehicle) == model::vehicle_type::kThwRescueHeli && has_engineer_on_board(vehicle) &&
-           (grid_.empty() || grid_.passable(MoverClass::Civilian, p.x, p.y));
+    const auto* heli = world_.mover(vehicle);
+    if (!heli || vehicle_type(vehicle) != model::vehicle_type::kThwRescueHeli ||
+        !has_engineer_on_board(vehicle) || !std::isfinite(p.x) || !std::isfinite(p.y)) return false;
+    p.z = world_.position(heli->slot).z;
+    return engineer_support(p).has_value();
 }
 
 bool Simulation::bridge_layer_empty(ObjectId vehicle) const {
@@ -339,8 +377,16 @@ bool Simulation::start_water_air(Mover& m, Action& a) {
         if (!flier) return false;
         a.subject = engineer_passenger(*this, m.id);
         if (!a.subject) return false;
-        a.target = grid_.nearest_passable(MoverClass::Civilian, pos, 200).value_or(pos);
-        a.target.z = landing_height({a.target.x, a.target.y, pos.z});
+        a.target = pos;
+        auto support = engineer_support(pos);
+        if (!support) {
+            const auto nearby = grid_.nearest_passable(MoverClass::Civilian, pos, 200);
+            if (!nearby) return false;
+            a.target = {nearby->x, nearby->y, pos.z};
+            support = engineer_support(a.target);
+            if (!support) return false;
+        }
+        a.target.z = *support;
         a.timer = a.value = kEngineerSeconds;
         if (!valid_engineer_drop(m.id, a.target) || pos.z < a.target.z || pos.z - a.target.z > kFlyHeight)
             return false;
@@ -433,7 +479,8 @@ void Simulation::water_air_step(Mover& m, Action& a) {
         // The script supplies the approach. A failed pickup must not start another flight.
         const float gap = distance_xy(pos, world_.position(t->slot)) -
                           world_.radius_xy(m.slot) - world_.radius_xy(t->slot);
-        if (gap > kRopeReach) {
+        const float height = pos.z - world_.position(t->slot).z;
+        if (gap > kRopeReach || height < 0 || height > kFlyHeight + kHeliGroundClearance) {
             finish_action(m, false);
             break;
         }
@@ -481,7 +528,8 @@ void Simulation::water_air_step(Mover& m, Action& a) {
         }
         a.value -= dt_;
         if (a.value <= 0) {
-            if (std::abs(landing_height({a.target.x, a.target.y, pos.z}) - a.target.z) > 1) {
+            const auto support = engineer_support({a.target.x, a.target.y, pos.z});
+            if (!support || std::abs(*support - a.target.z) > 1) {
                 finish_action(m, false);
                 break;
             }
@@ -500,7 +548,7 @@ void Simulation::water_air_step(Mover& m, Action& a) {
         const Vec3 tp = world_.position(ts);
         const float distance = distance_xy(pos, tp);
         const float above = pos.z - landing_height(pos);
-        const bool aloft = above > kGroundClearance;
+        const bool aloft = above > kHeliGroundClearance;
         if (!a.phase && aloft && distance <= kFollowArrival) {
             a.phase = 1;
             MissionCall call;
@@ -511,10 +559,14 @@ void Simulation::water_air_step(Mover& m, Action& a) {
         }
         // A police helicopter stops a chase once it is properly up over it, not as it lifts off.
         // An empty car still waiting at a bank or hostage scene is not a chase.
-        if (setup_.freeplay && above >= kFlyHeight * 0.5f && distance <= kFollowArrival &&
+        const auto* pursued = world_.mover(a.other);
+        const bool tracking = setup_.freeplay && above >= kFlyHeight * 0.5f && distance <= kFollowArrival &&
             vehicle_type(m.id) == model::vehicle_type::kPoliceHeli &&
             vehicle_type(a.other) == model::vehicle_type::kGangsterGetaway &&
-            world_.mover(a.other) && !world_.mover(a.other)->passengers.empty()) {
+            pursued && !pursued->gave_up && !pursued->passengers.empty() &&
+            (pursued->chasing || pursued->speed > 0) && can_see(m.id, a.other);
+        a.timer = tracking ? a.timer + dt_ : 0;
+        if (tracking && a.timer >= 1.f) {
             const auto car = a.other;
             m.speed = 0;
             apply(CommandMessage{kSystemPlayer, cmd::ClearActions{m.id}});
@@ -522,9 +574,10 @@ void Simulation::water_air_step(Mover& m, Action& a) {
             if (auto* target = world_.mover(car); target && !target->gave_up) bail_out(*target);
             return;
         }
-        if (above < kFlyHeight - kGroundClearance || distance > kFollowDistance) {
+        if (above < kFlyHeight - kHeliGroundClearance || distance > kFollowDistance) {
             Action f;
             f.type = Action::Type::Fly;
+            f.phase = kFlightCruising;
             f.target = tp;
             f.value = -1;
             fly(m, f);

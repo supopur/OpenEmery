@@ -177,6 +177,21 @@ Result<std::vector<std::string>> apply_compat(std::string_view text, model::Comp
             }
         }
     }
+    if (const Table* t = read.table(root, "rotor_animations")) {
+        auto& clips = rules.rotor_animations;
+        const auto clip = [&](const char* key, std::string& name) {
+            if (const auto* v = t->find(key)) {
+                if (auto value = read.text(*v, key)) {
+                    if (value->empty()) read.warn(std::string("Empty rotor animation ") + key);
+                    else name = std::move(*value);
+                }
+            }
+        };
+        clip("start", clips.start);
+        clip("loop", clips.loop);
+        clip("stop", clips.stop);
+        clip("idle", clips.idle);
+    }
     if (const Table* t = read.table(root, "squad")) {
         read.string(*t, "engine", rules.squad.engine);
         read.string(*t, "ambulance", rules.squad.ambulance);

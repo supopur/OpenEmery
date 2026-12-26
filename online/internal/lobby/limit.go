@@ -81,7 +81,11 @@ func (a *allowance) take(source string, n int64) bool {
 	}
 	used, known := a.used[source]
 	if !known && len(a.used) >= 65536 {
-		return true // bounded memory; do not lock newcomers out
+		// Evict one entry to keep memory bounded while still enforcing per-source limits.
+		for k := range a.used {
+			delete(a.used, k)
+			break
+		}
 	}
 	if used+n > a.limit {
 		return false

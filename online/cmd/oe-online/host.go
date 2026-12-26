@@ -49,6 +49,21 @@ func (g *gate) admit(source string, now time.Time) bool {
 				}
 			}
 		}
+		if len(g.guests) >= guestTracked {
+			// Still full (e.g. many active lockouts): evict the oldest idle entry, or deny if all are pending.
+			var oldestKey string
+			var oldestLast time.Time
+			for key, old := range g.guests {
+				if old.pending == 0 && (oldestKey == "" || old.last.Before(oldestLast)) {
+					oldestKey = key
+					oldestLast = old.last
+				}
+			}
+			if oldestKey == "" {
+				return false
+			}
+			delete(g.guests, oldestKey)
+		}
 		r = &guestRecord{}
 		g.guests[source] = r
 	}

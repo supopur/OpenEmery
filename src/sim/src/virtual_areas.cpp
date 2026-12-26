@@ -109,6 +109,7 @@ Vec3 Simulation::virtual_object_position(std::size_t index) const {
     }
     const std::vector<Vec3>& poly = virtual_areas_[index].polygon;
     // Area-weighted centre, around the first point to keep the products small.
+    if (poly.empty()) return {};
     const Vec3 o = poly.front();
     double area = 0, x = 0, y = 0, z = 0;
     for (std::size_t i = 0, j = poly.size() - 1; i < poly.size(); j = i++) {

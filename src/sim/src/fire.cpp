@@ -339,6 +339,7 @@ void FireSystem::build(const World& world, FireSetup setup) {
     base_materials_ = setup.base_materials;
     prototypes_ = std::move(setup.prototypes);
 
+    watched_blasts_.clear();
     materials_.clear();
     material_by_name_.clear();
     ids_.clear();
@@ -1110,6 +1111,8 @@ void FireSystem::explode_object(const World& world, ObjectId object_id, float fo
 void FireSystem::explode_at(Vec3 at, float force, float radius, ObjectId source, std::vector<FireEvent>& events) {
     radius = std::max(radius, params_.explosion_min_radius);
     events.push_back(event::Exploded{source, at, radius, force});
+    const auto watched = watched_blasts_.find(source);
+    auto* damage = watched != watched_blasts_.end() ? &watched->second : nullptr;
     for (std::uint32_t i = 0; i < ids_.size(); ++i) {
         const float d = distance3(at, pos_[i]);
         if (d >= radius + inner_[i] * params_.target_extent) {
@@ -1122,6 +1125,9 @@ void FireSystem::explode_at(Vec3 at, float force, float radius, ObjectId source,
             list(i);
             if (!(flags_[i] & kBurning) && ignition_dose_[i] >= ignition_energy_of(i)) {
                 start_burning(i, events);
+                if (damage && (flags_[i] & kBurning) && owners_[i] && owners_[i] != source &&
+                    std::ranges::find(damage->fires, owners_[i]) == damage->fires.end())
+                    damage->fires.push_back(owners_[i]);
             }
         }
         if ((flags_[i] & kOwnFire) && owners_[i] != source) {
@@ -1140,6 +1146,7 @@ void FireSystem::explode_at(Vec3 at, float force, float radius, ObjectId source,
                     if (o->life <= 0.0f) {
                         o->injured = true;
                         events.push_back(event::Injured{o->id, InjuryCause::Blast});
+                        if (damage) damage->injured.push_back(o->id);
                     }
                     touch(*o);
                 }

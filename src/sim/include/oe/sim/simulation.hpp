@@ -6,6 +6,7 @@
 // records events. The class is single-threaded; SimRunner (runner.hpp) runs it on
 // a thread of its own and hands snapshots to the renderer.
 
+#include "oe/model/animation.hpp"
 #include "oe/model/look.hpp"
 #include "oe/model/compat.hpp"
 #include "oe/model/script_view.hpp"
@@ -34,6 +35,7 @@
 #include "oe/sim/queries.hpp"
 #include "oe/sim/road_graph.hpp"
 #include "oe/sim/script_presentation.hpp"
+#include "oe/sim/sounds.hpp"
 #include "oe/sim/weather.hpp"
 #include "oe/sim/world.hpp"
 
@@ -134,6 +136,7 @@ struct BehaviourRules {
 
 struct SimSetup {
     model::JumpPadProfile jump_pad;
+    model::PersonActionTimes person_actions;
     bool multiplayer = false; // session mode, even while the host is alone
     // What the original knows by name and the game's files do not say (oe/model/compat.hpp).
     model::CompatRules compat;
@@ -192,7 +195,10 @@ struct SimSetup {
     // Unset: they leave at once.
     std::optional<Vec3> base;
     // Defaults for simulations without mounted audio.
+    std::string crossing_bell = kCrossingBell, gate_motor = kGateMotor, scout_laptop = kScoutLaptop;
     float scout_laptop_seconds = 0;
+    using SoundVariants = std::vector<std::pair<std::string, float>>;
+    SoundVariants demonstration_chants, gas_explosions, bomb_explosions;
     float crossing_bell_seconds = 6.24f, gate_seconds = 4;
     RotorSamples rotor{7.515f, 7.272f, 5.673f};
     RotorSamples technical_rotor{9.617f, 6.298f, 7.545f};
@@ -953,6 +959,9 @@ class Simulation {
 
     // Unit data of an object's prototype, or nullptr.
     const model::UnitPrototype* unit(ObjectId id) const;
+    bool recovery_crane(ObjectId id) const;
+    bool crane_can_take(ObjectId crane, ObjectId load) const;
+    bool crane_can_drop(ObjectId crane, Vec3 point) const;
     bool is_roadblock(ObjectId id) const noexcept;
     bool has_roadblock() const noexcept;
     std::optional<Vec3> jumppad_target(ObjectId house) const;
@@ -982,9 +991,11 @@ class Simulation {
     // The nearest such place within `max_radius` of `pos` (on the ground), facing `heading`;
     // `pos` itself if it is free; nullopt if there is none or no such unit.
     std::optional<Vec3> nearest_free_place(ObjectId who, Vec3 pos, float heading, float max_radius) const;
-    // The same for several places near `centre`, gathering what is in the way once.
+    // Gather obstacles once. With rings, stop on the first preferred hit or
+    // finish the first usable ring. Unvisited slots stay empty.
     std::vector<std::optional<Vec3>> free_places(ObjectId who, std::span<const Vec3> points, Vec3 centre,
-                                                 float heading, float max_radius) const;
+                                                 float heading, float max_radius,
+                                                 std::size_t preferred = 0, std::size_t ring_size = 0) const;
     // Name of an animation index (Mover::animation); "" for 0 and unknown indices.
     const std::string& animation_name(std::uint32_t index) const;
     // Flying height above the ground.
@@ -1052,6 +1063,7 @@ class Simulation {
     const LandingStage* nearest_landing_stage(bool trailer, Vec3 p, float reach, bool free_only) const;
     // A diver may go under at `p` (terrain type "Diver" and the like); whether the map has such a place.
     bool is_submergible(Vec3 p) const;
+    bool water_at(Vec3 point) const;
     bool exists_dive_area() const { return dive_area_; }
     // Script sounds (sounds.hpp): what Audio::PlaySample/PlaySample3D started and has not
     // ended or been stopped, sorted by handle.
@@ -1654,6 +1666,7 @@ class Simulation {
     // Whether the prototype's surface type (TerrainNameN) lets every one of `movers` in: its
     // shapes are then no obstacle to them ("Road" on a gate). Unknown types block.
     bool surface_lets_in(const std::string& prototype, std::initializer_list<MoverClass> movers) const;
+    std::optional<float> engineer_support(Vec3 point) const;
     bool helicopter_pose_clear(const Mover& m, Vec3 point, float heading, MoverClass cls,
                                float margin = 0) const;
     void add_walk_shapes(ObjectId object, const std::vector<model::CollisionShape>& shapes);
@@ -1841,6 +1854,9 @@ class Simulation {
     void shooter_step(ActiveShooter& s, std::uint64_t every);
     void update_crowds();
     void set_active_shooter(PersonState& p, Mover* m, bool on, float radius);
+    void give_crowd_sign(ObjectId person, std::uint32_t sign);
+    void release_crowd_sign(ObjectId person);
+    void order_riot(ObjectId person, RiotKind kind);
     void make_rioter(ObjectId person, RiotKind kind);
     void calm_rioter(ObjectId person);
     void join_crowd(Crowd& c, ObjectId person);
@@ -1862,6 +1878,7 @@ class Simulation {
     void lift_step(Mover& m, Action& a);
     void call_dog_step(Mover& m, Action& a);
     bool dog_is_free(ObjectId dog) const;
+    bool may_call_dog(PlayerId player, ObjectId dog) const;
     ObjectId nearest_free_dog(Vec3 from, PlayerId caller) const;
     // Police and carrying orders (Action::Type::Order; orders.cpp).
     bool start_order(Mover& m, Action& a);
@@ -1994,6 +2011,9 @@ class Simulation {
     void start_hail(const model::FreeplayEventDef& def);
     void update_hail();
     bool hail_finished(bool& success);
+    ObjectId explosion_marker(bool gas);
+    bool ignite_charge(ObjectId marker);
+    ObjectId nearby_civilian(Vec3 centre, float radius);
     void start_explosion(const model::FreeplayEventDef& def);
     bool try_patient_or_fire_call(const model::FreeplayEventDef& def);
     bool patient_call_finished(FreeplayState::PatientCall& call, bool& success);
@@ -2012,6 +2032,7 @@ class Simulation {
     void start_crossing_failure(const model::FreeplayEventDef& def);
     FreeplayState::RailCrossing* failed_crossing(ObjectId arm);
     void restore_crossing(FreeplayState::RailCrossing& crossing);
+    std::optional<Vec3> gate_centre(const FreeplayState::RailGate& gate) const;
     float rail_stop_ahead(Vec3 nose, Vec3 forward, float reach) const;
     bool waits_at_crossing(const Mover& m, std::optional<Vec3> entering = {}) const;
     void negotiate_track_rescue(ObjectId person);

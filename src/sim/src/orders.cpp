@@ -21,15 +21,11 @@ constexpr float kMegaphoneReach = 225; // open houses
 constexpr float kAskReach = 50;
 constexpr float kAskSeconds = 2.5f;        // upper bound while the talk animation runs
 constexpr float kScoutReach = 750;
-constexpr float kSitDown = 2.333f;     // adult scout_sitdown
 constexpr float kOpenLaptop = 1.5f;
 constexpr float kScan = 3.5f;          // from laptop deployment, including opening
 constexpr float kAreaEffect = 3;    // lifetime of the stock scan effect
-constexpr float kStandUp = 2.333f; // fallback duration
 constexpr float kRepairRate = 50;      // energy per simulation second
 constexpr float kRepairReach = 100;    // gap between the worker and vehicle footprints
-constexpr float kPutToolbag = 0.633f;  // seconds for the adult putobj clip
-constexpr float kLiftToolbag = 0.500f; // putobj_b
 constexpr float kEvacuateRadius = 800; // evacuating without a house: people this close to the unit
 constexpr float kHoistReach = 600;     // a flying unit takes one person aboard from this far
 constexpr float kPickUpReach = 600;    // an object is picked up from at most this far
@@ -153,7 +149,7 @@ bool Simulation::start_order(Mover& m, Action& a) {
         return static_cast<bool>(m.pulling);
     case OrderKind::LoadUp:
     case OrderKind::LiftWithCrane: {
-        if (kind == OrderKind::LiftWithCrane && vehicle_type(m.id) != model::vehicle_type::kBkf)
+        if (kind == OrderKind::LiftWithCrane && !crane_can_take(m.id, a.other))
             return false;
         const std::uint32_t ts = world_.slot(a.other);
         return m.vehicle_like() && !inside && ts != World::kNoSlot && a.other != m.id &&
@@ -161,7 +157,7 @@ bool Simulation::start_order(Mover& m, Action& a) {
     }
     case OrderKind::Unload:
     case OrderKind::DropWithCrane:
-        if (kind == OrderKind::DropWithCrane && vehicle_type(m.id) != model::vehicle_type::kBkf)
+        if (kind == OrderKind::DropWithCrane && !crane_can_drop(m.id, a.target))
             return false;
         if (!m.vehicle_like() || m.carried_objects.empty()) return false;
         a.other = m.carried_objects.front(); // still needed after detach_load for OnPostAction
@@ -170,6 +166,36 @@ bool Simulation::start_order(Mover& m, Action& a) {
         return true;
     }
     return false;
+}
+
+bool Simulation::recovery_crane(ObjectId id) const {
+    if (vehicle_type(id) == model::vehicle_type::kBkf) return true;
+    const auto slot = world_.slot(id);
+    if (slot == World::kNoSlot || world_.kind(slot) != ObjectKind::Vehicle) return false;
+    const auto it = setup_.compat.lists.find("crane_prototypes");
+    return it != setup_.compat.lists.end() && std::ranges::any_of(it->second, [&](const auto& path) {
+        return same_command_name(world_.prototype(slot), path);
+    });
+}
+
+bool Simulation::crane_can_take(ObjectId crane, ObjectId load) const {
+    const auto* carrier = world_.mover(crane);
+    const auto slot = world_.slot(load);
+    if (!carrier || !recovery_crane(crane) || !carrier->carried_objects.empty() ||
+        slot == World::kNoSlot || crane == load || (world_.flags(slot) & (kHidden | kUnplaced)) ||
+        world_.ladder(crane).busy || fire_.destroyed(crane)) return false;
+    const auto* cargo = world_.mover(load);
+    const auto at = world_.position(carrier->slot), target = world_.position(slot);
+    constexpr float max_pickup_rise = 350;
+    return !(cargo && cargo->loaded_on) && target.z <= at.z + max_pickup_rise &&
+           distance_xy(at, target) <= kCraneReach;
+}
+
+bool Simulation::crane_can_drop(ObjectId crane, Vec3 point) const {
+    const auto* carrier = world_.mover(crane);
+    return carrier && recovery_crane(crane) && !carrier->carried_objects.empty() &&
+           !world_.ladder(crane).busy && !fire_.destroyed(crane) && std::isfinite(point.z) &&
+           distance_xy(world_.position(carrier->slot), point) <= kCraneReach;
 }
 
 bool Simulation::is_transporter(ObjectId id) const {
@@ -316,7 +342,7 @@ void Simulation::follow_tow() {
             }
         }
         if (m.vehicle_like() && !m.carried_objects.empty()) {
-            const float lift = vehicle_type(m.id) == model::vehicle_type::kBkf ? kCraneLift : kFlatbedLift;
+            const float lift = recovery_crane(m.id) ? kCraneLift : kFlatbedLift;
             for (auto it = m.carried_objects.begin(); it != m.carried_objects.end();) {
                 const std::uint32_t ls = world_.slot(*it);
                 if (ls == World::kNoSlot) {
@@ -440,20 +466,20 @@ void Simulation::order_step(Mover& m, Action& a) {
             break;
         }
         if (a.phase == 0) {
-            play(1, "putobj", kPutToolbag);
+            play(1, "putobj", setup_.person_actions.put_toolbag);
         } else if (a.phase == 3) {
             if (traffic_light || fire_.energy(a.other) >= fire_.max_energy(a.other)) {
-                play(4, "putobj", kPutToolbag);
+                play(4, "putobj", setup_.person_actions.put_toolbag);
             }
         } else {
             a.timer -= dt_;
             if (a.timer <= 0.00001f) {
                 if (a.phase == 1) {
-                    play(2, "putobj_b", kLiftToolbag);
+                    play(2, "putobj_b", setup_.person_actions.lift_toolbag);
                 } else if (a.phase == 2) {
                     play(3, "useobjmidloop", 0);
                 } else if (a.phase == 4) {
-                    play(5, "putobj_b", kLiftToolbag);
+                    play(5, "putobj_b", setup_.person_actions.lift_toolbag);
                 } else {
                     if (!traffic_light) {
                         fire_.set_value(world_, a.other, {}, FireValue::Smoking, 0, fire_events_);
@@ -486,28 +512,29 @@ void Simulation::order_step(Mover& m, Action& a) {
             a.path = animation_index("scout_sitdown");
             ++m.anim_serial;
             a.timer = 0;
-        } else if (a.phase != 4) {
+        } else {
             a.timer += dt_;
-            if (a.phase == 1 && a.timer >= kSitDown) {
+            if (a.phase == 1 && a.timer >= setup_.person_actions.scout_sit) {
                 a.phase = 2;
                 a.timer = 0;
             } else if (a.phase == 2 && a.timer > kOpenLaptop) {
                 a.phase = 3;
                 a.path = animation_index("scout_work");
                 if (setup_.scout_laptop_seconds > 0) {
-                    apply(CommandMessage{kSystemPlayer, cmd::PlaySound{kScoutLaptop, pos, true, false,
+                    apply(CommandMessage{kSystemPlayer, cmd::PlaySound{setup_.scout_laptop, pos, true, false,
                                                                      setup_.scout_laptop_seconds, {}}});
                 }
                 ++m.anim_serial;
             } else if (a.phase == 3 && a.timer > kScan) {
                 a.phase = a.other ? 4 : kScoutAreaPhase;
                 a.timer = 0;
-            } else if (a.phase == kScoutAreaPhase && a.timer >= kAreaEffect) {
+            } else if ((a.phase == kScoutAreaPhase || (a.phase == 4 && m.actions.size() > 1)) &&
+                       a.timer >= kAreaEffect) {
                 a.phase = 6;
                 a.timer = 0;
                 a.path = animation_index("scout_standup");
                 ++m.anim_serial;
-            } else if (a.phase == 6 && a.timer >= kStandUp) {
+            } else if (a.phase == 6 && a.timer >= setup_.person_actions.scout_stand) {
                 finish_action(m, true);
             }
         }
@@ -524,7 +551,7 @@ void Simulation::order_step(Mover& m, Action& a) {
         const bool person = world_.kind(slot) == ObjectKind::Person;
         const float reach = ask ? kAskReach : person ? kTalkReach : kMegaphoneReach;
         if ((!person && world_.kind(slot) != ObjectKind::OpenHouse) ||
-            ((!ask || !a.phase) && distance_xy(pos, world_.position(slot)) >
+            (!a.phase && distance_xy(pos, world_.position(slot)) >
                 world_.radius_xy(m.slot) + world_.radius_xy(slot) + reach)) {
             finish_action(m, false);
             break;
@@ -787,6 +814,7 @@ void Simulation::order_step(Mover& m, Action& a) {
         const ObjectId load = caller_is_load ? m.id : a.other;
         const std::uint32_t ls = world_.slot(load);
         if (!carrier || ls == World::kNoSlot ||
+            (kind == OrderKind::LiftWithCrane && !crane_can_take(m.id, load)) ||
             (freeplay_.breakdowns.contains(load) && fire_.is_burning(load)) ||
             (kind == OrderKind::LoadUp && world_.mover(load) && world_.mover(load)->enclosed_person) ||
             distance_xy(world_.position(carrier->slot), world_.position(ls)) > kCraneReach) {
@@ -827,7 +855,7 @@ void Simulation::order_step(Mover& m, Action& a) {
                 break;
             }
         }
-        if (at_point && distance_xy(a.target, pos) > kCraneReach) {
+        if (at_point && !crane_can_drop(m.id, a.target)) {
             finish_action(m, false);
             break;
         }

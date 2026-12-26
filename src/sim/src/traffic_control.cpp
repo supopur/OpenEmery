@@ -133,6 +133,10 @@ void Simulation::update_traffic_controls() {
         // the strip overlaps and let the mission decide how passengers exit.
         if (!roadblocks_.empty() && !m.gave_up && !m.passengers.empty() &&
             vehicle_type(m.id) == model::vehicle_type::kGangsterGetaway && hit_strip(m)) {
+            if (!mission_running() && world_.owner(m.slot) == kNoPlayer) {
+                bail_out(m);
+                continue;
+            }
             m.stopped_by_roadblock = m.queued = true;
             m.halted_time = dt_;
             m.speed = 0;

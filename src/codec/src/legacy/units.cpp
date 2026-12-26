@@ -543,8 +543,13 @@ Result<std::unordered_map<std::string, int>> read_vehicle_speeds(ByteView data) 
 
 model::JumpPadProfile jump_pad_profile(const FileReader& read, const std::string& deployed,
                                        const std::string& folded) {
-    model::JumpPadProfile profile;
-    if (deployed.empty()) return profile;
+    return equipment_profiles(read, deployed, folded).jump_pad;
+}
+
+EquipmentProfiles equipment_profiles(const FileReader& read, const std::string& deployed,
+                                     const std::string& folded) {
+    EquipmentProfiles profiles;
+    auto& profile = profiles.jump_pad;
 
     const auto duration = [](double ms, float speed, double fallback) {
         if (!(speed > 0)) return fallback;
@@ -590,8 +595,17 @@ model::JumpPadProfile jump_pad_profile(const FileReader& read, const std::string
             break;
         }
     };
-    load(deployed, false);
+    if (!deployed.empty()) load(deployed, false);
     if (!folded.empty()) load(folded, true);
+    // Resolve shared adult clips in one pass, including when a mod omits the pad.
+    struct ActionClip {
+        std::string_view name;
+        float& seconds;
+        float speed = 1;
+    };
+    auto& actions = profiles.actions;
+    ActionClip work[] = {{"scout_sitdown", actions.scout_sit}, {"scout_standup", actions.scout_stand},
+                         {"putobj", actions.put_toolbag}, {"putobj_b", actions.lift_toolbag}};
     float put_speed = 1, lift_speed = 1;
     if (const auto data = read("mod:Specs/animationinfo.xml")) {
         const auto doc = read_legacy_xml(*data);
@@ -599,6 +613,8 @@ model::JumpPadProfile jump_pad_profile(const FileReader& read, const std::string
         if (const auto* set = root ? find_child_ci(*root, "adultset") : nullptr) {
             for (const auto& anim : set->children) {
                 const auto name = anim.get_string("name").value_or("");
+                for (auto& action : work)
+                    if (equal_ci(name, action.name)) action.speed = anim.get_float("speed").value_or(1);
                 if (equal_ci(name, "putobj03")) put_speed = anim.get_float("speed").value_or(1);
                 if (equal_ci(name, "putobj03_b")) lift_speed = anim.get_float("speed").value_or(1);
             }
@@ -608,6 +624,11 @@ model::JumpPadProfile jump_pad_profile(const FileReader& read, const std::string
         if (const auto animations = read_vmo(*data)) {
             for (const auto& clip : animations->clips) {
                 if (clip.key_times_ms.empty()) continue;
+                for (auto& action : work) {
+                    if (equal_ci(clip.name, action.name))
+                        action.seconds = static_cast<float>(duration(clip.key_times_ms.back(), action.speed,
+                                                                     action.seconds));
+                }
                 if (equal_ci(clip.name, "putobj03")) {
                     profile.put_down = duration(clip.key_times_ms.back(), put_speed, profile.put_down);
                     if (!clip.key_bounds.empty()) {
@@ -620,7 +641,7 @@ model::JumpPadProfile jump_pad_profile(const FileReader& read, const std::string
             }
         }
     }
-    return profile;
+    return profiles;
 }
 
 Result<std::unordered_map<std::string, bool>> read_clip_loops(ByteView data) {
@@ -738,6 +759,9 @@ struct ChildProto {
     model::UnitPrototype unit;
 };
 struct ChildCache {
+    ChildCache() = default;
+    explicit ChildCache(const model::RotorAnimations& clips) : rotor(clips) {}
+    model::RotorAnimations rotor;
     std::unordered_map<std::string, std::shared_ptr<const ChildProto>> prototypes; // null if unreadable
     struct Timing {
         float start = 0, stop = 0;
@@ -761,17 +785,18 @@ const ChildProto* child_prototype(const FileReader& read, const std::string& fil
 
 // Rotor clips may live on the aircraft body or a separate animated child.
 // Only a mesh with a flight loop controls the timing of the flight action.
-ChildCache::Timing rotor_times(const FileReader& read, const std::string& path) {
+ChildCache::Timing rotor_times(const FileReader& read, const std::string& path,
+                               const model::RotorAnimations& rotor) {
     const auto bytes = read(path);
     if (!bytes) return {};
     const auto mesh = read_v3o(*bytes);
-    if (!mesh || !std::ranges::any_of(mesh->morph_animations, [](const auto& clip) {
-            return equal_ci(clip.name, "fly");
+    if (!mesh || !std::ranges::any_of(mesh->morph_animations, [&](const auto& clip) {
+            return !clip.keys.empty() && equal_ci(clip.name, rotor.loop);
         })) return {};
     ChildCache::Timing timing;
     for (const auto& clip : mesh->morph_animations) {
-        const bool start = equal_ci(clip.name, "start");
-        if (!start && !equal_ci(clip.name, "stop")) continue;
+        const bool start = equal_ci(clip.name, rotor.start);
+        if (!start && !equal_ci(clip.name, rotor.stop)) continue;
         double ms = 0;
         for (const auto& key : clip.keys) ms += key.duration_ms;
         if (!(ms > 0 && ms <= 120000)) continue;
@@ -786,7 +811,7 @@ void read_rotor_times(const FileReader& read, const model::PropertyNode& proto, 
     const auto path = proto.get_string("ModelName");
     if (!path || path->empty()) return;
     const auto [it, fresh] = cache.rotors.try_emplace(lower(*path));
-    if (fresh) it->second = rotor_times(read, *path);
+    if (fresh) it->second = rotor_times(read, *path, cache.rotor);
     out.rotor_start_seconds = std::max(out.rotor_start_seconds, it->second.start);
     out.rotor_stop_seconds = std::max(out.rotor_stop_seconds, it->second.stop);
 }
@@ -894,14 +919,15 @@ void merge_child_unit_prototypes(const FileReader& read, const model::PropertyDo
 } // namespace
 
 model::PrototypeData prototype_data(const FileReader& read, const std::string& path,
-                                    const std::unordered_map<std::string, std::pair<int, int>>& seats) {
+                                    const std::unordered_map<std::string, std::pair<int, int>>& seats,
+                                    const model::RotorAnimations& rotor) {
     model::PrototypeData out;
     const auto doc = read_prototype_tree(read, path);
     if (!doc) {
         return out;
     }
     out.unit = unit_prototype(*doc);
-    ChildCache children;
+    ChildCache children(rotor);
     merge_child_unit_prototypes(read, *doc, path, *out.unit, children);
     if (out.unit->flying()) out.airframe = collision_shapes(*doc);
     apply_seats(*out.unit, seats, lower(path));
@@ -915,10 +941,10 @@ model::PrototypeData prototype_data(const FileReader& read, const std::string& p
 std::unordered_map<std::string, model::UnitPrototype>
 unit_prototypes(const FileReader& read, const model::Map& map,
                 const std::unordered_map<std::string, std::pair<int, int>>& seats,
-                const std::vector<std::string>& more) {
+                const std::vector<std::string>& more, const model::RotorAnimations& rotor) {
     std::unordered_map<std::string, model::UnitPrototype> out;
     std::unordered_map<std::string, bool> tried;
-    ChildCache children;
+    ChildCache children(rotor);
     const auto add = [&](const std::string& path, bool only_if_relevant = false) {
         if (path.empty()) {
             return;

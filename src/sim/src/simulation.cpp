@@ -177,12 +177,13 @@ constexpr float kRoadReach = 4000;       // how far a vehicle looks for a road t
 constexpr std::uint32_t kGridBudget = 150000; // cells a walk search may expand
 // Use the mounted model's timeline, with stock estimates for name-only prototypes.
 // Use the service fleet's timings when a prototype declares a matching clip.
-float rotor_wait(const model::UnitPrototype* unit, std::int32_t role, bool starting) {
+float rotor_wait(const model::UnitPrototype* unit, std::int32_t role, bool starting,
+                 const model::RotorAnimations& clips) {
     if (unit) {
         const float seconds = starting ? unit->rotor_start_seconds : unit->rotor_stop_seconds;
         if (seconds > 0 && std::isfinite(seconds)) return seconds;
     }
-    if (!unit || std::ranges::find(unit->animations, starting ? "start" : "stop") == unit->animations.end())
+    if (!unit || std::ranges::find(unit->animations, starting ? clips.start : clips.stop) == unit->animations.end())
         return 0.5f;
     if (starting) return 3;
     namespace vt = model::vehicle_type;
@@ -520,8 +521,9 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
             if (o.path.empty() && !equal_ci(o.name, "notinhouse")) residents.push_back(id);
             // A mission may wait for a click before promoting a civilian to a squad
             // member. Only offer inspection, and only for commands on this placement.
-            if (!setup.multiplayer && !setup.freeplay && !o.commands.empty() &&
-                persons_.find(id)->role == PersonRole::Civilian) {
+            if (const auto* person = persons_.find(id);
+                !setup.multiplayer && !setup.freeplay && !o.commands.empty() && person &&
+                person->role == PersonRole::Civilian) {
                 world_.set_flags(m.slot, world_.flags(m.slot) | kPublicSelection);
             }
         }
@@ -556,7 +558,7 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
                 std::abs(dy * c - dx * s) <= floor.half_width - 15 &&
                 at.z >= bounds.min.z - 15 && at.z <= bounds.max.z + 15) {
                 m->house = floor.id;
-                m->walked_in = true;
+                m->house_entry = HouseEntry::Placed;
                 world_.set_flags(m->slot, world_.flags(m->slot) | kInHouse);
             }
         }
@@ -738,6 +740,9 @@ bool Simulation::surface_lets_in(const std::string& prototype,
 
 bool Simulation::helicopter_pose_clear(const Mover& m, Vec3 point, float heading, MoverClass cls,
                                        float margin) const {
+    const Vec3 current = world_.position(m.slot);
+    const bool lifting = cls == MoverClass::Airplane && point.z > current.z &&
+                         point.x == current.x && point.y == current.y && heading == m.heading;
     // Landing uses the entire aircraft, including offset parts such as the tail.
     // The parking test projects all vehicles onto the ground and misses overhead obstacles.
     const auto clear = [&](Obstacle box) {
@@ -745,10 +750,13 @@ bool Simulation::helicopter_pose_clear(const Mover& m, Vec3 point, float heading
         box.half_width += margin;
         box.z_min -= margin;
         box.z_max += margin;
+        // On vertical ascent only the newly swept volume can introduce a
+        // collision. Let an aircraft lift away from existing pad overlaps.
+        if (lifting) box.z_min = std::max(box.z_min, box.z_max - (point.z - current.z));
         const float radius = std::hypot(box.half_length, box.half_width);
         bool hit = false;
         aerial_obstacles_.near(box.x, box.y, radius, [&](const Obstacle& o) {
-            if (hit || o.id == m.id || o.z_max <= box.z_min || o.z_min >= box.z_max || !overlaps(box, o))
+            if (hit || o.id == m.id || (lifting && o.z_min < box.z_min) || o.z_max <= box.z_min || o.z_min >= box.z_max || !overlaps(box, o))
                 return;
             const auto slot = world_.slot(o.id);
             hit = slot != World::kNoSlot && !surface_lets_in(world_.prototype(slot), {cls});
@@ -768,7 +776,7 @@ bool Simulation::helicopter_pose_clear(const Mover& m, Vec3 point, float heading
                 const auto pos = world_.position(e.slot);
                 const bool vehicle = group == SpatialGroup::Vehicle;
                 const float top = pos.z + (vehicle ? 175.f : 90.f);
-                if (top <= box.z_min || pos.z >= box.z_max) return;
+                if (top <= box.z_min || pos.z >= box.z_max || (lifting && pos.z < box.z_min)) return;
                 const float length = vehicle ? other->params.length / 2 : 18.f;
                 const float width = vehicle ? other->params.width / 2 : 18.f;
                 hit = overlaps(box, {pos.x, pos.y, length, width, other->heading, pos.z, top, other->id});
@@ -1534,7 +1542,15 @@ void Simulation::apply(const CommandMessage& msg) {
             if constexpr (std::is_same_v<T, cmd::AerialOrder>) {
                 if (system_only()) aerial_order(c);
             } else if constexpr (std::is_same_v<T, cmd::WaterOrder>) {
-                if (system_only()) water_order(c);
+                if (!system_only()) return;
+                if ((c.operation == WaterOperation::Feed || c.operation == WaterOperation::Stream) &&
+                    (!may_command(c.player, c.vehicle, &reason) || !may_command(c.player, c.person, &reason))) {
+                    rejection_ = "water connection: " + reason;
+                    events_.push_back(event::CommandRejected{c.player, static_cast<std::uint8_t>(msg.command.index()),
+                                                             rejection_});
+                    return;
+                }
+                water_order(c);
             } else if constexpr (std::is_same_v<T, cmd::MoveTo>) {
                 if (!std::isfinite(c.target.x) || !std::isfinite(c.target.y) || !std::isfinite(c.target.z)) {
                     reject("invalid target");
@@ -2151,6 +2167,7 @@ void Simulation::apply(const CommandMessage& msg) {
                         }
                     }
                     world_.set_position(m.slot, c.position);
+                    m.staged_in_building = false;
                     // Scripts can stage a suspect at the exact origin of the closed
                     // building identified by their user data. Keep script access but
                     // exclude the actor from play until their next real placement.
@@ -2161,6 +2178,7 @@ void Simulation::apply(const CommandMessage& msg) {
                         const auto house = world_.slot(ObjectId{static_cast<std::uint32_t>(ref)});
                         if (house != World::kNoSlot && world_.kind(house) == ObjectKind::House &&
                             world_.position(house) == c.position) {
+                            m.staged_in_building = true;
                             world_.set_flags(m.slot, world_.flags(m.slot) | kUnplaced);
                             return;
                         }
@@ -2412,7 +2430,14 @@ void Simulation::apply(const CommandMessage& msg) {
                 if (system_only() && check(c.vehicle) &&
                     world_.kind(world_.slot(c.vehicle)) == ObjectKind::Vehicle) {
                     const std::uint32_t vs = world_.slot(c.vehicle);
-                    world_.ensure_mover(c.vehicle, vehicle_params(world_.prototype(vs))).role = c.type;
+                    const auto previous = vehicle_type(c.vehicle);
+                    auto& vehicle = world_.ensure_mover(c.vehicle, vehicle_params(world_.prototype(vs)));
+                    vehicle.role = c.type;
+                    if (previous != c.type && (previous == model::vehicle_type::kGangsterGetaway ||
+                                               c.type == model::vehicle_type::kGangsterGetaway)) {
+                        vehicle.gave_up = false;
+                        vehicle.bail_time = vehicle.chase_time = vehicle.stall_time = 0;
+                    }
                     if (!is_dekon(c.vehicle)) decontamination_elapsed_.erase(c.vehicle);
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetEnclosedPerson>) {
@@ -2785,6 +2810,7 @@ void Simulation::apply(const CommandMessage& msg) {
                 if (check(c.object)) {
                     AnimState& st = world_.edit_anim_state(c.object);
                     Mover* m = world_.mover(c.object);
+                    if (m) m->rotor_animation = false;
                     if (c.op == cmd::AnimOp::SetTime) {
                         if (std::isfinite(c.time) && !st.animation.empty()) {
                             st.started = time();
@@ -3687,7 +3713,7 @@ bool Simulation::fly(Mover& m, Action& a) {
         pos.y = a.target.y;
         const bool landing = a.land && !going_around;
         const bool descending = landing && a.phase == kFlightDescending;
-        const float goal_z = landing ? ground_here : std::max(pos.z, cruise);
+        const float goal_z = landing ? ground_here : cruise;
         float vertical_step = climb;
         if (descending) {
             // Ease the last 500 units of the approach.
@@ -3707,9 +3733,9 @@ bool Simulation::fly(Mover& m, Action& a) {
         // Test the next pose before moving. Traffic below us can clear while
         // we descend, and a suspended object may block only one altitude.
         if (descending && !helicopter_pose_clear(m, next, m.heading, MoverClass::HeliLanding)) {
-            // Give crossing foot traffic half a second to clear the rotor footprint.
+            // Hold above crossing traffic. A persistent obstruction calls for a go-around.
             a.timer += dt_;
-            if (a.timer >= 0.5f) a.phase = kFlightGoAround;
+            if (a.timer >= kGiveUpTime) a.phase = kFlightGoAround;
         } else if (going_around && !helicopter_pose_clear(m, next, m.heading, MoverClass::Airplane)) {
             done = true; // trapped between obstacles, hold the last safe position
         } else {
@@ -3718,14 +3744,36 @@ bool Simulation::fly(Mover& m, Action& a) {
             done = pos.z == goal_z && facing;
         }
     }
-    if (a.type == Action::Type::Fly && a.phase == kFlightCruising &&
+    if ((a.type == Action::Type::Move || a.phase == kFlightCruising) &&
         !helicopter_pose_clear(m, pos, m.heading, MoverClass::Airplane)) {
-        m.speed = 0;
-        m.heading = previous_heading;
-        a.phase = kFlightGoAround;
-        return true;
+        const auto here = world_.position(m.slot);
+        // Having climbed over an obstruction, settle back to normal hover
+        // height if possible. Never climb again just because descent is blocked.
+        if (d <= 1 && !a.land && here.z > cruise && pos.z < here.z) {
+            m.heading = previous_heading;
+            return true;
+        }
+        // Keep the extra clearance while passing over the obstacle. Otherwise
+        // climb in place and retry the original destination on the next step.
+        pos.z = here.z;
+        if (here.z <= cruise || !helicopter_pose_clear(m, pos, m.heading, MoverClass::Airplane)) {
+            m.speed = 0;
+            m.heading = previous_heading;
+            pos = here;
+            pos.z += climb;
+            if (pos.z > cruise + kFlyHeight ||
+                !helicopter_pose_clear(m, pos, m.heading, MoverClass::Airplane)) {
+                if ((a.timer += dt_) < kGiveUpTime) return false;
+                a.phase = kFlightGoAround;
+                return true;
+            }
+        }
+        done = false;
     }
-    m.airborne = pos.z > landing_height(pos) + 1;
+    if (a.type == Action::Type::Fly && a.phase == kFlightCruising) a.timer = 0;
+    const auto role = vehicle_type(m.id);
+    const bool helicopter = is_service_helicopter(role) || role == model::vehicle_type::kTvHeli;
+    m.airborne = pos.z > landing_height(pos) + (helicopter ? kHeliGroundClearance : 1.f);
     place(m, pos);
     world_.set_rotation(m.slot, rotation_z(m.heading));
     world_.set_flags(m.slot, (world_.flags(m.slot) | kUpright) & ~kAirborne);
@@ -3889,10 +3937,10 @@ bool Simulation::start_action(Mover& m, Action& a) {
         if (inside || m.params.mover_class != MoverClass::Airplane) return false;
         const auto role = vehicle_type(m.id);
         const bool helicopter = is_service_helicopter(role) || role == model::vehicle_type::kTvHeli;
-        if (helicopter && pos.z <= landing_height(pos) + 15 &&
+        if (helicopter && pos.z <= landing_height(pos) + kHeliGroundClearance &&
             (!a.land || distance_xy(pos, a.target) > 1)) {
             a.phase = kFlightStarting;
-            a.timer = rotor_wait(unit(m.id), role, true);
+            a.timer = rotor_wait(unit(m.id), role, true, setup_.compat.rotor_animations);
             m.speed = 0;
         } else {
             a.phase = kFlightCruising;
@@ -4037,7 +4085,7 @@ bool Simulation::start_action(Mover& m, Action& a) {
     case Action::Type::CallDog:
         if (!a.other) a.other = nearest_free_dog(pos, world_.owner(m.slot));
         return !inside && !m.linked && a.other != m.id && dog_is_free(a.other) &&
-               may_command(world_.owner(m.slot), a.other);
+               may_call_dog(world_.owner(m.slot), a.other);
     case Action::Type::DogSearch: {
         // Runs to the nearest casualty that is still on the ground (likely: the original's dogs
         // find the trapped by smell; here the injured within kDogSearchRange).
@@ -6164,12 +6212,14 @@ bool Simulation::drive(Mover& m) {
             m.ignore_area = false;
         }
         // Traffic waits at a red light (traffic_lights.cpp).
-        if ((!signals_.empty() || !freeplay_.trains.empty()) && !chasing &&
-            m.response == Response::None && world_.owner(m.slot) == kNoPlayer) {
+        const bool obey_signals = !chasing && m.response == Response::None && world_.owner(m.slot) == kNoPlayer;
+        if ((!signals_.empty() && obey_signals) || !freeplay_.trains.empty()) {
             const Vec3 forward{std::cos(m.heading), std::sin(m.heading), 0};
             const float stopping = m.speed * m.speed / (2 * std::max(decel, 1.0f));
-            const float line = red_light_ahead(pos + forward * (p.length * 0.5f), forward,
-                                               std::max(250.0f, stopping + 150), stopping);
+            const auto nose = pos + forward * (p.length * 0.5f);
+            const auto reach = std::max(250.0f, stopping + 150);
+            const float line = obey_signals ? red_light_ahead(nose, forward, reach, stopping)
+                                            : rail_stop_ahead(nose, forward, reach);
             if (line < 1e29f) {
                 target = std::min(target, std::sqrt(2 * decel * std::max(0.0f, line - 30)));
                 at_light = true;
@@ -6814,7 +6864,7 @@ void Simulation::cross_house(Mover& m, Action& a) {
     const Vec3 here = world_.position(m.slot);
     const auto done = [&] {
         m.house = entering ? house : kNoObject;
-        m.walked_in = entering;
+        m.house_entry = entering ? HouseEntry::Door : HouseEntry::Assigned;
         const auto flags = world_.flags(m.slot);
         world_.set_flags(m.slot, entering ? flags | kInHouse : flags & ~kInHouse);
         finish_action(m, true);
@@ -7079,9 +7129,18 @@ void Simulation::update(Mover& m) {
             const float turn = kHeliLandingTurn * dt_;
             const float next = wrap_angle(m.heading + std::clamp(error, -turn, turn));
             if (!helicopter_pose_clear(m, world_.position(m.slot), next, MoverClass::Airplane)) {
-                finish_action(m, false);
+                auto higher = world_.position(m.slot);
+                higher.z += kClimbRate * dt_;
+                if (higher.z <= landing_height(higher) + 2 * kFlyHeight &&
+                    helicopter_pose_clear(m, higher, m.heading, MoverClass::Airplane)) {
+                    place(m, higher);
+                    a.timer = 0;
+                } else if ((a.timer += dt_) >= kGiveUpTime) {
+                    finish_action(m, false);
+                }
                 break;
             }
+            a.timer = 0;
             m.heading = next;
             world_.set_rotation(m.slot, rotation_z(m.heading));
             if (std::abs(error) <= turn) a.phase = kFlightDescending;
@@ -7090,7 +7149,7 @@ void Simulation::update(Mover& m) {
         if (!fly(m, a)) break;
         if (a.phase == kFlightDescending) {
             a.phase = kFlightStopping;
-            a.timer = rotor_wait(unit(m.id), role, false);
+            a.timer = rotor_wait(unit(m.id), role, false, setup_.compat.rotor_animations);
         } else {
             finish_action(m, a.phase != kFlightGoAround);
         }
@@ -7808,6 +7867,12 @@ void Simulation::update_idle_doctors() {
     }
 }
 
+bool Simulation::may_call_dog(PlayerId player, ObjectId dog) const {
+    const auto slot = world_.slot(dog);
+    return slot != World::kNoSlot &&
+           (world_.owner(slot) == kNoPlayer || may_command(player, dog));
+}
+
 bool Simulation::dog_is_free(ObjectId dog) const {
     const PersonState* p = dog ? persons_.find(dog) : nullptr;
     const Mover* dm = p ? world_.mover(dog) : nullptr;
@@ -7821,7 +7886,7 @@ ObjectId Simulation::nearest_free_dog(Vec3 from, PlayerId caller) const {
     ObjectId best;
     float best_d = 0;
     for (const PersonState& p : persons_.all()) {
-        if (!p.rescue_dog || !dog_is_free(p.id) || !may_command(caller, p.id)) {
+        if (!p.rescue_dog || !dog_is_free(p.id) || !may_call_dog(caller, p.id)) {
             continue;
         }
         const float d = distance_xy(from, world_.position(world_.slot(p.id)));
@@ -7842,7 +7907,8 @@ ObjectId Simulation::attached_to(ObjectId object) const {
 void Simulation::call_dog_step(Mover& m, Action& a) {
     const Vec3 pos = world_.position(m.slot);
     PersonState* handler = persons_.find(m.id);
-    if (!handler || m.linked || (a.value -= dt_) <= 0 || !dog_is_free(a.other)) {
+    if (!handler || m.linked || (a.value -= dt_) <= 0 || !dog_is_free(a.other) ||
+        !may_call_dog(world_.owner(m.slot), a.other)) {
         finish_action(m, false);
         return;
     }
@@ -7850,7 +7916,9 @@ void Simulation::call_dog_step(Mover& m, Action& a) {
     if (distance_xy(world_.position(dm->slot), pos) <= kPersonReach * 1.5f) {
         // The script's GetArrested and Release use the same two-way link as an escort.
         handler->leading = a.other;
-        persons_.find(a.other)->led_by = m.id;
+        if (auto* dog = persons_.find(a.other)) {
+            dog->led_by = m.id;
+        }
         m.linked = a.other;
         dm->actions.clear();
         dm->route.clear();
@@ -7930,7 +7998,7 @@ void Simulation::lift_step(Mover& m, Action& a) {
         tm->next = 0;
         tm->speed = 0;
         tm->house = m.house;
-        tm->walked_in = m.walked_in;
+        tm->house_entry = m.house_entry;
     }
     world_.set_flags(ts, (world_.flags(ts) | kCarried) & ~kInHouse);
     world_.set_position(ts, world_.position(m.slot));
@@ -8584,6 +8652,7 @@ void Simulation::tick() {
         if (ps != World::kNoSlot && cs != World::kNoSlot) {
             if (pm && cm && pm->house != cm->house) {
                 pm->house = cm->house;
+                pm->house_entry = cm->house_entry;
                 const auto flags = world_.flags(ps);
                 world_.set_flags(ps, cm->house ? flags | kInHouse : flags & ~kInHouse);
             }
@@ -8903,7 +8972,8 @@ void Simulation::write_snapshot(Snapshot& out) const {
                   (is_player_unit(m.id) ? static_cast<std::uint32_t>(kPlayerUnit) : 0u);
         // Under a roof: map residents and people who walked in. A script's "virtual house" people stand out in the
         // world, and a casualty stays in sight to be found.
-        const auto house_slot = m.house && m.walked_in ? world_.slot(m.house) : World::kNoSlot;
+        const auto house_slot = m.house && m.house_entry != HouseEntry::Assigned
+                                    ? world_.slot(m.house) : World::kNoSlot;
         const PersonState* indoors = house_slot != World::kNoSlot ? persons_.find(m.id) : nullptr;
         if ((s.flags & kUnplaced) || (house_slot != World::kNoSlot &&
             world_.kind(house_slot) == ObjectKind::OpenHouse && !(world_.flags(house_slot) & kRoofOff) &&

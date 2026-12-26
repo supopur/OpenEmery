@@ -83,6 +83,7 @@ void Simulation::update_jumppads() {
         const bool inflating = pad.state == JumpPad::State::Installing;
         if (!inflating && !pad.check_occupants) continue;
         const auto slot = world_.slot(pad.object);
+        if (slot == World::kNoSlot) continue;
         if (inflating && pad.ready_at == 0) {
             if (time() < pad.retry_at) continue;
             if (!jumppad_clear(world_.position(slot), world_.rotation(slot), pad.object, pad.installer)) {
@@ -100,11 +101,14 @@ void Simulation::update_jumppads() {
         }
         pad.check_occupants = false;
         if (!pad.house) continue;
-        // Mission scripts assign stranded people to a virtual upper floor.
-        // Leave people who walked in through a door or need carrying alone.
+        // Scripts may assign virtual upper floors. For map residents, use a
+        // full person's height above the pad to distinguish the upper storey.
+        const auto landing = world_.position(slot);
         for (const Mover& occupant : world_.movers()) {
-            if (occupant.house != pad.house || occupant.walked_in || occupant.vehicle ||
+            if (occupant.house != pad.house || occupant.house_entry == HouseEntry::Door || occupant.vehicle ||
                 (world_.flags(occupant.slot) & (kHidden | kUnplaced))) continue;
+            if (occupant.house_entry == HouseEntry::Placed &&
+                world_.position(occupant.slot).z < landing.z + setup_.jump_pad.person_height) continue;
             const auto* p = persons_.find(occupant.id);
             if (!p || p->role != PersonRole::Civilian || p->injured || p->dead || p->carried_by ||
                 p->led_by || p->arrested) continue;
@@ -115,7 +119,7 @@ void Simulation::update_jumppads() {
             cmd::PushOrder jump;
             jump.object = occupant.id;
             jump.kind = OrderKind::Jump;
-            jump.point = world_.position(world_.slot(pad.object));
+            jump.point = landing;
             apply(CommandMessage{kSystemPlayer, jump});
         }
         if (inflating && mission_running()) {
@@ -707,6 +711,7 @@ bool Simulation::apply_equipment(const CommandMessage& msg) {
                 } else if constexpr (std::is_same_v<T, cmd::SetEquipment>) {
                     if (system_only() && check_person(c.person)) {
                         world_.mover(c.person)->equipment = c.equipment;
+                        world_.mover(c.person)->crowd_sign = false;
                         world_.mover(c.person)->auto_spray_held = false;
                         if ((c.equipment & model::kEquipFireHose) == 0) {
                             disconnect_hose(c.person);

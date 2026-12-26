@@ -66,11 +66,9 @@ FireId ignition_point(const FireSystem& fire, ObjectId id, bool circuit, std::mt
 
 } // namespace
 
-void Simulation::start_explosion(const model::FreeplayEventDef& def) {
-    const bool gas = def.name == "EFPGasExplosion";
+ObjectId Simulation::explosion_marker(bool gas) {
     const auto material = gas ? "gasexplosion" : "bombexplosion";
     ObjectId target;
-    FireId point;
     std::size_t count = 0;
     for (std::uint32_t slot = 0; slot < world_.size(); ++slot) {
         if (world_.kind(slot) != ObjectKind::Object || world_.owner(slot) != kNoPlayer ||
@@ -80,11 +78,19 @@ void Simulation::start_explosion(const model::FreeplayEventDef& def) {
             fire_.burn_status(id) == BurnStatus::FullBurned) continue;
         const auto child = fire_.fire_child(id, std::size_t{0});
         const auto info = fire_.fire(child);
-        if (!info || !same_command_name(info->material, material) || rng_index(freeplay_.rng, ++count)) continue;
-        target = id;
-        point = child;
+        if (!info || !same_command_name(info->material, material)) continue;
+        if (std::ranges::any_of(freeplay_.incidents, [id](const auto& entry) {
+                return entry.second.charge == id;
+            })) continue;
+        if (!rng_index(freeplay_.rng, ++count)) target = id;
     }
-    if (!target) return;
+    return target;
+}
+
+bool Simulation::ignite_charge(ObjectId target) {
+    if (!world_.exists(target) || fire_.num_fire_children(target) != 1 || fire_.destroyed(target) ||
+        fire_.burn_status(target) == BurnStatus::FullBurned) return false;
+    const auto point = fire_.fire_child(target, std::size_t{0});
 
     // The marker material supplies the charge time and blast. A second area
     // explosion here would damage the surroundings twice.
@@ -92,17 +98,33 @@ void Simulation::start_explosion(const model::FreeplayEventDef& def) {
     apply(CommandMessage{kSystemPlayer, cmd::SetFireValue{target, point, FireValue::Temperature, 0}});
     apply(CommandMessage{kSystemPlayer, cmd::SetFireValue{target, point, FireValue::Active, 1}});
     apply(CommandMessage{kSystemPlayer, cmd::Ignite{target, point, 0}});
-    if (!fire_.is_burning(target)) return;
+    return fire_.is_burning(target);
+}
+
+void Simulation::start_explosion(const model::FreeplayEventDef& def) {
+    const bool gas = def.name == "EFPGasExplosion";
+    const auto target = explosion_marker(gas);
+    if (!target) return;
+    fire_.watch_blast(target);
+    if (!ignite_charge(target)) {
+        fire_.forget_blast(target);
+        return;
+    }
     auto call = def;
     if (!gas && rng_index(freeplay_.rng, 2) && def.supervisor_start == "ID_SUPERV_EVENT41")
         call.supervisor_start = "ID_SUPERV_EVENT42";
-    const auto clip = (gas ? 5u : 3u) + rng_index(freeplay_.rng, 2);
     const auto pos = world_.position(world_.slot(target));
-    apply(CommandMessage{kSystemPlayer,
-                         cmd::PlaySound{"mod:Audio/FX/destruction/explosion0" + std::to_string(clip) + ".wav",
-                                        pos, true, false, 5.f, {}}});
+    const auto& sounds = gas ? setup_.gas_explosions : setup_.bomb_explosions;
+    // Keep the director's random sequence independent of missing audio.
+    const auto choice = rng_index(freeplay_.rng, std::max<std::size_t>(1, sounds.size()));
+    if (!sounds.empty()) {
+        const auto& [path, seconds] = sounds[choice];
+        apply(CommandMessage{kSystemPlayer, cmd::PlaySound{path, pos, true, false, seconds, {}}});
+    }
     if (const auto id = announce_freeplay_event(call, target, pos))
-        freeplay_.patients[id] = {{}, target};
+        freeplay_.patients[id] = {{}, target, -1, true};
+    else
+        fire_.forget_blast(target);
 }
 
 void Simulation::start_earthquake(const model::FreeplayEventDef& def) {
@@ -575,11 +597,27 @@ bool Simulation::patient_call_finished(FreeplayState::PatientCall& call, bool& s
     }
     success = call.fail_at < 0;
     if (!call.fire) return true;
+    if (call.blast_marker) {
+        success = true;
+        const auto* damage = fire_.blast_damage(call.fire);
+        if (!damage) {
+            success = false;
+            return true;
+        }
+        bool pending = fire_.is_burning(call.fire) ||
+                       disaster_patients_pending(damage->injured, call.fail_at);
+        for (const auto id : damage->fires) {
+            if (fire_.burn_status(id) == BurnStatus::FullBurned) success = false;
+            pending |= fire_.is_burning(id);
+        }
+        if (call.fail_at >= 0 && time() >= call.fail_at) success = false;
+        return !success || !pending;
+    }
     if (!world_.exists(call.fire)) {
         success = false;
         return true;
     }
-    if (fire_.burn_status(call.fire) == BurnStatus::FullBurned) success = false; // left to burn down
+    if (fire_.burn_status(call.fire) == BurnStatus::FullBurned) success = false;
     return !fire_.is_burning(call.fire);
 }
 

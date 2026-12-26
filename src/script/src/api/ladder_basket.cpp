@@ -143,7 +143,7 @@ bool Vehicle::IsReady() const {
     if (!l || l->busy) return false;
     const auto* s = bridge::simulation();
     const auto id = bridge::as_object(*this);
-    if (s->vehicle_type(id) == model::vehicle_type::kBkf) {
+    if (s->recovery_crane(id)) {
         // The crane can reposition while its arm is stowed, before
         // deploying the outriggers as well as after releasing a load.
         const auto* crane = s->world().mover(id);

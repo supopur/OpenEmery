@@ -153,7 +153,7 @@ class GpuLights {
     SDL_GPUComputePipeline* bin_ = nullptr;
     Buffer live_, bounds_, cluster_counts_, cluster_indices_;
     bool clustered_ = false;
-    std::uint32_t tile_size_ = 32;
+    std::uint32_t tile_size_ = 64;
     std::uint32_t tiles_x_ = 0, tiles_y_ = 0, surface_threads_ = 0, threads_ = 0;
     SDL_GPUTransferBuffer* transfer_ = nullptr;
     std::uint32_t transfer_capacity_ = 0;

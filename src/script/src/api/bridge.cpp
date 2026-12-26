@@ -216,7 +216,8 @@ Vector position_of(const Actor& a) {
     if (const sim::ObjectId id = as_object(a)) {
         const std::uint32_t slot = s->world().slot(id);
         if (slot != sim::World::kNoSlot && (s->world().flags(slot) & sim::kUnplaced)) {
-            return Vector(-65500.0f, 65500.0f, -65500.0f);
+            const auto* mover = s->world().mover(id);
+            if (!mover || !mover->staged_in_building) return Vector(-65500.0f, 65500.0f, -65500.0f);
         }
         return slot != sim::World::kNoSlot ? vec_to_legacy(s->world().position(slot)) : Vector{};
     }

@@ -75,6 +75,14 @@ bool Simulation::approach_stalled(Vec3 at, Vec3& progress, double& progress_at) 
 void Simulation::update_water_approach() {
     auto& scene = *freeplay_.water;
     const auto* m = world_.mover(scene.person);
+    if (scene.jumping) {
+        if (m && jumping(*m)) return;
+        const auto* p = persons_.find(scene.person);
+        if (m && p && p->drowning() && !p->dead && inside_water(scene.person))
+            scene.event = announce_freeplay_event(scene.definition, scene.person, world_.position(m->slot));
+        if (!scene.event) freeplay_.water.reset();
+        return;
+    }
     const bool following = m && !m->actions.empty() && m->actions.front().serial == scene.approach;
     if (!event_civilian(scene.person) || (scene.approach && !following)) {
         if (following) apply(CommandMessage{kSystemPlayer, cmd::ClearActions{scene.person}});
@@ -82,20 +90,22 @@ void Simulation::update_water_approach() {
         return;
     }
     if (scene.approach) {
+        if (waits_at_crossing(*m)) {
+            scene.progress_at = -1;
+            return;
+        }
         if (approach_stalled(world_.position(m->slot), scene.progress, scene.progress_at)) {
             apply(CommandMessage{kSystemPlayer, cmd::ClearActions{scene.person}});
             freeplay_.water.reset();
         }
         return;
     }
-    const auto from = world_.position(m->slot);
+    scene.jumping = true;
     cmd::PushOrder jump;
     jump.object = scene.person;
     jump.kind = OrderKind::Jump;
     jump.point = scene.landing;
     apply(CommandMessage{kSystemPlayer, jump});
-    scene.event = announce_freeplay_event(scene.definition, scene.person, from);
-    if (!scene.event) freeplay_.water.reset();
 }
 
 void Simulation::start_window_rescue(const model::FreeplayEventDef& def) {
@@ -189,8 +199,7 @@ bool Simulation::rescue_finished(const ActiveFreeplayEvent& event, bool& success
     }
     if (p->injured || p->carried_by || p->led_by || m->vehicle) return false;
     if (water) {
-        // Dispatch starts at the bank. A script can cancel the jump before splashdown.
-        if (jumping(*m) || p->drowning()) return false;
+        if (p->drowning()) return false;
         success = false;
         return true;
     }

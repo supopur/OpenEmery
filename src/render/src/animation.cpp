@@ -305,9 +305,10 @@ void skin(const model::Mesh& mesh, std::span<const Mat4> bone_world, std::vector
     }
 }
 
-bool follows_object_animation(const model::Mesh& mesh, bool named_attachment) {
-    return !named_attachment || std::ranges::any_of(mesh.morph_animations, [](const auto& clip) {
-        return !clip.keys.empty() && equal_ascii_ci(clip.name, "fly");
+bool follows_object_animation(const model::Mesh& mesh, bool named_attachment,
+                              const model::RotorAnimations& rotor) {
+    return !named_attachment || std::ranges::any_of(mesh.morph_animations, [&](const auto& clip) {
+        return !clip.keys.empty() && equal_ascii_ci(clip.name, rotor.loop);
     });
 }
 

@@ -29,6 +29,10 @@ struct CompatSquad {
     std::string engine, ambulance, helicopter, firefighter, paramedic;
 };
 
+struct RotorAnimations {
+    std::string start = "start", loop = "fly", stop = "stop", idle = "still";
+};
+
 // What the original engine knows by name and the game's files do not say. Read from
 // OpenEmery/compat.toml (data/engine holds ours, built into the program); a mod's file at the
 // same path lies over it key by key (codec::native::apply_compat). No such name belongs in C++.
@@ -50,6 +54,7 @@ struct CompatRules {
     std::map<std::string, std::vector<std::string>> lists;
     std::vector<CompatCollapse> collapses;
     CompatSquad squad;
+    RotorAnimations rotor_animations;
 };
 
 } // namespace oe::model

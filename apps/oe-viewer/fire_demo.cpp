@@ -594,11 +594,16 @@ void FireDemo::update(Scene& scene, float aspect, std::uint32_t height, double t
 
 void FireDemo::update_from_frame(Scene& scene, const model::FireFrame& frame, float aspect,
                                  std::uint32_t height, double time, float dt) {
-    if (!enabled()) {
+    if (enabled()) {
+        frame_ = frame;
+    } else {
         frame_.clear();
-        return;
+        frame_.simulation_time = frame.simulation_time;
+        frame_.scans = frame.scans;
+        for (const auto& event : frame.events) {
+            if (event.kind == model::FireEventKind::RotorDust) frame_.events.push_back(event);
+        }
     }
-    frame_ = frame;
     update_effects(scene, aspect, height, time, dt);
 }
 
@@ -615,11 +620,8 @@ void FireDemo::update_effects(Scene& scene, float aspect, std::uint32_t height, 
 }
 
 void FireDemo::apply(render::FrameParams& frame) const {
-    if (!enabled()) {
-        return;
-    }
     frame.particles = &effects_.particles();
-    effects_.add_lights(frame);
+    if (enabled()) effects_.add_lights(frame);
 }
 
 std::string FireDemo::status() const {

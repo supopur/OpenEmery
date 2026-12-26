@@ -32,7 +32,13 @@ public:
         return true;
     }
 
-    bool skip(std::size_t count) noexcept { return seek(pos_ + count) && count <= data_.size(); }
+    bool skip(std::size_t count) noexcept {
+        if (count > remaining()) {
+            return false;
+        }
+        pos_ += count;
+        return true;
+    }
 
     std::optional<std::uint8_t> u8() noexcept {
         if (remaining() < 1) {

@@ -150,9 +150,14 @@ Result<void> GpuLights::create(SDL_GPUDevice* device, const Formats& formats) {
     corona_fs_ = make_shader(device_, shaders::kCoronaFrag, SDL_GPU_SHADERSTAGE_FRAGMENT);
     corona_bloom_fs_ = make_shader(device_, shaders::kCoronaBloomFrag, SDL_GPU_SHADERSTAGE_FRAGMENT);
     if (!corona_vs_ || !corona_fs_ || !corona_bloom_fs_) {
-        return make_error(sdl_error("SDL_CreateGPUShader (coronas)"));
+        const std::string err = sdl_error("SDL_CreateGPUShader (coronas)");
+        release();
+        return make_error(err);
     }
-    if (auto r = create_polygons(formats); !r) return r;
+    if (auto r = create_polygons(formats); !r) {
+        release();
+        return r;
+    }
 
     SDL_GPUSamplerCreateInfo si{};
     si.min_filter = SDL_GPU_FILTER_LINEAR;
@@ -180,13 +185,21 @@ Result<void> GpuLights::create(SDL_GPUDevice* device, const Formats& formats) {
         ci.num_levels = static_cast<Uint32>(std::bit_width(t->size));
         t->array = SDL_CreateGPUTexture(device_, &ci);
         if (!t->array) {
-            return make_error(sdl_error("creating the light textures"));
+            const std::string err = sdl_error("creating the light textures");
+            release();
+            return make_error(err);
         }
     }
     if (!linear_ || !nearest_) {
-        return make_error(sdl_error("SDL_CreateGPUSampler (lights)"));
+        const std::string err = sdl_error("SDL_CreateGPUSampler (lights)");
+        release();
+        return make_error(err);
     }
-    return create_compute();
+    if (auto r = create_compute(); !r) {
+        release();
+        return r;
+    }
+    return {};
 }
 
 Result<void> GpuLights::create_compute() {
@@ -484,13 +497,25 @@ Result<void> GpuLights::upload(SDL_GPUCommandBuffer* cmd, const render::LightFra
     if (grid) {
         // Stay within 8 MB for counts and indices even at very large resolutions.
         constexpr auto max_tiles = 8'000'000u / (kClusterSlices * (1 + kClusterCapacity) * 4);
+        // Find the smallest tile within budget instead of doubling both axes
+        // when a resolution is only just over the limit.
+        const auto tiles = [](std::uint32_t extent, std::uint32_t size) {
+            return extent / size + (extent % size != 0 ? 1u : 0u);
+        };
+        const auto fits = [&](std::uint32_t size) {
+            return std::uint64_t{tiles(camera.width, size)} * tiles(camera.height, size) <= max_tiles;
+        };
         tile_size_ = 64;
-        for (;;) {
-            tiles_x_ = (camera.width + tile_size_ - 1) / tile_size_;
-            tiles_y_ = (camera.height + tile_size_ - 1) / tile_size_;
-            if (tiles_x_ * tiles_y_ <= max_tiles) break;
-            tile_size_ *= 2;
+        if (!fits(tile_size_)) {
+            auto upper = std::max(camera.width, camera.height);
+            while (tile_size_ < upper) {
+                const auto mid = tile_size_ + (upper - tile_size_) / 2;
+                if (fits(mid)) upper = mid;
+                else tile_size_ = mid + 1;
+            }
         }
+        tiles_x_ = tiles(camera.width, tile_size_);
+        tiles_y_ = tiles(camera.height, tile_size_);
         surface_threads_ = static_cast<std::uint32_t>(frame->surface_lights.size());
         threads_ = surface_threads_ + static_cast<std::uint32_t>(extras.size());
         const std::uint32_t clusters = tiles_x_ * tiles_y_ * kClusterSlices;

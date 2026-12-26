@@ -101,7 +101,8 @@ class Scene {
         Mat4 door_pose(const Mat4& rest) const;
     };
 
-    // Object animation reuses a dynamic mesh per instance.
+    void release_pose(drivers::Renderer& renderer, render::InstanceSet::Id id);
+    // Instances at the same sample share a dynamic mesh.
     void door_pose(drivers::Renderer& renderer, const Part& part, float openness, bool opening);
     void morph_pose(drivers::Renderer& renderer, GpuAssets& gpu, render::InstanceSet::Id id,
                     const CpuModel& model, const model::MorphAnimation& clip, double phase, bool loop = false);
@@ -110,8 +111,12 @@ class Scene {
         const model::MorphAnimation* clip;
         int frame;
         std::uint32_t mesh;
+        std::vector<render::Vertex> vertices;
+        bool ray_dirty = false;
     };
-    std::unordered_map<render::InstanceSet::Id, AnimatedMesh> animated_meshes;
+    using Pose = std::shared_ptr<AnimatedMesh>;
+    std::unordered_map<const CpuModel*, std::vector<Pose>> pose_pool;
+    std::unordered_map<render::InstanceSet::Id, Pose> animated_meshes;
 
     // Water and overlays (map_surfaces.hpp); time animates the water.
     render::WaterQuality water = render::WaterQuality::High;
@@ -185,7 +190,7 @@ class Scene {
     std::uint32_t morph_mesh_ = 0; // dynamic copy of the mesh for morph animation
     std::vector<Mat4> bind_local_, local_, world_;
     std::vector<std::uint8_t> pose_scratch_;
-    std::vector<render::Vertex> vertices_, pose_vertices_;
+    std::vector<render::Vertex> vertices_;
     render::MorphScratch morph_scratch_;
 };
 
@@ -366,6 +371,7 @@ class MapStream {
     std::unordered_map<std::string, std::vector<Scene::Part>> attachment_pool_;           // key -> hidden, reusable
     AssetLoader* loader_ = nullptr;
     GpuAssets* gpu_ = nullptr;
+    drivers::Renderer* renderer_ = nullptr;
     std::unordered_set<std::string> burnt_requested_; // burnt model paths asked of the loader
     bool started_ = false;
     std::vector<Object> objects_;

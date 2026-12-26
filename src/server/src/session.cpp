@@ -727,12 +727,42 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     }
     sim::SimSetup setup;
     setup.compat = compat;
-    setup.rotor = rotor_samples(vfs, compat, false);
-    setup.technical_rotor = rotor_samples(vfs, compat, true);
-    setup.crossing_bell_seconds = sample_duration(vfs, sim::kCrossingBell);
-    setup.scout_laptop_seconds = sample_duration(vfs, sim::kScoutLaptop);
-    setup.gate_seconds = sample_duration(vfs, sim::kGateMotor);
-    setup.jump_pad = codec::legacy::jump_pad_profile(read, compat.deployed_jumppad, compat.packed_jumppad);
+    const auto load_rotor = [&](bool technical) {
+        const std::string key = technical ? "technical_rotor_samples" : "rotor_samples";
+        if (const auto it = compat.lists.find(key); it != compat.lists.end() && it->second.size() != 3)
+            session->notes.push_back("[lists]." + key + " needs start, loop and stop sounds. Using defaults.");
+        const auto samples = rotor_samples(vfs, compat, technical);
+        const auto check = [&](sim::RotorClip clip, float length) {
+            if (!(length > 0))
+                session->notes.push_back("Cannot load rotor sound " + sim::rotor_path(compat, technical, clip));
+        };
+        check(sim::RotorClip::Start, samples.start);
+        check(sim::RotorClip::Loop, samples.loop);
+        check(sim::RotorClip::Stop, samples.stop);
+        return samples;
+    };
+    setup.rotor = load_rotor(false);
+    setup.technical_rotor = load_rotor(true);
+    const auto effect_sound = [&](const std::string& key, std::string& path) {
+        const auto it = compat.lists.find(key);
+        if (it != compat.lists.end()) {
+            if (it->second.empty()) return 0.f;
+            if (it->second.size() == 1)
+                path = it->second.front();
+            else
+                session->notes.push_back("[lists]." + key + " needs one sound. Using the default.");
+        }
+        const float seconds = sample_duration(vfs, path);
+        if (!(seconds > 0) && it != compat.lists.end())
+            session->notes.push_back("Cannot load [lists]." + key + " sound " + path);
+        return seconds;
+    };
+    setup.crossing_bell_seconds = effect_sound("crossing_bell", setup.crossing_bell);
+    setup.scout_laptop_seconds = effect_sound("scout_laptop", setup.scout_laptop);
+    setup.gate_seconds = effect_sound("gate_motor", setup.gate_motor);
+    auto profiles = codec::legacy::equipment_profiles(read, compat.deployed_jumppad, compat.packed_jumppad);
+    setup.jump_pad = std::move(profiles.jump_pad);
+    setup.person_actions = profiles.actions;
     setup.terrain_types = session->terrain_types ? &*session->terrain_types : nullptr;
     setup.multiplayer = options.multiplayer;
     setup.traffic = options.traffic;
@@ -835,13 +865,32 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
         if (!path.empty()) more.push_back(path);
     }
     if (!compat.deployed_jumppad.empty()) more.push_back(compat.deployed_jumppad);
-    setup.units = codec::legacy::unit_prototypes(read, *map, seats, more);
+    setup.units = codec::legacy::unit_prototypes(read, *map, seats, more, compat.rotor_animations);
     if (auto pad = setup.units.find(lower_ascii(compat.deployed_jumppad)); pad != setup.units.end())
         pad->second.jumppad = true;
     if (setup.freeplay) {
+        const auto variants = [&](const std::string& key, const std::vector<std::string>& defaults,
+                                  sim::SimSetup::SoundVariants& sounds) {
+            const auto it = compat.lists.find(key);
+            for (const auto& path : it == compat.lists.end() ? defaults : it->second) {
+                if (const float seconds = sample_duration(vfs, path); seconds > 0)
+                    sounds.emplace_back(path, seconds);
+                else
+                    session->notes.push_back("Cannot load [lists]." + key + " sound " + path);
+            }
+        };
+        variants("demonstration_chants", {"mod:Audio/FX/misc/crowd01.wav", "mod:Audio/FX/misc/crowd02.wav"},
+                 setup.demonstration_chants);
+        variants("gas_explosions", {"mod:Audio/FX/destruction/explosion05.wav",
+                                    "mod:Audio/FX/destruction/explosion06.wav"}, setup.gas_explosions);
+        variants("bomb_explosions", {"mod:Audio/FX/destruction/explosion03.wav",
+                                     "mod:Audio/FX/destruction/explosion04.wav"}, setup.bomb_explosions);
         for (const auto* key : {"house_robbers", "car_thieves"}) {
             const auto list = compat.lists.find(key);
-            if (list == compat.lists.end() || list->second.empty()) continue;
+            if (list == compat.lists.end() || list->second.empty()) {
+                session->notes.push_back(std::string("No free play actors configured for [lists].") + key);
+                continue;
+            }
             const auto eligible = [&](const auto& item) {
                 return item.second.person && std::ranges::any_of(list->second, [&](const auto& label) {
                     return sim::same_command_name(item.second.label, label);
@@ -852,6 +901,7 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
                                          key + " in OpenEmery/compat.toml");
         }
         auto& drivers = setup.compat.lists["amok_drivers"];
+        if (drivers.empty()) session->notes.push_back("No free play actors configured for [lists].amok_drivers");
         std::erase_if(drivers, [&](const auto& path) {
             if (!path.empty() && vfs.exists(path)) return false;
             session->notes.push_back("Missing free play driver in OpenEmery/compat.toml: " + path);
@@ -927,13 +977,14 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     }
     // Units that scripts make from prototypes named at run time (the mods' station
     // vehicles come from game strings).
-    setup.load_prototype = [&vfs, seats, places = compat.default_transports](const std::string& path) {
+    setup.load_prototype = [&vfs, seats, places = compat.default_transports,
+                            rotor = compat.rotor_animations](const std::string& path) {
         auto made = codec::legacy::prototype_data(
             [&vfs](const std::string& p) -> std::optional<Bytes> {
                 auto data = vfs.read(p);
                 return data ? std::optional<Bytes>(std::move(*data)) : std::nullopt;
             },
-            path, seats);
+            path, seats, rotor);
         if (made.unit) apply_default_transports(*made.unit, places);
         return made;
     };

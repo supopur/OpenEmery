@@ -1425,8 +1425,10 @@ void FireEffects::update(const model::FireFrame& fires, const FireView& view, do
 
     std::uint32_t group = 0;
     if (library_) {
+        if (fires.simulation_time >= 0) now_ = fires.simulation_time;
         for (const auto& scan : fires.scans)
             add_effect("minescan", particle_hash(scan.source), scan.position, 0, view, group++);
+        now_ = time;
     }
     if (settings_.quality == FireQuality::Off) {
         light_count_ = 0;

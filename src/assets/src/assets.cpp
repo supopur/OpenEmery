@@ -218,7 +218,8 @@ void AssetLoader::invalidate_prototype(const std::string& path) {
 
 AssetLoader::AssetLoader(const vfs::Vfs& vfs, unsigned threads) : vfs_(vfs) {
     // The compat rules, every mod's file over the engine's (the server reads and reports them too).
-    model::CompatRules rules = codec::native::built_in_compat();
+    auto& rules = compat_;
+    rules = codec::native::built_in_compat();
     for (const vfs::LayerFile& layer : vfs.read_layers(std::string(codec::native::kCompatFile))) {
         if (!layer.data) continue;
         (void)codec::native::apply_compat(

@@ -1785,7 +1785,8 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
                 const bool connected = std::ranges::any_of(latest.hoses, [&](const auto& h) {
                     return h.holder == id;
                 });
-                hold(stream, scene, id, render::equipment_prototype(b->equipment, connected), *held_hand);
+                const auto held = render::equipment_prototype(b->equipment, connected, &loader_->compat());
+                hold(stream, scene, id, held, *held_hand);
             }
         }
         if (update_box) {
@@ -1884,15 +1885,13 @@ void SimView::ignite_near(Vec3 centre, std::uint32_t n) {
 
 void SimView::hold(MapStream& stream, Scene& scene, sim::ObjectId person, std::string_view prototype,
                    const Mat4& hand) {
+    if (prototype.empty()) return;
     Held& h = held_[person.value];
     h.seen = true;
     if (h.prototype != prototype) {
         if (!h.prototype.empty()) {
             stream.give_back_attachment(h.prototype, h.part, scene);
             h.prototype.clear();
-        }
-        if (prototype.empty()) {
-            return;
         }
         auto part = stream.take_attachment(std::string(prototype), scene);
         if (!part) {

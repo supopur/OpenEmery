@@ -113,7 +113,7 @@ void Simulation::apply_behaviour(const cmd::SetPersonBehaviour& c) {
         if (m && !m->vehicle) {
             const auto hs = c.house ? world_.slot(c.house) : World::kNoSlot;
             if (m->house != c.house) {
-                m->walked_in = false; // only assigned: they stay in sight
+                m->house_entry = HouseEntry::Assigned; // only assigned: they stay in sight
             }
             if (hs != World::kNoSlot) {
                 m->house = c.house;

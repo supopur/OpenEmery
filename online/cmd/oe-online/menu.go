@@ -19,7 +19,10 @@ import (
 func menu() error {
 	in := bufio.NewScanner(os.Stdin)
 	if !in.Scan() {
-		return in.Err()
+		if err := in.Err(); err != nil {
+			return err
+		}
+		return errors.New("unexpected EOF")
 	}
 	fields := strings.Split(in.Text(), "\t")
 	l := launcher{key: wire.Token(), menu: true, endpoint: wire.Endpoint{Address: wire.Default, STUN: "auto"}}

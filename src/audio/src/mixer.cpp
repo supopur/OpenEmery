@@ -43,8 +43,10 @@ Mixer::Mixer(const EngineConfig& config)
       setups_(std::make_unique<VoiceSetup[]>(config.max_voices)),
       snapshots_(std::make_unique<VoiceSnapshot[]>(config.max_voices)),
       candidates_(std::make_unique<std::uint32_t[]>(config.max_voices)),
-      accum_(std::make_unique<float[]>(std::size_t{config.block_frames} * 2)),
-      scratch_frames_(static_cast<std::size_t>(static_cast<float>(config.block_frames) * kMaxStep) + 16),
+      accum_(std::make_unique<float[]>(std::size_t{std::max<std::uint32_t>(config.block_frames, 1)} * 2)),
+      scratch_frames_(
+          static_cast<std::size_t>(static_cast<float>(std::max<std::uint32_t>(config.block_frames, 1)) * kMaxStep) +
+          16),
       commands_(std::max<std::size_t>(4096, std::size_t{config.max_voices} * 8)),
       events_(std::size_t{config.max_voices} * 2),
       doppler_scale_(config.doppler_scale) {

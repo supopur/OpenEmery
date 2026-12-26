@@ -42,6 +42,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <charconv>
 #include <cstdlib>
 #include <filesystem>
 #include <functional>
@@ -51,6 +52,7 @@
 #include <optional>
 #include <random>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -538,6 +540,7 @@ void write_scene_svg(const sim::Simulation& s, sim::ObjectId id, const char* fil
 
 int bench(const Loaded& l, const BenchOptions& o) {
     sim::SimSetup setup = make_setup(l);
+    setup.seed = o.seed;
     setup.traffic = o.traffic;
     setup.lod.enabled = !o.no_lod;
     const auto t0 = Clock::now();
@@ -799,6 +802,16 @@ int main(int argc, char** argv) {
     BenchOptions bo;
     simtool::LodBenchOptions lb;
     simtool::FireOptions fo;
+    const auto set_seed = [&](std::string_view text) {
+        unsigned value = 0;
+        const auto end = text.data() + text.size();
+        const auto result = std::from_chars(text.data(), end, value);
+        if (result.ec != std::errc{} || result.ptr != end) return false;
+        bo.seed = fo.seed = lb.seed = value;
+        return true;
+    };
+    if (const char* seed = std::getenv("OE_SEED"); seed && *seed && !set_seed(seed))
+        std::fprintf(stderr, "Ignoring invalid OE_SEED '%s'\n", seed);
     bool markdown = false;
     simtool::DriveCheckOptions dc;
     simtool::TripCheckOptions tc;
@@ -810,9 +823,10 @@ int main(int argc, char** argv) {
             bo.ticks = std::max(2, std::atoi(next().c_str()));
             lb.ticks = std::max(100, bo.ticks);
         } else if (a == "--seed") {
-            bo.seed = static_cast<unsigned>(std::atoi(next().c_str()));
-            fo.seed = bo.seed;
-            lb.seed = bo.seed;
+            if (!set_seed(next())) {
+                std::fprintf(stderr, "Expected an unsigned integer for --seed\n");
+                return 2;
+            }
         } else if (a == "--seconds") {
             fo.seconds = std::max(0.1f, std::strtof(next().c_str(), nullptr));
             dc.seconds = fo.seconds;
@@ -980,11 +994,12 @@ int main(int argc, char** argv) {
     if (!loaded) {
         return 1;
     }
-    if (command == "incident-profile") return simtool::incident_profile(loaded->map, make_setup(*loaded));
-    if (command == "incident-bench") {
+    if (command == "incident-profile" || command == "incident-bench") {
         auto setup = make_setup(*loaded);
-        setup.freeplay = true;
         setup.seed = bo.seed;
+        std::printf("simulation seed %u\n", bo.seed);
+        if (command == "incident-profile") return simtool::incident_profile(loaded->map, setup);
+        setup.freeplay = true;
         setup.freeplay_params.emplace().train_cycle = 0;
         sim::Simulation s(loaded->map, setup);
         return simtool::incident_bench(s, bo.ticks);

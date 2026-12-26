@@ -185,6 +185,7 @@ void Supply(GameObject* v, float capacity, float foam, float rating, float bar, 
 }
 void RunPump(GameObject* v, GameObject* attendant, bool enabled, float feed) {
     auto c = order(Op::RunPump, v, attendant);
+    if (enabled && attendant && !c.person) return;
     c.open = enabled;
     c.flow = feed;
     bridge::execute(c);
@@ -206,13 +207,11 @@ static const sim::SupplyNode* node(GameObject* v) {
 bool Feed(GameObject* v, GameObject* receiver, float flow) {
     auto c = order(Op::Feed, v, receiver);
     c.flow = flow;
+    const auto* sim = bridge::simulation();
+    if (!sim) return false;
+    const auto before = sim->water_network().feed_revision;
     bridge::execute(c);
-    auto* n = node(receiver);
-    if (n)
-        for (auto& f : n->inputs)
-            if (f.source == c.vehicle)
-                return true;
-    return false;
+    return before != sim->water_network().feed_revision;
 }
 void Stream(GameObject* v, GameObject* outlet, int type, float flow, float mixture, bool classB) {
     auto c = order(Op::Stream, v, outlet);

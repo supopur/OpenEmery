@@ -91,8 +91,10 @@ struct SupplyNode {
     // Intermediate values for one fixed step.
     float head = 0, available = 0, demand = 0, foam = 0, share = 0;
     double water_error = 0, foam_error = 0;
+    bool blocked = false;
 };
 struct WaterNetwork {
+    std::uint64_t feed_revision = 0;
     std::map<ObjectId, SupplyNode> nodes;
     std::map<ObjectId, WaterStream> streams;
     std::vector<ObjectId> order;

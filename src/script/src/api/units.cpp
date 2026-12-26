@@ -58,7 +58,7 @@ bool inflating_pad(const Actor& a) {
     sim::ObjectId id;
     const auto* s = bound(a, id);
     const auto* pad = s ? s->jumppad(id) : nullptr;
-    return pad && pad->state == sim::JumpPad::State::Installing;
+    return pad && pad->state == sim::JumpPad::State::Installing && pad->ready_at > 0;
 }
 
 oe::Vec3 world_pos(const sim::Simulation& s, sim::ObjectId id) {

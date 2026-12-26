@@ -340,7 +340,7 @@ std::optional<Vec3> crane_approach(const sim::Simulation& s, const sim::Mover& c
     for (float extension : extensions) {
         for (int i = 0; i < kAngles; ++i) add(extension, static_cast<float>(-180 + 20 * i) * sim::kPi / 180);
     }
-    const auto places = s.free_places(crane.id, points, target, crane.heading, 50);
+    const auto places = s.free_places(crane.id, points, target, crane.heading, 50, std::size(extensions), kAngles);
     for (std::size_t i = 0; i < std::size(extensions); ++i) {
         if (places[i]) return places[i];
     }
@@ -382,7 +382,7 @@ bool Vehicle::FindReachablePosition(GameObject* target, Vector& out_pos) const {
         return true;
     };
 
-    if (s->vehicle_type(vehi_id) == model::vehicle_type::kBkf) {
+    if (s->recovery_crane(vehi_id)) {
         const auto* crane = s->world().mover(vehi_id);
         if (!crane || target_id == vehi_id) return false;
         const auto approach = crane_approach(*s, *crane, target_pos);

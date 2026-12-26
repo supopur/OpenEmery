@@ -65,6 +65,7 @@ class RayRegistry {
     // A dynamic mesh whose vertices changed: a copy of its model with the new ones, the next
     // version under the same uid.
     void update_vertices(std::uint32_t mesh, std::span<const Vertex> vertices);
+    void erase(std::uint32_t mesh) { models_.erase(mesh); }
     void clear() { models_.clear(); }
 
   private:

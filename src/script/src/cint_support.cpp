@@ -1,5 +1,6 @@
 #include "cint_support.hpp"
 
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <vector>
@@ -115,7 +116,11 @@ std::string format_cint_args(const char* format, const G__param* libp, int first
             append_formatted(out, spec + conv, G__double(v));
             break;
         case 's': {
-            const char* s = reinterpret_cast<const char*>(G__int(v));
+            const long raw = G__int(v);
+            const auto addr = static_cast<std::uintptr_t>(raw);
+            const char* s = (raw == -1 || (addr != 0 && addr < 4096))
+                                ? nullptr
+                                : reinterpret_cast<const char*>(raw);
             append_formatted(out, spec + "s", s != nullptr ? s : "(null)");
             break;
         }

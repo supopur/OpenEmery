@@ -45,9 +45,14 @@ bool contains_unit(const GameObjectList& list, ListTest test) {
             if (test == ListTest::Civilian && p->role == sim::PersonRole::Civilian) return true;
             if (p->role != sim::PersonRole::Squad) continue;
             if (test == ListTest::Squad) return true;
-            if (test == ListTest::Police &&
-                sim::has_crew_command(world, slot, s->compat_rules(), "police_commands",
-                                      {"Arrest", "Aim", "ScoutHouse", "Negotiate", "Shoot"})) return true;
+            if (test == ListTest::Police) {
+                const auto* unit = s->unit(id);
+                if (unit && unit->person && unit->type >= PT_SHOOTER && unit->type <= PT_POLICEMEN)
+                    return true;
+                if (sim::has_crew_command(world, slot, s->compat_rules(), "police_commands",
+                                          {"Arrest", "Aim", "ScoutHouse", "Negotiate", "Shoot"}))
+                    return true;
+            }
         }
     }
     return false;

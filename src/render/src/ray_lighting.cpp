@@ -38,8 +38,15 @@ void RayRegistry::update_vertices(std::uint32_t mesh, std::span<const Vertex> ve
     if (it == models_.end() || !it->second->mesh || it->second->mesh->vertices.size() != vertices.size()) {
         return;
     }
-    auto copy = std::make_shared<RenderMesh>(*it->second->mesh);
+    const auto& source = *it->second->mesh;
+    auto copy = std::make_shared<RenderMesh>();
     copy->vertices.assign(vertices.begin(), vertices.end());
+    copy->skinned_vertices = source.skinned_vertices;
+    copy->indices = source.indices;
+    copy->submeshes = source.submeshes;
+    copy->materials = source.materials;
+    copy->bounds = source.bounds;
+    copy->allow_lod = source.allow_lod;
     const RaySourceModel& old = *it->second;
     it->second = std::make_shared<const RaySourceModel>(RaySourceModel{
         old.uid, std::move(copy), old.materials, old.owner, old.bones, old.version + 1});

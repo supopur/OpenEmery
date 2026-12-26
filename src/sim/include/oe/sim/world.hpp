@@ -232,6 +232,8 @@ struct ParkingSlot {
     bool trailing = false;
 };
 
+enum class HouseEntry : std::uint8_t { Assigned, Placed, Door };
+
 struct Mover {
     ObjectId id;
     std::uint32_t slot = 0; // of the object
@@ -325,17 +327,22 @@ struct Mover {
     bool initially_parked = false; // Map placement default for Vehicle::IsParking.
     bool path_paused = false;      // it stands where it is on the path it follows (SetPathPaused)
     ObjectId house;                   // people: the building they are in
-    bool walked_in = false;           // through its door (not a script's SetEnteredHouseID)
+    bool staged_in_building = false; // script position is real even while excluded from spatial queries
+    HouseEntry house_entry = HouseEntry::Assigned;
     ObjectId linked;                  // people: the person they lead or carry (PersonState::carrying)
     enum class RotorPhase : std::uint8_t { Idle, Starting, Flying, Stopping };
     RotorPhase rotor = RotorPhase::Idle;
     std::uint32_t rotor_sound = 0; // current positional start, flight loop or shutdown voice
+    float rotor_volume = 1;
+    bool rotor_muted = false;
+    bool rotor_animation = false; // only the rotor controller may replace its own clip
     bool airborne = false;            // flying units: off the ground
     std::uint32_t animation = 0;      // last SwitchAnim (Simulation::animation_name); 0: none
     // For drawing (PoseState): counters of shots fired, fist hits dealt, hits taken, things thrown
     // and clips scripts started. They wrap.
     std::uint8_t pose_shots = 0, pose_blows = 0, pose_hits = 0, pose_throws = 0, anim_serial = 0;
     std::uint32_t hand_model = 0;     // PlaceInRightHand model (Simulation::animation_name); 0: none
+    bool crowd_sign = false;
     std::uint32_t equipment = 0;      // people: what they hold (model::Equipment, one item)
     float base_heading = 0;           // turntable ladders: where the ladder base points (TurnBase)
     float equipment_used = 0;         // people: seconds the held extinguisher has sprayed

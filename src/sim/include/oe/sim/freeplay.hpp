@@ -180,10 +180,12 @@ struct FreeplayState {
         double fail_at = -1;
         Vec3 progress{};
         double progress_at = -1;
+        bool jumping = false;
     };
     std::optional<WaterRescue> water;
     bool reserved_for_rescue(ObjectId person) const {
-        return (track && track->person == person) || (water && water->person == person) ||
+        return (window && window->person == person) || (track && track->person == person) ||
+               (water && water->person == person) ||
                (pickpocket && (pickpocket->suspect == person || pickpocket->victim == person)) ||
                (car_theft && car_theft->thief == person) ||
                (hostage_scene && hostage_scene->suspect == person) ||
@@ -202,6 +204,7 @@ struct FreeplayState {
     struct RailGate {
         ObjectId arm, lamp;
         std::optional<std::uint32_t> area;
+        std::optional<Vec3> centre;
         std::string terrain;
         bool closed = false;
     };
@@ -243,9 +246,9 @@ struct FreeplayState {
     struct TimedIncident {
         double due = 0;
         float interval = 0, radius = 0;
-        ObjectId building;
-        Vec3 position{};
-        bool detonated = false;
+        ObjectId charge;
+        float previous_resistance = 0;
+        bool added_shootable = false;
     };
     std::map<std::int32_t, TimedIncident> incidents;
     struct Earthquake {
@@ -285,7 +288,7 @@ struct FreeplayState {
         PlayerId owner = kNoPlayer;
         std::uint32_t seats = 0;
         std::int32_t role = 0;
-        bool commandable = true, rifle = false;
+        bool commandable = true, rifle = false, auto_shoot = false;
     };
     struct HostageScene {
         ObjectId suspect, house;
@@ -308,6 +311,7 @@ struct FreeplayState {
         ObjectId patient;
         ObjectId fire; // short circuits may need both medical and fire crews
         double fail_at = -1;
+        bool blast_marker = false;
     };
     std::map<std::int32_t, PatientCall> patients;
     std::map<std::int32_t, std::vector<ObjectId>> flash_fires;

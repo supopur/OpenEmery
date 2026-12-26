@@ -529,6 +529,17 @@ void Simulation::supply_order(const cmd::WaterOrder& c) {
     if (!may_command(c.player, id) || !std::isfinite(c.flow) || !std::isfinite(c.capacity) ||
         !std::isfinite(c.foam) || !std::isfinite(c.pressure))
         return;
+    // Bound script inputs before adding flows or converting to per-minute rates.
+    constexpr float max_rating = 1.e9f;
+    if (c.flow > max_rating || c.pressure > max_rating || c.foam > max_rating || c.capacity > max_rating)
+        return;
+    const auto within = [&](ObjectId other, float reach) {
+        if (!world_.exists(other)) return false;
+        const auto a = world_.slot(id), b = world_.slot(other);
+        const auto from = world_.position(a), to = world_.position(b);
+        return !(world_.flags(b) & (kHidden | kUnplaced)) &&
+               std::hypot(distance_xy(from, to), from.z - to.z) <= reach;
+    };
     if (c.operation == Operation::Supply) {
         if (water_tank(id) || c.capacity < 0 || c.foam < 0 || c.flow <= 0 || c.pressure <= 0 ||
             c.port < 0 || c.port > 2)
@@ -550,7 +561,10 @@ void Simulation::supply_order(const cmd::WaterOrder& c) {
     auto& n = supply_.nodes.at(id);
     switch (c.operation) {
     case Operation::RunPump:
-        if (c.person && (!may_command(c.player, c.person) || !fit(persons_.find(c.person))))
+        if (c.open && c.person &&
+            (!may_command(c.player, c.person) || !fit(persons_.find(c.person)) ||
+             !within(c.person, world_.radius_xy(world_.slot(id)) +
+                               working_distance_m / fire_.params().metres_per_unit)))
             return;
         n.enabled = c.open;
         n.feed = c.open ? std::max(0.f, c.flow) : 0;
@@ -566,17 +580,17 @@ void Simulation::supply_order(const cmd::WaterOrder& c) {
         n.water_error = n.foam_error = 0;
         break;
     case Operation::Feed:
-        if (may_command(c.player, c.person))
+        if (within(c.person, hose_length()))
             supply_.link(id, c.person, c.flow);
         break;
     case Operation::Stream:
-        if (may_command(c.player, c.person) && c.port >= 1 && c.port <= 3 && c.flow > 0 &&
-            c.foam >= 0 && c.foam <= 1) {
+        if (c.port >= 1 && c.port <= 3 && c.flow > 0 && c.foam >= 0 && c.foam <= 1) {
             auto& stream = supply_.streams[c.person];
+            stream.demand = {};
             stream.source = id;
             stream.type = static_cast<StreamType>(c.port);
             stream.rating = c.flow;
-            stream.mixture = c.foam;
+            stream.mixture = c.foam / (1.f + c.foam); // concentrate per litre of water to solution fraction
             stream.class_b = c.open;
         }
         break;
@@ -653,6 +667,11 @@ bool Simulation::supply_attack(Mover& m, Action& a, bool walking) {
             last = p;
         }
     length += distance_xy(last, at);
+    if (hand) {
+        const float tether = hose->metres > 0 ? hose->metres : hose_length() * scale;
+        if (std::hypot(length, at.z - origin.z) * scale > tether || !line_of_sight(world_, at, point))
+            return stop(false);
+    }
     Nozzle nozzle{stream.rating, nominal_bar, 0, hand};
     if (hand) {
         const float distance = distance_xy(at, point) * scale;
@@ -688,36 +707,73 @@ void Simulation::supply_step() {
     }
     for (auto& [id, n] : supply_.nodes) {
         auto& t = water_tanks_.at(id);
+        const auto slot = world_.slot(id);
+        const auto at = world_.position(slot);
+        const bool destroyed = fire_.destroyed(id);
+        n.blocked = destroyed || (world_.flags(slot) & (kHidden | kUnplaced));
+        if (destroyed || (n.blocked && n.type == SupplyType::Pump)) {
+            t.attendant = {};
+            n.enabled = false;
+            n.feed = 0;
+        }
         if (t.attendant) {
             auto* p = world_.mover(t.attendant);
             if (!p || !fit(persons_.find(t.attendant)) || p->vehicle || p->house ||
-                (world_.flags(p->slot) & kHidden) ||
-                distance_xy(world_.position(p->slot), t.station) * scale > working_distance_m) {
+                (world_.flags(p->slot) & (kHidden | kUnplaced)) ||
+                distance_xy(world_.position(p->slot), t.station) * scale > working_distance_m ||
+                distance_xy(world_.position(p->slot), at) > world_.radius_xy(slot) + working_distance_m / scale) {
                 t.attendant = {};
                 n.enabled = false;
                 n.feed = 0;
             }
         }
-        const auto at = world_.position(world_.slot(id));
         for (auto& f : n.inputs) {
             auto origin = world_.position(world_.slot(f.source));
             f.rise = (at.z - origin.z) * scale;
             f.length = std::hypot(distance_xy(at, origin) * scale, f.rise);
         }
+        const float limit = hose_length() * scale;
+        const auto removed = std::erase_if(n.inputs, [limit](const auto& f) { return f.length > limit; });
+        if (removed) supply_.order.clear();
     }
     std::erase_if(supply_.streams, [&](auto& p) { return !world_.exists(p.first); });
-    for (auto& [_, s] : supply_.streams)
-        if (s.type == StreamType::Continuous) {
-            s.demand.diameter = .075f;
-            s.demand.nozzle = {s.rating, nominal_bar, 0, false};
+    for (auto& [id, stream] : supply_.streams) {
+        const auto slot = world_.slot(id);
+        const auto flags = world_.flags(slot);
+        const bool basket = (flags & kHidden) && world_.ladder(stream.source).basket_person == id;
+        if (fire_.destroyed(id) || (flags & kUnplaced) || ((flags & kHidden) && !basket)) {
+            stream.demand = {};
+            continue;
         }
+        auto& demand = stream.demand;
+        if (stream.type != StreamType::Continuous || demand.target) continue;
+        const auto at = world_.position(slot);
+        const auto source = world_.position(world_.slot(stream.source));
+        const auto length = std::hypot(distance_xy(at, source), at.z - source.z);
+        if (length > hose_length()) continue;
+        const auto heading = heading_of(world_.rotation(slot));
+        const auto direction = Vec3{std::cos(heading), std::sin(heading), 0};
+        float reach = throw_metres(HoseSize::B, nominal_bar, 0) / scale;
+        demand = {stream.source, id, {}, {}, at + direction * reach, false, length * scale,
+                  (at.z - source.z) * scale, .075f, {stream.rating, nominal_bar, 0, false}};
+        // Without an explicit attack order the outlet sprays along its own axis.
+        fire_.for_each_burning([&](FireId fire, ObjectId owner, Vec3 point) {
+            const auto delta = point - at;
+            const float along = delta.x * direction.x + delta.y * direction.y;
+            if (along <= 0 || along > reach || std::abs(delta.x * direction.y - delta.y * direction.x) > 30 ||
+                !line_of_sight(world_, at, point)) return;
+            reach = along;
+            demand.target = owner;
+            demand.fire = fire;
+            demand.point = point;
+        });
+    }
     supply_.solve(water_tanks_, dt_);
     for (auto& [id, s] : supply_.streams) {
         auto r = std::exchange(s.demand, {});
         auto* m = world_.mover(id);
-        if (!m || !r.target || !world_.exists(r.target) || !(r.delivered > 0))
-            continue;
-        auto at = world_.position(m->slot);
+        if (!(r.delivered > 0) || (r.target && !world_.exists(r.target))) continue;
+        const auto at = world_.position(world_.slot(id));
         const bool hand = s.type == StreamType::Hand;
         const float range = throw_metres(hand ? HoseSize::C : HoseSize::B, r.pressure, r.nozzle.spread) / scale;
         const float distance = std::hypot(distance_xy(at, r.point), at.z - r.point.z);
@@ -726,9 +782,13 @@ void Simulation::supply_step() {
         const auto agent = s.mixture > 0 ? (s.class_b ? Agent::FoamB : Agent::FoamA)
                                          : (r.nozzle.spread > 0 ? Agent::WaterSpray : Agent::WaterJet);
         float rate = r.delivered / 60;
-        add_jet(*m, hand ? ExtinguishMode::Hand : ExtinguishMode::Cannon, agent, rate, point,
-                hit && fire_.is_burning(r.target));
+        const bool burning = hit && (r.fire || (r.target && fire_.is_burning(r.target)));
+        if (m)
+            add_jet(*m, hand ? ExtinguishMode::Hand : ExtinguishMode::Cannon, agent, rate, point, burning);
+        else
+            jets_.push_back({id, at, point, agent, ExtinguishMode::Cannon, rate, burning, {}, false});
         jets_.back().cone_degrees = r.nozzle.spread;
+        if (!r.target && !r.fire) continue;
         if (hit && r.cooling)
             fire_.cool(r.target, kNoFire, agent, rate * dt_, &at, id, fire_events_);
         else if (hit)

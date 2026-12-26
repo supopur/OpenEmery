@@ -85,7 +85,9 @@ bool Simulation::apply_sounds(const CommandMessage& msg) {
                         return true; // it ended: scripts keep old handles
                     }
                     if constexpr (std::is_same_v<T, cmd::StopSound>) {
-                        const auto* owner = world_.mover(it->object);
+                        auto* owner = world_.mover(it->object);
+                        if (owner && owner->rotor_sound == it->id)
+                            owner->rotor_muted = owner->rotor != Mover::RotorPhase::Idle;
                         if (it->object && (!owner || owner->rotor_sound != it->id) && sound_playing(it->id)) {
                             world_.events().raise({"SoundEnded", it->object, {}, static_cast<int>(it->id),
                                                    0, 0.0f, {}, 0});
@@ -106,6 +108,8 @@ bool Simulation::apply_sounds(const CommandMessage& msg) {
                         }
                     } else if constexpr (std::is_same_v<T, cmd::SetSoundVolume>) {
                         it->volume = std::clamp(c.volume, 0.0f, 1.0f);
+                        if (auto* owner = world_.mover(it->object); owner && owner->rotor_sound == it->id)
+                            owner->rotor_volume = it->volume;
                     } else {
                         const std::uint32_t slot = world_.slot(c.object);
                         if (slot == World::kNoSlot) {
@@ -139,7 +143,7 @@ void Simulation::update_sounds() {
                             !fire_.destroyed(m.id);
         const auto stage = !m.actions.empty() && m.actions.front().type == Action::Type::Fly
                                ? m.actions.front().phase : 0;
-        const bool aloft = active && at.z > landing_height(at) + 15;
+        const bool aloft = active && at.z > landing_height(at) + kHeliGroundClearance;
         Phase next = Phase::Idle;
         if (active) {
             if (stage == kFlightStarting) next = Phase::Starting;
@@ -148,16 +152,17 @@ void Simulation::update_sounds() {
                      stage == kFlightTurning || stage == kFlightGoAround) next = Phase::Flying;
         }
         auto silence = [&] {
+            const bool muted = m.rotor_muted;
             if (m.rotor_sound) apply(CommandMessage{kSystemPlayer, cmd::StopSound{m.rotor_sound}});
             m.rotor_sound = 0;
+            m.rotor_muted = muted; // changing samples is not a script stop
         };
         const auto& samples = technical ? setup_.technical_rotor : setup_.rotor;
         auto play = [&](RotorClip clip, float length) {
             // A script's volume (a mission fades its helicopter) carries to the next sample.
-            const auto* previous = m.rotor_sound ? find_sound(m.rotor_sound) : nullptr;
-            const float volume = previous ? previous->volume : 1.f;
+            const float volume = m.rotor_volume;
             silence();
-            if (length <= 0 || sounds_.size() >= kMaxScriptSounds) return;
+            if (m.rotor_muted || length <= 0 || sounds_.size() >= kMaxScriptSounds) return;
             auto path = rotor_path(setup_.compat, technical, clip);
             const bool loop = clip == RotorClip::Loop;
             m.rotor_sound = next_sound_id();
@@ -165,11 +170,15 @@ void Simulation::update_sounds() {
             if (volume != 1.f) apply(CommandMessage{kSystemPlayer, cmd::SetSoundVolume{m.rotor_sound, volume}});
         };
         if (m.rotor != next) {
-            const char* clip = next == Phase::Starting ? "start" : next == Phase::Stopping ? "stop"
-                                  : next == Phase::Flying ? "fly" : "still";
+            const auto& clips = setup_.compat.rotor_animations;
+            const auto& clip = next == Phase::Starting ? clips.start : next == Phase::Stopping ? clips.stop
+                                  : next == Phase::Flying ? clips.loop : clips.idle;
             const auto& current = world_.anim_state(m.id).animation;
-            if (current.empty() || current == "start" || current == "stop" || current == "fly" || current == "still")
+            if (current.empty() || m.rotor_animation) {
                 apply(CommandMessage{kSystemPlayer, cmd::SetObjectAnimation{m.id, cmd::AnimOp::Play, clip}});
+                m.rotor_animation = true;
+            }
+            if (next == Phase::Idle) m.rotor_muted = false;
             if (next == Phase::Starting || next == Phase::Stopping) {
                 events_.push_back(event::RotorDust{m.id, at, time()});
                 if (next == Phase::Starting) play(RotorClip::Start, samples.start);
@@ -179,7 +188,7 @@ void Simulation::update_sounds() {
             m.rotor = next;
         }
         if (!active && m.rotor_sound) silence();
-        if (aloft && next == Phase::Flying && !sound_playing(m.rotor_sound))
+        if (aloft && next == Phase::Flying && !m.rotor_muted && !sound_playing(m.rotor_sound))
             play(RotorClip::Loop, samples.loop);
         if (m.rotor_sound && !find_sound(m.rotor_sound)) m.rotor_sound = 0;
     }

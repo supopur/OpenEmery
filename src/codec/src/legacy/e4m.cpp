@@ -888,7 +888,7 @@ template <class IO> void decal(IO& io, MapEntity& e) {
     if (!io.ok()) {
         return;
     }
-    if (n_indices != n_triangles * 3) {
+    if (static_cast<std::uint64_t>(n_indices) != static_cast<std::uint64_t>(n_triangles) * 3) {
         io.fail("decal has " + std::to_string(n_indices) + " indices for " + std::to_string(n_triangles) +
                 " triangles");
         return;
