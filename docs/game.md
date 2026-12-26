@@ -65,9 +65,18 @@ outside the installation.
   terrain. Otherwise the view starts over the centre. Some mods place
   dispatchers in the opening view. For example, [Helmond](compatibility.md#brandweer-helmond-15)
   takes calls through its two operators.
+  In base-game free play, select an engineer on foot and right-click the dark
+  traffic light at the incident marker. The engineer needs about ten seconds
+  to restore the light. If you interrupt the work, give the order again.
 - **Campaign** lists missions with both a map and a script in campaign order. Each starts
   independently. On victory, **Next mission** follows campaign order. The tutorial is separate.
   Mission scripting is incomplete and **Saved Games** is disabled.
+  For **Montana Mod 2.5**, start **Campaign → Freeplay**. The four service
+  buttons select dispatchers. Their commands appear beside the numbered groups.
+  To call an engineer, click **TEC**, choose the white **Monida Pass utility
+  truck** and right-click the ground. Unload the engineer, select them and
+  right-click the sparking electrical box. Allow 15 seconds of uninterrupted
+  work after the engineer reaches it.
 - **Multiplayer** opens the [LAN browser](multiplayer.md#lan-play). Use the arrows for
   direct IP, [public internet games and private codes](multiplayer.md#internet-play).
   Load the same mod on all machines before joining.

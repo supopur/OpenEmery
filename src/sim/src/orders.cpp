@@ -67,6 +67,10 @@ bool Simulation::start_order(Mover& m, Action& a) {
     }
     case OrderKind::Repair:
         if (inside || !persons_.find(m.id)) return false;
+        if (const auto lamp = freeplay_.failed_traffic_lights.find(a.other);
+            lamp != freeplay_.failed_traffic_lights.end()) {
+            a.rounds = lamp->second;
+        }
         // A vehicle has a single repair in progress. Multiple workers cannot multiply its gain.
         for (const Mover& other : world_.movers()) {
             if (other.id == m.id || other.actions.empty()) continue;
@@ -97,13 +101,19 @@ bool Simulation::start_order(Mover& m, Action& a) {
     }
     case OrderKind::Use: {
         const std::uint32_t ts = world_.slot(a.other);
-        if (inside || m.vehicle_like() || ts == World::kNoSlot || a.other == m.id) {
+        if (m.vehicle || m.vehicle_like() || ts == World::kNoSlot || a.other == m.id) {
             return false;
         }
         a.target = world_.position(ts);
+        // TARGET_USE can take the engineer indoors to reach a switch (the oil rig in Mission 12).
+        if (m.house && !in_building(m.house, a.target, false)) return false;
         if (const auto* crossing = failed_crossing(a.other)) {
             a.timer = 10;
             a.rounds = crossing->event;
+        } else if (const auto lamp = freeplay_.failed_traffic_lights.find(a.other);
+                   lamp != freeplay_.failed_traffic_lights.end()) {
+            a.rounds = lamp->second;
+            a.timer = 10;
         } else if (const auto& fault = freeplay_.electrical; fault && !fault->repaired && fault->box == a.other) {
             a.timer = 4;
             a.rounds = fault->event;
@@ -403,9 +413,11 @@ void Simulation::order_step(Mover& m, Action& a) {
         break;
     case OrderKind::Repair: {
         const auto slot = world_.slot(a.other);
-        if (slot == World::kNoSlot || world_.kind(slot) != ObjectKind::Vehicle ||
-            (world_.flags(slot) & (kHidden | kUnplaced)) || fire_.destroyed(a.other) ||
-            fire_.exploded(a.other) || fire_.energy(a.other) <= 0) {
+        const auto lamp = freeplay_.failed_traffic_lights.find(a.other);
+        const bool traffic_light = lamp != freeplay_.failed_traffic_lights.end() && lamp->second == a.rounds;
+        if (slot == World::kNoSlot || (world_.flags(slot) & (kHidden | kUnplaced)) ||
+            fire_.destroyed(a.other) || fire_.exploded(a.other) ||
+            (!traffic_light && (world_.kind(slot) != ObjectKind::Vehicle || fire_.energy(a.other) <= 0))) {
             finish_action(m, false);
             break;
         }
@@ -424,7 +436,9 @@ void Simulation::order_step(Mover& m, Action& a) {
             }
             play(1, "putobj", kPutToolbag);
         } else if (a.phase == 3) {
-            if (fire_.energy(a.other) > fire_.max_energy(a.other)) play(4, "putobj", kPutToolbag);
+            if (traffic_light || fire_.energy(a.other) > fire_.max_energy(a.other)) {
+                play(4, "putobj", kPutToolbag);
+            }
         } else {
             a.timer -= dt_;
             if (a.timer <= 0.00001f) {
@@ -442,7 +456,10 @@ void Simulation::order_step(Mover& m, Action& a) {
             }
         }
         // The vehicle gains energy throughout setup, work and cleanup, including above maximum.
-        fire_.set_value(world_, a.other, {}, FireValue::Energy, fire_.energy(a.other) + kRepairGain, fire_events_);
+        if (!traffic_light) {
+            fire_.set_value(world_, a.other, {}, FireValue::Energy, fire_.energy(a.other) + kRepairGain,
+                            fire_events_);
+        }
         break;
     }
     case OrderKind::ScoutHouse: {
@@ -614,6 +631,11 @@ void Simulation::order_step(Mover& m, Action& a) {
         }
         if (distance_xy(pos, world_.position(ts)) <= a.value || m.next >= m.route.size() || walk(m, 1)) {
             // Where the walk grid ends short of the object (a switch on a wall) it is used from there.
+            if (a.phase == 0 && a.timer > 0 && m.equipment == model::kEquipThwCase) {
+                a.phase = 1;
+                a.path = animation_index("useobjmidloop");
+                ++m.anim_serial;
+            }
             m.route.clear();
             m.next = 0;
             m.speed = 0;

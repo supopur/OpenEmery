@@ -201,6 +201,7 @@ bool restriction_allows(const sim::Simulation& sim, const CommandInfo& c, sim::O
     }
     // RESTRICT_* to the OF_* flag the target needs (values from Em4.exe's dictionary).
     constexpr std::pair<std::uint32_t, std::uint32_t> kNeedsFlag[] = {
+        {2, 4},                 // USABLE
         {4, 8},                 // BULLDOZABLE
         {8, 16},                // TRANSPORTABLE
         {16, 64},               // ACCESSIBLE

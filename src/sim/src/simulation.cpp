@@ -2928,10 +2928,15 @@ void Simulation::remove_finished_action(Mover& m, std::size_t index, bool succes
         negotiate_hostages(done.other);
         negotiate_window_rescue(done.other);
     }
-    if (success && done.type == Action::Type::Order && static_cast<OrderKind>(done.mode) == OrderKind::Use &&
-        done.rounds > 0) {
+    if (success && done.type == Action::Type::Order && done.rounds > 0 &&
+        (static_cast<OrderKind>(done.mode) == OrderKind::Use ||
+         static_cast<OrderKind>(done.mode) == OrderKind::Repair)) {
         if (auto* crossing = failed_crossing(done.other); crossing && crossing->event == done.rounds) {
             crossing->repaired = true;
+        } else if (const auto lamp = freeplay_.failed_traffic_lights.find(done.other);
+                   lamp != freeplay_.failed_traffic_lights.end() && lamp->second == done.rounds) {
+            // A second worker finishing late cannot repair a new failure at the same lamp.
+            repair_traffic_light(done.other);
         } else if (const auto& fault = freeplay_.electrical;
                    fault && fault->box == done.other && fault->event == done.rounds) {
             disarm_electrical_box();
@@ -8215,6 +8220,7 @@ void Simulation::write_pose(const Mover& m, ObjectState& s) const {
                    (a.type == Action::Type::Order &&
                     ((a.mode == static_cast<std::uint8_t>(OrderKind::PickUp) && a.phase >= 2) ||
                      (a.mode == static_cast<std::uint8_t>(OrderKind::ScoutHouse) && a.phase != 0) ||
+                     (a.mode == static_cast<std::uint8_t>(OrderKind::Use) && a.phase != 0) ||
                      (a.mode == static_cast<std::uint8_t>(OrderKind::Repair) && a.phase != 0)))) {
             s.animation = a.path; // InterruptAnim: shown while it is at the front
         }

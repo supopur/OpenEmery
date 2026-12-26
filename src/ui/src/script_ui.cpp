@@ -752,6 +752,13 @@ void ScriptUi::apply_dialog(Dialog& d, const model::Widget& w) {
     std::size_t k = 0;
     float min_x = layout_width_, min_y = layout_height_, max_x = 0.0f, max_y = 0.0f;
     bool any = false;
+    const auto include = [&](const render::UiRect& rect) {
+        min_x = std::min(min_x, rect.x0);
+        min_y = std::min(min_y, rect.y0);
+        max_x = std::max(max_x, rect.x1);
+        max_y = std::max(max_y, rect.y1);
+        any = true;
+    };
     for (const int c : p.node(0).children) {
         const render::UiRect r = d.home[k++];
         const float cx = d.x + (r.x0 + r.x1) * 0.5f, cy = d.y + (r.y0 + r.y1) * 0.5f;
@@ -760,11 +767,19 @@ void ScriptUi::apply_dialog(Dialog& d, const model::Widget& w) {
         const render::UiRect placed{r.x0 + ox, r.y0 + oy, r.x1 + ox, r.y1 + oy};
         p.set_rect(c, placed);
         if (p.node(c).visible && r.x0 < 1024.0f && r.y0 < 768.0f) {
-            min_x = std::min(min_x, placed.x0);
-            min_y = std::min(min_y, placed.y0);
-            max_x = std::max(max_x, placed.x1);
-            max_y = std::max(max_y, placed.y1);
-            any = true;
+            // Empty padding on a container may extend off screen. Montana's dispatch
+            // buttons line up with the navigator only if we clamp the controls themselves.
+            const auto& node = p.node(c);
+            if (node.element->kind == model::UiKind::Box && !node.element->look.image &&
+                (placed.x1 > layout_width_ || placed.y1 > layout_height_)) {
+                for (const int child : node.children) {
+                    const auto& part = p.node(child);
+                    if (part.visible && part.rect.x0 - ox < 1024 && part.rect.y0 - oy < 768)
+                        include(part.rect);
+                }
+            } else {
+                include(placed);
+            }
         }
     }
     if (any) {

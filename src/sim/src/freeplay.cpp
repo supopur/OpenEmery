@@ -39,6 +39,7 @@ bool rail_vehicle(const model::CompatRules& compat, const World& world, const Mo
     }
 }
 
+constexpr std::uint32_t kUsable = 4u; // OF_USABLE
 constexpr std::string_view kBreakdown = "EFPEventCivilcarDefect";
 constexpr std::uint32_t kTransportable = 16u; // OF_TRANSPORTABLE
 constexpr std::string_view kAccident = "EFPEventCarAccident";
@@ -391,6 +392,9 @@ bool Simulation::apply_freeplay(const CommandMessage& msg) {
         freeplay_.incidents.erase(c->id);
         freeplay_.flash_fires.erase(c->id);
         freeplay_.casualties.erase(c->id);
+        if (it->type == "EFPEventTrafficLightFailure") {
+            repair_traffic_light(it->target);
+        }
         freeplay_.active_events.erase(it);
         return true;
     }
@@ -625,6 +629,13 @@ void Simulation::update_freeplay() {
                 apply(CommandMessage{kSystemPlayer,
                                      cmd::SetPersonBehaviour{ev.target, cmd::BehaviourSetting::Fleeing,
                                                              0, true, {}}});
+            }
+        } else if (ev.type == "EFPEventTrafficLightFailure") {
+            if (!world_.exists(ev.target) || fire_.destroyed(ev.target)) {
+                resolved = true;
+                success = false;
+            } else if (!freeplay_.failed_traffic_lights.contains(ev.target)) {
+                resolved = true;
             }
         } else if (!world_.exists(ev.target)) {
             resolved = true;
@@ -1087,7 +1098,34 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def) {
         return world_.exists(id) ? id : kNoObject;
     };
 
-    if (def.name == "EFPEarthquake") {
+    if (def.name == "EFPEventTrafficLightFailure") {
+        std::vector<ObjectId> lamps;
+        for (const Signal& s : signals_) {
+            for (const SignalGroup& g : s.groups) {
+                for (const ObjectId id : g.lamps) {
+                    const std::uint32_t slot = world_.slot(id);
+                    if (slot == World::kNoSlot || (world_.flags(slot) & (kHidden | kUnplaced)) ||
+                        fire_.destroyed(id) || fire_.is_burning(id) || (object_flags(id) & kUsable) ||
+                        std::ranges::find(freeplay_.active_events, id, &ActiveFreeplayEvent::target) !=
+                            freeplay_.active_events.end()) {
+                        continue;
+                    }
+                    lamps.push_back(id);
+                }
+            }
+        }
+        if (!lamps.empty()) {
+            target = lamps[rng_index(freeplay_.rng, lamps.size())];
+            pos = world_.position(world_.slot(target));
+            if (const auto id = announce_freeplay_event(def, target, pos)) {
+                freeplay_.failed_traffic_lights.emplace(target, id);
+                apply(CommandMessage{kSystemPlayer,
+                                     cmd::SetObjectFlags{target, object_flags(target) | kUsable}});
+                apply(CommandMessage{kSystemPlayer, cmd::SetLight{target, LightKind::TrafficLight, 0}});
+            }
+            return;
+        }
+    } else if (def.name == "EFPEarthquake") {
         start_earthquake(def);
         return;
     } else if (is_fire_event(def.name)) {

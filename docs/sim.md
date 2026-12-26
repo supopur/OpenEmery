@@ -521,6 +521,13 @@ other choices in the same group. The client treats literal `\n` in text override
 as line breaks, preserving the original string for script reads. Button sounds and
 text edits remain open.
 
+The navigator starts expanded. The client reports its collapsed state independently
+of script visibility so a script can hide and restore it in photo mode. This matters
+for Montana 2.5, which checks `IsNavigatorWindowOpen` once at startup, sometimes
+before the first client report. Its dispatch dialog has a box that extends below
+the screen. The client clamps the visible controls inside such a box so empty
+padding does not shift the service buttons away from the navigator.
+
 Panels, buttons, lists and bars that scripts make (`namespace OEUI`,
 [modding/openemery-api.md](modding/openemery-api.md)). `ScriptUiTable` (`oe/sim/script_ui.hpp`)
 in the `World` holds them as trees; an element is a `model::Widget` (format-free, no layout)
@@ -3217,6 +3224,14 @@ Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy
   where the terrain types are available. Civilian drivers brake at its edge.
   The arms reopen and the lamps go dark when the train clears the route.
   The engine uses the map's original terrain when reopening a crossing.
+- **Traffic light failure** (`EFPEventTrafficLightFailure`). The director
+  chooses a visible, intact lamp in a signal group, excluding burning lamps,
+  active event targets and objects already marked usable. The lamp stays dark
+  through phase changes and gains `OF_USABLE`. The base engineer's `Use` takes
+  ten seconds (an OpenEmery estimate, as for crossings). Interrupted work
+  leaves the call open. Completion removes the flag and restores the current
+  signal colour. The other lamps and vehicle routing keep their normal phases.
+  A script can also close the event or queue a direct repair.
 - **Railway crossing failure** (`EFPEventRailwayCrossingFailure`). The director
   draws a train and then a pair. It cannot fail a crossing during a run. The
   call points to side A. Both lamps show yellow and both arms stay open and
@@ -3590,6 +3605,14 @@ even when callbacks are disabled. Scripts ask
 `Activate`/`DeactivateTrigger`; the virtual-object forms ask the same of a virtual
 object's area. `PushActionUse` walks a person to an object and waits for
 the duration supplied by `OnPreAction` before reporting completion.
+If the approach took the worker into a building, the target must lie in its
+footprint. This lets the engineer operate Mission 12's indoor oil switch.
+An engineer with a tool case plays `useobjmidloop` during that wait.
+`RESTRICT_USABLE` requires `OF_USABLE` on the individual target even when
+another object has enabled the command. In Montana 2.5 the sparks and electrical
+box share a position. Only the box accepts the order. The mission sets a
+15-second duration and its post-action callback queues `Use` with child ID 99
+to clear the fault, remove the sparks and update the objective.
 See [mission parameters](mission-parameters.md) for the writable slots.
 
 During a cut scene the script host calls `UpdateCutScene` after the regular update.

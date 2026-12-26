@@ -487,6 +487,8 @@ TEST_CASE("navigator script functions reach the interface state") {
         n.window_open = n.fire_window_open = true;
     });
     CHECK(truthy(host.call_function(*id, "Selected")));
+    CHECK_FALSE(truthy(host.call_function(*id, "Open"))); // still hidden
+    change_navigator([](NavigatorState& n) { n.hidden = false; });
     CHECK(truthy(host.call_function(*id, "Open")));
     reset_navigator();
     CHECK_FALSE(navigator_state().hidden);
@@ -667,7 +669,7 @@ TEST_CASE("command dispatch: a pressed button runs on its own unit when its Chec
 TEST_CASE("command dispatch: SetRestrictions filters targets before CheckTarget") {
     sim::SimSetup setup;
     model::UnitPrototype man, crate, cart;
-    man.commands = {"Drag", "Arrest", "Plain"};
+    man.commands = {"Drag", "Arrest", "Plain", "Use"};
     cart.object_flags = 32; // OF_PULLABLE
     setup.units.emplace("man.e4p", man);
     setup.units.emplace("crate.e4p", crate);
@@ -691,7 +693,7 @@ TEST_CASE("command dispatch: SetRestrictions filters targets before CheckTarget"
     std::string text;
     for (const auto& [name, restriction] :
          {std::pair{"Drag", "RESTRICT_PULLABLE"}, {"Arrest", "RESTRICT_NOTARRESTED | RESTRICT_NOTINJURED"},
-          {"Plain", "RESTRICT_NOTBURNING"}}) {
+          {"Plain", "RESTRICT_NOTBURNING"}, {"Use", "RESTRICT_USABLE"}}) {
         text += std::string("object ") + name + " : CommandScript {\n  " + name + "() { SetRestrictions(" +
                 restriction + "); }\n  bool CheckTarget(GameObject *c, Actor *t, int i) { return true; }\n" +
                 "  void PushActions(GameObject *c, Actor *t, int i) {}\n};\n";
@@ -704,6 +706,9 @@ TEST_CASE("command dispatch: SetRestrictions filters targets before CheckTarget"
     CHECK_FALSE(takes("Drag", box));
     CHECK(takes("Drag", sim::kNoObject)); // the bare ground is left to CheckTarget
     CHECK(takes("Plain", box));
+    sim.execute(sim::cmd::SetObjectFlags{box, 4}); // OF_USABLE
+    CHECK(takes("Use", box));
+    CHECK_FALSE(takes("Use", wagon));
     CHECK(takes("Arrest", other));
     sim.execute(sim::cmd::InjurePerson{other});
     CHECK_FALSE(takes("Arrest", other));

@@ -1,5 +1,6 @@
 // The game server with clients over local connections (docs/multiplayer.md).
 
+#include "oe/codec/dialog.hpp"
 #include "oe/model/ui.hpp"
 #include "oe/net/client.hpp"
 #include "oe/server/mod_config.hpp"
@@ -977,8 +978,9 @@ TEST_CASE("server: a mod's siren command reaches every client as a looping sound
 
 namespace {
 
-std::unique_ptr<server::GameServer> mod_server(vfs::Vfs& vfs, const char* mod_dir, const char* map,
-                                               bool multiplayer, std::vector<std::string>* errors,
+std::unique_ptr<server::GameServer> mod_server(vfs::Vfs& vfs, const std::filesystem::path& mod_dir,
+                                               const char* map, bool multiplayer,
+                                               std::vector<std::string>* errors,
                                                std::uint32_t seed, bool traffic = false) {
     std::filesystem::path game = std::getenv("OE_GAME_DIR");
     if (std::filesystem::is_directory(game / "Data"))
@@ -1013,7 +1015,122 @@ std::unique_ptr<server::GameServer> freeplay_mod(vfs::Vfs& vfs, const char* mod_
                       multiplayer, errors, seed);
 }
 
+std::filesystem::path montana_dir() {
+    const auto* game = std::getenv("OE_GAME_DIR");
+    if (!game) return {};
+    const auto* mods = std::getenv("OE_MODS_DIR");
+    const auto root = mods ? std::filesystem::path(mods)
+                           : std::filesystem::path(game).parent_path().parent_path() / "mods";
+    for (const char* name : {"Montana", "Montana Mod 2.5 Public"}) {
+        const auto dir = root / name;
+        if (std::filesystem::exists(dir / "Maps/00_missionscript_freeplay.e4m")) return dir;
+    }
+    return {};
+}
 } // namespace
+
+TEST_CASE("server: Montana dispatches an engineer and clears the electric box call" *
+          doctest::skip(montana_dir().empty())) {
+    vfs::Vfs files;
+    std::vector<std::string> errors;
+    auto game = mod_server(files, montana_dir(), "Maps/00_missionscript_freeplay.e4m", false, &errors, 42);
+    Player host(*game, "host", true);
+    auto& s = game->simulation();
+    const auto& world = s.world();
+    // Mission initialization runs before the first navigator report.
+    step(*game, {&host}, 6);
+    auto click = [&](std::string_view dialog, std::string_view button) {
+        CAPTURE(button);
+        REQUIRE(host.state().script_ui);
+        const auto& widgets = host.state().script_ui->widgets;
+        const auto panel = std::ranges::find_if(widgets, [&](const model::Widget& w) {
+            return w.kind == model::WidgetKind::Dialog && w.icon.ends_with(dialog);
+        });
+        REQUIRE(panel != widgets.end());
+        const auto read = [&](std::string_view path) -> std::optional<Bytes> {
+            auto bytes = files.read(path);
+            if (!bytes) return {};
+            return std::move(*bytes);
+        };
+        const auto layout = codec::load_dialog(panel->icon, read);
+        REQUIRE(layout);
+        int node = -1;
+        const auto find = [&](auto& visit, const model::UiElement& e) -> bool {
+            ++node;
+            if (e.id == button) return true;
+            for (const auto& child : e.children)
+                if (visit(visit, child)) return true;
+            return false;
+        };
+        REQUIRE(find(find, layout->dialog.root));
+        host.client->command(sim::cmd::UiInput{panel->id, model::UiInputKind::Click, node});
+        step(*game, {&host}, 2);
+    };
+    const auto dispatch = [&](const char* button, const char* name) {
+        CAPTURE(name);
+        click("VehicleMenuButtons.xml", button);
+        const auto id = world.find_by_name(name);
+        REQUIRE(id);
+        REQUIRE(selected(host, id));
+        return id;
+    };
+    dispatch("btnOpenVehicleMenuFD", "mpfd_dispatcher");
+    dispatch("btnOpenVehicleMenuEMS", "ems_dispatcher");
+    dispatch("btnOpenVehicleMenuPD", "mppd_dispatcher");
+    const auto police = world.find_by_name("police_station_controlpanel");
+    REQUIRE(police);
+    // Use Montana's own debug dialog to choose technical incident 1.
+    host.client->send(net::Order{{police}, "DebugScript", {}, true, 0});
+    step(*game, {&host}, 2);
+    for (int i = 0; i < 4; ++i) click("DebugMenu.xml", "btnDebugCallTypeUp");
+    click("DebugMenu.xml", "btnSubEventUp");
+    click("DebugMenu.xml", "btnOkDebug");
+    REQUIRE(s.has_mission_objective("OBJECTIVE_EBOX"));
+    const auto sparks = world.find_by_name("eBoxParticle");
+    REQUIRE(sparks);
+    const sim::ObjectId box{static_cast<std::uint32_t>(world.user_data(world.slot(sparks)))};
+    REQUIRE(world.exists(box));
+    const auto position = world.position(world.slot(box));
+    const auto tec = dispatch("btnOpenVehicleMenuTEC", "tec_dispatcher");
+    net::Click ground{};
+    ground.position = position;
+    host.client->send(net::Order{{tec}, "PcmdCallEngineer", ground});
+    step(*game, {&host}, 2);
+    const auto van = world.find_by_name("EngineerTruck01");
+    REQUIRE(world.mover(van));
+    REQUIRE(world.mover(van)->passengers.size() == 1);
+    const auto engineer = world.mover(van)->passengers.front();
+    // Skip travel, but use the actual passenger, exit command and scenery click.
+    s.execute(sim::cmd::ClearActions{van});
+    s.execute(sim::cmd::SetHidden{van, false});
+    auto at = position;
+    at.x -= 400;
+    s.execute(sim::cmd::SetPosition{van, at});
+    host.client->send(net::Order{{van}, "EmptyCar", {}, true, 0});
+    step(*game, {&host}, 2);
+    for (int i = 0; i < 100 && world.mover(engineer)->vehicle; ++i) s.tick();
+    REQUIRE_FALSE(world.mover(engineer)->vehicle);
+    net::Click target{};
+    target.scenery = true;
+    target.position = target.floor = position;
+    target.target = sparks;
+    target.behind = {box};
+    host.client->send(net::Order{{engineer}, "", target});
+    step(*game, {&host}, 2);
+    const auto& actions = world.mover(engineer)->actions;
+    REQUIRE(std::ranges::any_of(actions, [&](const sim::Action& a) {
+        return a.type == sim::Action::Type::Order && a.mode == static_cast<unsigned>(sim::OrderKind::Use) &&
+               a.other == box;
+    }));
+    // Give the engineer time to walk and work, then allow the mission's interval timer to close the call.
+    for (int i = 0; i < 1200 && s.has_mission_objective("OBJECTIVE_EBOX"); ++i) s.tick();
+    for (const auto& error : errors) MESSAGE(error);
+    CHECK(errors.empty());
+    CHECK_FALSE(s.has_mission_objective("OBJECTIVE_EBOX"));
+    CHECK_FALSE(world.exists(sparks));
+    CHECK((s.object_flags(box) & 4u) == 0);
+    CHECK_FALSE(world.find_command(world.slot(box), "DummyIsCalloutObj"));
+}
 
 TEST_CASE("server: DSI siren switches on the selected vehicle and the arrow dispatches a staffed van" *
           doctest::skip(!std::getenv("OE_GAME_DIR") || !std::getenv("OE_DSI_DIR"))) {

@@ -290,6 +290,7 @@ struct FreeplayState {
     // (docs/sim.md "Free play calls close only when they are over"). Kept by the server only.
     std::set<std::int32_t> burn_seen;
     std::map<std::int32_t, double> opened;
+    std::map<ObjectId, std::int32_t> failed_traffic_lights; // lamp -> event id
 
     void init(const model::FreeplayParams& params, std::uint32_t fallback_seed) {
         rng.seed(params.seed != 0 ? params.seed : (fallback_seed != 0 ? fallback_seed : 1u));
@@ -334,6 +335,7 @@ struct FreeplayState {
         died.clear();
         burn_seen.clear();
         opened.clear();
+        failed_traffic_lights.clear();
     }
 };
 

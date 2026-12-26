@@ -1324,6 +1324,7 @@ class Simulation {
     std::vector<Signal> signals_;
     void build_signals(const model::Map& map);
     void show_signal(const Signal& s);
+    void repair_traffic_light(ObjectId id);
     void update_signals();
     // How far ahead of `nose` the nearest stop line is that shows stop (1e30: none within
     // `reach`); a yellow one nearer than `comfortable` is driven over.

@@ -76,7 +76,7 @@ struct NavigatorState {
     bool notice_ok = false;
     int instruction_id = 0;
     // Set by the interface.
-    bool window_open = false;      // IsNavigatorWindowOpen: the navigator is not collapsed
+    bool window_open = true;       // The HUD starts expanded, before its first client report.
     bool fire_window_open = false; // IsFireDepartmentWindowOpen: the fire tab's vehicle list shows
     std::string selected_vehicle;  // IsFireDepartmentVehicleSelected: the unit id last picked in the list
 

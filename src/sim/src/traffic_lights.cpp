@@ -166,11 +166,28 @@ void Simulation::show_signal(const Signal& s) {
                                   : s.step == 1                     ? kLampYellow
                                                                     : kLampGreen;
         for (const ObjectId id : g.lamps) {
-            if (world_.slot(id) != World::kNoSlot) {
+            if (world_.slot(id) != World::kNoSlot && !freeplay_.failed_traffic_lights.contains(id)) {
                 LightState& l = world_.edit_lights(id);
                 const std::uint16_t before = l.groups();
                 l.traffic = lamp;
                 l.switched(before, tick_);
+            }
+        }
+    }
+}
+
+void Simulation::repair_traffic_light(ObjectId id) {
+    if (!freeplay_.failed_traffic_lights.erase(id)) {
+        return;
+    }
+    if (!world_.exists(id)) return;
+    constexpr std::uint32_t kUsable = 4u;
+    apply(CommandMessage{kSystemPlayer, cmd::SetObjectFlags{id, object_flags(id) & ~kUsable}});
+    for (const Signal& s : signals_) {
+        for (const SignalGroup& g : s.groups) {
+            if (std::ranges::find(g.lamps, id) != g.lamps.end()) {
+                show_signal(s);
+                return;
             }
         }
     }

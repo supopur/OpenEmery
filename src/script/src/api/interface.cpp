@@ -146,7 +146,10 @@ void ScriptInterface::BlinkFireDepartmentVehicle(const char* unit, bool on) {
         if (!on && it != v.end()) v.erase(it);
     });
 }
-bool ScriptInterface::IsNavigatorWindowOpen() { return script::navigator_state().window_open; }
+bool ScriptInterface::IsNavigatorWindowOpen() {
+    const auto state = script::navigator_state();
+    return !state.hidden && state.window_open;
+}
 bool ScriptInterface::IsFireDepartmentWindowOpen() { return script::navigator_state().fire_window_open; }
 bool ScriptInterface::IsFireDepartmentVehicleSelected(const char* unit) {
     return script::same_id(script::navigator_state().selected_vehicle, unit);

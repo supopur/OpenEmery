@@ -451,3 +451,31 @@ TEST_CASE("script ui: dialog element ids match case-insensitively and off-screen
     REQUIRE_FALSE(list.vertices.empty());
     CHECK(list.vertices.front().y >= 128.0f + 81.0f);
 }
+
+TEST_CASE("script ui: a bottom toolbar stays aligned when its box has trailing padding") {
+    TestResources res;
+    ui::ScriptUi ui(res);
+    ui.set_dialog_loader([](const std::string&) {
+        model::UiDialog d;
+        d.root.kind = model::UiKind::Dialog;
+        auto& box = d.root.children.emplace_back();
+        box.kind = model::UiKind::Box;
+        box.x = 20;
+        box.y = 620;
+        box.width = 120;
+        box.height = 190;
+        auto& button = box.children.emplace_back();
+        button.kind = model::UiKind::Button;
+        button.y = 110;
+        button.width = 100;
+        button.height = 30;
+        return d;
+    });
+    auto w = widget(9, 0, model::WidgetKind::Dialog);
+    w.icon = "toolbar";
+    const auto v = view({w});
+    const auto clicks = click(ui, v, {20, 730, 120, 760}, 1);
+    REQUIRE(clicks.size() == 1);
+    CHECK(clicks.front().value == 2);
+    CHECK(click(ui, v, {20, 688, 120, 718}, 1).empty());
+}

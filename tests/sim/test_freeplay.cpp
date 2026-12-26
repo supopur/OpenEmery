@@ -2351,3 +2351,74 @@ TEST_CASE("sim freeplay: a natural noon pays earnings once up to the budget cap"
     capped.tick();
     CHECK(capped.money() == 75000);
 }
+
+TEST_CASE("sim freeplay: traffic light failure disables a signal lamp and resolves when repaired") {
+    auto setup = make_freeplay_setup(11);
+    setup.freeplay_params->events.front().name = "EFPEventTrafficLightFailure";
+
+    Simulation without_lights(test::flat_map(), setup);
+    for (int i = 0; i < 40; ++i) {
+        without_lights.tick();
+    }
+    CHECK(without_lights.freeplay_events().empty());
+
+    model::Map map = test::flat_map();
+    for (int i = 0; i < 2; ++i) {
+        model::MapEntity line;
+        line.kind = model::MapEntityKind::VirtualObject;
+        line.name = "traffic_1_" + std::to_string(i);
+        line.area.emplace();
+        const float y = i == 0 ? -100.f : 100.f;
+        line.area->points = {{-200, y, 0}, {200, y, 0}, {200, y + 20, 0}, {-200, y + 20, 0}};
+        map.entities.push_back(line);
+
+        model::MapObject lamp;
+        lamp.kind = model::MapObjectKind::Object;
+        lamp.id = static_cast<std::uint32_t>(i + 1);
+        lamp.name = "traffic_1_" + std::to_string(i) + "_15";
+        lamp.position = {0, y, 0};
+        map.objects.push_back(lamp);
+    }
+
+    Simulation sim(map, setup);
+    for (int i = 0; i < 200 && sim.freeplay_events().empty(); ++i) {
+        sim.tick();
+    }
+    REQUIRE(sim.freeplay_events().size() == 1);
+    sim.execute(cmd::SetEventFrequency{0.0f});
+    CHECK(sim.freeplay_events()[0].type == "EFPEventTrafficLightFailure");
+    const ObjectId lamp = sim.freeplay_events()[0].target;
+    CHECK((lamp == ObjectId{1} || lamp == ObjectId{2}));
+    CHECK(sim.world().lights(lamp).traffic == 0);
+    CHECK((sim.object_flags(lamp) & 4u) != 0);
+
+    const Vec3 lamp_pos = sim.world().position(sim.world().slot(lamp));
+    const ObjectId engineer = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "engineer", lamp_pos, 0, kHostPlayer});
+    cmd::PushOrder order;
+    order.object = engineer;
+    order.target = lamp;
+    SUBCASE("a scripted repair") {
+        order.kind = OrderKind::Repair;
+        sim.execute(order);
+        run_rescue(sim, 6);
+    }
+    SUBCASE("the engineer must finish using the light") {
+        order.kind = OrderKind::Use;
+        sim.execute(order);
+        run_rescue(sim, 9);
+        sim.execute(cmd::ClearActions{engineer});
+        run_rescue(sim, 12);
+        REQUIRE(sim.freeplay_events().size() == 1);
+        CHECK(sim.world().lights(lamp).traffic == 0);
+        CHECK((sim.object_flags(lamp) & 4u) != 0);
+        sim.execute(order);
+        run_rescue(sim, 11);
+    }
+    CHECK(sim.freeplay_events().empty());
+    CHECK(sim.freeplay_score() == 120);
+    CHECK((sim.object_flags(lamp) & 4u) == 0);
+    CHECK(sim.world().lights(lamp).traffic != 0);
+    REQUIRE(sim.freeplay_tasks().size() == 1);
+    CHECK(sim.freeplay_tasks()[0].state == TaskState::Complete);
+}

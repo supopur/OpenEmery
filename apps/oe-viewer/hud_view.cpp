@@ -1351,7 +1351,7 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
         hud_->open_service(model::Service::Count);
     }
     // What scripts ask of the navigator, and what they may read back.
-    sim.report_navigator({!hud_->collapsed(ui::Hud::Part::Navigator) && !data.navigator_hidden,
+    sim.report_navigator({!hud_->collapsed(ui::Hud::Part::Navigator),
                           hud_->open_service() == model::Service::Fire, hud_->info_unit(),
                           hud_->open_service() == model::Service::Ambulance, 0, false,
                           !hud_->collapsed(ui::Hud::Part::Basewindow) && hud_->message_tab() == 0,
