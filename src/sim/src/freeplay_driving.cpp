@@ -50,7 +50,7 @@ void Simulation::start_vehicle_crime(const model::FreeplayEventDef& def) {
         ObjectId thief, car;
         std::size_t count = 0;
         for (const auto& p : persons_.all()) {
-            if ((freeplay_.track && freeplay_.track->person == p.id) || !event_civilian(p.id)) continue;
+            if (freeplay_.reserved_for_rescue(p.id) || !event_civilian(p.id)) continue;
             const auto* prototype = unit(p.id);
             if (!prototype || std::ranges::none_of(list->second, [&](const auto& label) {
                     return same_command_name(prototype->label, label);
@@ -160,7 +160,7 @@ void Simulation::start_getaway_route(std::int32_t event, ObjectId car, ObjectId 
                                                             false, false, {}});
 }
 
-bool Simulation::dead_suspect_removed(ObjectId suspect, double& fail_at) {
+bool Simulation::remove_dead_after_delay(ObjectId suspect, double& fail_at) {
     const auto* m = world_.mover(suspect);
     const auto* p = persons_.find(suspect);
     if (!m || !p) return true;
@@ -204,7 +204,7 @@ bool Simulation::getaway_finished(FreeplayState::Getaway& scene, bool& success) 
     if (p->dead) {
         scene.captured = false;
         success = false;
-        return dead_suspect_removed(scene.driver, scene.fail_at);
+        return remove_dead_after_delay(scene.driver, scene.fail_at);
     }
     if (p->arrested || (m->vehicle && m->vehicle != scene.car && is_player_unit(m->vehicle))) {
         scene.captured = true;

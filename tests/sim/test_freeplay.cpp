@@ -7,6 +7,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <cmath>
 #include <set>
 
 using namespace oe;
@@ -805,6 +806,306 @@ TEST_CASE("sim freeplay: a relocated prop burns at the incident and a smoking ma
         CHECK(bool(snap.find(marker)->flags & kSmoking) == (value > 0));
         CHECK_FALSE(sim.fire().is_burning(marker));
     }
+}
+
+namespace {
+void run_rescue(Simulation& sim, float seconds) {
+    for (int i = 0; i < static_cast<int>(std::lround(seconds / sim.dt())); ++i) sim.tick();
+}
+
+model::Map riverside() {
+    auto map = test::flat_map();
+    test::set_area(map, 0, 120, 255, 135, 253);
+    auto& path = map.entities.emplace_back();
+    path.kind = model::MapEntityKind::Path;
+    path.name = "Drowning02";
+    path.points = {{0, 600, 0}, {0, 200, 0}};
+    return map;
+}
+
+model::Map upper_window() {
+    auto map = test::flat_map();
+    auto& house = map.objects.emplace_back();
+    house.id = 1;
+    house.name = "home";
+    house.prototype = "house";
+    house.kind = model::MapObjectKind::OpenHouse;
+    house.bounds = {{-200, -200, 0}, {200, 200, 15}};
+    auto& marker = map.objects.emplace_back();
+    marker.id = 2;
+    marker.name = "Person_Suicide_Window";
+    marker.prototype = "marker";
+    marker.kind = model::MapObjectKind::Person;
+    marker.position = {190, 0, 300};
+    return map;
+}
+
+SimSetup window_setup() {
+    auto setup = make_freeplay_setup(9, 0, 100000);
+    auto& fp = *setup.freeplay_params;
+    auto& def = fp.events.front();
+    def.name = "EFPEventSuicideWindow";
+    def.params = {{"WaitingTime", "10"}, {"WaitingTimeIncrease", "5"}, {"ChanceChangeMind", "100"}};
+    fp.cleanup.wait_min = 2;
+    fp.event_scores["SuicideWindow"] = 80;
+    setup.units["house"].doors = {{{200, 0, 0}, model::DoorUse::None, true, {}, {}, 1}};
+    setup.units["house"].jumppad_target = Vec3{500, 0, 0};
+    setup.units["visitor"].person.emplace();
+    setup.compat.lists["window_civilians"] = {"unavailable", "visitor"};
+    setup.compat.deployed_jumppad = "cushion";
+    return setup;
+}
+} // namespace
+
+TEST_CASE("sim freeplay: water rescue needs an eligible walker, finite approach and water beyond it") {
+    auto setup = make_freeplay_setup(4, 0, 100000);
+    auto& def = setup.freeplay_params->events.front();
+    def.name = "EFPEventSuicideDrowning";
+    auto map = riverside();
+    auto& path = map.entities.front();
+    Vec3 at{50, 600, 0};
+    bool starts = false;
+    bool pedestrian = true;
+    SUBCASE("no artificial victim") { pedestrian = false; }
+    SUBCASE("an unrelated path") { path.name = "river"; }
+    SUBCASE("no water") { map.cell_grid.clear(); }
+    SUBCASE("a single node") { path.points.resize(1); }
+    SUBCASE("a zero length final leg") { path.points.push_back(path.points.back()); }
+    SUBCASE("a loop never reaches a final node") { path.path_mode = 2; }
+    SUBCASE("outside the default 50 units") { at.x = 51; }
+    SUBCASE("exactly on the boundary") { starts = true; }
+    SUBCASE("a mod increases MaxDistance in metres") {
+        def.params["MaxDistance"] = "2";
+        at.x = 100;
+        starts = true;
+    }
+    Simulation sim(map, setup);
+    const auto person = sim.world().next_id();
+    if (pedestrian) sim.execute(cmd::Spawn{ObjectKind::Person, "", "", at, 0, kNoPlayer});
+    sim.tick();
+    CHECK(sim.freeplay_tasks().empty());
+    if (!pedestrian) {
+        CHECK_FALSE(sim.world().exists(person));
+        return;
+    }
+    const auto* mover = sim.world().mover(person);
+    REQUIRE(mover);
+    CHECK(mover->actions.empty() == !starts);
+    if (!starts) return;
+    CHECK(mover->actions.front().type == Action::Type::FollowPath);
+    sim.execute(cmd::SetEventFrequency{0});
+    sim.execute(cmd::Wait{person, 10, ActionInsert::NewList});
+    run_rescue(sim, 6);
+    CHECK(sim.freeplay_tasks().empty());
+    REQUIRE_FALSE(mover->actions.empty());
+    CHECK(mover->actions.front().type == Action::Type::Wait);
+}
+
+TEST_CASE("sim freeplay: water rescue starts at the bank and stays open through pickup") {
+    auto setup = casualty_setup();
+    auto& fp = *setup.freeplay_params;
+    fp.events.front().name = "EFPEventSuicideDrowning";
+    fp.events.front().average_frequency = 100000;
+    fp.initial_event_wait_duration = 0;
+    fp.cleanup.wait_min = 2;
+    fp.event_scores["SuicideDrowning"] = 70;
+    Simulation sim(riverside(), setup);
+    const auto& w = sim.world();
+    const auto person = w.next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "walker", {0, 600, 0}, 0, kNoPlayer});
+    sim.tick();
+    REQUIRE_FALSE(w.mover(person)->actions.empty());
+    sim.execute(cmd::SetEventFrequency{0});
+    run_rescue(sim, 1);
+    CHECK(sim.freeplay_tasks().empty());
+    for (int i = 0; i < 160 && sim.freeplay_events().empty(); ++i) sim.tick();
+    REQUIRE(sim.freeplay_events().size() == 1);
+    CHECK(sim.freeplay_events().front().target == person);
+    CHECK(sim.freeplay_events().front().position.y == doctest::Approx(200));
+    CHECK_FALSE(sim.persons().find(person)->drowning());
+    run_rescue(sim, 1);
+    REQUIRE(sim.persons().find(person)->drowning());
+    CHECK(sim.persons().find(person)->injured);
+    CHECK(sim.persons().find(person)->reason == InjuryReason::Drown);
+    const auto life = sim.persons().find(person)->life;
+    run_rescue(sim, 1);
+    CHECK(sim.persons().find(person)->life < life);
+    CHECK(sim.inside_water(person));
+    CHECK(w.position(w.slot(person)).y == doctest::Approx(0));
+    SUBCASE("a death fails once after the cleanup delay") {
+        sim.execute(cmd::KillPerson{person, InjuryReason::Drown});
+        run_rescue(sim, 1);
+        CHECK(sim.freeplay_events().size() == 1);
+        run_rescue(sim, 2);
+        CHECK_FALSE(w.exists(person));
+        CHECK(sim.freeplay_events().empty());
+        CHECK(sim.freeplay_score() == -4);
+        CHECK(sim.money() == -70);
+    }
+    SUBCASE("the team takes the survivor to hospital") {
+        const auto team = w.next_id();
+        sim.execute(cmd::Spawn{ObjectKind::Person, "paramedic.e4p", "", {0, 100, 0}, 0, kHostPlayer});
+        sim.execute(cmd::Lift{team, person});
+        run_rescue(sim, 4);
+        REQUIRE(sim.persons().find(person)->carried_by == team);
+        CHECK(sim.persons().find(person)->life < life);
+        CHECK_FALSE(sim.persons().find(person)->drowning());
+        CHECK(sim.persons().find(person)->injured);
+        CHECK(sim.freeplay_events().size() == 1);
+        sim.execute(cmd::SetPersonValue{person, PersonValue::Life, 1000});
+        cmd::PushOrder deliver;
+        deliver.object = team;
+        deliver.kind = OrderKind::PutInBase;
+        sim.execute(deliver);
+        run_rescue(sim, 3);
+        CHECK(sim.freeplay_events().empty());
+        CHECK(sim.freeplay_score() == 4);
+        CHECK(sim.money() == 170);
+    }
+}
+
+TEST_CASE("sim freeplay: window rescue negotiates at the marked house and extends a refusal") {
+    auto setup = window_setup();
+    auto map = upper_window();
+    auto& def = setup.freeplay_params->events.front();
+    enum class Outcome { Missing, Accept, Refuse, Interrupt, WrongHouse };
+    auto outcome = Outcome::Accept;
+    SUBCASE("an ordinary resident cannot be used") {
+        map.objects.back().name = "resident";
+        map.objects.back().position = {};
+        outcome = Outcome::Missing;
+    }
+    SUBCASE("success idles for ten seconds before removal") {}
+    SUBCASE("refusal buys five extra seconds") {
+        def.params["ChanceChangeMind"] = "0";
+        outcome = Outcome::Refuse;
+    }
+    SUBCASE("aborting the negotiation gives no extra time") { outcome = Outcome::Interrupt; }
+    SUBCASE("speaking to a different house has no effect") { outcome = Outcome::WrongHouse; }
+    Simulation sim(map, setup);
+    const auto& w = sim.world();
+    sim.tick();
+    sim.execute(cmd::SetEventFrequency{0});
+    if (outcome == Outcome::Missing) {
+        CHECK(sim.freeplay_events().empty());
+        return;
+    }
+    REQUIRE(sim.freeplay_events().size() == 1);
+    const auto person = sim.freeplay_events().front().target;
+    const auto home = w.find_by_name("home");
+    REQUIRE(home);
+    REQUIRE(w.mover(person)->house == home);
+    CHECK(w.prototype(w.slot(person)) == "visitor");
+    CHECK(w.anim_state(person).animation == "panic");
+    CHECK((sim.object_flags(home) & 1024) != 0);
+    const auto officer = w.next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "", {300, 300, 0}, 0, kHostPlayer});
+    cmd::PushOrder talk;
+    talk.object = officer;
+    talk.kind = OrderKind::Negotiate;
+    talk.target = home;
+    if (outcome == Outcome::WrongHouse) {
+        talk.target = w.next_id();
+        sim.execute(cmd::Spawn{ObjectKind::OpenHouse, "house", "", {800, 0, 0}, 0, kNoPlayer});
+    }
+    sim.execute(talk);
+    run_rescue(sim, 4);
+    if (outcome == Outcome::Interrupt) sim.execute(cmd::ClearActions{officer});
+    run_rescue(sim, 5);
+    REQUIRE(w.exists(person));
+    CHECK(sim.freeplay_tasks().size() == 1);
+    if (outcome == Outcome::Accept) {
+        CHECK(w.anim_state(person).animation == "idle");
+        run_rescue(sim, 8);
+        CHECK(sim.freeplay_events().size() == 1);
+        run_rescue(sim, 2);
+        CHECK(sim.freeplay_score() == 120);
+        CHECK(sim.money() == 80);
+    } else {
+        if (outcome == Outcome::Refuse) {
+            run_rescue(sim, 5);
+            REQUIRE(w.exists(person));
+            CHECK_FALSE(sim.persons().find(person)->dead);
+        }
+        run_rescue(sim, 1.5f);
+        REQUIRE(w.exists(person));
+        CHECK(sim.persons().find(person)->dead);
+        CHECK_FALSE(w.mover(person)->house);
+        CHECK(w.position(w.slot(person)).x == doctest::Approx(340));
+        run_rescue(sim, 2);
+        CHECK(sim.freeplay_score() == -120);
+        CHECK(sim.money() == -80);
+    }
+    CHECK_FALSE(w.exists(person));
+    CHECK((sim.object_flags(home) & 1024) == 0);
+    CHECK(sim.freeplay_events().empty());
+}
+
+TEST_CASE("sim freeplay: window rescue waits for a civilian to be released outside") {
+    auto setup = window_setup();
+    setup.freeplay_params->events.front().params["WaitingTime"] = "2";
+    Simulation sim(upper_window(), setup);
+    const auto& w = sim.world();
+    sim.tick();
+    sim.execute(cmd::SetEventFrequency{0});
+    REQUIRE(sim.freeplay_events().size() == 1);
+    const auto person = sim.freeplay_events().front().target;
+    SUBCASE("a busy civilian does not fall after finishing the action") {
+        sim.execute(cmd::Wait{person, 3, ActionInsert::NewList});
+        run_rescue(sim, 4);
+        REQUIRE(w.exists(person));
+        CHECK(w.mover(person)->actions.empty());
+        CHECK_FALSE(sim.persons().find(person)->dead);
+        CHECK(sim.freeplay_events().size() == 1);
+    }
+    SUBCASE("the rescuer links the civilian before time expires") {}
+    const auto rescuer = w.next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "rescuer", "", {220, 0, 300}, 0, kHostPlayer});
+    sim.execute(cmd::Arrest{rescuer, person, true});
+    run_rescue(sim, 3);
+    REQUIRE(sim.persons().find(person)->led_by == rescuer);
+    CHECK_FALSE(w.mover(person)->house);
+    CHECK(sim.freeplay_events().size() == 1);
+    sim.execute(cmd::Release{rescuer});
+    run_rescue(sim, 2);
+    CHECK_FALSE(sim.persons().find(person)->led_by);
+    CHECK(sim.freeplay_events().empty());
+    CHECK(sim.freeplay_score() == 120);
+    CHECK(sim.persons().find(person)->behaviour == 0);
+}
+
+TEST_CASE("sim freeplay: window rescue waits for pad inflation and landing past the deadline") {
+    auto setup = window_setup();
+    setup.freeplay_params->events.front().params["WaitingTime"] = "2";
+    setup.jump_pad.put_down = 0.5;
+    setup.jump_pad.inflate = 3;
+    Simulation sim(upper_window(), setup);
+    const auto& w = sim.world();
+    const auto home = w.find_by_name("home");
+    sim.execute(cmd::SetObjectFlags{home, sim.object_flags(home) | 1024});
+    sim.tick();
+    sim.execute(cmd::SetEventFrequency{0});
+    REQUIRE(sim.freeplay_events().size() == 1);
+    const auto person = sim.freeplay_events().front().target;
+    const auto firefighter = w.next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "rescuer", "", {500, 0, 0}, 0, kHostPlayer});
+    sim.execute(cmd::SetEquipment{firefighter, model::kEquipJumppad});
+    sim.execute(cmd::UseEquipment{firefighter, home, 0, {}, 1});
+    run_rescue(sim, 1);
+    REQUIRE(sim.house_jumppad(home));
+    sim.execute(cmd::SetPosition{firefighter, {1000, 0, 0}});
+    run_rescue(sim, 2);
+    CHECK_FALSE(sim.persons().find(person)->dead);
+    CHECK(w.mover(person)->house == home);
+    for (int i = 0; i < 50 && w.mover(person)->house; ++i) sim.tick();
+    CHECK_FALSE(w.mover(person)->house);
+    CHECK(sim.freeplay_events().size() == 1);
+    run_rescue(sim, 2);
+    CHECK(sim.freeplay_events().empty());
+    CHECK(sim.freeplay_score() == 120);
+    CHECK((sim.object_flags(home) & 1024) != 0);
+    CHECK(w.position(w.slot(person)).x == doctest::Approx(500));
+    CHECK(sim.persons().find(person)->behaviour == 0);
 }
 
 TEST_CASE("sim freeplay: railway rescue starts on path arrival and responds to negotiation") {

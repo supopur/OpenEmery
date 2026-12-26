@@ -161,6 +161,28 @@ struct FreeplayState {
         double leave_at = 0;
     };
     std::optional<TrackRescue> track;
+    struct WaterRescue {
+        ObjectId person;
+        Vec3 landing;
+        std::uint64_t approach;
+        model::FreeplayEventDef definition;
+        std::int32_t event = 0;
+        double fail_at = -1;
+    };
+    std::optional<WaterRescue> water;
+    bool reserved_for_rescue(ObjectId person) const {
+        return (track && track->person == person) || (water && water->person == person);
+    }
+    struct WindowRescue {
+        ObjectId person, house;
+        std::int32_t event;
+        float chance, extension;
+        double deadline;
+        bool added_megaphone;
+        double leave_at = 0, fail_at = -1;
+    };
+    std::optional<WindowRescue> window;
+    std::vector<ObjectId> window_markers;
     struct RailGate {
         ObjectId arm, lamp;
         std::optional<std::uint32_t> area;
@@ -261,6 +283,9 @@ struct FreeplayState {
         car_theft.reset();
         getaways.clear();
         track.reset();
+        water.reset();
+        window.reset();
+        window_markers.clear();
         trains.clear();
         incidents.clear();
         hail_until = 0;

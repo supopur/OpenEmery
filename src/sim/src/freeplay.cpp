@@ -306,6 +306,11 @@ bool Simulation::apply_freeplay(const CommandMessage& msg) {
             if (!world_.exists(car)) object_flags_.erase(car);
             for (const auto id : drive.mapped().casualties) freeplay_.rescued.erase(id);
         }
+        if (freeplay_.water && freeplay_.water->event == c->id) {
+            freeplay_.rescued.erase(freeplay_.water->person);
+            freeplay_.water.reset();
+        }
+        if (freeplay_.window && freeplay_.window->event == c->id) close_window_rescue();
         if (freeplay_.track && freeplay_.track->event == c->id) close_track_rescue();
         if (it->type == "EFPEventRailwayCrossingFailure") {
             if (auto* crossing = failed_crossing(it->target)) restore_crossing(*crossing);
@@ -573,19 +578,9 @@ void Simulation::update_freeplay() {
                     apply(CommandMessage{kSystemPlayer, cmd::SetObjectFlags{ev.target, flags | kTransportable}});
                 }
             }
-        } else if (ev.type == "EFPEventSuicideWindow") {
-            const auto* person = persons_.find(ev.target);
-            const auto* mover = world_.mover(ev.target);
-            const auto timer = freeplay_.incidents.find(ev.id);
-            success = person && !person->dead && !person->injured;
-            resolved = !success || !mover || !mover->house;
-            if (!resolved && timer != freeplay_.incidents.end() && time() >= timer->second.due) {
-                success = rng_unit(freeplay_.rng) < timer->second.interval;
-                if (!success) {
-                    apply(CommandMessage{kSystemPlayer, cmd::InjurePerson{ev.target, InjuryReason::Energy}});
-                }
-                resolved = true;
-            }
+        } else if ((freeplay_.water && freeplay_.water->event == ev.id) ||
+                   (freeplay_.window && freeplay_.window->event == ev.id)) {
+            resolved = rescue_finished(ev, success);
         } else if (auto drive = freeplay_.getaways.find(ev.id); drive != freeplay_.getaways.end()) {
             resolved = getaway_finished(drive->second, success);
         } else if (freeplay_.hostage_scene && freeplay_.hostage_scene->event == ev.id) {
@@ -666,6 +661,10 @@ void Simulation::update_freeplay() {
         ++i;
     }
 
+    if (freeplay_.water && !freeplay_.water->event) {
+        update_water_approach();
+        if (!freeplay_.water || freeplay_.water->event) return;
+    }
     if (freeplay_.track && !freeplay_.track->event) {
         update_track_approach();
         if (!freeplay_.track || freeplay_.track->event) return;
@@ -702,7 +701,8 @@ void Simulation::update_freeplay() {
 
     const bool approaching = freeplay_.track && !freeplay_.track->event;
     const auto open = std::ranges::count_if(freeplay_.active_events, [](const auto& e) { return bool(e.target); });
-    const auto running = open + (approaching ? 1 : 0);
+    const bool walking_to_water = freeplay_.water && !freeplay_.water->event;
+    const auto running = open + (approaching ? 1 : 0) + (walking_to_water ? 1 : 0);
     if (freeplay_.open_limit <= 3 && running >= freeplay_.open_limit) return;
 
     // Idle time starts when the last scene closes. The boost multiplies
@@ -719,6 +719,8 @@ void Simulation::update_freeplay() {
             continue;
         }
         if (freeplay_.track && ev.name == "EFPEventSuicideTrack") continue;
+        if (freeplay_.water && ev.name == "EFPEventSuicideDrowning") continue;
+        if (freeplay_.window && ev.name == "EFPEventSuicideWindow") continue;
         const auto cap = setup_.compat.max_open_events.find(ev.name);
         const auto maximum = cap == setup_.compat.max_open_events.end() ? 1 : cap->second;
         if (std::ranges::count_if(freeplay_.active_events, [&](const auto& event) {
@@ -749,6 +751,7 @@ void Simulation::update_freeplay() {
         if (freeplay_.next_event_id != before || freeplay_.pickpocket || freeplay_.car_theft ||
             (freeplay_.hostage_scene && !freeplay_.hostage_scene->event) ||
             (freeplay_.bank_scene && !freeplay_.bank_scene->event) ||
+            (!walking_to_water && freeplay_.water && !freeplay_.water->event) ||
             (!approaching && freeplay_.track && !freeplay_.track->event)) return;
     }
     if (repeat) {
@@ -998,6 +1001,14 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def) {
         start_crossing_failure(def);
         return;
     }
+    if (def.name == "EFPEventSuicideDrowning") {
+        start_water_rescue(def);
+        return;
+    }
+    if (def.name == "EFPEventSuicideWindow") {
+        start_window_rescue(def);
+        return;
+    }
     if (def.name == "EFPEventSuicideTrack") {
         start_track_rescue(def);
         return;
@@ -1019,7 +1030,7 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def) {
     auto pick_civilian = [&]() -> ObjectId {
         std::vector<ObjectId> pool;
         for (const PersonState& p : persons_.all()) {
-            if (freeplay_.track && freeplay_.track->person == p.id) continue;
+            if (freeplay_.reserved_for_rescue(p.id)) continue;
             const std::uint32_t s = world_.slot(p.id);
             if (s == World::kNoSlot || (world_.flags(s) & kHidden) || world_.owner(s) != kNoPlayer) continue;
             const auto* mover = world_.mover(p.id);
@@ -1037,23 +1048,7 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def) {
     };
 
     std::vector<ObjectId> victims, fires;
-    if (def.name == "EFPEventSuicideWindow") {
-        std::vector<ObjectId> indoors;
-        for (const auto& p : persons_.all()) {
-            const auto* m = world_.mover(p.id);
-            if (m && m->house && !m->vehicle && !p.dead && !p.injured && !p.carried_by && !p.led_by &&
-                p.role == PersonRole::Civilian && p.behaviour != kBehaviourCivilianHostage &&
-                world_.owner(m->slot) == kNoPlayer &&
-                std::ranges::none_of(freeplay_.active_events, [&](const auto& e) { return e.target == p.id; })) {
-                indoors.push_back(p.id);
-            }
-        }
-        if (!indoors.empty()) {
-            target = indoors[rng_index(freeplay_.rng, indoors.size())];
-            pos = world_.position(world_.slot(target));
-            apply(CommandMessage{kSystemPlayer, cmd::ClearActions{target}});
-        }
-    } else if (def.name == "EFPEarthquake" || def.name == "EFPHail") {
+    if (def.name == "EFPEarthquake" || def.name == "EFPHail") {
         const bool hail = def.name == "EFPHail";
         // Sample without replacement. Cap scene sizes even for corrupt mode data.
         auto count = [&](const char* key, int fallback) {
@@ -1173,9 +1168,6 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def) {
         if (def.name == "EFPArsonist") {
             freeplay_.incidents[id] = {time(), std::max(1.f, def.param_float("TimeToNextArson", 45)),
                                        std::clamp(def.param_float("MaxDistance", 50), 0.f, 500.f) * 100};
-        } else if (def.name == "EFPEventSuicideWindow") {
-            freeplay_.incidents[id] = {time() + std::max(1.f, def.param_float("WaitingTime", 180)),
-                                       std::clamp(def.param_float("ChanceChangeMind", 25) / 100, 0.f, 1.f)};
         }
         if (def.name == "EFPEarthquake" || def.name == "EFPHail") {
             freeplay_.casualties[id] = std::move(victims);

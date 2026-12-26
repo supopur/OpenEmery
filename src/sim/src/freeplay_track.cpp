@@ -26,7 +26,7 @@ void Simulation::start_track_rescue(const model::FreeplayEventDef& def) {
     std::uint32_t path = 0;
     std::size_t count = 0;
     for (const auto& p : persons_.all()) {
-        if (!event_civilian(p.id)) continue;
+        if (freeplay_.reserved_for_rescue(p.id) || !event_civilian(p.id)) continue;
         const Vec3 pos = world_.position(world_.slot(p.id));
         const auto candidate = nearest_event_path(pos, "path_suicide_track", kTrackReach);
         if (candidate && rng_index(freeplay_.rng, ++count) == 0) {

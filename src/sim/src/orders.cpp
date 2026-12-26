@@ -570,6 +570,7 @@ void Simulation::order_step(Mover& m, Action& a) {
             p->fleeing = p->resorting = false;
             if (p->role == PersonRole::Civilian && inside_water(m.id)) {
                 p->role = PersonRole::Drowning;
+                persons_.injure(m.id, InjuryReason::Drown, person_events_);
             }
         }
         finish_action(m, true);

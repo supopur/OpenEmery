@@ -840,6 +840,11 @@ void Simulation::hide_event_layouts(const model::Map& map, const std::vector<Obj
     for (std::size_t i = 0; i < map.objects.size(); ++i) {
         const auto& o = map.objects[i];
         const ObjectId id = ids[i];
+        if (id && o.kind == model::MapObjectKind::Person && equal_ci(o.name, "person_suicide_window")) {
+            freeplay_.window_markers.push_back(id);
+            apply(CommandMessage{kSystemPlayer, cmd::SetHidden{id, true}});
+            continue;
+        }
         if (!id || o.name.size() < 4 || !equal_ci(o.name.substr(0, 4), "ccar")) {
             continue;
         }
@@ -2831,6 +2836,10 @@ void Simulation::remove_finished_action(Mover& m, std::size_t index, bool succes
         if (success) freeplay_.pickpocket->action = 0;
         else freeplay_.pickpocket.reset();
     }
+    if (freeplay_.water && freeplay_.water->approach == done.serial) {
+        if (success) freeplay_.water->approach = 0;
+        else freeplay_.water.reset();
+    }
     if (freeplay_.track) {
         if (freeplay_.track->approach == done.serial) {
             if (success) freeplay_.track->approach = 0;
@@ -2840,6 +2849,7 @@ void Simulation::remove_finished_action(Mover& m, std::size_t index, bool succes
     if (success && done.type == Action::Type::Order && static_cast<OrderKind>(done.mode) == OrderKind::Negotiate) {
         if (freeplay_.track) negotiate_track_rescue(done.other);
         negotiate_hostages(done.other);
+        negotiate_window_rescue(done.other);
     }
     if (success && done.type == Action::Type::Order && static_cast<OrderKind>(done.mode) == OrderKind::Use &&
         done.rounds > 0) {
@@ -7885,7 +7895,7 @@ void Simulation::retire_traffic() {
                   (freeplay_.pickpocket && freeplay_.pickpocket->suspect == t.id) ||
                   (freeplay_.hostage_scene && freeplay_.hostage_scene->suspect == t.id) ||
                   (freeplay_.bank_scene && freeplay_.bank_scene->suspect == t.id) ||
-                  (freeplay_.track && freeplay_.track->person == t.id))) {
+                  freeplay_.reserved_for_rescue(t.id))) {
             ++k;
             continue;
         }

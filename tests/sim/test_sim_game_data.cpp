@@ -747,3 +747,84 @@ TEST_CASE("sim freeplay: base car theft uses a marked parking spot and a civilia
     CHECK(sim.persons().find(w.mover(car)->passengers.front())->role == PersonRole::Gangster);
     CHECK(w.mover(car)->object_path >= 0);
 }
+
+TEST_CASE("sim freeplay: base water approaches and upper windows use the authored locations" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    auto v = mount(std::filesystem::path(std::getenv("OE_GAME_DIR")) / "Data");
+    REQUIRE(v);
+    auto data = load(*v, "Maps/freeplay.e4m");
+    REQUIRE(data);
+    const auto read = [&](const std::string& path) -> std::optional<Bytes> {
+        auto bytes = v->read(path);
+        return bytes.ok() ? std::optional<Bytes>(std::move(*bytes)) : std::nullopt;
+    };
+    SimSetup setup;
+    setup.freeplay = true;
+    setup.compat = codec::native::built_in_compat();
+    setup.units = codec::legacy::unit_prototypes(read, data->map);
+    setup.person_traits = codec::legacy::person_traits;
+    auto& fp = setup.freeplay_params.emplace();
+    fp.initial_event_wait_duration = 0;
+    fp.rating.upper_limit_hard = 100000;
+    auto& event = fp.events.emplace_back();
+    event.enabled = true;
+    event.average_frequency = 100000;
+    SUBCASE("both markers stay hidden and a visible civilian is staged at one of them") {
+        event.name = "EFPEventSuicideWindow";
+        Simulation sim(data->map, setup);
+        const auto& w = sim.world();
+        sim.tick();
+        REQUIRE(sim.freeplay_events().size() == 1);
+        const auto person = sim.freeplay_events().front().target;
+        REQUIRE(w.mover(person));
+        const auto house = w.mover(person)->house;
+        REQUIRE(house);
+        CHECK(sim.jumppad_target(house).has_value());
+        CHECK(w.name(w.slot(person)) == "person_comitts_suicide");
+        CHECK(sim.unit(person));
+        unsigned markers = 0, matched = 0;
+        for (const auto& m : w.movers()) {
+            if (w.name(m.slot) != "person_suicide_window") continue;
+            CHECK((w.flags(m.slot) & kHidden) != 0);
+            ++markers;
+            if (w.position(m.slot) == w.position(w.slot(person))) ++matched;
+        }
+        CHECK(markers == 2);
+        CHECK(matched == 1);
+        Snapshot snap;
+        sim.write_snapshot(snap);
+        REQUIRE(snap.find(person));
+        CHECK((snap.find(person)->flags & kHidden) == 0);
+    }
+    SUBCASE("a civilian walks the last stretch of a riverside path before jumping") {
+        event.name = "EFPEventSuicideDrowning";
+        // Isolate the approach from the random draw among pedestrians across the map.
+        std::erase_if(data->map.objects, [](const auto& o) {
+            return o.kind == model::MapObjectKind::Person;
+        });
+        for (const auto* name : {"drowning01", "drowning02", "drowning03", "drowning04", "drowning05"}) {
+            INFO("Rescue path " << name);
+            Simulation sim(data->map, setup);
+            const auto& w = sim.world();
+            const auto& paths = sim.paths();
+            const auto path = std::ranges::find(paths, name, &Simulation::MapPath::name);
+            REQUIRE(path != paths.end());
+            REQUIRE(path->points.size() > 1);
+            const auto person = w.next_id();
+            const auto start = path->points[path->points.size() - 2];
+            sim.execute(cmd::Spawn{ObjectKind::Person, "", "", start, 0, kNoPlayer});
+            sim.tick();
+            REQUIRE(sim.freeplay_tasks().empty());
+            REQUIRE(w.mover(person));
+            REQUIRE_FALSE(w.mover(person)->actions.empty());
+            sim.execute(cmd::SetEventFrequency{0});
+            const double timeout = sim.time() + 30;
+            while (sim.time() < timeout && !sim.persons().find(person)->drowning()) sim.tick();
+            REQUIRE(sim.freeplay_events().size() == 1);
+            CHECK(sim.freeplay_events().front().target == person);
+            CHECK(sim.persons().find(person)->drowning());
+            CHECK(sim.inside_water(person));
+            CHECK(sim.persons().find(person)->injured);
+        }
+    }
+}

@@ -3149,6 +3149,26 @@ Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy
   the event once and clears the fault on both sides. A script closing the call
   also removes the fault. An incomplete pair cannot start a call. Missing lamps
   are tolerated so a mod's crossing remains repairable.
+- **Water rescue** (`EFPEventSuicideDrowning`, `freeplay_rescues.cpp`). The director
+  picks an outdoor civilian, then looks for the nearest `drowning*` path within
+  `MaxDistance` metres (one metre by default). The walk reserves a call slot.
+  Interrupting it cancels the setup without a dispatch. The call appears when
+  the civilian reaches the bank and jumps. OpenEmery projects the last leg
+  another 200 world units and requires water there with no bridge deck.
+  Injury and life loss start on entry. Pickup ends drowning and preserves the
+  remaining life. The call stays open until the patient leaves the map.
+- **Window rescue** (`EFPEventSuicideWindow`). A hidden `person_suicide_window`
+  marks the position and facing at an open house. The marker stays available for
+  later calls. The visible civilian uses a loaded prototype from the compatibility
+  list `window_civilians`, falling back to the marker's prototype. The house
+  accepts a megaphone. Each completed negotiation there rolls `ChanceChangeMind`.
+  Acceptance ends the countdown and the civilian leaves after ten seconds.
+  Refusal adds `WaitingTimeIncrease` to the remaining `WaitingTime`. A jump pad
+  stops the countdown during inflation and the rescue completes on landing.
+  A linked civilian must be released outside. The countdown checks for an
+  idle civilian once on expiry. An idle civilian falls at that point. OpenEmery
+  places them on the ground 150 units ahead immediately. Both rescue calls
+  defer failure after death until cleanup (90% of the minimum cleanup wait).
 - **Railway rescue** (`EFPEventSuicideTrack`, `freeplay_track.cpp`). The director looks for
   an available civilian within 50 world units of a `path_suicide_track*` segment. A loop,
   a path without a second point or an interrupted walk cannot open a call. The walk reserves
@@ -3196,9 +3216,8 @@ Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy
   Hail uses the victim limits and shows precipitation for 30 seconds. Flash strikes ignite
   a target with a flash. Bomb explosions use the gas explosion path. Bird flu contaminates
   biologically and radioactive clouds atomically. Arsonists periodically ignite nearby fuel.
-  Snipers use an active shooter with longer range. Window incidents require an indoor
-  civilian and resolve through rescue or a timed change of mind or injury.
-- **Open:** window staging and negotiation, area damage,
+  Snipers use an active shooter with longer range.
+- **Open:** window fall animation, area damage,
   hail vehicle damage, calendar events, several Deluxe incidents and full editor script support.
 
 ## Purchase

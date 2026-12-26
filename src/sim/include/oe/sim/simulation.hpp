@@ -1952,6 +1952,12 @@ class Simulation {
     void dispatch_getaway(const model::FreeplayEventDef& def, ObjectId car, ObjectId driver,
                           std::uint32_t path, std::optional<std::uint32_t> foot_path);
     bool getaway_finished(FreeplayState::Getaway& scene, bool& success);
+    void start_water_rescue(const model::FreeplayEventDef& def);
+    void update_water_approach();
+    void start_window_rescue(const model::FreeplayEventDef& def);
+    void negotiate_window_rescue(ObjectId house);
+    void close_window_rescue();
+    bool rescue_finished(const ActiveFreeplayEvent& event, bool& success);
     void start_track_rescue(const model::FreeplayEventDef& def);
     void update_track_approach();
     void init_freeplay_trains();
@@ -1972,7 +1978,7 @@ class Simulation {
     void release_hostages(FreeplayState::HostageScene& scene);
     void negotiate_hostages(ObjectId house);
     bool standoff_finished(FreeplayState::HostageScene& scene, bool& success);
-    bool dead_suspect_removed(ObjectId suspect, double& fail_at);
+    bool remove_dead_after_delay(ObjectId suspect, double& fail_at);
     void start_getaway_route(std::int32_t event, ObjectId car, ObjectId driver, std::uint32_t path,
                              std::optional<std::uint32_t> foot_path);
     void start_pickpocket(const model::FreeplayEventDef& def);

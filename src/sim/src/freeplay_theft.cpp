@@ -61,7 +61,7 @@ void Simulation::start_pickpocket(const model::FreeplayEventDef& def) {
     const float radius = std::min(parameter(def, "MaxDistance", 50), 2000.f) * 50;
     std::vector<ObjectId> pool;
     for (const auto& p : persons_.all()) {
-        if (freeplay_.track && freeplay_.track->person == p.id) continue;
+        if (freeplay_.reserved_for_rescue(p.id)) continue;
         if (event_civilian(p.id)) pool.push_back(p.id);
     }
     QueryFilter filter;
@@ -75,7 +75,7 @@ void Simulation::start_pickpocket(const model::FreeplayEventDef& def) {
         filter.exclude = suspect;
         query_radius(world_, here, radius, filter, nearby);
         std::erase_if(nearby, [&](const QueryHit& hit) {
-            return (freeplay_.track && freeplay_.track->person == hit.id) || !event_civilian(hit.id) ||
+            return freeplay_.reserved_for_rescue(hit.id) || !event_civilian(hit.id) ||
                    separation_sq(here, world_.position(world_.slot(hit.id))) > radius * radius;
         });
         if (nearby.empty()) continue;

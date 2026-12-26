@@ -41,7 +41,7 @@ void Simulation::start_hostage_taking(const model::FreeplayEventDef& def) {
         if (world_.kind(s) != ObjectKind::OpenHouse || world_.owner(s) != kNoPlayer ||
             !same_command_name(world_.name(s), bank ? "bank" : "hostages")) continue;
         const auto house = world_.id(s);
-        if (!available(*this, house)) continue;
+        if (!available(*this, house) || (freeplay_.window && freeplay_.window->house == house)) continue;
         unsigned count = 0;
         bool marker = false;
         for (const auto& m : world_.movers()) {
@@ -59,7 +59,7 @@ void Simulation::start_hostage_taking(const model::FreeplayEventDef& def) {
     ObjectId suspect, house;
     std::size_t candidates = 0;
     for (const auto& p : persons_.all()) {
-        if (!event_civilian(p.id) || (freeplay_.track && freeplay_.track->person == p.id)) continue;
+        if (!event_civilian(p.id) || freeplay_.reserved_for_rescue(p.id)) continue;
         if (labels != setup_.compat.lists.end()) {
             const auto* u = unit(p.id);
             if (!u || std::ranges::none_of(labels->second, [&](const auto& label) {
@@ -188,7 +188,7 @@ bool Simulation::standoff_finished(FreeplayState::HostageScene& scene, bool& suc
     if (bank && p->dead) {
         release_hostages(scene);
         success = false;
-        return dead_suspect_removed(guard, scene.fail_at);
+        return remove_dead_after_delay(guard, scene.fail_at);
     }
     if (p->dead || p->arrested) return true;
     if (p->injured || p->led_by || p->carried_by) {
