@@ -3092,6 +3092,11 @@ Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy
   the next wait starts. Zero allows departure on the next tick. Pausing event
   selection leaves trains running. The track mover starts at the entrance and
   uses 1500 world units/s (**likely**). Cars follow in a straight line as above.
+  The simulation checks the locomotive and each carriage against nearby mover
+  footprints with a 100-unit height tolerance (**approximation**). A struck
+  road vehicle becomes a towable wreck. An ordinary pedestrian takes an energy
+  injury with 100 life and loses 5 per second until stabilized. The injured
+  person leaves ambient traffic but stays in the client snapshot for rescue.
 - **Level crossings** (`freeplay_trains.cpp`). For train N, crossing I (0–9)
   pairs `railgate_aI_N` with `railgate_bI_N`. The two sides can have
   `railgatelight_` lamps and `railgatearea_` virtual objects with the same suffixes.

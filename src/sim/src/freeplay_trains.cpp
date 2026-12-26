@@ -1,6 +1,8 @@
 // Ambient free play trains use the map's vehicles and the ordinary track mover.
 #include "oe/sim/simulation.hpp"
 
+#include "vehicle_geometry.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <map>
@@ -9,13 +11,35 @@ namespace oe::sim {
 namespace {
 constexpr float kTrainSpeed = 30 * 50; // world units per second
 constexpr std::size_t kMaxCars = 10;
-constexpr std::uint32_t kUsable = 4;
+constexpr std::uint32_t kUsable = 4, kTransportable = 16;
 constexpr std::uint32_t kYellow = 2, kRed = 3;
 
 Vec3 extend(Vec3 end, Vec3 neighbour, float distance) {
     const Vec3 d = end - neighbour;
     const float length = std::hypot(d.x, d.y, d.z);
     return length > 0 ? end + d * (distance / length) : end;
+}
+
+// The locomotive drives the whole train. Coupled cars have no speed of their own.
+void collect_contacts(const World& world, ObjectId car, std::vector<QueryHit>& nearby,
+                      std::vector<ObjectId>& contacts) {
+    const auto* mover = world.mover(car);
+    if (!mover || (world.flags(mover->slot) & (kHidden | kUnplaced))) return;
+    const auto at = world.position(mover->slot);
+    const auto box = mover_box(at, *mover);
+    const float reach = std::max(300.f, world.spatial().max_reach(SpatialGroup::Vehicle));
+    QueryFilter filter;
+    filter.kinds = kQueryPersons | kQueryVehicles;
+    query_radius(world, at, box.half_length + box.half_width + reach, filter, nearby);
+    for (const auto& hit : nearby) {
+        const auto* other = world.mover(hit.id);
+        if (!other || other->params.mover_class == MoverClass::TrackVehicle || other->vehicle ||
+            other->house || other->loaded_on || other->airborne || (world.flags(other->slot) & kUnplaced)) continue;
+        const Vec3 point = world.position(other->slot);
+        if (std::abs(point.z - at.z) <= 100 && overlaps(box, mover_box(point, *other))) {
+            contacts.push_back(hit.id);
+        }
+    }
 }
 } // namespace
 
@@ -51,11 +75,17 @@ void Simulation::init_freeplay_trains() {
 
 void Simulation::update_freeplay_trains() {
     const float cycle = setup_.freeplay_params->train_cycle;
+    std::vector<QueryHit> nearby;
+    std::vector<ObjectId> contacts;
     for (auto& train : freeplay_.trains) {
         const ObjectId lead = train.cars.front();
         const auto* mover = world_.mover(lead);
         if (train.run) {
             if (mover && std::ranges::any_of(mover->actions, [&](const Action& a) { return a.serial == train.run; })) {
+                if (mover->speed > 0 && !mover->path_paused && mover->actions.front().serial == train.run) {
+                    collect_contacts(world_, lead, nearby, contacts);
+                    for (auto wagon : mover->waggons) collect_contacts(world_, wagon, nearby, contacts);
+                }
                 if (tick_ % 10 == 0) update_rail_gates(train, true);
                 continue;
             }
@@ -85,6 +115,27 @@ void Simulation::update_freeplay_trains() {
             if (tick_ % 10 == 0) update_rail_gates(train, true);
         }
     }
+
+    // One impact even at a coupling. Finish all spatial queries before ejecting passengers.
+    if (contacts.empty()) return;
+    std::ranges::sort(contacts, {}, &ObjectId::value);
+    contacts.erase(std::unique(contacts.begin(), contacts.end()), contacts.end());
+    for (const auto id : contacts) {
+        if (const auto* p = persons_.find(id)) {
+            if (p->dead || p->injured || p->carried_by) continue;
+            if (freeplay_.track && freeplay_.track->event && freeplay_.track->person == id) {
+                apply(CommandMessage{kSystemPlayer, cmd::KillPerson{id, InjuryReason::Energy}});
+                continue;
+            }
+            apply(CommandMessage{kSystemPlayer, cmd::InjurePerson{id, InjuryReason::Energy}});
+            apply(CommandMessage{kSystemPlayer, cmd::SetPersonValue{id, PersonValue::Life, 100}});
+            apply(CommandMessage{kSystemPlayer, cmd::SetPersonValue{id, PersonValue::InjuredLifeDrain, 5}});
+        } else if (!fire_.destroyed(id)) {
+            apply(CommandMessage{kSystemPlayer, cmd::SetFireValue{id, {}, FireValue::DestroyVehicle, 0}});
+            apply(CommandMessage{kSystemPlayer, cmd::SetObjectFlags{id, object_flags(id) | kTransportable}});
+        }
+    }
+    take_fire_events();
 }
 
 void Simulation::bind_rail_crossings() {

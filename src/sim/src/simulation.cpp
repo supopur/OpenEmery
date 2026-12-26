@@ -7843,9 +7843,11 @@ void Simulation::retire_traffic() {
         }
         if (m && !m->vehicle_like()) {
             const auto* person = persons_.find(m->id);
-            // Recruits can idle between player orders. Release their spawn slot
-            // without treating the end of an order as a traffic arrival.
-            if (person && person->role == PersonRole::Squad) {
+            // Recruits can idle between orders. An injury also clears the pedestrian's
+            // route, but the casualty needs to remain in the world for rescue.
+            if (person && (person->role == PersonRole::Squad || person->injured)) {
+                // Spawned people still need their prototype in client snapshots after leaving traffic.
+                if (t.spawner < spawners_.size()) created_.push_back(t.id);
                 m->traffic = m->traffic_arrived = m->traffic_failed = false;
                 world_.set_flags(m->slot, world_.flags(m->slot) & ~kTraffic);
                 untrack(k);

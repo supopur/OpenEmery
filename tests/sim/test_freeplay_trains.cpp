@@ -236,3 +236,65 @@ TEST_CASE("sim freeplay: a closed rail gate blocks road traffic and holds pedest
     CHECK(y(walker) < 800);
     CHECK(y(car) < 500);
 }
+
+TEST_CASE("sim freeplay: passing trains hit road users at track height even behind the locomotive") {
+    Simulation sim(crossing_map(), failure_setup(.1f));
+    sim.tick();
+    REQUIRE(sim.freeplay_events().size() == 1);
+    sim.execute(cmd::SetEventFrequency{0});
+    const auto car = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "", "car", {600, 0, 0}, 0, kNoPlayer});
+    const auto bridge = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "above", {600, 0, 400}, 0, kNoPlayer});
+    for (int i = 0; i < 16; ++i) sim.tick();
+    CHECK(sim.fire().destroyed(car));
+    CHECK(bool(sim.object_flags(car) & 16));
+    CHECK_FALSE(sim.fire().exploded(car));
+    CHECK_FALSE(sim.persons().find(bridge)->injured);
+    const ObjectId tail{3};
+    const auto at = sim.world().position(sim.world().slot(tail));
+    const auto person = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "pedestrian", at + Vec3{75, 0, 0}, 0, kNoPlayer});
+    sim.tick();
+    const auto* victim = sim.persons().find(person);
+    REQUIRE(victim);
+    CHECK(victim->injured);
+    CHECK(victim->reason == InjuryReason::Energy);
+    CHECK(victim->life == doctest::Approx(100));
+    CHECK(victim->injured_drain == 5);
+    sim.tick();
+    CHECK(victim->life < 100);
+    CHECK_FALSE(sim.fire().destroyed(tail));
+    CHECK(sim.freeplay_events().size() == 1);
+}
+
+TEST_CASE("sim freeplay: an injured traffic pedestrian remains visible for rescue after a train strike") {
+    auto map = train_map();
+    auto& path = map.entities.emplace_back();
+    path.kind = model::MapEntityKind::Path;
+    path.name = "footpath";
+    path.points = {{150, 0, 0}, {1800, 0, 0}};
+    auto& spawn = map.entities.emplace_back();
+    spawn.kind = model::MapEntityKind::SpawnPoint;
+    spawn.reference = "footpath";
+    spawn.spawn.interval = 1;
+    spawn.spawn.limit = 1;
+    spawn.spawns = {{"walker", 1}};
+    auto setup = train_setup(1);
+    setup.traffic = true;
+    Simulation sim(map, setup);
+    for (int i = 0; i < 20 && !sim.traffic_alive(); ++i) sim.tick();
+    Snapshot snapshot;
+    sim.write_snapshot(snapshot);
+    REQUIRE(snapshot.spawned.size() == 1);
+    const auto id = snapshot.spawned.front().id;
+    sim.execute(cmd::SetSpawnPointEnabled{spawn.name, false});
+    for (int i = 0; i < 35; ++i) sim.tick();
+    REQUIRE(sim.world().exists(id));
+    CHECK(sim.persons().find(id)->injured);
+    CHECK_FALSE(sim.world().mover(id)->traffic);
+    sim.write_snapshot(snapshot);
+    REQUIRE(snapshot.spawned.size() == 1);
+    CHECK(snapshot.spawned.front().id == id);
+    CHECK(snapshot.spawned.front().prototype == "walker");
+}
