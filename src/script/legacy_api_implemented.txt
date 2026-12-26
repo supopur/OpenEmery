@@ -445,6 +445,13 @@ Game::UnitsToMeters(float)
 Game::MetersToUnits(float)
 Game::ExistsAccessibleHouse()
 Game::ExistsCutableObject()
+Game::ExistsFreeDLKInstallPosition()
+Game::ExistsCoolableobject()
+Game::ExistsExtinguishableObject()
+Game::ExistsLockedHouse()
+Game::ExistsAskablePerson()
+Game::ExistsFreeDLK()
+Game::ExistsRepairableCar()
 
 # Unit kind queries (api/unit_kinds.cpp)
 Vehicle::IsFirefighter() const

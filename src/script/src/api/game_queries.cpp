@@ -197,7 +197,9 @@ float MetersToUnits(float meters) {
     return meters * 50.0f;
 }
 
-bool ExistsAccessibleHouse() {
+namespace {
+
+bool exists_open_house(bool want_ground_entrance) {
     const sim::Simulation* s = bridge::simulation();
     if (!s) {
         return false;
@@ -209,7 +211,7 @@ bool ExistsAccessibleHouse() {
         }
         const sim::ObjectId id = w.id(slot);
         const auto* u = s->unit(id);
-        if (!u || !u->has_ground_entrance()) {
+        if (!u || u->has_ground_entrance() != want_ground_entrance) {
             continue;
         }
         if (s->fire().max_energy(id) > 0.0f && s->fire().energy(id) <= 0.0f) {
@@ -218,6 +220,21 @@ bool ExistsAccessibleHouse() {
         return true;
     }
     return false;
+}
+
+bool has_active_fire_target(const sim::Simulation& s, const sim::World& w, std::uint32_t slot, sim::ObjectId id) {
+    return w.kind(slot) == sim::ObjectKind::Vehicle ? !s.fire().destroyed(id)
+                                                    : s.fire().num_active_fire_children(id) > 0;
+}
+
+} // namespace
+
+bool ExistsAccessibleHouse() {
+    return exists_open_house(true);
+}
+
+bool ExistsFreeDLKInstallPosition() {
+    return exists_open_house(false);
 }
 
 bool ExistsCutableObject() {
@@ -232,6 +249,133 @@ bool ExistsCutableObject() {
         }
         const sim::ObjectId id = w.id(slot);
         if ((s->object_flags(id) & OF_CUTABLE) != 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool ExistsCoolableobject() {
+    const sim::Simulation* s = bridge::simulation();
+    if (!s) {
+        return false;
+    }
+    const sim::World& w = s->world();
+    for (std::uint32_t slot = 0; slot < w.size(); ++slot) {
+        if ((w.flags(slot) & sim::kHidden) != 0) {
+            continue;
+        }
+        const sim::ObjectId id = w.id(slot);
+        if ((s->object_flags(id) & OF_COOLABLE) != 0 && !s->fire().is_burning(id) &&
+            has_active_fire_target(*s, w, slot, id)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool ExistsExtinguishableObject() {
+    const sim::Simulation* s = bridge::simulation();
+    if (!s) {
+        return false;
+    }
+    const sim::World& w = s->world();
+    for (std::uint32_t slot = 0; slot < w.size(); ++slot) {
+        if ((w.flags(slot) & sim::kHidden) != 0) {
+            continue;
+        }
+        const sim::ObjectId id = w.id(slot);
+        if (s->fire().is_burning(id) && has_active_fire_target(*s, w, slot, id)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool ExistsLockedHouse() {
+    const sim::Simulation* s = bridge::simulation();
+    if (!s) {
+        return false;
+    }
+    const sim::World& w = s->world();
+    for (std::uint32_t slot = 0; slot < w.size(); ++slot) {
+        if (w.kind(slot) != sim::ObjectKind::OpenHouse || (w.flags(slot) & sim::kHidden) != 0) {
+            continue;
+        }
+        const sim::ObjectId id = w.id(slot);
+        const auto& doors = w.house_state(id).doors;
+        for (const auto& [door_id, state] : doors) {
+            if (state.second) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+bool ExistsAskablePerson() {
+    const sim::Simulation* s = bridge::simulation();
+    if (!s) {
+        return false;
+    }
+    const sim::World& w = s->world();
+    for (std::uint32_t slot = 0; slot < w.size(); ++slot) {
+        if (w.kind(slot) != sim::ObjectKind::Person || (w.flags(slot) & sim::kHidden) != 0) {
+            continue;
+        }
+        const sim::PersonState* p = s->persons().find(w.id(slot));
+        if (p && p->can_be_asked && !p->dead && !p->injured && !p->arrested) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool ExistsFreeDLK() {
+    const sim::Simulation* s = bridge::simulation();
+    if (!s) {
+        return false;
+    }
+    const sim::World& w = s->world();
+    for (std::uint32_t slot = 0; slot < w.size(); ++slot) {
+        if (w.kind(slot) != sim::ObjectKind::Vehicle || (w.flags(slot) & sim::kHidden) != 0) {
+            continue;
+        }
+        const sim::ObjectId id = w.id(slot);
+        const auto* u = s->unit(id);
+        if (!u || u->type != VT_FIREFIGHTERS_DLK || s->fire().destroyed(id)) {
+            continue;
+        }
+        const sim::LadderState& l = w.ladder(id);
+        if (!l.basket_person) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool ExistsRepairableCar() {
+    const sim::Simulation* s = bridge::simulation();
+    if (!s) {
+        return false;
+    }
+    const sim::World& w = s->world();
+    for (std::uint32_t slot = 0; slot < w.size(); ++slot) {
+        if (w.kind(slot) != sim::ObjectKind::Vehicle || (w.flags(slot) & sim::kHidden) != 0) {
+            continue;
+        }
+        const sim::ObjectId id = w.id(slot);
+        const auto* u = s->unit(id);
+        if (!u) {
+            continue;
+        }
+        const auto vt = static_cast<VehicleType>(u->type);
+        if (vt == VT_NOSQUAD || (vt >= VT_TAXI && vt <= VT_TV_HELI)) {
+            continue;
+        }
+        const float max_e = s->fire().max_energy(id);
+        const float e = s->fire().energy(id);
+        if (!s->fire().destroyed(id) && !s->fire().exploded(id) && max_e > 0.0f && e > 0.1f * max_e && e < max_e) {
             return true;
         }
     }

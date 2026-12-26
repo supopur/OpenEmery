@@ -895,3 +895,179 @@ TEST_CASE("script: IsCurrentAnimation sees procedural extinguish clip and roadbl
     REQUIRE(rb_res);
     CHECK_FALSE(std::get<bool>(*rb_res));
 }
+
+TEST_CASE("command dispatch: SetPossibleEquipment(EQUIP_NONE), SetPossibleExists, and Exists queries") {
+    sim::SimSetup setup;
+    model::UnitPrototype ff_proto;
+    ff_proto.commands = {"EmptyHands", "PutOut", "CoolObj", "FixCar", "AskCiv", "BreakIn", "BoardDlk"};
+    setup.units.emplace("ff.e4p", ff_proto);
+
+    model::UnitPrototype prop_proto;
+    setup.units.emplace("prop.e4p", prop_proto);
+    setup.fire.prototypes["prop.e4p"].children.emplace_back();
+
+    model::UnitPrototype dlk_proto;
+    dlk_proto.type = 6; // VT_FIREFIGHTERS_DLK
+    setup.units.emplace("dlk.e4p", dlk_proto);
+    setup.fire.prototypes["dlk.e4p"].children.emplace_back();
+
+    model::UnitPrototype house_proto;
+    {
+        model::UnitDoor d;
+        d.position = {0, -40, 0};
+        d.use = model::DoorUse::Person;
+        d.entrance = true;
+        d.id = 1;
+        house_proto.doors.push_back(d);
+    }
+    setup.units.emplace("house.e4p", house_proto);
+
+    model::UnitPrototype high_house_proto;
+    {
+        model::UnitDoor d;
+        d.position = {0, -40, 300};
+        d.use = model::DoorUse::Person;
+        d.entrance = true;
+        d.id = 1;
+        high_house_proto.doors.push_back(d);
+    }
+    setup.units.emplace("high_house.e4p", high_house_proto);
+
+    model::Map map;
+    map.groups = {{"local", {"hello"}}};
+    sim::Simulation sim(map, setup);
+    const sim::ObjectId ff = sim.world().next_id();
+    sim.execute(sim::cmd::Spawn{sim::ObjectKind::Person, "ff.e4p", "ff", {0, 0, 0}, 0, sim::PlayerId{1}});
+    sim.execute(sim::cmd::Spawn{sim::ObjectKind::Object, "prop.e4p", "prop", {100, 0, 0}, 0, sim::kNoPlayer});
+    sim.execute(sim::cmd::Spawn{sim::ObjectKind::Person, "ff.e4p", "civ", {200, 0, 0}, 0, sim::kNoPlayer});
+
+    vfs::Vfs vfs;
+    auto created = LegacyScriptHost::create(vfs);
+    REQUIRE(created);
+    LegacyScriptHost& host = **created;
+    host.set_simulation(&sim);
+
+    const auto sid = host.load_source("mod:Scripts/Game/Command/exists_checks.script", R"(
+        object EmptyHands : CommandScript {
+            EmptyHands() {
+                SetPossibleEquipment(EQUIP_NONE);
+            }
+            void PushActions(GameObject *Caller, Actor *Target, int childID) {}
+        };
+        object PutOut : CommandScript {
+            PutOut() {
+                SetPossibleExists(CPE_EXTINGUISHABLE_OBJECTS);
+            }
+            void PushActions(GameObject *Caller, Actor *Target, int childID) {}
+        };
+        object CoolObj : CommandScript {
+            CoolObj() {
+                SetPossibleExists(CPE_COOLABLE_OBJECTS);
+            }
+            void PushActions(GameObject *Caller, Actor *Target, int childID) {}
+        };
+        object FixCar : CommandScript {
+            FixCar() {
+                SetPossibleExists(CPE_REPAIRABLE_CAR);
+            }
+            void PushActions(GameObject *Caller, Actor *Target, int childID) {}
+        };
+        object AskCiv : CommandScript {
+            AskCiv() {
+                SetPossibleExists(CPE_ASKABLE_PERSON);
+            }
+            void PushActions(GameObject *Caller, Actor *Target, int childID) {}
+        };
+        object BreakIn : CommandScript {
+            BreakIn() {
+                SetPossibleExists(CPE_LOCKED_HOUSE);
+            }
+            void PushActions(GameObject *Caller, Actor *Target, int childID) {}
+        };
+        object BoardDlk : CommandScript {
+            BoardDlk() {
+                SetPossibleExists(CPE_FREE_DLK);
+            }
+            void PushActions(GameObject *Caller, Actor *Target, int childID) {}
+        };
+        int CheckBefore() {
+            if (Game::ExistsExtinguishableObject()) return -1;
+            if (Game::ExistsCoolableobject()) return -2;
+            if (Game::ExistsRepairableCar()) return -3;
+            if (Game::ExistsAskablePerson()) return -4;
+            if (Game::ExistsLockedHouse()) return -5;
+            if (Game::ExistsFreeDLK()) return -6;
+            if (Game::ExistsFreeDLKInstallPosition()) return -7;
+            return 1;
+        }
+        int CheckAfter() {
+            if (!Game::ExistsExtinguishableObject()) return -1;
+            if (!Game::ExistsCoolableobject()) return -2;
+            if (!Game::ExistsRepairableCar()) return -3;
+            if (!Game::ExistsAskablePerson()) return -4;
+            if (!Game::ExistsLockedHouse()) return -5;
+            if (!Game::ExistsFreeDLK()) return -6;
+            if (!Game::ExistsFreeDLKInstallPosition()) return -7;
+            return 1;
+        }
+        void SetupFlags() {
+            GameObjectList p = Game::GetGameObjects("prop");
+            p.GetObject(0)->SetFlags(OF_COOLABLE);
+            GameObjectList c = Game::GetGameObjects("civ");
+            Person(c.GetObject(0)).SetMessageGroup("local");
+        }
+    )");
+    REQUIRE(sid);
+
+    auto is_possible = [&](std::string_view name) -> bool {
+        for (const auto& b : command_bar(host, sim, std::span<const sim::ObjectId>{&ff, 1})) {
+            if (b.name == name) return b.possible;
+        }
+        return false;
+    };
+    auto in_bar = [&](std::string_view name) -> bool {
+        for (const auto& b : command_bar(host, sim, std::span<const sim::ObjectId>{&ff, 1})) {
+            if (b.name == name) return true;
+        }
+        return false;
+    };
+
+    CHECK(std::get<std::int64_t>(*host.call_function(*sid, "CheckBefore")) == 1);
+    CHECK(in_bar("EmptyHands"));
+    sim.execute(sim::cmd::SetEquipment{ff, model::kEquipFireAxe});
+    CHECK_FALSE(in_bar("EmptyHands"));
+
+    CHECK_FALSE(is_possible("PutOut"));
+    CHECK_FALSE(is_possible("CoolObj"));
+    CHECK_FALSE(is_possible("FixCar"));
+    CHECK_FALSE(is_possible("AskCiv"));
+    CHECK_FALSE(is_possible("BreakIn"));
+    CHECK_FALSE(is_possible("BoardDlk"));
+
+    REQUIRE(host.call_function(*sid, "SetupFlags"));
+    // CoolObj is now possible because prop has OF_COOLABLE and is not burning.
+    CHECK(is_possible("CoolObj"));
+
+    // Ignite another prop so Extinguishable becomes true while CoolObj stays true.
+    const sim::ObjectId fire_prop = sim.world().next_id();
+    sim.execute(sim::cmd::Spawn{sim::ObjectKind::Object, "prop.e4p", "fire_prop", {150, 0, 0}, 0, sim::kNoPlayer});
+    sim.execute(sim::cmd::SetFireValue{fire_prop, {}, sim::FireValue::Temperature, 1000.0f});
+    sim.tick();
+
+    const sim::ObjectId dlk = sim.world().next_id();
+    sim.execute(sim::cmd::Spawn{sim::ObjectKind::Vehicle, "dlk.e4p", "dlk", {300, 0, 0}, 0, sim::PlayerId{1}});
+    sim.execute(sim::cmd::SetFireValue{dlk, {}, sim::FireValue::Energy, 50.0f});
+    const sim::ObjectId house = sim.world().next_id();
+    sim.execute(sim::cmd::Spawn{sim::ObjectKind::OpenHouse, "house.e4p", "house", {400, 0, 0}, 0, sim::kNoPlayer});
+    sim.execute(sim::cmd::SetHouseState{house, 1, false, true});
+    sim.execute(sim::cmd::Spawn{sim::ObjectKind::OpenHouse, "high_house.e4p", "high_house", {500, 0, 0}, 0,
+                                sim::kNoPlayer});
+
+    CHECK(std::get<std::int64_t>(*host.call_function(*sid, "CheckAfter")) == 1);
+    CHECK(is_possible("PutOut"));
+    CHECK(is_possible("CoolObj"));
+    CHECK(is_possible("FixCar"));
+    CHECK(is_possible("AskCiv"));
+    CHECK(is_possible("BreakIn"));
+    CHECK(is_possible("BoardDlk"));
+}

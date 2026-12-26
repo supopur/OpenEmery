@@ -35,13 +35,6 @@ void Game::ScheduleMissionStart(int, bool) {}
 void Game::PlayEmitter(const char*, const Vector&) {}
 float Game::GetGameSpeed() { return 0; }
 bool Game::CollectObstaclesOnPath(const char*, GameObjectList&) { return false; }
-bool Game::ExistsFreeDLKInstallPosition() { return false; }
-bool Game::ExistsCoolableobject() { return false; }
-bool Game::ExistsExtinguishableObject() { return false; }
-bool Game::ExistsLockedHouse() { return false; }
-bool Game::ExistsAskablePerson() { return false; }
-bool Game::ExistsFreeDLK() { return false; }
-bool Game::ExistsRepairableCar() { return false; }
 bool Game::ExistsInstalledJumppad() { return false; }
 bool Game::ExistsFreeSquadVehicle(VehicleType, int, int) { return false; }
 bool Game::ExistsFreeSquadVehicle(VehicleType, VehicleType, int, int) { return false; }

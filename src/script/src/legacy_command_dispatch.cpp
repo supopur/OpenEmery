@@ -1,5 +1,6 @@
 #include "oe/script/legacy_command_dispatch.hpp"
 
+#include "api/bridge.hpp"
 #include "host_hooks.hpp"
 #include "oe/script/legacy_dispatch.hpp"
 #include "oe/sim/queries.hpp"
@@ -92,16 +93,51 @@ bool caller_allowed(const sim::World& w, const CommandInfo& c, sim::ObjectId uni
             return false;
         }
     }
-    // The equipment a person must hold (SetPossibleEquipment): one of the mask's items.
+    // The equipment a person must hold (SetPossibleEquipment): EQUIP_NONE (0) requires empty hands,
+    // otherwise one of the mask's items.
     if (const auto equipment = c.settings.possible_equipment;
-        equipment && *equipment != 0 && actor_type(w, unit) == kActorPerson) {
+        equipment && *equipment != 0xFFFFFFFFu && actor_type(w, unit) == kActorPerson) {
         const sim::Mover* m = w.mover(unit);
         const std::uint32_t held = m ? m->equipment : 0;
-        if ((*equipment & held) == 0) {
+        if (*equipment == 0) {
+            if (held != 0) {
+                return false;
+            }
+        } else if ((*equipment & held) == 0) {
             return false;
         }
     }
     return true;
+}
+
+bool possible_exists_allows(const sim::Simulation& sim, const CommandInfo& c) {
+    const auto mask_opt = c.settings.possible_exists;
+    if (!mask_opt || *mask_opt == 0 || *mask_opt == 0xFFFFFFFFu) {
+        return true;
+    }
+    if (legacy_api::bridge::simulation() != &sim) {
+        return true;
+    }
+    const std::uint32_t m = *mask_opt;
+    using namespace legacy_api;
+    if ((m & CPE_CUTABLE_OBJECTS) && Game::ExistsCutableObject()) return true;
+    if ((m & CPE_LOCKED_HOUSE) && Game::ExistsLockedHouse()) return true;
+    if ((m & CPE_HOUSE_FOR_JUMPPAD) && Game::ExistsHouseForJumpad()) return true;
+    if ((m & CPE_CAR_W_ENCLOSED_PERSON) && Game::ExistsCarWithEnclosedPerson()) return true;
+    if ((m & CPE_FREE_HOSE_CONNECTION) && Game::ExistsFreeHoseConnection()) return true;
+    if ((m & CPE_COOLABLE_OBJECTS) && Game::ExistsCoolableobject()) return true;
+    if ((m & CPE_NONIJURED_PERSON) && Game::ExistsNonInjuredPerson()) return true;
+    if ((m & CPE_FREE_DLK) && Game::ExistsFreeDLK()) return true;
+    if ((m & CPE_ACCESSIBLE_HOUSE) && Game::ExistsAccessibleHouse()) return true;
+    if ((m & CPE_EXTINGUISHABLE_OBJECTS) && Game::ExistsExtinguishableObject()) return true;
+    if ((m & CPE_OBJECTS_PULLABLE) && Game::ExistsObjectWithFlagSet(OF_PULLABLE)) return true;
+    if ((m & CPE_REPAIRABLE_CAR) && Game::ExistsRepairableCar()) return true;
+    if ((m & CPE_ASKABLE_PERSON) && Game::ExistsAskablePerson()) return true;
+    if ((m & CPE_INJURED_PERSON) && Game::ExistsInjuredPerson()) return true;
+    if ((m & CPE_WOUNDED_SQUAD) && Game::ExistsWoundedSquad()) return true;
+    if ((m & CPE_USABLE_WM_OBJECTS) && Game::ExistsObjectWithFlagSet(OF_USABLE_WITH_MEGAPHONE)) return true;
+    if ((m & CPE_DROWNING_PERSONS) && Game::ExistsDrowningPerson()) return true;
+    return false;
 }
 
 // CheckPossible; a command without one is possible.
@@ -109,9 +145,9 @@ bool check_possible(LegacyScriptHost& host, const CommandInfo& c, sim::ObjectId 
     return !host.has_method(c.script, c.name, "CheckPossible") || truthy(call(host, c, "CheckPossible", unit));
 }
 
-// The caller types the command allows, then CheckPossible.
-bool possible(LegacyScriptHost& host, const sim::World& w, const CommandInfo& c, sim::ObjectId unit) {
-    return caller_allowed(w, c, unit) && check_possible(host, c, unit);
+// The caller types the command allows, then SetPossibleExists and CheckPossible.
+bool possible(LegacyScriptHost& host, const sim::Simulation& sim, const CommandInfo& c, sim::ObjectId unit) {
+    return caller_allowed(sim.world(), c, unit) && possible_exists_allows(sim, c) && check_possible(host, c, unit);
 }
 
 // SetNeedsConnectedHose: 1 = a hose holder only while it is connected, 2 = not while connected.
@@ -295,9 +331,10 @@ std::vector<CommandButton> selection_bar(LegacyScriptHost& host, sim::Simulation
         }
         const CommandInfo* chosen = shown->info;
         const bool ok = !evaluate_possible || !shown->enabled ||
-                        std::any_of(units.begin(), units.end(), [&](sim::ObjectId unit) {
-                            return hose_allows(sim, *chosen, unit) && check_possible(host, *chosen, unit);
-                        });
+                        (possible_exists_allows(sim, *chosen) &&
+                         std::any_of(units.begin(), units.end(), [&](sim::ObjectId unit) {
+                             return hose_allows(sim, *chosen, unit) && check_possible(host, *chosen, unit);
+                         }));
         const CommandSettings& st = chosen->settings;
         CommandButton b;
         b.name = chosen->name;
@@ -533,7 +570,7 @@ CommandChoice choose(LegacyScriptHost& host, sim::Simulation& sim, std::span<con
         }
         for (const auto unit : units) {
             if (!usable(host, sim.world(), unit, button.name) || !hose_allows(sim, *c, unit) ||
-                !possible(host, sim.world(), *c, unit)) {
+                !possible(host, sim, *c, unit)) {
                 continue;
             }
             const auto& st = c->settings;
