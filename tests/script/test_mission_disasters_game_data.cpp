@@ -132,7 +132,8 @@ TEST_CASE("campaign: Mission 14 derailment rescue objectives with forced setup" 
         const auto pad = scene.s.jumppad_target(house);
         REQUIRE(pad);
         const auto ff = force_spawn(scene, "mod:Prototypes/Persons/Fire Department/firefightermask.e4p", house);
-        scene.teleport(ff, *pad);
+        // Approach from beside the target so the scripted retreat has a direction.
+        scene.teleport(ff, {pad->x + 100, pad->y, pad->z});
         scene.s.execute(sim::cmd::SetEquipment{ff, model::kEquipJumppad});
         order(scene, ff, "UseJumppad", house);
         REQUIRE(scene.until([&] { return !scene.world.mover(person)->house; }, 180));

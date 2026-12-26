@@ -38,7 +38,8 @@ TEST_CASE("campaign: Mission 16 festival objectives with forced setup" *
         scene.teleport(ff, scene.at(rw));
         order(scene, ff, "GetJumppad", rw);
         REQUIRE(scene.until([&] { return s.equipment(ff) == model::kEquipJumppad; }, 250));
-        scene.teleport(ff, *pad);
+        // Approach from beside the target so the scripted retreat has a direction.
+        scene.teleport(ff, {pad->x + 100, pad->y, pad->z});
         order(scene, ff, "UseJumppad", pylon);
         REQUIRE(scene.until([&] {
             const auto& actions = world.mover(ff)->actions;
@@ -52,7 +53,7 @@ TEST_CASE("campaign: Mission 16 festival objectives with forced setup" *
         CHECK(s.house_jumppad(pylon)->state == sim::JumpPad::State::Installing);
         CHECK(s.equipment(ff) == 0);
         REQUIRE(scene.until([&] { return !world.mover(man)->house; }, 90));
-        REQUIRE(scene.until([&] { return scene.at(man) == *pad; }, 60));
+        REQUIRE(scene.until([&] { return scene.at(man) == scene.at(cushion); }, 60));
         REQUIRE(s.jumppad(cushion));
         CHECK(s.jumppad(cushion)->state == sim::JumpPad::State::Installed);
         order(scene, ff, "PickUp", cushion);

@@ -1,6 +1,8 @@
 #include "oe/codec/legacy/units.hpp"
 
+#include "oe/codec/legacy/collision.hpp"
 #include "oe/codec/legacy/e4p.hpp"
+#include "oe/codec/legacy/vmo.hpp"
 #include "oe/codec/legacy/prototype_source.hpp"
 #include "oe/codec/legacy/fire.hpp"
 #include "oe/codec/legacy/v3o.hpp"
@@ -293,6 +295,9 @@ model::UnitPrototype unit_prototype(const model::PropertyDocument& doc) {
         const auto x = pad->get_float("PosX"), y = pad->get_float("PosY"), z = pad->get_float("PosZ");
         if (x && y && z && std::isfinite(*x) && std::isfinite(*y) && std::isfinite(*z))
             out.jumppad_target = Vec3{*x, *y, *z};
+        const auto xx = pad->get_float("m00"), yx = pad->get_float("m03");
+        if (xx && yx && std::isfinite(*xx) && std::isfinite(*yx))
+            out.jumppad_heading = std::atan2(*yx, *xx);
     }
     if (const auto* rig = proto->child("Aerial")) {
         model::AerialRig a;
@@ -534,6 +539,87 @@ Result<std::unordered_map<std::string, int>> read_vehicle_speeds(ByteView data) 
         }
     }
     return out;
+}
+
+model::JumpPadProfile jump_pad_profile(const FileReader& read, const std::string& deployed) {
+    model::JumpPadProfile profile;
+    if (deployed.empty()) return profile;
+
+    const auto duration = [](double ms, float speed, double fallback) {
+        if (!(speed > 0)) return fallback;
+        const double seconds = ms / (1000.0 * speed);
+        return seconds > 0 && seconds <= 600 ? seconds : fallback;
+    };
+    const auto load = [&](const std::string& path, bool packed) {
+        const auto doc = read_prototype_tree(read, path);
+        const auto* proto = doc ? doc->root.child("Prototype") : nullptr;
+        if (!proto) return;
+        if (!packed) profile.shapes = collision_shapes(*doc);
+        const auto name = proto->get_string("ModelName");
+        if (!name || name->empty()) return;
+        const auto data = read(*name);
+        if (!data) return;
+        const auto mesh = read_v3o(*data);
+        if (!mesh) return;
+        if (packed) {
+            profile.packed_model = *name;
+        } else {
+            const auto& box = mesh->bounds;
+            const Vec3 size{box.max.x - box.min.x, box.max.y - box.min.y, box.max.z - box.min.z};
+            if (size.z > 0 && size.x >= 0 && size.y >= 0) {
+                profile.pad_height = size.z;
+                profile.pad_radius = 0.5f * std::hypot(size.x, size.y);
+                profile.centre = {box.min.x + size.x / 2, box.min.y + size.y / 2, box.min.z + size.z / 2};
+            }
+        }
+        const char* clip = packed ? "blowup" : "packup";
+        float speed = 1;
+        if (const auto* animations = proto->child("animations")) {
+            for (const auto& anim : animations->children) {
+                if (equal_ci(anim.get_string("name").value_or(""), clip))
+                    speed = anim.get_float("speed").value_or(1);
+            }
+        }
+        for (const auto& anim : mesh->morph_animations) {
+            if (!equal_ci(anim.name, clip)) continue;
+            double ms = 0;
+            for (const auto& key : anim.keys) ms += key.duration_ms;
+            double& seconds = packed ? profile.inflate : profile.pack;
+            seconds = duration(ms, speed, seconds);
+            break;
+        }
+    };
+    load(deployed, false);
+    load("mod:Prototypes/Objects/Equipment/jumppad01.e4p", true);
+    float put_speed = 1, lift_speed = 1;
+    if (const auto data = read("mod:Specs/animationinfo.xml")) {
+        const auto doc = read_legacy_xml(*data);
+        const auto* root = doc ? find_child_ci(doc->root, "animationinfo") : nullptr;
+        if (const auto* set = root ? find_child_ci(*root, "adultset") : nullptr) {
+            for (const auto& anim : set->children) {
+                const auto name = anim.get_string("name").value_or("");
+                if (equal_ci(name, "putobj03")) put_speed = anim.get_float("speed").value_or(1);
+                if (equal_ci(name, "putobj03_b")) lift_speed = anim.get_float("speed").value_or(1);
+            }
+        }
+    }
+    if (const auto data = read("mod:Models/Persons/adult_anim.vmo")) {
+        if (const auto animations = read_vmo(*data)) {
+            for (const auto& clip : animations->clips) {
+                if (clip.key_times_ms.empty()) continue;
+                if (equal_ci(clip.name, "putobj03")) {
+                    profile.put_down = duration(clip.key_times_ms.back(), put_speed, profile.put_down);
+                    if (!clip.key_bounds.empty()) {
+                        const auto& box = clip.key_bounds.front();
+                        if (box.max.z > box.min.z) profile.person_height = box.max.z - box.min.z;
+                    }
+                } else if (equal_ci(clip.name, "putobj03_b")) {
+                    profile.lift = duration(clip.key_times_ms.back(), lift_speed, profile.lift);
+                }
+            }
+        }
+    }
+    return profile;
 }
 
 Result<std::unordered_map<std::string, bool>> read_clip_loops(ByteView data) {

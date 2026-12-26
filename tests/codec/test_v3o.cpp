@@ -1,3 +1,4 @@
+#include "oe/codec/legacy/units.hpp"
 #include "oe/codec/legacy/v3o.hpp"
 
 #include <doctest/doctest.h>
@@ -218,4 +219,20 @@ TEST_CASE("files that are not models fail") {
     CHECK_FALSE(read_v3o(dds).ok());
     // An empty mesh with only bounds is a valid model (Blender2v3o empty.v3o).
     CHECK(read_v3o(bytes("BOX, 0, 0, 0, 0, 0, 0\nN, 0, 0, 0, 0\nCBOX, 0, 0, 0, 0, 0, 0\n")).ok());
+}
+
+TEST_CASE("jump pad timing uses the mounted clip keys and their playback speed") {
+    const auto read = [](const std::string& path) -> std::optional<Bytes> {
+        if (path == "mod:pad.e4p" || path == "mod:Prototypes/Objects/Equipment/jumppad01.e4p") {
+            return bytes(R"(<Prototype ModelName="pad.v3o"><animations>
+                <animation name="blowup" speed="4.0"/>
+                <animation name="packup" speed="0.5"/>
+                </animations></Prototype>)");
+        }
+        if (path == "pad.v3o") return bytes(kQuad + "M,blowup0,300\nM,blowup1,100\nM,packup0,450\n");
+        return std::nullopt;
+    };
+    const auto profile = jump_pad_profile(read, "mod:pad.e4p");
+    CHECK(profile.inflate == doctest::Approx(0.1));
+    CHECK(profile.pack == doctest::Approx(0.9));
 }

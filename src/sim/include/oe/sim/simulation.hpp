@@ -13,6 +13,7 @@
 #include "oe/model/map.hpp"
 #include "oe/model/prototype_data.hpp"
 #include "oe/model/terrain_types.hpp"
+#include "oe/model/jump_pad.hpp"
 #include "oe/model/unit.hpp"
 #include "oe/sim/aerial.hpp"
 #include "oe/sim/arrest.hpp"
@@ -132,6 +133,7 @@ struct BehaviourRules {
 };
 
 struct SimSetup {
+    model::JumpPadProfile jump_pad;
     bool multiplayer = false; // session mode, even while the host is alone
     // What the original knows by name and the game's files do not say (oe/model/compat.hpp).
     model::CompatRules compat;
@@ -1221,6 +1223,7 @@ class Simulation {
     bool start_equipment(Mover& m, Action& a);
     JumpPad& ensure_jumppad(ObjectId object);
     void update_jumppads();
+    bool jumppad_clear(Vec3 pos, const Mat3& rotation, ObjectId ignore) const;
     void pickup_jumppad(Mover& m, Action& a, JumpPad& pad);
     void equipment_step(Mover& m, Action& a);
     void cool_step(Mover& m, Action& a);

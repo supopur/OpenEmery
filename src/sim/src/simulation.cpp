@@ -3154,6 +3154,51 @@ void Simulation::init_unit(Mover& m, const std::string& prototype) {
     }
 }
 
+bool Simulation::jumppad_clear(Vec3 pos, const Mat3& rotation, ObjectId ignore) const {
+    for (const auto& shape : setup_.jump_pad.shapes) {
+        const auto pad = obstacle_of(shape, pos, rotation, {});
+        const auto hits = [&](const Obstacle& box) {
+            return box.z_min < pad.z_max && pad.z_min < box.z_max && overlaps(pad, box);
+        };
+        bool blocked = false;
+        aerial_obstacles_.near(pad.x, pad.y, pad.half_length + pad.half_width, [&](const Obstacle& box) {
+            if (box.id != ignore && hits(box)) blocked = true;
+        });
+        if (blocked) return false;
+        for (const auto& other : jumppads_) {
+            if (other.object == ignore) continue;
+            const auto s = world_.slot(other.object);
+            if (s == World::kNoSlot || world_.flags(s) & (kHidden | kUnplaced)) continue;
+            for (const auto& part : setup_.jump_pad.shapes) {
+                if (hits(obstacle_of(part, world_.position(s), world_.rotation(s), other.object))) return false;
+            }
+        }
+        for (const Mover& m : world_.movers()) {
+            if (m.id == ignore || !m.collides || m.vehicle || m.loaded_on || m.house ||
+                (world_.flags(m.slot) & (kHidden | kUnplaced | kInVehicle))) continue;
+            const auto at = world_.position(m.slot);
+            if (world_.kind(m.slot) == ObjectKind::Person) {
+                if (const auto* p = persons_.find(m.id); p && p->arrested) continue;
+                if (at.z >= pad.z_max || at.z + setup_.jump_pad.person_height <= pad.z_min) continue;
+                const Vec3 local = rotate(rotation_z(-pad.heading), {at.x - pad.x, at.y - pad.y, 0});
+                const float dx = std::max(0.f, std::abs(local.x) - pad.half_length);
+                const float dy = std::max(0.f, std::abs(local.y) - pad.half_width);
+                const float r = world_.radius_xy(m.slot);
+                if (dx * dx + dy * dy < r * r) return false;
+            } else if (m.vehicle_like()) {
+                const auto it = setup_.collision.find(lower_ascii(world_.prototype(m.slot)));
+                if (it != setup_.collision.end() && !it->second.empty()) {
+                    for (const auto& part : it->second) {
+                        if (hits(obstacle_of(part, at, world_.rotation(m.slot), m.id))) return false;
+                    }
+                } else if (hits({at.x, at.y, m.params.length / 2, m.params.width / 2, m.heading,
+                                 at.z, at.z + m.params.width, m.id})) return false;
+            }
+        }
+    }
+    return true;
+}
+
 std::optional<Vec3> Simulation::jumppad_target(ObjectId house) const {
     const auto slot = world_.slot(house);
     if (slot == World::kNoSlot || world_.kind(slot) != ObjectKind::OpenHouse) return std::nullopt;
@@ -7855,7 +7900,10 @@ void Simulation::write_pose(const Mover& m, ObjectState& s) const {
         pose.phase = a.phase;
         if (a.type == Action::Type::Shoot) {
             set_bit(pose, kPoseAimAt);
-        } else if ((a.type == Action::Type::SwitchAnim && a.mode == 1) || a.type == Action::Type::OperatePump) {
+        } else if ((a.type == Action::Type::SwitchAnim && a.mode == 1) || a.type == Action::Type::OperatePump ||
+                   (a.type == Action::Type::UseEquipment && a.phase == 1) ||
+                   (a.type == Action::Type::Order && a.mode == static_cast<std::uint8_t>(OrderKind::PickUp) &&
+                    a.phase >= 2)) {
             s.animation = a.path; // InterruptAnim: shown while it is at the front
         }
     }

@@ -178,8 +178,11 @@ Chain 4 of [legacy/scripts.md](legacy/scripts.md) (`src/sim/src/equipment.cpp`, 
   switch fire and weapon targeting. AUBMP and FUBMP use this switch in their hose attachment scripts.
 - **What a person holds:** `Mover::equipment`, one legacy `EQUIP_*` value
   (`model::Equipment`; 0 = nothing). `Simulation::equipment()`.
-- **Jump pads.** After the scripted equipment delay, a firefighter within reach places a pad
-  at the open house's target and can walk away empty-handed. The house keeps one pad ID through
+- **Jump pads.** A firefighter within reach of the open house's target checks space at their
+  feet for the fully inflated pad. The check ignores the firefighter. A blocked placement leaves
+  the pad in hand. After the `putobj03` clip the firefighter can walk away empty-handed.
+  The packed model waits for everyone including the firefighter to clear the area before
+  starting `blowup`. Only the start needs clearance. The house keeps one pad ID through
   installation, use and packing. `HasJumppad` covers all three phases. `GetJumppadID` returns
   zero when there is no pad. The `Houses for jumppad` counter counts visible houses with a target,
   even when occupied by a pad. `Installed Jumppads` counts visible pad objects independently
@@ -187,10 +190,18 @@ Chain 4 of [legacy/scripts.md](legacy/scripts.md) (`src/sim/src/equipment.cpp`, 
   A [deployed pad prototype](formats/e4p.md) placed directly on a map or spawned by script
   starts ready for pickup without a house. Changing the prototype updates this status.
   Inflation delays evacuation and prevents pickup. Once inflated, a person with empty hands
-  can pick the pad up from less than 70 units beyond the two footprints. Cancelling leaves the
-  pad available. Removing a house removes its pad too. Inflation and packing each take an
-  estimated three seconds. The simulation uses one object throughout and does not check the
-  full inflation volume or reproduce the separate inflation model.
+  can pick the pad up from less than 70 units beyond the two footprints. The difference in
+  placement heights must be strictly less than the sum of both full heights. The pad folds
+  (`packup`), then the firefighter bends (`putobj03`), takes the pad and stands up
+  (`putobj03_b`). Cancelling before the handoff leaves the pad available. Removing a house
+  removes its pad too.
+  The server reads clip lengths and speeds from mounted assets. The base lengths in seconds
+  are 1.099 for bending, 1.333 for the [readable inflation keys](formats/v3o.md), 2.834 for
+  folding and 0.700 for standing. Each phase ends on the first simulation tick at or after
+  its duration. The inflation file ends early, so its original playback length is uncertain.
+  The simulation uses one object with a model override. Clearance uses the deployed collision
+  boxes against map obstacles, pads, people and vehicles. Rounded or tilted obstacles use
+  enclosing boxes. Missing heights fall back to the adult clip and deployed model bounds.
 - **What an object carries:** `UnitPrototype::carries`, from the prototype's `OF_HAS_*`
   flags ([formats/e4p.md](formats/e4p.md#unit-data-vehicles-people-open-houses)); `carried_equipment()`. `object_flags()` gives the legacy `ObjectFlag` bits: the prototype's,
   overridden by nonzero placement flags for open houses. People inherit the placement's

@@ -114,6 +114,7 @@ struct UnitPrototype {
     std::int32_t transports = -1;
     std::vector<UnitDoor> doors;
     std::optional<Vec3> jumppad_target; // local landing point for a jump pad
+    float jumppad_heading = 0; // local yaw of the deployed cushion
     const UnitDoor* entrance_door() const {
         for (const auto& d : doors) {
             if (d.entrance && d.attachment.empty()) return &d;

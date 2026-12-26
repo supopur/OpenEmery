@@ -711,6 +711,7 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     }
     sim::SimSetup setup;
     setup.compat = compat;
+    setup.jump_pad = codec::legacy::jump_pad_profile(read, compat.deployed_jumppad);
     setup.terrain_types = session->terrain_types ? &*session->terrain_types : nullptr;
     setup.multiplayer = options.multiplayer;
     setup.traffic = options.traffic;

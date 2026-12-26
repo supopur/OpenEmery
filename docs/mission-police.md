@@ -162,6 +162,8 @@ assigned to the house by script to the landing point via a jump order.
 This excludes people who walked in through a door, injured people and
 people already being led or carried. The firefighter reports equipment use for the
 festival. The pad reports inflation separately for the railway rescue.
+Both forced setups start the firefighter beside the target so the command can calculate
+a retreat direction. Starting exactly on the target leaves the firefighter in the way.
 
 The installed Mission 16 server test reaches script success. It issues
 `UseJumppad`, `M16UseShears`, `Pull` and `StopPull` through the client,

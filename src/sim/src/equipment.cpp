@@ -16,9 +16,6 @@ namespace {
 // How close (world units) a person must be to what it takes equipment from or connects a
 // hose to, beyond the object's own size.
 constexpr float kHandReach = 250;
-// Estimated clip times until the simulation has the animation lengths.
-constexpr double kInflationSeconds = 3.0;
-constexpr double kPackSeconds = 3.0;
 constexpr float kPadPickupReach = 70; // measured from the two footprints
 // A hose's way is recorded this far apart, at most so many points; from a vehicle's
 // connector it drops to the ground this far beside the body.
@@ -73,7 +70,17 @@ void Simulation::update_jumppads() {
             }
             continue;
         }
-        if (pad.state != JumpPad::State::Installing || time() < pad.ready_at) continue;
+        if (pad.state != JumpPad::State::Installing) continue;
+        const auto slot = world_.slot(pad.object);
+        if (pad.ready_at == 0) {
+            // Once the firefighter has stepped out, the clip runs uninterrupted.
+            if (!jumppad_clear(world_.position(slot), world_.rotation(slot), pad.object)) continue;
+            pad.ready_at = time() + setup_.jump_pad.inflate;
+            apply(CommandMessage{kSystemPlayer, cmd::SetObjectAnimation{pad.object, cmd::AnimOp::Play, "blowup"}});
+        }
+        if (time() < pad.ready_at) continue;
+        apply(CommandMessage{kSystemPlayer, cmd::SetObjectAnimation{pad.object, cmd::AnimOp::Stop, {}}});
+        if (!setup_.jump_pad.packed_model.empty()) world_.set_model(slot, {});
         pad.state = JumpPad::State::Installed;
         // Mission scripts assign stranded people to a virtual upper floor.
         // Leave people who walked in through a door or need carrying alone.
@@ -108,26 +115,44 @@ void Simulation::pickup_jumppad(Mover& m, Action& a, JumpPad& pad) {
     const auto slot = world_.slot(pad.object);
     const auto* target = world_.mover(pad.object);
     if (slot == World::kNoSlot || world_.kind(m.slot) != ObjectKind::Person || m.equipment || hose_of(m.id) ||
-        (target && !target->actions.empty()) ||
-        (world_.flags(slot) & (kHidden | kUnplaced)) ||
-        distance_xy(world_.position(m.slot), world_.position(slot)) >=
-            world_.radius_xy(m.slot) + world_.radius_xy(slot) + kPadPickupReach) {
+        (target && !target->actions.empty()) || (world_.flags(slot) & (kHidden | kUnplaced)) ||
+        (pad.state != JumpPad::State::Installed && (pad.picker != m.id || pad.pickup_serial != a.serial))) {
         finish_action(m, false);
         return;
     }
+    const auto& profile = setup_.jump_pad;
+    const auto at = world_.position(slot);
+    const auto centre = at + rotate_z(heading_of(world_.rotation(slot)), profile.centre);
+    const auto person = world_.position(m.slot);
+    const auto height = [&](std::uint32_t s, float fallback) {
+        const float r = world_.radius(s), xy = world_.radius_xy(s);
+        return r > xy ? 2 * std::sqrt(r * r - xy * xy) : fallback;
+    };
+    const float reach = kPadPickupReach + world_.radius_xy(m.slot) +
+                        (profile.pad_radius > 0 ? profile.pad_radius : world_.radius_xy(slot));
+    if (distance_xy(person, centre) >= reach ||
+        std::abs(person.z - at.z) >= height(m.slot, profile.person_height) + height(slot, profile.pad_height))
+        return;
+
     if (pad.state == JumpPad::State::Installed) {
         a.phase = 1;
         pad.state = JumpPad::State::Deinstalling;
         pad.picker = m.id;
         pad.pickup_serial = a.serial;
-        pad.ready_at = time() + kPackSeconds;
+        pad.ready_at = time() + profile.pack;
         apply(CommandMessage{kSystemPlayer, cmd::SetObjectAnimation{pad.object, cmd::AnimOp::Play, "packup"}});
-    } else if (pad.picker != m.id || pad.pickup_serial != a.serial) {
-        finish_action(m, false);
+    } else if (time() >= pad.ready_at && a.phase == 1) {
+        a.phase = 2;
+        a.path = animation_index("putobj03");
+        ++m.anim_serial;
+        pad.ready_at = time() + profile.put_down;
     } else if (time() >= pad.ready_at) {
         m.equipment = model::kEquipJumppad;
         doomed_.push_back(pad.object);
-        finish_action(m, true);
+        a.phase = 3;
+        a.path = animation_index("putobj03_b");
+        ++m.anim_serial;
+        a.timer = static_cast<float>(profile.lift);
     }
 }
 
@@ -804,6 +829,50 @@ void Simulation::equipment_step(Mover& m, Action& a) {
             m.next = 0;
         }
         m.speed = 0;
+        if (m.equipment == model::kEquipJumppad || a.phase == 1) {
+            const auto target = jumppad_target(a.other);
+            if (m.equipment != model::kEquipJumppad || !target || !in_reach(a.other, *target) ||
+                house_jumppad(a.other) || (world_.flags(world_.slot(a.other)) & (kHidden | kUnplaced))) {
+                a.path = 0;
+                finish_action(m, false);
+                break;
+            }
+            const float heading = heading_of(world_.rotation(world_.slot(a.other))) +
+                                  unit(a.other)->jumppad_heading;
+            if (a.phase == 0) {
+                if (!jumppad_clear(pos, rotation_z(heading), m.id)) {
+                    finish_action(m, false);
+                    break;
+                }
+                a.phase = 1;
+                a.path = animation_index("putobj03");
+                ++m.anim_serial;
+                a.value = static_cast<float>(setup_.jump_pad.put_down);
+                break;
+            }
+            a.value -= dt_;
+            if (a.value > 0.00001f) break;
+            a.path = m.equipment; // preserve the item for the equipment callback
+            const ObjectId object = world_.next_id();
+            cmd::Spawn spawn;
+            spawn.prototype = setup_.compat.deployed_jumppad;
+            spawn.position = pos;
+            spawn.heading = heading;
+            apply(CommandMessage{kSystemPlayer, spawn});
+            if (!world_.exists(object)) {
+                finish_action(m, false);
+                break;
+            }
+            // Inflation belongs to the pad. The firefighter can already walk away.
+            JumpPad& pad = ensure_jumppad(object);
+            pad.house = a.other;
+            pad.state = JumpPad::State::Installing;
+            if (!setup_.jump_pad.packed_model.empty())
+                world_.set_model(world_.slot(object), setup_.jump_pad.packed_model);
+            m.equipment = 0;
+            finish_action(m, true);
+            break;
+        }
         a.value -= dt_;
         if (a.value > 0) {
             break;
@@ -852,29 +921,6 @@ void Simulation::equipment_step(Mover& m, Action& a) {
                 const auto point = house_door_point(a.other, child, 0);
                 ok = point && in_reach(a.other, *point);
                 if (ok) set_house_door(a.other, child, true, false);
-            }
-        }
-        if (m.equipment == model::kEquipJumppad) {
-            const auto target = jumppad_target(a.other);
-            ok = target && in_reach(a.other, *target) && !house_jumppad(a.other) &&
-                 !(world_.flags(world_.slot(a.other)) & (kHidden | kUnplaced));
-            if (ok) {
-                const ObjectId object = world_.next_id();
-                cmd::Spawn spawn;
-                spawn.prototype = setup_.compat.deployed_jumppad;
-                spawn.position = *target;
-                spawn.heading = heading_of(world_.rotation(world_.slot(a.other)));
-                apply(CommandMessage{kSystemPlayer, spawn});
-                ok = world_.exists(object);
-                if (ok) {
-                    // Inflation belongs to the pad. The firefighter can already walk away.
-                    JumpPad& pad = ensure_jumppad(object);
-                    pad.house = a.other;
-                    pad.state = JumpPad::State::Installing;
-                    pad.ready_at = time() + kInflationSeconds;
-                    a.path = m.equipment; // preserve the item for the equipment callback
-                    m.equipment = 0;
-                }
             }
         }
         // The script supplies the cutting time. Recheck the wreck when the cut finishes:

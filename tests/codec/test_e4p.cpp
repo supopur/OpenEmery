@@ -305,11 +305,14 @@ TEST_CASE("open houses retain only enabled and complete jump pad targets") {
     pad.set("PosY", -8.0f);
     CHECK_FALSE(unit_prototype(doc).jumppad_target);
     pad.set("PosZ", -50.0f);
+    pad.set("m00", 0.0f);
+    pad.set("m03", 1.0f);
     const auto unit = unit_prototype(doc);
     REQUIRE(unit.jumppad_target);
     CHECK(unit.jumppad_target->x == 12.0f);
     CHECK(unit.jumppad_target->y == -8.0f);
     CHECK(unit.jumppad_target->z == -50.0f);
+    CHECK(unit.jumppad_heading == doctest::Approx(1.5707963));
     pad.set("IsUsed", std::int32_t{0});
     CHECK_FALSE(unit_prototype(doc).jumppad_target);
 }

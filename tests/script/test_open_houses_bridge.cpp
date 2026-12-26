@@ -255,7 +255,7 @@ int PadState()
     sim.execute(cmd::SetMissionCounter{"Houses for jumppad", 1});
     sim.execute(cmd::SetEquipment{ff, model::kEquipJumppad});
     sim.execute(cmd::UseEquipment{ff, house, 0, {}});
-    sim.tick();
+    for (int i = 0; i < 24; ++i) sim.tick();
     REQUIRE(state() == 1);
     REQUIRE(sim.house_jumppad(house));
     const auto id = sim.house_jumppad(house)->object;

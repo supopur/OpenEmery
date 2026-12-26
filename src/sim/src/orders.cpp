@@ -540,6 +540,11 @@ void Simulation::order_step(Mover& m, Action& a) {
         finish_action(m, true);
         break;
     case OrderKind::PickUp: {
+        if (a.phase == 3) { // the cushion is already in hand while the firefighter stands up
+            a.timer -= dt_;
+            if (a.timer <= 0.00001f) finish_action(m, true);
+            break;
+        }
         const auto pad = std::ranges::find(jumppads_, a.other, &JumpPad::object);
         if (pad != jumppads_.end()) {
             pickup_jumppad(m, a, *pad);

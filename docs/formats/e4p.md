@@ -273,7 +273,9 @@ Read by `codec::legacy::unit_prototype()` (`src/codec/src/legacy/units.cpp`) int
   floors in missions 15 and 16. The target's `PosX/PosY/PosZ` are **likely**
   local to the floor. OpenEmery applies the house rotation and translation
   to obtain the target for the jump pad command. Incomplete coordinates
-  and disabled targets are ignored.
+  and disabled targets are ignored. The target matrix is **likely** local to the house.
+  OpenEmery adds its yaw from `m03` and `m00` to the house heading when placing the pad.
+  All six enabled base targets use the identity matrix.
 - **Confirmed** in the 369 base `Prototypes/OpenHouses` files. 58 prototypes have
   at least one wall, door or ceiling child. Of these, 52 have ceiling children,
   47 mark one entrance, ten mark two and one marks none. All 94 door child
