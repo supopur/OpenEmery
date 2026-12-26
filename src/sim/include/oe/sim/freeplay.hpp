@@ -204,6 +204,7 @@ struct FreeplayState {
     struct RailGate {
         ObjectId arm, lamp;
         std::optional<std::uint32_t> area;
+        std::optional<Vec3> centre;
         std::string terrain;
         bool closed = false;
     };

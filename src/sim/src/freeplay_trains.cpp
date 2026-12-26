@@ -170,7 +170,9 @@ void Simulation::bind_rail_crossings() {
                 const auto area = "railgatearea_" + key;
                 for (std::uint32_t j = 0; j < virtual_areas_.size(); ++j) {
                     if (!is_virtual_object_named(j, area)) continue;
+                    if (virtual_areas_[j].polygon.size() < 3) continue;
                     gate.area = j;
+                    gate.centre = virtual_object_position(j);
                     gate.terrain = virtual_areas_[j].terrain.empty() ? "Road" : virtual_areas_[j].terrain;
                     break;
                 }
@@ -286,8 +288,7 @@ void Simulation::restore_crossing(FreeplayState::RailCrossing& crossing) {
 }
 
 std::optional<Vec3> Simulation::gate_centre(const FreeplayState::RailGate& gate) const {
-    if (gate.area && !virtual_areas_[*gate.area].polygon.empty())
-        return virtual_object_position(*gate.area);
+    if (gate.centre) return gate.centre;
     if (world_.exists(gate.arm)) return world_.position(world_.slot(gate.arm));
     return std::nullopt;
 }
@@ -345,7 +346,8 @@ bool Simulation::waits_at_crossing(const Mover& m, std::optional<Vec3> entering)
         if (!cell) return false;
         entering = grid_.cell_center(*cell);
     }
-    if (world_.owner(m.slot) != kNoPlayer) return false;
+    if (world_.owner(m.slot) != kNoPlayer || m.params.mover_class == MoverClass::Squad) return false;
+    if (const auto* p = persons_.find(m.id); p && p->role == PersonRole::Squad) return false;
     if (!entering && (m.actions.empty() || m.actions.front().type != Action::Type::FollowPath)) return false;
     for (const auto& train : freeplay_.trains) {
         if (!train.run) continue;
