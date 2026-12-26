@@ -168,11 +168,9 @@ TEST_CASE("sim equipment: hoses on hydrants and connectors") {
     for (const ObjectId p : {a, b, c, d, e}) {
         sim.execute(cmd::SetEquipment{p, model::kEquipFireHose});
     }
-    // UseEquipment takes its time, then connects.
+    // The coupling ignores the time argument on both attachment and removal.
     sim.execute(cmd::UseEquipment{a, hydrant, 0, {}, 1, ActionInsert::NewList});
-    run(sim, 0.5f);
-    CHECK_FALSE(sim.hydrant_in_use(hydrant));
-    run(sim, 0.7f);
+    sim.tick();
     REQUIRE(sim.hose_of(a));
     CHECK(sim.hose_of(a)->source == hydrant);
     CHECK(sim.hose_of(a)->id != 0);
@@ -202,11 +200,21 @@ TEST_CASE("sim equipment: hoses on hydrants and connectors") {
     CHECK_FALSE(sim.hose_of(e));
 
     // Using the hose on what it is connected to takes it off; the person keeps the hose.
-    sim.execute(cmd::UseEquipment{a, hydrant, 0, {}, 0, ActionInsert::NewList});
+    sim.execute(cmd::UseEquipment{a, gtf, 0, {}, 10, ActionInsert::NewList});
+    sim.tick();
+    REQUIRE(sim.hose_of(a));
+    sim.execute(cmd::UseEquipment{a, hydrant, 0, {}, 10, ActionInsert::NewList});
     sim.tick();
     CHECK_FALSE(sim.hose_of(a));
     CHECK_FALSE(sim.hydrant_in_use(hydrant));
     CHECK(sim.equipment(a) == model::kEquipFireHose);
+    sim.execute(cmd::UseEquipment{d, gtf, 0, {}, 10, ActionInsert::NewList});
+    sim.tick();
+    CHECK_FALSE(sim.hose_of(d));
+    CHECK(sim.used_connectors(gtf) == 1);
+    sim.execute(cmd::UseEquipment{d, gtf, 0, {}, 1, ActionInsert::NewList});
+    sim.tick();
+    REQUIRE(sim.hose_of(d));
     // Putting the hose away disconnects it; the game can do both directly.
     sim.execute(cmd::RemoveEquipment{c, ActionInsert::NewList});
     sim.tick();
@@ -224,6 +232,34 @@ TEST_CASE("sim equipment: hoses on hydrants and connectors") {
     REQUIRE(snap.hoses.size() == 1);
     CHECK(snap.hoses[0].holder == d);
     CHECK(distance_xy(snap.hoses[0].from, *sim.connector_position(gtf, 1)) < 1);
+}
+
+TEST_CASE("sim equipment: a remote disconnect cannot detach a hose after a failed approach") {
+    Simulation sim(setup());
+    const auto ff = spawn(sim, ObjectKind::Person, "", {});
+    const auto hydrant = spawn(sim, ObjectKind::Object, "hydrant.e4p", {});
+    sim.execute(cmd::SetEquipment{ff, model::kEquipFireHose});
+    sim.execute(cmd::ConnectHose{ff, hydrant, -1});
+    REQUIRE(sim.hose_of(ff));
+    sim.execute(cmd::SetPosition{ff, {800, 0, 0}});
+    sim.execute(cmd::UseEquipment{ff, hydrant, 0, {}, 10, ActionInsert::NewList});
+    sim.tick();
+    CHECK(last_action(sim, ff, Action::Type::UseEquipment, false));
+    CHECK(sim.hose_of(ff));
+}
+
+TEST_CASE("sim equipment: the shears still use the script duration in seconds") {
+    Simulation sim(setup());
+    const auto ff = spawn(sim, ObjectKind::Person, "", {100, 0, 0});
+    const auto car = spawn(sim, ObjectKind::Vehicle, "gtf.e4p", {});
+    const auto patient = spawn(sim, ObjectKind::Person, "", {});
+    sim.execute(cmd::SetEnclosedPerson{car, patient});
+    sim.execute(cmd::SetEquipment{ff, model::kEquipShears});
+    sim.execute(cmd::UseEquipment{ff, car, 0, {}, 10, ActionInsert::NewList});
+    run(sim, 9.9f);
+    CHECK(sim.world().mover(car)->enclosed_person == patient);
+    run(sim, 0.2f);
+    CHECK_FALSE(sim.world().mover(car)->enclosed_person);
 }
 
 TEST_CASE("sim equipment: a hose holder stops where the hose ends") {

@@ -883,6 +883,26 @@ void Simulation::equipment_step(Mover& m, Action& a) {
             finish_action(m, true);
             break;
         }
+        // The hose coupling is a single action after the walk. The duration
+        // belongs to timed tools, even when a hose command supplies it too.
+        if (m.equipment == model::kEquipFireHose) {
+            const auto source = world_.slot(a.other);
+            bool ok = false;
+            if (source != World::kNoSlot && (is_hydrant(a.other) || connector_count(a.other) > 0)) {
+                if (const Hose* hose = hose_of(m.id)) {
+                    const float radius = world_.radius_xy(m.slot) + world_.radius_xy(source);
+                    ok = hose->source == a.other && distance_xy(pos, world_.position(source)) <= 500 + radius;
+                    if (ok) {
+                        disconnect_hose(m.id);
+                        if (!setup_.hoses.keep_hose_after_disconnect) m.equipment = 0;
+                    }
+                } else {
+                    ok = in_reach(a.other, world_.position(source)) && connect_hose(m.id, a.other, -1);
+                }
+            }
+            finish_action(m, ok);
+            break;
+        }
         a.value -= dt_;
         if (a.value > 0) {
             break;
@@ -947,21 +967,6 @@ void Simulation::equipment_step(Mover& m, Action& a) {
                     apply(CommandMessage{kSystemPlayer, cmd::SetPosition{patient, pos}});
                     apply(CommandMessage{kSystemPlayer, cmd::SetHidden{patient, false}});
                 }
-            }
-        }
-        // A hose on a hydrant or a vehicle: connect it, or take it off the one it is on.
-        if ((m.equipment & model::kEquipFireHose) && world_.exists(a.other) &&
-            (is_hydrant(a.other) || connector_count(a.other) > 0)) {
-            if (const Hose* h = hose_of(m.id)) {
-                ok = h->source == a.other;
-                if (ok) {
-                    disconnect_hose(m.id);
-                    if (!setup_.hoses.keep_hose_after_disconnect) {
-                        m.equipment = 0;
-                    }
-                }
-            } else {
-                ok = in_reach(a.other, world_.position(world_.slot(a.other))) && connect_hose(m.id, a.other, -1);
             }
         }
         finish_action(m, ok);

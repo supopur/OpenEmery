@@ -216,7 +216,19 @@ TEST_CASE("base game: GetFirehose, AttachFireHose, Extinguish and RemoveFirehose
     CHECK_FALSE(check(remove_hose, "RemoveFirehose", ff, gtf));
     REQUIRE(check(remove_hose, "RemoveFirehose", ff, ff));
     order(remove_hose, "RemoveFirehose", ff, ff);
-    REQUIRE(run_until_idle(sim, ff, 60));
+    // Measure the coupling work separately from walking back to the hydrant.
+    const auto& actions = sim.world().mover(ff)->actions;
+    const int walk_ticks = static_cast<int>(60 / sim.dt());
+    for (int i = 0; i < walk_ticks && !actions.empty() &&
+                    actions.front().type == Action::Type::MoveWithHose; ++i) {
+        sim.tick();
+    }
+    REQUIRE_FALSE(actions.empty());
+    REQUIRE(actions.front().type == Action::Type::UseEquipment);
+    REQUIRE(sim.hose_of(ff));
+    CHECK(actions.front().value == 10.0f);
+    sim.tick();
+    CHECK(sim.world().mover(ff)->actions.empty());
     CHECK_FALSE(sim.hose_of(ff));
     CHECK_FALSE(sim.hydrant_in_use(hydrant));
     CHECK(sim.equipment(ff) == model::kEquipFireHose);
