@@ -727,8 +727,22 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     }
     sim::SimSetup setup;
     setup.compat = compat;
-    setup.rotor = rotor_samples(vfs, compat, false);
-    setup.technical_rotor = rotor_samples(vfs, compat, true);
+    const auto load_rotor = [&](bool technical) {
+        const std::string key = technical ? "technical_rotor_samples" : "rotor_samples";
+        if (const auto it = compat.lists.find(key); it != compat.lists.end() && it->second.size() != 3)
+            session->notes.push_back("[lists]." + key + " needs start, loop and stop sounds. Using defaults.");
+        const auto samples = rotor_samples(vfs, compat, technical);
+        const auto check = [&](sim::RotorClip clip, float length) {
+            if (!(length > 0))
+                session->notes.push_back("Cannot load rotor sound " + sim::rotor_path(compat, technical, clip));
+        };
+        check(sim::RotorClip::Start, samples.start);
+        check(sim::RotorClip::Loop, samples.loop);
+        check(sim::RotorClip::Stop, samples.stop);
+        return samples;
+    };
+    setup.rotor = load_rotor(false);
+    setup.technical_rotor = load_rotor(true);
     setup.crossing_bell_seconds = sample_duration(vfs, sim::kCrossingBell);
     setup.scout_laptop_seconds = sample_duration(vfs, sim::kScoutLaptop);
     setup.gate_seconds = sample_duration(vfs, sim::kGateMotor);

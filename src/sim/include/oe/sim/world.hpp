@@ -330,6 +330,9 @@ struct Mover {
     enum class RotorPhase : std::uint8_t { Idle, Starting, Flying, Stopping };
     RotorPhase rotor = RotorPhase::Idle;
     std::uint32_t rotor_sound = 0; // current positional start, flight loop or shutdown voice
+    float rotor_volume = 1;
+    bool rotor_muted = false;
+    bool rotor_animation = false; // only the rotor controller may replace its own clip
     bool airborne = false;            // flying units: off the ground
     std::uint32_t animation = 0;      // last SwitchAnim (Simulation::animation_name); 0: none
     // For drawing (PoseState): counters of shots fired, fist hits dealt, hits taken, things thrown

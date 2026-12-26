@@ -2791,6 +2791,7 @@ void Simulation::apply(const CommandMessage& msg) {
                 if (check(c.object)) {
                     AnimState& st = world_.edit_anim_state(c.object);
                     Mover* m = world_.mover(c.object);
+                    if (m) m->rotor_animation = false;
                     if (c.op == cmd::AnimOp::SetTime) {
                         if (std::isfinite(c.time) && !st.animation.empty()) {
                             st.started = time();
