@@ -1553,6 +1553,53 @@ TEST_CASE("sim freeplay: shoplifting needs a shop, two occupants and a pedestria
     CHECK(distance_xy(sim.world().position(m->slot), original) < 20);
 }
 
+TEST_CASE("sim freeplay: lightning checks distances on the ground and flashes even on a miss") {
+    auto setup = make_freeplay_setup(17, 0, 100000);
+    auto& def = setup.freeplay_params->events.front();
+    def.name = "EFPEventFlashStrike";
+    def.params = {{"DamageRadius", "10"}, {"SearchDamageRounds", "3"}};
+    SUBCASE("a civilian at the limit is injured by energy") {
+        Simulation sim(setup);
+        const auto patient = sim.world().next_id();
+        sim.execute(cmd::Spawn{ObjectKind::Person, "", "", {6, 8, 200}, 0, kNoPlayer});
+        sim.tick();
+        REQUIRE(sim.freeplay_events().size() == 1);
+        CHECK(sim.freeplay_events().front().target == patient);
+        CHECK(sim.persons().find(patient)->reason == InjuryReason::Energy);
+    }
+    SUBCASE("no eligible target") {
+        float x = 11;
+        SUBCASE("zero search rounds") {
+            def.params["SearchDamageRounds"] = "0";
+            x = 0;
+        }
+        SUBCASE("outside the damage radius") {}
+        Simulation sim(setup);
+        const auto crate = sim.world().next_id();
+        sim.execute(cmd::Spawn{ObjectKind::Object, "crate.e4p", "", {x, 0, 0}, 0, kNoPlayer});
+        sim.tick();
+        CHECK(sim.weather().flash_until > sim.time());
+        CHECK(sim.freeplay_events().empty());
+        CHECK_FALSE(sim.fire().is_burning(crate));
+    }
+    SUBCASE("all local fires must be put out") {
+        Simulation sim(setup);
+        const auto a = sim.world().next_id();
+        sim.execute(cmd::Spawn{ObjectKind::Object, "crate.e4p", "", {0, 0, 0}, 0, kNoPlayer});
+        const auto b = sim.world().next_id();
+        sim.execute(cmd::Spawn{ObjectKind::Object, "crate.e4p", "", {7, 0, 0}, 0, kNoPlayer});
+        sim.tick();
+        REQUIRE(sim.fire().is_burning(a));
+        REQUIRE(sim.fire().is_burning(b));
+        sim.execute(cmd::StopBurning{a, {}});
+        sim.tick();
+        CHECK(sim.freeplay_events().size() == 1);
+        sim.execute(cmd::StopBurning{b, {}});
+        sim.tick();
+        CHECK(sim.freeplay_score() == 120);
+    }
+}
+
 TEST_CASE("sim freeplay: lightning ignites a target and flashes once") {
     auto setup = make_freeplay_setup(17);
     setup.freeplay_params->events.front().name = "EFPEventFlashStrike";

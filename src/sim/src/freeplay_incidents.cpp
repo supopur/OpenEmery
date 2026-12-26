@@ -71,6 +71,68 @@ bool Simulation::try_patient_or_fire_call(const model::FreeplayEventDef& def) {
         return true;
     }
 
+    if (def.name == "EFPEventFlashStrike") {
+        // Even a strike in an empty area lights up the sky.
+        apply(CommandMessage{kSystemPlayer, cmd::FlashNow{}});
+        const float radius = def.param_float("DamageRadius", 5);
+        if (!std::isfinite(radius) || radius < 0) return true;
+        const int rounds = std::clamp(def.param_int("SearchDamageRounds", 1), 0, 1024);
+        const auto origin = grid_.origin();
+        const float width = grid_.cell_size() * static_cast<float>(grid_.width());
+        const float height = grid_.cell_size() * static_cast<float>(grid_.height());
+        // A fire point can be on the edge of a building whose centre is outside the strike.
+        const auto& index = world_.spatial();
+        const float reach = std::max(index.max_reach(SpatialGroup::House), index.max_reach(SpatialGroup::Object));
+        QueryFilter filter;
+        filter.kinds = kQueryPersons | kQueryObjects | kQueryHouses;
+        std::vector<QueryHit> hits;
+        std::vector<ObjectId> fires;
+        for (int n = 0; n < rounds; ++n) {
+            Vec3 strike{origin.x + width * static_cast<float>(rng_unit(rng)),
+                        origin.y + height * static_cast<float>(rng_unit(rng)), 0};
+            query_radius(world_, strike, radius + reach, filter, hits);
+            ObjectId target;
+            for (const auto& hit : hits) {
+                const auto slot = world_.slot(hit.id);
+                if (world_.owner(slot) != kNoPlayer || (world_.flags(slot) & (kHidden | kUnplaced))) continue;
+                if (world_.kind(slot) == ObjectKind::Person) {
+                    if (hit.distance_sq > radius * radius || !event_civilian(hit.id) ||
+                        freeplay_.reserved_for_rescue(hit.id)) continue;
+                    apply(CommandMessage{kSystemPlayer, cmd::InjurePerson{hit.id, InjuryReason::Energy}});
+                    target = hit.id;
+                    continue;
+                }
+                bool lit = false;
+                const auto count = fire_.num_fire_children(hit.id);
+                for (std::size_t i = 0; i < count; ++i) {
+                    const auto point = fire_.fire_child(hit.id, i);
+                    const auto info = fire_.fire(point);
+                    if (!info || info->inside || !info->active || info->burning || info->burnt_out ||
+                        distance_xy(strike, info->position) > radius) continue;
+                    apply(CommandMessage{kSystemPlayer, cmd::Ignite{hit.id, point, 0}});
+                    if (fire_.is_burning(hit.id)) lit = true;
+                }
+                if (lit) {
+                    fires.push_back(hit.id);
+                    target = hit.id;
+                }
+            }
+            if (!target) continue;
+            strike.z = ground_height(strike.x, strike.y);
+            // The final hit selects the objective, even when the bolt hit several objects.
+            if (const auto id = announce_freeplay_event(def, target, strike)) {
+                if (persons_.find(target)) {
+                    freeplay_.patients[id] = {target, {}};
+                } else {
+                    freeplay_.casualties[id] = {};
+                    freeplay_.quake_fires[id] = std::move(fires);
+                }
+            }
+            break;
+        }
+        return true;
+    }
+
     const bool circuit = def.name == "EFPEventShortCircuit";
     const bool cigarette = def.name == "EFPEventCigarette" || def.name == "EFPEventCigaretteNoHouses";
     if (!circuit && !cigarette && def.name != "EFPRandomFire" && def.name != "EFPRandomFireNoHouses")

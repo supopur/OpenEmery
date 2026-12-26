@@ -210,7 +210,7 @@ Common child elements on every `<EFP*>` block (all use `value="..."`):
 | `EFPEventFoodPoisoning` | `ID_SUPERV_EVENT20` | *(common only)* | A civilian suffers food poisoning and starts at 50% life. Absent in `base_mp`. |
 | `EFPEventHeartAttack` | `ID_SUPERV_EVENT21` | *(common only)* | An adult civilian suffers a heart attack and starts at 25% life. Active in all 8. |
 | `EFPEventStroke` | `ID_SUPERV_EVENT22` | *(common only)* | An adult civilian suffers a stroke and starts at 25% life. Active in all 8. |
-| `EFPEventFlashStrike` | `ID_SUPERV_EVENT36` | `DamageRadius` (`25`/`15`/`45`), `SearchDamageRounds` (`100`) | Lightning strike during storm/thunderstorm igniting/damaging within `DamageRadius` (**likely**; `SearchDamageRounds` **unknown**). |
+| `EFPEventFlashStrike` | `ID_SUPERV_EVENT36` | `DamageRadius` (`25`/`15`/`45`), `SearchDamageRounds` (`100`) | Samples up to `SearchDamageRounds` positions. The first hit can injure people and ignite exterior fire points within the horizontal radius. A miss still flashes. |
 | `EFPRandomFire` | `ID_SUPERV_EVENT33` (`34` mods) | *(common only)* | Draws one fire point on a prop or building. An unusable point skips the call. Absent in `base_mp`. |
 | `EFPEventCigarette` | `ID_SUPERV_EVENT28` | `MaxDropDistance` (`10.0` base) | Looks for fuel in the 128-unit cells touched by the drop area around an adult pedestrian. Absent in `base_mp`. |
 | `EFPEventShopLifting` | `ID_SUPERV_EVENT23` | `IsArmed` (`0.5`/`0.3`), `VictimWaitTime` (`3.0`), `VictimMoveDistance` (`4.0`/`5.0`), `VictimWaveTime` (`30.0`) | Two occupants of a house named `shop`. The suspect uses the nearest `escapepath*`. The witness waits, walks outside, waves and returns. Absent in `base_mp`. |

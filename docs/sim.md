@@ -3111,6 +3111,14 @@ Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy
   that adult to all overlapping 128-unit cells. OpenEmery tests object centres against
   these cells. The standard supervisor clips rotate among 28–31 for cigarette fires
   and 33–35 for random fires. Custom supervisor keys are preserved.
+- **Lightning strikes** sample random locations in the walk grid until a bolt hits
+  or `SearchDamageRounds` runs out (default 1, capped at 1024). A miss flashes
+  without opening a task. `DamageRadius` (default 5 world units) measures horizontal
+  distance to pedestrians and individual active exterior fire points. All eligible
+  hits at that location take effect. OpenEmery visits nearby objects in increasing
+  distance from the strike, breaking ties by ID. If the last hit is a pedestrian,
+  the task tracks that patient, otherwise it tracks the ignited objects. The exact
+  search bounds, visit order and attribution of subsequent fire spread remain open.
 - **Short circuits** draw an open house with ground access one time in five and a
   closed house otherwise. `BurnHouse` and `InjureInhousePersons` are independent
   percentage rolls, each defaulting to 50. Only the open house branch can injure

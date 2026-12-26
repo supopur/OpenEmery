@@ -15,7 +15,7 @@ namespace oe::sim {
 namespace {
 
 bool is_fire_event(std::string_view type) {
-    return type == "EFPForestFire" || type == "EFPEventFlashStrike" || type == "EFPBombExplosion" ||
+    return type == "EFPForestFire" || type == "EFPBombExplosion" ||
            type == "EFPGasExplosion";
 }
 
@@ -492,7 +492,8 @@ void Simulation::update_freeplay() {
             resolved = accident_finished(scene->second, success);
         } else if (auto call = freeplay_.patients.find(ev.id); call != freeplay_.patients.end()) {
             resolved = patient_call_finished(call->second, success);
-        } else if (ev.type == "EFPEarthquake" || is_medical_event(ev.type) || is_hazmat_event(ev.type)) {
+        } else if (ev.type == "EFPEarthquake" || ev.type == "EFPEventFlashStrike" ||
+                   is_medical_event(ev.type) || is_hazmat_event(ev.type)) {
             // Ends when every casualty has left the map alive or is gone; fails when most of
             // them died (one casualty: when it died). Play observation, 2026-12-17.
             const auto found = freeplay_.casualties.find(ev.id);
@@ -1109,8 +1110,6 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def) {
             apply(CommandMessage{kSystemPlayer, cmd::Ignite{target, {}, 0.0f}});
             if (!fire_.is_burning(target)) {
                 target = kNoObject; // it did not catch: no call
-            } else if (def.name == "EFPEventFlashStrike") {
-                apply(CommandMessage{kSystemPlayer, cmd::FlashNow{}});
             } else if (def.name == "EFPGasExplosion" || def.name == "EFPBombExplosion") {
                 apply(CommandMessage{kSystemPlayer, cmd::ExplodeAt{pos, 2000.0f, 300.0f}});
             }
