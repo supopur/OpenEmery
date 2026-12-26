@@ -753,3 +753,42 @@ TEST_CASE("Elisa City: free play hides the staged callouts" * doctest::skip(!has
         CHECK(game.sim->persons().find(id)->life == initial);
     }
 }
+
+TEST_CASE("BFERF: DLK crew board from the cab side, climb out and pack up to drive" *
+          doctest::skip(!has_mod("BFERF v1.0.2"))) {
+    FreePlay game;
+    game.load_collision = true;
+    REQUIRE(game.start("BFERF v1.0.2"));
+    auto& sim = *game.sim;
+    const auto& roads = sim.roads().nodes();
+    const auto start = std::ranges::find_if(roads, [&](Vec3 at) {
+        return sim.grid().line_passable(MoverClass::SquadCar, at, at + Vec3{900, 0, 0}) &&
+               sim.grid().line_passable(MoverClass::Squad, at - Vec3{700, 0, 0}, at + Vec3{650, 200, 0});
+    });
+    REQUIRE(start != roads.end());
+    const auto truck = game.spawn(ObjectKind::Vehicle, "mod:Prototypes/Vehicles/__ Feuerwehr/DLK_01_1.e4p",
+                                  "01_33_01", kNoObject, start->x, start->y);
+    constexpr auto crew = "mod:Prototypes/Persons/__ Bieberfelde/FFM.e4p";
+    const auto driver = game.spawn(ObjectKind::Person, crew, "01_33_01", truck, 0, 0);
+    sim.execute(cmd::AddPassenger{truck, driver});
+    REQUIRE(sim.world().mover(driver)->vehicle == truck);
+    // The nearest side of the cab is outside boarding reach of the lowered basket.
+    const auto ff = game.spawn(ObjectKind::Person, crew, "01_33_01", truck, 650, 200);
+    REQUIRE(has_command(sim, ff, "EnterBasket"));
+    REQUIRE(game.order("EnterBasket", ff, truck, {truck}));
+    REQUIRE(sim.world().ladder(truck).installed);
+    REQUIRE(sim.in_basket(ff));
+    CHECK(sim.world().anim_state(truck).animation == "dlk_support_out");
+    CHECK(has_command(sim, truck, "ZZ_empty")); // ZZ_Schnitt registered the basket connection.
+    const auto destination = game.position(truck) + Vec3{600, 0, 0};
+    CHECK_FALSE(check_target(*game.host, sim, "MoveTo", truck, kNoObject, destination).valid);
+    CHECK(has_command(sim, ff, "BasketDown"));
+    REQUIRE(game.order_ground("BasketDown", ff, game.position(truck) + Vec3{-700, 200, 0}));
+    CHECK_FALSE(sim.in_basket(ff));
+    REQUIRE(game.order_ground("MoveTo", truck, destination));
+    CHECK_FALSE(sim.world().ladder(truck).installed);
+    CHECK(sim.world().anim_state(truck).animation == "dlk_support_in");
+    CAPTURE(start->x);
+    CAPTURE(start->y);
+    CHECK(game.position(truck).x > start->x + 200);
+}

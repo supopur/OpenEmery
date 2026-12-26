@@ -1,5 +1,6 @@
 // Ladder basket, install, cannon and bucket through the legacy script API against a bound
 // oe::sim::Simulation.
+#include "oe/model/vehicle_type.hpp"
 #include "oe/script/legacy_dispatch.hpp"
 #include "oe/script/legacy_host.hpp"
 #include "oe/sim/simulation.hpp"
@@ -111,6 +112,22 @@ int AfterDeinstall()
     Vehicle v(l.GetObject(0));
     return v.IsInstalled() ? 0 : 1;
 }
+
+int Travel()
+{
+    GameObject *truck = Game::GetGameObjects("dlk").GetObject(0);
+    GameObject *ff = Game::GetGameObjects("ff").GetObject(0);
+    MoveResult mr = Commands::CheckMoveConditions(truck, truck, 0);
+    if (mr.Mode == MOVE_ABORT) return -1;
+    int mask = 0;
+    if (mr.UnInstall) mask |= 1;
+    if (mr.BasketDown) mask |= 2;
+    Vector base = truck->GetTargetPoint(ff, TARGET_DLK_BASKET_BASE);
+    Vector basket = truck->GetTargetPoint(ff, TARGET_DLK_BASKET);
+    if (base.x < -500 && base.z == 0) mask |= 4;
+    if (basket.z > 0) mask |= 8;
+    return mask;
+}
 )";
 
 std::int64_t call_int(LegacyScriptHost& host, ScriptId sid, const char* fn) {
@@ -125,14 +142,14 @@ std::int64_t call_int(LegacyScriptHost& host, ScriptId sid, const char* fn) {
 TEST_CASE("script: ladder basket, install and bucket bridge") {
     SimSetup setup;
     model::UnitPrototype dlk;
-    dlk.type = 202;
+    dlk.type = model::vehicle_type::kTurntableLadder;
     dlk.mover_class = model::MoverClass::Car;
     dlk.passengers = 2;
     setup.units["dlk.e4p"] = dlk;
     setup.vehicle_sizes["dlk.e4p"] = {800, 250};
     Simulation sim(setup);
     const ObjectId veh = spawn(sim, ObjectKind::Vehicle, "dlk.e4p", "dlk", Vec3{0, 0, 0});
-    const ObjectId ff = spawn(sim, ObjectKind::Person, "ff.e4p", "ff", Vec3{-500, 0, 0});
+    spawn(sim, ObjectKind::Person, "ff.e4p", "ff", Vec3{-500, 0, 0});
 
     vfs::Vfs vfs;
     auto host_res = LegacyScriptHost::create(vfs);
@@ -143,10 +160,14 @@ TEST_CASE("script: ladder basket, install and bucket bridge") {
     REQUIRE_MESSAGE(sid, sid.error().message);
 
     CHECK(call_int(host, *sid, "Setup") == 127);
+    run(sim, 1);
+    CHECK(call_int(host, *sid, "Travel") == -1);
     run(sim, 5);
+    CHECK(call_int(host, *sid, "Travel") == 5);
     CHECK(call_int(host, *sid, "AfterInstall") == 7);
     run(sim, 1);
     CHECK(call_int(host, *sid, "InBasket") == 255);
+    CHECK(call_int(host, *sid, "Travel") == -1);
     run(sim, 3);
     CHECK(call_int(host, *sid, "AfterBucket") == 3);
     run(sim, 12);
@@ -154,6 +175,16 @@ TEST_CASE("script: ladder basket, install and bucket bridge") {
     CHECK(call_int(host, *sid, "AfterLeaving") == 1);
     run(sim, 5);
     CHECK(call_int(host, *sid, "AfterDeinstall") == 1);
-    (void)ff;
+    CHECK(call_int(host, *sid, "Travel") == 4);
+
+    // Calling the basket back from a window still sends the firefighter to the ground.
+    const auto house = spawn(sim, ObjectKind::OpenHouse, "", "house", {0, 1000, 0});
+    sim.execute(cmd::PushLadder{veh, LadderOp::Install, house, {}});
+    run(sim, 5);
+    sim.execute(cmd::PushLadder{veh, LadderOp::BasketUp, {}, {}});
+    run(sim, 1);
+    CHECK(call_int(host, *sid, "Travel") == -1);
+    run(sim, 6);
+    CHECK(call_int(host, *sid, "Travel") == 15);
     host.set_simulation(nullptr);
 }

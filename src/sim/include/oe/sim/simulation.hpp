@@ -1159,6 +1159,8 @@ class Simulation {
     const LadderRules& ladder_rules() const { return setup_.ladder; }
     // The person stands in a ladder's basket (its Mover::vehicle is the ladder).
     bool in_basket(ObjectId person) const;
+    // Ground boarding point, even when the basket is still at a window.
+    Vec3 basket_base_position(ObjectId ladder) const;
     // Where the basket of a ladder is now: at its base, at the house it is installed at, or
     // between while it moves.
     Vec3 basket_position(ObjectId ladder) const;

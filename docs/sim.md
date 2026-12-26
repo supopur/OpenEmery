@@ -3057,7 +3057,18 @@ Facts to get from play observation of the original game (not to guess):
 `cmd::PushLadder` pushes `Action::Type::Ladder` (`LadderOp`: BasketUp, BasketDown, EnterBasket, StopUseCannon, WaterOn, WaterOff, Install, Deinstall, MoveBucket). Per-vehicle state is `LadderState` (`World::ladder`, `src/sim/include/oe/sim/ladder.hpp`); timings are `SimSetup::ladder` (**likely**: 4 s install, 6 s basket, 2 s bucket). Rules:
 
 - An installed vehicle does not drive (Move, Fly, FollowPath, ReturnToBase fail) until Deinstall (needs basket down and empty).
+- For a DLK, the legacy move script gets `UnInstall` when the supports are out and
+  `BasketDown` when the empty basket is raised. It queues lowering, retraction and driving
+  in that order. OpenEmery refuses the move while the basket is occupied or moving, or
+  while the supports are in motion.
+- DLKs that declare `dlk_support_out` and `dlk_support_in` play those clips on setup and
+  retraction through the replicated object animation. An interruption restores the starting
+  pose. Clip duration is visual. The action still takes `install_time`.
 - Install at a house needs the house within `install_reach`; in the open the target is the vehicle itself. The basket rises only at a house; it goes up and down in `basket_time`, a person in it follows its place (`Simulation::basket_position`).
+- `TARGET_DLK_BASKET_BASE` is the ground boarding point 150 units behind the tail
+  (**estimate**), even when the basket is up. `TARGET_DLK_BASKET` follows the basket.
+  BFERF asks for the former before it orders the basket down. Walking to the closest
+  side of the cab can leave the firefighter outside the 450-unit boarding range.
 - A person in the basket has `Mover::vehicle` = the ladder (not a seat). It may only do cannon work (Extinguish/Cool in cannon reach, no walking), TurnBase (turns the ladder), BasketDown (climb out when the basket is down), EnterHouse (basket up at that house), or a scripted LinkPerson at a stationary raised basket.
   Mission 20 uses DriveAwayPerson at the installed window to attach the civilian.
   The civilian follows the basket down with the firefighter.

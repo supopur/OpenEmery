@@ -1,5 +1,6 @@
 // Turntable ladders in the simulation: setting up, the basket, the cannon, the bucket
 // (docs/sim.md, "Ladder and basket").
+#include "oe/model/vehicle_type.hpp"
 #include "oe/sim/simulation.hpp"
 #include "oe/sim/vec.hpp"
 
@@ -31,7 +32,8 @@ const model::FireMaterials& materials() {
 SimSetup setup() {
     SimSetup s;
     model::UnitPrototype dlk;
-    dlk.type = 202; // a ladder: the sim does not care
+    dlk.type = model::vehicle_type::kTurntableLadder;
+    dlk.animations = {"dlk_support_out", "dlk_support_in"};
     dlk.mover_class = model::MoverClass::Car;
     dlk.passengers = 2;
     s.units["dlk.e4p"] = dlk;
@@ -108,6 +110,34 @@ TEST_CASE("ladder: installing takes time, then the ladder stays put") {
     sc.sim.execute(push(sc.dlk, LadderOp::Deinstall));
     run(sc.sim, 5);
     CHECK_FALSE(sc.ls().installed);
+}
+
+TEST_CASE("ladder: cancelled setup and pack-up restore the previous support pose") {
+    Scene sc;
+    const auto cancel = [&](LadderOp op, const char* clip) {
+        sc.sim.execute(push(sc.dlk, op));
+        run(sc.sim, 1);
+        REQUIRE(sc.ls().busy);
+        Snapshot snap;
+        sc.sim.write_snapshot(snap);
+        REQUIRE(snap.child_states.size() == 1);
+        const auto& state = snap.child_states.front();
+        CHECK(state.id == sc.dlk);
+        CHECK(state.animation == clip);
+        CHECK(state.playing);
+        sc.sim.execute(cmd::ClearActions{sc.dlk});
+        sc.sim.tick();
+        sc.sim.write_snapshot(snap);
+        REQUIRE(snap.child_states.size() == 1);
+        CHECK_FALSE(snap.child_states.front().playing);
+        CHECK(snap.child_states.front().offset == 0);
+        CHECK_FALSE(sc.ls().busy);
+    };
+    cancel(LadderOp::Install, "dlk_support_out");
+    CHECK_FALSE(sc.ls().installed);
+    sc.install_at_house();
+    cancel(LadderOp::Deinstall, "dlk_support_in");
+    CHECK(sc.ls().installed);
 }
 
 TEST_CASE("ladder: installing at a house far away fails") {

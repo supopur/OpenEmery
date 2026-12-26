@@ -644,8 +644,8 @@ something and says so:
   Doors and the engine use 60 units, treatment 40, safe distance from a house 600,
   extinguishing 0.7 of the hose range and others 30.
 - `CheckMoveConditions` handles to-position, into-house, house-to-house and
-  house-to-position moves through the houses' entrance doors; no hose, basket or
-  equipment checks yet.
+  house-to-position moves through the houses' entrance doors. For a DLK it also
+  tells the move script when to lower the basket and retract the supports.
 
 **1. Moving a unit** (MoveTo, FlyTo, and the first step of nearly every other command):
 
@@ -993,4 +993,16 @@ whether the original removes it is **unknown**).
 
 ## Ladder basket, install, cannon and bucket (S5, `api/ladder_basket.cpp`)
 
-Real: `GameObject::PushActionBasketUp/BasketDown/EnterBasket/StopUseCannon/WaterOn/WaterOff/Install` (both overloads)`/Deinstall/MoveBucket`, `IsWaterCannonActive`; `Vehicle::IsInstalled/GetInstallTargetID/IsBasketEmpty/IsCannonInUse/IsBucketUp/IsBucketMoving/IsReady`; `Person::IsInDLKBasket/CanLeaveDLK/CanEnterHouseFromDLK/CanStopUseDLKCannon/CanUseDLKCannon/CheckDLKExtinguishDistance/GetEnteredCarTargetID`. State is `sim::World::ladder` (docs/sim.md "Ladder and basket"). **likely** choices: the basket rises only when installed at a house; a person can leave when the basket is down; `IsReady` = installed and not busy; `GetInstallTargetID` is -1 in the open; Deinstall of a vehicle that is not installed succeeds at once; install point (bridge truck) is stored but not used. `Vehicle::IsUplifted/IsUplifting` belong to the towing stage: for a DLK they must answer `ladder.basket_up` / `ladder.basket_moving` (merge note).
+Real: `GameObject::PushActionBasketUp/BasketDown/EnterBasket/StopUseCannon/WaterOn/WaterOff/Install` (both overloads)`/Deinstall/MoveBucket`, `IsWaterCannonActive`; `Vehicle::IsInstalled/GetInstallTargetID/IsBasketEmpty/IsCannonInUse/IsBucketUp/IsBucketMoving/IsReady`; `Person::IsInDLKBasket/CanLeaveDLK/CanEnterHouseFromDLK/CanStopUseDLKCannon/CanUseDLKCannon/CheckDLKExtinguishDistance/GetEnteredCarTargetID`.
+
+[Simulation rules and timing estimates](../sim.md#ladder-and-basket) use
+`sim::World::ladder`. `Vehicle::IsUplifted` means the basket is up and stationary.
+`IsUplifting` covers both directions of travel. `GetInstallTargetID` returns -1 in
+the open. A firefighter can leave a stationary basket on the ground or step into
+the house at its raised position.
+
+**Confirmed in BFERF v1.0.2** on `01_33_01`, the truck's own `Install` needs a passenger.
+A firefighter's `EnterBasket` can set up the truck itself. It asks for
+`TARGET_DLK_BASKET_BASE` before lowering a raised basket, then queues boarding and
+`ZZ_Schnitt` with child ID 3 for the water connection. The truck declares the
+`dlk_support_out` and `dlk_support_in` animations.

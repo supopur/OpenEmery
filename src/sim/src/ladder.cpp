@@ -42,23 +42,29 @@ bool Simulation::in_basket(ObjectId person) const {
     return m && in_basket(*m);
 }
 
-Vec3 Simulation::basket_position(ObjectId ladder) const {
+Vec3 Simulation::basket_base_position(ObjectId ladder) const {
     const std::uint32_t vs = world_.slot(ladder);
     const Mover* v = world_.mover(ladder);
     if (vs == World::kNoSlot) {
         return {};
     }
-    const LadderState& ls = world_.ladder(ladder);
     const Vec3 vp = world_.position(vs);
     // The base: behind the vehicle's tail, on the ground.
     const float back = (v ? v->params.length * 0.5f : 0.0f) + 150;
     const float h = v ? v->heading : 0.0f;
     Vec3 base = vp - Vec3{std::cos(h), std::sin(h), 0} * back;
     base.z = ground_height(base.x, base.y);
+    return base;
+}
+
+Vec3 Simulation::basket_position(ObjectId ladder) const {
+    const Vec3 base = basket_base_position(ladder);
+    const LadderState& ls = world_.ladder(ladder);
     if (ls.basket_t <= 0 || !world_.exists(ls.install_target)) {
         return base;
     }
     // The top: at the house's wall facing the ladder, up at the floors.
+    const Vec3 vp = world_.position(world_.slot(ladder));
     Vec3 top = approach_point(ls.install_target, vp, 40);
     top.z = ground_height(top.x, top.y) + setup_.ladder.basket_height;
     const float t = std::clamp(ls.basket_t, 0.0f, 1.0f);
@@ -137,6 +143,15 @@ void Simulation::settle_ladder(ObjectId id) {
         return;
     }
     LadderState& ls = world_.edit_ladder(id);
+    if (ls.busy) {
+        // An interrupted setup leaves the supports in their previous state.
+        // Both clips start at that pose. Leave unrelated script animations alone.
+        const auto& clip = world_.anim_state(id).animation;
+        if (clip == (ls.installed ? "dlk_support_in" : "dlk_support_out")) {
+            apply(CommandMessage{kSystemPlayer,
+                                 cmd::SetObjectAnimation{id, cmd::AnimOp::SetTime, {}, 0, false}});
+        }
+    }
     if (ls.basket_moving) { // stops where it is: the half it is nearer to
         ls.basket_up = ls.basket_t >= 0.5f;
         ls.basket_t = ls.basket_up ? 1.0f : 0.0f;
@@ -245,9 +260,7 @@ bool Simulation::start_ladder(Mover& m, Action& a) {
             a.value = 0;
             return true;
         }
-        a.value = rules.install_time;
-        world_.edit_ladder(m.id).busy = true;
-        return true;
+        break;
     }
     case LadderOp::Deinstall:
         if (!m.vehicle_like()) {
@@ -260,9 +273,7 @@ bool Simulation::start_ladder(Mover& m, Action& a) {
         if (ls.basket_up || ls.basket_moving || ls.basket_person) {
             return false;
         }
-        a.value = rules.install_time;
-        world_.edit_ladder(m.id).busy = true;
-        return true;
+        break;
     case LadderOp::MoveBucket:
         if (!m.vehicle_like()) {
             return false;
@@ -274,8 +285,18 @@ bool Simulation::start_ladder(Mover& m, Action& a) {
         a.value = rules.bucket_time;
         world_.edit_ladder(m.id).bucket_moving = true;
         return true;
+    default: return false;
     }
-    return false;
+    a.value = rules.install_time;
+    world_.edit_ladder(m.id).busy = true;
+    if (vehicle_type(m.id) == model::vehicle_type::kTurntableLadder) {
+        const auto* u = unit(m.id);
+        const char* clip = op == LadderOp::Install ? "dlk_support_out" : "dlk_support_in";
+        if (u && std::ranges::find(u->animations, clip) != u->animations.end()) {
+            apply(CommandMessage{kSystemPlayer, cmd::SetObjectAnimation{m.id, cmd::AnimOp::Play, clip}});
+        }
+    }
+    return true;
 }
 
 void Simulation::ladder_step(Mover& m, Action& a) {

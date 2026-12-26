@@ -112,6 +112,10 @@ oe::Vec3 target_point(const sim::Simulation& s, sim::ObjectId target, oe::Vec3 f
             return *p;
         }
         return s.approach_point(target, from, kDoorGap);
+    case TARGET_DLK_BASKET_BASE:
+        return s.basket_base_position(target);
+    case TARGET_DLK_BASKET:
+        return s.basket_position(target);
     case TARGET_ENGINE:
         return s.approach_point(target, along(1), 0);
     case TARGET_ENGINE_EXTINGUISH:
@@ -889,6 +893,17 @@ MoveResult Commands::CheckMoveConditions(GameObject* caller, Actor* target, int 
     mr.Target = bridge::vec_to_legacy(goal);
     mr.Mode = MOVE_TO_POSITION;
     if (!is_kind(*s, cid, sim::ObjectKind::Person)) {
+        // MoveTo inserts these actions before the drive. A new list must
+        // not interrupt the supports or strand someone in the basket.
+        if (s->vehicle_type(cid) == VT_FIREFIGHTERS_DLK) {
+            const auto& ladder = s->world().ladder(cid);
+            if (ladder.busy || ladder.basket_moving || ladder.basket_person) {
+                mr.Mode = MOVE_ABORT;
+            } else {
+                mr.UnInstall = ladder.installed;
+                mr.BasketDown = ladder.basket_up;
+            }
+        }
         return mr;
     }
     const oe::Vec3 here = world_pos(*s, cid);
