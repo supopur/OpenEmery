@@ -486,7 +486,7 @@ void Simulation::order_step(Mover& m, Action& a) {
             a.path = animation_index("scout_sitdown");
             ++m.anim_serial;
             a.timer = 0;
-        } else if (a.phase != 4) {
+        } else {
             a.timer += dt_;
             if (a.phase == 1 && a.timer >= kSitDown) {
                 a.phase = 2;
@@ -502,7 +502,8 @@ void Simulation::order_step(Mover& m, Action& a) {
             } else if (a.phase == 3 && a.timer > kScan) {
                 a.phase = a.other ? 4 : kScoutAreaPhase;
                 a.timer = 0;
-            } else if (a.phase == kScoutAreaPhase && a.timer >= kAreaEffect) {
+            } else if ((a.phase == kScoutAreaPhase || (a.phase == 4 && m.actions.size() > 1)) &&
+                       a.timer >= kAreaEffect) {
                 a.phase = 6;
                 a.timer = 0;
                 a.path = animation_index("scout_standup");
@@ -524,7 +525,7 @@ void Simulation::order_step(Mover& m, Action& a) {
         const bool person = world_.kind(slot) == ObjectKind::Person;
         const float reach = ask ? kAskReach : person ? kTalkReach : kMegaphoneReach;
         if ((!person && world_.kind(slot) != ObjectKind::OpenHouse) ||
-            ((!ask || !a.phase) && distance_xy(pos, world_.position(slot)) >
+            (!a.phase && distance_xy(pos, world_.position(slot)) >
                 world_.radius_xy(m.slot) + world_.radius_xy(slot) + reach)) {
             finish_action(m, false);
             break;
