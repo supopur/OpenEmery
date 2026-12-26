@@ -738,6 +738,9 @@ bool Simulation::surface_lets_in(const std::string& prototype,
 
 bool Simulation::helicopter_pose_clear(const Mover& m, Vec3 point, float heading, MoverClass cls,
                                        float margin) const {
+    const Vec3 current = world_.position(m.slot);
+    const bool lifting = cls == MoverClass::Airplane && point.z > current.z &&
+                         point.x == current.x && point.y == current.y && heading == m.heading;
     // Landing uses the entire aircraft, including offset parts such as the tail.
     // The parking test projects all vehicles onto the ground and misses overhead obstacles.
     const auto clear = [&](Obstacle box) {
@@ -745,10 +748,13 @@ bool Simulation::helicopter_pose_clear(const Mover& m, Vec3 point, float heading
         box.half_width += margin;
         box.z_min -= margin;
         box.z_max += margin;
+        // On vertical ascent only the newly swept volume can introduce a
+        // collision. Let an aircraft lift away from existing pad overlaps.
+        if (lifting) box.z_min = std::max(box.z_min, box.z_max - (point.z - current.z));
         const float radius = std::hypot(box.half_length, box.half_width);
         bool hit = false;
         aerial_obstacles_.near(box.x, box.y, radius, [&](const Obstacle& o) {
-            if (hit || o.id == m.id || o.z_max <= box.z_min || o.z_min >= box.z_max || !overlaps(box, o))
+            if (hit || o.id == m.id || (lifting && o.z_min < box.z_min) || o.z_max <= box.z_min || o.z_min >= box.z_max || !overlaps(box, o))
                 return;
             const auto slot = world_.slot(o.id);
             hit = slot != World::kNoSlot && !surface_lets_in(world_.prototype(slot), {cls});
@@ -768,7 +774,7 @@ bool Simulation::helicopter_pose_clear(const Mover& m, Vec3 point, float heading
                 const auto pos = world_.position(e.slot);
                 const bool vehicle = group == SpatialGroup::Vehicle;
                 const float top = pos.z + (vehicle ? 175.f : 90.f);
-                if (top <= box.z_min || pos.z >= box.z_max) return;
+                if (top <= box.z_min || pos.z >= box.z_max || (lifting && pos.z < box.z_min)) return;
                 const float length = vehicle ? other->params.length / 2 : 18.f;
                 const float width = vehicle ? other->params.width / 2 : 18.f;
                 hit = overlaps(box, {pos.x, pos.y, length, width, other->heading, pos.z, top, other->id});
@@ -3718,13 +3724,27 @@ bool Simulation::fly(Mover& m, Action& a) {
             done = pos.z == goal_z && facing;
         }
     }
-    if (a.type == Action::Type::Fly && a.phase == kFlightCruising &&
+    if ((a.type == Action::Type::Move || a.phase == kFlightCruising) &&
         !helicopter_pose_clear(m, pos, m.heading, MoverClass::Airplane)) {
-        m.speed = 0;
-        m.heading = previous_heading;
-        a.phase = kFlightGoAround;
-        return true;
+        const auto here = world_.position(m.slot);
+        // Keep the extra clearance while passing over the obstacle. Otherwise
+        // climb in place and retry the original destination on the next step.
+        pos.z = here.z;
+        if (here.z <= cruise || !helicopter_pose_clear(m, pos, m.heading, MoverClass::Airplane)) {
+            m.speed = 0;
+            m.heading = previous_heading;
+            pos = here;
+            pos.z += climb;
+            if (pos.z > cruise + kFlyHeight ||
+                !helicopter_pose_clear(m, pos, m.heading, MoverClass::Airplane)) {
+                if ((a.timer += dt_) < kGiveUpTime) return false;
+                a.phase = kFlightGoAround;
+                return true;
+            }
+        }
+        done = false;
     }
+    if (a.type == Action::Type::Fly && a.phase == kFlightCruising) a.timer = 0;
     m.airborne = pos.z > landing_height(pos) + 1;
     place(m, pos);
     world_.set_rotation(m.slot, rotation_z(m.heading));
@@ -7081,7 +7101,8 @@ void Simulation::update(Mover& m) {
             const float turn = kHeliLandingTurn * dt_;
             const float next = wrap_angle(m.heading + std::clamp(error, -turn, turn));
             if (!helicopter_pose_clear(m, world_.position(m.slot), next, MoverClass::Airplane)) {
-                finish_action(m, false);
+                a.phase = kFlightCruising;
+                a.timer = 0;
                 break;
             }
             m.heading = next;

@@ -433,7 +433,8 @@ void Simulation::water_air_step(Mover& m, Action& a) {
         // The script supplies the approach. A failed pickup must not start another flight.
         const float gap = distance_xy(pos, world_.position(t->slot)) -
                           world_.radius_xy(m.slot) - world_.radius_xy(t->slot);
-        if (gap > kRopeReach) {
+        const float height = pos.z - world_.position(t->slot).z;
+        if (gap > kRopeReach || height < 0 || height > kFlyHeight + kGroundClearance) {
             finish_action(m, false);
             break;
         }
@@ -511,10 +512,14 @@ void Simulation::water_air_step(Mover& m, Action& a) {
         }
         // A police helicopter stops a chase once it is properly up over it, not as it lifts off.
         // An empty car still waiting at a bank or hostage scene is not a chase.
-        if (setup_.freeplay && above >= kFlyHeight * 0.5f && distance <= kFollowArrival &&
+        const auto* pursued = world_.mover(a.other);
+        const bool tracking = setup_.freeplay && above >= kFlyHeight * 0.5f && distance <= kFollowArrival &&
             vehicle_type(m.id) == model::vehicle_type::kPoliceHeli &&
             vehicle_type(a.other) == model::vehicle_type::kGangsterGetaway &&
-            world_.mover(a.other) && !world_.mover(a.other)->passengers.empty()) {
+            pursued && !pursued->gave_up && !pursued->passengers.empty() &&
+            (pursued->chasing || pursued->speed > 0) && can_see(m.id, a.other);
+        a.timer = tracking ? a.timer + dt_ : 0;
+        if (tracking && a.timer >= 1.f) {
             const auto car = a.other;
             m.speed = 0;
             apply(CommandMessage{kSystemPlayer, cmd::ClearActions{m.id}});
@@ -525,6 +530,7 @@ void Simulation::water_air_step(Mover& m, Action& a) {
         if (above < kFlyHeight - kGroundClearance || distance > kFollowDistance) {
             Action f;
             f.type = Action::Type::Fly;
+            f.phase = kFlightCruising;
             f.target = tp;
             f.value = -1;
             fly(m, f);
