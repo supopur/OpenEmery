@@ -525,7 +525,7 @@ void Simulation::order_step(Mover& m, Action& a) {
                 a.phase = 3;
                 a.path = animation_index("scout_work");
                 if (setup_.scout_laptop_seconds > 0) {
-                    apply(CommandMessage{kSystemPlayer, cmd::PlaySound{kScoutLaptop, pos, true, false,
+                    apply(CommandMessage{kSystemPlayer, cmd::PlaySound{setup_.scout_laptop, pos, true, false,
                                                                      setup_.scout_laptop_seconds, {}}});
                 }
                 ++m.anim_serial;

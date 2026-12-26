@@ -1,4 +1,5 @@
 #include "oe/render/person_pose.hpp"
+#include "oe/model/compat.hpp"
 
 #include "oe/model/unit.hpp"
 
@@ -219,7 +220,19 @@ namespace {
 constexpr float kChainsawRearGrip = 25.0f;
 } // namespace
 
-std::string_view equipment_prototype(std::uint32_t equipment, bool hose_connected) {
+std::string_view equipment_prototype(std::uint32_t equipment, bool hose_connected,
+                                     const model::CompatRules* rules) {
+    if (rules && equipment == model::kEquipJumppad) return rules->packed_jumppad;
+    if (rules && (equipment & (model::kEquipDemoSign01 | model::kEquipDemoSign02 | model::kEquipDemoSign03))) {
+        const auto signs = rules->lists.find("demonstration_signs");
+        if (signs != rules->lists.end()) {
+            const auto& paths = signs->second;
+            if (paths.empty()) return {};
+            const unsigned index = equipment == model::kEquipDemoSign01 ? 0u :
+                                   equipment == model::kEquipDemoSign02 ? 1u : 2u;
+            return paths[index % paths.size()];
+        }
+    }
     struct Entry {
         std::uint32_t bit;
         std::string_view prototype;
@@ -228,7 +241,6 @@ std::string_view equipment_prototype(std::uint32_t equipment, bool hose_connecte
         {model::kEquipFireExtinguisher, "mod:Prototypes/Objects/Equipment/fireextinguisher.e4p"},
         {model::kEquipShears, "mod:Prototypes/Objects/Equipment/jawsoflife.e4p"},
         {model::kEquipChainsaw, "mod:Prototypes/Objects/Equipment/chainsaw.e4p"},
-        {model::kEquipJumppad, "mod:Prototypes/Objects/Equipment/jumppad01.e4p"},
         {model::kEquipRoadblock, "mod:Prototypes/Objects/Equipment/roadblock.e4p"},
         {model::kEquipFlashGrenade, "mod:Prototypes/Objects/Equipment/flashgrenade.e4p"},
         {model::kEquipPistol, "mod:Prototypes/Objects/Equipment/gun.e4p"},

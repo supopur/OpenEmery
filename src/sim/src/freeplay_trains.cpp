@@ -222,10 +222,10 @@ void Simulation::update_rail_gates(FreeplayState::Train& train, bool running) {
             if (world_.exists(gate.arm)) {
                 const auto at = world_.position(world_.slot(gate.arm));
                 if (setup_.crossing_bell_seconds > 0)
-                    apply(CommandMessage{kSystemPlayer, cmd::PlaySound{kCrossingBell, at, true, false,
+                    apply(CommandMessage{kSystemPlayer, cmd::PlaySound{setup_.crossing_bell, at, true, false,
                                                                        setup_.crossing_bell_seconds, gate.arm}});
                 if (setup_.gate_seconds > 0)
-                    apply(CommandMessage{kSystemPlayer, cmd::PlaySound{kGateMotor, at, true, false,
+                    apply(CommandMessage{kSystemPlayer, cmd::PlaySound{setup_.gate_motor, at, true, false,
                                                                        setup_.gate_seconds, gate.arm}});
             }
             const auto* types = setup_.terrain_types;

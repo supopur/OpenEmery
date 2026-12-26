@@ -743,9 +743,23 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     };
     setup.rotor = load_rotor(false);
     setup.technical_rotor = load_rotor(true);
-    setup.crossing_bell_seconds = sample_duration(vfs, sim::kCrossingBell);
-    setup.scout_laptop_seconds = sample_duration(vfs, sim::kScoutLaptop);
-    setup.gate_seconds = sample_duration(vfs, sim::kGateMotor);
+    const auto effect_sound = [&](const std::string& key, std::string& path) {
+        const auto it = compat.lists.find(key);
+        if (it != compat.lists.end()) {
+            if (it->second.empty()) return 0.f;
+            if (it->second.size() == 1)
+                path = it->second.front();
+            else
+                session->notes.push_back("[lists]." + key + " needs one sound. Using the default.");
+        }
+        const float seconds = sample_duration(vfs, path);
+        if (!(seconds > 0) && it != compat.lists.end())
+            session->notes.push_back("Cannot load [lists]." + key + " sound " + path);
+        return seconds;
+    };
+    setup.crossing_bell_seconds = effect_sound("crossing_bell", setup.crossing_bell);
+    setup.scout_laptop_seconds = effect_sound("scout_laptop", setup.scout_laptop);
+    setup.gate_seconds = effect_sound("gate_motor", setup.gate_motor);
     setup.jump_pad = codec::legacy::jump_pad_profile(read, compat.deployed_jumppad, compat.packed_jumppad);
     setup.terrain_types = session->terrain_types ? &*session->terrain_types : nullptr;
     setup.multiplayer = options.multiplayer;

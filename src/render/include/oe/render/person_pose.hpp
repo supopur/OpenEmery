@@ -13,6 +13,10 @@
 #include <string>
 #include <string_view>
 
+namespace oe::model {
+struct CompatRules;
+}
+
 namespace oe::render {
 
 // What a person is busy with (the front of its action list), for the clip choice.
@@ -182,7 +186,8 @@ std::span<const double> fist_strikes_ms(std::string_view clip);
 // nozzle shows instead of the rolled hose. From the equipment prototypes'
 // names (Prototypes/Objects/Equipment/, which mods replace); likely, the engine's own
 // table is not known.
-std::string_view equipment_prototype(std::uint32_t equipment, bool hose_connected);
+std::string_view equipment_prototype(std::uint32_t equipment, bool hose_connected,
+                                     const model::CompatRules* rules = nullptr);
 
 // Local rotation applied on top of bone `hand_r` so Z-up equipment models (emcase,
 // fireextinguisher, chainsaw, jawsoflife, firehose01/02, starterflag, …) hang and point

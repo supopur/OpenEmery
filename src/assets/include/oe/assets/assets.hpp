@@ -12,6 +12,7 @@
 // model's textures are, which prototype property names the model).
 
 #include "oe/model/collision.hpp"
+#include "oe/model/compat.hpp"
 #include "oe/drivers/renderer.hpp"
 #include "oe/model/animation.hpp"
 #include "oe/model/image.hpp"
@@ -186,6 +187,7 @@ class AssetLoader {
     // a broken folder warns and the `.eft` is used. Reads on the calling thread.
     std::optional<model::TerrainTexture> floor_texture(const std::string& eft_path);
     const vfs::Vfs& vfs() const { return vfs_; }
+    const model::CompatRules& compat() const { return compat_; }
 
     // Logs a problem once per message (thread-safe).
     void warn(const std::string& message);
@@ -223,6 +225,7 @@ class AssetLoader {
     void worker();
 
     const vfs::Vfs& vfs_;
+    model::CompatRules compat_;
     std::vector<std::string> house_folders_; // compat data, case-folded; set by the constructor
     Cache<CpuModel> models_;
     Cache<CpuTexture> textures_;

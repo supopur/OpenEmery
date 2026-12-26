@@ -34,6 +34,7 @@
 #include "oe/sim/queries.hpp"
 #include "oe/sim/road_graph.hpp"
 #include "oe/sim/script_presentation.hpp"
+#include "oe/sim/sounds.hpp"
 #include "oe/sim/weather.hpp"
 #include "oe/sim/world.hpp"
 
@@ -192,6 +193,7 @@ struct SimSetup {
     // Unset: they leave at once.
     std::optional<Vec3> base;
     // Defaults for simulations without mounted audio.
+    std::string crossing_bell = kCrossingBell, gate_motor = kGateMotor, scout_laptop = kScoutLaptop;
     float scout_laptop_seconds = 0;
     std::vector<std::pair<std::string, float>> demonstration_chants;
     float crossing_bell_seconds = 6.24f, gate_seconds = 4;
