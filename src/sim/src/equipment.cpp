@@ -711,6 +711,7 @@ bool Simulation::apply_equipment(const CommandMessage& msg) {
                 } else if constexpr (std::is_same_v<T, cmd::SetEquipment>) {
                     if (system_only() && check_person(c.person)) {
                         world_.mover(c.person)->equipment = c.equipment;
+                        world_.mover(c.person)->crowd_sign = c.crowd_sign;
                         world_.mover(c.person)->auto_spray_held = false;
                         if ((c.equipment & model::kEquipFireHose) == 0) {
                             disconnect_hose(c.person);

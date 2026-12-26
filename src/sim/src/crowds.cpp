@@ -67,11 +67,22 @@ void Simulation::join_crowd(Crowd& c, ObjectId person) {
     }
 }
 
+void Simulation::release_crowd_sign(ObjectId person) {
+    const auto* m = world_.mover(person);
+    if (m && m->crowd_sign && is_demo_sign(m->equipment))
+        apply(CommandMessage{kSystemPlayer, cmd::SetEquipment{person, m->equipment & ~kDemoSignMask}});
+}
+
+void Simulation::order_riot(ObjectId person, RiotKind kind) {
+    apply(CommandMessage{kSystemPlayer, cmd::SetCrowd{0, cmd::CrowdOp::Rioter, person, 0,
+                                                       static_cast<std::int32_t>(kind), false, {}}});
+}
+
 void Simulation::leave_crowds(ObjectId person) {
     std::vector<std::int32_t> left;
     for (Crowd& c : npc_.crowds) {
         if (std::erase(c.members, person) > 0) {
-            if (auto* m = world_.mover(person)) m->equipment &= ~kDemoSignMask;
+            release_crowd_sign(person);
             left.push_back(c.id);
         }
         if (c.leader == person) {
@@ -119,7 +130,7 @@ void Simulation::make_rioter(ObjectId person, RiotKind kind) {
     if (!p || !m || m->vehicle_like() || p->dead) {
         return;
     }
-    m->equipment &= ~kDemoSignMask;
+    release_crowd_sign(person);
     p->role = PersonRole::Gangster;
     p->fleeing = false;
     p->resorting = false;
@@ -162,9 +173,8 @@ void Simulation::calm_rioter(ObjectId person) {
             m->actions.front().started = false;
         }
     }
-    if (is_weapon(m->equipment) || is_demo_sign(m->equipment)) {
-        m->equipment = 0;
-    }
+    release_crowd_sign(person);
+    if (is_weapon(m->equipment)) m->equipment = 0;
     if (m->animation != 0 && animation_name(m->animation) == "curse") {
         m->animation = 0;
         ++m->anim_serial;
@@ -219,9 +229,7 @@ void Simulation::apply_crowd(const cmd::SetCrowd& c) {
     case CrowdOp::Rioter:
     case CrowdOp::Calm: break; // above
     case CrowdOp::Remove:
-        for (auto who : cr->members) {
-            if (auto* m = world_.mover(who)) m->equipment &= ~kDemoSignMask;
-        }
+        for (auto who : cr->members) release_crowd_sign(who);
         world_.events().raise({"CrowdEnded", cr->leader, {}, cr->id, 0, cr->mood, {}, 0});
         std::erase_if(npc_.crowds, [&](const Crowd& x) { return x.id == c.crowd; });
         break;
@@ -265,6 +273,7 @@ void Simulation::apply_crowd(const cmd::SetCrowd& c) {
         const std::vector<ObjectId> members = cr->members;
         const std::int32_t id = cr->id;
         for (const ObjectId who : members) {
+            release_crowd_sign(who);
             PersonState* p = persons_.find(who);
             const Mover* m = world_.mover(who);
             if (!p || p->arrested || p->injured || p->dead || p->led_by || p->carried_by) {
@@ -275,9 +284,6 @@ void Simulation::apply_crowd(const cmd::SetCrowd& c) {
                 calm_rioter(who); // a dispersed crowd stops fighting
             }
             if (Mover* mut = world_.mover(who)) {
-                if (is_demo_sign(mut->equipment)) {
-                    mut->equipment &= ~kDemoSignMask;
-                }
                 if (mut->animation != 0 && animation_name(mut->animation) == "curse") {
                     mut->animation = 0;
                     ++mut->anim_serial;
@@ -317,9 +323,7 @@ void Simulation::update_crowds() {
             if (!p || !world_.exists(who)) {
                 return true;
             }
-            if (p->arrested || p->led_by || p->injured || p->dead) {
-                if (auto* m = world_.mover(who)) m->equipment &= ~kDemoSignMask;
-            }
+            if (p->arrested || p->led_by || p->injured || p->dead) release_crowd_sign(who);
             if (p->arrested || p->led_by) {
                 c.mood += r.crowd_arrest_anger;
                 return true;
@@ -388,7 +392,7 @@ void Simulation::update_crowds() {
                             model::kEquipDemoSign03,
                         };
                         apply(CommandMessage{kSystemPlayer, cmd::SetEquipment{
-                            hit.id, kDemoSigns[(c.members.size() - 1) % kDemoSigns.size()]}});
+                            hit.id, kDemoSigns[(c.members.size() - 1) % kDemoSigns.size()], true}});
                     }
                     const float angle = random01() * 2 * kPi;
                     const float dist = random01() * r.crowd_gather_radius;
@@ -403,7 +407,7 @@ void Simulation::update_crowds() {
                         push_action(hit.id, curse, ActionInsert::Append);
                     }
                     if (c.recruit_riot >= 0) {
-                        make_rioter(hit.id, static_cast<RiotKind>(c.recruit_riot));
+                        order_riot(hit.id, static_cast<RiotKind>(c.recruit_riot));
                     }
                     ++taken;
                 }
@@ -522,7 +526,7 @@ bool Simulation::spawn_gang_event(const model::FreeplayEventDef& def, ObjectId& 
     }
     if (name == "EFPRowdy") {
         // A rowdy: fights the nearest bystander within MaxDistance, then the police.
-        make_rioter(target, RiotKind::Fists);
+        order_riot(target, RiotKind::Fists);
         apply(CommandMessage{kSystemPlayer, cmd::SetPersonResistance{
             target, InjuryReason::Energy, def.param_float("Resistance", 0)}});
         if (const ObjectId v = victim_near(def.param_float("MaxDistance", 25) * kUnitsPerMetre)) {
@@ -534,7 +538,7 @@ bool Simulation::spawn_gang_event(const model::FreeplayEventDef& def, ObjectId& 
     if (name == "EFPBecomingMurderer") {
         // A civilian draws a gun on the nearest bystander within MaxDistanceToVictim, then fights
         // the police.
-        make_rioter(target, RiotKind::Gun);
+        order_riot(target, RiotKind::Gun);
         if (const ObjectId v = victim_near(def.param_float("MaxDistanceToVictim", 25) * kUnitsPerMetre)) {
             apply(CommandMessage{kSystemPlayer, cmd::SetCombat{target, CombatValue::PrimaryTarget, 0, v}});
             apply(CommandMessage{kSystemPlayer, cmd::Shoot{target, v, ActionInsert::NewList}});
@@ -561,7 +565,7 @@ bool Simulation::spawn_gang_event(const model::FreeplayEventDef& def, ObjectId& 
         // near it falls to 0 in CalmDownTime and they go home.
         fc.kind = FreeplayCrowd::Kind::Demonstration;
         if (auto* leader = world_.mover(target); leader && !leader->equipment)
-            apply(CommandMessage{kSystemPlayer, cmd::SetEquipment{target, model::kEquipDemoSign01}});
+            apply(CommandMessage{kSystemPlayer, cmd::SetEquipment{target, model::kEquipDemoSign01, true}});
         Action curse;
         curse.type = Action::Type::SwitchAnim;
         curse.path = animation_index("curse");
@@ -582,7 +586,7 @@ bool Simulation::spawn_gang_event(const model::FreeplayEventDef& def, ObjectId& 
         // A mob of MinMobSize..MaxMobSize gathers within InfectRadius and riots: stones, and a
         // molotov every MolotovPause seconds that catches with ChanceMolotovFire per cent.
         fc.kind = FreeplayCrowd::Kind::RiotMob;
-        make_rioter(target, RiotKind::Molotovs);
+        order_riot(target, RiotKind::Molotovs);
         crowd(cmd::CrowdOp::Recruit, def.param_float("InfectRadius", 1000),
               between("MinMobSize", "MaxMobSize", 3, 6));
         crowd(cmd::CrowdOp::RecruitRiot, 0, static_cast<std::int32_t>(RiotKind::Stones));
@@ -592,7 +596,7 @@ bool Simulation::spawn_gang_event(const model::FreeplayEventDef& def, ObjectId& 
     } else {
         // A brawl of MinPunchFestSize..MaxPunchFestSize within InfectRadius: everybody hits everybody.
         fc.kind = FreeplayCrowd::Kind::PunchFest;
-        make_rioter(target, RiotKind::Fists);
+        order_riot(target, RiotKind::Fists);
         crowd(cmd::CrowdOp::Recruit, def.param_float("InfectRadius", 500),
               between("MinPunchFestSize", "MaxPunchFestSize", 4, 10));
         crowd(cmd::CrowdOp::RecruitRiot, 0, static_cast<std::int32_t>(RiotKind::Fists));
@@ -651,10 +655,10 @@ void Simulation::update_freeplay_crowds() {
                 fc.chant_sound = 0;
             }
             c->recruit_riot = static_cast<std::int8_t>(RiotKind::Stones);
-            make_rioter(c->leader, RiotKind::Molotovs);
+            order_riot(c->leader, RiotKind::Molotovs);
             for (const ObjectId member : c->members) {
                 if (member != c->leader) {
-                    make_rioter(member, RiotKind::Stones);
+                    order_riot(member, RiotKind::Stones);
                 }
             }
         }

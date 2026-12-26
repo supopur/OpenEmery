@@ -342,6 +342,7 @@ struct Mover {
     // and clips scripts started. They wrap.
     std::uint8_t pose_shots = 0, pose_blows = 0, pose_hits = 0, pose_throws = 0, anim_serial = 0;
     std::uint32_t hand_model = 0;     // PlaceInRightHand model (Simulation::animation_name); 0: none
+    bool crowd_sign = false;
     std::uint32_t equipment = 0;      // people: what they hold (model::Equipment, one item)
     float base_heading = 0;           // turntable ladders: where the ladder base points (TurnBase)
     float equipment_used = 0;         // people: seconds the held extinguisher has sprayed
