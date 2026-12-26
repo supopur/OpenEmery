@@ -35,7 +35,6 @@ void Game::ScheduleMissionStart(int, bool) {}
 void Game::PlayEmitter(const char*, const Vector&) {}
 float Game::GetGameSpeed() { return 0; }
 bool Game::CollectObstaclesOnPath(const char*, GameObjectList&) { return false; }
-bool Game::ExistsInstalledJumppad() { return false; }
 bool Game::ExistsFreeSquadVehicle(VehicleType, int, int) { return false; }
 bool Game::ExistsFreeSquadVehicle(VehicleType, VehicleType, int, int) { return false; }
 bool Game::ExistsFreeSquadVehicle(VehicleType, VehicleType, VehicleType, int, int) { return false; }
@@ -64,7 +63,6 @@ void GameObject::GetModelPosition(float&, float&, float&) {}
 float GameObject::GetPositionOffset() { return 0; }
 void GameObject::GetOrientedBBoxPoint(unsigned int, float&, float&, float&) {}
 void GameObject::DrawOrientedBBox(unsigned char, unsigned char, unsigned char) {}
-bool GameObject::IsJumppad() const { return false; }
 bool GameObject::IsShooted() const { return false; }
 void GameObject::GetFirehoseWaypoints(int, Vector&, Vector&) {}
 int GameObject::GetNumFirehoseWaypoints(float, float) { return 0; }
@@ -140,11 +138,6 @@ GameObjectList GameObjectList::GetSelectedGameObjects() { return {}; }
 int GameObjectList::GetNumObjectsWithStatus(int) { return 0; }
 void Math::CrossProduct(float, float, float, float&, float&, float&) {}
 void OpenHouse::SetDoorCollision(int, bool) {}
-bool OpenHouse::HasJumppad() const { return false; }
-bool OpenHouse::IsJumppadInstalling() const { return false; }
-bool OpenHouse::IsJumppadInstalled() const { return false; }
-bool OpenHouse::IsJumppadDeinstalling() const { return false; }
-int OpenHouse::GetJumppadID() const { return 0; }
 void OpenHouse::SetCeilingCollision(bool) {}
 bool Path::GetOnFinishDeleteObject() const { return false; }
 void Path::SetPathType(PathType) {}

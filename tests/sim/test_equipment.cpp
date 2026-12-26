@@ -825,6 +825,7 @@ TEST_CASE("equipment: the shears callback distinguishes the freed person from th
 
 TEST_CASE("sim equipment: a jump pad evacuates a civilian assigned to the upper floor") {
     auto options = setup();
+    options.compat.deployed_jumppad = "cushion";
     options.units["house"].jumppad_target = Vec3{400, 0, -300};
     Simulation sim(options);
     const auto house = spawn(sim, ObjectKind::OpenHouse, "house", {100, 100, 300});
@@ -839,13 +840,109 @@ TEST_CASE("sim equipment: a jump pad evacuates a civilian assigned to the upper 
     sim.execute(cmd::UseEquipment{ff, house, 0, {}, 1});
     run(sim, 2);
     REQUIRE(sim.world().mover(victim)->house == house);
+    CHECK_FALSE(sim.house_jumppad(house));
+    CHECK(sim.equipment(ff) == model::kEquipJumppad);
     const auto pad = sim.jumppad_target(house);
     REQUIRE(pad);
+    int uses = 0, inflations = 0;
+    sim.set_mission_handler([&](const MissionCall& call) {
+        if (call.kind != MissionCall::Kind::PostAction) return 0;
+        if (call.name == "EActionUseEquipment") {
+            ++uses;
+            CHECK(call.object == ff);
+            CHECK(call.params[2] == model::kEquipJumppad);
+        } else if (call.name == "EActionJumppadBlowup") {
+            ++inflations;
+            CHECK(sim.jumppad(call.object));
+            CHECK(call.params[0] == static_cast<int>(house.value));
+        }
+        return 0;
+    });
+    sim.execute(cmd::SetMissionActive{true});
     sim.execute(cmd::SetPosition{ff, *pad});
     sim.execute(cmd::UseEquipment{ff, house, 0, {}, 1});
     run(sim, 0.5f);
     CHECK(sim.world().mover(victim)->house == house);
-    run(sim, 2);
+    run(sim, 1);
+    REQUIRE(sim.house_jumppad(house));
+    const auto id = sim.house_jumppad(house)->object;
+    REQUIRE(sim.world().exists(id));
+    CHECK(sim.world().prototype(sim.world().slot(id)) == "cushion");
+    CHECK(pos(sim, id) == *pad);
+    CHECK(sim.equipment(ff) == 0);
+    CHECK(uses == 1);
+    CHECK(inflations == 0);
+    CHECK(sim.world().mover(victim)->house == house);
+    sim.execute(cmd::Remove{ff});
+    run(sim, 5);
+    CHECK(inflations == 1);
     CHECK_FALSE(sim.world().mover(victim)->house);
     CHECK(pos(sim, victim) == *pad);
+}
+
+TEST_CASE("sim equipment: jump pad deployment, interrupted pickup and cleanup") {
+    auto options = setup();
+    options.compat.deployed_jumppad = "pad";
+    options.units["house"].jumppad_target = Vec3{};
+    Simulation sim(options);
+    const auto house = spawn(sim, ObjectKind::OpenHouse, "house", {});
+    const auto ff = spawn(sim, ObjectKind::Person, "rescuer", {});
+    const auto other = spawn(sim, ObjectKind::Person, "rescuer", {});
+    for (auto person : {ff, other}) {
+        sim.execute(cmd::SetEquipment{person, model::kEquipJumppad});
+        sim.execute(cmd::UseEquipment{person, house, 0, {}});
+    }
+    run(sim, 0.5f);
+    REQUIRE(sim.house_jumppad(house));
+    const ObjectId pad = sim.house_jumppad(house)->object;
+    CHECK(sim.mission_counter("Installed Jumppads") == 1);
+    CHECK(sim.equipment(ff) == 0);
+    CHECK(sim.equipment(other) == model::kEquipJumppad);
+    cmd::PushOrder pickup;
+    pickup.object = ff;
+    pickup.kind = OrderKind::PickUp;
+    pickup.target = pad;
+    sim.execute(pickup);
+    run(sim, 4);
+    REQUIRE(sim.jumppad(pad));
+    CHECK(sim.jumppad(pad)->state == JumpPad::State::Installed);
+    CHECK(sim.equipment(ff) == 0);
+    SUBCASE("removing either side clears the link") {
+        sim.execute(cmd::Remove{pad});
+        CHECK_FALSE(sim.house_jumppad(house));
+        sim.execute(cmd::UseEquipment{other, house, 0, {}});
+        run(sim, 0.5f);
+        REQUIRE(sim.house_jumppad(house));
+        const auto replacement = sim.house_jumppad(house)->object;
+        CHECK(replacement != pad);
+        sim.execute(cmd::Remove{house});
+        CHECK_FALSE(sim.world().exists(replacement));
+    }
+    SUBCASE("only the firefighter completing pickup gets the pad") {
+        sim.execute(cmd::SetPosition{ff, {500, 0, 0}});
+        sim.execute(pickup);
+        run(sim, 0.5f);
+        REQUIRE(sim.jumppad(pad));
+        CHECK(sim.jumppad(pad)->state == JumpPad::State::Installed);
+        sim.execute(cmd::SetPosition{ff, {}});
+        sim.execute(pickup);
+        run(sim, 0.5f);
+        REQUIRE(sim.jumppad(pad));
+        CHECK(sim.jumppad(pad)->state == JumpPad::State::Deinstalling);
+        sim.execute(cmd::ClearActions{ff});
+        sim.tick();
+        REQUIRE(sim.jumppad(pad));
+        CHECK(sim.jumppad(pad)->state == JumpPad::State::Installed);
+        CHECK(sim.world().anim_state(pad).animation.empty());
+        sim.execute(cmd::SetEquipment{other, 0});
+        sim.execute(pickup);
+        pickup.object = other;
+        sim.execute(pickup);
+        run(sim, 4);
+        CHECK(sim.equipment(ff) == model::kEquipJumppad);
+        CHECK(sim.equipment(other) == 0);
+        CHECK_FALSE(sim.world().exists(pad));
+    }
+    CHECK_FALSE(sim.house_jumppad(house));
+    CHECK(sim.mission_counter("Installed Jumppads") == 0);
 }

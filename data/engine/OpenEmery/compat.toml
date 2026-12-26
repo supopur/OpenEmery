@@ -10,6 +10,7 @@ bridge_segment = "mod:Prototypes/Vehicles/TEC/fgrb_ponton_super.e4p"
 # (likely: read off the model).
 bridge_segment_length = 225
 bridge_segment_height = 34
+deployed_jumppad = "mod:Prototypes/Objects/Equipment/jumppad02.e4p"
 door_close_sound = "mod:Audio/FX/Vehicles/CarDoorClose.wav"
 
 # Transport places by vehicle type (the script API's VehicleType number), used only when the

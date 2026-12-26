@@ -47,8 +47,20 @@ TEST_CASE("campaign: Mission 16 festival objectives with forced setup" *
         const auto man = world.find_by_name("pylonman");
         REQUIRE(world.mover(man));
         REQUIRE(world.mover(man)->house == pylon);
-        REQUIRE(scene.until([&] { return !world.mover(man)->house; }, 120));
+        REQUIRE(scene.until([&] { return s.house_jumppad(pylon) != nullptr; }, 120));
+        const auto cushion = s.house_jumppad(pylon)->object;
+        CHECK(s.house_jumppad(pylon)->state == sim::JumpPad::State::Installing);
+        CHECK(s.equipment(ff) == 0);
+        REQUIRE(scene.until([&] { return !world.mover(man)->house; }, 90));
         REQUIRE(scene.until([&] { return scene.at(man) == *pad; }, 60));
+        REQUIRE(s.jumppad(cushion));
+        CHECK(s.jumppad(cushion)->state == sim::JumpPad::State::Installed);
+        order(scene, ff, "PickUp", cushion);
+        REQUIRE(scene.until([&] { return !world.exists(cushion); }, 240));
+        CHECK(s.equipment(ff) == model::kEquipJumppad);
+        CHECK_FALSE(s.house_jumppad(pylon));
+        order(scene, ff, "RemoveEquipment", ff);
+        REQUIRE(scene.until([&] { return !s.equipment(ff); }, 100));
 
         const std::uint32_t blocked = 1u << 31, pullable = 32, flotsam = 4096;
         CHECK((s.object_flags(drummer) & blocked) != 0);

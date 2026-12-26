@@ -17,6 +17,7 @@ TEST_CASE("compat rules: every field is read") {
 bridge_segment = "mod:segment.e4p"
 bridge_segment_length = 200
 bridge_segment_height = 12.5
+deployed_jumppad = "mod:pad"
 door_close_sound = "mod:door.wav"
 [default_transports]
 400 = 8
@@ -45,6 +46,7 @@ at_trigger_prototype = "part02"
     CHECK(r.bridge_segment == "mod:segment.e4p");
     CHECK(r.bridge_segment_length == 200);
     CHECK(r.bridge_segment_height == 12.5f);
+    CHECK(r.deployed_jumppad == "mod:pad");
     CHECK(r.door_close_sound == "mod:door.wav");
     CHECK(r.default_transports.at(400) == 8);
     CHECK(r.max_open_events.at("SomeEvent") == 2);
@@ -98,6 +100,7 @@ truck = 4
 TEST_CASE("compat rules: a file lies over the rules below it key by key") {
     model::CompatRules r = built_in_compat();
     const model::CompatRules& below = built_in_compat();
+    CHECK_FALSE(below.deployed_jumppad.empty());
     const auto read = apply_compat(R"(
 door_close_sound = "mod:other.wav"
 [default_transports]

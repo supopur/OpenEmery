@@ -178,6 +178,17 @@ Chain 4 of [legacy/scripts.md](legacy/scripts.md) (`src/sim/src/equipment.cpp`, 
   switch fire and weapon targeting. AUBMP and FUBMP use this switch in their hose attachment scripts.
 - **What a person holds:** `Mover::equipment`, one legacy `EQUIP_*` value
   (`model::Equipment`; 0 = nothing). `Simulation::equipment()`.
+- **Jump pads.** After the scripted equipment delay, a firefighter within reach places a pad
+  at the open house's target and can walk away empty-handed. The house keeps one pad ID through
+  installation, use and packing. `HasJumppad` covers all three phases. `GetJumppadID` returns
+  zero when there is no pad. The `Houses for jumppad` counter counts visible houses with a target,
+  even when occupied by a pad. `Installed Jumppads` counts visible pad objects independently
+  of the house phase. The corresponding script queries test whether each counter is positive.
+  Inflation delays evacuation and prevents pickup. Once inflated, a person with empty hands
+  can pick the pad up from less than 70 units beyond the two footprints. Cancelling leaves the
+  pad available. Removing a house removes its pad too. Inflation and packing each take an
+  estimated three seconds. The simulation uses one object throughout and does not check the
+  full inflation volume or reproduce the separate inflation model.
 - **What an object carries:** `UnitPrototype::carries`, from the prototype's `OF_HAS_*`
   flags ([formats/e4p.md](formats/e4p.md#unit-data-vehicles-people-open-houses)); `carried_equipment()`. `object_flags()` gives the legacy `ObjectFlag` bits: the prototype's,
   overridden by nonzero placement flags for open houses. People inherit the placement's
@@ -551,6 +562,7 @@ What the original engine knows by name and the game's files do not say: `model::
 |---|---|
 | `bridge_segment`, `_length`, `_height` | The floating section of a laid bridge ("Water and air"). A mod that names a segment and no length keeps ours; with a length of 0 the server takes its model's |
 | `door_close_sound` | "Vehicle doors" |
+| `deployed_jumppad` | Prototype placed at an open house's jump pad target |
 | `[default_transports]` | Transport places by vehicle type where the prototype and the seat table give none |
 | `[max_open_events]` | "Freeplay", call variety |
 | `[lists]` `campaign_sirens`, `campaign_voice_banks` | Dispatch sirens and order replies of a campaign mission |

@@ -133,11 +133,7 @@ void GameObject::SetSpeed(float speed) {
 
 // A unit can still be moving after its queue empties.
 bool GameObject::IsIdle() const {
-    if (!IsValid()) {
-        return false;
-    }
-    const sim::Mover* m = mover_of(*this);
-    return !m || m->actions.empty();
+    return IsValid() && !HasAnyAction();
 }
 
 // The wait test compares the front action class, even before its first update.

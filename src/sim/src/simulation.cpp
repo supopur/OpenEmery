@@ -3449,6 +3449,10 @@ void Simulation::remove_object(ObjectId id) {
     if (!world_.exists(id)) {
         return;
     }
+    if (const auto* pad = house_jumppad(id)) {
+        remove_object(pad->object);
+    }
+    std::erase_if(jumppads_, [id](const JumpPad& pad) { return pad.object == id; });
     if (Mover* m = world_.mover(id)) {
         // A load is not part of its carrier: it stays where the carrier was, free again.
         const Vec3 at = world_.position(m->slot);
@@ -8070,6 +8074,7 @@ void Simulation::tick() {
     }
 
     begin_mission_tick();
+    update_jumppads();
     update_decontamination();
     update_idle_doctors();
     dispatch_mission_calls(); // deliver replacement and abort notifications before the next pre

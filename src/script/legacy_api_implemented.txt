@@ -628,6 +628,13 @@ OpenHouse::HasGroundEntrance() const
 OpenHouse::HasJumppadTarget() const
 OpenHouse::GetJumppadTarget() const
 OpenHouse::GetJumppadTarget(float&,float&,float&) const
+OpenHouse::HasJumppad() const
+OpenHouse::IsJumppadInstalling() const
+OpenHouse::IsJumppadInstalled() const
+OpenHouse::IsJumppadDeinstalling() const
+OpenHouse::GetJumppadID() const
+GameObject::IsJumppad() const
+Game::ExistsInstalledJumppad()
 Game::ExistsHouseForJumpad()
 OpenHouse::NumSquadPersonsInside() const
 OpenHouse::NumNonSquadPersonsInside() const

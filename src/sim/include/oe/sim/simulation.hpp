@@ -220,6 +220,16 @@ struct SimSetup {
     LadderRules ladder;
 };
 
+struct JumpPad {
+    enum class State { Installing, Installed, Deinstalling };
+    ObjectId house;
+    ObjectId object;
+    State state = State::Installing;
+    double ready_at = 0;
+    ObjectId picker;
+    std::uint64_t pickup_serial = 0;
+};
+
 // A hose from a hydrant or a vehicle's connector to the person holding its nozzle.
 struct Hose {
     HoseSize size{};
@@ -935,6 +945,8 @@ class Simulation {
     bool is_roadblock(ObjectId id) const noexcept;
     bool has_roadblock() const noexcept;
     std::optional<Vec3> jumppad_target(ObjectId house) const;
+    const JumpPad* house_jumppad(ObjectId house) const;
+    const JumpPad* jumppad(ObjectId object) const;
     std::optional<Vec3> house_door_point(ObjectId house, int child, float offset) const;
     // Where a person standing at `from` stands to use a door of `object`: `gap` units
     // in front of its nearest door of that use (any use if `use` is None; entrance doors
@@ -1207,6 +1219,8 @@ class Simulation {
     // Equipment and hose commands (equipment.cpp); false if the command is another one.
     bool apply_equipment(const CommandMessage& message);
     bool start_equipment(Mover& m, Action& a);
+    void update_jumppads();
+    void pickup_jumppad(Mover& m, Action& a, JumpPad& pad);
     void equipment_step(Mover& m, Action& a);
     void cool_step(Mover& m, Action& a);
     // Whether a person may put out fires with what it holds: not with a hose that is not connected.
@@ -1430,6 +1444,7 @@ class Simulation {
     std::uint32_t animation_index(const std::string& name);
     std::vector<ObjectId> doomed_; // removed after this tick's movement (DeleteOwner, ReturnToBase)
     std::vector<ObjectId> roadblocks_; // installed spikestrip / roadblock objects
+    std::vector<JumpPad> jumppads_;
     // Paramedic teams carrying on their stretcher, with the prototype they had before
     // (begin_stretcher); ordered, so every machine changes them back in the same order.
     struct StretcherTeam {

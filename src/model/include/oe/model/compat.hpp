@@ -39,6 +39,7 @@ struct CompatRules {
     std::string bridge_segment;
     float bridge_segment_length = 0;
     float bridge_segment_height = 0;
+    std::string deployed_jumppad;
     // Sound of a vehicle door shutting.
     std::string door_close_sound;
     // Transport places of a vehicle type whose prototype and seat table give none.

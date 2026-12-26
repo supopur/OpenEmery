@@ -52,6 +52,13 @@ const sim::Mover* mover_of(const Actor& a) {
     return s ? s->world().mover(id) : nullptr;
 }
 
+bool inflating_pad(const Actor& a) {
+    sim::ObjectId id;
+    const auto* s = bound(a, id);
+    const auto* pad = s ? s->jumppad(id) : nullptr;
+    return pad && pad->state == sim::JumpPad::State::Installing;
+}
+
 oe::Vec3 world_pos(const sim::Simulation& s, sim::ObjectId id) {
     const std::uint32_t slot = s.world().slot(id);
     return slot != sim::World::kNoSlot ? s.world().position(slot) : oe::Vec3{};
@@ -546,20 +553,19 @@ void Vehicle::SetParking(bool on) {
 }
 
 bool GameObject::HasAnyAction() const {
-    const sim::Mover* m = mover_of(*this);
-    return m && !m->actions.empty();
+    return GetNumActions() != 0;
 }
 
 int GameObject::GetNumActions() const {
     const sim::Mover* m = mover_of(*this);
-    return m ? static_cast<int>(m->actions.size()) : 0;
+    return (m ? static_cast<int>(m->actions.size()) : 0) + (inflating_pad(*this) ? 1 : 0);
 }
 
 bool GameObject::IsCurrentAction(const char* name) const {
+    if (!name) return false;
+    if (inflating_pad(*this)) return bridge::equal_ci(name, "EActionJumppadBlowup");
     const sim::Mover* m = mover_of(*this);
-    if (!m || !name || m->actions.empty()) {
-        return false;
-    }
+    if (!m || m->actions.empty()) return false;
     const sim::Action& a = m->actions.front();
     // EActionFindPath (**likely**): walking or driving to a point, which scripts also test
     // as EActionMove.

@@ -16,6 +16,10 @@ namespace {
 // How close (world units) a person must be to what it takes equipment from or connects a
 // hose to, beyond the object's own size.
 constexpr float kHandReach = 250;
+// Estimated clip times until the simulation has the animation lengths.
+constexpr double kInflationSeconds = 3.0;
+constexpr double kPackSeconds = 3.0;
+constexpr float kPadPickupReach = 70; // measured from the two footprints
 // A hose's way is recorded this far apart, at most so many points; from a vehicle's
 // connector it drops to the ground this far beside the body.
 constexpr float kHosePointSpacing = 120;
@@ -37,6 +41,84 @@ Vec3 rotate_z(float heading, Vec3 v) {
 std::uint32_t Simulation::equipment(ObjectId person) const {
     const Mover* m = world_.mover(person);
     return m ? m->equipment : 0;
+}
+
+const JumpPad* Simulation::house_jumppad(ObjectId house) const {
+    const auto it = std::ranges::find(jumppads_, house, &JumpPad::house);
+    return it == jumppads_.end() ? nullptr : &*it;
+}
+
+const JumpPad* Simulation::jumppad(ObjectId object) const {
+    const auto it = std::ranges::find(jumppads_, object, &JumpPad::object);
+    return it == jumppads_.end() ? nullptr : &*it;
+}
+
+void Simulation::update_jumppads() {
+    for (JumpPad& pad : jumppads_) {
+        if (pad.state == JumpPad::State::Deinstalling) {
+            // A cancelled or replaced pickup leaves the pad available again.
+            const Mover* picker = world_.mover(pad.picker);
+            if (!picker || picker->actions.empty() || picker->actions.front().serial != pad.pickup_serial) {
+                pad.state = JumpPad::State::Installed;
+                pad.picker = {};
+                pad.pickup_serial = 0;
+                apply(CommandMessage{kSystemPlayer, cmd::SetObjectAnimation{pad.object, cmd::AnimOp::Stop, {}}});
+            }
+            continue;
+        }
+        if (pad.state != JumpPad::State::Installing || time() < pad.ready_at) continue;
+        pad.state = JumpPad::State::Installed;
+        // Mission scripts assign stranded people to a virtual upper floor.
+        // Leave people who walked in through a door or need carrying alone.
+        for (const Mover& occupant : world_.movers()) {
+            if (occupant.house != pad.house || occupant.walked_in || occupant.vehicle ||
+                (world_.flags(occupant.slot) & (kHidden | kUnplaced))) continue;
+            const auto* p = persons_.find(occupant.id);
+            if (!p || p->role != PersonRole::Civilian || p->injured || p->dead || p->carried_by ||
+                p->led_by || p->arrested) continue;
+            cmd::SetPersonBehaviour outside;
+            outside.person = occupant.id;
+            outside.what = cmd::BehaviourSetting::EnteredHouse;
+            apply(CommandMessage{kSystemPlayer, outside});
+            cmd::PushOrder jump;
+            jump.object = occupant.id;
+            jump.kind = OrderKind::Jump;
+            jump.point = world_.position(world_.slot(pad.object));
+            apply(CommandMessage{kSystemPlayer, jump});
+        }
+        if (mission_running()) {
+            MissionCall call;
+            call.kind = MissionCall::Kind::PostAction;
+            call.object = pad.object;
+            call.name = "EActionJumppadBlowup";
+            call.params[0] = static_cast<std::int32_t>(pad.house.value);
+            queue_mission_call(std::move(call));
+        }
+    }
+}
+
+void Simulation::pickup_jumppad(Mover& m, Action& a, JumpPad& pad) {
+    const auto slot = world_.slot(pad.object);
+    if (slot == World::kNoSlot || world_.kind(m.slot) != ObjectKind::Person || m.equipment || hose_of(m.id) ||
+        (world_.flags(slot) & (kHidden | kUnplaced)) ||
+        distance_xy(world_.position(m.slot), world_.position(slot)) >=
+            world_.radius_xy(m.slot) + world_.radius_xy(slot) + kPadPickupReach) {
+        finish_action(m, false);
+        return;
+    }
+    if (pad.state == JumpPad::State::Installed) {
+        pad.state = JumpPad::State::Deinstalling;
+        pad.picker = m.id;
+        pad.pickup_serial = a.serial;
+        pad.ready_at = time() + kPackSeconds;
+        apply(CommandMessage{kSystemPlayer, cmd::SetObjectAnimation{pad.object, cmd::AnimOp::Play, "packup"}});
+    } else if (pad.picker != m.id || pad.pickup_serial != a.serial) {
+        finish_action(m, false);
+    } else if (time() >= pad.ready_at) {
+        m.equipment = model::kEquipJumppad;
+        doomed_.push_back(pad.object);
+        finish_action(m, true);
+    }
 }
 
 bool Simulation::child_active(ObjectId object, std::string_view attachment) const {
@@ -763,26 +845,23 @@ void Simulation::equipment_step(Mover& m, Action& a) {
             }
         }
         if (m.equipment == model::kEquipJumppad) {
-            const auto pad = jumppad_target(a.other);
-            ok = pad && in_reach(a.other, *pad);
+            const auto target = jumppad_target(a.other);
+            ok = target && in_reach(a.other, *target) && !house_jumppad(a.other) &&
+                 !(world_.flags(world_.slot(a.other)) & (kHidden | kUnplaced));
             if (ok) {
-                // Mission scripts assign stranded people to a virtual upper floor.
-                // Leave people who walked in through a door or need carrying alone.
-                for (const Mover& occupant : world_.movers()) {
-                    if (occupant.house != a.other || occupant.walked_in || occupant.vehicle ||
-                        occupant.id == m.id || (world_.flags(occupant.slot) & (kHidden | kUnplaced))) continue;
-                    const auto* p = persons_.find(occupant.id);
-                    if (!p || p->role != PersonRole::Civilian || p->injured || p->dead || p->carried_by ||
-                        p->led_by || p->arrested) continue;
-                    cmd::SetPersonBehaviour outside;
-                    outside.person = occupant.id;
-                    outside.what = cmd::BehaviourSetting::EnteredHouse;
-                    apply(CommandMessage{kSystemPlayer, outside});
-                    cmd::PushOrder jump;
-                    jump.object = occupant.id;
-                    jump.kind = OrderKind::Jump;
-                    jump.point = *pad;
-                    apply(CommandMessage{kSystemPlayer, jump});
+                const ObjectId object = world_.next_id();
+                cmd::Spawn spawn;
+                spawn.prototype = setup_.compat.deployed_jumppad;
+                spawn.position = *target;
+                spawn.heading = heading_of(world_.rotation(world_.slot(a.other)));
+                apply(CommandMessage{kSystemPlayer, spawn});
+                ok = world_.exists(object);
+                if (ok) {
+                    // Inflation belongs to the pad. The firefighter can already walk away.
+                    jumppads_.push_back({a.other, object, JumpPad::State::Installing,
+                                         time() + kInflationSeconds, {}, 0});
+                    a.path = m.equipment; // preserve the item for the equipment callback
+                    m.equipment = 0;
                 }
             }
         }

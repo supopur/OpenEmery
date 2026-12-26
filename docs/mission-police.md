@@ -157,15 +157,15 @@ girder to release. `OrderKind::TurnToActor` carries both the position
 and the ID through the existing order command and becomes a normal turn
 on submission. Turning to coordinates alone still has no actor target.
 
-Deploying the jump pad within reach of its target sends standing civilians
+Once the [jump pad](sim.md#equipment-and-hoses) inflates, it sends standing civilians
 assigned to the house by script to the landing point via a jump order.
 This excludes people who walked in through a door, injured people and
-people already being led or carried. The post-action callback reports
-both equipment use for the festival and inflation for the railway rescue.
+people already being led or carried. The firefighter reports equipment use for the
+festival. The pad reports inflation separately for the railway rescue.
 
 The installed Mission 16 server test reaches script success. It issues
 `UseJumppad`, `M16UseShears`, `Pull` and `StopPull` through the client,
-checks that the man on the pylon lands on the pad, verifies both girder
+checks that the man on the pylon lands on the pad, retrieves it with `PickUp`, verifies both girder
 flag transitions, pulls the sections away and arrests and transports the
 four rowdies. Crews fetch equipment from the dispatched rescue vehicle
 and officers load each prisoner into a patrol car through player orders.

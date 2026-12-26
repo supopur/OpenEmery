@@ -540,6 +540,11 @@ void Simulation::order_step(Mover& m, Action& a) {
         finish_action(m, true);
         break;
     case OrderKind::PickUp: {
+        const auto pad = std::ranges::find(jumppads_, a.other, &JumpPad::object);
+        if (pad != jumppads_.end()) {
+            pickup_jumppad(m, a, *pad);
+            break;
+        }
         const std::uint32_t ts = world_.slot(a.other);
         if (ts == World::kNoSlot || distance_xy(world_.position(ts), pos) > kPickUpReach) {
             finish_action(m, false);

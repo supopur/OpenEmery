@@ -46,6 +46,12 @@ sim::Simulation* bound_house(const Actor& a, sim::ObjectId& id) {
     return s;
 }
 
+const sim::JumpPad* house_pad(const OpenHouse& house) {
+    sim::ObjectId id;
+    const auto* s = bound_house(house, id);
+    return s ? s->house_jumppad(id) : nullptr;
+}
+
 sim::Simulation* bound_person(const Actor& a, sim::ObjectId& id) {
     sim::Simulation* s = bridge::simulation();
     id = bridge::as_object(a);
@@ -149,15 +155,43 @@ void OpenHouse::GetJumppadTarget(float& x, float& y, float& z) const {
     z = point.z;
 }
 
+bool OpenHouse::HasJumppad() const {
+    return house_pad(*this) != nullptr;
+}
+
+bool OpenHouse::IsJumppadInstalling() const {
+    const auto* pad = house_pad(*this);
+    return pad && pad->state == sim::JumpPad::State::Installing;
+}
+
+bool OpenHouse::IsJumppadInstalled() const {
+    const auto* pad = house_pad(*this);
+    return pad && pad->state == sim::JumpPad::State::Installed;
+}
+
+bool OpenHouse::IsJumppadDeinstalling() const {
+    const auto* pad = house_pad(*this);
+    return pad && pad->state == sim::JumpPad::State::Deinstalling;
+}
+
+int OpenHouse::GetJumppadID() const {
+    const auto* pad = house_pad(*this);
+    return pad ? static_cast<int>(pad->object.value) : 0;
+}
+
+bool GameObject::IsJumppad() const {
+    const auto* s = bridge::simulation();
+    return s && s->jumppad(bridge::as_object(*this));
+}
+
+bool Game::ExistsInstalledJumppad() {
+    const auto* s = bridge::simulation();
+    return s && s->mission_counter("Installed Jumppads") > 0;
+}
+
 bool Game::ExistsHouseForJumpad() {
     const auto* s = bridge::simulation();
-    if (!s) return false;
-    const auto& world = s->world();
-    for (std::uint32_t slot = 0; slot < world.size(); ++slot) {
-        if (world.kind(slot) == sim::ObjectKind::OpenHouse && !(world.flags(slot) & sim::kHidden) &&
-            s->jumppad_target(world.id(slot))) return true;
-    }
-    return false;
+    return s && s->mission_counter("Houses for jumppad") > 0;
 }
 
 int OpenHouse::GetEntranceDoorID() const {

@@ -64,8 +64,9 @@ void fill_params(MissionCall& call, const Action& a, const Mover& m) {
     }
     call.params[0] = id(target);
     call.params[1] = id(a.subject ? a.subject : m.linked);
-    call.params[2] = a.type == Action::Type::GetEquipment ? static_cast<std::int32_t>(a.path)
-                                                          : static_cast<std::int32_t>(m.equipment);
+    const bool saved_item = a.type == Action::Type::GetEquipment ||
+                            (a.type == Action::Type::UseEquipment && a.path != 0);
+    call.params[2] = static_cast<std::int32_t>(saved_item ? a.path : m.equipment);
     // The first two campaign missions read the requested item in slot 1.
     if (a.type == Action::Type::GetEquipment) call.params[1] = call.params[2];
     if (a.type == Action::Type::Arrest) call.params[1] = a.agent;
@@ -552,6 +553,14 @@ std::int32_t Simulation::mission_counter(std::string_view name) const {
             if (key == "vehicles_exploded") return fire_.exploded(id);
             return key == "vehicles" || world_.owner(world_.slot(id)) != kNoPlayer;
         });
+    } else if (key == "houses for jumppad") {
+        count_objects([&](ObjectKind k, ObjectId id) {
+            return k == ObjectKind::OpenHouse && jumppad_target(id).has_value();
+        });
+    } else if (key == "installed jumppads") {
+        for (const auto& pad : jumppads_) {
+            if (there(world_.slot(pad.object))) ++count;
+        }
     } else if (key == "burning objects") {
         count_objects([&](ObjectKind k, ObjectId id) {
             return k == ObjectKind::Object && fire_.is_burning(id);

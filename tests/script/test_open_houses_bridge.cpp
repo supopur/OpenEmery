@@ -205,3 +205,72 @@ TEST_CASE("OpenHouse list, doors, ceiling and persons inside bridge") {
     CHECK_FALSE((sim.world().flags(sim.world().slot(house)) & kRoofOff) != 0);
     CHECK(sim.world().mover(ff)->house == kNoObject);
 }
+
+TEST_CASE("OpenHouse jump pad queries follow the deployed object through pickup") {
+    auto options = house_setup();
+    options.compat.deployed_jumppad = "cushion";
+    Simulation sim(options);
+    const auto house = spawn(sim, ObjectKind::OpenHouse, "house_ground.e4p", "House", {});
+    const auto target = sim.jumppad_target(house);
+    REQUIRE(target);
+    const auto ff = spawn(sim, ObjectKind::Person, "firefighter.e4p", "FF", *target);
+    vfs::Vfs vfs;
+    auto host = LegacyScriptHost::create(vfs);
+    REQUIRE(host);
+    (*host)->set_simulation(&sim);
+    auto sid = (*host)->load_source("Scripts/Game/Command/pad_test.script", R"(
+int PadState()
+{
+    OpenHouseList houses("House");
+    OpenHouse *h = houses.GetOpenHouse(0);
+    if (!Game::ExistsHouseForJumpad()) return -1;
+    if (!h->HasJumppad()) {
+        if (h->GetJumppadID() != 0 || Game::ExistsInstalledJumppad() || h->IsJumppadInstalling()
+            || h->IsJumppadInstalled() || h->IsJumppadDeinstalling()) return -2;
+        return 0;
+    }
+    if (!Game::ExistsInstalledJumppad()) return -3;
+    GameObjectList objects = Game::GetGameObjects();
+    for (int i = 0; i < objects.GetNumObjects(); i++) {
+        GameObject *obj = objects.GetObject(i);
+        if (!obj->IsJumppad()) continue;
+        if (obj->GetID() != h->GetJumppadID()) return -4;
+        if (obj->HasAnyAction() != h->IsJumppadInstalling()) return -5;
+        if (obj->IsCurrentAction("EActionJumppadBlowup") != h->IsJumppadInstalling()) return -6;
+        if (obj->IsIdle() == obj->HasAnyAction()) return -8;
+        int state = 0;
+        if (h->IsJumppadInstalling()) state += 1;
+        if (h->IsJumppadInstalled()) state += 2;
+        if (h->IsJumppadDeinstalling()) state += 4;
+        return state;
+    }
+    return -7;
+}
+)");
+    REQUIRE(sid);
+    const auto state = [&] { return call_int(**host, *sid, "PadState"); };
+    CHECK(state() == 0);
+    sim.execute(cmd::SetMissionCounter{"Houses for jumppad", 0});
+    CHECK(state() == -1);
+    sim.execute(cmd::SetMissionCounter{"Houses for jumppad", 1});
+    sim.execute(cmd::SetEquipment{ff, model::kEquipJumppad});
+    sim.execute(cmd::UseEquipment{ff, house, 0, {}});
+    sim.tick();
+    REQUIRE(state() == 1);
+    REQUIRE(sim.house_jumppad(house));
+    const auto id = sim.house_jumppad(house)->object;
+    for (int i = 0; i < 80; ++i) sim.tick();
+    CHECK(state() == 2);
+    sim.execute(cmd::SetHidden{id, true});
+    CHECK(state() == -3);
+    sim.execute(cmd::SetHidden{id, false});
+    cmd::PushOrder pickup;
+    pickup.object = ff;
+    pickup.kind = OrderKind::PickUp;
+    pickup.target = id;
+    sim.execute(pickup);
+    sim.tick();
+    CHECK(state() == 4);
+    for (int i = 0; i < 80; ++i) sim.tick();
+    CHECK(state() == 0);
+}
