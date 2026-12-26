@@ -101,6 +101,7 @@ class Scene {
         Mat4 door_pose(const Mat4& rest) const;
     };
 
+    void release_pose(drivers::Renderer& renderer, render::InstanceSet::Id id);
     // Instances at the same sample share a dynamic mesh.
     void door_pose(drivers::Renderer& renderer, const Part& part, float openness, bool opening);
     void morph_pose(drivers::Renderer& renderer, GpuAssets& gpu, render::InstanceSet::Id id,
@@ -368,6 +369,7 @@ class MapStream {
     std::unordered_map<std::string, std::vector<Scene::Part>> attachment_pool_;           // key -> hidden, reusable
     AssetLoader* loader_ = nullptr;
     GpuAssets* gpu_ = nullptr;
+    drivers::Renderer* renderer_ = nullptr;
     std::unordered_set<std::string> burnt_requested_; // burnt model paths asked of the loader
     bool started_ = false;
     std::vector<Object> objects_;

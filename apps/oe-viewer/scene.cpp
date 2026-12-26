@@ -281,25 +281,36 @@ void Scene::door_pose(drivers::Renderer& renderer, const Part& part, float openn
     }
 }
 
+// Call only after switching the instance to a different mesh. Other instances
+// at the same sample retain their own reference.
+void Scene::release_pose(drivers::Renderer& renderer, render::InstanceSet::Id id) {
+    auto entry = animated_meshes.find(id);
+    if (entry == animated_meshes.end()) return;
+    auto* model = entry->second ? entry->second->model : nullptr;
+    animated_meshes.erase(entry);
+    auto pool = pose_pool.find(model);
+    if (pool == pose_pool.end()) return;
+    std::erase_if(pool->second, [&](const Pose& pose) {
+        if (pose.use_count() != 1) return false;
+        renderer.destroy_mesh(pose->mesh);
+        ray_models.erase(pose->mesh);
+        return true;
+    });
+    if (pool->second.empty()) pose_pool.erase(pool);
+}
+
 // Keep one buffer per simultaneous pose, independent of animation length.
 // Keep the index buffer fixed, including for thin, rapidly moving rotor blades.
 void Scene::morph_pose(drivers::Renderer& renderer, GpuAssets& gpu, render::InstanceSet::Id id,
                        const CpuModel& model, const model::MorphAnimation& clip, double phase, bool loop) {
     const auto [frame, time_ms] = render::morph_pose_sample(clip, phase, loop);
-    auto& current = animated_meshes[id];
-    if (current && current->model != &model) {
-        const auto* old = current->model;
-        current.reset();
-        auto& pool = pose_pool.at(old);
-        std::erase_if(pool, [&](const Pose& pose) {
-            if (pose.use_count() != 1) return false;
-            renderer.destroy_mesh(pose->mesh);
-            ray_models.erase(pose->mesh);
-            return true;
-        });
-        if (pool.empty()) pose_pool.erase(old);
+    if (auto it = animated_meshes.find(id);
+        it != animated_meshes.end() && it->second && it->second->model != &model) {
+        // Keep a valid rest pose even if the replacement allocation fails.
+        instances.set_mesh(id, gpu.model(model).mesh);
+        release_pose(renderer, id);
     }
-
+    auto& current = animated_meshes[id];
     auto& pool = pose_pool[&model];
     for (const auto& pose : pool) {
         if (pose->clip == &clip && pose->frame == frame) {
@@ -875,6 +886,7 @@ Result<void> MapStream::start(AssetLoader& loader, GpuAssets& gpu, drivers::Rend
                               Scene& scene, const model::TerrainTexture* floor) {
     loader_ = &loader;
     gpu_ = &gpu;
+    renderer_ = &renderer;
     const model::Map* map = &source;
     scene.look.load(loader, renderer, path);
 
@@ -1251,8 +1263,8 @@ void MapStream::pose_object(drivers::Renderer& renderer, Scene& scene, std::uint
             scene.morph_pose(renderer, *gpu_, instance, model, clip, phase, loop);
             return;
         }
-        scene.animated_meshes.erase(instance);
         scene.instances.set_mesh(instance, gpu_->model(model).mesh);
+        scene.release_pose(renderer, instance);
     };
     if (const auto* placed = placed_object(id)) {
         for (const auto& part : placed->parts) {
@@ -1376,13 +1388,6 @@ void MapStream::place_spawn(std::uint32_t id, const Prototype& p, Scene& scene) 
     auto& pool = spawn_pool_[key->second];
     if (!pool.empty()) {
         o.parts = std::move(pool.back());
-        // A pooled instance can still be showing the last owner's deployed pose.
-        for (const auto& part : o.parts) {
-            if (part.morph_assets) {
-                scene.animated_meshes.erase(part.id);
-                scene.instances.set_mesh(part.id, gpu_->model(*part.model).mesh);
-            }
-        }
         pool.pop_back();
     } else if (p.status == Prototype::Status::Ok) {
         scene.place(*gpu_, p, Mat4{}, true, &o.parts);
@@ -1424,6 +1429,8 @@ void MapStream::show_burnt(const PlacedObject& object, std::uint8_t stage, Scene
             const GpuModel& g = gpu_->model(*model);
             if (!g.placeholder) {
                 scene.instances.replace_geometry(placed.id, g.mesh, g.bounds);
+                scene.release_pose(*renderer_, placed.id);
+                placed.morph_assets = model->mesh.morph_animations.empty() ? nullptr : gpu_;
                 // A rigid vehicle part keeps its tag (see place()).
                 const bool tagged = o.prototype->vehicle && !model->skinned;
                 scene.instances.set_bone_base(placed.id, tagged ? render::kRigidVehicle : g.bone_base);
@@ -1446,6 +1453,10 @@ void MapStream::despawn(std::uint32_t id, Scene& scene) {
         show_burnt(o, 0, scene);                                // the parts are reused for an intact one
         const Mat4 hidden = render::translation({0, 0, -1e7f}); // far below the map: culled
         for (const auto& part : o.parts) {
+            if (part.morph_assets) {
+                scene.instances.set_mesh(part.id, gpu_->model(*part.model).mesh);
+                scene.release_pose(*renderer_, part.id);
+            }
             scene.instances.set_burn(part.id, 0); // the next owner starts intact
             scene.instances.set_transform(part.id, hidden);
         }
