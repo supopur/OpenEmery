@@ -172,9 +172,10 @@ void draw_graphics_panel(DebugContext& ctx) {
 
     const auto active = ctx.gpu.msaa_samples();
     ImGui::Text("Active MSAA: %ux", active);
-    if (ctx.config && active != ctx.config->msaa_samples) {
+    if (active != g.anti_aliasing.msaa_samples) {
         ImGui::SameLine();
-        ImGui::TextDisabled("(requested %ux)", ctx.config->msaa_samples);
+        ImGui::TextColored(ImVec4(1.f, .8f, .4f, 1.f), "Requested %ux is inactive",
+                           g.anti_aliasing.msaa_samples);
     }
     graphics_controls(g);
     if (ctx.mod_shaders && ctx.reload_mod_shaders && !ctx.mod_shaders->mods().empty()) {
