@@ -293,14 +293,18 @@ void Simulation::calm_down(PersonState& p, Mover& m) {
 
 bool Simulation::runs_now(const Mover& m) const {
     const BehaviourRules& r = setup_.behaviour;
-    if (!r.alert_running || m.sustained) { // shooting or spraying while it walks: no running
+    if ((!r.alert_running && !r.squad_always_run) || m.sustained) { // shooting or spraying while it walks: no running
         return false;
     }
     const PersonState* p = persons_.find(m.id);
     if (!p || p->dead || p->injured || p->carried_by || p->carrying || p->led_by || p->arrested) {
         return false;
     }
-    return p->alert_until > tick_ || (p->max_health > 0 && p->health < p->max_health * r.low_health);
+    if (r.squad_always_run && p->role == PersonRole::Squad) {
+        return true;
+    }
+    return r.alert_running &&
+           (p->alert_until > tick_ || (p->max_health > 0 && p->health < p->max_health * r.low_health));
 }
 
 void Simulation::update_alerts() {

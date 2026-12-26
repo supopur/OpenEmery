@@ -119,6 +119,7 @@ struct BehaviourRules {
     // shot was fired within `shot_alert_range` in the last `shot_alert_time` seconds, when their
     // health is below `low_health` of the most, or near an armed hostile (`danger_range`).
     bool alert_running = true;
+    bool squad_always_run = true;  // player squad persons always run unless carrying/leading/injured/shooting
     float run_factor = 2.0f;       // times the walking speed (the run clip plays above 190)
     float fight_memory = 60;
     float shot_alert_range = 2000; // about 32 m
@@ -161,6 +162,8 @@ struct SimSetup {
     // Collision shapes of the prototypes the map places, keyed like vehicle_sizes. Buildings and
     // props with none keep their map bounds.
     std::unordered_map<std::string, std::vector<model::CollisionShape>> collision;
+    // Prototype-local interior floor/wall meshes for open houses, keyed like vehicle_sizes.
+    std::unordered_map<std::string, std::vector<NavMesh::WalkMesh>> interior_meshes;
     std::uint32_t seed = 1; // for the spawners' choices
     std::int32_t money = 0; // what the players start with (free play: StartBudget)
     // Fire: materials, the fire part of prototypes, the map's FireObjects and the
@@ -1722,6 +1725,7 @@ class Simulation {
     World world_;
     NavGrid grid_;
     NavMesh nav_mesh_;
+    std::unordered_set<std::uint64_t> interior_houses_; // open houses with walkable interior meshes
     std::shared_ptr<class WalkBatch> walk_batch_;
     std::unique_ptr<NavMeshScratch> nav_scratch_;
     RoadGraph roads_;

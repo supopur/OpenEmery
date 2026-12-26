@@ -737,21 +737,54 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     setup.vehicle_sizes = codec::legacy::vehicle_sizes(read, *map);
     for (const auto& object : map->objects) {
         std::string key = lower_ascii(object.prototype);
-        if (key.empty() || setup.collision.contains(key)) {
+        if (key.empty()) {
+            continue;
+        }
+        const bool need_collision = !setup.collision.contains(key);
+        const bool need_interior =
+            object.kind == model::MapObjectKind::OpenHouse && !setup.interior_meshes.contains(key);
+        if (!need_collision && !need_interior) {
             continue;
         }
         const auto doc = codec::legacy::read_prototype_tree(read, object.prototype);
-        setup.collision.emplace(std::move(key), doc ? codec::legacy::collision_shapes(*doc)
-                                                    : std::vector<model::CollisionShape>{});
+        if (need_collision) {
+            setup.collision.emplace(key, doc ? codec::legacy::collision_shapes(*doc)
+                                             : std::vector<model::CollisionShape>{});
+        }
+        if (need_interior && doc) {
+            std::vector<sim::NavMesh::WalkMesh> parts;
+            for (const auto& part : codec::legacy::open_house_meshes(read, *doc)) {
+                sim::NavMesh::WalkMesh wm;
+                wm.vertices.reserve(part.mesh.vertices.size());
+                for (const auto& v : part.mesh.vertices) {
+                    wm.vertices.push_back(v.position);
+                }
+                wm.indices.reserve(part.mesh.triangles.size() * 3);
+                for (const auto& t : part.mesh.triangles) {
+                    wm.indices.push_back(t.vertices[0]);
+                    wm.indices.push_back(t.vertices[1]);
+                    wm.indices.push_back(t.vertices[2]);
+                }
+                wm.walkable = part.walkable;
+                parts.push_back(std::move(wm));
+            }
+            if (!parts.empty()) {
+                setup.interior_meshes.emplace(std::move(key), std::move(parts));
+            }
+        }
     }
     setup.person_traits = codec::legacy::person_traits; // people a map places injured start so
     // Unit data (doors, seats, flying): the prototypes, with seats from Specs/vehicles.xml.
     std::unordered_map<std::string, std::pair<int, int>> seats;
+    std::unordered_map<std::string, int> vehicle_speeds;
     if (auto xml = vfs.read("Specs/vehicles.xml")) {
         if (auto parsed = codec::legacy::read_vehicle_seats(*xml)) {
             seats = std::move(*parsed);
         } else {
             session->notes.push_back("Specs/vehicles.xml: " + parsed.error().message);
+        }
+        if (auto speeds = codec::legacy::read_vehicle_speeds(*xml)) {
+            vehicle_speeds = std::move(*speeds);
         }
     }
     const std::optional<model::CampaignMission> mission =
@@ -776,6 +809,18 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
         if (!path.empty()) more.push_back(path);
     }
     setup.units = codec::legacy::unit_prototypes(read, *map, seats, more);
+    for (const auto& u : session->catalog.units) {
+        if (!u.vehicle || u.prototype.empty() || u.speed <= 0) continue;
+        if (auto it = setup.units.find(lower_ascii(u.prototype)); it != setup.units.end() && it->second.speed <= 0) {
+            it->second.speed = static_cast<float>(u.speed);
+        }
+    }
+    for (const auto& [proto, speed] : vehicle_speeds) {
+        if (speed <= 0) continue;
+        if (auto it = setup.units.find(proto); it != setup.units.end() && it->second.speed <= 0) {
+            it->second.speed = static_cast<float>(speed);
+        }
+    }
     for (auto& [path, unit] : setup.units) {
         apply_default_transports(unit, compat.default_transports);
     }
@@ -805,6 +850,7 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     prepare_fire(vfs, *map, *session, setup);
     setup.fire.original = options.original_fire;
     setup.unstuck_player_vehicles = options.unstuck_vehicles;
+    setup.behaviour.squad_always_run = options.squad_always_run;
     // Units that the map does not place but that can be spawned (every vehicle of the
     // catalogue, the --squad crew) need their fire data too: scripts read a vehicle's
     // energy (EnterCar refuses a wreck), which comes from it.

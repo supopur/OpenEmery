@@ -65,6 +65,7 @@ struct SetupProgress;
 struct LanOptions {
     bool original_fire = true;
     bool unstuck_vehicles = true;
+    bool squad_always_run = true;
     bool host = false, advertise = true, online = false;
     bool challenge = false;
     bool allow_mismatch = false;

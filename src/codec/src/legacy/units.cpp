@@ -3,6 +3,7 @@
 #include "oe/codec/legacy/e4p.hpp"
 #include "oe/codec/legacy/prototype_source.hpp"
 #include "oe/codec/legacy/fire.hpp"
+#include "oe/codec/legacy/v3o.hpp"
 #include "oe/codec/legacy/xml.hpp"
 #include "oe/model/vehicle_type.hpp"
 
@@ -506,6 +507,33 @@ Result<std::unordered_map<std::string, std::pair<int, int>>> read_vehicle_seats(
     return out;
 }
 
+Result<std::unordered_map<std::string, int>> read_vehicle_speeds(ByteView data) {
+    auto doc = read_legacy_xml(data);
+    if (!doc) {
+        return doc.error();
+    }
+    const model::PropertyNode* root = find_child_ci(doc->root, "vehiclespecs");
+    if (!root) {
+        return make_error("no <vehiclespecs> element");
+    }
+    std::unordered_map<std::string, int> out;
+    for (const auto& group : root->children) {
+        for (const auto& v : group.children) {
+            if (!equal_ci(v.name, "vehicle")) {
+                continue;
+            }
+            const auto proto = v.get_string("prototype");
+            if (!proto || proto->empty()) {
+                continue;
+            }
+            if (const int speed = v.get_int("speed").value_or(0); speed > 0) {
+                out.insert_or_assign(lower(*proto), speed);
+            }
+        }
+    }
+    return out;
+}
+
 Result<std::unordered_map<std::string, bool>> read_clip_loops(ByteView data) {
     auto doc = read_legacy_xml(data);
     if (!doc) {
@@ -854,6 +882,72 @@ void place_house_controls(const FileReader& read, model::Map& map) {
         }
     }
     for (auto& target : controls) map.objects.push_back(std::move(target));
+}
+
+std::vector<InteriorMesh> open_house_meshes(const FileReader& read, const model::PropertyDocument& doc) {
+    std::vector<InteriorMesh> out;
+    const model::PropertyNode* proto = doc.root.child("Prototype");
+    if (!proto) {
+        return out;
+    }
+    auto load_v3o = [&](const std::string& model_path) -> std::optional<model::Mesh> {
+        if (model_path.empty()) {
+            return std::nullopt;
+        }
+        const auto data = read(model_path);
+        if (!data) {
+            return std::nullopt;
+        }
+        auto mesh = read_v3o(*data);
+        if (!mesh.ok() || mesh->vertices.empty() || mesh->triangles.empty()) {
+            return std::nullopt;
+        }
+        return std::move(*mesh);
+    };
+    if (const auto model_name = proto->get_string("ModelName")) {
+        if (auto mesh = load_v3o(*model_name)) {
+            out.push_back({std::move(*mesh), true});
+        }
+    }
+    const model::PropertyNode* list = find_child_ci(*proto, "Children");
+    if (!list) {
+        return out;
+    }
+    for (const auto& child : list->children) {
+        if (!equal_ci(child.name, "Child") || child.get_int("Instantiate").value_or(1) != 0) {
+            continue;
+        }
+        const auto file = child.get_string("Filename");
+        if (!file || file->empty()) {
+            continue;
+        }
+        const std::string f = lower(*file);
+        if (f.find("ceiling") != std::string::npos || f.find("roof") != std::string::npos ||
+            f.find("door") != std::string::npos || f.find("window") != std::string::npos) {
+            continue;
+        }
+        const bool is_wall = f.find("wall") != std::string::npos;
+        const bool is_floor = f.find("floor") != std::string::npos || f.find("stair") != std::string::npos;
+        if (!is_wall && !is_floor) {
+            continue;
+        }
+        const auto cdoc = read_prototype_tree(read, *file);
+        const model::PropertyNode* cproto = cdoc ? cdoc->root.child("Prototype") : nullptr;
+        const auto model_name = cproto ? cproto->get_string("ModelName") : std::nullopt;
+        if (!model_name) {
+            continue;
+        }
+        auto mesh = load_v3o(*model_name);
+        if (!mesh) {
+            continue;
+        }
+        const Mat4 tx = parse_child_transform(child);
+        for (auto& v : mesh->vertices) {
+            v.position = mul_point(tx, v.position);
+        }
+        out.push_back({std::move(*mesh), is_floor});
+    }
+    return out;
 }
 
 } // namespace oe::codec::legacy

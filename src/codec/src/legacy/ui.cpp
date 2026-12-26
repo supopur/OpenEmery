@@ -625,6 +625,7 @@ Result<model::UnitEntry> read_unit(ByteView data, const std::string& folder, mod
         e.count = value_int(*m, "count").value_or(0);
         e.space = value_int(*m, "space").value_or(0);
         e.load_space = std::max(0, value_int(*m, "loadspace").value_or(0));
+        e.speed = std::max(0, value_int(*m, "speed").value_or(0));
         e.hidden = value_int(*m, "hidden").value_or(0) != 0;
         e.target_only = value_int(*m, "sendmode").value_or(0) == 2;
         if (const auto* equipment = child_ci(*m, "equipment")) {

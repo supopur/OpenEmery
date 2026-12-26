@@ -1270,6 +1270,8 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             opt.lan.original_fire = false;
         } else if (a == "--no-unstuck") {
             opt.lan.unstuck_vehicles = false;
+        } else if (a == "--dynamic-walk") {
+            opt.lan.squad_always_run = false;
         } else if (a == "--traffic") {
             opt.sim = opt.sim_traffic = true;
         } else if (a == "--sim-speed") {

@@ -153,6 +153,7 @@ struct UnitEntry {
     int count = 0;         // how many can be called in at once (0: no limit given)
     int space = 0;         // seats
     int load_space = 0;    // transport places, separate from crew seats
+    int speed = 0;         // unit.xml <speed value="..." /> (0: unspecified)
     // Vehicles: the crew it comes with (<personnel> units with a <defaultcount>: unit id
     // and count) and the personnel it may take besides (units without one).
     struct Crew {

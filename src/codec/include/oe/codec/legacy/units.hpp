@@ -8,6 +8,7 @@
 #include "oe/core/bytes.hpp"
 #include "oe/core/result.hpp"
 #include "oe/model/map.hpp"
+#include "oe/model/mesh.hpp"
 #include "oe/model/property_tree.hpp"
 #include "oe/model/prototype_data.hpp"
 #include "oe/model/unit.hpp"
@@ -62,6 +63,9 @@ std::optional<model::PersonTraits> person_traits(const model::MapObject& object)
 // keyed by the prototype path in ASCII lower case. Fails if there is no <vehiclespecs>.
 Result<std::unordered_map<std::string, std::pair<int, int>>> read_vehicle_seats(ByteView data);
 
+// Nominal speed of every vehicle of Specs/vehicles.xml, keyed by prototype path in ASCII lower case.
+Result<std::unordered_map<std::string, int>> read_vehicle_speeds(ByteView data);
+
 // Whether each person clip of Specs/animationinfo.xml loops (mode 1) or plays once (mode 0),
 // keyed by the clip name in ASCII lower case (docs/formats/vmo.md). An entry without a mode
 // loops. Fails if there is no <animationinfo>.
@@ -82,5 +86,13 @@ unit_prototypes(const FileReader& read, const model::Map& map,
 // for what cannot be read.
 model::PrototypeData prototype_data(const FileReader& read, const std::string& path,
                                     const std::unordered_map<std::string, std::pair<int, int>>& seats = {});
+
+struct InteriorMesh {
+    model::Mesh mesh;
+    bool walkable = true;
+};
+
+// Prototype-local floor and wall meshes of an open-house prototype (for interior navigation).
+std::vector<InteriorMesh> open_house_meshes(const FileReader& read, const model::PropertyDocument& doc);
 
 } // namespace oe::codec::legacy

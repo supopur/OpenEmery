@@ -2292,3 +2292,35 @@ TEST_CASE("simulation: a vehicle already at its work position needs no road sear
     CHECK(mover->actions.empty());
     CHECK(distance_xy(position_of(sim, truck), at) < 1);
 }
+
+TEST_CASE("simulation: squad_always_run and unit speed scaling") {
+    SimSetup setup;
+    model::UnitPrototype car;
+    car.speed = 120;
+    setup.units["fast.e4p"] = car;
+    model::UnitPrototype squad_proto;
+    squad_proto.person.emplace().role = static_cast<std::int32_t>(PersonRole::Squad);
+    setup.units["squad.e4p"] = squad_proto;
+
+    bool always_run = true;
+    SUBCASE("always run") { always_run = true; }
+    SUBCASE("dynamic walk") { always_run = false; }
+    setup.behaviour.squad_always_run = always_run;
+
+    Simulation sim(setup);
+    const ObjectId v = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "fast.e4p", "v", {0, 0, 0}, 0, PlayerId{1}});
+    const auto* vm = sim.world().mover(v);
+    REQUIRE(vm);
+    CHECK(vm->params.max_speed == doctest::Approx(120.0f * (500.0f / 81.0f)));
+
+    const ObjectId sq = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "squad.e4p", "sq", {0, 0, 0}, 0, PlayerId{1}});
+    const ObjectId civ = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "civ", {0, 200, 0}, 0, kNoPlayer});
+    sim.execute(cmd::MoveTo{sq, {1000, 0, 0}});
+    sim.execute(cmd::MoveTo{civ, {1000, 200, 0}});
+    for (int i = 0; i < 20; ++i) sim.tick();
+    CHECK(sim.world().mover(civ)->speed == doctest::Approx(110.0f));
+    CHECK(sim.world().mover(sq)->speed == doctest::Approx(always_run ? 220.0f : 110.0f));
+}

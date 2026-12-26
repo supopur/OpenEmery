@@ -202,6 +202,7 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
         }
         options.original_fire = lan.original_fire;
         options.unstuck_vehicles = lan.unstuck_vehicles;
+        options.squad_always_run = lan.squad_always_run;
         options.traffic = traffic;
         options.log_orders = log_orders_;
         options.script_report = script_report_;

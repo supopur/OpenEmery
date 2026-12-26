@@ -277,7 +277,8 @@ namespace {
 // clearly above the terrain. A street at grade follows the terrain, which is what is drawn;
 // its cells hold one height each, and stepping from cell to cell put vehicles and people
 // above and below the ground.
-constexpr float kBridge = 80; // a street this far above the terrain is a bridge or a ramp
+constexpr float kBridge = 20; // a street deck this far above the terrain is a bridge or a ramp
+constexpr float kTunnel = 80; // a street this far below the terrain is a tunnel/underpass
 
 float terrain_of(const model::Heightfield& t, float x, float y) {
     if (t.width < 2 || t.height < 2 || t.spacing <= 0) {
@@ -302,7 +303,7 @@ float ground_height_of(const model::Heightfield& t, const NavGrid& grid, float x
         return terrain;
     }
     const auto cell = grid.cell_at(x, y);
-    const bool over_water = cell && grid.water_cell(*cell); // a street there is a bridge however low
+    const bool over_water = cell && (grid.water_cell(*cell) || grid.water_under_street(*cell)); // a street there is a bridge however low
     return *deck > terrain + kBridge || over_water ? *deck : terrain;
 }
 
@@ -421,9 +422,17 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
         }
         if (id && shapes) {
             const float ground = ground_height(o.position.x, o.position.y);
+            const std::string proto_lower = lower_ascii(o.prototype);
+            const bool is_bridge_infra = proto_lower.find("bridges") != std::string::npos &&
+                                         proto_lower.find("collapsed") == std::string::npos;
             for (const model::CollisionShape& shape : *shapes) {
                 const Obstacle box = obstacle_of(shape, o.position, o.rotation, id);
                 aerial_obstacles_.add(box);
+                // Bridge roadway/abutment shapes under or across a street must not block driving.
+                if (is_bridge_infra && !grid_.empty() &&
+                    grid_.road_share({box.x, box.y, 0}, box.half_length, box.half_width, box.heading) > 0.2f) {
+                    continue;
+                }
                 // In a vehicle's way: not under the road and not above its roof.
                 if (box.z_max > ground + 30 && box.z_min < ground + 150 &&
                     !surface_lets_in(o.prototype,
@@ -435,6 +444,12 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
         if (id && (spec.kind == ObjectKind::House || spec.kind == ObjectKind::OpenHouse)) {
             const std::size_t before = building_footprints_.size();
             add_building_footprint(id, o.bounds, heading_of(o.rotation));
+            if (spec.kind == ObjectKind::OpenHouse) {
+                if (const auto it = setup_.interior_meshes.find(lower_ascii(o.prototype));
+                    it != setup_.interior_meshes.end() && !it->second.empty()) {
+                    interior_houses_.insert(id.value);
+                }
+            }
             if (shapes && building_footprints_.size() > before) {
                 building_footprints_.back().shaped = true; // walkers go by its walls
             }
@@ -548,7 +563,31 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
             footprints.insert(footprints.end(), obstacle.rects.begin(), obstacle.rects.end());
         }
     }
-    nav_mesh_ = NavMesh::build(map, {setup.terrain_types, footprints});
+    std::vector<NavMesh::WalkMesh> interior_meshes;
+    if (!setup_.interior_meshes.empty()) {
+        for (std::size_t i = 0; i < map.objects.size(); ++i) {
+            const auto& o = map.objects[i];
+            if (kind_of(o.kind) != ObjectKind::OpenHouse || !map_ids[i] ||
+                !interior_houses_.contains(map_ids[i].value)) {
+                continue;
+            }
+            const auto it = setup_.interior_meshes.find(lower_ascii(o.prototype));
+            if (it == setup_.interior_meshes.end()) {
+                continue;
+            }
+            for (const auto& part : it->second) {
+                NavMesh::WalkMesh world_mesh;
+                world_mesh.vertices.reserve(part.vertices.size());
+                for (const Vec3& v : part.vertices) {
+                    world_mesh.vertices.push_back(o.position + rotate(o.rotation, v));
+                }
+                world_mesh.indices = part.indices;
+                world_mesh.walkable = part.walkable;
+                interior_meshes.push_back(std::move(world_mesh));
+            }
+        }
+    }
+    nav_mesh_ = NavMesh::build(map, {setup.terrain_types, footprints, interior_meshes});
     if (!nav_mesh_.empty()) {
         walk_batch_ = std::make_shared<WalkBatch>();
         nav_scratch_ = std::make_unique<NavMeshScratch>();
@@ -696,7 +735,7 @@ void Simulation::add_obstacles(const model::Map& map, const std::vector<ObjectId
         return;
     }
     for (const Footprint& f : building_footprints_) {
-        if (!f.shaped) {
+        if (!f.shaped && !interior_houses_.contains(f.id.value)) {
             add_walk_obstacle(f.id, {f.x, f.y, house_extent(f.half_length), house_extent(f.half_width), f.heading});
         }
     }
@@ -707,6 +746,9 @@ void Simulation::add_obstacles(const model::Map& map, const std::vector<ObjectId
         const bool building = kind == ObjectKind::House || kind == ObjectKind::OpenHouse;
         if (!building && kind != ObjectKind::Object) {
             continue;
+        }
+        if (kind == ObjectKind::OpenHouse && ids[i] && interior_houses_.contains(ids[i].value)) {
+            continue; // open house interior walls/floors are rasterized into nav_mesh_
         }
         const auto found = setup_.collision.find(lower_ascii(o.prototype));
         const bool shaped = found != setup_.collision.end() && !found->second.empty();
@@ -803,9 +845,16 @@ void Simulation::hide_event_layouts(const model::Map& map, const std::vector<Obj
 
 MoverParams Simulation::vehicle_params(const std::string& prototype) const {
     MoverParams p = default_params(ObjectKind::Vehicle);
-    if (const auto it = setup_.vehicle_sizes.find(lower_ascii(prototype)); it != setup_.vehicle_sizes.end()) {
+    const std::string key = lower_ascii(prototype);
+    if (const auto it = setup_.vehicle_sizes.find(key); it != setup_.vehicle_sizes.end()) {
         p.length = std::clamp(it->second.first, 50.0f, 3000.0f);
         p.width = std::clamp(it->second.second, 30.0f, 600.0f);
+    }
+    if (const auto it = setup_.units.find(key); it != setup_.units.end() && it->second.speed > 0) {
+        // unit.xml / vehicles.xml nominal speed (e.g. 120 for NEF/STW) -> world units/s:
+        // nominal * (10/9) * (1/9) * 50 = nominal * (500 / 81).
+        p.max_speed = it->second.speed * (500.0f / 81.0f);
+        p.acceleration = std::max(p.acceleration, p.max_speed * 0.55f);
     }
     return p;
 }
@@ -4359,11 +4408,11 @@ bool Simulation::plan_walk(Mover& m, Vec3 from, Vec3 target) {
         }
     };
     expanded_.clear();
-    // Inside a building the walk grid (which sees the building as an obstacle) does not
-    // apply: walk straight (docs/sim.md, "Unit actions").
+    // Inside a building without an interior mesh the walk grid does not apply: walk straight.
+    const bool house_mesh = m.house && interior_houses_.contains(m.house.value) && !nav_mesh_.empty();
     const bool use_grid = !m.house && (dive || swim || nav_mesh_.empty());
     auto goal = use_grid ? grid_.nearest_passable(cls, target, 600) : std::optional<Vec3>{};
-    if (m.house) {
+    if (m.house && !house_mesh) {
         walk_points_ = {target};
         ok = true;
         note("Inside a building: walk straight.");
@@ -4424,10 +4473,13 @@ bool Simulation::plan_walk(Mover& m, Vec3 from, Vec3 target) {
         note("No passable cell within 600 units of the target.");
     }
     if (ok) {
-        m.route.push_back({from, 0, !swim});
+        const bool on_ground = !swim && !m.house;
+        m.route.push_back({from, 0, on_ground});
         for (Vec3 p : walk_points_) {
-            p.z = swim ? world_.position(casualty).z : ground_height(p.x, p.y);
-            m.route.push_back({p, 0, !swim});
+            if (!m.house) {
+                p.z = swim ? world_.position(casualty).z : ground_height(p.x, p.y);
+            }
+            m.route.push_back({p, 0, on_ground});
         }
     }
     const double ms = ms_since(t0);
@@ -4543,7 +4595,8 @@ void Simulation::plan_path(Mover& m, const MapPath& path) {
         }
         // Preserve authored points and heights on clear stretches. A path can join
         // from far away or cross a wall added since the path was drawn.
-        if (m.vehicle_like() || m.house || (!escape && nav_mesh_.empty()) || off_map(from, to) ||
+        const bool house_mesh = m.house && interior_houses_.contains(m.house.value) && !nav_mesh_.empty();
+        if (m.vehicle_like() || (m.house && !house_mesh) || (!escape && nav_mesh_.empty()) || off_map(from, to) ||
             walk_clear(m, from, to)) {
             m.route.push_back({to, 0, false});
             missed = 0;
@@ -4573,8 +4626,10 @@ void Simulation::plan_path(Mover& m, const MapPath& path) {
         }
         missed = 0;
         for (auto walk_point : walk_points_) {
-            m.route.back().ground = true;
-            walk_point.z = ground_height(walk_point.x, walk_point.y);
+            m.route.back().ground = !m.house;
+            if (!m.house) {
+                walk_point.z = ground_height(walk_point.x, walk_point.y);
+            }
             m.route.push_back({walk_point, 0, false});
         }
     }
@@ -4928,16 +4983,20 @@ bool Simulation::oncoming_clear(const Mover& m, float distance, float half_width
 void Simulation::set_on_ground(Mover& m, Vec3 pos, float heading, float road_z, float road_slope) {
     const float c = std::cos(heading), s = std::sin(heading);
     const float hl = std::max(m.params.length * 0.4f, 1.0f), hw = std::max(m.params.width * 0.4f, 1.0f);
-    // A street well above the terrain is a bridge: its own height and slope. Elsewhere the
-    // terrain under the wheels (a street at grade is drawn on the terrain).
+    // On a road, take the higher of the terrain and the street deck per wheel so bridge
+    // crossings transition smoothly without dipping into the bank and jumping onto the deck.
+    // A street far below the terrain is a tunnel/underpass and keeps its own height.
     const bool on_road = std::isfinite(road_z);
-    const bool bridge = on_road && std::abs(road_z - terrain_height(pos.x, pos.y)) > kBridge;
+    const bool tunnel = on_road && road_z < terrain_height(pos.x, pos.y) - kTunnel;
     auto surface = [&](float along, float across) {
-        if (bridge) {
+        if (tunnel) {
             return road_z + road_slope * along;
         }
         const float x = pos.x + c * along - s * across, y = pos.y + s * along + c * across;
-        return on_road ? terrain_height(x, y) : ground_height(x, y);
+        if (on_road) {
+            return std::max(terrain_height(x, y), road_z + road_slope * along);
+        }
+        return ground_height(x, y);
     };
     const float front = surface(hl, 0), back = surface(-hl, 0), left = surface(0, hw), right = surface(0, -hw);
     pos.z = std::max(surface(0, 0), (front + back + left + right) * 0.25f); // on a crest: not into it
