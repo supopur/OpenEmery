@@ -281,29 +281,53 @@ void Scene::door_pose(drivers::Renderer& renderer, const Part& part, float openn
     }
 }
 
-// One dynamic vertex buffer and ray model per animated instance, across clips.
+// Keep one buffer per simultaneous pose, independent of animation length.
 // Keep the index buffer fixed, including for thin, rapidly moving rotor blades.
 void Scene::morph_pose(drivers::Renderer& renderer, GpuAssets& gpu, render::InstanceSet::Id id,
                        const CpuModel& model, const model::MorphAnimation& clip, double phase, bool loop) {
     const auto [frame, time_ms] = render::morph_pose_sample(clip, phase, loop);
-    if (const auto it = animated_meshes.find(id); it != animated_meshes.end() && it->second.model == &model) {
-        auto& pose = it->second;
-        if (pose.clip != &clip || pose.frame != frame) {
-            pose_vertices_ = model.render.vertices;
-            render::apply_morph(model.mesh, clip, time_ms, pose_vertices_, morph_scratch_);
-            renderer.update_vertices(pose.mesh, pose_vertices_);
-            ray_models.update_vertices(pose.mesh, pose_vertices_);
-            pose.frame = frame;
-            pose.clip = &clip;
+    auto& current = animated_meshes[id];
+    if (current && current->model != &model) {
+        const auto* old = current->model;
+        current.reset();
+        auto& pool = pose_pool.at(old);
+        std::erase_if(pool, [&](const Pose& pose) {
+            if (pose.use_count() != 1) return false;
+            renderer.destroy_mesh(pose->mesh);
+            ray_models.erase(pose->mesh);
+            return true;
+        });
+        if (pool.empty()) pose_pool.erase(old);
+    }
+
+    auto& pool = pose_pool[&model];
+    for (const auto& pose : pool) {
+        if (pose->clip == &clip && pose->frame == frame) {
+            current = pose;
+            instances.set_mesh(id, pose->mesh);
+            return;
         }
-        instances.set_mesh(id, pose.mesh);
+    }
+
+    // One owner is the pool, the other may be this instance. Never rewrite a
+    // buffer another instance still needs, even when two animations diverge.
+    for (const auto& pose : pool) {
+        if (pose.use_count() != (pose == current ? 2 : 1)) continue;
+        render::apply_morph(model.mesh, clip, time_ms, pose->vertices, morph_scratch_);
+        renderer.update_vertices(pose->mesh, pose->vertices);
+        pose->ray_dirty = true;
+        pose->frame = frame;
+        pose->clip = &clip;
+        current = pose;
+        instances.set_mesh(id, pose->mesh);
         return;
     }
     render::RenderMesh mesh = model.render;
     render::apply_morph(model.mesh, clip, time_ms, mesh.vertices, morph_scratch_);
     gpu.bind_materials(mesh, model);
     if (auto result = renderer.create_mesh(mesh, true)) {
-        animated_meshes.insert_or_assign(id, AnimatedMesh{&model, &clip, frame, *result});
+        current = std::make_shared<AnimatedMesh>(AnimatedMesh{&model, &clip, frame, *result, mesh.vertices});
+        pool.push_back(current);
         instances.set_mesh(id, *result);
         ray_register(*result, std::move(mesh), model);
     }
@@ -1225,6 +1249,7 @@ void MapStream::pose_object(drivers::Renderer& renderer, Scene& scene, std::uint
             scene.morph_pose(renderer, *gpu_, instance, model, clip, phase, loop);
             return;
         }
+        scene.animated_meshes.erase(instance);
         scene.instances.set_mesh(instance, gpu_->model(model).mesh);
     };
     if (const auto* placed = placed_object(id)) {
@@ -1351,7 +1376,10 @@ void MapStream::place_spawn(std::uint32_t id, const Prototype& p, Scene& scene) 
         o.parts = std::move(pool.back());
         // A pooled instance can still be showing the last owner's deployed pose.
         for (const auto& part : o.parts) {
-            if (part.morph_assets) scene.instances.set_mesh(part.id, gpu_->model(*part.model).mesh);
+            if (part.morph_assets) {
+                scene.animated_meshes.erase(part.id);
+                scene.instances.set_mesh(part.id, gpu_->model(*part.model).mesh);
+            }
         }
         pool.pop_back();
     } else if (p.status == Prototype::Status::Ok) {

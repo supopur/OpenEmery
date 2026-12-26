@@ -95,6 +95,14 @@ void RayView::gather(Scene& scene, drivers::Renderer& gpu, const RaySettings& se
                 {lamp.origin, lamp.id, vehicle_body(objects.objects[lamp.object].rows, lamp.body)});
         }
     }
+    // Publish only the latest sampled pose when a ray frame is actually requested.
+    for (const auto& entry : scene.pose_pool) {
+        for (const auto& pose : entry.second) {
+            if (!pose->ray_dirty || pose.use_count() == 1) continue;
+            scene.ray_models.update_vertices(pose->mesh, pose->vertices);
+            pose->ray_dirty = false;
+        }
+    }
     const auto bones = gpu.bone_rows();
     scene.instances.for_each_with_id(
         CullFilter{}, [&](InstanceSet::Id id, std::uint32_t mesh, const GpuInstance& instance, const Vec4&,
