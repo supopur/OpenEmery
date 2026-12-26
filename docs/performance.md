@@ -525,6 +525,48 @@ Two courtyard screenshots with culling disabled at 960 × 540 with MSAA off were
 Culling changed 1,465 of 518,400 pixels, including parts of the railings.
 Legacy winding varies, so the renderer keeps two-sided drawing by default.
 
+## BFERF graphics presets
+
+On BFERF v1.0.2 freeplay, changing from Ultra to Low in F12 after starting on High
+leaves two expensive choices in place. The renderer keeps the MSAA count chosen at
+startup, and enhanced lighting has its own switch (**F11** during play). Low disables
+light shadows but still lights surfaces around lamps. See [graphics settings](presentation.md#graphics-settings).
+
+Measured 2026-12-26 on a GTX 1070 and Ryzen 7 5700X, Linux, Vulkan, Release.
+The 4× overrides model the live preset change. Each row is a separate launch,
+using the second three-second pass with a fixed camera and sun. Offscreen mode
+waits for the GPU every frame, so these averages include that wait. Traffic and
+the number of vehicles in view vary slightly between runs.
+
+| Preset | Requested MSAA | Lighting | Frame (ms) | GPU wait (ms) | FPS |
+|---|---:|---|---:|---:|---:|
+| Ultra | 4× | Enhanced | 43.09 | 33.91 | 23.2 |
+| Low | 4× | Enhanced | 37.02 | 28.61 | 27.0 |
+| Ultra | 8× | Enhanced | 50.75 | 41.24 | 19.7 |
+| Low | 1× | Enhanced | 27.03 | 19.40 | 37.0 |
+| Low | 4× | Legacy | 23.90 | 16.49 | 41.8 |
+| Low | 4× | Object lights off | 23.64 | 16.33 | 42.3 |
+| Low | 1× | Legacy | 17.96 | 10.82 | 55.7 |
+
+Both 4× enhanced runs drew 7.49 million scene triangles across roughly 13,500 visible
+instances at native resolution. Shadow draws fell from 1,019 to 294 per frame on Low.
+Low still submitted up to 1,751 candidate surface lights. Switching to legacy lighting
+saved 12.12 ms of GPU wait at 4×. Keeping enhanced lighting and adding
+`--bloom 0 --fog 0 --wet 0` still took 28.08 ms of GPU wait (27.5 FPS). The
+clustered surface lighting path is a candidate for profiling. These runs
+measure the combined cost of several passes.
+
+```sh
+OE_SEED=2270017262 oe-viewer --sim --traffic --benchmark 3 --offscreen \
+  --size 3440x1372 --camera 0,0,0,0,48,34000 --graphics low --msaa 4 \
+  "$OE_GAME_DIR" "reference/mods/BFERF v1.0.2" mod:Maps/freeplay.e4m
+```
+
+Omit `--msaa 4` for the preset's startup value. Add `--lights legacy` or `--lights off`
+for the lighting comparisons. Those runs and the Low 4× baseline used the seed above.
+Use separate launches with `--sim` because `--light-compare` changes the viewer's
+lighting mode while the simulation builds its own light frame.
+
 ## Why the scenes are heavy
 
 Counted with `tools/e4m_survey.py` (**confirmed**):

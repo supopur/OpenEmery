@@ -63,13 +63,13 @@ highlight (D-131, an interface aid kept here so it is saved with the rest). One 
 effect; a stage adds its fields to its own sub-struct **and one line to `visit_graphics_fields`**
 in the header, which saving, "Custom", clamping and the debug HUD's panel all read.
 
-- **Tiers.** `GraphicsSettings::for_tier` sets every field. Low is SMAA alone (`msaa_samples` 1) with
-  Low sun shadows, no light shadows, Low water and fire and a smaller bloom and fog pass: it costs
-  no more than the viewer did before the plan (reference laptop, 60 fps). Medium adds MSAA 2; High (what
-  a default-built struct holds) is MSAA 4 with everything on; Ultra is MSAA 8, all emergency lamps
-  casting shadows, a finer fog pass and bigger fire budgets (about 4 ms more). The exact values are
-  in `graphics_settings.cpp`; `tier` is the last tier applied, and `is_custom()` says whether any
-  field differs from it.
+- **Tiers.** Low uses SMAA alone (`msaa_samples` 1), Low sun shadows, no light shadows,
+  Low water and fire, no screen-space reflections and cheaper bloom and fog. Medium requests
+  2× MSAA, High (the default) 4× and Ultra 8×. Ultra also enables shadows for all eligible
+  emergency lamps, a finer fog pass and bigger fire budgets. `GraphicsSettings::for_tier`
+  in `graphics_settings.cpp` defines the presets. The menus use `with_tier` to preserve the
+  scene style, mod shader preference, look files setting and ray tracing options.
+  `is_custom()` compares the remaining fields with the last tier applied.
 - **Client-only.** Saved per user, never in maps or mods, never replicated (D-093). Weather values
   (how wet, how foggy) are not settings: `--wet` and `--fog` stay amounts of the weather, and the
   settings only switch the effects that show them.
@@ -89,14 +89,16 @@ in the header, which saving, "Custom", clamping and the debug HUD's panel all re
   `--bloom`, `--light-shadows`, `--emergency-shadows`, `--beacons`) are applied on top of the tier,
   whatever their order on the command line. `main.cpp` copies the settings to the scene, the lights
   and the fire effects at the start of every frame, so a flag, the **View/Graphics** panel and a
-  loaded file all take one path; MSAA is read once when the renderer is created, so changing it
-  needs a restart (the panel says so). The keys `O` (shadows) and `H` (water) write back into the
-  settings.
+  loaded file all take one path. The keys `O` (shadows) and `H` (water) write back into the settings.
+- **Comparing presets in F12.** The renderer chooses MSAA when it creates the scene targets and
+  pipelines. After starting on High, both Low and Ultra keep the session's 4× request.
+  Use **View → Graphics → Save** and start a new game session from the menu, or relaunch
+  `oe-viewer`, to apply the new sample count. Every tier keeps native resolution, the same
+  mesh detail thresholds and the current lighting mode. **F11** toggles enhanced and legacy
+  lighting during play. See the [BFERF measurements](performance.md#bferf-graphics-presets).
 - **`oe-editor`.** Reads the saved file at start (not with `--hidden` or `--config-dir`): its MSAA
   samples, sun shadows, water, bloom, fog light and wet roads. It has no panel for it; change them
   in the viewer.
-- **Not yet drawn.** `smaa` and `night_windows` are stored and shown, but nothing draws them until
-  stages 1 and 2 land.
 
 ## Viewer camera on maps
 
