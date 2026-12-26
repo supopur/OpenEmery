@@ -96,6 +96,26 @@ TEST_CASE("legacy preprocessing turns objects into classes and keeps line number
     CHECK(count_lines(pp.source) == count_lines(kCommand) + 2);
 }
 
+TEST_CASE("legacy preprocessing repairs a numeric case before a local constant")
+{
+    const std::string source = R"(
+object Test : CommandScript {
+    void Run(int n) {
+        const char* text = "case 3 const int";
+        switch(n) {
+            case 1: const int a = 1; break;
+            case 2 /* choice */ const int b = 2; break;
+        }
+    }
+};
+)";
+    const auto pp = preprocess_legacy_script(source, "test.script", 1);
+    CHECK(pp.source.find("case 1: const int") != std::string::npos);
+    CHECK(pp.source.find("case 2: /* choice */ const int") != std::string::npos);
+    CHECK(pp.source.find("case 3 const int") != std::string::npos);
+    CHECK(count_lines(pp.source) == count_lines(source) + 2);
+}
+
 TEST_CASE("legacy preprocessing adds a constructor when the object has none")
 {
     const std::string src = "object\r\nNoCtor :CommandScript\r\n{\r\n\tint x;\r\n};\r\n";

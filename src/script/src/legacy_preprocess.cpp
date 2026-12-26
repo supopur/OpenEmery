@@ -422,6 +422,17 @@ PreprocessedScript preprocess_legacy_script(std::string_view input, std::string_
                 }
                 if (c == '(') ++paren;
                 if (c == ')') --paren;
+            } else if (b.kind == Tok::Ident && tok_is(b, "case")) {
+                // Montana's building search omits the separator before a local constant.
+                // Even a preceding case can stop there while skipping to the switch end.
+                Scanner look = sc;
+                const Token label = look.next();
+                const auto digits = s.substr(label.begin, label.end - label.begin);
+                if (!digits.empty() && digits.find_first_not_of("0123456789") == std::string_view::npos &&
+                    tok_is(look.next(), "const") && tok_is(look.next(), "int")) {
+                    edits.push_back({label.end, label.end, ":"});
+                    out.warnings.push_back("supplied missing colon after numeric case label");
+                }
             } else if (b.kind == Tok::Ident && body_depth == 1 && paren == 0 && tok_is(b, decl.name)) {
                 const bool is_dtor = prev.kind == Tok::Punct && s[prev.begin] == '~';
                 const std::size_t save = sc.pos();

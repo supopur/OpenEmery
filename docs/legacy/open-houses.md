@@ -82,3 +82,16 @@ The separate burglarized-house call selects an ordinary house with a scripted
 entry point. It can choose a suspect who has escaped, a search with suspects
 inside, or a search without a suspect. Officers arriving at the scene can
 reveal a hidden suspect outdoors. This call does not use a cutaway floor.
+
+For the indoor branch the mod assigns the police search command to the house
+and tags each suspect with the search command and the house ID. It places them
+at the house origin. OpenEmery hides these suspects in the snapshot while
+they are staged there, leaving the script's person lists and visibility flags
+alone. Moving a suspect out, arresting them or ending the search removes that
+concealment. This is a compatibility rule for the scripted search.
+
+The installed command also has a numeric switch label missing its colon before
+a local integer constant. This can stop execution even in the preceding case.
+The script loader restores the separator for that token pattern. The optional
+Montana script test runs the burglary setup on an ordinary house and checks
+the occupants before and after moving them outside.

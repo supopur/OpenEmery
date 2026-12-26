@@ -1,5 +1,6 @@
 // OpenHouse, OpenHouseList and Person house queries/actions through the legacy script API
 // against a bound oe::sim::Simulation.
+#include "oe/script/legacy_dispatch.hpp"
 #include "oe/script/legacy_host.hpp"
 #include "oe/sim/simulation.hpp"
 #include "oe/vfs/vfs.hpp"
@@ -8,6 +9,8 @@
 
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
+#include <filesystem>
 #include <variant>
 
 using namespace oe;
@@ -273,4 +276,61 @@ int PadState()
     CHECK(state() == 4);
     for (int i = 0; i < 80; ++i) sim.tick();
     CHECK(state() == 0);
+}
+
+namespace {
+std::filesystem::path montana_command_dir() {
+    const auto* game = std::getenv("OE_GAME_DIR");
+    if (!game) return {};
+    const auto* mods = std::getenv("OE_MODS_DIR");
+    const auto root = mods ? std::filesystem::path(mods)
+                           : std::filesystem::path(game).parent_path().parent_path() / "mods";
+    for (const char* name : {"Montana", "Montana Mod 2.5 Public"}) {
+        const auto dir = root / name;
+        if (std::filesystem::exists(dir / "Scripts/Game/Command/EnterHouse.script")) return dir;
+    }
+    return {};
+}
+} // namespace
+
+TEST_CASE("Montana: police search stages burglary suspects inside the assigned building" *
+          doctest::skip(montana_command_dir().empty())) {
+    vfs::Vfs files;
+    auto mod = vfs::DirectoryMount::open(montana_command_dir());
+    REQUIRE(mod);
+    files.add_mount("mod", std::move(*mod));
+    Simulation sim(house_setup());
+    const Vec3 at{720, 340, 0};
+    const auto house_id = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::House, "home", "DummyHouse", at, 0, kNoPlayer});
+    sim.execute(cmd::AssignCommand{house_id, "DummyBuildingSearchPolice"});
+    sim.execute(cmd::Spawn{ObjectKind::Person, "civilian.e4p", "walker", {}, 0, kNoPlayer});
+    auto host = LegacyScriptHost::create(files);
+    REQUIRE(host);
+    (*host)->set_simulation(&sim);
+    auto sid = (*host)->load("Scripts/Game/Command/EnterHouse.script");
+    REQUIRE(sid);
+    const Value args[] = {game_object_ref(house_id), game_object_ref(house_id), std::int64_t{99}};
+    REQUIRE((*host)->call_method(*sid, "DummyBuildingSearchPolice", "PushActions", args));
+    sim.tick();
+    Snapshot view;
+    sim.write_snapshot(view);
+    int count = 0;
+    for (const auto& p : sim.persons().all()) {
+        if (p.role != PersonRole::Gangster) continue;
+        ++count;
+        const auto slot = sim.world().slot(p.id);
+        CHECK(sim.world().user_data(slot) == static_cast<int>(house_id.value));
+        CHECK(sim.world().position(slot) == at);
+        REQUIRE(view.find(p.id));
+        CHECK((view.find(p.id)->flags & kHidden) != 0);
+        CHECK((sim.world().flags(slot) & kHidden) == 0);
+        sim.execute(cmd::SetPosition{p.id, {720, 540, 0}});
+    }
+    CHECK(count >= 1);
+    CHECK(count <= 3);
+    sim.write_snapshot(view);
+    for (const auto& p : sim.persons().all()) {
+        if (p.role == PersonRole::Gangster) CHECK((view.find(p.id)->flags & kHidden) == 0);
+    }
 }

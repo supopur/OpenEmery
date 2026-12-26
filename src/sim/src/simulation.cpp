@@ -8575,6 +8575,16 @@ void Simulation::write_snapshot(Snapshot& out) const {
         if (world_.kind(m.slot) == ObjectKind::Vehicle && fire_.is_smoking(m.id) && !fire_.is_burning(m.id))
             s.flags |= kSmoking;
         if (const PersonState* p = persons_.find(m.id)) {
+            // A scripted police search can stage suspects at the origin of a closed house.
+            // Keep them available to script queries until officers bring them out.
+            if (!m.house && p->role == PersonRole::Gangster && !p->arrested && !p->dead && !p->injured &&
+                world_.user_data(m.slot) > 0 && world_.find_command(m.slot, "DummyBuildingSearch")) {
+                const auto id = ObjectId{static_cast<std::uint32_t>(world_.user_data(m.slot))};
+                const auto site = world_.slot(id);
+                if (site != World::kNoSlot && world_.kind(site) == ObjectKind::House &&
+                    world_.position(site) == s.position && world_.find_command(site, "DummyBuildingSearchPolice"))
+                    s.flags |= kHidden;
+            }
             const float limit = p->injured ? p->max_life : p->max_health;
             const float value = p->injured ? p->life : p->health;
             s.health = limit > 0 ? std::clamp(value / limit, 0.f, 1.f) : 0.f;
