@@ -526,12 +526,120 @@ Two courtyard screenshots with culling disabled at 960 × 540 with MSAA off were
 Culling changed 1,465 of 518,400 pixels, including parts of the railings.
 Legacy winding varies, so the renderer keeps two-sided drawing by default.
 
+## Incident and mission queries
+
+Linux Release, Ryzen 7 5700X, base free play with the installed unit definitions
+and 6,807 objects at startup. The comparison used the same local workspace
+and benchmark harness before and after the crossing and counter changes.
+The benchmark keeps the map population intact, disables new incidents and
+sets train cycle time to zero. Run it three times on each build.
+
+```sh
+OE_SEED=2270017262 oe-sim incident-bench --ticks 1400 --seed 1 "$OE_GAME_DIR" Maps/freeplay.e4m
+```
+
+Each entry is the median of three run means in microseconds per query. Each
+run warms the counter, then times 500 counts and 500 positive checks before
+the first tick. All counts matched in all six runs. Values below a tenth of a
+microsecond include substantial timer overhead. Rebuilding the index on a
+changed world is outside this measurement.
+
+| Counter | Matches | Count before | Count after | Exists before | Exists after |
+|---|---:|---:|---:|---:|---:|
+| Vehicles | 249 | 7.42 | 0.04 | 7.39 | 0.04 |
+| Usable nb objects | 0 | 237.53 | 57.76 | 237.07 | 56.07 |
+| Free hose connections | 358 | 369.79 | 13.52 | 370.27 | 0.04 |
+| Cutable_Objects | 1,460 | 262.28 | 88.50 | 263.13 | 0.90 |
+| Free DLKs | 0 | 33.14 | 12.53 | 33.17 | 12.78 |
+| Repairable cars | 0 | 26.10 | 12.07 | 26.18 | 12.66 |
+| Accessible houses | 9 | 13.34 | 0.10 | 13.38 | 0.05 |
+| Injured Persons | 0 | 0.95 | 1.03 | 0.95 | 1.38 |
+
+Each run saw seven ticks with crossing arm animation changes. The median
+of run medians for those ticks was 0.368 ms before and 0.380 ms after.
+The **following tick**, when the old terrain edit forced a navigation
+update, went from 17.506 ms to 0.410 ms. Its worst sample over all runs
+went from 19.265 ms to 0.569 ms. The remaining 1,386 ticks per run had
+medians of 0.345 and 0.353 ms respectively. They include startup. On the
+updated build, only tick one exceeded 10 ms in each run (92–101 ms). Seven
+transitions per run are too few to estimate tail percentiles.
+
+The people-only query was slower in this sample. Its positive check rose
+from 0.95 to 1.38 microseconds on an empty result. It still visits each
+person. An index of vehicle and building types cannot help that case.
+
+The paired timings above predate linking the allocation counter into
+`oe-sim`. Repeating the three runs with the counter linked gave the same
+eight counts and a median of 0.451 ms for the tick after a gate change.
+Startup varied from 114 to 134 ms on that repeat. These runs do not
+isolate the cause of the startup variance.
+
+### Incident allocation profiles
+
+Run the instrumented workloads three times on a Release build.
+
+```sh
+OE_SEED=2270017262 oe-sim incident-profile "$OE_GAME_DIR" Maps/freeplay.e4m
+```
+
+The profiler counts calls to scalar `operator new`
+on the simulation thread. These are whole-tick measurements, including
+background work, and exclude other threads and direct allocator calls.
+The table reports the median of three run averages. The baseline for
+allocations already had the gate and counter changes. The next change
+reused a per-thread buffer when folding prototype paths for unit and
+collision lookups.
+
+| Workload | Ticks per run | Allocations/tick before | After | Mean tick after (µs) |
+|---|---:|---:|---:|---:|
+| Installed pad | 600 | 100.30 | 0.10 | 23.28 |
+| Blocked pad | 600 | 100.50 | 0.10 | 21.17 |
+| Base map without a call | 240 | 33.03 | 3.03 | 318.87 |
+| Electric shock | 240 | 33.04 | 3.04 | 312.67 |
+| Track rescue | 240 | 30.38 | 0.38 | 229.16 |
+| Amok drive | 240 | — | 3.16 | 306.02 |
+
+The pad scene used a synthetic house, an installer, 500 distant vehicles
+and one vehicle moved over the cushion between deployment and inflation
+for the blocked run. The control kept the vehicle clear. Both workloads
+benefited from the unit lookup change. The blocked pad alone accounted
+for about one extra allocation every five ticks before the change.
+
+Map runs used seed 1 and sampled eight ticks after activation. Shock added
+one eligible electrical box. The track rescue waited for its approach to
+finish. Amok needed a traffic car and two extra paths to start reliably, so
+there is no matched earlier run for that row. The differing amounts of
+elapsed simulation time make comparisons between incidents unreliable.
+
+A separate series created and removed an object between 500 positive
+vehicle queries on the same map. Refreshing the candidate lists and
+answering the query took 11.67 µs on average with 0.096 allocations per
+query, excluding the spawn and removal commands. Timing a warmed query
+alone substantially understates the cost on a changing map.
+
 ## BFERF graphics presets
 
 BFERF v1.0.2 freeplay, 2026-12-26, GTX 1070 and Ryzen 7 5700X, Linux, Vulkan,
-Release at 3440 × 1372. Each row is a separate launch using the second three-second
+Release at 3440 × 1372. Each row is a separate launch using the second
 pass with a fixed camera and sun. Offscreen mode waits for the GPU every frame.
 These comparisons include traffic and simulation and exclude display pacing.
+
+### Longer steady-state check
+
+A separate run on the same machine and map used the command below with
+`--benchmark 15` at each of High and Ultra. The NVIDIA driver was 550.163.01.
+Frame statistics are for the second 15-second pass. Process peak resident
+memory covers the full launch. GPU memory is the highest process reading
+sampled every half second with `nvidia-smi`. These figures include all scene
+resources and cannot isolate a single rotor or light grid.
+
+| Preset | Frames | Mean ms | Median ms | p99 ms | FPS | 1% low FPS | Peak RSS KiB | GPU MiB |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| High 4× | 421 | 35.66 | 35.29 | 41.72 | 28.0 | 23.3 | 6,104,376 | 1,664 |
+| Ultra 8× | 342 | 43.82 | 43.20 | 49.49 | 22.8 | 18.9 | 6,108,552 | 1,984 |
+
+Both miss the 16.67 ms target. Ultra took 8.16 ms longer per frame than High.
+The slowest 1% still spans only a few frames. This is one launch per tier.
 
 ### Live MSAA, preset mesh detail and parallel light binning
 

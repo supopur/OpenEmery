@@ -73,6 +73,8 @@ void usage() {
         "       oe-sim lod-bench [--ticks N] [--size N] [--vehicles N] [--persons N] [--crates N] [--units N] "
         "[--only-on]\n"
         "       oe-sim net-bench [--ticks N] <game> [mods...] <map>\n"
+        "       oe-sim incident-profile <game> [mods...] <map>\n"
+        "       oe-sim incident-bench [--ticks N] [--seed N] <game> [mods...] <map>\n"
         "       oe-sim query-bench [<game> [mods...] <map>]\n"
         "       oe-sim trip-check [--trips N] [--seed N] [--traffic] [--siren] [--strict] [--vehicle <e4p>] [--run N [--verbose]] "
         "<game> [mods...] <map>\n"
@@ -957,7 +959,8 @@ int main(int argc, char** argv) {
     }
     if (positional.size() < 2 || (command != "roads" && command != "bench" && command != "spawns" &&
                                   command != "fire" && command != "fire-bench" && command != "query-bench" &&
-                                  command != "drive-check" && command != "trip-check")) {
+                                  command != "drive-check" && command != "trip-check" &&
+                                  command != "incident-profile" && command != "incident-bench")) {
         usage();
         return 2;
     }
@@ -973,9 +976,18 @@ int main(int argc, char** argv) {
         const auto full = load(positional, true, {}, true);
         return full ? simtool::drive_check(full->map, make_setup(*full), dc) : 1;
     }
-    const auto loaded = load(positional);
+    const auto loaded = load(positional, true, {}, command == "incident-bench" || command == "incident-profile");
     if (!loaded) {
         return 1;
+    }
+    if (command == "incident-profile") return simtool::incident_profile(loaded->map, make_setup(*loaded));
+    if (command == "incident-bench") {
+        auto setup = make_setup(*loaded);
+        setup.freeplay = true;
+        setup.seed = bo.seed;
+        setup.freeplay_params.emplace().train_cycle = 0;
+        sim::Simulation s(loaded->map, setup);
+        return simtool::incident_bench(s, bo.ticks);
     }
     if (command == "query-bench") {
         sim::Simulation s(loaded->map, make_setup(*loaded));

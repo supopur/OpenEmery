@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <random>
+#include <string_view>
 #include <vector>
 
 namespace oe::simtool {
@@ -71,6 +72,59 @@ void bench_queries(const sim::World& world, const std::vector<Vec3>& at) {
 }
 
 } // namespace
+
+// Keep the query population fixed, then run ordinary map traffic with trains
+// departing as soon as possible. Separate ticks that change a gate animation.
+int incident_bench(sim::Simulation& sim, int ticks) {
+    const auto& world = sim.world();
+    std::printf("%zu objects at startup, 500 queries per row\n", world.size());
+    for (const char* key : {"Vehicles", "Usable nb objects", "Free hose connections", "Cutable_Objects",
+                            "Free DLKs", "Repairable cars", "Accessible houses", "Injured Persons"}) {
+        const auto count = sim.mission_counter(key);
+        std::printf("%s (%d)\n", key, count);
+        measure("count", 500, [&](std::size_t) { return static_cast<unsigned>(sim.mission_counter(key)); });
+        measure("exists", 500, [&](std::size_t) { return sim.mission_counter_positive(key); });
+    }
+    std::vector<std::pair<sim::ObjectId, std::string>> gates;
+    for (const auto& [id, state] : world.anim_states()) {
+        const auto slot = world.slot(id);
+        if (state.animation == "Opened" && slot != sim::World::kNoSlot &&
+            sim::same_command_name(std::string_view(world.name(slot)).substr(0, 9), "railgate_"))
+            gates.emplace_back(id, state.animation);
+    }
+    std::vector<double> ordinary, transition, following;
+    bool previous_change = false;
+    for (int i = 0; i < ticks; ++i) {
+        const auto start = Clock::now();
+        sim.tick();
+        const auto ms = std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+        if (ms > 10) std::printf("slow tick %d: %.3f ms\n", i + 1, ms);
+        bool changed = false;
+        for (auto& [id, previous] : gates) {
+            const auto& now = world.anim_state(id).animation;
+            if (previous != now) {
+                previous = now;
+                changed = true;
+            }
+        }
+        (changed ? transition : previous_change ? following : ordinary).push_back(ms);
+        previous_change = changed;
+    }
+    const auto report = [](const char* label, std::vector<double>& times) {
+        std::printf("%s: %zu ticks", label, times.size());
+        if (!times.empty()) {
+            std::ranges::sort(times);
+            std::printf(", median %.3f ms", times[times.size() / 2]);
+            if (times.size() >= 100) std::printf(", p99 %.3f ms", times[(times.size() - 1) * 99 / 100]);
+            std::printf(", max %.3f ms", times.back());
+        }
+        std::puts("");
+    };
+    report("ordinary", ordinary);
+    report("gate transition", transition);
+    report("tick after transition", following);
+    return 0;
+}
 
 int query_bench() {
     sim::World world;

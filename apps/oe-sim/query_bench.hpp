@@ -11,5 +11,7 @@ namespace oe::simtool {
 int query_bench();
 // The same queries, moves and route queries on a loaded map.
 int query_bench(oe::sim::Simulation& sim);
+int incident_profile(const model::Map& map, const sim::SimSetup& setup);
+int incident_bench(oe::sim::Simulation& sim, int ticks);
 
 } // namespace oe::simtool
