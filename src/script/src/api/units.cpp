@@ -689,7 +689,7 @@ PersonList crew_by_type(std::initializer_list<PersonType> types) {
     return make_person_list(std::move(people));
 }
 
-bool free_vehicle(std::initializer_list<VehicleType> types, int crew, int transport, bool empty = false) {
+bool free_vehicle(std::initializer_list<VehicleType> types, int crew, int transport) {
     const auto* s = bridge::simulation();
     if (!s || crew < 0 || transport < 0) return false;
     for (const auto& m : s->world().movers()) {
@@ -698,7 +698,6 @@ bool free_vehicle(std::initializer_list<VehicleType> types, int crew, int transp
         const auto* unit = s->unit(m.id);
         if (!unit || std::ranges::find(types, static_cast<VehicleType>(unit->type)) == types.end()) continue;
         if (s->fire().destroyed(m.id)) continue;
-        if (empty && (!m.passengers.empty() || !m.transports.empty() || !m.carried_objects.empty())) continue;
         if (m.passengers.size() + static_cast<std::size_t>(crew) <= m.max_passengers &&
             m.transports.size() + static_cast<std::size_t>(transport) <= m.max_transports) return true;
     }
@@ -725,8 +724,15 @@ bool Game::ExistsFreeVehicle(VehicleType a, VehicleType b, VehicleType c, int cr
 bool Game::ExistsFreeVehicle(VehicleType a, VehicleType b, VehicleType c, VehicleType d, int crew, int transport) {
     return free_vehicle({a, b, c, d}, crew, transport);
 }
-bool Game::ExistsFreeFMB() { return free_vehicle({VT_FIREFIGHTERS_FMB}, 0, 0, true); }
-bool Game::ExistsFreeTFMB() { return free_vehicle({VT_FIREFIGHTERS_TFMB}, 0, 0, true); }
+bool Game::ExistsFreeFMB() {
+    const auto* s = bridge::simulation();
+    return s && s->mission_counter("Free FMB") > 0;
+}
+
+bool Game::ExistsFreeTFMB() {
+    const auto* s = bridge::simulation();
+    return s && s->mission_counter("Free TFMB") > 0;
+}
 
 // --- PersonList --------------------------------------------------------------
 

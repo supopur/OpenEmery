@@ -152,17 +152,8 @@ bool Vehicle::RemoveEnclosedPerson() {
 // --- Game --------------------------------------------------------------------
 
 bool Game::ExistsCarWithEnclosedPerson() {
-    sim::Simulation* s = bridge::simulation();
-    if (!s) {
-        return false;
-    }
-    for (std::uint32_t slot = 0; slot < s->world().size(); ++slot) {
-        if (s->world().kind(slot) == sim::ObjectKind::Vehicle && !(s->world().flags(slot) & sim::kHidden) &&
-            (s->object_flags(s->world().id(slot)) & static_cast<std::uint32_t>(OF_PERSON_ENCLOSED)) != 0) {
-            return true;
-        }
-    }
-    return false;
+    const auto* s = bridge::simulation();
+    return s && s->mission_counter("Car with enclosed person") > 0;
 }
 
 } // namespace oe::legacy_api

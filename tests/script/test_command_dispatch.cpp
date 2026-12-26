@@ -899,7 +899,8 @@ TEST_CASE("script: IsCurrentAnimation sees procedural extinguish clip and roadbl
 TEST_CASE("command dispatch: SetPossibleEquipment(EQUIP_NONE), SetPossibleExists, and Exists queries") {
     sim::SimSetup setup;
     model::UnitPrototype ff_proto;
-    ff_proto.commands = {"EmptyHands", "PutOut", "CoolObj", "FixCar", "AskCiv", "BreakIn", "BoardDlk"};
+    ff_proto.commands = {"EmptyHands", "PutOut", "CoolObj", "FixCar", "AskCiv", "BreakIn", "BoardDlk",
+                         "NoTargets"};
     setup.units.emplace("ff.e4p", ff_proto);
 
     model::UnitPrototype prop_proto;
@@ -984,6 +985,10 @@ TEST_CASE("command dispatch: SetPossibleEquipment(EQUIP_NONE), SetPossibleExists
             }
             void PushActions(GameObject *Caller, Actor *Target, int childID) {}
         };
+        object NoTargets : CommandScript {
+            NoTargets() { SetPossibleExists(0); }
+            void PushActions(GameObject *Caller, Actor *Target, int childID) {}
+        };
         object BoardDlk : CommandScript {
             BoardDlk() {
                 SetPossibleExists(CPE_FREE_DLK);
@@ -1010,6 +1015,18 @@ TEST_CASE("command dispatch: SetPossibleEquipment(EQUIP_NONE), SetPossibleExists
             if (!Game::ExistsFreeDLKInstallPosition()) return -7;
             return 1;
         }
+        int OverrideTargets() {
+            Mission::SetCounter("Free DLKs", 0);
+            Mission::SetCounter("Locked Houses", 0);
+            Mission::SetCounter("Extinguishable Objects", 0);
+            Mission::SetCounter("Free hose connections", 1);
+            Mission::SetCounter("Car with enclosed person", 1);
+            Mission::SetCounter("Free FMB", 1);
+            if (!Game::ExistsFreeHoseConnection()) return -1;
+            if (!Game::ExistsCarWithEnclosedPerson()) return -2;
+            if (!Game::ExistsFreeFMB()) return -3;
+            return 1;
+        }
         void SetupFlags() {
             GameObjectList p = Game::GetGameObjects("prop");
             p.GetObject(0)->SetFlags(OF_COOLABLE);
@@ -1033,6 +1050,8 @@ TEST_CASE("command dispatch: SetPossibleEquipment(EQUIP_NONE), SetPossibleExists
     };
 
     CHECK(std::get<std::int64_t>(*host.call_function(*sid, "CheckBefore")) == 1);
+    CHECK(in_bar("NoTargets"));
+    CHECK_FALSE(is_possible("NoTargets"));
     CHECK(in_bar("EmptyHands"));
     sim.execute(sim::cmd::SetEquipment{ff, model::kEquipFireAxe});
     CHECK_FALSE(in_bar("EmptyHands"));
@@ -1074,4 +1093,12 @@ TEST_CASE("command dispatch: SetPossibleEquipment(EQUIP_NONE), SetPossibleExists
     CHECK(is_possible("AskCiv"));
     CHECK(is_possible("BreakIn"));
     CHECK(is_possible("BoardDlk"));
+    CHECK(std::get<std::int64_t>(*host.call_function(*sid, "OverrideTargets")) == 1);
+    CHECK_FALSE(is_possible("BoardDlk"));
+    CHECK_FALSE(is_possible("BreakIn"));
+    CHECK_FALSE(is_possible("PutOut"));
+    sim.tick();
+    CHECK(is_possible("BoardDlk"));
+    CHECK(is_possible("BreakIn"));
+    CHECK(is_possible("PutOut"));
 }

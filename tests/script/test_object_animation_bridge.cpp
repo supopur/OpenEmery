@@ -192,6 +192,7 @@ TEST_CASE("script: an animation on a moving object shows as its current animatio
 TEST_CASE("script: IsAnimationFinished, UnitsToMeters, ExistsAccessibleHouse and ExistsCutableObject") {
     SimSetup setup = anim_setup();
     model::UnitPrototype house;
+    house.object_flags = 64; // accessible
     house.doors.push_back({{0, -40, 0}, model::DoorUse::Person, false});
     setup.units["house.e4p"] = house;
     Simulation sim(setup);

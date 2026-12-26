@@ -26,6 +26,28 @@ When a rescue task stays open, check the script's [mission counters](sim.md#miss
 zero test for a cleared scene, but counts some people twice. `Person deaths`
 is cumulative and can still fail an objective after the bodies have left.
 
+## Checking command availability
+
+`SetPossibleExists` tests the mission counters shared with the corresponding
+`Game::Exists…` queries. One positive match enables a combined mask. Zero
+matches nothing. A script can change a live counter until the next census.
+
+- `Accessible Houses` counts visible open-house actors with the accessible
+  flag and the roof still on. `Locked Houses` checks the entrance. A locked
+  interior door by itself does not enable the forced-entry command.
+- `Free DLKs` counts visible working ladder trucks except an installed truck
+  moving its basket. Whether someone is in the basket is a separate target
+  check. `Free hose connections` counts each free hydrant and each GTF with
+  a spare connection once. OpenEmery uses the configured connector count.
+- `Cutable Objects` counts the flag, even on a hidden object. `Cutable nb Objects`
+  excludes hidden and burnt-out objects. `Cutable_Objects` is the command count
+  and excludes hidden and actively burning objects. The general `Coolable Objects`
+  and `Coolable nb Objects` counters each start at one, while `Coolable_Objects`
+  counts actual cooling targets.
+- `ExistsObjectWithFlagSet` and `ExistsNormalObjectWithFlagSet` each accept one
+  supported flag. `GetNrObjectsWithFlagSet` scans for any bit in the mask and
+  counts each match once, independently of counter overrides.
+
 ## Running the scenarios
 
 From the repository root with the game installed under `reference/game`:

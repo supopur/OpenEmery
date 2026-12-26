@@ -4,6 +4,7 @@
 #include "api/bridge.hpp"
 
 #include "legacy_api.hpp"
+#include "oe/sim/mission_flags.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -35,26 +36,14 @@ std::uint32_t flags_at(const sim::Simulation& s, std::uint32_t slot) {
     return f;
 }
 
-// Objects with all bits of `flag` set; `normal_only` leaves out hidden objects and houses.
-int count_with_flag(int flag, bool normal_only) {
-    const sim::Simulation* s = bridge::simulation();
-    if (!s || flag == 0) {
-        return 0;
+bool has_flag_target(int flag, bool normal) {
+    const auto* s = bridge::simulation();
+    if (!s) return false;
+    for (const auto& entry : sim::kMissionFlags) {
+        if (entry.bit == static_cast<std::uint32_t>(flag))
+            return s->mission_counter(normal ? entry.normal : entry.all) > 0;
     }
-    const auto bits = static_cast<std::uint32_t>(flag);
-    const sim::World& w = s->world();
-    int n = 0;
-    for (std::uint32_t slot = 0; slot < w.size(); ++slot) {
-        if ((flags_at(*s, slot) & bits) != bits) {
-            continue;
-        }
-        if (normal_only && ((w.flags(slot) & sim::kHidden) || w.kind(slot) == sim::ObjectKind::House ||
-                            w.kind(slot) == sim::ObjectKind::OpenHouse)) {
-            continue;
-        }
-        ++n;
-    }
-    return n;
+    return false;
 }
 
 } // namespace
@@ -192,17 +181,23 @@ bool ExistsPickableAnimal() {
     return s && s->mission_counter("PickableAnimal") > 0;
 }
 
-// **likely**: "normal" objects leave out hidden ones and buildings.
 bool ExistsNormalObjectWithFlagSet(int flag) {
-    return count_with_flag(flag, true) > 0;
+    return has_flag_target(flag, true);
 }
 
 bool ExistsObjectWithFlagSet(int flag) {
-    return count_with_flag(flag, false) > 0;
+    return has_flag_target(flag, false);
 }
 
 int GetNrObjectsWithFlagSet(int flag) {
-    return count_with_flag(flag, false);
+    // This query scans the current objects and accepts a mask of alternatives.
+    const auto* s = bridge::simulation();
+    if (!s || !flag) return 0;
+    int count = 0;
+    for (std::uint32_t slot = 0; slot < s->world().size(); ++slot) {
+        if (flags_at(*s, slot) & static_cast<std::uint32_t>(flag)) ++count;
+    }
+    return count;
 }
 
 } // namespace Game

@@ -123,7 +123,14 @@ int Flags()
     if (Game::GetNrObjectsWithFlagSet(OF_COOLABLE) != 2) return -5;
     if (Game::ExistsNormalObjectWithFlagSet(OF_COOLABLE) == false) return -6;
     c->Hide();
-    if (Game::ExistsNormalObjectWithFlagSet(OF_COOLABLE)) return -7;
+    if (!Game::ExistsNormalObjectWithFlagSet(OF_COOLABLE)) return -7;
+    if (Game::ExistsNormalObjectWithFlagSet(OF_USABLE)) return -8;
+    if (!Game::ExistsObjectWithFlagSet(OF_USABLE)) return -9;
+    if (Game::GetNrObjectsWithFlagSet(OF_COOLABLE | OF_USABLE) != 2) return -10;
+    if (Game::ExistsObjectWithFlagSet(OF_COOLABLE | OF_USABLE)) return -11;
+    Mission::SetCounter("Usable Objects", 0);
+    if (Game::ExistsObjectWithFlagSet(OF_USABLE)) return -12;
+    if (Game::GetNrObjectsWithFlagSet(OF_USABLE) != 1) return -13;
     return 1;
 }
 

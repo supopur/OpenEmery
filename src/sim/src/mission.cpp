@@ -1,6 +1,7 @@
 // Campaign missions: objectives, named timers, countdown, counters, cut-scene flags,
 // map triggers and the calls the MissionScript is asked for (docs/sim.md "Missions").
 #include "oe/model/vehicle_type.hpp"
+#include "oe/sim/mission_flags.hpp"
 #include "oe/sim/simulation.hpp"
 
 #include <algorithm>
@@ -47,12 +48,15 @@ enum class Count {
     Custom, Population, Injured, Dead, Contaminated, Injuries, Deaths, Drowning,
     Askable, Wounded, Dogs, Pickable, Objects, Houses, Vehicles, SquadVehicles, Exploded,
     Smoking, Repairable, JumpSites, JumpPads, BurningHouses, BurningObjects, BurntHouses,
-    BurntObjects, BurntVehicles
+    BurntObjects, BurntVehicles, Flag, NormalFlag, Coolable, Extinguishable, Cutable, AccessibleHouses,
+    LockedHouses, Enclosed, FreeHose, FreeLadders, Roadblocks, FreeBoats, FreeTrailers, EmptyLoaders,
+    EmptyTrailers
 };
 
 struct Counter {
     Count kind;
     std::optional<CasualtyGroup> group = std::nullopt;
+    std::uint32_t flag = 0;
 };
 
 Counter counter_for(std::string_view key) {
@@ -76,6 +80,24 @@ Counter counter_for(std::string_view key) {
     if (key == "burnt houses") return {BurntHouses};
     if (key == "burnt objects") return {BurntObjects};
     if (key == "burnt vehicles") return {BurntVehicles};
+
+    if (key == "coolable_objects") return {Coolable};
+    if (key == "extinguishable objects") return {Extinguishable};
+    if (key == "cutable_objects") return {Cutable};
+    if (key == "accessible houses") return {AccessibleHouses};
+    if (key == "locked houses") return {LockedHouses};
+    if (key == "car with enclosed person") return {Enclosed};
+    if (key == "free hose connections") return {FreeHose};
+    if (key == "free dlks") return {FreeLadders};
+    if (key == "installed roadblocks") return {Roadblocks};
+    if (key == "free fmb") return {FreeBoats};
+    if (key == "free tfmb") return {FreeTrailers};
+    if (key == "empty fgrr_rl") return {EmptyLoaders};
+    if (key == "empty fgrr_trl") return {EmptyTrailers};
+    for (const auto& entry : kMissionFlags) {
+        if (key == entry.all) return {Flag, {}, entry.bit};
+        if (key == entry.normal) return {NormalFlag, {}, entry.bit};
+    }
 
     // Native map conditions use underscores and the longer spelling "civilians".
     Count kind = Population;
@@ -555,7 +577,7 @@ double Simulation::mission_time() const {
 
 std::int32_t Simulation::mission_counter(std::string_view name) const {
     const std::string key = fold(name);
-    const auto [kind, group] = counter_for(key);
+    const auto [kind, group, flag] = counter_for(key);
     std::int32_t count = 0;
     const auto visible = [&](std::uint32_t slot) {
         constexpr std::uint32_t kHiddenObject = 1u << 13;
@@ -595,6 +617,58 @@ std::int32_t Simulation::mission_counter(std::string_view name) const {
         case Count::Objects: return type == ObjectKind::Object;
         case Count::Houses: return house;
         case Count::Vehicles: return type == ObjectKind::Vehicle;
+        case Count::Flag:
+        case Count::NormalFlag:
+            return (object_flags(id) & flag) &&
+                   (kind == Count::Flag || (visible(slot) && !fire_.destroyed(id)));
+        case Count::AccessibleHouses:
+            return type == ObjectKind::OpenHouse && visible(slot) && !(world_.flags(slot) & kRoofOff) &&
+                   (object_flags(id) & (1u << 6));
+        case Count::LockedHouses: {
+            if (type != ObjectKind::OpenHouse || !visible(slot)) return false;
+            const auto* u = unit(id);
+            const auto* entrance = u ? u->entrance_door() : nullptr;
+            if (!entrance) return false;
+            const auto& doors = world_.house_state(id).doors;
+            const auto it = doors.find(entrance->id);
+            return it != doors.end() && it->second.second;
+        }
+        case Count::Cutable:
+            return (object_flags(id) & (1u << 9)) && visible(slot) && !fire_.is_burning(id);
+        case Count::Coolable:
+        case Count::Extinguishable:
+            if (kind == Count::Coolable && !(object_flags(id) & (1u << 7))) return false;
+            if (fire_.is_burning(id) != (kind == Count::Extinguishable) || !visible(slot)) return false;
+            return !fire_.destroyed(id) &&
+                   (type == ObjectKind::Vehicle || fire_.num_active_fire_children(id) > 0);
+        case Count::FreeHose:
+            if (is_hydrant(id)) return visible(slot) && !hydrant_in_use(id);
+            return type == ObjectKind::Vehicle && vehicle_type(id) == model::vehicle_type::kFireSquad &&
+                   visible(slot) && !fire_.destroyed(id) && used_connectors(id) < connector_count(id);
+        case Count::Enclosed:
+        case Count::FreeLadders:
+        case Count::FreeBoats:
+        case Count::FreeTrailers:
+        case Count::EmptyLoaders:
+        case Count::EmptyTrailers: {
+            if (type != ObjectKind::Vehicle || !visible(slot) || fire_.destroyed(id)) return false;
+            if (kind == Count::Enclosed) return (object_flags(id) & 1u) != 0;
+            const auto role = vehicle_type(id);
+            if (kind == Count::FreeLadders) {
+                if (role != model::vehicle_type::kTurntableLadder) return false;
+                const auto& ladder = world_.ladder(id);
+                return !ladder.installed || !ladder.basket_moving;
+            }
+            const auto* m = world_.mover(id);
+            if (!m) return false;
+            if (kind == Count::FreeBoats)
+                return role == model::vehicle_type::kRescueBoat && !m->loaded_on &&
+                       m->passengers.empty() && m->transports.empty();
+            if (kind == Count::EmptyLoaders) return role == model::vehicle_type::kBulldozer && !m->loaded_on;
+            const auto trailer = kind == Count::FreeTrailers ? model::vehicle_type::kBoatTrailer
+                                                             : model::vehicle_type::kThwTrailer;
+            return role == trailer && m->carried_objects.empty();
+        }
         case Count::JumpSites:
             return type == ObjectKind::OpenHouse && visible(slot) && jumppad_target(id).has_value();
         case Count::BurningObjects: return type == ObjectKind::Object && fire_.is_burning(id);
@@ -635,6 +709,12 @@ std::int32_t Simulation::mission_counter(std::string_view name) const {
         }
         break;
     case Count::Pickable: count = mission_.pickable_animals; break;
+    case Count::Roadblocks:
+        for (const auto id : roadblocks_) {
+            const auto slot = world_.slot(id);
+            if (slot != World::kNoSlot && visible(slot)) ++count;
+        }
+        break;
     case Count::JumpPads:
         for (const auto& pad : jumppads_) {
             const auto slot = world_.slot(pad.object);
@@ -652,10 +732,20 @@ std::int32_t Simulation::mission_counter(std::string_view name) const {
         }
         break;
     }
+    case Count::Flag:
+    case Count::NormalFlag:
+        // Both general cooling counters are fixed at one. Coolable_Objects
+        // is the separate, live target count used by the cooling command.
+        if (flag == (1u << 7)) {
+            count = 1;
+            break;
+        }
+        [[fallthrough]];
     default:
         for (std::uint32_t slot = 0; slot < world_.size(); ++slot) {
             if (matches_object(slot)) ++count;
         }
+        break;
     }
     if (const auto it = mission_.counter_offsets.find(key); it != mission_.counter_offsets.end()) {
         count = counter_sum(count, it->second);

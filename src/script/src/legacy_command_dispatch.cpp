@@ -112,7 +112,7 @@ bool caller_allowed(const sim::World& w, const CommandInfo& c, sim::ObjectId uni
 
 bool possible_exists_allows(const sim::Simulation& sim, const CommandInfo& c) {
     const auto mask_opt = c.settings.possible_exists;
-    if (!mask_opt || *mask_opt == 0 || *mask_opt == 0xFFFFFFFFu) {
+    if (!mask_opt || *mask_opt == 0xFFFFFFFFu) {
         return true;
     }
     if (legacy_api::bridge::simulation() != &sim) {

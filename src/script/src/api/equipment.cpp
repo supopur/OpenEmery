@@ -306,18 +306,8 @@ bool Vehicle::GetUsedConnectorPosition(GameObject* person, Vector& out) {
 
 // A hydrant without a hose, or a free connector on a water tender (CPE_FREE_HOSE_CONNECTION).
 bool Game::ExistsFreeHoseConnection() {
-    const sim::Simulation* s = bridge::simulation();
-    if (!s) {
-        return false;
-    }
-    const auto& w = s->world();
-    for (std::uint32_t slot = 0; slot < w.size(); ++slot) {
-        const sim::ObjectId id = w.id(slot);
-        if ((s->is_hydrant(id) && !s->hydrant_in_use(id)) || s->free_connector(id, w.position(slot)) >= 0) {
-            return true;
-        }
-    }
-    return false;
+    const auto* s = bridge::simulation();
+    return s && s->mission_counter("Free hose connections") > 0;
 }
 
 } // namespace oe::legacy_api

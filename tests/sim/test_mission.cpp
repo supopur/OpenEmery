@@ -217,6 +217,81 @@ TEST_CASE("sim mission: person availability filters hidden actors and distinguis
     CHECK(sim.mission_counter("Free rescue dogs") == 0);
 }
 
+TEST_CASE("sim mission: house commands distinguish the entrance, cutaway and accessibility flag") {
+    SimSetup setup;
+    auto& house = setup.units["house"];
+    house.doors.emplace_back().id = 3;
+    house.doors.back().entrance = true;
+    house.doors.emplace_back().id = 4;
+    Simulation sim(setup);
+    const auto id = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::OpenHouse, "house", "", {}, 0, kNoPlayer});
+    sim.execute(cmd::SetHouseState{id, 4, false, true});
+    CHECK(sim.mission_counter("Locked Houses") == 0);
+    CHECK(sim.mission_counter("Accessible Houses") == 0);
+    sim.execute(cmd::SetObjectFlags{id, 64});
+    sim.execute(cmd::SetHouseState{id, 3, false, true});
+    CHECK(sim.mission_counter("Locked Houses") == 1);
+    CHECK(sim.mission_counter("Accessible Houses") == 1);
+    sim.execute(cmd::ShowCeiling{id, false, false});
+    CHECK(sim.mission_counter("Accessible Houses") == 0);
+    CHECK(sim.mission_counter("Accessible nb Objects") == 1);
+    sim.execute(cmd::SetHidden{id, true});
+    CHECK(sim.mission_counter("Locked Houses") == 0);
+    CHECK(sim.mission_counter("Accessible nb Objects") == 0);
+    CHECK(sim.mission_counter("Accessible Objects") == 1);
+}
+
+TEST_CASE("sim mission: hidden and burning props have separate equipment and interaction counts") {
+    SimSetup setup;
+    setup.fire.prototypes["tree"].children.emplace_back();
+    Simulation sim(setup);
+    const auto id = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Object, "tree", "", {}, 0, kNoPlayer});
+    sim.execute(cmd::SetObjectFlags{id, 512u | 128u | (1u << 19)});
+    CHECK(sim.mission_counter("Cutable_Objects") == 1);
+    CHECK(sim.mission_counter("Coolable_Objects") == 1);
+    CHECK(sim.mission_counter("nb Objects with hose") == 1);
+    sim.execute(cmd::SetFireValue{id, {}, FireValue::Temperature, 1000.0f});
+    sim.tick();
+    REQUIRE(sim.fire().is_burning(id));
+    CHECK(sim.mission_counter("Cutable Objects") == 1);
+    CHECK(sim.mission_counter("Cutable nb Objects") == 1);
+    CHECK(sim.mission_counter("Cutable_Objects") == 0);
+    CHECK(sim.mission_counter("Coolable_Objects") == 0);
+    CHECK(sim.mission_counter("Extinguishable Objects") == 1);
+    sim.execute(cmd::SetHidden{id, true});
+    CHECK(sim.mission_counter("Extinguishable Objects") == 0);
+    CHECK(sim.mission_counter("Objects with hose") == 1);
+    CHECK(sim.mission_counter("nb Objects with hose") == 0);
+}
+
+TEST_CASE("sim mission: rescue vehicles and hose sources are counted once per visible unit") {
+    SimSetup setup;
+    setup.units["hydrant"].hydrant = true;
+    auto& pump = setup.units["pump"];
+    pump.type = model::vehicle_type::kFireSquad;
+    pump.connectors.resize(4);
+    Simulation sim(setup);
+    const auto hydrant = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Object, "hydrant", "", {}, 0, kNoPlayer});
+    const auto truck = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "pump", "", {500, 0, 0}, 0, kHostPlayer});
+    CHECK(sim.mission_counter("Free hose connections") == 2);
+    sim.execute(cmd::SetHidden{hydrant, true});
+    CHECK(sim.mission_counter("Free hose connections") == 1);
+    sim.execute(cmd::SetVehicleRole{truck, model::vehicle_type::kTurntableLadder});
+    CHECK(sim.mission_counter("Free hose connections") == 0);
+    CHECK(sim.mission_counter("Free DLKs") == 1);
+    sim.execute(cmd::SetVehicleRole{truck, model::vehicle_type::kBoatTrailer});
+    CHECK(sim.mission_counter("Free DLKs") == 0);
+    CHECK(sim.mission_counter("Free TFMB") == 1);
+    sim.execute(cmd::SetVehicleRole{truck, model::vehicle_type::kRescueBoat});
+    CHECK(sim.mission_counter("Free FMB") == 1);
+    sim.execute(cmd::SetObjectFlags{truck, 1u << 13});
+    CHECK(sim.mission_counter("Free FMB") == 0);
+}
+
 TEST_CASE("sim mission: squad vehicle census follows the current role independently of ownership") {
     SimSetup setup;
     setup.units["police"].type = model::vehicle_type::kPoliceCar;

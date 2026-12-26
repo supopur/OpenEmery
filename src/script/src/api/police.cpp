@@ -196,8 +196,8 @@ bool GameObject::IsRoadblock() const {
 namespace Game {
 
 bool ExistsInstalledRoadblock() {
-    const sim::Simulation* s = bridge::simulation();
-    return s && s->has_roadblock();
+    const auto* s = bridge::simulation();
+    return s && s->mission_counter("Installed Roadblocks") > 0;
 }
 
 } // namespace Game

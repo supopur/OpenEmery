@@ -199,151 +199,58 @@ float MetersToUnits(float meters) {
 
 namespace {
 
-bool exists_open_house(bool want_ground_entrance) {
-    const sim::Simulation* s = bridge::simulation();
-    if (!s) {
-        return false;
-    }
-    const sim::World& w = s->world();
-    for (std::uint32_t slot = 0; slot < w.size(); ++slot) {
-        if (w.kind(slot) != sim::ObjectKind::OpenHouse || (w.flags(slot) & sim::kHidden) != 0) {
-            continue;
-        }
-        const sim::ObjectId id = w.id(slot);
-        const auto* u = s->unit(id);
-        if (!u || u->has_ground_entrance() != want_ground_entrance) {
-            continue;
-        }
-        if (s->fire().max_energy(id) > 0.0f && s->fire().energy(id) <= 0.0f) {
-            continue;
-        }
-        return true;
-    }
-    return false;
-}
-
-bool has_active_fire_target(const sim::Simulation& s, const sim::World& w, std::uint32_t slot, sim::ObjectId id) {
-    return w.kind(slot) == sim::ObjectKind::Vehicle ? !s.fire().destroyed(id)
-                                                    : s.fire().num_active_fire_children(id) > 0;
+bool has_targets(std::string_view counter) {
+    const auto* s = bridge::simulation();
+    return s && s->mission_counter(counter) > 0;
 }
 
 } // namespace
 
 bool ExistsAccessibleHouse() {
-    return exists_open_house(true);
+    return has_targets("Accessible Houses");
 }
 
 bool ExistsFreeDLKInstallPosition() {
-    return exists_open_house(false);
+    const auto* s = bridge::simulation();
+    if (!s) return false;
+    const auto& w = s->world();
+    for (std::uint32_t slot = 0; slot < w.size(); ++slot) {
+        if (w.kind(slot) != sim::ObjectKind::OpenHouse || (w.flags(slot) & (sim::kHidden | sim::kUnplaced)))
+            continue;
+        const auto id = w.id(slot);
+        const auto* u = s->unit(id);
+        if (u && !u->has_ground_entrance() && !(s->object_flags(id) & OF_HIDDEN) && !s->fire().destroyed(id))
+            return true;
+    }
+    return false;
 }
 
 bool ExistsCutableObject() {
-    const sim::Simulation* s = bridge::simulation();
-    if (!s) {
-        return false;
-    }
-    const sim::World& w = s->world();
-    for (std::uint32_t slot = 0; slot < w.size(); ++slot) {
-        if ((w.flags(slot) & sim::kHidden) != 0) {
-            continue;
-        }
-        const sim::ObjectId id = w.id(slot);
-        if ((s->object_flags(id) & OF_CUTABLE) != 0) {
-            return true;
-        }
-    }
-    return false;
+    return has_targets("Cutable_Objects");
 }
 
 bool ExistsCoolableobject() {
-    const sim::Simulation* s = bridge::simulation();
-    if (!s) {
-        return false;
-    }
-    const sim::World& w = s->world();
-    for (std::uint32_t slot = 0; slot < w.size(); ++slot) {
-        if ((w.flags(slot) & sim::kHidden) != 0) {
-            continue;
-        }
-        const sim::ObjectId id = w.id(slot);
-        if ((s->object_flags(id) & OF_COOLABLE) != 0 && !s->fire().is_burning(id) &&
-            has_active_fire_target(*s, w, slot, id)) {
-            return true;
-        }
-    }
-    return false;
+    return has_targets("Coolable_Objects");
 }
 
 bool ExistsExtinguishableObject() {
-    const sim::Simulation* s = bridge::simulation();
-    if (!s) {
-        return false;
-    }
-    const sim::World& w = s->world();
-    for (std::uint32_t slot = 0; slot < w.size(); ++slot) {
-        if ((w.flags(slot) & sim::kHidden) != 0) {
-            continue;
-        }
-        const sim::ObjectId id = w.id(slot);
-        if (s->fire().is_burning(id) && has_active_fire_target(*s, w, slot, id)) {
-            return true;
-        }
-    }
-    return false;
+    return has_targets("Extinguishable Objects");
 }
 
 bool ExistsLockedHouse() {
-    const sim::Simulation* s = bridge::simulation();
-    if (!s) {
-        return false;
-    }
-    const sim::World& w = s->world();
-    for (std::uint32_t slot = 0; slot < w.size(); ++slot) {
-        if (w.kind(slot) != sim::ObjectKind::OpenHouse || (w.flags(slot) & sim::kHidden) != 0) {
-            continue;
-        }
-        const sim::ObjectId id = w.id(slot);
-        const auto& doors = w.house_state(id).doors;
-        for (const auto& [door_id, state] : doors) {
-            if (state.second) {
-                return true;
-            }
-        }
-    }
-    return false;
+    return has_targets("Locked Houses");
 }
 
 bool ExistsAskablePerson() {
-    const auto* s = bridge::simulation();
-    return s && s->mission_counter("Askable Persons") > 0;
+    return has_targets("Askable Persons");
 }
 
 bool ExistsFreeDLK() {
-    const sim::Simulation* s = bridge::simulation();
-    if (!s) {
-        return false;
-    }
-    const sim::World& w = s->world();
-    for (std::uint32_t slot = 0; slot < w.size(); ++slot) {
-        if (w.kind(slot) != sim::ObjectKind::Vehicle || (w.flags(slot) & sim::kHidden) != 0) {
-            continue;
-        }
-        const sim::ObjectId id = w.id(slot);
-        const auto* u = s->unit(id);
-        if (!u || u->type != VT_FIREFIGHTERS_DLK || s->fire().destroyed(id)) {
-            continue;
-        }
-        const sim::LadderState& l = w.ladder(id);
-        if (!l.basket_person) {
-            return true;
-        }
-    }
-    return false;
+    return has_targets("Free DLKs");
 }
 
 bool ExistsRepairableCar() {
-    const auto* s = bridge::simulation();
-    return s && s->mission_counter("Repairable cars") > 0;
+    return has_targets("Repairable cars");
 }
 
 } // namespace oe::legacy_api::Game

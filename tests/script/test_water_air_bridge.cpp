@@ -48,6 +48,10 @@ int TestGame()
     if (!Game::ExistsFreeLandingStage(false)) mask |= 16;
     if (Game::ExistsFreeBridgeInstallPoint()) mask |= 32;
     if (!Game::ExistsEmptyFGRR_RL() && !Game::ExistsEmptyFGRR_TRL()) mask |= 64;
+    Mission::SetCounter("Empty FGRR_RL", 1);
+    if (!Game::ExistsEmptyFGRR_RL() || Game::ExistsEmptyFGRR_TRL()) return -1;
+    Mission::SetCounter("Empty FGRR_TRL", 1);
+    if (!Game::ExistsEmptyFGRR_TRL()) return -2;
     return mask;
 }
 

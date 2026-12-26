@@ -125,12 +125,12 @@ bool Game::ExistsFreeBridgeInstallPoint() {
 
 bool Game::ExistsEmptyFGRR_RL() {
     const sim::Simulation* s = bridge::simulation();
-    return s && s->exists_empty_vehicle_of_type(model::vehicle_type::kBulldozer);
+    return s && s->mission_counter("Empty FGRR_RL") > 0;
 }
 
 bool Game::ExistsEmptyFGRR_TRL() {
     const sim::Simulation* s = bridge::simulation();
-    return s && s->exists_empty_vehicle_of_type(model::vehicle_type::kThwTrailer);
+    return s && s->mission_counter("Empty FGRR_TRL") > 0;
 }
 
 // --- GameObject --------------------------------------------------------------
