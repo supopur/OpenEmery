@@ -392,7 +392,8 @@ std::optional<Vec3> Simulation::nearest_free_place(ObjectId who, Vec3 pos, float
 
 std::vector<std::optional<Vec3>> Simulation::free_places(ObjectId who, std::span<const Vec3> points,
                                                          Vec3 centre, float heading,
-                                                         float max_radius) const {
+                                                         float max_radius, std::size_t preferred,
+                                                         std::size_t ring_size) const {
     std::vector<std::optional<Vec3>> result(points.size());
     const std::uint32_t slot = world_.slot(who);
     if (slot == World::kNoSlot || !std::isfinite(centre.x) || !std::isfinite(centre.y) ||
@@ -504,8 +505,12 @@ std::vector<std::optional<Vec3>> Simulation::free_places(ObjectId who, std::span
     }
     return std::nullopt;
     };
-    for (std::size_t i = 0; i < points.size(); ++i) {
+    std::size_t end = points.size();
+    for (std::size_t i = 0; i < end; ++i) {
         if (std::isfinite(points[i].x) && std::isfinite(points[i].y)) result[i] = search(points[i]);
+        if (!result[i] || !ring_size) continue;
+        if (i < preferred) break;
+        end = i + std::min(end - i, ring_size - (i - preferred) % ring_size);
     }
     return result;
 }

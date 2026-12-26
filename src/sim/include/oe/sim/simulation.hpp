@@ -982,9 +982,11 @@ class Simulation {
     // The nearest such place within `max_radius` of `pos` (on the ground), facing `heading`;
     // `pos` itself if it is free; nullopt if there is none or no such unit.
     std::optional<Vec3> nearest_free_place(ObjectId who, Vec3 pos, float heading, float max_radius) const;
-    // The same for several places near `centre`, gathering what is in the way once.
+    // Gather obstacles once. With rings, stop on the first preferred hit or
+    // finish the first usable ring. Unvisited slots stay empty.
     std::vector<std::optional<Vec3>> free_places(ObjectId who, std::span<const Vec3> points, Vec3 centre,
-                                                 float heading, float max_radius) const;
+                                                 float heading, float max_radius,
+                                                 std::size_t preferred = 0, std::size_t ring_size = 0) const;
     // Name of an animation index (Mover::animation); "" for 0 and unknown indices.
     const std::string& animation_name(std::uint32_t index) const;
     // Flying height above the ground.

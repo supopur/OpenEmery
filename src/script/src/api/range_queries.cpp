@@ -340,7 +340,7 @@ std::optional<Vec3> crane_approach(const sim::Simulation& s, const sim::Mover& c
     for (float extension : extensions) {
         for (int i = 0; i < kAngles; ++i) add(extension, static_cast<float>(-180 + 20 * i) * sim::kPi / 180);
     }
-    const auto places = s.free_places(crane.id, points, target, crane.heading, 50);
+    const auto places = s.free_places(crane.id, points, target, crane.heading, 50, std::size(extensions), kAngles);
     for (std::size_t i = 0; i < std::size(extensions); ++i) {
         if (places[i]) return places[i];
     }
