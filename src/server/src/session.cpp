@@ -869,19 +869,22 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     if (auto pad = setup.units.find(lower_ascii(compat.deployed_jumppad)); pad != setup.units.end())
         pad->second.jumppad = true;
     if (setup.freeplay) {
-        auto chants = compat.lists.find("demonstration_chants");
-        const auto add_chant = [&](const std::string& path) {
-            if (const float seconds = sample_duration(vfs, path); seconds > 0)
-                setup.demonstration_chants.emplace_back(path, seconds);
-            else
-                session->notes.push_back("Cannot load demonstration chant " + path);
+        const auto variants = [&](const std::string& key, const std::vector<std::string>& defaults,
+                                  sim::SimSetup::SoundVariants& sounds) {
+            const auto it = compat.lists.find(key);
+            for (const auto& path : it == compat.lists.end() ? defaults : it->second) {
+                if (const float seconds = sample_duration(vfs, path); seconds > 0)
+                    sounds.emplace_back(path, seconds);
+                else
+                    session->notes.push_back("Cannot load [lists]." + key + " sound " + path);
+            }
         };
-        if (chants == compat.lists.end()) {
-            add_chant("mod:Audio/FX/misc/crowd01.wav");
-            add_chant("mod:Audio/FX/misc/crowd02.wav");
-        } else {
-            for (const auto& path : chants->second) add_chant(path);
-        }
+        variants("demonstration_chants", {"mod:Audio/FX/misc/crowd01.wav", "mod:Audio/FX/misc/crowd02.wav"},
+                 setup.demonstration_chants);
+        variants("gas_explosions", {"mod:Audio/FX/destruction/explosion05.wav",
+                                    "mod:Audio/FX/destruction/explosion06.wav"}, setup.gas_explosions);
+        variants("bomb_explosions", {"mod:Audio/FX/destruction/explosion03.wav",
+                                     "mod:Audio/FX/destruction/explosion04.wav"}, setup.bomb_explosions);
         for (const auto* key : {"house_robbers", "car_thieves"}) {
             const auto list = compat.lists.find(key);
             if (list == compat.lists.end() || list->second.empty()) {

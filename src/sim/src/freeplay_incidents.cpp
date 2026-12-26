@@ -113,11 +113,14 @@ void Simulation::start_explosion(const model::FreeplayEventDef& def) {
     auto call = def;
     if (!gas && rng_index(freeplay_.rng, 2) && def.supervisor_start == "ID_SUPERV_EVENT41")
         call.supervisor_start = "ID_SUPERV_EVENT42";
-    const auto clip = (gas ? 5u : 3u) + rng_index(freeplay_.rng, 2);
     const auto pos = world_.position(world_.slot(target));
-    apply(CommandMessage{kSystemPlayer,
-                         cmd::PlaySound{"mod:Audio/FX/destruction/explosion0" + std::to_string(clip) + ".wav",
-                                        pos, true, false, 5.f, {}}});
+    const auto& sounds = gas ? setup_.gas_explosions : setup_.bomb_explosions;
+    // Keep the director's random sequence independent of missing audio.
+    const auto choice = rng_index(freeplay_.rng, std::max<std::size_t>(1, sounds.size()));
+    if (!sounds.empty()) {
+        const auto& [path, seconds] = sounds[choice];
+        apply(CommandMessage{kSystemPlayer, cmd::PlaySound{path, pos, true, false, seconds, {}}});
+    }
     if (const auto id = announce_freeplay_event(call, target, pos))
         freeplay_.patients[id] = {{}, target, -1, true};
     else
