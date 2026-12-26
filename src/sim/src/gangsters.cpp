@@ -45,13 +45,13 @@ bool hostage(const PersonState& p) {
     return p.role == PersonRole::Civilian && p.behaviour == kBehaviourCivilianHostage;
 }
 
-// A person that can be attacked now: up, free, outside and visible.
-bool attackable(const Simulation& sim, const PersonState& p) {
+// An indoor guard only sees people in the same building.
+bool attackable(const Simulation& sim, const PersonState& p, ObjectId house = {}) {
     if (p.injured || p.dead || p.carried_by || p.led_by || p.arrested) {
         return false;
     }
-    const std::uint32_t s = sim.world().slot(p.id);
-    return s != World::kNoSlot && (sim.world().flags(s) & (kHidden | kInVehicle | kInHouse)) == 0;
+    const auto* m = sim.world().mover(p.id);
+    return m && m->house == house && !(sim.world().flags(m->slot) & (kHidden | kInVehicle | kUnplaced));
 }
 
 bool within_angle(float heading, Vec3 from, Vec3 to, float degrees) {
@@ -72,11 +72,12 @@ ObjectId find_target(const Simulation& sim, ObjectId self, Vec3 eye, Vec3 centre
     filter.kinds = kQueryPersons;
     filter.exclude = self;
     query_nearest(sim.world(), centre, range, filter, kCandidates, found);
+    const auto house = sim.world().mover(self)->house;
     const CombatState& cs = sim.world().combat(self);
     int checks = 0;
     for (const QueryHit& hit : found) {
         const PersonState* o = sim.persons().find(hit.id);
-        if (!o || !attackable(sim, *o) || !wants(*o)) {
+        if (!o || !attackable(sim, *o, house) || !wants(*o)) {
             continue;
         }
         if (!cs.shoot_at_psychologist) {
@@ -228,7 +229,9 @@ void Simulation::update_gangsters() {
             continue;
         }
         Mover* m = world_.mover(p.id);
-        if (!m || m->vehicle_like() || !attackable(*this, p)) {
+        const auto behaviour = static_cast<GB>(p.behaviour);
+        const bool guard = behaviour == GB::GuardHostage || behaviour == GB::GuardPassage;
+        if (!m || m->vehicle_like() || !attackable(*this, p, guard ? m->house : kNoObject)) {
             continue;
         }
         gangster_step(p, *m, mem->second, every);
@@ -248,12 +251,10 @@ void Simulation::gangster_step(PersonState& p, Mover& m, GangsterMemory& mem, st
     const GangsterRules& r = setup_.gangsters;
     const auto b = static_cast<GB>(p.behaviour);
     const Vec3 pos = world_.position(m.slot);
+    if (p.fleeing) return; // a scripted approach can still be outside the door
     if ((b == GB::GuardHostage || b == GB::GuardPassage) && !mem.has_post) {
         mem.post = pos; // where it stood when it got the behaviour (or its role)
         mem.has_post = true;
-    }
-    if (p.fleeing) {
-        return; // a script, or its own wounds, sent it running
     }
     const ShotStats st = shot_stats(p.id);
     const CombatState& cs = world_.combat(p.id);
@@ -290,7 +291,8 @@ void Simulation::gangster_step(PersonState& p, Mover& m, GangsterMemory& mem, st
     // The primary target comes first, whoever it is (SetPrimaryTarget), if it can be seen.
     ObjectId target;
     if (cs.primary_target) {
-        if (const PersonState* o = persons_.find(cs.primary_target); o && attackable(*this, *o) && in_reach(*o)) {
+        if (const PersonState* o = persons_.find(cs.primary_target);
+            o && attackable(*this, *o, m.house) && in_reach(*o)) {
             const Vec3 at = world_.position(world_.slot(o->id));
             if (distance_xy(centre, at) <= range && line_of_sight(world_, pos, at)) {
                 target = o->id;

@@ -1412,8 +1412,11 @@ its effects (actions, shots, roles, aim targets).
   and pushes `Shoot`, `FistFight` or `Throw` before what it was doing (`ActionInsert::Insert`, so
   a walk or path resumes; a fight under way or a script's order that is not a walk, path, wait,
   turn or animation is left alone). The target is the aim target (`GetAimTargetID`) for that
-  look. The psychologist only with `ShootAtPsychologist`; hostages never; nobody in a vehicle or
-  house, hidden, down, carried, led or arrested.
+  look. Hostages, hidden people, vehicle occupants and people down, carried, led or
+  arrested are excluded. Psychologists require `ShootAtPsychologist`. A guard inside
+  an open house can engage squad members in the same building. A shot cannot hit a
+  person on the other side of the entrance. The simulation treats the interior as
+  one room for this check, so internal partitions do not provide ballistic cover.
 
 | Behaviour | Targets | Range |
 |---|---|---|

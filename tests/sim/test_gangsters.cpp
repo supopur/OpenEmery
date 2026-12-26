@@ -174,6 +174,41 @@ TEST_CASE("gangsters: FISTFIGHT goes for the police within reach") {
     CHECK(sim.equipment(g) == 0); // fists, no weapon
 }
 
+TEST_CASE("gangsters: a barricaded guard and police can exchange fire only in the same house") {
+    auto options = setup();
+    options.combat.instant_hits = false;
+    options.combat.accuracy = 1;
+    Simulation sim(options);
+    const auto home = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::OpenHouse, "home", "", {}, 0, kNoPlayer});
+    const auto guard = person(sim, "gangster.e4p", {-300, 0, 0});
+    const auto cop = person(sim, "cop.e4p", {300, 0, 0});
+    const auto outside = person(sim, "cop.e4p", {-100, 0, 0});
+    for (auto id : {guard, cop, outside}) sturdy(sim, id);
+    sim.execute(cmd::EnterHouse{guard, home});
+    set_behaviour(sim, guard, GangsterBehaviour::GuardHostage);
+    sim.execute(cmd::SetEquipment{guard, model::kEquipPistol});
+    run(sim, .1f);
+    REQUIRE(sim.world().mover(guard)->house == home);
+    sim.execute(cmd::Shoot{outside, guard});
+    CHECK(run(sim, 1).shots.empty());
+    CHECK(sim.world().mover(outside)->actions.empty());
+    sim.execute(cmd::EnterHouse{cop, home});
+    run(sim, .1f);
+    REQUIRE(sim.world().mover(cop)->house == home);
+    sim.execute(cmd::Shoot{cop, guard});
+    const auto seen = run(sim, 3);
+    CHECK(seen.shots_by(guard) > 0);
+    CHECK(seen.shots_by(cop) > 0);
+    CHECK(health(sim, cop) < 1e6f);
+    CHECK(health(sim, guard) < 1e6f);
+    CHECK(health(sim, outside) == 1e6f);
+    for (const auto& shot : seen.shots) {
+        CHECK(shot.target != outside);
+        CHECK(shot.hit != outside);
+    }
+}
+
 TEST_CASE("gangsters: a guard holds its post and shoots only what comes near") {
     Simulation sim(setup());
     const ObjectId g = person(sim, "gangster.e4p", {0, 0, 0});

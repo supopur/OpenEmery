@@ -30,10 +30,12 @@ constexpr std::size_t kSightChecks = 6;     // nearest enemies a scan looks at
 // An open house can have only its floor in the map bounds. A civilian
 // placed on it may have no house ID until an officer takes hold. Outside
 // shooters must not walk into the room to bypass the walls.
-bool sheltered(const Simulation& sim, const Mover& shooter, ObjectId target) {
+bool sheltered(const Simulation& sim, const Mover& shooter, ObjectId target, bool instant) {
     const auto& world = sim.world();
     const auto* person = world.mover(target);
     if (!person || world.kind(person->slot) != ObjectKind::Person) return false;
+    if (person->house || shooter.house) return person->house != shooter.house;
+    if (instant) return false;
     const Vec3 at = world.position(person->slot);
     const Vec3 from = world.position(shooter.slot);
     const float r = world.spatial().max_reach(SpatialGroup::House);
@@ -205,6 +207,9 @@ bool Simulation::can_see(ObjectId from, ObjectId to) const {
 }
 
 bool Simulation::sees_target(ObjectId shooter, ObjectId target) const {
+    const auto* from = world_.mover(shooter);
+    const auto* to = world_.mover(target);
+    if (from && to && from->house != to->house) return false;
     return setup_.combat.instant_hits || can_see(shooter, target);
 }
 
@@ -396,7 +401,7 @@ bool Simulation::start_violence(Mover& m, Action& a) {
     case Action::Type::Shoot: {
         const std::uint32_t ts = world_.slot(a.other);
         if (ts == World::kNoSlot || a.other == m.id || target_down(a.other) ||
-            (!r.instant_hits && sheltered(*this, m, a.other))) {
+            sheltered(*this, m, a.other, r.instant_hits)) {
             return false;
         }
         arm(m);
@@ -496,7 +501,7 @@ void Simulation::shoot_step(Mover& m, Action& a) {
         finish_action(m, false);
         return;
     }
-    if (!r.instant_hits && sheltered(*this, m, a.other)) {
+    if (sheltered(*this, m, a.other, r.instant_hits)) {
         finish_action(m, false);
         return;
     }
@@ -638,6 +643,8 @@ void Simulation::fire_shot(ObjectId shooter, Vec3 origin, ObjectId target, Vec3 
     Vec3 dir = dist > 1e-3f ? to * (1 / dist) : Vec3{1, 0, 0};
     const PersonState* tp = persons_.find(target);
     const bool from_person = persons_.find(shooter) != nullptr;
+    const auto* source = world_.mover(shooter);
+    const ObjectId room = source ? source->house : kNoObject;
     const float z0 = origin.z + (from_person ? r.muzzle_height : r.car_muzzle_height);
 
     event::ShotFired shot;
@@ -701,7 +708,12 @@ void Simulation::fire_shot(ObjectId shooter, Vec3 origin, ObjectId target, Vec3 
                     std::max(a.y, b.y) + reach, [&](const SpatialIndex::Entry& e) {
                         const std::uint32_t slot = e.slot;
                         const ObjectId id = world_.id(slot);
-                        if (id == shooter || (world_.flags(slot) & (kHidden | kInVehicle | kInHouse))) {
+                        if (id == shooter || id == room || (world_.flags(slot) & (kHidden | kInVehicle)))
+                            return;
+                        if (group == SpatialGroup::Person) {
+                            const auto* other = world_.mover(id);
+                            if (!other || other->house != room) return;
+                        } else if (room && group == SpatialGroup::Vehicle) {
                             return;
                         }
                         const Vec3 at = world_.position(slot);
@@ -883,7 +895,8 @@ ObjectId Simulation::find_hostile(ObjectId shooter, const Mover& m, const ShotSt
     const Vec3 pos = world_.position(m.slot);
     const float range_sq = st.range * st.range;
     auto candidate = [&](const Mover& o) {
-        if (o.id == shooter || o.vehicle_like() || (world_.flags(o.slot) & (kHidden | kInVehicle | kInHouse))) {
+        if (o.id == shooter || o.vehicle_like() || o.house != m.house ||
+            (world_.flags(o.slot) & (kHidden | kInVehicle))) {
             return static_cast<const PersonState*>(nullptr);
         }
         const PersonState* p = persons_.find(o.id);
