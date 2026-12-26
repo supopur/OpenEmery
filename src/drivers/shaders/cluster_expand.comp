@@ -18,18 +18,11 @@ struct SurfaceLight { // render::SurfaceLightGpu
     uint record; // | shape << 24 | beacon << 28
 };
 
-struct SurfaceBlock { // render::LightBlockGpu: kSurfaceBlock lights of one object
-    uint object;
-    uint first;
-    uint count;
-    uint pad;
-};
-
 layout(std430, set = 0, binding = 3) readonly buffer SurfaceLights {
     SurfaceLight surfaces[];
 };
-layout(std430, set = 0, binding = 4) readonly buffer SurfaceBlocks {
-    SurfaceBlock blocks[];
+layout(std430, set = 0, binding = 4) readonly buffer SurfaceRefs {
+    uvec2 refs[]; // LightFrame::SurfaceRef (object, surface)
 };
 // Lights that need no switching (fire), already in world space.
 layout(std430, set = 0, binding = 5) readonly buffer ExtraLights {
@@ -44,8 +37,8 @@ layout(std430, set = 1, binding = 1) writeonly buffer Bounds {
 };
 
 layout(set = 2, binding = 1) uniform ClusterGrid {
-    uvec4 tiles; // x, y: tiles across and down; z: threads of the surface blocks; w: all threads
-    vec4 slices; // x: near, y: scale (cluster_slice), z: focal length in pixels
+    uvec4 tiles; // x, y: tiles across and down; z: surface lights; w: all threads
+    vec4 slices; // x: near, y: scale (cluster_slice), z: focal length, w: tile size (pixels)
     vec4 pixels;
     vec4 ray_links[RAY_VEHICLES]; // x: one-based captured tile, y: motion fade
 };
@@ -72,8 +65,8 @@ LightBounds bounds_of(vec3 centre, float reach) {
         if (any(lessThan(to, vec2(0.0))) || any(greaterThan(from, size))) {
             return none;
         }
-        lo = clamp(ivec2(floor(from / float(CLUSTER_TILE))), ivec2(0), last);
-        hi = clamp(ivec2(floor(to / float(CLUSTER_TILE))), ivec2(0), last);
+        lo = clamp(ivec2(floor(from / slices.w)), ivec2(0), last);
+        hi = clamp(ivec2(floor(to / slices.w)), ivec2(0), last);
     }
     uint first = cluster_slice(front, slices.x, slices.y);
     uint end = cluster_slice(depth + reach, slices.x, slices.y);
@@ -91,43 +84,40 @@ void main() {
     if (i >= tiles.z) {
         l = extras[i - tiles.z];
     } else {
-        SurfaceBlock b = blocks[i >> 3];
-        uint slot = i & 7u;
-        if (slot < b.count) {
-            SurfaceLight s = surfaces[b.first + slot];
-            LightObject o = light_objects[b.object];
-            uint record = s.record & 0xffffffu;
-            LightRecord r = light_records[record];
-            float level = light_level(r, o, record);
-            if (level > 0.0) {
-                vec3 aim = s.direction.xyz;
-                uint beacon = s.record >> 28;
-                if (beacon != 0u) { // a rotating beam: turned about the vehicle's up
-                    float angle = beacon_turn(o, r);
-                    float c = cos(angle), sn = sin(angle);
-                    aim.xy = vec2(c * aim.x - sn * aim.y, sn * aim.x + c * aim.y);
-                }
-                vec3 d = vec3(dot(o.rows[0].xyz, aim), dot(o.rows[1].xyz, aim), dot(o.rows[2].xyz, aim));
-                l.position = vec4(light_world(o, s.position.xyz), s.position.w);
-                l.direction = vec4(normalize(d), s.direction.w);
-                l.color = vec4(s.color * level,
-                               0.04 + float((s.record >> 24) & 15u) + (beacon != 0u ? 8.0 : 0.0));
-                // The emergency lamps are those the vehicle's shadows are for.
-                uint flags = floatBitsToUint(r.flash.w);
-                uint group = (flags >> 4) & 15u;
-                if (group == 2u || group == 4u || (flags & (RECORD_OWNED | RECORD_BEACON)) != 0u ||
-                    (r.corona.y >> 20) != 0u) {
-                    // The map is cast from one point of the vehicle: a lamp placed far from it
-                    // (a test light behind the car) has no valid shadow and counts as lit
-                    // (kShadowReach, render/lights.hpp).
-                    vec2 across = l.position.xy - o.shadow.xy;
-                    if (dot(across, across) <= SHADOW_REACH * SHADOW_REACH) {
-                        l.shadow = o.shadow;
-                        if (o.sidecar.z != 0u) {
-                            vec2 link = ray_links[o.sidecar.z - 1u].xy;
-                            ray_lamp = link.x > 0.0;
-                            l.shadow.w = pack_shadow_slot(l.shadow.w, uint(link.x), link.y);
-                        }
+        uvec2 ref = refs[i];
+        SurfaceLight s = surfaces[ref.y];
+        LightObject o = light_objects[ref.x];
+        uint record = s.record & 0xffffffu;
+        LightRecord r = light_records[record];
+        float level = light_level(r, o, record);
+        if (level > 0.0) {
+            vec3 aim = s.direction.xyz;
+            uint beacon = s.record >> 28;
+            if (beacon != 0u) { // a rotating beam: turned about the vehicle's up
+                float angle = beacon_turn(o, r);
+                float c = cos(angle), sn = sin(angle);
+                aim.xy = vec2(c * aim.x - sn * aim.y, sn * aim.x + c * aim.y);
+            }
+            vec3 d = vec3(dot(o.rows[0].xyz, aim), dot(o.rows[1].xyz, aim), dot(o.rows[2].xyz, aim));
+            l.position = vec4(light_world(o, s.position.xyz), s.position.w);
+            l.direction = vec4(normalize(d), s.direction.w);
+            l.color = vec4(s.color * level,
+                           0.04 + float((s.record >> 24) & 15u) + (beacon != 0u ? 8.0 : 0.0));
+            // The emergency lamps are those the vehicle's shadows are for.
+            uint flags = floatBitsToUint(r.flash.w);
+            uint group = (flags >> 4) & 15u;
+            if (group == 2u || group == 4u || (flags & (RECORD_OWNED | RECORD_BEACON)) != 0u ||
+                (r.corona.y >> 20) != 0u) {
+                // The map is cast from one point of the vehicle: a lamp placed far from it
+                // (a test light behind the car) has no valid shadow and counts as lit
+                // (kShadowReach, render/lights.hpp).
+                vec2 across = l.position.xy - o.shadow.xy;
+                if (dot(across, across) <= SHADOW_REACH * SHADOW_REACH) {
+                    l.shadow = o.shadow;
+                    if (o.sidecar.z != 0u) {
+                        vec2 link = ray_links[o.sidecar.z - 1u].xy;
+                        ray_lamp = link.x > 0.0;
+                        l.shadow.w = pack_shadow_slot(l.shadow.w, uint(link.x), link.y);
                     }
                 }
             }

@@ -1,8 +1,7 @@
 // The screen grid of lights of the better look (docs/presentation.md "Lights"): the view is cut
-// into tiles of CLUSTER_TILE pixels times CLUSTER_SLICES depth slices, and each cluster lists the
+// into screen tiles times CLUSTER_SLICES depth slices, and each cluster lists the
 // lights that reach into it. The constants are repeated in gpu_lights.hpp.
 
-#define CLUSTER_TILE 64
 #define CLUSTER_SLICES 24
 #define CLUSTER_CAPACITY 64
 

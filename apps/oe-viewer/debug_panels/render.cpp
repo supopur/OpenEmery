@@ -85,8 +85,8 @@ void draw_detail_panel(DebugContext& ctx) {
     ImGui::Text("%.2f M triangles   %.2f M shadow", static_cast<double>(stats.triangles) / 1e6,
                 static_cast<double>(stats.shadow_triangles) / 1e6);
     if (ctx.config) {
-        ImGui::Text("MSAA %ux   VSync %s", ctx.config->msaa_samples, ctx.config->vsync ? "on" : "off");
-        help_marker("1x means MSAA is off. Change MSAA in View / Graphics and restart. "
+        ImGui::Text("MSAA %ux   VSync %s", ctx.gpu.msaa_samples(), ctx.config->vsync ? "on" : "off");
+        help_marker("1x means MSAA is off. Change MSAA in View / Graphics. "
                     "VSync can limit the frame rate to the display refresh rate.");
     }
     ImGui::PushItemWidth(180);
@@ -95,12 +95,12 @@ void draw_detail_panel(DebugContext& ctx) {
     help_marker("Forces all eligible models. Missing levels fall back to finer geometry. "
                 "Terrain, animated vertex buffers and skinned people stay full.");
     ImGui::BeginDisabled(d.mesh != 0);
-    if (ImGui::SliderFloat("Coarse up to", &d.coarse_px, 0, 256, "%.0f px", ImGuiSliderFlags_AlwaysClamp)) {
-        d.medium_px = std::max(d.medium_px, d.coarse_px);
+    if (ImGui::SliderFloat("Coarse up to", &d.lod.coarse_px, 0, 256, "%.0f px", ImGuiSliderFlags_AlwaysClamp)) {
+        d.lod.medium_px = std::max(d.lod.medium_px, d.lod.coarse_px);
     }
     help_marker("Diameter of the largest visible instance in native scene pixels.");
-    if (ImGui::SliderFloat("Medium up to", &d.medium_px, 0, 512, "%.0f px", ImGuiSliderFlags_AlwaysClamp)) {
-        d.coarse_px = std::min(d.coarse_px, d.medium_px);
+    if (ImGui::SliderFloat("Medium up to", &d.lod.medium_px, 0, 512, "%.0f px", ImGuiSliderFlags_AlwaysClamp)) {
+        d.lod.coarse_px = std::min(d.lod.coarse_px, d.lod.medium_px);
     }
     help_marker("Larger models use full detail. Set both limits to zero to compare.");
     ImGui::EndDisabled();
@@ -142,6 +142,7 @@ void draw_detail_panel(DebugContext& ctx) {
     ImGui::Separator();
     if (ImGui::Button("Reset detail settings")) {
         d = {};
+        if (ctx.graphics) d.lod = render::mesh_lod_thresholds(ctx.graphics->tier);
     }
     ImGui::SameLine();
     ImGui::TextDisabled("This session only");

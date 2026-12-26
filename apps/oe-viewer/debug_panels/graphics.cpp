@@ -146,7 +146,7 @@ void graphics_controls(render::GraphicsSettings& g) {
             ImGui::PopStyleColor();
         }
     }
-    help_marker("Low: SMAA alone, today's cost. Medium and up add MSAA. Ultra spends about 4 ms more.");
+    help_marker("Sets mesh detail, anti-aliasing, shadows and effects. MSAA changes can briefly pause rendering.");
     if (g.is_custom()) {
         ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.4f, 1), "Custom: differs from %s", render::to_string(g.tier));
         ImGui::SameLine();
@@ -170,6 +170,12 @@ void draw_graphics_panel(DebugContext& ctx) {
     }
     render::GraphicsSettings& g = *ctx.graphics;
 
+    const auto active = ctx.gpu.msaa_samples();
+    ImGui::Text("Active MSAA: %ux", active);
+    if (ctx.config && active != ctx.config->msaa_samples) {
+        ImGui::SameLine();
+        ImGui::TextDisabled("(requested %ux)", ctx.config->msaa_samples);
+    }
     graphics_controls(g);
     if (ctx.mod_shaders && ctx.reload_mod_shaders && !ctx.mod_shaders->mods().empty()) {
         ImGui::SeparatorText("Mod shaders");
@@ -195,11 +201,6 @@ void draw_graphics_panel(DebugContext& ctx) {
             }
         }
     }
-    if (ctx.config && g.anti_aliasing.msaa_samples != ctx.config->msaa_samples) {
-        ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.4f, 1), "MSAA x%u needs a restart (this run: x%u)",
-                           g.anti_aliasing.msaa_samples, ctx.config->msaa_samples);
-    }
-
     ImGui::Separator();
     if (!ctx.graphics_file || ctx.graphics_file->empty()) {
         ImGui::TextDisabled("No preferences folder: nothing can be saved");

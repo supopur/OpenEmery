@@ -521,7 +521,7 @@ void draw_grid_section(DebugContext& ctx, const ViewLights& vl) {
         return;
     }
     const render::LightFrame* lf = vl.frame();
-    ImGui::Text("Lights with surface light in view: %u", lf ? lf->surface_lights : 0);
+    ImGui::Text("Surface lights in view: %zu", lf ? lf->surface_lights.size() : 0);
     const drivers::ClusterStats c = ctx.gpu.cluster_stats();
     if (c.clusters == 0) {
         ImGui::TextDisabled("No grid (original's look, or nothing lit)");

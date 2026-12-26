@@ -299,7 +299,7 @@ oe_add_tests(ui
 
 if(TARGET oe_drivers)
   oe_add_tests(drivers LIBS oe::drivers oe::vfs SOURCES drivers/test_controls.cpp drivers/test_ray_device.cpp
-               drivers/test_mod_shaders.cpp)
+               drivers/test_mod_shaders.cpp drivers/test_msaa.cpp)
   target_compile_definitions(oe_tests_drivers PRIVATE OE_SHADER_DIR="${PROJECT_SOURCE_DIR}/src/drivers/shaders")
 endif()
 

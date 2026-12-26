@@ -1,8 +1,7 @@
 #version 450
 #extension GL_GOOGLE_include_directive : require
-// One thread per screen tile: goes through the frame's lights and lists, for each of the tile's
-// depth slices, those that reach into it. Each thread writes only its own lists, so nothing is
-// shared, and a full list drops the same lights every frame.
+// One group per tile. Test bounds in parallel, then visit only the matching lights
+// in increasing order for each slice. Overflow keeps the same lights on every GPU.
 
 #include "cluster_common.glsl"
 
@@ -20,56 +19,64 @@ layout(std430, set = 1, binding = 1) writeonly buffer ClusterIndices {
 };
 
 layout(set = 2, binding = 0) uniform ClusterGrid {
-    uvec4 tiles; // x, y: tiles across and down; z: threads of the surface blocks; w: all lights
-    vec4 slices; // x: near, y: scale (cluster_slice), z: focal length in pixels
+    uvec4 tiles; // x, y: tiles across and down; z: surface lights; w: all lights
+    vec4 slices; // x: near, y: scale (cluster_slice), z: focal length, w: tile size (pixels)
     vec4 pixels; // xy: size of the screen
 };
 
+// A bit for every candidate in one batch. The common case at map scale is
+// thousands of slots (including lamps between flashes), few touching this tile.
+const uint batch = 512u;
+shared uint hits[batch / 32u];
+
 void main() {
-    uint tile = gl_GlobalInvocationID.x;
-    if (tile >= tiles.x * tiles.y) {
-        return;
-    }
-    uvec2 at = uvec2(tile % tiles.x, tile / tiles.x);
-    vec2 corner = vec2(at * uint(CLUSTER_TILE)) - 0.5 * pixels.xy; // from the screen's middle
-    uint count[CLUSTER_SLICES];
-    for (uint s = 0u; s < uint(CLUSTER_SLICES); ++s) {
-        count[s] = 0u;
-    }
-    for (uint i = 0u; i < tiles.w; ++i) {
-        uint across = light_bounds[i].across;
-        if (at.x < (across & 0xffffu) || at.x > (across >> 16)) {
-            continue;
+    uint tile = gl_WorkGroupID.y * tiles.x + gl_WorkGroupID.x;
+    uint lane = gl_LocalInvocationID.x;
+    uvec2 at = gl_WorkGroupID.xy;
+    vec2 corner = vec2(at * uint(slices.w)) - 0.5 * pixels.xy;
+    uint s = lane;
+    uint count = 0u;
+    uint c = s * tiles.x * tiles.y + tile;
+    for (uint base = 0u; base < tiles.w; base += batch) {
+        if (lane < batch / 32u) hits[lane] = 0u;
+        barrier();
+        for (uint j = lane; j < batch && base + j < tiles.w; j += gl_WorkGroupSize.x) {
+            uint across = light_bounds[base + j].across;
+            if (at.x < (across & 0xffffu) || at.x > (across >> 16)) continue;
+            uint down = light_bounds[base + j].down;
+            if (at.y < (down & 0xffffu) || at.y > (down >> 16)) continue;
+            atomicOr(hits[j >> 5], 1u << (j & 31u));
         }
-        uint down = light_bounds[i].down;
-        if (at.y < (down & 0xffffu) || at.y > (down >> 16)) {
-            continue;
-        }
-        uint deep = light_bounds[i].deep;
-        vec4 sphere = light_bounds[i].sphere;
-        float depth = sphere.z, reach = sphere.w;
-        for (uint s = deep & 0xffffu; s <= (deep >> 16); ++s) {
-            // The screen rectangle of what of the sphere lies in this slice. The first slice
-            // reaches to the camera, so there the rough answer stands.
-            float z0 = max(depth - reach, slices.x * exp2(float(s) / slices.y));
-            float z1 = min(depth + reach, slices.x * exp2(float(s + 1u) / slices.y));
-            if (s > 0u && z0 < z1) {
-                float miss = clamp(depth, z0, z1) - depth;
-                float width = sqrt(max(reach * reach - miss * miss, 0.0)) * slices.z;
-                vec2 from = min((sphere.xy - width) / z0, (sphere.xy - width) / z1);
-                vec2 to = max((sphere.xy + width) / z0, (sphere.xy + width) / z1);
-                if (any(lessThan(to, corner)) || any(greaterThan(from, corner + float(CLUSTER_TILE)))) {
-                    continue;
+        barrier();
+        if (s < uint(CLUSTER_SLICES)) {
+            for (uint word = 0u; word < batch / 32u; ++word) {
+                for (uint bits = hits[word]; bits != 0u; bits &= bits - 1u) {
+                    uint i = base + word * 32u + uint(findLSB(bits));
+                    uint deep = light_bounds[i].deep;
+                    if (s < (deep & 0xffffu) || s > (deep >> 16)) continue;
+                    vec4 sphere = light_bounds[i].sphere;
+                    float depth = sphere.z, reach = sphere.w;
+                    // The screen rectangle of what of the sphere lies in this slice. The first slice
+                    // reaches to the camera, so there the rough answer stands.
+                    float z0 = max(depth - reach, slices.x * exp2(float(s) / slices.y));
+                    float z1 = min(depth + reach, slices.x * exp2(float(s + 1u) / slices.y));
+                    if (s > 0u && z0 < z1) {
+                        float miss = clamp(depth, z0, z1) - depth;
+                        float width = sqrt(max(reach * reach - miss * miss, 0.0)) * slices.z;
+                        vec2 from = min((sphere.xy - width) / z0, (sphere.xy - width) / z1);
+                        vec2 to = max((sphere.xy + width) / z0, (sphere.xy + width) / z1);
+                        if (any(lessThan(to, corner)) || any(greaterThan(from, corner + slices.w))) {
+                            continue;
+                        }
+                    }
+                    if (count < uint(CLUSTER_CAPACITY)) {
+                        cluster_indices[c * uint(CLUSTER_CAPACITY) + count] = i;
+                    }
+                    ++count; // count overflow for the debug HUD
                 }
             }
-            if (count[s] < uint(CLUSTER_CAPACITY)) {
-                uint c = s * tiles.x * tiles.y + tile;
-                cluster_indices[c * uint(CLUSTER_CAPACITY) + count[s]] = i;
-            }
-            ++count[s]; // also what did not fit: the readers take no more than the capacity
         }
+        barrier(); // all readers finished before the next batch clears hits
     }
-    for (uint s = 0u; s < uint(CLUSTER_SLICES); ++s) {
-        cluster_counts[s * tiles.x * tiles.y + tile] = count[s];
-    }
+    if (s < uint(CLUSTER_SLICES)) cluster_counts[c] = count;
 }

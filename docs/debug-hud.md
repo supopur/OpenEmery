@@ -101,7 +101,7 @@ one line in `main.cpp`).
 | View | Frame: frame time graph, `FrameStats`, sim tick cost | hud-core | done |
 | View | Render: VSync, wait for GPU, game interface, animation pause and clip, shadows, water, overlays, depth pre-pass, sun, time of day, fire quality | hud-render | done |
 | View | Ray tracing. Mode, quality and effect switches; backend, fallback reason, camera resolution, instances, triangles, rays, people, glass, water, emergency paths, vehicle counts with blockers or wall returns, occlusion tiles left and worker duration. Freeze updates or inspect sun, mirror, diffuse bounce and emergency transfer (red for blocked paths, cyan for returns). Save the settings from Graphics. | render | built |
-| View | Graphics: the tier buttons and "Custom" (with a reset), every field of `render::GraphicsSettings` (drawn from `visit_graphics_fields`, so new stages appear by themselves), a note when MSAA needs a restart, Save and Load saved (`graphics.toml`, presentation.md "Graphics settings") | gfx-0a | written, not built |
+| View | Graphics: the tier buttons and "Custom" (with a reset), every field of `render::GraphicsSettings` (drawn from `visit_graphics_fields`, so new stages appear by themselves), the active MSAA count, Save and Load saved (`graphics.toml`, presentation.md "Graphics settings") | gfx-0a | done |
 | View | LOD & Mipmaps: mesh levels, tint, thresholds, shadow LOD, mip sampling, native resolution, MSAA and VSync status | hud-render | done |
 | View | Camera: position, target, distance, Focus ground on maps, copy as `--camera` | hud-render | done |
 | Sim | Sim: pause, speed, traffic, squad, roads overlay, tick stats | hud-sim | done |
@@ -191,7 +191,7 @@ Range limits the overlay to the surroundings of the view's middle.
 
 ## Missing
 
-- Set only at start: `--msaa` (the pipelines are built for it) is shown in View/Graphics with a restart note and saved, but takes effect at the next start. Not in the HUD at all: `--audio`,
+- Startup options outside the HUD include `--audio`,
   `--threads`, `--light-stress`, `--no-hud` (the game interface is then not loaded).
 - `Fire/Fire`: `mod_ratio_*`, `fireproof_*`, `*_inner_radius`, `*_outer_radius`, `vehicle_max_energy`, and `person_max_life` in `FireParams` are read at `build()`/`add_object()` time; changing them via `SetFireParam` only affects newly loaded/spawned objects.
 
@@ -199,8 +199,9 @@ Range limits the overlay to the surroundings of the view's middle.
 ## LOD & Mipmaps
 
 Open **View → LOD & Mipmaps** with F12 or start with `--debug-panel "LOD & Mipmaps"`.
-These are live session overrides. Closing the panel keeps them active. Reset detail settings
-restores automatic selection and default filtering. The [mesh detail rules](presentation.md#mesh-detail-and-map-overview)
+These are live session overrides. Closing the panel keeps them active. Choosing another
+tier in **View → Graphics** restores automatic mesh selection with the new thresholds.
+Reset detail settings restores the current tier's thresholds and default filtering. The [mesh detail rules](presentation.md#mesh-detail-and-map-overview)
 describe which geometry can simplify. Tint identifies actual full (green), medium (amber)
 and coarse (magenta) batches. The scene stays at native resolution at every zoom.
 

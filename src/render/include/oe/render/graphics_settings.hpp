@@ -10,6 +10,7 @@
 
 #include "oe/render/combat.hpp"
 #include "oe/render/fire.hpp"
+#include "oe/render/mesh_lod.hpp"
 #include "oe/render/shadows.hpp"
 #include "oe/render/ray_ao.hpp"
 #include "oe/render/smaa.hpp"
@@ -36,10 +37,21 @@ inline constexpr std::array<GraphicsTier, 4> kGraphicsTiers{GraphicsTier::Low, G
 const char* to_string(GraphicsTier tier);
 std::optional<GraphicsTier> parse_graphics_tier(std::string_view text); // "low", "medium", ...
 
+// The tier drives automatic mesh detail even when other settings are customized.
+constexpr MeshLodThresholds mesh_lod_thresholds(GraphicsTier tier) {
+    switch (tier) {
+    case GraphicsTier::Low: return {64, 128};
+    case GraphicsTier::Medium: return {40, 80};
+    case GraphicsTier::High: return {};
+    case GraphicsTier::Ultra: return {16, 32};
+    }
+    return {};
+}
+
 // Edges: MSAA in the scene pass, SMAA 1x on the tone-mapped image (stage 1). No TAA (D-120).
 // Low uses SMAA alone (msaa_samples = 1); Medium and up use MSAA plus SMAA.
 struct AntiAliasingSettings {
-    std::uint32_t msaa_samples = 4; // 1, 2, 4 or 8; needs a restart (pipelines are built for it)
+    std::uint32_t msaa_samples = 4; // 1, 2, 4 or 8
     // Off, Low, High (render/smaa.hpp); Low and High differ in thresholds and search steps.
     using Smaa = SmaaQuality;
     Smaa smaa = Smaa::High;
@@ -235,7 +247,7 @@ template <class S, class V> void visit_graphics_fields(S& s, V&& v) {
            s.rays.sky_occlusion);
 
     v.one_of({"anti_aliasing", "msaa_samples", "MSAA samples",
-              "Multisampling of the scene. Needs a restart: the pipelines are built for it."},
+              "Multisampling of the scene. 1 disables MSAA. The GPU may use fewer samples."},
              s.anti_aliasing.msaa_samples, samples);
     v.choice({"anti_aliasing", "smaa", "SMAA", "Edge smoothing of the finished image (stage 1)."},
              s.anti_aliasing.smaa, levels);

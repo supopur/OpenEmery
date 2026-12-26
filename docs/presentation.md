@@ -90,14 +90,17 @@ in the header, which saving, "Custom", clamping and the debug HUD's panel all re
   whatever their order on the command line. `main.cpp` copies the settings to the scene, the lights
   and the fire effects at the start of every frame, so a flag, the **View/Graphics** panel and a
   loaded file all take one path. The keys `O` (shadows) and `H` (water) write back into the settings.
-- **Comparing presets in F12.** The renderer chooses MSAA when it creates the scene targets and
-  pipelines. After starting on High, both Low and Ultra keep the session's 4× request.
-  Use **View → Graphics → Save** and start a new game session from the menu, or relaunch
-  `oe-viewer`, to apply the new sample count. Every tier keeps native resolution, the same
-  mesh detail thresholds and the current lighting mode. **F11** toggles enhanced and legacy
-  lighting during play. See the [BFERF measurements](performance.md#bferf-graphics-presets).
+- **Live changes in F12.** **View → Graphics** applies the preset and MSAA controls on
+  the next frame. The panel shows the active sample count and any higher request the GPU
+  could not support. Save writes the request for future sessions. A switch may briefly
+  pause drawing while the driver compiles pipelines. `SdlGpuRenderer::set_msaa_samples`
+  builds replacement mesh and light polygon pipelines, depth buffers and multisampled
+  colour targets before releasing the old ones. Failure keeps the previous set. Resolved
+  images, shadow caches, uploaded assets and the simulation stay in place.
+  **F11** toggles enhanced and legacy lighting independently during play.
+  See the [BFERF measurements](performance.md#bferf-graphics-presets).
 - **`oe-editor`.** Reads the saved file at start (not with `--hidden` or `--config-dir`): its MSAA
-  samples, sun shadows, water, bloom, fog light and wet roads. It has no panel for it; change them
+  samples, mesh detail, sun shadows, water, bloom, fog light and wet roads. It has no panel for it; change them
   in the viewer.
 
 ## Viewer camera on maps
@@ -130,8 +133,19 @@ range if simplification removes every triangle or saves less than a quarter. Ski
 rewritten vertex buffers, terrain chunks, water and blended overlays keep their geometry.
 
 Each frame the largest visible instance of a model sets the detail for the whole batch.
-The bounding sphere's projected diameter in scene pixels selects coarse up to 24 px,
-medium up to 48 px and original geometry above that. Depth, shading, target tint and
+The projected diameter of its bounding sphere selects a level. The limits below are
+inclusive, in scene pixels. Larger meshes use the original geometry. A missing level
+falls back to the next finer one.
+
+| Preset | Coarse up to | Medium up to |
+|---|---:|---:|
+| Low | 64 | 128 |
+| Medium | 40 | 80 |
+| High | 24 | 48 |
+| Ultra | 16 | 32 |
+
+The viewer, game and editor use `render::mesh_lod_thresholds` for the selected tier.
+Custom settings keep that tier's thresholds. Depth, shading, target tint and
 dynamic shadows share the choice. Cached static sun shadows stay independent of the camera.
 Thin parts and texture seams can change at the transitions. Picking still uses the original model.
 
@@ -394,15 +408,6 @@ them first in the brightening range. Enhanced mode draws that prefix additively 
 the authored colour, texture, flash and fog falloff. The result feeds bloom. Surface lights
 still handle illumination of nearby objects. Legacy mode multiplies the whole range as before.
 
-**Built (step 4):** compute passes `cluster_clear.comp` and `cluster_bin.comp`
-(`gpu_lights.cpp`), the loop in `lighting.glsl`, retroreflection, fire lights in the same
-lists. Differences from the text below:
-- No tile bounds and no separate depth pre-pass: every cluster in a light's reach is filled.
-- Not count-then-fill: a second pass runs one thread per screen tile, which goes through all
-  lights and lists them for the tile's 24 slices, 64 slots each. A fuller cluster drops the
-  same lights (the last in the frame's list) every frame. No atomic counters (they cost
-  2.2 ms; [performance.md](performance.md)). Overflows are not counted yet; the stress
-  scene's worst case stayed under 64 when checked with a tinted picture.
 - Legacy vehicles keep the headlights' beam as a radiation quad at the vehicle's centre, on
   the ground; the light goes to the headlamps and replaces their own.
 - Red lamps of the head group (tail lights) are weak; lamps meet the ground with the square
@@ -416,24 +421,24 @@ radiation get ground light this way.
 
 #### Dynamic lights: clustered forward, binned on the GPU
 
-The view is cut into 3D clusters (screen tiles of 64 px times 24 depth slices; about 22,000
-at 1440p), filled each frame by compute shaders (SDL_GPU compute):
+Each screen tile has 24 depth slices. Each slice holds up to 64 lights. Tiles start at
+32 × 32 pixels. The driver doubles their width and height until at most 8,192 tiles
+cover the viewport, limiting the index buffer to 48 MiB.
 
-1. **Expand:** each thread takes one (object, light), evaluates its schedule and flash, and
-   drops it if it is dark or its range misses the view.
-2. **Bin, count then fill:** count the lights per cluster, lay the lists out with a prefix
-   sum, then write them, so nothing is dropped at random and nothing flickers. A cluster
-   holds at most 64 lights; the benchmark counts any overflow.
-3. The light loop in `lighting.glsl` reads the list of the pixel's cluster (the place D-014
-   left for it). Fire lights move into the same lists, replacing the per-frame array of 16;
-   the sun stays a uniform.
-
-Clusters behind everything opaque are skipped with the farthest distance per tile. SDL_GPU can
-neither sample nor resolve MSAA depth (D-072), so the depth pre-pass (D-032) becomes its own
-pass, which resolves the scene distance target; a compute shader reduces that to one value per
-tile, and the shading pass loads the stored depth. Only the far bound is used: alpha-tested
-surfaces and water are not in the pre-pass, but they lie in front of it, so it stays safe (one
-slice of margin for the averaged edges). Without the pre-pass every cluster is kept.
+1. `LightFrameBuilder` packs one pair of object and surface indices per candidate in
+   draw order. A distant vehicle with two candidates uses two slots. Previously every
+   object with lights occupied a multiple of eight slots.
+2. `cluster_expand.comp` evaluates schedules and flash patterns, transforms the lights
+   into world space and computes tile and depth bounds. Dark lights get empty bounds.
+3. `cluster_bin.comp` assigns a group of 64 threads to each tile. They test up to 512
+   bounds at a time, recording hits in a shared bit mask. One thread per slice scans
+   set bits in ascending order, checks the sphere against that slice and writes the
+   first 64 matches. Counts include overflow for the debug HUD. The ordering makes the
+   same lights win even if the threads finish in a different order.
+4. `lighting.glsl` reads the list for each pixel's tile and depth. Fire lights share
+   the lists when clustering is active. The sun stays a uniform. Fog follows the same
+   slices along the view ray. The grid depends on light bounds and camera projection,
+   so it can be built before the scene's depth prepass.
 
 #### Static lights: a baked top-down light texture
 
@@ -1060,8 +1065,8 @@ into an RGBA8 texture instead of the output; `GpuSmaa` (`gpu_smaa.cpp`) then run
 | Low (the reference's "medium") | 0.1 | 8 | none | untouched |
 | High (the reference's "high") | 0.1 | 16 | 8 | rounding 25 |
 
-- **Live:** the values are shader uniforms, so changing the setting needs no new pipeline; MSAA
-  samples still need a restart. `oe-viewer --smaa off|low|high` (default high); screenshots use it.
+- **Live changes.** SMAA uses shader uniforms. MSAA switches pipelines between frames.
+  Screenshots also use `oe-viewer --smaa off|low|high` (default high).
 - **Memory:** colour RGBA8 + edges RG8 + weights RGBA8 at the output's size (10 bytes per pixel,
   about 21 MB at 1920 x 1080; `FrameStats::smaa_bytes`) and 180 KB of lookup textures.
 - **Cost: to be measured** (docs/performance.md "SMAA"); expected well under 1 ms at 1080p on the

@@ -28,6 +28,7 @@
 #include "oe/render/frame.hpp"
 #include "oe/render/instances.hpp"
 #include "oe/render/mesh.hpp"
+#include "oe/render/mesh_lod.hpp"
 #include "oe/render/shadows.hpp"
 #include "oe/render/water.hpp"
 
@@ -121,7 +122,7 @@ struct ClusterStats {
 // Session-only inspection controls. Mip indices are relative to the resident texture.
 struct DetailDebug {
     int mesh = 0; // automatic, full, medium, coarse
-    float coarse_px = 24, medium_px = 48;
+    render::MeshLodThresholds lod;
     bool tint = false;
     bool shadow_lod = true;
     struct Sampling {
@@ -320,6 +321,10 @@ class Renderer {
     virtual void set_wait_for_gpu(bool wait) { (void)wait; }
     // Present with the display or as fast as possible (RendererConfig::vsync); window only.
     virtual void set_vsync(bool vsync) { (void)vsync; }
+    // Between frames. Use the highest supported count up to the request. Failure leaves the
+    // old scene pipelines and targets intact. msaa_samples() reports the actual count.
+    virtual Result<void> set_msaa_samples(std::uint32_t samples) = 0;
+    virtual std::uint32_t msaa_samples() const = 0;
     virtual bool depth_prepass() const { return false; }
     virtual void set_depth_prepass(bool enabled) { (void)enabled; }
 };

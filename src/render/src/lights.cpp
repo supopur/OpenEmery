@@ -1275,8 +1275,7 @@ void LightFrameBuilder::begin(const LightLibrary& library, const Frustum* frustu
     frame_.objects.clear();
     frame_.draws.clear();
     frame_.blocks.clear();
-    frame_.surface_blocks.clear();
-    frame_.surface_lights = 0;
+    frame_.surface_lights.clear();
     frame_.shadow_candidates.clear();
     frame_.ray_candidates.clear();
     ray_lights_ = 0;
@@ -1567,10 +1566,8 @@ const LightFrame& LightFrameBuilder::end(std::uint8_t parts, bool enhanced) {
         frame_.polygon_vertices += s.brighten_count + s.darken_count;
         frame_.radiation_vertices += enhanced ? s.glow_kept + (far ? s.far_count : 0) : s.glow_count;
         const std::uint32_t surfaces = enhanced ? surface_counts_[p.object] : 0;
-        frame_.surface_lights += surfaces;
-        for (std::uint32_t first = 0; first < surfaces; first += kSurfaceBlock) {
-            frame_.surface_blocks.push_back(
-                {index, s.surface_first + first, std::min(kSurfaceBlock, surfaces - first), 0});
+        for (std::uint32_t i = 0; i < surfaces; ++i) {
+            frame_.surface_lights.push_back({index, s.surface_first + i});
         }
         for (std::uint32_t first = 0; first < s.corona_count; first += kLightBlock) {
             frame_.blocks.push_back(

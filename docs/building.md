@@ -27,6 +27,10 @@ builds without the native backends (tracing then runs on the CPU). Regenerate sh
 `triangle.query` with `python3 -I tools/compile_shaders.py` using glslang with
 Vulkan 1.2 ray queries and SPIRV-Cross with MSL 2.4 support.
 
+To exercise live MSAA switching and clustered light overflow on a GPU, build
+`oe_tests_drivers` and run `OE_TEST_GPU=1 ctest --preset check -L drivers`.
+These opt-in tests draw offscreen and require an SDL GPU backend.
+
 To verify a machine with native ray tracing, build `oe_tests_drivers` and run
 `OE_TEST_RAY_DEVICE=1 ctest --preset check -R "native ray queries"`. This opt-in
 test compares hits, alpha tests and sun shadows of an instanced scene with the

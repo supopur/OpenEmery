@@ -7,6 +7,12 @@
 
 namespace oe::render {
 
+// Largest projected diameters (pixels) for the coarse and medium index lists.
+struct MeshLodThresholds {
+    float coarse_px = 24, medium_px = 48;
+    bool operator==(const MeshLodThresholds&) const = default;
+};
+
 // For a validated, rigid triangle list. Returned ranges index the original indices
 // followed by the contents of extra. Empty means no worthwhile reduction.
 std::vector<Submesh> build_mesh_lod(const RenderMesh& mesh, unsigned cells,

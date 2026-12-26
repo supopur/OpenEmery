@@ -302,14 +302,16 @@ TEST_CASE("surface lights: switched lamps merge by pattern, static lamps keep th
     builder.begin(library, nullptr, 0, 0, false);
     builder.add(*set, Mat4{}, on);
     const LightFrame& better = builder.end(kLightAllParts, true);
-    CHECK(better.surface_lights == 3);
-    REQUIRE(better.surface_blocks.size() == 1);
-    CHECK(better.surface_blocks[0].count == 3);
+    REQUIRE(better.surface_lights.size() == 3);
+    for (unsigned i = 0; i < 3; ++i) {
+        CHECK(better.surface_lights[i].object == 0);
+        CHECK(better.surface_lights[i].surface == library.set(*set).surface_first + i);
+    }
     CHECK(better.radiation_vertices == 6);
     builder.begin(library, nullptr, 0, 0, false);
     builder.add(*set, Mat4{}, on);
     const LightFrame& legacy = builder.end();
-    CHECK(legacy.surface_blocks.empty());
+    CHECK(legacy.surface_lights.empty());
     CHECK(legacy.radiation_vertices == 5 * 6);
 
     // Far away the vehicle keeps two, then none.
@@ -317,7 +319,7 @@ TEST_CASE("surface lights: switched lamps merge by pattern, static lamps keep th
         builder.begin(library, nullptr, 0, 0, false);
         builder.set_view({distance, 0, 0}, 1000);
         builder.add(*set, Mat4{}, on);
-        return builder.end(kLightAllParts, true).surface_lights;
+        return builder.end(kLightAllParts, true).surface_lights.size();
     };
     CHECK(count_at(2000) == 3);
     CHECK(count_at(25000) == 2);

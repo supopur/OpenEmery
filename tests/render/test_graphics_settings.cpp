@@ -286,3 +286,21 @@ TEST_CASE("scene style is classic in every tier and menus have titles for every 
     CHECK(std::string_view(graphics_group_title("ray_tracing")) == "Ray tracing");
     CHECK(std::string_view(graphics_group_title("later_stage")) == "later_stage");
 }
+
+TEST_CASE("mesh detail increases with the preset and follows a saved custom tier") {
+    const auto high = mesh_lod_thresholds(GraphicsTier::High);
+    CHECK(high.coarse_px == 24);
+    CHECK(high.medium_px == 48);
+    MeshLodThresholds previous{1000, 1000};
+    for (const auto tier : kGraphicsTiers) {
+        auto settings = GraphicsSettings{}.with_tier(tier);
+        settings.lights.bloom = 0.25f;
+        const auto saved = read_ok(write_graphics_settings(settings));
+        const auto lod = mesh_lod_thresholds(saved.settings.tier);
+        CHECK(lod.coarse_px > 0);
+        CHECK(lod.medium_px > lod.coarse_px);
+        CHECK(lod.coarse_px < previous.coarse_px);
+        CHECK(lod.medium_px < previous.medium_px);
+        previous = lod;
+    }
+}

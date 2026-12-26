@@ -40,7 +40,6 @@ inline constexpr std::uint32_t kLightmapTextureSize = 64, kLightmapTextureLayers
 inline constexpr std::uint32_t kMaxSurfaceLights = 8;  // per prototype, after merging
 inline constexpr std::uint32_t kMaxSetupSurfaceLights = 24; // of a prototype with a light sidecar
 inline constexpr std::uint32_t kMaxBeacons = 8;             // per object (model::kMaxSetupBeacons)
-inline constexpr std::uint32_t kSurfaceBlock = 8;      // per block of a frame's list
 inline constexpr float kUnitsPerMetre = 65;            // prototype and world units
 inline constexpr float kSurfaceMergeDistance = 1 * kUnitsPerMetre;
 inline constexpr float kSurfaceLodFew = 24, kSurfaceLodNone = 8; // the object's size on screen, pixels
@@ -325,11 +324,13 @@ struct LightFrame {
     // light the city by their own schedule instead.
     bool windows_replaced = false;
     std::uint8_t parts = kLightAllParts;
-    // The better look: the surface lights of the objects, kSurfaceBlock per entry (first_record
-    // indexes LightLibrary::surfaces()). Their radiation quads are not drawn then.
+    // Dense list in draw order. Even a distant object with one light costs just one GPU slot.
     bool enhanced = false;
-    std::vector<LightBlockGpu> surface_blocks;
-    std::uint32_t surface_lights = 0;
+    struct SurfaceRef {
+        std::uint32_t object, surface; // frame object and LightLibrary::surfaces() indices
+    };
+    static_assert(sizeof(SurfaceRef) == 8);
+    std::vector<SurfaceRef> surface_lights;
     // What `draws` and `blocks` submit, dark lights included.
     std::uint32_t coronas = 0, polygon_vertices = 0, radiation_vertices = 0;
     float flash_speed = 1.0f; // multiplies the time of flashing lights (debug HUD)

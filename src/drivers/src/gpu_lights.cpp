@@ -46,14 +46,11 @@ std::uint32_t layer_bytes(std::uint32_t size) {
 
 } // namespace
 
-Result<void> GpuLights::create(SDL_GPUDevice* device, const Formats& formats) {
-    device_ = device;
+Result<void> GpuLights::create_polygons(const Formats& formats) {
     SDL_GPUShader* vs = make_shader(device_, shaders::kLightPolyVert, SDL_GPU_SHADERSTAGE_VERTEX);
     SDL_GPUShader* poly_fs = make_shader(device_, shaders::kLightPolyFrag, SDL_GPU_SHADERSTAGE_FRAGMENT);
-    SDL_GPUShader* glow_fs = make_shader(device_, shaders::kLightGlowFrag, SDL_GPU_SHADERSTAGE_FRAGMENT);
-    corona_vs_ = make_shader(device_, shaders::kCoronaVert, SDL_GPU_SHADERSTAGE_VERTEX);
-    corona_fs_ = make_shader(device_, shaders::kCoronaFrag, SDL_GPU_SHADERSTAGE_FRAGMENT);
-    corona_bloom_fs_ = make_shader(device_, shaders::kCoronaBloomFrag, SDL_GPU_SHADERSTAGE_FRAGMENT);
+    SDL_GPUShader* glow_fs =
+        glow_ ? nullptr : make_shader(device_, shaders::kLightGlowFrag, SDL_GPU_SHADERSTAGE_FRAGMENT);
     auto release_shaders = [&] {
         for (auto* s : {vs, poly_fs, glow_fs}) {
             if (s) {
@@ -61,7 +58,7 @@ Result<void> GpuLights::create(SDL_GPUDevice* device, const Formats& formats) {
             }
         }
     };
-    if (!vs || !poly_fs || !glow_fs || !corona_vs_ || !corona_fs_ || !corona_bloom_fs_) {
+    if (!vs || !poly_fs || (!glow_ && !glow_fs)) {
         const std::string error = sdl_error("SDL_CreateGPUShader (lights)");
         release_shaders();
         return make_error(error);
@@ -112,26 +109,50 @@ Result<void> GpuLights::create(SDL_GPUDevice* device, const Formats& formats) {
     pi.target_info.num_color_targets = 3;
     pi.target_info.depth_stencil_format = formats.depth;
     pi.target_info.has_depth_stencil_target = true;
-    brighten_ = create_graphics_pipeline(device_, &pi);
+    auto* brighten = create_graphics_pipeline(device_, &pi);
     // Add the same flash directly to HDR, even over a completely black lens.
     targets[0].blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
-    emissive_ = create_graphics_pipeline(device_, &pi);
+    auto* emissive = create_graphics_pipeline(device_, &pi);
     targets[0].blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_DST_COLOR;
     // result = source x what is there.
     targets[0].blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;
-    darken_ = create_graphics_pipeline(device_, &pi);
-    // Radiation quads: the resolved image only, no depth.
-    targets[0].blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
-    pi.fragment_shader = glow_fs;
-    pi.multisample_state.sample_count = SDL_GPU_SAMPLECOUNT_1;
-    pi.depth_stencil_state.enable_depth_test = false;
-    pi.target_info.num_color_targets = 1;
-    pi.target_info.has_depth_stencil_target = false;
-    glow_ = create_graphics_pipeline(device_, &pi);
-    release_shaders();
-    if (!brighten_ || !emissive_ || !darken_ || !glow_) {
-        return make_error(sdl_error("SDL_CreateGPUGraphicsPipeline (lights)"));
+    auto* darken = create_graphics_pipeline(device_, &pi);
+    if (!glow_) {
+        // Radiation quads: the resolved image only, no depth.
+        targets[0].blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+        pi.fragment_shader = glow_fs;
+        pi.multisample_state.sample_count = SDL_GPU_SAMPLECOUNT_1;
+        pi.depth_stencil_state.enable_depth_test = false;
+        pi.target_info.num_color_targets = 1;
+        pi.target_info.has_depth_stencil_target = false;
+        glow_ = create_graphics_pipeline(device_, &pi);
     }
+    release_shaders();
+    if (!brighten || !emissive || !darken || !glow_) {
+        const auto error = make_error(sdl_error("SDL_CreateGPUGraphicsPipeline (lights)"));
+        for (auto* pipeline : {brighten, emissive, darken}) {
+            if (pipeline) SDL_ReleaseGPUGraphicsPipeline(device_, pipeline);
+        }
+        return error;
+    }
+    for (auto* pipeline : {brighten_, emissive_, darken_}) {
+        if (pipeline) SDL_ReleaseGPUGraphicsPipeline(device_, pipeline);
+    }
+    brighten_ = brighten;
+    emissive_ = emissive;
+    darken_ = darken;
+    return {};
+}
+
+Result<void> GpuLights::create(SDL_GPUDevice* device, const Formats& formats) {
+    device_ = device;
+    corona_vs_ = make_shader(device_, shaders::kCoronaVert, SDL_GPU_SHADERSTAGE_VERTEX);
+    corona_fs_ = make_shader(device_, shaders::kCoronaFrag, SDL_GPU_SHADERSTAGE_FRAGMENT);
+    corona_bloom_fs_ = make_shader(device_, shaders::kCoronaBloomFrag, SDL_GPU_SHADERSTAGE_FRAGMENT);
+    if (!corona_vs_ || !corona_fs_ || !corona_bloom_fs_) {
+        return make_error(sdl_error("SDL_CreateGPUShader (coronas)"));
+    }
+    if (auto r = create_polygons(formats); !r) return r;
 
     SDL_GPUSamplerCreateInfo si{};
     si.min_filter = SDL_GPU_FILTER_LINEAR;
@@ -220,7 +241,7 @@ void GpuLights::release() {
             SDL_ReleaseGPUSampler(device_, s);
         }
     }
-    for (auto* b : {&records_, &vertices_, &surfaces_, &rules_, &objects_, &blocks_, &surface_blocks_, &extras_,
+    for (auto* b : {&records_, &vertices_, &surfaces_, &rules_, &objects_, &blocks_, &surface_refs_, &extras_,
                     &live_, &bounds_, &cluster_counts_, &cluster_indices_}) {
         if (b->buffer) {
             SDL_ReleaseGPUBuffer(device_, b->buffer);
@@ -406,7 +427,7 @@ Result<void> GpuLights::upload(SDL_GPUCommandBuffer* cmd, const render::LightFra
         }
         version_ = library.version();
     }
-    const bool grid = frame->enhanced && !frame->surface_blocks.empty();
+    const bool grid = frame->enhanced && !frame->surface_lights.empty();
     const auto bytes_of = [](const auto& v) {
         return static_cast<std::uint32_t>(v.size() * sizeof(*v.data()));
     };
@@ -421,7 +442,7 @@ Result<void> GpuLights::upload(SDL_GPUCommandBuffer* cmd, const render::LightFra
     const Part parts[] = {
         {&objects_, frame->objects.data(), bytes_of(frame->objects), kBoth},
         {&blocks_, frame->blocks.data(), bytes_of(frame->blocks), SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ},
-        {&surface_blocks_, frame->surface_blocks.data(), grid ? bytes_of(frame->surface_blocks) : 0,
+        {&surface_refs_, frame->surface_lights.data(), grid ? bytes_of(frame->surface_lights) : 0,
          SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ},
         {&extras_, extras.data(), grid ? bytes_of(extras) : 0, SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ}};
     std::uint32_t total = 0;
@@ -461,9 +482,16 @@ Result<void> GpuLights::upload(SDL_GPUCommandBuffer* cmd, const render::LightFra
     camera_ = camera;
 
     if (grid) {
-        tiles_x_ = (camera.width + kClusterTile - 1) / kClusterTile;
-        tiles_y_ = (camera.height + kClusterTile - 1) / kClusterTile;
-        surface_threads_ = static_cast<std::uint32_t>(frame->surface_blocks.size()) * render::kSurfaceBlock;
+        // Small tiles keep unrelated lights out of the fragment loop. Cap the index
+        // buffer at 48 MiB even on very large displays (8192 tiles x 24 x 64 indices).
+        tile_size_ = 32;
+        for (;;) {
+            tiles_x_ = (camera.width + tile_size_ - 1) / tile_size_;
+            tiles_y_ = (camera.height + tile_size_ - 1) / tile_size_;
+            if (tiles_x_ * tiles_y_ <= 8192) break;
+            tile_size_ *= 2;
+        }
+        surface_threads_ = static_cast<std::uint32_t>(frame->surface_lights.size());
         threads_ = surface_threads_ + static_cast<std::uint32_t>(extras.size());
         const std::uint32_t clusters = tiles_x_ * tiles_y_ * kClusterSlices;
         constexpr SDL_GPUBufferUsageFlags kGrid = SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ |
@@ -499,14 +527,14 @@ void GpuLights::record_clusters(SDL_GPUCommandBuffer* cmd,
         float pixels[4];
         std::array<Vec4, render::kRayVehicles> ray_links;
     } grid{{tiles_x_, tiles_y_, surface_threads_, threads_},
-           {kClusterNear, kClusterScale, camera_.focal, 0},
+           {kClusterNear, kClusterScale, camera_.focal, static_cast<float>(tile_size_)},
            {static_cast<float>(camera_.width), static_cast<float>(camera_.height), 0, 0}, links};
     const SDL_GPUStorageBufferReadWriteBinding lit[2] = {written_to(live_.buffer),
                                                          written_to(bounds_.buffer)};
     if (SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, nullptr, 0, lit, 2)) {
         SDL_BindGPUComputePipeline(pass, expand_);
         SDL_GPUBuffer* read[6] = {objects_.buffer,  records_.buffer,        rules_.buffer,
-                                  surfaces_.buffer, surface_blocks_.buffer, extras_.buffer};
+                                  surfaces_.buffer, surface_refs_.buffer, extras_.buffer};
         SDL_BindGPUComputeStorageBuffers(pass, 0, read, 6);
         const LightViewUniforms view = view_uniforms();
         SDL_PushGPUComputeUniformData(cmd, 0, &view, sizeof(view));
@@ -521,7 +549,7 @@ void GpuLights::record_clusters(SDL_GPUCommandBuffer* cmd,
         SDL_BindGPUComputePipeline(pass, bin_);
         SDL_BindGPUComputeStorageBuffers(pass, 0, &bounds_.buffer, 1);
         SDL_PushGPUComputeUniformData(cmd, 0, &grid, sizeof(grid));
-        SDL_DispatchGPUCompute(pass, (tiles_x_ * tiles_y_ + 63) / 64, 1, 1);
+        SDL_DispatchGPUCompute(pass, tiles_x_, tiles_y_, 1);
         SDL_EndGPUComputePass(pass);
     }
 }
@@ -770,7 +798,7 @@ Result<void> GpuLights::record_coronas(SDL_GPUCommandBuffer* cmd, SDL_GPURenderP
 
 std::uint32_t GpuLights::memory() const {
     std::uint32_t bytes = 0;
-    for (const Buffer* b : {&records_, &vertices_, &surfaces_, &rules_, &objects_, &blocks_, &surface_blocks_,
+    for (const Buffer* b : {&records_, &vertices_, &surfaces_, &rules_, &objects_, &blocks_, &surface_refs_,
                             &extras_, &live_, &bounds_, &cluster_counts_, &cluster_indices_}) {
         bytes += b->capacity;
     }

@@ -100,11 +100,13 @@ Enable both emergency lighting and global illumination for light bouncing off wa
 Ray quality sets its resolution and ray count. Tracing defaults to Off and quality
 presets leave it, the style and mod shaders as they are. For busy scenes,
 start with High, set MSAA samples to 1, keep SMAA High and disable screen-space
-reflections. Then enable GPU ray tracing, including scene reflections. Restart
-after changing MSAA. The nearest 12 eligible vehicles get traced emergency
-lighting on GPU, or six on CPU. [1080p measurements](performance.md#nighttime-ray-tracing).
+reflections. Then enable GPU ray tracing, including scene reflections. The nearest 12 eligible
+vehicles get traced emergency lighting on GPU, or six on CPU.
+[1080p measurements](performance.md#nighttime-ray-tracing).
 See [dynamic ray tracing](presentation.md#dynamic-ray-tracing).
 
+**F12 → View → Graphics** changes MSAA and mesh detail live.
+Save there to keep the settings between sessions.
 Game and Sound preferences live in `oe-game/game.toml`. Developer flags, benchmarks and
 offscreen captures remain on the standalone `oe-viewer` CLI. Use **F12** in play for the
 [live debug HUD](debug-hud.md). Development builds log to the console like `oe-viewer`.

@@ -1958,7 +1958,23 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
     // Pushes the graphics settings into what draws: the scene, the lights and the fire effects. It
     // runs before the first frame and at the start of every one (a few compares), so a flag, the
     // debug HUD's panel and the saved file all take this one path.
+    std::optional<oe::render::GraphicsTier> applied_tier;
     auto apply_graphics = [&] {
+        // Preserve manual LOD inspection until a different preset is selected.
+        if (applied_tier != graphics.tier) {
+            gpu.detail_debug.mesh = 0;
+            gpu.detail_debug.lod = oe::render::mesh_lod_thresholds(graphics.tier);
+            applied_tier = graphics.tier;
+        }
+        auto& requested = graphics.anti_aliasing.msaa_samples;
+        if (config.msaa_samples != requested) {
+            if (auto changed = gpu.set_msaa_samples(requested); changed) {
+                config.msaa_samples = requested;
+            } else {
+                std::fprintf(stderr, "MSAA: %s\n", changed.error().message.c_str());
+                requested = config.msaa_samples;
+            }
+        }
         if (scene.shadows.quality() != graphics.shadows.sun) {
             scene.shadows.configure(graphics.shadows.sun);
         }
@@ -2653,7 +2669,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
                 current.coronas = l->coronas;
                 current.polygon_vertices = l->polygon_vertices;
                 current.radiation_vertices = l->radiation_vertices;
-                current.surface_lights = l->surface_lights;
+                current.surface_lights = static_cast<std::uint32_t>(l->surface_lights.size());
             }
             current.hud_ms = hud.last_ms();
         }
@@ -2781,7 +2797,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
                     opt.offscreen  ? " offscreen, each frame waited for"
                     : opt.gpu_wait ? ", each frame waited for"
                                    : "",
-                    graphics.anti_aliasing.msaa_samples, config.vsync && !opt.offscreen ? "on" : "off",
+                    gpu.msaa_samples(), config.vsync && !opt.offscreen ? "on" : "off",
                     scene.instances.size(), scene.instances.dynamic_count(),
                     oe::render::to_string(graphics.shadows.sun), oe::render::to_string(graphics.water.quality),
                     opt.view.overlays ? "on" : "off",

@@ -260,9 +260,10 @@ looks in turn; "enhanced" is everything, so what step 4 adds is its difference t
 - In a window at 2560x1440 (reference desktop): 9.0 ms frames (111 fps), 1 % low 60 fps.
 - Up to 1,716 surface lights in a frame before flashing darkens most. CPU 0.11 ms, no
   allocations. GPU memory of all lights 12.6 MB, of it the grid 6.2 MB (target 8 MB).
-- **The grid is filled by one thread per screen tile.** The first version entered each light
+- **This measurement used one thread per screen tile.** The first version entered each light
   into its clusters with an atomic counter, and that contention alone cost 2.2 ms on the
-  reference desktop (the same on the reference laptop was small).
+  reference desktop (the same on the reference laptop was small). For the later parallel
+  implementation see [BFERF graphics presets](#bferf-graphics-presets).
 - **The reference laptop pays for the shading, not the grid** (measured with each switched off): the loop
   over a cluster's lights in the mesh shaders. Loading a light's fields only when in reach
   changed nothing. Not optimised: fewer or shorter lights per cluster would be the lever.
@@ -527,16 +528,61 @@ Legacy winding varies, so the renderer keeps two-sided drawing by default.
 
 ## BFERF graphics presets
 
-On BFERF v1.0.2 freeplay, changing from Ultra to Low in F12 after starting on High
-leaves two expensive choices in place. The renderer keeps the MSAA count chosen at
-startup, and enhanced lighting has its own switch (**F11** during play). Low disables
-light shadows but still lights surfaces around lamps. See [graphics settings](presentation.md#graphics-settings).
+BFERF v1.0.2 freeplay, 2026-12-26, GTX 1070 and Ryzen 7 5700X, Linux, Vulkan,
+Release at 3440 × 1372. Each row is a separate launch using the second three-second
+pass with a fixed camera and sun. Offscreen mode waits for the GPU every frame.
+These comparisons include traffic and simulation and exclude display pacing.
 
-Measured 2026-12-26 on a GTX 1070 and Ryzen 7 5700X, Linux, Vulkan, Release.
-The 4× overrides model the live preset change. Each row is a separate launch,
-using the second three-second pass with a fixed camera and sun. Offscreen mode
-waits for the GPU every frame, so these averages include that wait. Traffic and
-the number of vehicles in view vary slightly between runs.
+### Live MSAA, preset mesh detail and parallel light binning
+
+The [presets](presentation.md#graphics-settings) now apply MSAA between frames in F12.
+These runs use the same seed and enhanced lighting at every tier. The benchmark reports
+the active sample count. The final column is the average of the slowest 1% in FPS.
+
+| Preset | MSAA | Scene triangles | Frame (ms) | GPU wait (ms) | FPS | 1% low |
+|---|---:|---:|---:|---:|---:|---:|
+| Low | 1× | 3.89 M | 19.12 | 12.97 | 52.3 | 35.5 |
+| Medium | 2× | 4.25 M | 26.46 | 19.20 | 37.8 | 28.0 |
+| High | 4× | 7.31 M | 33.88 | 26.06 | 29.5 | 24.3 |
+| Ultra | 8× | 7.44 M | 42.04 | 33.79 | 23.8 | 17.8 |
+
+```sh
+OE_SEED=2270017262 oe-viewer --sim --traffic --benchmark 3 --offscreen \
+  --size 3440x1372 --camera 0,0,0,0,48,34000 --graphics low \
+  "$OE_GAME_DIR" "reference/mods/BFERF v1.0.2" mod:Maps/freeplay.e4m
+```
+
+Low drew 47% fewer scene triangles than High. With `--lights legacy` on Low the frame
+took 14.43 ms (69.3 FPS), with 8.68 ms of GPU wait. Enhanced lighting therefore still
+cost about 4.7 ms per frame in this view.
+
+High retained its previous mesh thresholds and sample count. To estimate lighting
+overhead, repeat High with `--lights legacy` and subtract its frame time from the
+enhanced run on each build.
+
+| High, 4× MSAA | Legacy (ms) | Enhanced (ms) | Difference (ms) | Enhanced FPS |
+|---|---:|---:|---:|---:|
+| Previous Release executable | 27.79 | 40.65 | 12.86 | 24.6 |
+| Updated Release executable | 26.05 | 33.88 | 7.83 | 29.5 |
+
+The measured difference shrank by 39%. These are whole frames including CPU work.
+The two builds showed about 13,500 and 13,200 instances respectively, so the comparison
+includes some scene variation. Smaller tiles increased reported light resources from
+30.29 to 51.25 MB on High. See [light binning](presentation.md#dynamic-lights-clustered-forward-binned-on-the-gpu).
+
+As a control, the updated executable was also linked with a temporary version of
+`gpu_lights.cpp` that repacked the candidates into eight-slot blocks and used the
+previous compute shaders, dispatch and 64 px tiles. High took 37.99 ms (26.3 FPS,
+29.98 ms GPU wait) with the old lighting path and 33.88 ms with the new one. Both
+drew 7.31 M triangles. A separate static High screenshot at 1440 × 810 with
+`--time-of-day 23:00 --lights blue,head --camera 0,0,0,0,48,10000` and the same seed
+matched in every RGB channel between those two versions.
+
+### Earlier diagnosis
+
+Before live switching, changing presets after startup on High kept 4× MSAA.
+The 4× overrides below modeled that behavior. Enhanced lighting has its own switch
+(**F11** during play). Low disables light shadows but still lights surfaces around lamps.
 
 | Preset | Requested MSAA | Lighting | Frame (ms) | GPU wait (ms) | FPS |
 |---|---:|---|---:|---:|---:|
@@ -552,18 +598,9 @@ Both 4× enhanced runs drew 7.49 million scene triangles across roughly 13,500 v
 instances at native resolution. Shadow draws fell from 1,019 to 294 per frame on Low.
 Low still submitted up to 1,751 candidate surface lights. Switching to legacy lighting
 saved 12.12 ms of GPU wait at 4×. Keeping enhanced lighting and adding
-`--bloom 0 --fog 0 --wet 0` still took 28.08 ms of GPU wait (27.5 FPS). The
-clustered surface lighting path is a candidate for profiling. These runs
-measure the combined cost of several passes.
-
-```sh
-OE_SEED=2270017262 oe-viewer --sim --traffic --benchmark 3 --offscreen \
-  --size 3440x1372 --camera 0,0,0,0,48,34000 --graphics low --msaa 4 \
-  "$OE_GAME_DIR" "reference/mods/BFERF v1.0.2" mod:Maps/freeplay.e4m
-```
-
-Omit `--msaa 4` for the preset's startup value. Add `--lights legacy` or `--lights off`
-for the lighting comparisons. Those runs and the Low 4× baseline used the seed above.
+`--bloom 0 --fog 0 --wet 0` still took 28.08 ms of GPU wait (27.5 FPS).
+These measurements include several passes. The Low 4× baseline and lighting comparisons
+used the seed above with `--msaa 4`, adding `--lights legacy` or `--lights off` as indicated.
 Use separate launches with `--sim` because `--light-compare` changes the viewer's
 lighting mode while the simulation builds its own light frame.
 
