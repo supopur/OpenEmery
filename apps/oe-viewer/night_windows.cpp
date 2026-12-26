@@ -24,12 +24,16 @@ double ms_since(std::chrono::steady_clock::time_point t) {
 
 void NightWindows::begin(const MapStream& stream) {
     objects_ = stream.static_objects();
+    // Only closed houses get painted-window glow (not trees, street props, or open houses with interiors).
+    std::erase_if(objects_, [](const MapStream::StaticObject& o) {
+        return o.open_house || !o.prototype || !o.prototype->house || o.prototype->parts.empty();
+    });
     todo_.clear();
     next_ = 0;
     found_.clear();
     std::unordered_set<const Prototype*> seen;
     for (const MapStream::StaticObject& o : objects_) {
-        if (o.prototype && !o.prototype->parts.empty() && seen.insert(o.prototype).second) {
+        if (seen.insert(o.prototype).second) {
             todo_.push_back(o.prototype);
         }
     }
@@ -45,6 +49,9 @@ bool NightWindows::find(double budget_ms) {
         const Prototype* prototype = todo_[next_++];
         parts.clear();
         for (const PrototypePart& part : prototype->parts) {
+            if (part.door != 0 || part.ceiling || part.wheel || (part.child >= 0 && !part.child_instantiated)) {
+                continue;
+            }
             parts.push_back({part.model.get(), part.transform});
         }
         assets::ObjectOpenings openings = assets::find_object_openings(finder_, parts, kMaxWindowsPerPrototype);

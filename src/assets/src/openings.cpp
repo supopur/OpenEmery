@@ -20,13 +20,16 @@ namespace {
 
 constexpr std::uint32_t kMaxSide = 256; // textures are looked at no finer than this
 
-// sRGB colour of the texel, 0..1, box-averaged down to at most kMaxSide.
+// sRGB colour and alpha of the texel, 0..1, box-averaged down to at most kMaxSide.
 struct Small {
     std::uint32_t w = 0, h = 0;
-    std::vector<float> rgb; // w * h * 3
+    std::vector<float> rgba; // w * h * 4
     float lum(std::uint32_t x, std::uint32_t y) const {
-        const float* p = &rgb[(std::size_t{y} * w + x) * 3];
+        const float* p = &rgba[(std::size_t{y} * w + x) * 4];
         return 0.299f * p[0] + 0.587f * p[1] + 0.114f * p[2];
+    }
+    float alpha(std::uint32_t x, std::uint32_t y) const {
+        return rgba[(std::size_t{y} * w + x) * 4 + 3];
     }
 };
 
@@ -38,31 +41,36 @@ Small shrink(const model::Image& img) {
     const std::uint32_t f = std::max<std::uint32_t>(1, std::max(img.width, img.height) / kMaxSide);
     s.w = std::max<std::uint32_t>(1, img.width / f);
     s.h = std::max<std::uint32_t>(1, img.height / f);
-    s.rgb.assign(std::size_t{s.w} * s.h * 3, 0.0f);
+    s.rgba.assign(std::size_t{s.w} * s.h * 4, 0.0f);
     const float norm = 1.0f / (255.0f * static_cast<float>(f * f));
     for (std::uint32_t y = 0; y < s.h; ++y) {
         for (std::uint32_t x = 0; x < s.w; ++x) {
-            float acc[3] = {0, 0, 0};
+            float acc[4] = {0, 0, 0, 0};
             for (std::uint32_t j = 0; j < f; ++j) {
                 const std::uint8_t* row = &img.rgba[(std::size_t{y * f + j} * img.width + x * f) * 4];
                 for (std::uint32_t i = 0; i < f; ++i) {
                     acc[0] += row[i * 4];
                     acc[1] += row[i * 4 + 1];
                     acc[2] += row[i * 4 + 2];
+                    acc[3] += row[i * 4 + 3];
                 }
             }
-            float* o = &s.rgb[(std::size_t{y} * s.w + x) * 3];
+            float* o = &s.rgba[(std::size_t{y} * s.w + x) * 4];
             o[0] = acc[0] * norm;
             o[1] = acc[1] * norm;
             o[2] = acc[2] * norm;
+            o[3] = acc[3] * norm;
         }
     }
     return s;
 }
 
-// Glass: dark and not warm (neutral grey, green or blue), or somewhat lighter but clearly cool.
+// Glass: opaque, dark and not warm (neutral grey, green or blue), or somewhat lighter but clearly cool.
 bool is_glass(const float* p) {
-    const float r = p[0], g = p[1], b = p[2];
+    const float r = p[0], g = p[1], b = p[2], a = p[3];
+    if (a < 0.8f) {
+        return false; // transparent cutout (fence, foliage, see-through garage door), not painted glass
+    }
     const float lum = 0.299f * r + 0.587f * g + 0.114f * b;
     const float mx = std::max({r, g, b}), mn = std::min({r, g, b});
     const float sat = (mx - mn) / (mx + 1e-3f);
@@ -78,7 +86,7 @@ std::vector<TextureWindow> find_windows(const Small& s) {
     const std::uint32_t w = s.w, h = s.h;
     std::vector<std::uint8_t> glass(std::size_t{w} * h);
     for (std::size_t i = 0; i < glass.size(); ++i) {
-        glass[i] = is_glass(&s.rgb[i * 3]) ? 1 : 0;
+        glass[i] = is_glass(&s.rgba[i * 4]) ? 1 : 0;
     }
     std::vector<std::uint32_t> label(glass.size(), 0);
     std::vector<std::uint32_t> stack;
@@ -131,8 +139,11 @@ std::vector<TextureWindow> find_windows(const Small& s) {
             std::uint32_t ring_n = 0;
             const auto sample = [&](std::int64_t x, std::int64_t y) {
                 if (x >= 0 && y >= 0 && x < w && y < h) {
-                    ring += s.lum(static_cast<std::uint32_t>(x), static_cast<std::uint32_t>(y));
-                    ++ring_n;
+                    const auto ux = static_cast<std::uint32_t>(x), uy = static_cast<std::uint32_t>(y);
+                    if (s.alpha(ux, uy) >= 0.8f) {
+                        ring += s.lum(ux, uy);
+                        ++ring_n;
+                    }
                 }
             };
             for (std::int64_t x = std::int64_t{bx0} - 2; x <= std::int64_t{bx1} + 2; ++x) {

@@ -1080,7 +1080,7 @@ std::vector<MapStream::StaticObject> MapStream::static_objects() const {
     std::vector<StaticObject> out;
     out.reserve(scenery_.size());
     for (const Scenery& s : scenery_) {
-        out.push_back({s.id, s.prototype, s.world});
+        out.push_back({s.id, s.prototype, s.world, s.open_house});
     }
     return out;
 }

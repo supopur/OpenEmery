@@ -40,6 +40,7 @@ if(TARGET oe_assets)
       assets/test_person_scale.cpp
       assets/test_baked_mesh.cpp
       assets/test_material_maps.cpp
+      assets/test_openings.cpp
   )
 endif()
 

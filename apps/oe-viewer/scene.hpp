@@ -288,6 +288,7 @@ class MapStream {
         std::uint32_t id = 0; // MapObject::id
         const Prototype* prototype = nullptr; // kept alive by the loader
         Mat4 world;
+        bool open_house = false;
     };
     std::vector<StaticObject> static_objects() const;
     // Also keeps the instances of these map objects (ids), like named ones, so that the

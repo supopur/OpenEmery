@@ -473,7 +473,9 @@ Built, in the better look (`--lights enhanced`, the default) with `--night-windo
 
 - **Which windows.** The original's buildings have no glass: windows are painted into the facade
   texture. The window finder that fire uses (`assets::OpeningFinder`, `src/assets/openings.hpp`,
-  [Fire](#fire) "Openings") lists every window of every building prototype once per map load
+  [Fire](#fire) "Openings") lists every window of every closed house prototype (`Prototype::house`
+  and not `OpenHouse`, skipping doors, ceilings, wheels, uninstantiated child parts, and transparent
+  cutout texels) once per map load
   (`apps/oe-viewer/night_windows.cpp`: a few milliseconds a frame while it works, at once for
   screenshots); each placed building gets the list moved to its place. Doors stay dark: an opening
   whose sill is within 0.8 m of the building's foot and which is more than 1.2 m tall is a door
