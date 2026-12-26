@@ -792,3 +792,56 @@ TEST_CASE("BFERF: DLK crew board from the cab side, climb out and pack up to dri
     CAPTURE(start->y);
     CHECK(game.position(truck).x > start->x + 200);
 }
+
+TEST_CASE("BFERF: rescue dog follows the handler, searches, returns and boards the van" *
+          doctest::skip(!has_mod("BFERF v1.0.2"))) {
+    FreePlay game;
+    REQUIRE(game.start("BFERF v1.0.2"));
+    auto& sim = *game.sim;
+    const auto& world = sim.world();
+    const auto& roads = sim.roads().nodes();
+    const auto start = std::ranges::find_if(roads, [&](Vec3 at) {
+        return sim.grid().line_passable(MoverClass::Squad, at - Vec3{600, 0, 0}, at + Vec3{1900, 0, 0});
+    });
+    REQUIRE(start != roads.end());
+    const auto van = game.spawn(ObjectKind::Vehicle,
+                                "mod:Prototypes/Vehicles/__RD_LANDKREIS/RHuF_BFE_RD_559_1.e4p",
+                                "51_59_01", kNoObject, start->x, start->y);
+    constexpr auto crew = "mod:Prototypes/Persons/__ Bieberfelde/RHF_JUH.e4p";
+    const auto handler = game.spawn(ObjectKind::Person, crew, "51_59_01", van, 400, 0);
+    constexpr auto rescue = "mod:Prototypes/Persons/Ambulance/rescuedog.e4p";
+    const auto dog = game.spawn(ObjectKind::Person, rescue, "51_59_01", van, 0, 0);
+    const auto second = game.spawn(ObjectKind::Person, rescue, "51_59_01", van, 0, 0);
+    REQUIRE(sim.persons().find(dog));
+    REQUIRE(sim.persons().find(dog)->rescue_dog);
+    sim.execute(cmd::SetMaxTransports{van, 2});
+    sim.execute(cmd::AddTransport{van, dog});
+    sim.execute(cmd::AddTransport{van, second});
+    REQUIRE(world.mover(dog)->vehicle == van);
+    REQUIRE(game.order("GetDog", handler, van, {dog}));
+    REQUIRE_FALSE(world.mover(dog)->vehicle);
+    REQUIRE(world.mover(handler)->linked == dog);
+    REQUIRE(sim.persons().find(handler)->leading == dog);
+    REQUIRE(sim.persons().find(dog)->led_by == handler);
+    CHECK(world.mover(second)->vehicle == van);
+    CHECK(has_command(sim, handler, "SendDog"));
+    CHECK(has_command(sim, handler, "CallDog"));
+    CHECK(has_command(sim, handler, "RemDog"));
+    const Vec3 goal = game.position(van) + Vec3{900, 0, 0};
+    REQUIRE(game.order_ground("MoveTo", handler, goal));
+    CHECK(distance_xy(game.position(handler), goal) < 150);
+    CHECK(distance_xy(game.position(dog), goal) < 250);
+
+    const auto victim = game.spawn(ObjectKind::Person, crew, "victim", van, 1800, 0);
+    sim.execute(cmd::InjurePerson{victim, InjuryReason::Shot});
+    REQUIRE(game.order("SendDog", handler, handler, {dog}));
+    CHECK_FALSE(sim.persons().find(handler)->leading);
+    CHECK(distance_xy(game.position(dog), game.position(victim)) < 300);
+    REQUIRE(game.order("CallDog", handler, handler, {dog}));
+    CHECK(sim.persons().find(handler)->leading == dog);
+    REQUIRE(game.order("RemDog", handler, van, {dog}));
+    CHECK(world.mover(dog)->vehicle == van);
+    CHECK(world.mover(van)->transports.size() == 2);
+    CHECK_FALSE(sim.persons().find(handler)->leading);
+    CHECK_FALSE(sim.persons().find(dog)->led_by);
+}

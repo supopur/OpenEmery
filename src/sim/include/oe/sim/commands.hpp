@@ -936,8 +936,8 @@ struct AttachObject {
     ObjectId person;
     bool on = true;
 };
-// `object` calls a rescue dog: `dog` if it is free, else the nearest free one; the dog runs
-// to the caller and is linked to it (Mover::linked).
+// Call a specific rescue dog, or the nearest free one when `dog` is empty.
+// Once it reaches the handler the pair walk together until released or loaded.
 struct CallDog {
     ObjectId object;
     ObjectId dog;

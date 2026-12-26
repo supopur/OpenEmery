@@ -901,6 +901,25 @@ The simulation and script tests cover these rules. With `OE_GAME_DIR`,
 the ABC protection test uses the game's two firefighter prototypes,
 vehicle catalogue and `EnterCar` and `GoHome` scripts.
 
+## Rescue dogs
+
+A handler can call a specific free rescue dog. Calling on the handler selects
+the nearest free dog. When the dog arrives, the handler leads it through the
+same two-way link that scripts query with `IsLinkedWithPerson` and
+`GetArrested`. The dog stays unarrested. It walks beside the handler at the
+same speed and heading. The 60-unit side offset is an estimate.
+
+`SendDog` queues a release on the handler and a search on the dog. If the
+dog acts first it waits for the release. The current search runs to the
+nearest injured person on the ground within 4,000 units. That range and
+target choice are approximations. Recall brings the dog back to heel.
+Loading the dog into a transport seat or injuring either partner breaks
+the link.
+
+With BFERF installed, the script test takes one dog out of the two-dog van,
+moves its handler, sends it to a casualty, recalls it and loads it again
+using [the mod's commands](legacy/scripts-bferf.md#gamecommandhundscript).
+
 ## Behaviour and fleeing
 
 Scripts steer persons through `Person::SetBehaviour`, `SetFleeing`, `SetEscapePath`,

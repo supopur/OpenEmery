@@ -188,6 +188,44 @@ TEST_CASE("sim mission: population, injuries and deaths use distinct filters") {
     CHECK(sim.mission_counter("Contaminated Persons") == 0);
 }
 
+TEST_CASE("sim mission: a rescue dog can only be recalled by one handler at a time") {
+    SimSetup setup;
+    auto& dog = setup.units["dog"].person.emplace();
+    dog.role = static_cast<int>(PersonRole::Squad);
+    dog.rescue_dog = true;
+    Simulation sim(setup);
+    const auto spawn = [&](const char* proto, float x) {
+        const auto id = sim.world().next_id();
+        sim.execute(cmd::Spawn{ObjectKind::Person, proto, "", {x, 0, 0}, 0, kHostPlayer});
+        return id;
+    };
+    const auto first = spawn("", 0);
+    const auto second = spawn("", 100);
+    const auto a = spawn("dog", 50);
+    const auto b = spawn("dog", 200);
+    sim.execute(cmd::CallDog{first, a});
+    sim.tick();
+    REQUIRE(sim.persons().find(first)->leading == a);
+    CHECK(sim.mission_counter("Free rescue dogs") == 1);
+
+    // A specific call cannot take another handler's dog or substitute a different one.
+    sim.execute(cmd::CallDog{second, a});
+    sim.tick();
+    CHECK_FALSE(sim.persons().find(second)->leading);
+    CHECK(sim.persons().find(a)->led_by == first);
+    sim.execute(cmd::CallDog{second, kNoObject});
+    sim.tick();
+    CHECK(sim.persons().find(second)->leading == b);
+    CHECK(sim.mission_counter("Free rescue dogs") == 0);
+
+    sim.execute(cmd::InjurePerson{a, InjuryReason::Shot});
+    sim.tick();
+    CHECK_FALSE(sim.world().mover(first)->linked);
+    CHECK_FALSE(sim.persons().find(first)->leading);
+    CHECK_FALSE(sim.persons().find(a)->led_by);
+    CHECK(sim.mission_counter("Free rescue dogs") == 0);
+}
+
 TEST_CASE("sim mission: person availability filters hidden actors and distinguishes rescue dogs") {
     auto map = test::flat_map();
     map.groups = {{"info", {"message"}}};

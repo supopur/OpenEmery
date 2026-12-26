@@ -3976,7 +3976,8 @@ bool Simulation::start_action(Mover& m, Action& a) {
         return !inside && me && me->leading;
     }
     case Action::Type::CallDog:
-        return !inside && !m.linked && (dog_is_free(a.other) || nearest_free_dog(pos) != kNoObject);
+        if (!a.other) a.other = nearest_free_dog(pos);
+        return !inside && !m.linked && a.other != m.id && dog_is_free(a.other);
     case Action::Type::DogSearch: {
         // Runs to the nearest casualty that is still on the ground (likely: the original's dogs
         // find the trapped by smell; here the injured within kDogSearchRange).
@@ -6891,6 +6892,15 @@ void Simulation::update(Mover& m) {
         a.type != Action::Type::ShowHide) {
         if (const PersonState* p = persons_.find(m.id);
             p && (p->injured || p->carried_by || p->led_by || p->arrest_by || p->gave_up > 0)) {
+            // SendDog queues the handler's release and the dog's search together. The dog
+            // may tick first, while it is still walking at heel.
+            if (a.type == Action::Type::DogSearch && p->led_by) {
+                const Mover* handler = world_.mover(p->led_by);
+                if (handler && !handler->actions.empty() &&
+                    handler->actions.front().type == Action::Type::Release) {
+                    return;
+                }
+            }
             finish_action(m, false); // lying injured, carried, held or given up: no walking, no work
             return;
         }
@@ -7717,15 +7727,10 @@ void Simulation::update_idle_doctors() {
 bool Simulation::dog_is_free(ObjectId dog) const {
     const PersonState* p = dog ? persons_.find(dog) : nullptr;
     const Mover* dm = p ? world_.mover(dog) : nullptr;
-    if (!p || !p->rescue_dog || p->injured || p->carried_by || !dm || dm->vehicle) {
-        return false;
-    }
-    for (const Mover& o : world_.movers()) {
-        if (o.linked == dog) {
-            return false;
-        }
-    }
-    return true;
+    constexpr std::uint32_t kHiddenObject = 1u << 13;
+    return p && p->rescue_dog && !p->injured && !p->dead && !p->carried_by && !p->arrested && !p->led_by &&
+           dm && !dm->vehicle && !(world_.flags(dm->slot) & (kHidden | kUnplaced)) &&
+           !(object_flags(dog) & kHiddenObject);
 }
 
 ObjectId Simulation::nearest_free_dog(Vec3 from) const {
@@ -7752,20 +7757,16 @@ ObjectId Simulation::attached_to(ObjectId object) const {
 // The caller whistles: a free rescue dog runs to it and is linked once it is there.
 void Simulation::call_dog_step(Mover& m, Action& a) {
     const Vec3 pos = world_.position(m.slot);
-    if (m.linked || (a.value -= dt_) <= 0) {
+    PersonState* handler = persons_.find(m.id);
+    if (!handler || m.linked || (a.value -= dt_) <= 0 || !dog_is_free(a.other)) {
         finish_action(m, false);
         return;
     }
-    if (!dog_is_free(a.other)) {
-        a.other = nearest_free_dog(pos);
-        a.mode = 0;
-    }
-    Mover* dm = a.other ? world_.mover(a.other) : nullptr;
-    if (!dm) {
-        finish_action(m, false);
-        return;
-    }
+    Mover* dm = world_.mover(a.other);
     if (distance_xy(world_.position(dm->slot), pos) <= kPersonReach * 1.5f) {
+        // The script's GetArrested and Release use the same two-way link as an escort.
+        handler->leading = a.other;
+        persons_.find(a.other)->led_by = m.id;
         m.linked = a.other;
         dm->actions.clear();
         dm->route.clear();
@@ -8240,14 +8241,15 @@ void Simulation::write_pose(const Mover& m, ObjectState& s) const {
 }
 
 void Simulation::write_person_pose(const PersonState& p, PoseState& pose) const {
-    if (p.led_by) {
+    // A dog walks beside its handler. Neither actor uses the prisoner escort pose.
+    if (p.led_by && !p.rescue_dog) {
         set_bit(pose, kPoseLed);
         pose.other = p.led_by; // it does nothing else while held
     }
     if (p.carried_by && stretcher_teams_.contains(p.carried_by)) {
         set_bit(pose, kPoseStretcher);
     }
-    if (p.leading) {
+    if (const auto* held = p.leading ? persons_.find(p.leading) : nullptr; held && !held->rescue_dog) {
         set_bit(pose, kPoseLeading);
         if (!pose.other) {
             pose.other = p.leading;

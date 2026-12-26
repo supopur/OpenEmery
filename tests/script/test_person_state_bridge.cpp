@@ -203,7 +203,10 @@ int CallDog()
 
 int Search()
 {
-    Person d(Find("dog"));
+    Person p(Find("medic"));
+    Person d = p.GetArrested();
+    if (!p.IsLinkedWithPerson() || !d.IsValid() || !d.IsRescueDog() || d.IsArrested()) return -1;
+    p.PushActionRelease(ACTION_NEWLIST);
     d.PushActionDogSearch(ACTION_NEWLIST);
     d.PushActionDogDig(ACTION_APPEND, 2.0f);
     return 1;
@@ -279,8 +282,9 @@ TEST_CASE("script: CanEnterDekonP checks commands and companions independently o
 
 TEST_CASE("script: a rescue dog is called, searches and digs") {
     Simulation sim(person_setup());
-    const ObjectId medic = spawn(sim, ObjectKind::Person, "medic.e4p", "medic", {0, 0, 0});
+    // The dog's search must survive a tick before the handler processes Release.
     const ObjectId dog = spawn(sim, ObjectKind::Person, "rescuedog.e4p", "dog", {1500, 0, 0});
+    const ObjectId medic = spawn(sim, ObjectKind::Person, "medic.e4p", "medic", {0, 0, 0});
     const ObjectId victim = spawn(sim, ObjectKind::Person, "medic.e4p", "medic2", {0, 1500, 0});
 
     vfs::Vfs empty_vfs;
@@ -299,14 +303,27 @@ TEST_CASE("script: a rescue dog is called, searches and digs") {
     CHECK(distance_xy(pos(sim, dog), pos(sim, medic)) < 300);
     CHECK(call_int(*host, *sid, "NoDog") == 0); // led now
 
-    // Free again: searches (nobody injured: the action is dropped), then with a casualty.
-    sim.execute(cmd::MoveTo{dog, {1500, 0, 0}});
+    sim.execute(cmd::MoveTo{medic, {1000, 0, 0}});
+    for (int i = 0; i < 20 * 10; ++i) sim.tick();
+    CHECK(pos(sim, dog).x > 800);
+    CHECK(distance_xy(pos(sim, dog), pos(sim, medic)) < 100);
+    Snapshot snap;
+    sim.write_snapshot(snap);
+    REQUIRE(snap.find(medic));
+    REQUIRE(snap.find(dog));
+    CHECK((snap.find(medic)->pose.bits & kPoseLeading) == 0);
+    CHECK((snap.find(dog)->pose.bits & kPoseLed) == 0);
+
+
     sim.execute(cmd::InjurePerson{victim, InjuryReason::Shot});
     CHECK(call_int(*host, *sid, "Search") == 1);
     for (int i = 0; i < 20 * 30; ++i) {
         sim.tick();
     }
     CHECK(distance_xy(pos(sim, dog), pos(sim, victim)) < 300);
+    CHECK_FALSE(sim.world().mover(medic)->linked);
+    CHECK_FALSE(sim.persons().find(dog)->led_by);
+    CHECK(call_int(*host, *sid, "NoDog") == 1);
 }
 
 TEST_CASE("script: resistance, forced contamination and a DekonP treatment cycle") {

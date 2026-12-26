@@ -152,6 +152,11 @@ Vec3 Simulation::hold_point(const Mover& officer) const {
     const ArrestRules& r = setup_.arrest;
     const Vec3 at = world_.position(officer.slot);
     const float c = std::cos(officer.heading), s = std::sin(officer.heading);
+    const auto* held = officer.linked ? persons_.find(officer.linked) : nullptr;
+    if (held && held->rescue_dog) {
+        constexpr float side = 60; // at heel, clear of the handler's feet
+        return {at.x - s * side, at.y + c * side, at.z};
+    }
     return {at.x + c * r.hold_forward - s * r.hold_side, at.y + s * r.hold_forward + c * r.hold_side, at.z};
 }
 
@@ -593,11 +598,11 @@ void Simulation::update_struggles() {
         if (!p.led_by) {
             continue;
         }
-        // Held people (arrested, linked) stand in front of their officer; one that cannot (the
-        // officer is hurt, inside a vehicle or gone) is let go.
+        // Release the companion when the leader can no longer escort it or the dog is hurt.
         Mover* om = world_.mover(p.led_by);
         const PersonState* op = persons_.find(p.led_by);
-        if (!om || !op || op->injured || (om->vehicle && !in_basket(*om))) {
+        if (!om || !op || op->injured || (om->vehicle && !in_basket(*om)) ||
+            (p.rescue_dog && (p.injured || p.dead))) {
             if (om) {
                 release_led(*om, false);
             } else {
