@@ -188,3 +188,78 @@ TEST_CASE("script: an animation on a moving object shows as its current animatio
     CHECK(snap.child_states[0].on == std::vector<std::int32_t>{0});
     CHECK(snap.child_states[0].off == std::vector<std::int32_t>{1});
 }
+
+TEST_CASE("script: IsAnimationFinished, UnitsToMeters, ExistsAccessibleHouse and ExistsCutableObject") {
+    SimSetup setup = anim_setup();
+    model::UnitPrototype house;
+    house.doors.push_back({{0, -40, 0}, model::DoorUse::Person, false});
+    setup.units["house.e4p"] = house;
+    Simulation sim(setup);
+    spawn(sim, ObjectKind::Vehicle, "plane.e4p", "plane", {0, 0, 0});
+
+    vfs::Vfs vfs;
+    auto host_res = LegacyScriptHost::create(vfs);
+    REQUIRE(host_res);
+    auto host = std::move(*host_res);
+    host->set_simulation(&sim);
+
+    const char* script = R"(
+int CheckAnimFinished()
+{
+    GameObject invalid;
+    if (!invalid.IsAnimationFinished()) return -1;
+    GameObjectList l = Game::GetGameObjects("plane");
+    GameObject *o = l.GetObject(0);
+    if (!o || !o->IsAnimationFinished()) return -2;
+    o->SetAnimation("open");
+    if (o->IsAnimationFinished()) return -3;
+    o->StopAnimation();
+    if (!o->IsAnimationFinished()) return -4;
+    o->PushActionSwitchAnim(ACTION_NEWLIST, "open");
+    if (o->IsAnimationFinished()) return -5;
+    return 1;
+}
+
+int CheckUnitsAndQueries()
+{
+    float m = Game::UnitsToMeters(50.0f);
+    float u = Game::MetersToUnits(2.0f);
+    if (m < 0.999f || m > 1.001f) return -1;
+    if (u < 99.9f || u > 100.1f) return -2;
+    if (Game::ExistsCutableObject()) return -3;
+    if (Game::ExistsAccessibleHouse()) return -4;
+    return 1;
+}
+
+int CheckCutableAndHide()
+{
+    GameObjectList l = Game::GetGameObjects("plane");
+    GameObject *o = l.GetObject(0);
+    o->SetFlags(OF_CUTABLE);
+    if (!Game::ExistsCutableObject()) return -1;
+    o->Hide();
+    if (Game::ExistsCutableObject()) return -2;
+    return 1;
+}
+
+int CheckHouseAndHide()
+{
+    if (!Game::ExistsAccessibleHouse()) return -1;
+    GameObjectList l = Game::GetGameObjects("house1");
+    GameObject *h = l.GetObject(0);
+    h->Hide();
+    if (Game::ExistsAccessibleHouse()) return -2;
+    return 1;
+}
+)";
+
+    auto sid = host->load_source("anim_queries.script", script);
+    REQUIRE(sid);
+    CHECK(call_int(*host, *sid, "CheckAnimFinished") == 1);
+    sim.tick(); // completes instant SwitchAnim
+    CHECK(call_int(*host, *sid, "CheckUnitsAndQueries") == 1);
+    CHECK(call_int(*host, *sid, "CheckCutableAndHide") == 1);
+
+    spawn(sim, ObjectKind::OpenHouse, "house.e4p", "house1", {200, 0, 0});
+    CHECK(call_int(*host, *sid, "CheckHouseAndHide") == 1);
+}

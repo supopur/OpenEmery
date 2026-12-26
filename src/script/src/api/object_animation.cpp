@@ -163,6 +163,22 @@ bool GameObject::IsCurrentAnimation(const char* name) {
     return false;
 }
 
+bool GameObject::IsAnimationFinished() const {
+    const Bound b = bind(*this);
+    if (!b) {
+        return true;
+    }
+    const sim::Mover* m = b.sim->world().mover(b.id);
+    if (m && !m->actions.empty() && m->actions.front().type == sim::Action::Type::SwitchAnim) {
+        return false;
+    }
+    const auto& anim = b.sim->world().anim_state(b.id);
+    if (!anim.animation.empty() && anim.playing) {
+        return false;
+    }
+    return true;
+}
+
 // **likely**: an action that shows the clip; without a time like SwitchAnim (done at once, a one-shot
 // clip plays once). With a time (Mission 16: "usescissors", 7 s) the action lasts that long and the
 // person's own clip comes back afterwards (cmd::SwitchAnim::duration). The last flag (BFERF passes

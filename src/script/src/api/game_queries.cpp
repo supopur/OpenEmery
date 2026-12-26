@@ -189,4 +189,53 @@ int GetTimeSpeed() {
     return s ? static_cast<int>(s->day_speed()) : 1;
 }
 
+float UnitsToMeters(float units) {
+    return units * 0.02f;
+}
+
+float MetersToUnits(float meters) {
+    return meters * 50.0f;
+}
+
+bool ExistsAccessibleHouse() {
+    const sim::Simulation* s = bridge::simulation();
+    if (!s) {
+        return false;
+    }
+    const sim::World& w = s->world();
+    for (std::uint32_t slot = 0; slot < w.size(); ++slot) {
+        if (w.kind(slot) != sim::ObjectKind::OpenHouse || (w.flags(slot) & sim::kHidden) != 0) {
+            continue;
+        }
+        const sim::ObjectId id = w.id(slot);
+        const auto* u = s->unit(id);
+        if (!u || !u->has_ground_entrance()) {
+            continue;
+        }
+        if (s->fire().max_energy(id) > 0.0f && s->fire().energy(id) <= 0.0f) {
+            continue;
+        }
+        return true;
+    }
+    return false;
+}
+
+bool ExistsCutableObject() {
+    const sim::Simulation* s = bridge::simulation();
+    if (!s) {
+        return false;
+    }
+    const sim::World& w = s->world();
+    for (std::uint32_t slot = 0; slot < w.size(); ++slot) {
+        if ((w.flags(slot) & sim::kHidden) != 0) {
+            continue;
+        }
+        const sim::ObjectId id = w.id(slot);
+        if ((s->object_flags(id) & OF_CUTABLE) != 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 } // namespace oe::legacy_api::Game

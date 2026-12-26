@@ -30,8 +30,6 @@ void FireObject::SetMaterial(const char*) {}
 void FireObject::Small() {}
 void FireObject::StopLarge() {}
 void FireObject::StopSmall() {}
-float Game::MetersToUnits(float) { return 0; }
-float Game::UnitsToMeters(float) { return 0; }
 void Game::PrintObjectText(Actor&, const char*) {}
 void Game::ScheduleMissionStart(int, bool) {}
 void Game::PlayEmitter(const char*, const Vector&) {}
@@ -40,8 +38,6 @@ bool Game::CollectObstaclesOnPath(const char*, GameObjectList&) { return false; 
 bool Game::ExistsFreeDLKInstallPosition() { return false; }
 bool Game::ExistsCoolableobject() { return false; }
 bool Game::ExistsExtinguishableObject() { return false; }
-bool Game::ExistsAccessibleHouse() { return false; }
-bool Game::ExistsCutableObject() { return false; }
 bool Game::ExistsLockedHouse() { return false; }
 bool Game::ExistsAskablePerson() { return false; }
 bool Game::ExistsFreeDLK() { return false; }
@@ -69,7 +65,6 @@ float Game::GetTimeActivePlayerSwitchMP() { return 0; }
 void Game::SetTimeActivePlayerSwitchMP(float) {}
 bool Game::IsPositionAcceptable(Vector) { return false; }
 ActionCallback::ActionCallback() {}
-bool GameObject::IsAnimationFinished() const { return false; }
 void GameObject::ComputePlacement(float&, float&, float&) {}
 void GameObject::SetRotationPutInXY(float, float, float, float, float, float, float, float, float) {}
 void GameObject::GetModelPosition(float&, float&, float&) {}

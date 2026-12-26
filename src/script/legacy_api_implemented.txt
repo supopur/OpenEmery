@@ -441,6 +441,10 @@ Game::IsFreeplay()
 Game::GetTime(int&,int&,int&)
 Game::SetTime(int,int,int)
 Game::GetGameString(const char*,char*,int)
+Game::UnitsToMeters(float)
+Game::MetersToUnits(float)
+Game::ExistsAccessibleHouse()
+Game::ExistsCutableObject()
 
 # Unit kind queries (api/unit_kinds.cpp)
 Vehicle::IsFirefighter() const
@@ -746,6 +750,7 @@ GameObject::SetAnimationTime(float,bool)
 GameObject::StopAnimation()
 GameObject::HasAnimation(const char*)
 GameObject::IsCurrentAnimation(const char*)
+GameObject::IsAnimationFinished() const
 GameObject::PushActionInterruptAnim(ActionInsertMode,const char*)
 GameObject::PushActionInterruptAnim(ActionInsertMode,const char*,float,bool)
 GameObject::SetChildEnabled(const char*,bool)
