@@ -125,17 +125,32 @@ TEST_CASE("sim pursuit: people out of a getaway run on while a unit is near, and
     // An officer of the player's arrives on foot and goes to arrest it.
     const Vec3 at = s.world().position(s.world().slot(crook));
     const ObjectId officer = s.world().next_id();
-    s.submit(cmd::Spawn{ObjectKind::Person, "cop.e4p", "", at + Vec3{-400, 0, 0}, 0, PlayerId{1}});
+    Vec3 start = at + Vec3{-400, 0, 0};
+    bool long_chase = false;
+    SUBCASE("intercept from the side") {}
+    SUBCASE("follow from behind through the end of the first flight") {
+        // Stay inside the 1500-unit notice radius, with enough of a head
+        // start to observe continued flight before the faster officer arrives.
+        const auto from_car = at - s.world().position(s.world().slot(getaway));
+        const auto distance = std::hypot(from_car.x, from_car.y);
+        REQUIRE(distance > 0);
+        start = at - from_car * (1000.f / distance);
+        start.z = s.ground_height(start.x, start.y);
+        long_chase = true;
+    }
+    s.submit(cmd::Spawn{ObjectKind::Person, "cop.e4p", "", start, 0, PlayerId{1}});
     s.tick();
     s.submit(cmd::Arrest{officer, crook, false, ActionInsert::NewList});
-    float ran_late = 0;
+    float ran_late = 0, travelled = 0;
     Vec3 last = s.world().position(s.world().slot(crook));
     int tick = 0;
     for (; tick < 20 * 90 && !s.persons().find(crook)->led_by; ++tick) {
         s.tick();
         const Vec3 p = s.world().position(s.world().slot(crook));
+        const auto step = std::hypot(p.x - last.x, p.y - last.y);
+        travelled += step;
         if (tick >= 20 * 10 && tick < 20 * 15) {
-            ran_late += std::hypot(p.x - last.x, p.y - last.y);
+            ran_late += step;
         }
         last = p;
         if (!s.persons().find(crook)->led_by) {
@@ -143,8 +158,14 @@ TEST_CASE("sim pursuit: people out of a getaway run on while a unit is near, and
         }
     }
     CAPTURE(tick);
-    CHECK(tick > 20 * 15);     // it ran for more than one stretch
-    CHECK(ran_late > 500);     // and was still running 10 to 15 s after the officer set off
+    if (long_chase) {
+        CHECK(tick > 20 * 15);
+        CHECK(travelled > 4000); // continued beyond the original flight range
+        CHECK(ran_late > 500); // still running 10 to 15 s after the officer set off
+    } else {
+        CHECK(tick < 20 * 15);
+        CHECK(std::hypot(last.x - at.x, last.y - at.y) > 500);
+    }
     CHECK(s.persons().find(crook)->led_by == officer); // caught in the end
 }
 

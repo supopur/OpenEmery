@@ -1400,9 +1400,10 @@ resists. Each resistance raises `ArrestResisted` (`GetInt()` = the outcome).
 
 **A suspect on the run** (it fled from the arrest, or bailed out of a getaway: `PersonState::fleeing`
 or a `Flee` action) is chased: the officer runs at `chase_run_factor` (2.4) times its walking speed,
-updates its route every ten ticks (half a second at 20 Hz) after moving, and
-catches the suspect when it is within reach,
-running or not (its flight stops there and the arrest goes on as for one standing). It gives up
+checks the route every ten ticks (half a second at 20 Hz) after moving, and
+catches the suspect within reach. The arrest stops the flight. The pursuit
+tests cover a side interception and a chase from behind where the suspect
+keeps running beyond the first 4000 units. The officer gives up
 (`ArrestFailed` Escaped) only once the suspect is `lose_range` (3500) away. `max_tries` counts only
 for a suspect that walks off. (Until 2026-12-21 the officer walked to where the suspect had been
 and gave up after `max_tries` such walks, about 5 s behind a running suspect.)
