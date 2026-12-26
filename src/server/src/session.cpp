@@ -863,7 +863,7 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
         if (!path.empty()) more.push_back(path);
     }
     if (!compat.deployed_jumppad.empty()) more.push_back(compat.deployed_jumppad);
-    setup.units = codec::legacy::unit_prototypes(read, *map, seats, more);
+    setup.units = codec::legacy::unit_prototypes(read, *map, seats, more, compat.rotor_animations);
     if (auto pad = setup.units.find(lower_ascii(compat.deployed_jumppad)); pad != setup.units.end())
         pad->second.jumppad = true;
     if (setup.freeplay) {
@@ -972,13 +972,14 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     }
     // Units that scripts make from prototypes named at run time (the mods' station
     // vehicles come from game strings).
-    setup.load_prototype = [&vfs, seats, places = compat.default_transports](const std::string& path) {
+    setup.load_prototype = [&vfs, seats, places = compat.default_transports,
+                            rotor = compat.rotor_animations](const std::string& path) {
         auto made = codec::legacy::prototype_data(
             [&vfs](const std::string& p) -> std::optional<Bytes> {
                 auto data = vfs.read(p);
                 return data ? std::optional<Bytes>(std::move(*data)) : std::nullopt;
             },
-            path, seats);
+            path, seats, rotor);
         if (made.unit) apply_default_transports(*made.unit, places);
         return made;
     };

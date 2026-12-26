@@ -177,12 +177,13 @@ constexpr float kRoadReach = 4000;       // how far a vehicle looks for a road t
 constexpr std::uint32_t kGridBudget = 150000; // cells a walk search may expand
 // Use the mounted model's timeline, with stock estimates for name-only prototypes.
 // Use the service fleet's timings when a prototype declares a matching clip.
-float rotor_wait(const model::UnitPrototype* unit, std::int32_t role, bool starting) {
+float rotor_wait(const model::UnitPrototype* unit, std::int32_t role, bool starting,
+                 const model::RotorAnimations& clips) {
     if (unit) {
         const float seconds = starting ? unit->rotor_start_seconds : unit->rotor_stop_seconds;
         if (seconds > 0 && std::isfinite(seconds)) return seconds;
     }
-    if (!unit || std::ranges::find(unit->animations, starting ? "start" : "stop") == unit->animations.end())
+    if (!unit || std::ranges::find(unit->animations, starting ? clips.start : clips.stop) == unit->animations.end())
         return 0.5f;
     if (starting) return 3;
     namespace vt = model::vehicle_type;
@@ -3938,7 +3939,7 @@ bool Simulation::start_action(Mover& m, Action& a) {
         if (helicopter && pos.z <= landing_height(pos) + kHeliGroundClearance &&
             (!a.land || distance_xy(pos, a.target) > 1)) {
             a.phase = kFlightStarting;
-            a.timer = rotor_wait(unit(m.id), role, true);
+            a.timer = rotor_wait(unit(m.id), role, true, setup_.compat.rotor_animations);
             m.speed = 0;
         } else {
             a.phase = kFlightCruising;
@@ -7147,7 +7148,7 @@ void Simulation::update(Mover& m) {
         if (!fly(m, a)) break;
         if (a.phase == kFlightDescending) {
             a.phase = kFlightStopping;
-            a.timer = rotor_wait(unit(m.id), role, false);
+            a.timer = rotor_wait(unit(m.id), role, false, setup_.compat.rotor_animations);
         } else {
             finish_action(m, a.phase != kFlightGoAround);
         }

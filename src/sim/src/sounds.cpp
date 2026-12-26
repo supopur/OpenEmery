@@ -170,8 +170,9 @@ void Simulation::update_sounds() {
             if (volume != 1.f) apply(CommandMessage{kSystemPlayer, cmd::SetSoundVolume{m.rotor_sound, volume}});
         };
         if (m.rotor != next) {
-            const char* clip = next == Phase::Starting ? "start" : next == Phase::Stopping ? "stop"
-                                  : next == Phase::Flying ? "fly" : "still";
+            const auto& clips = setup_.compat.rotor_animations;
+            const auto& clip = next == Phase::Starting ? clips.start : next == Phase::Stopping ? clips.stop
+                                  : next == Phase::Flying ? clips.loop : clips.idle;
             const auto& current = world_.anim_state(m.id).animation;
             if (current.empty() || m.rotor_animation) {
                 apply(CommandMessage{kSystemPlayer, cmd::SetObjectAnimation{m.id, cmd::AnimOp::Play, clip}});

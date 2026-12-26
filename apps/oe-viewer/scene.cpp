@@ -1238,11 +1238,13 @@ Mat4 Scene::Part::door_pose(const Mat4& rest) const {
 
 void MapStream::pose_object(drivers::Renderer& renderer, Scene& scene, std::uint32_t id,
                             const std::string& animation, double elapsed) {
+    if (!loader_) return;
+    const auto& rotor = loader_->compat().rotor_animations;
     const auto pose = [&](render::InstanceSet::Id instance, const CpuModel& model) {
         if (model.mesh.morph_animations.empty()) return;
         for (const auto& clip : model.mesh.morph_animations) {
             if (clip.keys.empty() || !same_name(clip.name, animation)) continue;
-            const bool loop = same_name(animation, "fly");
+            const bool loop = same_name(animation, rotor.loop);
             const double duration = render::morph_duration_ms(clip) -
                                     (loop ? 0 : clip.keys.back().duration_ms);
             const double phase = duration > 0 ? elapsed * 1000 / duration : 0;
@@ -1257,7 +1259,7 @@ void MapStream::pose_object(drivers::Renderer& renderer, Scene& scene, std::uint
             if (!part.morph_assets) continue;
             // A helicopter's rotor can be a named attachment. Leave doors
             // and other independent attachments on their own timelines.
-            if (render::follows_object_animation(part.model->mesh, !part.attachment.empty()))
+            if (render::follows_object_animation(part.model->mesh, !part.attachment.empty(), rotor))
                 pose(part.id, *part.model);
         }
     } else if (const auto it = stationary_.find(id); it != stationary_.end() && it->second.first) {
@@ -1265,7 +1267,7 @@ void MapStream::pose_object(drivers::Renderer& renderer, Scene& scene, std::uint
         const auto& parts = fixed.prototype->parts;
         for (std::size_t i = 0; i < parts.size(); ++i) {
             const auto& part = parts[i];
-            if (part.model && render::follows_object_animation(part.model->mesh, !part.attachment.empty()))
+            if (part.model && render::follows_object_animation(part.model->mesh, !part.attachment.empty(), rotor))
                 pose(*fixed.first + static_cast<render::InstanceSet::Id>(i), *part.model);
         }
     }

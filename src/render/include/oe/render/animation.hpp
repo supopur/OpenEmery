@@ -8,6 +8,7 @@
 // sum(weight * bone_world * local_position). No inverse bind matrices are needed.
 
 #include "oe/model/animation.hpp"
+#include "oe/model/compat.hpp"
 #include "oe/model/mesh.hpp"
 #include "oe/render/mesh.hpp"
 
@@ -93,7 +94,8 @@ void skin(const model::Mesh& mesh, std::span<const Mat4> bone_world, std::vector
 double morph_duration_ms(const model::MorphAnimation& animation);
 
 // Named attachments own their animation unless they supply the flight cycle.
-bool follows_object_animation(const model::Mesh& mesh, bool named_attachment);
+bool follows_object_animation(const model::Mesh& mesh, bool named_attachment,
+                              const model::RotorAnimations& rotor = {});
 
 // Scene instances share a bounded set of mesh poses for each clip. A looping
 // clip includes the final transition to the first key. A one-shot holds the last.
