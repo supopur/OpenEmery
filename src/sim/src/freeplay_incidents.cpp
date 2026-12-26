@@ -104,7 +104,12 @@ bool Simulation::ignite_charge(ObjectId target) {
 void Simulation::start_explosion(const model::FreeplayEventDef& def) {
     const bool gas = def.name == "EFPGasExplosion";
     const auto target = explosion_marker(gas);
-    if (!target || !ignite_charge(target)) return;
+    if (!target) return;
+    fire_.watch_blast(target);
+    if (!ignite_charge(target)) {
+        fire_.forget_blast(target);
+        return;
+    }
     auto call = def;
     if (!gas && rng_index(freeplay_.rng, 2) && def.supervisor_start == "ID_SUPERV_EVENT41")
         call.supervisor_start = "ID_SUPERV_EVENT42";
@@ -115,6 +120,8 @@ void Simulation::start_explosion(const model::FreeplayEventDef& def) {
                                         pos, true, false, 5.f, {}}});
     if (const auto id = announce_freeplay_event(call, target, pos))
         freeplay_.patients[id] = {{}, target, -1, true};
+    else
+        fire_.forget_blast(target);
 }
 
 void Simulation::start_earthquake(const model::FreeplayEventDef& def) {
@@ -587,12 +594,27 @@ bool Simulation::patient_call_finished(FreeplayState::PatientCall& call, bool& s
     }
     success = call.fail_at < 0;
     if (!call.fire) return true;
+    if (call.blast_marker) {
+        success = true;
+        const auto* damage = fire_.blast_damage(call.fire);
+        if (!damage) {
+            success = false;
+            return true;
+        }
+        bool pending = fire_.is_burning(call.fire) ||
+                       disaster_patients_pending(damage->injured, call.fail_at);
+        for (const auto id : damage->fires) {
+            if (fire_.burn_status(id) == BurnStatus::FullBurned) success = false;
+            pending |= fire_.is_burning(id);
+        }
+        if (call.fail_at >= 0 && time() >= call.fail_at) success = false;
+        return !success || !pending;
+    }
     if (!world_.exists(call.fire)) {
         success = false;
         return true;
     }
-    // A charge is consumed by its own explosion. Only a protected object can be lost.
-    if (!call.blast_marker && fire_.burn_status(call.fire) == BurnStatus::FullBurned) success = false;
+    if (fire_.burn_status(call.fire) == BurnStatus::FullBurned) success = false;
     return !fire_.is_burning(call.fire);
 }
 

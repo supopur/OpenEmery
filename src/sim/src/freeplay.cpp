@@ -430,8 +430,19 @@ bool Simulation::apply_freeplay(const CommandMessage& msg) {
                 scene->reset();
             }
         }
-        if (auto call = freeplay_.patients.extract(c->id))
+        if (auto call = freeplay_.patients.extract(c->id)) {
             freeplay_.rescued.erase(call.mapped().patient);
+            if (call.mapped().blast_marker) {
+                const auto charge = call.mapped().fire;
+                if (const auto* damage = fire_.blast_damage(charge)) {
+                    for (const auto patient : damage->injured) {
+                        freeplay_.rescued.erase(patient);
+                        freeplay_.died.erase(patient);
+                    }
+                }
+                fire_.forget_blast(charge);
+            }
+        }
         if (freeplay_.hail && freeplay_.hail->event == c->id) {
             for (const auto id : freeplay_.hail->people) freeplay_.rescued.erase(id);
             for (const auto id : freeplay_.hail->cars) freeplay_.wrecks.erase(id);

@@ -496,6 +496,18 @@ class FireSystem {
                std::vector<FireEvent>& events);
     void extinguish_area(Vec3 at, float radius, Agent agent, float amount, std::vector<FireEvent>& events);
     // Mission scripts may change the world. Ask outside the fire and movement loops.
+    // A caller tracking a single charge receives only damage caused by that
+    // charge, even if other explosions happen during the same fixed step.
+    struct BlastDamage {
+        std::vector<ObjectId> fires, injured;
+    };
+    void watch_blast(ObjectId charge) { watched_blasts_.try_emplace(charge); }
+    const BlastDamage* blast_damage(ObjectId charge) const {
+        const auto it = watched_blasts_.find(charge);
+        return it == watched_blasts_.end() ? nullptr : &it->second;
+    }
+    void forget_blast(ObjectId charge) { watched_blasts_.erase(charge); }
+
     void defer_explosions(bool enabled) { defer_explosions_ = enabled; }
     void resolve_explosions(const World& world, std::vector<FireEvent>& events,
                             const std::function<bool(ObjectId)>& allow);
@@ -738,6 +750,7 @@ class FireSystem {
         FireId fire{};
         float force = 0, radius = 0;
     };
+    std::unordered_map<ObjectId, BlastDamage> watched_blasts_;
     bool defer_explosions_ = false;
     ObjectId deciding_explosion_{};
     std::vector<PendingExplosion> pending_explosions_;
