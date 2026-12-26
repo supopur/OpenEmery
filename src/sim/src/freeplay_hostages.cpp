@@ -164,6 +164,12 @@ void Simulation::release_hostages(FreeplayState::HostageScene& scene) {
 void Simulation::return_getaway_car(FreeplayState::HostageScene& scene) {
     const auto car = scene.getaway;
     scene.getaway = {};
+    if (const auto* guard = world_.mover(scene.suspect);
+        car && guard && std::ranges::any_of(guard->actions, [car](const Action& action) {
+            return action.type == Action::Type::EnterVehicle && action.other == car;
+        })) {
+        apply(CommandMessage{kSystemPlayer, cmd::ClearActions{scene.suspect}});
+    }
     if (!car || !world_.exists(car)) return;
     const auto& before = scene.getaway_before;
     apply(CommandMessage{kSystemPlayer, cmd::ClearActions{car}});

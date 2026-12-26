@@ -308,6 +308,7 @@ struct FreeplayState {
         ObjectId patient;
         ObjectId fire; // short circuits may need both medical and fire crews
         double fail_at = -1;
+        bool blast_marker = false;
     };
     std::map<std::int32_t, PatientCall> patients;
     std::map<std::int32_t, std::vector<ObjectId>> flash_fires;

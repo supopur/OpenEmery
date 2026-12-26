@@ -712,11 +712,13 @@ void Simulation::update_freeplay() {
             }
         } else if (!world_.exists(ev.target)) {
             resolved = true;
+            if (is_fire_event(ev.type) || ev.type == "EFPBomber") success = false;
         } else if (is_fire_event(ev.type)) {
             if (fire_.is_burning(ev.target)) {
                 freeplay_.burn_seen.insert(ev.id);
             } else if (freeplay_.burn_seen.contains(ev.id)) {
-                resolved = true; // it burned and is out
+                resolved = true;
+                success = fire_.burn_status(ev.target) != BurnStatus::FullBurned;
             } else if (const auto opened = freeplay_.opened.find(ev.id);
                        opened == freeplay_.opened.end() || time() - opened->second > kNeverBurned) {
                 resolved = true; // it never caught: no call
@@ -741,7 +743,8 @@ void Simulation::update_freeplay() {
                 }
             }
             resolved = bomber_done;
-            success = timer == freeplay_.incidents.end() || !timer->second.detonated;
+            success = p && p->arrested && !p->dead && timer != freeplay_.incidents.end() &&
+                      !timer->second.detonated;
         } else if (is_crime_event(ev.type)) {
             const PersonState* p = persons_.find(ev.target);
             resolved = !p || p->arrested || p->dead || (ev.type == "EFPRabidDog" && p->injured);

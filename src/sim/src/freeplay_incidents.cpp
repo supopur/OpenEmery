@@ -102,7 +102,7 @@ void Simulation::start_explosion(const model::FreeplayEventDef& def) {
                          cmd::PlaySound{"mod:Audio/FX/destruction/explosion0" + std::to_string(clip) + ".wav",
                                         pos, true, false, 5.f, {}}});
     if (const auto id = announce_freeplay_event(call, target, pos))
-        freeplay_.patients[id] = {{}, target};
+        freeplay_.patients[id] = {{}, target, -1, true};
 }
 
 void Simulation::start_earthquake(const model::FreeplayEventDef& def) {
@@ -579,7 +579,8 @@ bool Simulation::patient_call_finished(FreeplayState::PatientCall& call, bool& s
         success = false;
         return true;
     }
-    if (fire_.burn_status(call.fire) == BurnStatus::FullBurned) success = false; // left to burn down
+    // A charge is consumed by its own explosion. Only a protected object can be lost.
+    if (!call.blast_marker && fire_.burn_status(call.fire) == BurnStatus::FullBurned) success = false;
     return !fire_.is_burning(call.fire);
 }
 
