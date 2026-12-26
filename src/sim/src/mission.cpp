@@ -657,7 +657,8 @@ std::int32_t Simulation::count_mission(std::string_view name, bool positive_only
         if (kind == Count::Wounded)
             return p.role == PersonRole::Squad && !p.rescue_dog && p.health < p.max_health && visible(slot);
         if (kind == Count::Dogs)
-            return p.role == PersonRole::Squad && p.rescue_dog && !p.arrested && visible(slot) && dog_is_free(p.id);
+            return p.rescue_dog && visible(slot) && dog_is_free(p.id) &&
+                   (script_player_ == kNoPlayer || may_call_dog(script_player_, p.id));
 
         const auto category = casualty_group(p);
         if (group ? *group != category : category == CasualtyGroup::Animals) return false;

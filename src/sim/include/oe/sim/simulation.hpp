@@ -1861,6 +1861,7 @@ class Simulation {
     void lift_step(Mover& m, Action& a);
     void call_dog_step(Mover& m, Action& a);
     bool dog_is_free(ObjectId dog) const;
+    bool may_call_dog(PlayerId player, ObjectId dog) const;
     ObjectId nearest_free_dog(Vec3 from, PlayerId caller) const;
     // Police and carrying orders (Action::Type::Order; orders.cpp).
     bool start_order(Mover& m, Action& a);

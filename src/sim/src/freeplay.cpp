@@ -178,6 +178,8 @@ void Simulation::update_cleanup(const model::FreeplayParams& params) {
     std::erase_if(freeplay_.theft_parking, [&](const auto& entry) {
         const auto& [old, parking] = entry;
         if (parking.restore_at < 0 || time() < parking.restore_at) return false;
+        if (freeplay_.hail && std::ranges::find(freeplay_.hail->cars, old) != freeplay_.hail->cars.end())
+            return false;
         const auto* car = world_.mover(old);
         if (car && (world_.owner(car->slot) != kNoPlayer || !car->passengers.empty() ||
                     !car->transports.empty() || car->stretcher_patient || car->enclosed_person ||

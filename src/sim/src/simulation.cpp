@@ -4057,7 +4057,7 @@ bool Simulation::start_action(Mover& m, Action& a) {
     case Action::Type::CallDog:
         if (!a.other) a.other = nearest_free_dog(pos, world_.owner(m.slot));
         return !inside && !m.linked && a.other != m.id && dog_is_free(a.other) &&
-               may_command(world_.owner(m.slot), a.other);
+               may_call_dog(world_.owner(m.slot), a.other);
     case Action::Type::DogSearch: {
         // Runs to the nearest casualty that is still on the ground (likely: the original's dogs
         // find the trapped by smell; here the injured within kDogSearchRange).
@@ -7831,6 +7831,12 @@ void Simulation::update_idle_doctors() {
     }
 }
 
+bool Simulation::may_call_dog(PlayerId player, ObjectId dog) const {
+    const auto slot = world_.slot(dog);
+    return slot != World::kNoSlot &&
+           (world_.owner(slot) == kNoPlayer || may_command(player, dog));
+}
+
 bool Simulation::dog_is_free(ObjectId dog) const {
     const PersonState* p = dog ? persons_.find(dog) : nullptr;
     const Mover* dm = p ? world_.mover(dog) : nullptr;
@@ -7844,7 +7850,7 @@ ObjectId Simulation::nearest_free_dog(Vec3 from, PlayerId caller) const {
     ObjectId best;
     float best_d = 0;
     for (const PersonState& p : persons_.all()) {
-        if (!p.rescue_dog || !dog_is_free(p.id) || !may_command(caller, p.id)) {
+        if (!p.rescue_dog || !dog_is_free(p.id) || !may_call_dog(caller, p.id)) {
             continue;
         }
         const float d = distance_xy(from, world_.position(world_.slot(p.id)));
@@ -7865,7 +7871,8 @@ ObjectId Simulation::attached_to(ObjectId object) const {
 void Simulation::call_dog_step(Mover& m, Action& a) {
     const Vec3 pos = world_.position(m.slot);
     PersonState* handler = persons_.find(m.id);
-    if (!handler || m.linked || (a.value -= dt_) <= 0 || !dog_is_free(a.other)) {
+    if (!handler || m.linked || (a.value -= dt_) <= 0 || !dog_is_free(a.other) ||
+        !may_call_dog(world_.owner(m.slot), a.other)) {
         finish_action(m, false);
         return;
     }
