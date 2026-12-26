@@ -18,6 +18,8 @@ returns the hose, collects an axe, enters the warehouse and forces the office
 door with a client click on the inner door. Three ambulance crews receive
 Heal, Lift, EnterCar and GoHome orders. Doctors withdraw from the smoke after
 stabilizing each patient. All responders and vehicles come from paid dispatches.
-The test shortens travel by placing units near their targets and skips the
-optional explosion sequence. The [fire model](fire.md) explains how a directed
+The test skips travel to the equipment lockers and places hose crews at
+the working distance for this yard. After a lift it moves the stretcher team
+out of the building to the ambulance rear doors, clearing the indoor state
+as part of that move. It skips the optional explosion sequence. The [fire model](fire.md) explains how a directed
 stream now works through the individual fire points on the building.

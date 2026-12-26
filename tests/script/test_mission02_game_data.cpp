@@ -57,7 +57,12 @@ void tyre_yard(test_campaign::Scene& scene) {
     order(gtf, "EmptyCar", gtf);
     REQUIRE(until([&] { return world.mover(gtf)->passengers.empty(); }));
     advance(20);
-    for (const auto ff : crew) order(ff, "GetFirehose", gtf);
+    for (const auto ff : crew) {
+        const auto locker = s.door_point(gtf, model::DoorUse::Equipment, scene.at(ff));
+        REQUIRE(locker);
+        scene.teleport(ff, *locker);
+        order(ff, "GetFirehose", gtf);
+    }
     for (const auto ff : crew) {
         REQUIRE(until([&] { return s.equipment(ff) == model::kEquipFireHose; }));
     }
@@ -84,7 +89,7 @@ void tyre_yard(test_campaign::Scene& scene) {
             const auto id = wave && s.fire().is_burning(hall) ? hall : fires[n % fires.size()];
             targets[n] = id;
             auto nozzle = scene.at(id);
-            nozzle.y -= 365;
+            nozzle.y -= 890; // hose stand-off plus the target radius
             nozzle.z = s.ground_height(nozzle.x, nozzle.y);
             scene.teleport(ff, nozzle);
             order(ff, "Extinguish", id);
@@ -155,7 +160,11 @@ void tyre_yard(test_campaign::Scene& scene) {
         scene.teleport(team, scene.at(patient));
         order(team, "Lift", patient);
         REQUIRE(until([&] { return s.persons().find(patient)->carried_by == team; }));
-        scene.teleport(team, scene.at(rtw));
+        const auto rear = s.door_point(rtw, model::DoorUse::Special, scene.at(team));
+        REQUIRE(rear);
+        // The shortened journey to the rear doors also crosses the building exit.
+        s.execute(sim::cmd::SetPersonBehaviour{team, sim::cmd::BehaviourSetting::EnteredHouse, 0, false, {}});
+        scene.teleport(team, *rear);
         order(team, "EnterCar", rtw);
         REQUIRE(until([&] { return !world.mover(rtw)->transports.empty(); }));
         CHECK(world.mover(rtw)->transports.front() == patient);
