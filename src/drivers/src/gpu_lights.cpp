@@ -484,13 +484,25 @@ Result<void> GpuLights::upload(SDL_GPUCommandBuffer* cmd, const render::LightFra
     if (grid) {
         // Stay within 8 MB for counts and indices even at very large resolutions.
         constexpr auto max_tiles = 8'000'000u / (kClusterSlices * (1 + kClusterCapacity) * 4);
+        // Find the smallest tile within budget instead of doubling both axes
+        // when a resolution is only just over the limit.
+        const auto tiles = [](std::uint32_t extent, std::uint32_t size) {
+            return extent / size + (extent % size != 0 ? 1u : 0u);
+        };
+        const auto fits = [&](std::uint32_t size) {
+            return std::uint64_t{tiles(camera.width, size)} * tiles(camera.height, size) <= max_tiles;
+        };
         tile_size_ = 64;
-        for (;;) {
-            tiles_x_ = (camera.width + tile_size_ - 1) / tile_size_;
-            tiles_y_ = (camera.height + tile_size_ - 1) / tile_size_;
-            if (tiles_x_ * tiles_y_ <= max_tiles) break;
-            tile_size_ *= 2;
+        if (!fits(tile_size_)) {
+            auto upper = std::max(camera.width, camera.height);
+            while (tile_size_ < upper) {
+                const auto mid = tile_size_ + (upper - tile_size_) / 2;
+                if (fits(mid)) upper = mid;
+                else tile_size_ = mid + 1;
+            }
         }
+        tiles_x_ = tiles(camera.width, tile_size_);
+        tiles_y_ = tiles(camera.height, tile_size_);
         surface_threads_ = static_cast<std::uint32_t>(frame->surface_lights.size());
         threads_ = surface_threads_ + static_cast<std::uint32_t>(extras.size());
         const std::uint32_t clusters = tiles_x_ * tiles_y_ * kClusterSlices;
