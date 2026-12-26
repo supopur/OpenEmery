@@ -639,9 +639,10 @@ something and says so:
   **unknown**).
 - `PushActionFlyTo`'s landing direction is read as degrees (FlyToLanding passes
   `Vehicle::GetValidLandingAngle`, still a stub that returns 0) (**unknown**).
-- `GetTargetPoint` gaps: doors and the engine 60 units out, treatment 40, megaphone
-  400, safe distance from a house 600, extinguishing at 0.7 of the hose range, others
-  30 (placeholders).
+- `TARGET_MEGAPHONE_DISTANCE` adds 200 units beyond the footprints and keeps a
+  profiler outside the target house. Other `GetTargetPoint` gaps are estimates.
+  Doors and the engine use 60 units, treatment 40, safe distance from a house 600,
+  extinguishing 0.7 of the hose range and others 30.
 - `CheckMoveConditions` handles to-position, into-house, house-to-house and
   house-to-position moves through the houses' entrance doors; no hose, basket or
   equipment checks yet.

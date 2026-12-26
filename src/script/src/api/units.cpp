@@ -36,7 +36,7 @@ constexpr float kBoatStageFactor = -0.7f;
 constexpr float kBridgeInstallReach = 400;
 constexpr float kBridgeApproachRoom = 270;
 constexpr float kBridgeApproachSearch = 150;
-constexpr float kMegaphoneGap = 400;
+constexpr float kMegaphoneGap = 200;
 constexpr float kHouseSafeGap = 600;
 constexpr float kHoseGap = 40; // at a hydrant or a vehicle's hose connector
 
@@ -121,8 +121,6 @@ oe::Vec3 target_point(const sim::Simulation& s, sim::ObjectId target, oe::Vec3 f
     case TARGET_TREATMENT:
     case TARGET_TOUCHPERSON:
         return s.approach_point(target, from, kTreatGap);
-    case TARGET_MEGAPHONE_DISTANCE:
-        return s.approach_point(target, from, kMegaphoneGap);
     case TARGET_HOUSE_SAFE_DISTANCE:
         return s.approach_point(target, from, kHouseSafeGap);
     case TARGET_FLAME_EFFECT:
@@ -165,6 +163,18 @@ oe::Vec3 target_point_of(const Actor& target, const Actor* caller, TargetPoint t
                         kHoseStandOff;
     if (tid) {
         const oe::Vec3 from = cid ? world_pos(*s, cid) : world_pos(*s, tid);
+        if (tp == TARGET_MEGAPHONE_DISTANCE && cid) {
+            // Stand outside the two footprints, with room for the final turn.
+            const auto& w = s->world();
+            const auto centre = world_pos(*s, tid);
+            auto direction = from - centre;
+            direction.z = 0;
+            const auto distance = sim::length_xy(direction);
+            const float gap = w.radius_xy(w.slot(tid)) + w.radius_xy(w.slot(cid)) + kMegaphoneGap;
+            auto p = centre + (distance > 0 ? direction * (gap / distance) : oe::Vec3{gap, 0, 0});
+            p.z = s->ground_height(p.x, p.y);
+            return p;
+        }
         return target_point(*s, tid, from, tp, reach);
     }
     if (const sim::FireId fid = bridge::as_fire(target)) {
@@ -226,7 +236,8 @@ void push_move_raw(const sim::Simulation& s, sim::ObjectId id, ActionInsertMode 
     }
 }
 
-void push_move(const Actor& self, ActionInsertMode mode, oe::Vec3 target, const Actor* target_actor = nullptr) {
+void push_move(const Actor& self, ActionInsertMode mode, oe::Vec3 target, const Actor* target_actor = nullptr,
+               bool outdoors = false) {
     sim::ObjectId id;
     const auto* s = bound(self, id);
     if (!s) return;
@@ -241,7 +252,7 @@ void push_move(const Actor& self, ActionInsertMode mode, oe::Vec3 target, const 
                 else if (a.type == sim::Action::Type::LeaveHouse) from = sim::kNoObject;
             }
         }
-        const sim::ObjectId into = resolve_target_house(*s, target_actor, target);
+        const sim::ObjectId into = outdoors ? sim::kNoObject : resolve_target_house(*s, target_actor, target);
         if (into != from) {
             const oe::Vec3 here = world_pos(*s, id);
             bool chained = false;
@@ -334,7 +345,7 @@ void GameObject::PushActionMove(ActionInsertMode mode, Actor* target, TargetPoin
         return;
     }
     if (bridge::as_object(*target) || bridge::as_fire(*target)) {
-        push_move(*this, mode, target_point_of(*target, this, tp), target);
+        push_move(*this, mode, target_point_of(*target, this, tp), target, tp == TARGET_MEGAPHONE_DISTANCE);
     } else if (target->IsValid()) {
         push_move(*this, mode, bridge::vec_from_legacy(target->GetPosition()), target);
     }

@@ -38,11 +38,13 @@ Vec3 rotate_z(float heading, Vec3 v) {
 std::uint32_t Simulation::equipment(ObjectId person) const {
     const Mover* m = world_.mover(person);
     if (!m) return 0;
-    // Keep ownership while the toolbag is on the ground, including if the order is interrupted.
-    if (m->equipment == model::kEquipThwCase && !m->actions.empty()) {
+    // Keep ownership while the equipment is on the ground, including if the order is interrupted.
+    if (!m->actions.empty() && m->actions.front().type == Action::Type::Order) {
         const auto& a = m->actions.front();
-        if (a.type == Action::Type::Order && a.mode == static_cast<std::uint8_t>(OrderKind::Repair) &&
+        const auto kind = static_cast<OrderKind>(a.mode);
+        if (m->equipment == model::kEquipThwCase && kind == OrderKind::Repair &&
             a.phase >= 2 && a.phase <= 4) return 0;
+        if (m->equipment == model::kEquipLaptop && kind == OrderKind::ScoutHouse && a.phase >= 2) return 0;
     }
     return m->equipment;
 }

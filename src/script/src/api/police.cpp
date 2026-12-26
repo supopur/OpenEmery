@@ -84,9 +84,9 @@ void GameObject::PushActionNegotiate(ActionInsertMode mode, Actor* target) {
 }
 
 void GameObject::PushActionAskPerson(ActionInsertMode mode, Actor* target) {
-    if (const sim::ObjectId t = target_id(target)) {
-        push_order(*this, mode, OrderKind::AskPerson, t);
-    }
+    // Reject a non-person before NEWLIST could discard the caller's current orders.
+    if (bridge::valid_ptr(target) && person_of(*target))
+        push_order(*this, mode, OrderKind::AskPerson, target_id(target));
 }
 
 void GameObject::PushActionRepair(ActionInsertMode mode, Actor* target) {
@@ -117,7 +117,6 @@ void GameObject::PushActionMoveFollow(ActionInsertMode mode, Actor* target, floa
     }
 }
 
-// What the original shows about the house is **unknown**: the scout takes a while over it.
 void GameObject::PushActionScoutHouse(ActionInsertMode mode, Actor* house) {
     if (const sim::ObjectId target = target_id(house)) {
         push_order(*this, mode, OrderKind::ScoutHouse, target);
@@ -125,11 +124,7 @@ void GameObject::PushActionScoutHouse(ActionInsertMode mode, Actor* house) {
 }
 
 void GameObject::PushActionScoutArea(ActionInsertMode mode) {
-    // How long the original scouts is **unknown**; as long as scouting a house.
-    constexpr float kScoutAreaSeconds = 5.0f;
-    if (const sim::ObjectId id = bridge::as_object(*this)) {
-        bridge::execute(sim::cmd::Wait{id, kScoutAreaSeconds, bridge::insert_mode(mode), sim::cmd::WaitKind::Scout});
-    }
+    push_order(*this, mode, OrderKind::ScoutHouse); // no house selects the area scan
 }
 
 // Civilians within `radius` of the point run away from it.

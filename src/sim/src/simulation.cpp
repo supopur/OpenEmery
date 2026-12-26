@@ -3062,8 +3062,15 @@ bool Simulation::reveals_house(const Mover& m) const {
 void Simulation::update_roofs() {
     // Reconcile on membership changes. Reapplying every tick would undo a script's
     // explicit close or a release that deliberately leaves the interior visible.
-    std::vector<ObjectId> occupied;
+    std::vector<ObjectId> occupied, scouted;
     for (Mover& m : world_.movers()) {
+        // Track the current actions so removal, injury and cancellation also release the view.
+        if (!m.actions.empty()) {
+            const auto& a = m.actions.front();
+            if (a.type == Action::Type::Order && a.mode == static_cast<std::uint8_t>(OrderKind::ScoutHouse) &&
+                a.phase == 4 && std::ranges::find(scouted, a.other) == scouted.end())
+                scouted.push_back(a.other);
+        }
         if (!m.house) continue;
         if (!world_.exists(m.house)) {
             m.house = kNoObject;
@@ -3082,6 +3089,12 @@ void Simulation::update_roofs() {
         if (std::ranges::find(occupied, house) == occupied.end()) set_cutaway(house, false, operate_entrance);
     }
     closing_houses_.clear();
+    for (ObjectId house : scouted_houses_) {
+        if (std::ranges::find(scouted, house) == scouted.end() &&
+            std::ranges::find(occupied, house) == occupied.end()) set_cutaway(house, false, false);
+    }
+    for (ObjectId house : scouted) set_cutaway(house, true, false);
+    scouted_houses_.swap(scouted);
     occupied_houses_.swap(occupied);
 }
 
@@ -8004,6 +8017,7 @@ void Simulation::write_pose(const Mover& m, ObjectState& s) const {
                    (a.type == Action::Type::UseEquipment && a.phase == 1) ||
                    (a.type == Action::Type::Order &&
                     ((a.mode == static_cast<std::uint8_t>(OrderKind::PickUp) && a.phase >= 2) ||
+                     (a.mode == static_cast<std::uint8_t>(OrderKind::ScoutHouse) && a.phase != 0) ||
                      (a.mode == static_cast<std::uint8_t>(OrderKind::Repair) && a.phase != 0)))) {
             s.animation = a.path; // InterruptAnim: shown while it is at the front
         }

@@ -314,3 +314,64 @@ int CheckResistance(float bad_chance)
     CHECK(sim.persons().find(crook)->resist_modes == kResistFlee);
     host.set_simulation(nullptr);
 }
+
+TEST_CASE("script: a profiler approaches a house from outside and a scout scans the area") {
+    SimSetup setup;
+    setup.units["hall"].doors = {{{120, 0, 0}, model::DoorUse::None, true, {}, {}, 1}};
+    Simulation sim(setup);
+    const auto& w = sim.world();
+    const auto cop = spawn(sim, ObjectKind::Person, "cop", "cop", {420, 0, 0});
+    const auto hall = spawn(sim, ObjectKind::OpenHouse, "hall", "hall", {}, kNoPlayer);
+    vfs::Vfs vfs;
+    auto host = LegacyScriptHost::create(vfs);
+    REQUIRE(host);
+    (*host)->set_simulation(&sim);
+    auto sid = (*host)->load_source("profiler.script", R"(
+int Approach()
+{
+    GameObjectList people("cop");
+    GameObjectList buildings("hall");
+    GameObject *cop = people.GetObject(0);
+    GameObject *hall = buildings.GetObject(0);
+    cop->PushActionMove(ACTION_NEWLIST, hall, TARGET_MEGAPHONE_DISTANCE);
+    cop->PushActionTurnTo(ACTION_APPEND, hall);
+    cop->PushActionNegotiate(ACTION_APPEND, hall);
+    cop->PushActionAskPerson(ACTION_NEWLIST, hall);
+    return cop->GetNumActions();
+}
+int Scan()
+{
+    GameObjectList people("cop");
+    GameObject *cop = people.GetObject(0);
+    cop->PushActionScoutArea(ACTION_NEWLIST);
+    return cop->IsCurrentAction("EActionScout") ? 1 : 0;
+}
+)");
+    REQUIRE_MESSAGE(sid, sid.error().message);
+    CHECK(call_int(**host, *sid, "Approach") == 3);
+    const auto& q = w.mover(cop)->actions;
+    REQUIRE_FALSE(q.empty());
+    CHECK(q.front().type == Action::Type::Move);
+    CHECK(q.front().target.x == doctest::Approx(200 + w.radius_xy(w.slot(cop)) + w.radius_xy(w.slot(hall))));
+    run(sim, 4);
+    CHECK_FALSE(w.mover(cop)->house);
+    CHECK(sim.equipment(cop) == model::kEquipMegaphone);
+
+    bool scan_finished = false;
+    sim.set_mission_handler([&](const MissionCall& call) {
+        if (call.kind == MissionCall::Kind::PostAction && call.name == "EActionScout")
+            scan_finished = call.params[0] == -2;
+        return 0;
+    });
+    sim.execute(cmd::SetMissionActive{true});
+    sim.execute(cmd::SetEquipment{cop, model::kEquipLaptop});
+    CHECK(call_int(**host, *sid, "Scan") == 1);
+    run(sim, 5);
+    CHECK_FALSE(scan_finished);
+    CHECK(sim.equipment(cop) == 0);
+    run(sim, 2);
+    CHECK(scan_finished);
+    CHECK(sim.equipment(cop) == model::kEquipLaptop);
+    CHECK(w.mover(cop)->actions.empty());
+    (*host)->set_simulation(nullptr);
+}

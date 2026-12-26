@@ -985,21 +985,26 @@ All numbers are **likely**; the original's are unknown.
 - `traffic_control.cpp` samples officers and stationary vehicle lights before movement.
   A stop takes precedence over redirection. Player units, responders and chase vehicles
   ignore these signals. See [traffic](#traffic) for vehicle-mounted controls.
-- **Negotiate** and **AskPerson** take 8 and 3 seconds respectively.
-  `CanBeAsked` reports [reply availability](legacy/compatibility-checks.md#questioning-people).
-  Command scripts may separately restrict role, health and location.
-  When the questioning ends, the person says a line of their reply group (the map's groups list
-  `talk.xml` keys) on the asker's ticker.
+- **Negotiate** checks the horizontal gap between footprints at the start. A profiler
+  within 100 units of a person puts equipment away and talks for three seconds.
+  An open house allows 225 units. The profiler stands outside, uses a megaphone
+  and talks for five seconds. Removing either target interrupts the conversation.
+- **AskPerson** needs a gap of at most 50 units and an [available reply](legacy/compatibility-checks.md#questioning-people).
+  A civilian witness turns towards the officer, waits five seconds and answers
+  immediately on the asker's ticker. Each question draws a fresh line from the
+  reply group (the map's groups list `talk.xml` keys). The officer puts away
+  a megaphone and talks for up to 50 updates. Special gangster responses are open.
   **SendPeople** makes civilians within the radius flee.
-- **ScoutArea** queues the same five-second `EActionScout` as house scouting.
-  The duration is an estimate. Mine detection is still missing.
+- **ScoutHouse** and **ScoutArea** share `EActionScout`. The scout sits down, puts
+  the laptop to work and scans for 3.5 seconds, including the opening delay.
+  A house must stay within a gap of 750 units. The roof stays off while the scout
+  works, without opening the entrance. Interrupting the order releases the view
+  unless a second scout, an occupant or a script still holds it. An area scan
+  ends after the scan and reports target -2. Mine detection remains open.
 - **Evacuate** (house, or none for everyone within 800) and **EvacuatePerson** (within 600): a unit with transport
   places takes civilians aboard (`put_in_transport`); squad members and animals stay.
 - **Follow** (`PushActionMoveFollow` on a person): walks after the target until within the distance (at least
   150), running up to 1.6x when far behind.
-- `PushActionScoutHouse` waits 5 s (what the original reveals is **unknown**).
-  It shares a countdown with waiting, NOP and DogDig. Scripts can distinguish
-  these actions by name with `IsCurrentAction`.
 - `PushActionDisappear` schedules a single delayed removal. The fade and final flag are unmodelled.
 - `Vehicle::GetVehicleType` reads the vehicle's current role. Both a free play
   getaway and `Vehicle::SetVehicleRole` change that role on one instance

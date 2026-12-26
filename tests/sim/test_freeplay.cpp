@@ -1006,7 +1006,7 @@ TEST_CASE("sim freeplay: window rescue negotiates at the marked house and extend
     talk.target = home;
     if (outcome == Outcome::WrongHouse) {
         talk.target = w.next_id();
-        sim.execute(cmd::Spawn{ObjectKind::OpenHouse, "house", "", {800, 0, 0}, 0, kNoPlayer});
+        sim.execute(cmd::Spawn{ObjectKind::OpenHouse, "house", "", {470, 300, 0}, 0, kNoPlayer});
     }
     sim.execute(talk);
     run_rescue(sim, 4);
@@ -1016,7 +1016,7 @@ TEST_CASE("sim freeplay: window rescue negotiates at the marked house and extend
     CHECK(sim.freeplay_tasks().size() == 1);
     if (outcome == Outcome::Accept) {
         CHECK(w.anim_state(person).animation == "idle");
-        run_rescue(sim, 8);
+        run_rescue(sim, 5);
         CHECK(sim.freeplay_events().size() == 1);
         run_rescue(sim, 2);
         CHECK(sim.freeplay_score() == 120);
@@ -1185,6 +1185,7 @@ TEST_CASE("sim freeplay: railway rescue starts on path arrival and responds to n
         CHECK(sim.freeplay_score() == 10);
         return;
     }
+    sim.execute(cmd::SetPosition{officer, {300, 100, 0}});
     cmd::PushOrder talk;
     talk.kind = OrderKind::Negotiate;
     talk.object = officer;

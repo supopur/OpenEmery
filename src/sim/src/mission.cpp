@@ -63,6 +63,8 @@ void fill_params(MissionCall& call, const Action& a, const Mover& m) {
         target = m.carried_objects.front();
     }
     call.params[0] = id(target);
+    if (a.type == Action::Type::Order && static_cast<OrderKind>(a.mode) == OrderKind::ScoutHouse && !target)
+        call.params[0] = -2; // area scan
     call.params[1] = id(a.subject ? a.subject : m.linked);
     const bool saved_item = a.type == Action::Type::GetEquipment ||
                             (a.type == Action::Type::UseEquipment && a.phase == 2);
@@ -174,13 +176,12 @@ std::string_view action_class_name(const Action& action) {
     return "";
 }
 
-// Which line of the group a person says is an assumption (docs/assumptions.md): always the
-// same one for one person, so the people of a group tell different things.
 void Simulation::show_reply(const PersonState& person, ObjectId asker) {
     const auto& group = person.message_group ? *person.message_group : default_message_group_;
     const auto it = reply_groups_.find(fold(group));
     if (group.empty() || it == reply_groups_.end()) return;
-    const std::string& line = it->second[person.id.value % it->second.size()];
+    const auto pick = static_cast<std::size_t>(random01() * static_cast<float>(it->second.size()));
+    const auto& line = it->second[std::min(pick, it->second.size() - 1)];
     if (line.empty()) return;
     apply(CommandMessage{kSystemPlayer,
                          cmd::ShowMessage{MessageKind::Ticker, asker, line, -1.0f, {1, 1, 1}}});

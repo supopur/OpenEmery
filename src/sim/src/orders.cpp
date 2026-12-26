@@ -15,12 +15,18 @@ namespace {
 constexpr float kFollowReach = 150;    // a follower counts as there from this far (bodies keep apart)
 constexpr float kFollowReplan = 200;   // the followed one moved this far: plan again
 constexpr float kHaltHold = 0.5f;      // seconds a unit stays held; renewed every tick
-constexpr float kNegotiateTime = 8;    // seconds of talking
+constexpr float kTalkReach = 100;      // horizontal edge gap to the negotiation target
+constexpr float kMegaphoneReach = 225; // open houses
+constexpr float kAskReach = 50;
+constexpr int kAskUpdates = 50;        // upper bound while the talk animation runs
+constexpr float kScoutReach = 750;
+constexpr float kSitDown = 2.333f;     // adult scout_sitdown
+constexpr float kOpenLaptop = 1.5f;
+constexpr float kScan = 3.5f;          // from laptop deployment, including opening
 constexpr float kRepairGain = 2.5f;    // energy per vehicle update
 constexpr float kRepairReach = 100;    // gap between the worker and vehicle footprints
 constexpr float kPutToolbag = 0.633f;  // seconds for the adult putobj clip
 constexpr float kLiftToolbag = 0.500f; // putobj_b
-constexpr float kAskTime = 3;          // seconds of questioning
 constexpr float kEvacuateRadius = 800; // evacuating without a house: people this close to the unit
 constexpr float kHoistReach = 600;     // a flying unit takes one person aboard from this far
 constexpr float kPickUpReach = 600;    // an object is picked up from at most this far
@@ -69,23 +75,10 @@ bool Simulation::start_order(Mover& m, Action& a) {
                 return false;
         }
         return true;
-    case OrderKind::ScoutHouse: {
-        const auto slot = world_.slot(a.other);
-        if (inside || slot == World::kNoSlot || world_.kind(slot) != ObjectKind::OpenHouse) return false;
-        a.value = 5.0f;
-        return true;
-    }
+    case OrderKind::ScoutHouse:
     case OrderKind::Negotiate:
-    case OrderKind::AskPerson: {
-        const auto slot = world_.slot(a.other);
-        const bool building = kind == OrderKind::Negotiate && slot != World::kNoSlot &&
-                              world_.kind(slot) == ObjectKind::OpenHouse;
-        if (inside || (!building && !persons_.find(a.other))) {
-            return false;
-        }
-        a.value = kind == OrderKind::Negotiate ? kNegotiateTime : kAskTime;
-        return true;
-    }
+    case OrderKind::AskPerson:
+        return !m.vehicle && persons_.find(m.id) && m.id != a.other;
     case OrderKind::Evacuate:
         return m.vehicle_like() && !m.vehicle && m.max_transports > 0;
     case OrderKind::EvacuatePerson:
@@ -445,17 +438,84 @@ void Simulation::order_step(Mover& m, Action& a) {
         fire_.set_value(world_, a.other, {}, FireValue::Energy, fire_.energy(a.other) + kRepairGain, fire_events_);
         break;
     }
-    case OrderKind::ScoutHouse:
-    case OrderKind::Negotiate:
-    case OrderKind::AskPerson:
-        a.value -= dt_;
-        if (a.value <= 0) {
-            if (kind == OrderKind::AskPerson) {
-                if (const PersonState* witness = persons_.find(a.other)) show_reply(*witness, m.id);
+    case OrderKind::ScoutHouse: {
+        // House scans keep checking reach. An area scan has no target to hold open.
+        if (a.other) {
+            const auto slot = world_.slot(a.other);
+            if (slot == World::kNoSlot || world_.kind(slot) != ObjectKind::OpenHouse ||
+                distance_xy(pos, world_.position(slot)) >
+                    world_.radius_xy(m.slot) + world_.radius_xy(slot) + kScoutReach) {
+                finish_action(m, false);
+                break;
             }
-            finish_action(m, true);
+        }
+        m.speed = 0;
+        if (!a.phase) {
+            a.phase = 1;
+            a.path = animation_index("scout_sitdown");
+            ++m.anim_serial;
+            a.timer = 0;
+        } else if (a.phase < 4) {
+            a.timer += dt_;
+            if (a.phase == 1 && a.timer >= kSitDown) {
+                a.phase = 2;
+                a.timer = 0;
+            } else if (a.phase == 2 && a.timer > kOpenLaptop) {
+                a.phase = 3;
+                a.path = animation_index("scout_work");
+                ++m.anim_serial;
+            } else if (a.phase == 3 && a.timer > kScan) {
+                if (a.other) a.phase = 4; // update_roofs keeps the house visible until interrupted
+                else finish_action(m, true);
+            }
         }
         break;
+    }
+    case OrderKind::Negotiate:
+    case OrderKind::AskPerson: {
+        const auto slot = world_.slot(a.other);
+        if (slot == World::kNoSlot) {
+            finish_action(m, false);
+            break;
+        }
+        const bool ask = kind == OrderKind::AskPerson;
+        if (!a.phase) {
+            const bool person = world_.kind(slot) == ObjectKind::Person;
+            const float reach = ask ? kAskReach : world_.kind(slot) == ObjectKind::OpenHouse
+                                                      ? kMegaphoneReach : kTalkReach;
+            if (distance_xy(pos, world_.position(slot)) > world_.radius_xy(m.slot) + world_.radius_xy(slot) + reach) {
+                finish_action(m, false);
+                break;
+            }
+            if (ask) {
+                const auto* witness = persons_.find(a.other);
+                if (!witness || !witness->can_be_asked || witness->role == PersonRole::Gangster) {
+                    finish_action(m, false);
+                    break;
+                }
+                if (world_.owner(slot) == kNoPlayer) {
+                    apply(CommandMessage{kSystemPlayer, cmd::TurnTo{a.other, pos}});
+                    apply(CommandMessage{kSystemPlayer, cmd::Wait{a.other, 5, ActionInsert::Append}});
+                }
+                show_reply(*witness, m.id);
+                if (m.equipment == model::kEquipMegaphone)
+                    apply(CommandMessage{kSystemPlayer, cmd::SetEquipment{m.id, 0}});
+            } else {
+                const std::uint32_t item = person ? 0u : model::kEquipMegaphone;
+                apply(CommandMessage{kSystemPlayer, cmd::SetEquipment{m.id, item}});
+                a.timer = person ? 3.0f : 5.0f;
+            }
+            a.phase = 1;
+            m.speed = 0;
+        }
+        if (ask) {
+            if (++a.rounds > kAskUpdates) finish_action(m, true);
+        } else {
+            a.timer -= dt_;
+            if (a.timer <= 0.00001f) finish_action(m, true);
+        }
+        break;
+    }
     case OrderKind::SendPeople: {
         std::vector<ObjectId> people;
         for (const Mover& o : world_.movers()) {

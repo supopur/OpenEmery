@@ -626,7 +626,7 @@ TEST_CASE("sim freeplay: bank robbery and hostage demands share only the indoor 
             return;
         }
     } else {
-        const auto officer = person(sim, "cop.e4p", {400, 400, 0});
+        const auto officer = person(sim, "cop.e4p", {0, 220, 0});
         cmd::PushOrder talk;
         talk.kind = OrderKind::Negotiate;
         talk.object = officer;

@@ -121,28 +121,109 @@ TEST_CASE("orders: halting vehicles marks them stopped by the police; RedirectCa
     CHECK(sim.world().mover(car)->halted_time <= 0);
 }
 
-TEST_CASE("orders: negotiating and asking take time; a missing target is refused") {
-    Simulation sim(order_setup());
-    const ObjectId cop = spawn(sim, ObjectKind::Person, "cop.e4p", {0, 0, 0}, PlayerId{1});
-    const ObjectId gangster = spawn(sim, ObjectKind::Person, "g.e4p", {50, 0, 0});
-    auto ask = order(cop, OrderKind::AskPerson);
-    ask.target = gangster;
+TEST_CASE("orders: questioning turns a witness and sends the reply immediately") {
+    model::Map map;
+    map.groups = {{"public", {"first", "second"}}};
+    map.preset = "public";
+    Simulation sim(map, order_setup());
+    const auto officer = spawn(sim, ObjectKind::Person, "cop", {}, PlayerId{1});
+    const auto witness = spawn(sim, ObjectKind::Person, "visitor", {90, 0, 0});
+    auto ask = order(officer, OrderKind::AskPerson);
+    ask.target = witness;
+    sim.execute(cmd::SetEquipment{officer, model::kEquipMegaphone});
+    bool invalid = false;
+    SUBCASE("the horizontal gap is exactly 50") {}
+    SUBCASE("the witness has no reply") {
+        sim.execute(cmd::SetMessageGroup{"missing", witness});
+        invalid = true;
+    }
+    SUBCASE("the witness is too far away") {
+        sim.execute(cmd::SetPosition{witness, {91, 0, 0}});
+        invalid = true;
+    }
     sim.execute(ask);
-    run(sim, 1);
-    CHECK_FALSE(sim.world().mover(cop)->actions.empty());
-    run(sim, 3);
-    CHECK(sim.world().mover(cop)->actions.empty());
+    sim.tick();
+    const auto& w = sim.world();
+    if (invalid) {
+        CHECK(w.mover(officer)->actions.empty());
+        CHECK(w.mover(witness)->actions.empty());
+        CHECK(sim.messages().empty());
+        CHECK(sim.equipment(officer) == model::kEquipMegaphone);
+        return;
+    }
+    REQUIRE(sim.messages().size() == 1);
+    CHECK(sim.messages().front().object == officer);
+    CHECK(sim.messages().front().kind == MessageKind::Ticker);
+    CHECK(sim.equipment(officer) == 0);
+    REQUIRE_FALSE(w.mover(witness)->actions.empty());
+    CHECK(w.mover(witness)->actions.back().type == Action::Type::Wait);
+    for (int i = 1; i < 50; ++i) sim.tick();
+    CHECK_FALSE(w.mover(officer)->actions.empty());
+    CHECK(std::cos(w.mover(witness)->heading) < -0.99f);
+    sim.tick();
+    CHECK(w.mover(officer)->actions.empty());
+    CHECK_FALSE(w.mover(witness)->actions.empty());
+    run(sim, 4);
+    CHECK(w.mover(witness)->actions.empty());
+    CHECK(sim.messages().size() == 1);
 
-    auto nego = order(cop, OrderKind::Negotiate);
-    nego.target = gangster;
-    sim.execute(nego);
-    run(sim, 5);
-    CHECK_FALSE(sim.world().mover(cop)->actions.empty());
-    run(sim, 5);
-    CHECK(sim.world().mover(cop)->actions.empty());
+    // Repeated questions draw fresh lines from the same person's group.
+    for (int i = 0; i < 12; ++i) {
+        sim.execute(ask);
+        sim.tick();
+    }
+    bool first = false, second = false;
+    for (const auto& msg : sim.messages()) {
+        first |= msg.text == "first";
+        second |= msg.text == "second";
+    }
+    CHECK(first);
+    CHECK(second);
+}
 
-    sim.execute(order(cop, OrderKind::Negotiate)); // no target
-    CHECK(sim.world().mover(cop)->actions.empty());
+TEST_CASE("orders: negotiating in person checks range at the start and target throughout") {
+    Simulation sim(order_setup());
+    const auto officer = spawn(sim, ObjectKind::Person, "cop", {}, PlayerId{1});
+    const auto person = spawn(sim, ObjectKind::Person, "visitor", {140, 0, 0});
+    auto talk = order(officer, OrderKind::Negotiate);
+    sim.execute(talk);
+    CHECK(sim.world().mover(officer)->actions.empty());
+    talk.target = person;
+    sim.execute(cmd::SetEquipment{officer, model::kEquipMegaphone});
+    SUBCASE("beyond the two footprints plus 100") {
+        sim.execute(cmd::SetPosition{person, {141, 0, 0}});
+        sim.execute(talk);
+        sim.tick();
+        CHECK(sim.world().mover(officer)->actions.empty());
+        CHECK(sim.equipment(officer) == model::kEquipMegaphone);
+    }
+    SUBCASE("the person can move while the profiler talks for three seconds") {
+        sim.execute(talk);
+        sim.tick();
+        CHECK(sim.equipment(officer) == 0);
+        sim.execute(cmd::SetPosition{person, {800, 0, 0}});
+        run(sim, 2.8f);
+        CHECK_FALSE(sim.world().mover(officer)->actions.empty());
+        run(sim, 0.3f);
+        CHECK(sim.world().mover(officer)->actions.empty());
+    }
+    SUBCASE("a removed target aborts instead of completing the negotiation") {
+        bool aborted = false, completed = false;
+        sim.set_mission_handler([&](const MissionCall& call) {
+            if (call.name == "EActionNegotiate") {
+                aborted |= call.kind == MissionCall::Kind::AbortAction;
+                completed |= call.kind == MissionCall::Kind::PostAction;
+            }
+            return 0;
+        });
+        sim.execute(cmd::SetMissionActive{true});
+        sim.execute(talk);
+        run(sim, 1);
+        sim.execute(cmd::Remove{person});
+        run(sim, 4);
+        CHECK(aborted);
+        CHECK_FALSE(completed);
+    }
 }
 
 TEST_CASE("orders: sending people away makes civilians in range flee") {
@@ -269,7 +350,7 @@ TEST_CASE("traffic control: a halt applies only to the approach the officer face
 TEST_CASE("orders: negotiation can target an occupied building while questioning needs a person") {
     Simulation sim(order_setup());
     const auto officer = spawn(sim, ObjectKind::Person, "cop.e4p", {}, PlayerId{1});
-    const auto plane = spawn(sim, ObjectKind::OpenHouse, "plane.e4p", {300, 0, 0});
+    const auto plane = spawn(sim, ObjectKind::OpenHouse, "plane.e4p", {246, 0, 0});
     auto action = order(officer, OrderKind::AskPerson);
     action.target = plane;
     sim.execute(action);
@@ -286,15 +367,79 @@ TEST_CASE("orders: negotiation can target an occupied building while questioning
     sim.execute(cmd::SetMissionActive{true});
     action.kind = OrderKind::Negotiate;
     sim.execute(action);
-    run(sim, 1);
+    run(sim, 0.3f);
+    CHECK(sim.world().mover(officer)->actions.empty());
+    CHECK(sim.equipment(officer) == 0);
+    sim.execute(cmd::SetPosition{officer, {1, 0, 0}}); // horizontal edge gap of 225
+    sim.execute(action);
+    run(sim, 4.8f);
+    CHECK(sim.equipment(officer) == model::kEquipMegaphone);
     CHECK_FALSE(complete);
-    run(sim, 8);
+    run(sim, 0.4f);
     CHECK(complete);
     action.kind = OrderKind::ScoutHouse;
     sim.execute(action);
     run(sim, 1);
     CHECK(scouted);
     CHECK_FALSE(sim.world().mover(officer)->actions.empty());
-    run(sim, 5);
-    CHECK(sim.world().mover(officer)->actions.empty());
+    run(sim, 6);
+    CHECK((sim.world().flags(sim.world().slot(plane)) & kRoofOff) != 0);
+    CHECK_FALSE(sim.world().mover(officer)->actions.empty());
+    sim.execute(cmd::ClearActions{officer});
+    sim.tick();
+    CHECK((sim.world().flags(sim.world().slot(plane)) & kRoofOff) == 0);
+}
+
+TEST_CASE("orders: a scout reveals the house without operating its entrance") {
+    auto setup = order_setup();
+    setup.units["house"].doors = {{{120, 0, 0}, model::DoorUse::None, true, {}, {}, 1}};
+    Simulation sim(setup);
+    const auto& w = sim.world();
+    const auto scout = spawn(sim, ObjectKind::Person, "scout", {}, PlayerId{1});
+    const auto house = spawn(sim, ObjectKind::OpenHouse, "house", {770, 0, 0});
+    const auto open = [&] { return (w.flags(w.slot(house)) & kRoofOff) != 0; };
+    auto scan = order(scout, OrderKind::ScoutHouse);
+    scan.target = house;
+    sim.execute(cmd::SetEquipment{scout, model::kEquipLaptop});
+    sim.execute(scan);
+    run(sim, 2);
+    REQUIRE_FALSE(w.mover(scout)->actions.empty());
+    CHECK(sim.animation_name(w.mover(scout)->actions.front().path) == "scout_sitdown");
+    CHECK(sim.equipment(scout) == model::kEquipLaptop);
+    run(sim, 3.5f);
+    REQUIRE_FALSE(w.mover(scout)->actions.empty());
+    CHECK(sim.animation_name(w.mover(scout)->actions.front().path) == "scout_work");
+    CHECK(sim.equipment(scout) == 0);
+    CHECK_FALSE(open());
+    run(sim, 1);
+    CHECK(open());
+    run(sim, 3);
+    CHECK(open());
+    CHECK(w.house_state(house).doors.empty());
+
+    SUBCASE("moving outside 750 releases the view") {
+        sim.execute(cmd::SetPosition{scout, {-1, 0, 0}});
+        sim.tick();
+        CHECK(w.mover(scout)->actions.empty());
+        CHECK_FALSE(open());
+        CHECK(sim.equipment(scout) == model::kEquipLaptop);
+    }
+    SUBCASE("a second scout maintains the view after removal") {
+        const auto second = spawn(sim, ObjectKind::Person, "other", {200, 0, 0}, PlayerId{1});
+        scan.object = second;
+        sim.execute(scan);
+        run(sim, 7);
+        sim.execute(cmd::Remove{scout});
+        sim.tick();
+        CHECK(open());
+        sim.execute(cmd::ClearActions{second});
+        sim.tick();
+        CHECK_FALSE(open());
+    }
+    SUBCASE("a script still holds the roof open") {
+        sim.execute(cmd::ShowCeiling{house, false});
+        sim.execute(cmd::ClearActions{scout});
+        sim.tick();
+        CHECK(open());
+    }
 }
