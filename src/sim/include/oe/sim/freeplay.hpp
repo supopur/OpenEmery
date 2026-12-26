@@ -288,7 +288,7 @@ struct FreeplayState {
         PlayerId owner = kNoPlayer;
         std::uint32_t seats = 0;
         std::int32_t role = 0;
-        bool commandable = true, rifle = false;
+        bool commandable = true, rifle = false, auto_shoot = false;
     };
     struct HostageScene {
         ObjectId suspect, house;

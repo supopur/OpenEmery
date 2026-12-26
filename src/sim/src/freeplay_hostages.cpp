@@ -173,7 +173,12 @@ void Simulation::return_getaway_car(FreeplayState::HostageScene& scene) {
     }
     if (!car || !world_.exists(car)) return;
     const auto& before = scene.getaway_before;
+    if (const auto* guard = world_.mover(scene.suspect); guard && guard->vehicle == car)
+        apply(CommandMessage{kSystemPlayer, cmd::RemovePassenger{car, scene.suspect}});
     apply(CommandMessage{kSystemPlayer, cmd::ClearActions{car}});
+    apply(CommandMessage{kSystemPlayer, cmd::SetObjectPath{car, ""}});
+    apply(CommandMessage{kSystemPlayer, cmd::SetCombat{car, CombatValue::AutoShoot,
+                                                       before.auto_shoot ? 1.f : 0.f, kNoObject}});
     apply(CommandMessage{kSystemPlayer, cmd::SetVehicleRole{car, before.role}});
     apply(CommandMessage{kSystemPlayer, cmd::SetMaxPassengers{car, before.seats}});
     apply(CommandMessage{kSystemPlayer, cmd::SetCombat{car, CombatValue::Rifle, before.rifle ? 1.f : 0.f,
@@ -207,7 +212,15 @@ bool Simulation::standoff_finished(FreeplayState::HostageScene& scene, bool& suc
             return resident && !resident->dead;
         });
     }
-    if (!success || !m || !p) return true;
+    if (!m || !p) {
+        success = success && freeplay_.rescued.contains(guard);
+        return true;
+    }
+    if (!success) {
+        if (m->house && !p->dead && !p->injured && !p->arrested && !p->led_by && !p->carried_by)
+            apply(CommandMessage{kSystemPlayer, cmd::LeaveHouse{guard, m->house}});
+        return true;
+    }
     if (bank && p->dead) {
         release_hostages(scene);
         success = false;
@@ -289,8 +302,9 @@ bool Simulation::standoff_finished(FreeplayState::HostageScene& scene, bool& suc
         scene.getaway = hit.id;
         scene.board_until = time() + 60;
         scene.retry_at = time() + 1;
-        scene.getaway_before = {world_.owner(car->slot), car->max_passengers, vehicle_type(hit.id),
-                                (world_.flags(car->slot) & kCommandable) != 0, world_.combat(hit.id).has_rifle};
+        scene.getaway_before = {world_.owner(car->slot), car->max_passengers, car->role,
+                                (world_.flags(car->slot) & kCommandable) != 0, world_.combat(hit.id).has_rifle,
+                                world_.combat(hit.id).auto_shoot};
         scene.deadline = 0;
         release_hostages(scene);
         apply(CommandMessage{kSystemPlayer, cmd::SetVehicleRole{hit.id, model::vehicle_type::kGangsterGetaway}});

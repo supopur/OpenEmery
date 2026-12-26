@@ -2428,7 +2428,14 @@ void Simulation::apply(const CommandMessage& msg) {
                 if (system_only() && check(c.vehicle) &&
                     world_.kind(world_.slot(c.vehicle)) == ObjectKind::Vehicle) {
                     const std::uint32_t vs = world_.slot(c.vehicle);
-                    world_.ensure_mover(c.vehicle, vehicle_params(world_.prototype(vs))).role = c.type;
+                    const auto previous = vehicle_type(c.vehicle);
+                    auto& vehicle = world_.ensure_mover(c.vehicle, vehicle_params(world_.prototype(vs)));
+                    vehicle.role = c.type;
+                    if (previous != c.type && (previous == model::vehicle_type::kGangsterGetaway ||
+                                               c.type == model::vehicle_type::kGangsterGetaway)) {
+                        vehicle.gave_up = false;
+                        vehicle.bail_time = vehicle.chase_time = vehicle.stall_time = 0;
+                    }
                     if (!is_dekon(c.vehicle)) decontamination_elapsed_.erase(c.vehicle);
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetEnclosedPerson>) {

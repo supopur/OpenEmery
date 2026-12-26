@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <random>
+#include <span>
 #include <string_view>
 #include <variant>
 #include <vector>
@@ -168,6 +169,32 @@ void Simulation::update_cleanup(const model::FreeplayParams& params) {
     if (tick_ % per_second != 0) {
         return;
     }
+    // A hospital accepts incidental casualties too. Retain delivery records
+    // only while the person still exists or an incident can refer to them.
+    std::erase_if(freeplay_.rescued, [&](ObjectId id) {
+        if (world_.exists(id) || freeplay_.reserved_for_rescue(id)) return false;
+        const auto contains = [id](const auto& people) {
+            return std::ranges::find(people, id) != people.end();
+        };
+        if ((freeplay_.hail && contains(freeplay_.hail->people)) ||
+            (freeplay_.earthquake && contains(freeplay_.earthquake->people)) ||
+            (freeplay_.electrical && contains(freeplay_.electrical->patients))) return false;
+        for (const auto& ev : freeplay_.active_events) {
+            if (ev.target == id) return false;
+            if (const auto i = freeplay_.casualties.find(ev.id);
+                i != freeplay_.casualties.end() && contains(i->second)) return false;
+            if (const auto i = freeplay_.accidents.find(ev.id);
+                i != freeplay_.accidents.end() && contains(i->second.people)) return false;
+            if (const auto i = freeplay_.getaways.find(ev.id); i != freeplay_.getaways.end() &&
+                (i->second.driver == id || contains(i->second.casualties))) return false;
+            if (const auto i = freeplay_.patients.find(ev.id); i != freeplay_.patients.end()) {
+                if (i->second.patient == id) return false;
+                if (const auto* damage = fire_.blast_damage(i->second.fire);
+                    damage && contains(damage->injured)) return false;
+            }
+        }
+        return true;
+    });
     const model::FreeplayCleanup& c = params.cleanup;
     std::vector<Vec3> players;
     std::vector<ObjectId> occupied; // vehicles with someone in them
@@ -421,10 +448,6 @@ bool Simulation::apply_freeplay(const CommandMessage& msg) {
         freeplay_.burn_seen.erase(it->id);
         for (auto* scene : {&freeplay_.hostage_scene, &freeplay_.bank_scene}) {
             if (*scene && (*scene)->event == c->id) {
-                const auto car = (*scene)->getaway;
-                if (car && world_.exists(car) && world_.combat(car).auto_shoot) {
-                    apply(CommandMessage{kSystemPlayer, cmd::SetCombat{car, CombatValue::AutoShoot, 0, {}}});
-                }
                 release_hostages(**scene);
                 return_getaway_car(**scene);
                 scene->reset();
@@ -477,6 +500,8 @@ bool Simulation::apply_freeplay(const CommandMessage& msg) {
         if (it->type == "EFPEventTrafficLightFailure") {
             repair_traffic_light(it->target);
         }
+        freeplay_.rescued.erase(it->target);
+        freeplay_.died.erase(it->target);
         freeplay_.active_events.erase(it);
         return true;
     }
@@ -627,8 +652,9 @@ void Simulation::update_freeplay() {
             // Ends when every casualty has left the map alive or is gone; fails when most of
             // them died (one casualty: when it died). Play observation, 2026-12-17.
             const auto found = freeplay_.casualties.find(ev.id);
-            const std::vector<ObjectId> single{ev.target};
-            const std::vector<ObjectId>& casualties = found != freeplay_.casualties.end() ? found->second : single;
+            const auto casualties = found != freeplay_.casualties.end()
+                                        ? std::span<const ObjectId>(found->second)
+                                        : std::span<const ObjectId>(&ev.target, 1);
             std::size_t dead = 0;
             std::size_t open = 0;
             for (const ObjectId c : casualties) {
@@ -650,19 +676,13 @@ void Simulation::update_freeplay() {
                 resolved = open == 0;
                 if (const auto fires = freeplay_.flash_fires.find(ev.id); fires != freeplay_.flash_fires.end()) {
                     for (const ObjectId house : fires->second) {
-                        if (!world_.exists(house)) continue;
+                        if (!world_.exists(house)) {
+                            success = false;
+                            continue;
+                        }
                         if (fire_.is_burning(house)) resolved = false;
                         if (fire_.burn_status(house) == BurnStatus::FullBurned) success = false;
                     }
-                }
-            }
-            if (resolved) {
-                for (const ObjectId c : casualties) {
-                    freeplay_.rescued.erase(c);
-                    freeplay_.died.erase(c);
-                }
-                if (found != freeplay_.casualties.end()) {
-                    freeplay_.casualties.erase(found);
                 }
             }
         } else if (fc != npc_.freeplay_crowds.end()) {
@@ -753,6 +773,7 @@ void Simulation::update_freeplay() {
         } else if (!world_.exists(ev.target)) {
             resolved = true;
             if (is_fire_event(ev.type) || ev.type == "EFPBomber") success = false;
+            else if (is_crime_event(ev.type)) success = freeplay_.rescued.contains(ev.target);
         } else if (is_fire_event(ev.type)) {
             if (fire_.is_burning(ev.target)) {
                 freeplay_.burn_seen.insert(ev.id);
