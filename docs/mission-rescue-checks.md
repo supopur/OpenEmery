@@ -20,6 +20,8 @@ building. All suspects must board the car. When the strip stops the car,
 the mission script orders the occupants out. Dispatched patrols are placed
 in free spaces near the stop. Officers dismount, chase the suspects on foot,
 arrest them and walk them back to their vehicles through client orders.
+Each patrol starts the escort as soon as it has its prisoner. Waiting for
+every foot pursuit to end leaves the other officers exposed to gunfire.
 The test moves each loaded patrol to the exit before GoHome. It does not
 set any officer's indoor state or place them at the suspect's coordinates.
 

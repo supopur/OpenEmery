@@ -297,6 +297,19 @@ TEST_CASE("arrest: a suspect that flees is followed and caught where it stops, o
     }
 }
 
+TEST_CASE("arrest: a faster officer closes the gap before a long flight ends") {
+    Simulation sim(setup());
+    const ObjectId cop = person(sim, "cop.e4p", {0, 0, 0});
+    const ObjectId crook = person(sim, "gangster.e4p", {300, 0, 0});
+    sim.execute(cmd::Flee{crook, {0, 0, 0}, 8000, ActionInsert::NewList});
+    sim.execute(cmd::Arrest{cop, crook, false, ActionInsert::NewList});
+    Seen seen;
+    const auto elapsed = run_until(sim, seen, 15, [&] { return state(sim, cop).leading == crook; });
+    CHECK(elapsed > 0);
+    CHECK(pos(sim, crook).x > 500);
+    CHECK(seen.count("Arrested") == 1);
+}
+
 TEST_CASE("arrest: a hurt officer lets go of the suspect it is taking hold of") {
     SimSetup s = setup();
     s.arrest.take_hold_time = 3;

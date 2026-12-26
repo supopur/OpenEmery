@@ -20,6 +20,7 @@ void intercept(Scene& scene, const std::vector<sim::ObjectId>& suspects, sim::Ob
     struct Patrol {
         sim::ObjectId suspect, car, cop;
         Vec3 entry;
+        bool escorting = false;
     };
     std::vector<Patrol> teams;
     for (const auto suspect : suspects) {
@@ -53,22 +54,37 @@ void intercept(Scene& scene, const std::vector<sim::ObjectId>& suspects, sim::Ob
     for (const auto& t : teams) {
         order(scene, t.cop, "Arrest", t.suspect);
     }
-    for (const auto& t : teams) {
-        CAPTURE(world.name(world.slot(t.suspect)));
-        // A pursuit can cross several blocks. Fail early if the officer
-        // stops chasing without taking the suspect into custody.
-        REQUIRE(scene.until([&] {
+    // Send each prisoner to the car as soon as the arrest finishes.
+    // Leaving an officer standing in the line of fire until a different
+    // pursuit ends can get that officer shot and release their prisoner.
+    const auto deadline = scene.s.time() + 60;
+    std::size_t chasing = teams.size();
+    while (chasing && scene.s.time() < deadline) {
+        scene.s.tick();
+        for (auto& t : teams) {
+            if (t.escorting) continue;
             const auto* cop = world.mover(t.cop);
-            return cop->linked == t.suspect || cop->actions.empty();
-        }, static_cast<int>(60 / scene.s.dt())));
-        REQUIRE(world.mover(t.cop)->linked == t.suspect);
-        order(scene, t.cop, "PutInCar", t.car);
+            if (cop->linked != t.suspect && !cop->actions.empty()) continue;
+            CAPTURE(t.suspect.value);
+            REQUIRE_FALSE(scene.s.persons().find(t.cop)->injured);
+            REQUIRE(cop->linked == t.suspect);
+            order(scene, t.cop, "PutInCar", t.car);
+            t.escorting = true;
+            --chasing;
+        }
     }
+    REQUIRE(chasing == 0);
     for (const auto& t : teams) {
-        CAPTURE(world.name(world.slot(t.suspect)));
+        CAPTURE(t.suspect.value);
         REQUIRE(scene.until([&] {
             return world.mover(t.suspect)->vehicle == t.car || world.mover(t.cop)->actions.empty();
         }, static_cast<int>(75 / scene.s.dt())));
+        CAPTURE(scene.s.persons().find(t.cop)->injured);
+        CAPTURE(world.mover(t.cop)->linked.value);
+        CAPTURE(scene.at(t.cop).x);
+        CAPTURE(scene.at(t.cop).y);
+        CAPTURE(scene.at(t.car).x);
+        CAPTURE(scene.at(t.car).y);
         REQUIRE(world.mover(t.suspect)->vehicle == t.car);
         scene.teleport(t.car, scene.exit.value_or(t.entry));
         order(scene, t.car, "GoHome", t.car);

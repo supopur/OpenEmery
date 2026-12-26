@@ -253,14 +253,15 @@ void Simulation::arrest_step(Mover& m, Action& a) {
             arrest_failed(m, a.other, ArrestFail::Escaped);
             return;
         }
-        if (m.next < m.route.size() && (tick_ + m.id.value) % 10 == 0 &&
-            distance_xy(m.route.back().position, at) > r.reach) {
-            a.started = false; // plan again to where it is now
-            return;
-        }
     }
     if (m.next < m.route.size()) { // still walking up
         if (!walk(m, running ? r.chase_run_factor : 1)) {
+            // Refresh after moving. Skipping every tenth step would reduce
+            // the effective chase speed below the runner's 2.2 multiplier.
+            if (running && ts != World::kNoSlot && !m.route.empty() && (tick_ + m.id.value) % 10 == 0 &&
+                distance_xy(m.route.back().position, world_.position(ts)) > r.reach) {
+                a.started = false;
+            }
             return;
         }
         m.route.clear();
