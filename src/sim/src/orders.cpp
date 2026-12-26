@@ -718,7 +718,15 @@ void Simulation::order_step(Mover& m, Action& a) {
     }
     case OrderKind::PutInBase: {
         bool any = false;
-        if (PersonState* me = persons_.find(m.id); me && me->leading) {
+        if (const PersonState* me = persons_.find(m.id); me && me->carrying) {
+            // LA-style hospitals send the team back to the ambulance. End the carry now
+            // so EnterVehicle cannot put the delivered patient back in a transport seat.
+            const ObjectId patient = me->carrying;
+            apply(CommandMessage{kSystemPlayer, cmd::SetCarried{patient, m.id, false}});
+            rescue_patient(patient);
+            doomed_.push_back(patient);
+            any = true;
+        } else if (me && me->leading) {
             const ObjectId held = me->leading;
             release_led(m, false);
             doomed_.push_back(held);

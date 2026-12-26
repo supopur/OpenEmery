@@ -1,5 +1,5 @@
-// The free-play start of BFERF and KH, run unchanged: the mods' own scripts create every
-// station's vehicles, give them their commands and move them to the map's spots. Needs
+// The free-play scripts of BFERF, KH and Norway, run unchanged. The mods' own scripts create
+// station vehicles, give them their commands and move them to the map's spots. Needs
 // OE_GAME_DIR and the mods next to it; skipped otherwise. docs/sim.md, "Free play start".
 
 #include "freeplay_harness.hpp"
@@ -18,6 +18,58 @@ std::filesystem::path fubmp_folder() {
 }
 
 } // namespace
+
+TEST_CASE("Norway: the stretcher team returns from the hospital without its patient" *
+          doctest::skip(!has_mod("Norway Mod"))) {
+    FreePlay game;
+    game.load_collision = true;
+    REQUIRE(game.start("Norway Mod"));
+    auto& sim = *game.sim;
+    const auto& world = sim.world();
+    std::size_t bay = 0;
+    while (bay < sim.num_virtual_objects() && sim.virtual_object_name(bay) != "hospital_entrance") ++bay;
+    REQUIRE(bay < sim.num_virtual_objects());
+    const Vec3 at = sim.virtual_object_position(bay);
+    const auto ambulance = game.spawn(ObjectKind::Vehicle,
+                                      "mod:Prototypes/Vehicles/01 LA Ambulance/ambulance02.e4p",
+                                      "ambulance", kNoObject, at.x, at.y);
+    const auto team = game.spawn(ObjectKind::Person,
+                                 "mod:Prototypes/Persons/01 LA Ambulance/ff_paramedic_stretcher.e4p",
+                                 "team", ambulance, 0, 0);
+    const auto patient = game.spawn(ObjectKind::Person, "", "patient", ambulance, 0, 0);
+    sim.execute(cmd::InjurePerson{patient, InjuryReason::Shot});
+    sim.execute(cmd::SetMaxPassengers{ambulance, 2, true});
+    sim.execute(cmd::SetMaxTransports{ambulance, 1, true});
+    sim.execute(cmd::AddPassenger{ambulance, team});
+    sim.execute(cmd::AddTransport{ambulance, patient});
+    sim.execute(cmd::SetCarried{patient, team, true});
+    REQUIRE(world.mover(team)->vehicle == ambulance);
+    REQUIRE(world.mover(ambulance)->transports.size() == 1);
+
+    // Start at arrival. The mod queues the walk to reception, handoff, reboarding and return order.
+    cmd::ExecuteCommand arrival;
+    arrival.object = arrival.target = ambulance;
+    arrival.command = "DummyAtHospital";
+    arrival.check_target = false;
+    sim.execute(arrival);
+    for (int i = 0; i < 30 && world.mover(team)->vehicle; ++i) sim.tick();
+    REQUIRE_FALSE(world.mover(team)->vehicle);
+    REQUIRE(sim.persons().find(team)->carrying == patient);
+    for (int i = 0; i < static_cast<int>(60 / sim.dt()) && !world.mover(team)->vehicle; ++i) sim.tick();
+    REQUIRE(world.mover(team)->vehicle == ambulance);
+    CHECK_FALSE(world.exists(patient));
+    CHECK_FALSE(sim.persons().find(team)->carrying);
+    CHECK(world.mover(ambulance)->transports.empty());
+
+    // DummyGoHome runs after a short wait. With all station bays occupied the mod chooses patrol.
+    for (int i = 0; i < static_cast<int>(3 / sim.dt()) && world.mover(ambulance)->actions.empty(); ++i) {
+        sim.tick();
+    }
+    const auto& orders = world.mover(ambulance)->actions;
+    REQUIRE_FALSE(orders.empty());
+    const auto& next = orders.back().command;
+    CHECK((next == "DummyCheckParked" || next == "VcmdPatrol"));
+}
 
 TEST_CASE("KH: free play starts and every station's vehicles get the mod's commands" *
           doctest::skip(!has_mod("Kralovske Hradiste mod"))) {

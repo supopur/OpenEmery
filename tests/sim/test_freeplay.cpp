@@ -271,8 +271,10 @@ ObjectId wait_for_casualty(Simulation& sim) {
 
 } // namespace
 
-TEST_CASE("sim freeplay: a casualty event ends when its patient leaves the map in an ambulance") {
-    Simulation sim(casualty_setup());
+TEST_CASE("sim freeplay: a casualty event ends when its patient is delivered") {
+    auto setup = casualty_setup();
+    setup.units["paramedicinjured.e4p"] = setup.units.at("paramedic.e4p");
+    Simulation sim(setup);
     const ObjectId civilian = sim.world().next_id();
     sim.execute(cmd::Spawn{ObjectKind::Person, "", "civilian", {0, 300, 0}, 0, kNoPlayer});
     const ObjectId rtw = sim.world().next_id();
@@ -296,11 +298,37 @@ TEST_CASE("sim freeplay: a casualty event ends when its patient leaves the map i
     REQUIRE(std::find(v->transports.begin(), v->transports.end(), patient) != v->transports.end());
     CHECK(sim.freeplay_events().size() == 1);
 
-    sim.execute(cmd::ReturnToBase{rtw});
-    for (int i = 0; i < 1200 && sim.world().exists(rtw); ++i) {
-        sim.tick();
+    SUBCASE("the ambulance leaves the map") {
+        sim.execute(cmd::ReturnToBase{rtw});
+        for (int i = 0; i < 1200 && sim.world().exists(rtw); ++i) {
+            sim.tick();
+        }
+        REQUIRE_FALSE(sim.world().exists(rtw));
     }
-    REQUIRE_FALSE(sim.world().exists(rtw));
+    SUBCASE("the team delivers the patient at an on-map hospital and gets back in") {
+        sim.execute(cmd::LeaveVehicle{team});
+        sim.execute(cmd::MoveTo{team, {0, 300, 0}, ActionInsert::Append});
+        cmd::PushOrder deliver;
+        deliver.object = team;
+        deliver.kind = OrderKind::PutInBase;
+        deliver.insert = ActionInsert::Append;
+        sim.execute(deliver);
+        sim.execute(cmd::Wait{team, 3});
+        sim.execute(cmd::EnterVehicle{team, rtw, ActionInsert::Append});
+        sim.tick();
+        REQUIRE(sim.persons().find(team)->carrying == patient);
+        REQUIRE(sim.world().mover(rtw)->transports.empty());
+        REQUIRE(sim.world().prototype(sim.world().slot(team)) == "paramedicinjured.e4p");
+        for (int i = 0; i < 600 && sim.world().exists(patient); ++i) sim.tick();
+        REQUIRE_FALSE(sim.world().exists(patient));
+        CHECK_FALSE(sim.world().mover(team)->vehicle);
+        CHECK_FALSE(sim.persons().find(team)->carrying);
+        CHECK_FALSE(sim.world().mover(team)->linked);
+        CHECK(sim.world().prototype(sim.world().slot(team)) == "paramedic.e4p");
+        for (int i = 0; i < 600 && !sim.world().mover(team)->vehicle; ++i) sim.tick();
+        CHECK(sim.world().mover(team)->vehicle == rtw);
+        CHECK(sim.world().mover(rtw)->transports.empty());
+    }
     sim.tick();
     CHECK(sim.freeplay_events().empty());
     CHECK(sim.freeplay_score() == 4);

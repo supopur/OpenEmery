@@ -1,5 +1,5 @@
 // Pulling, towing, crane lifts, loading onto flatbeds and trailers, train waggons and taking
-// prisoners to the base (Stage S5, docs/sim.md "Towing"). Every action becomes a
+// prisoners or patients to the base (Stage S5, docs/sim.md "Towing"). Every action becomes a
 // sim::cmd::PushOrder; queries read the movers of sim::World. Reach values are **likely**
 // (sim::kCraneReach): the original's are unknown.
 #include "api/bridge.hpp"
@@ -156,8 +156,8 @@ void GameObject::PushActionDropWithCrane(ActionInsertMode mode, const Vector& po
     push_order(*this, mode, OrderKind::DropWithCrane, sim::kNoObject, bridge::vec_from_legacy(point));
 }
 
-// **likely**: a person hands the held prisoner to the base (it leaves the map); a vehicle
-// delivers its arrested passengers.
+// Norway's hospital script delivers a carried patient here, BFERF's jail script a prisoner.
+// A vehicle delivers its arrested transports.
 void GameObject::PushActionPutInBase(ActionInsertMode mode) {
     push_order(*this, mode, OrderKind::PutInBase);
 }

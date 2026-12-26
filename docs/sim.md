@@ -755,6 +755,11 @@ built, at `Spawn` and for traffic people:
   script). `LeaveVehicle` checks the exiting person's carry link. If the person they carry
   occupies a transport place in the same vehicle, both leave together and the carry continues.
   A separate removal that puts them in different vehicles or leaves one inside breaks the link.
+  In Norway Mod's LA-style hospital script, `DummyAtHospital` sends that team to
+  `hospital_entry` and queues `PushActionPutInBase` before it walks back. This hands the
+  patient over and empties the stretcher. Otherwise boarding reloads the patient and
+  `VcmdToFireStation` sends the occupied ambulance back to the hospital. The Norway test in
+  `test_freeplay_start_game_data.cpp` runs the mod's own arrival command.
   Stretcher teams and people in a transport place get in and out at the
   vehicle's rear (`Special`) door where it has one (`uses_rear_door`; **likely**: BFERF's `entercar`
   and `emptycar` send its teams to the rear point `POS_G2`).
@@ -1134,8 +1139,8 @@ Order kinds `Pull`, `StopPull`, `LoadUp`, `Unload`, `LiftWithCrane`, `DropWithCr
   the carrier stood, free again, unless the same removal takes the load too.
 - Trains: `SetTrainWaggon` couples waggons (`Mover::waggons`, one train each); they line up straight
   behind the train, spaced by their bounding radii.
-- PutInBase: a person removes the person it holds (arrest or link); a vehicle removes its arrested
-  transports.
+- `PutInBase` delivers a carried patient or an escorted prisoner. A vehicle delivers its
+  arrested transports. The script chooses the drop-off location.
 - `Mover::uplift` (0 down, 1 moving, 2 up) is what `Vehicle::IsUplifted/IsUplifting` read; no action
   sets it yet (ladder basket).
 
@@ -3044,10 +3049,11 @@ Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy
     cycles the installed maps three times, checking the trapped patients and object counts.
 - **Free play casualties** (play observation, 2026-12-17; `FreeplayState::casualties`, `rescued`, `died`):
   a medical or hazmat event (`EFPEventHeartAttack`, ..., `EFPBirdFlu`) keeps the people it must
-  get rescued (today one: the event's target). A casualty is **rescued** when a vehicle sent
-  home (`ReturnToBase`) reaches the base and leaves the map with it in a transport place, alive
-  and injured (`Simulation::rescue_transported`); each rescue adds the master file's
-  `InjuredSavedReward` (100) to the money. Treating or loading is not the end. The event
+  get rescued (today one: the event's target). A living injured patient is **rescued** when
+  a vehicle leaves the map with them in a transport place (`ReturnToBase`) or a carrier hands
+  them over at a scripted hospital (`PutInBase`). `Simulation::rescue_patient` credits the
+  master file's `InjuredSavedReward` (100) once per rescue. Applying the same reward at an
+  on-map hospital is an OpenEmery assumption. Treating or loading is not the end. The event
   **fails** as soon as more than half of its casualties are dead (one casualty: when it dies),
   and **succeeds** when none is left waiting (each rescued, gone from the world, or, for hazmat,
   decontaminated and not injured). Deaths in fire and police events never fail them. A finished

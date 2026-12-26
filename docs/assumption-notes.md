@@ -348,7 +348,7 @@ call in execute_command.cpp and distinguish the position flag in units.cpp.
 ### src/api/towing.cpp
 
 - [L1](../src/script/src/api/towing.cpp#L1) Pulling, towing, crane lifts, loading onto flatbeds and trailers, train waggons and taking prisoners to the base (Stage S5, docs/sim.md "Towing"). Every action becomes a sim::cmd::PushOrder; queries read the movers of sim::World. Reach values are likely (sim::kCraneReach): the original's are unknown.
-- [L154](../src/script/src/api/towing.cpp#L154) `GameObject::PushActionPutInBase` — likely: a person hands the held prisoner to the base (it leaves the map); a vehicle delivers its arrested passengers.
+- [L159](../src/script/src/api/towing.cpp#L159) `GameObject::PushActionPutInBase` — Norway's hospital script uses this for a carried patient and BFERF's jail script for a prisoner. Delivery of arrested transports by a vehicle remains **likely**.
 - [L220](../src/script/src/api/towing.cpp#L220) `Vehicle::CheckUnloadPossible` — likely: unloading works whenever the vehicle carries `obj`; the original may also test the point (water for boats).
 
 ### src/api/unit_kinds.cpp

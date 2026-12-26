@@ -2800,7 +2800,9 @@ void Simulation::remove_finished_action(Mover& m, std::size_t index, bool succes
     if (success && done.type == Action::Type::DeleteOwner) {
         doomed_.push_back(m.id);
     } else if (success && done.type == Action::Type::ReturnToBase) {
-        rescue_transported(m);
+        for (const ObjectId patient : m.transports) {
+            rescue_patient(patient);
+        }
         for (const ObjectId load : m.carried_objects) {
             if (auto it = freeplay_.breakdowns.find(load); it != freeplay_.breakdowns.end()) {
                 it->second.recovered = true;
@@ -3476,20 +3478,17 @@ bool Simulation::fly(Mover& m, const Action& a) {
     return done;
 }
 
-// A vehicle sent home leaves the map: in free play, every live injured person it transports
-// is rescued and earns the mode's InjuredSavedReward (docs/sim.md "Free play casualties").
-void Simulation::rescue_transported(const Mover& m) {
+// Both off-map transport and a scripted hospital handoff count as a rescue in free play.
+void Simulation::rescue_patient(ObjectId patient) {
     if (!setup_.freeplay || !setup_.freeplay_params) {
         return;
     }
-    for (const ObjectId p : m.transports) {
-        const PersonState* ps = persons_.find(p);
-        if (!ps || !ps->injured || ps->dead || !freeplay_.rescued.insert(p).second) {
-            continue;
-        }
-        if (const auto reward = setup_.freeplay_params->injured_saved_reward; reward && *reward != 0) {
-            apply(CommandMessage{kSystemPlayer, cmd::AddMoney{*reward}});
-        }
+    const PersonState* ps = persons_.find(patient);
+    if (!ps || !ps->injured || ps->dead || !freeplay_.rescued.insert(patient).second) {
+        return;
+    }
+    if (const auto reward = setup_.freeplay_params->injured_saved_reward; reward && *reward != 0) {
+        apply(CommandMessage{kSystemPlayer, cmd::AddMoney{*reward}});
     }
 }
 

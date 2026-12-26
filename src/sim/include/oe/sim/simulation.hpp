@@ -1440,7 +1440,7 @@ class Simulation {
     // reports it and the people inside as removed.
     void remove_object(ObjectId id);
     void remove_doomed();
-    void rescue_transported(const Mover& m);
+    void rescue_patient(ObjectId patient);
     void begin_stretcher(ObjectId team);
     void update_stretchers();
     // Interns a name (ASCII case ignored) in the table snapshots share as animation_names:

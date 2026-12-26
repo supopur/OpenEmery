@@ -93,7 +93,7 @@ enum class OrderKind : std::uint8_t {
     Unload,         // a vehicle sets down everything it carries, behind it
     LiftWithCrane,  // a crane vehicle lifts an object or vehicle
     DropWithCrane,  // a crane vehicle sets what it lifted down at a point
-    PutInBase,      // delivers the held (arrested) person, or a vehicle's arrested passengers, to the base
+    PutInBase,      // delivers a carried patient, an escorted prisoner or a vehicle's arrested transports
     Follow,         // a person goes after a moving one; done once it is within `value`
     Use,            // a person walks to an object and uses it (a switch: legacy EActionUse)
     Jump,           // a person jumps to point (mission 12)
