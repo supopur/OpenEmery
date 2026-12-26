@@ -81,6 +81,9 @@ struct Material {
     // Water: texture scroll of its two layers, texture repeats per second (x, y and z, w).
     Vec4 scroll{};
     MaterialMaps maps{};
+    // Opaque, but the data marks it alpha-tested (its texture has no holes): it keeps the look of
+    // alpha-tested surfaces, which hold no puddles and are never taken for glass or paint.
+    bool matte = false;
 };
 
 struct Submesh {

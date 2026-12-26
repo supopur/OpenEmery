@@ -80,6 +80,10 @@ std::string lower_ascii(std::string s) {
     return s;
 }
 
+// What is animated (render::ViewCut): rough sizes of a vehicle and a person, how far outside the picture
+// something may stand and still throw a shadow into it, and how small a vehicle's wheels stop turning.
+constexpr float kVehicleRadius = 400, kPersonRadius = 100, kShadowReach = 800, kWheelPixels = 40;
+
 // A wheel turned about its hub: steered round the vehicle's up axis, then rolled round its
 // axle (the vehicle's Y axis), in the vehicle's space.
 Mat4 wheel_turn(const Scene::Part& part, float steer, double rolled) {
@@ -1424,6 +1428,12 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     const double anim_dt_ms =
         last_frame_s_ < 0 ? 0 : std::min(0.25, now_s - last_frame_s_) * 1000.0 * latest.game_speed;
     last_frame_s_ = now_s;
+    anim_clock_ms_ += anim_dt_ms;
+    cut_.frustum = render::frustum_from(render::operator*(
+        scene.camera.projection(static_cast<float>(width) / static_cast<float>(std::max(height, 1u))),
+        scene.camera.view()));
+    cut_.eye = scene.camera.eye();
+    cut_.focal = 0.5f * static_cast<float>(height) / std::tan(scene.camera.lens_fov() / 2);
     const std::uint64_t pick_interval = latest.tick / 4;
     std::erase_if(pick_boxes_, [&](const auto& entry) {
         return !latest.find(sim::ObjectId{entry.first});
@@ -1445,7 +1455,12 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     apply_hidden(stream, scene);
     light_time_ = previous.time + (latest.time - previous.time) * view.alpha;
     for (const auto& states : latest.child_states) {
-        if (states.started >= 0) {
+        // Out of view, nothing is animated: these poses follow from the clock alone, so whatever comes
+        // into view is right at once.
+        const auto sphere = stream.object_sphere(scene, states.id.value);
+        const bool seen =
+            !sphere || cut_.pixels({sphere->x, sphere->y, sphere->z}, sphere->w, kShadowReach) > 0;
+        if (states.started >= 0 && seen) {
             double elapsed = states.offset;
             if (states.playing) elapsed += std::max(0.0, light_time_ - states.started);
             stream.pose_object(renderer, scene, states.id.value, states.animation, elapsed);
@@ -1455,6 +1470,8 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
             stream.switch_scenery_children(scene, states.id.value, states.on, states.off);
         }
         for (const auto& door : states.doors) {
+            if (!seen)
+                break;
             if (!door.attachment.starts_with("house:")) continue;
             stream.pose_door(scene, states.id.value, door.attachment, door.pose(light_time_));
         }
@@ -1586,9 +1603,13 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
                 }
             }
         }
-        // Wheels roll by the distance driven and steer by how sharply the vehicle turns.
+        const float seen_px = cut_.pixels({world.m[0][3], world.m[1][3], world.m[2][3]},
+                                          is_vehicle(id) ? kVehicleRadius : kPersonRadius, kShadowReach);
+        // Wheels roll by the distance driven and steer by how sharply the vehicle turns, where it shows.
         const WheelState* wheel_state = nullptr;
-        if (is_vehicle(id)) {
+        if (is_vehicle(id) && seen_px < kWheelPixels) {
+            wheels_.erase(id.value);
+        } else if (is_vehicle(id)) {
             float steer_x = 0, fixed_x = 0;
             int steer_n = 0, fixed_n = 0;
             for (const auto& part : placed[i].parts) {
@@ -1698,7 +1719,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
                 shown = shown && part.burn_visible;
                 scene.instances.set_visible(part.id, shown);
             }
-            if (children && part.morph_assets) {
+            if (children && part.morph_assets && seen_px > 0) {
                 for (const auto& motion : children->doors) {
                     if (part.attachment != motion.attachment &&
                         !(part.door && motion.attachment == "door:" + std::to_string(part.door)))
@@ -1743,8 +1764,8 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
             scene.instances.set_transform(part.id, world * local);
             Aabb* part_bounds = update_box && shown && part.model ? &bounds : nullptr;
             if (part.model && part.model->skinned) {
-                const std::optional<Mat4> hand =
-                    animate_part(renderer, scene, part, *b, latest, anim_dt_ms, person, local, part_bounds);
+                const std::optional<Mat4> hand = animate_part(renderer, scene, part, *b, latest, anim_dt_ms,
+                                                              person, local, seen_px, part_bounds);
                 // The main mesh comes first. A second animated person attached for
                 // ladder carrying must never replace the lead firefighter's hand.
                 if (shown && hand && !held_hand && (b->equipment || b->hand_model))
@@ -1961,8 +1982,8 @@ render::PersonActivity person_activity(const sim::ObjectState& state) {
 
 std::optional<Mat4> SimView::animate_part(drivers::Renderer& renderer, Scene& scene, const Scene::Part& part,
                                           const sim::ObjectState& state, const sim::Snapshot& snapshot,
-                                          double dt_ms, const PersonContext& context,
-                                          const Mat4& local, Aabb* pick_bounds) {
+                                          double dt_ms, const PersonContext& context, const Mat4& local,
+                                          float seen_px, Aabb* pick_bounds) {
     const CpuModel& model = *part.model;
     const std::size_t bones = model.mesh.bones.size();
     const auto unposed = [&]() -> std::optional<Mat4> {
@@ -2055,6 +2076,17 @@ std::optional<Mat4> SimView::animate_part(drivers::Renderer& renderer, Scene& sc
     if (!body) {
         return unposed();
     }
+    // The clips' clocks run on above; the skeleton itself is only posed as often as anyone can tell.
+    const float keep_ms = render::pose_interval_ms(seen_px);
+    const bool rough_pick = seen_px < 20; // the box of the resting model picks a figure this small
+    if (pa.posed_ms >= 0 && anim_clock_ms_ - pa.posed_ms < keep_ms && (!pick_bounds || rough_pick)) {
+        if (pick_bounds) {
+            include_pick_box(*pick_bounds, model.render.bounds, local);
+        }
+        return pa.hand;
+    }
+    pa.posed_ms = anim_clock_ms_;
+    pa.hand.reset();
     // The body clip, faded in over the last one; the upper body layered over it, turned to the target.
     anim_local_ = mc.bind_local;
     anim_world_.resize(bones);
@@ -2074,7 +2106,9 @@ std::optional<Mat4> SimView::animate_part(drivers::Renderer& renderer, Scene& sc
     }
     render::pose_bones(model.mesh.bones, model.bone_order, anim_local_, anim_world_, anim_scratch_);
     renderer.update_bones(pa.palette, anim_world_);
-    if (pick_bounds) {
+    if (pick_bounds && rough_pick) {
+        include_pick_box(*pick_bounds, model.render.bounds, local);
+    } else if (pick_bounds) {
         include_posed_vertices(*pick_bounds, model.render, anim_world_, local);
     }
     if (mc.hand_r < 0) {
@@ -2083,8 +2117,9 @@ std::optional<Mat4> SimView::animate_part(drivers::Renderer& renderer, Scene& sc
     const std::string_view hand_clip =
         (!f.upper.name.empty() && !mc.upper_mask.empty()) ? f.upper.name : f.body.name;
     const auto equipment = state.hand_model ? 0u : state.equipment;
-    return anim_world_[static_cast<std::size_t>(mc.hand_r)] *
-           render::hand_attachment_offset(hand_clip, equipment);
+    pa.hand = anim_world_[static_cast<std::size_t>(mc.hand_r)] *
+              render::hand_attachment_offset(hand_clip, equipment);
+    return pa.hand;
 }
 
 Mat4 SimView::place_held(sim::ObjectId id, const sim::ObjectState& state, const sim::Snapshot& latest,

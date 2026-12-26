@@ -624,7 +624,49 @@ Release at 3440 × 1372. Each row is a separate launch using the second
 pass with a fixed camera and sun. Offscreen mode waits for the GPU every frame.
 These comparisons include traffic and simulation and exclude display pacing.
 
+### BFERF: the renderer's costs
+
+Before and after D-157, same machine, map, seed and view (night, High unless noted). `GPU` is the
+time inside passes from timestamp queries, `memory` the video memory the driver was asked for, in
+steps of 64 MiB (SDL's allocation unit), so small savings can hide. Everything runs serially here (the
+benchmark waits for the GPU), so a window shows a higher rate.
+
+| Preset | Frame before → after (ms) | FPS | 1% low FPS | GPU (ms) | Memory (MB) |
+|---|---:|---:|---:|---:|---:|
+| Low (render scale 0.75) | 19.4 → 9.9 | 51 → 101 | 36 → 63 | 13.2 → 5.3 | 1299 → 1231 |
+| Medium | 26.7 → 15.8 | 37 → 63 | 29 → 45 | 19.1 → 10.2 | 1635 → 1500 |
+| High | 32.4 → 18.5 | 31 → 54 | 25 → 44 | 28.7 → 13.0 | 1836 → 1635 |
+| Ultra | 43.2 → 24.9 | 23 → 40 | 19 → 31 | 31.3 → 17.0 | 2172 → 1970 |
+
+The High frame times come from five-second runs without the profiling layer (old and new alternated),
+the others from two- and three-second runs with it. High still misses 16.67 ms at 3440 × 1372.
+
+Where High's time went, step by step:
+
+| Step | Frame (ms) | GPU (ms) | Scene triangles |
+|---|---:|---:|---:|
+| Before | 35.3 | 28.7 | 7.32 M |
+| Alpha-tested surfaces without holes as opaque; the others tested in the pre-pass | 25.2 | 17.4 | 7.32 M |
+| Detail per instance, foliage levels, nothing under 2 px | 21.9 | 13.8 | 2.92 M |
+| No animation out of view, merged pre-pass draws | 20.8 | 13.7 | 2.92 M |
+| Lights read their position first; SDL patch; virtual areas indexed | 18.8 | 12.4 | 2.92 M |
+
+Findings worth knowing:
+- Four tree models with 5,600 to 14,100 triangles, 469 of them on the map, were 4.5 M of the 7.3 M triangles.
+- 3.1 M of 6.1 M alpha-tested triangles had a texture without a single hole.
+- `VULKAN_BindFragmentSamplers` was 15 to 17 % of the process's processor time, a linear search in
+  SDL; `Simulation::colliding_with_virtual_object` 10 to 12 %, a search by name through every area. Both
+  are under 1 % now. Draw recording fell from 3.1 to 2.2 ms.
+- Memory: the static shadow cache 201 → 101 MB (D16), one copy of the light grid instead of about four
+  (21 MB), mesh blocks in the proportion they fill (about 40 MB of index space was never used). The
+  simpler levels cost 44 MB.
+- What is left at High: shading 7.3 ms, the 4× MSAA resolve 1.2 ms, both pre-passes 1.8 ms. Textures
+  are roughly 750 MB of the memory, the MSAA targets 270 MB.
+
 ### Longer steady-state check
+
+Measured before D-157.
+
 
 A separate run on the same machine and map used the command below with
 `--benchmark 15` at each of High and Ultra. The NVIDIA driver was 550.163.01.
@@ -642,6 +684,8 @@ Both miss the 16.67 ms target. Ultra took 8.16 ms longer per frame than High.
 The slowest 1% still spans only a few frames. This is one launch per tier.
 
 ### Live MSAA, preset mesh detail and parallel light binning
+
+Measured before D-157.
 
 The [presets](presentation.md#graphics-settings) now apply MSAA between frames in F12.
 These runs use the same seed and enhanced lighting at every tier. The benchmark reports

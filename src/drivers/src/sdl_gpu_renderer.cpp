@@ -41,6 +41,7 @@
 #include "gpu_precip.hpp"
 #include "gpu_smaa.hpp"
 #include "gpu_ssr.hpp"
+#include "gpu_upscale.hpp"
 #include "shaders.generated.hpp"
 
 #include "imgui.h"
@@ -207,13 +208,16 @@ constexpr float kHazePixels = 6; // the strongest heat haze offset, in pixels at
 constexpr SDL_GPUTextureFormat kShadowDynamicFormat = SDL_GPU_TEXTUREFORMAT_D16_UNORM;
 constexpr float kShadowSlopeBias = 1.5f;
 constexpr std::uint32_t kWholeMesh = 0xffffffff; // DrawItem::submesh: all submeshes in one draw
+// In the proportion the mods' models fill them (with their simpler levels): the first full half ends a block.
 constexpr std::uint32_t kStaticBlockVertexBytes = 32u << 20;
-constexpr std::uint32_t kStaticBlockIndexBytes = 16u << 20;
-constexpr std::uint32_t kSkinnedBlockVertexBytes = 16u << 20;
-constexpr std::uint32_t kSkinnedBlockIndexBytes = 4u << 20;
+constexpr std::uint32_t kStaticBlockIndexBytes = 10u << 20;
+constexpr std::uint32_t kSkinnedBlockVertexBytes = 8u << 20;
+constexpr std::uint32_t kSkinnedBlockIndexBytes = 5u << 18;
 constexpr std::uint32_t kStagingBytes = 32u << 20;
 constexpr std::size_t kFlushBytes = std::size_t{256} << 20;
 constexpr float kAlphaCutoff = 0.5f;
+constexpr float kMatteCutoff =
+    2.0f; // with the opaque shader: looks as an alpha-tested surface (Material::matte)
 constexpr float kOverlayAlphaCutoff = 0.004f; // overlays: skip pixels that would not change anything
 // Overlays are drawn as if closer to the camera by this fraction of their distance (see mesh_vertex.glsl).
 constexpr float kOverlayPull = 0.002f;
@@ -262,8 +266,9 @@ struct Target : SampleTargets {
     // Normal, reflectance and roughness of the shaded surfaces (shaders/ssr_normal.glsl), written by the
     // scene pass (cleared to 0: nothing reflects), and its multisampled twin.
     SDL_GPUTexture* reflect = nullptr;
-    std::uint32_t width = 0;
+    std::uint32_t width = 0; // of the scene: the output's times the render scale
     std::uint32_t height = 0;
+    std::uint32_t out_width = 0, out_height = 0;
 };
 
 // A pair of vertex and index buffers that meshes are packed into.
@@ -291,25 +296,16 @@ struct GpuMesh {
     bool shadow_contiguous = false;
     std::uint32_t shadow_first = 0, shadow_count = 0; // indices, relative to first_index
     std::vector<render::Submesh> submeshes;
-    std::vector<render::Submesh> medium, coarse;
+    std::array<std::vector<render::Submesh>, render::kMeshLods> simplified; // levels 1 and up
+    render::Submesh shadow_lod[render::kMeshLods + 1] =
+        {};                 // contiguous ranges for single-draw opaque shadows
+    render::LodShape shape; // which level is drawn for which, and the size
+    // Of this frame's largest instance: the level of its dynamic shadows. 0: not in view.
     float diameter = 0;
-
     unsigned level = 0;
-    render::Submesh shadow_lod[3] = {}; // contiguous ranges for single-draw opaque shadows
 
     const std::vector<render::Submesh>& parts(unsigned lod) const {
-        return lod == 2 ? coarse : lod == 1 ? medium : submeshes;
-    }
-
-    void select_lod(const DetailDebug& settings) {
-        const int choice = settings.mesh != 0 ? settings.mesh
-                           : diameter <= settings.lod.coarse_px ? 3
-                           : diameter <= settings.lod.medium_px ? 2 : 1;
-        level = choice == 3 && !coarse.empty() ? 2u : choice >= 2 && !medium.empty() ? 1u : 0u;
-    }
-
-    const std::vector<render::Submesh>& visible() const {
-        return parts(level);
+        return lod == 0 ? submeshes : simplified[lod - 1];
     }
     std::vector<render::Material> materials;
     // For texture streaming: the mesh's bounding sphere, and per submesh the model units one repeat
@@ -342,6 +338,13 @@ struct DrawItem {
     std::uint32_t submesh;
     std::uint32_t first_instance;
     std::uint32_t instance_count;
+    std::uint8_t level = 0;  // of the mesh's detail (shadow casters: chosen when drawn)
+    std::uint64_t order = 0; // what is bound for it: block, then texture (opaque and tested surfaces)
+};
+
+// A run of opaque triangles in the depth pre-pass, across materials: they do not matter there.
+struct DepthItem {
+    std::uint32_t mesh, first_index, index_count, first_instance, instance_count;
 };
 
 enum Bucket { kStaticOpaque, kSkinnedOpaque, kStaticAlpha, kSkinnedAlpha, kBucketCount };
@@ -358,7 +361,7 @@ struct ScenePipelines {
     // The surface pipelines come twice: [0] plain, [1] with ray tracing, material maps and the photographic
     // style (shaders/lighting.glsl OE_PLAIN), made when a frame first needs them.
     SDL_GPUGraphicsPipeline* pipelines[2][kBucketCount] = {};
-    SDL_GPUGraphicsPipeline* prepass_pipelines[2] = {}; // static, skinned opaque: depth only
+    SDL_GPUGraphicsPipeline* prepass_pipelines[kBucketCount] = {}; // depth only; the alpha-tested discard
     SDL_GPUGraphicsPipeline* after_prepass_pipelines[2][2] = {}; // static, skinned opaque: depth equal, no write
     SDL_GPUGraphicsPipeline* overlay_pipeline[2] = {};
     SDL_GPUGraphicsPipeline* detail_pipeline[2] = {};
@@ -481,6 +484,14 @@ class SdlGpuRenderer final : public Renderer {
         }
     }
     Result<void> set_msaa_samples(std::uint32_t requested) override;
+    void set_render_scale(float scale) override {
+        render_scale_ = scale > 0 ? std::clamp(scale, 0.25f, 1.0f) : 1.0f;
+    }
+    // A side of the scene's textures for a side of the output.
+    std::uint32_t scaled(std::uint32_t side) const {
+        return std::max(1u,
+                        static_cast<std::uint32_t>(std::lround(static_cast<float>(side) * render_scale_)));
+    }
     std::uint32_t msaa_samples() const override { return 1u << static_cast<unsigned>(samples_); }
     bool depth_prepass() const override { return depth_prepass_; }
     void set_depth_prepass(bool enabled) override { depth_prepass_ = enabled; }
@@ -525,6 +536,8 @@ class SdlGpuRenderer final : public Renderer {
     bool ensure_buffer(SDL_GPUBuffer*& buffer, std::uint32_t& capacity, std::uint32_t needed,
                        SDL_GPUBufferUsageFlags usage);
     bool ensure_transfer(SDL_GPUTransferBuffer*& buffer, std::uint32_t& capacity, std::uint32_t needed);
+    void choose_detail(const render::DrawList& list, const Mat4& view, float focal, bool shadows,
+                       render::LodList& out);
     Result<void> record_scene(SDL_GPUCommandBuffer* cmd, const Target& target,
                               const render::FrameParams& frame, const render::DrawList& list,
                               const render::ShadowFrame* shadows);
@@ -546,6 +559,7 @@ class SdlGpuRenderer final : public Renderer {
     void clear_depth_layers(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* texture, std::uint32_t layers);
     void record_shadows(SDL_GPUCommandBuffer* cmd, const render::ShadowFrame& shadows);
     // Draws `items` with the pipeline bound; materials and textures per item.
+    void draw_depth(SDL_GPURenderPass* pass, const std::vector<DepthItem>& items);
     enum class MapBindings { Mesh, Detail, Water, None };
     void draw_items(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, const std::vector<DrawItem>& items,
                     bool bind_materials, float alpha_cutoff, int only_layer = -1,
@@ -604,6 +618,8 @@ class SdlGpuRenderer final : public Renderer {
     GpuFog gpu_fog_;
     GpuPrecip gpu_precip_;
     GpuSmaa gpu_smaa_;
+    GpuUpscale gpu_upscale_;
+    float render_scale_ = 1;
     GpuSsr gpu_ssr_;
     bool fog_this_frame_ = false;
     float bloom_strength_ = 0;
@@ -676,6 +692,8 @@ class SdlGpuRenderer final : public Renderer {
     std::vector<StreamedTexture> streamed_;
     std::vector<std::int32_t> streamed_of_; // handle -> index into streamed_, -1: none
     std::uint64_t streamed_bytes_ = 0;
+    bool stream_settled_ = false;                    // the last look at the textures found nothing to upload
+    std::uint32_t stream_waited_ = 0;                // frames since
     std::uint64_t streaming_budget_ = 2048ull << 20; // OE_TEXTURE_BUDGET_MB
     std::uint64_t stream_frame_ = 0;
     void stream_textures(const render::FrameParams& frame, const render::DrawList& list, std::uint32_t height,
@@ -734,6 +752,8 @@ class SdlGpuRenderer final : public Renderer {
     std::uint32_t bones_dirty_begin_ = 0, bones_dirty_end_ = 0; // in bones
     bool bones_reupload_ = false;
     std::vector<DrawItem> buckets_[kBucketCount];
+    std::vector<DepthItem> depth_items_[2];                 // static, skinned
+    render::LodList scene_detail_, highlight_detail_;       // the frame's instances by level of detail
     std::vector<DrawItem> highlight_buckets_[kBucketCount]; // the target highlight's, the same buckets
 
     // Shadows.
@@ -748,7 +768,7 @@ class SdlGpuRenderer final : public Renderer {
     std::uint32_t burn_texture_ = 0xffffffff;
     std::uint32_t reflection_texture_ = 0xffffffff; // this frame's (FrameParams)
     std::vector<LiveLightGpu> extra_lights_;        // this frame's lights for the grid besides lamps
-    SDL_GPUTextureFormat shadow_cache_format_ = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
+    SDL_GPUTextureFormat shadow_cache_format_ = kShadowDynamicFormat;
     ShadowTextures shadow_;
     std::vector<std::uint32_t> shadow_bases_; // first instance of each shadow render in the instance buffer
     std::vector<DrawItem> caster_buckets_[kBucketCount];
@@ -789,6 +809,7 @@ SdlGpuRenderer::~SdlGpuRenderer() {
         gpu_bloom_.release();
         gpu_fog_.release();
         gpu_precip_.release();
+        gpu_upscale_.release();
         gpu_smaa_.release();
         gpu_ssr_.release();
         if (ray_buffer_) SDL_ReleaseGPUBuffer(device_, ray_buffer_);
@@ -929,10 +950,6 @@ Result<void> SdlGpuRenderer::init(const RendererConfig& config) {
         SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COLOR_TARGET);
     const SDL_GPUTextureUsageFlags shadow_usage =
         SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET;
-    if (!SDL_GPUTextureSupportsFormat(device_, shadow_cache_format_, SDL_GPU_TEXTURETYPE_2D_ARRAY,
-                                      shadow_usage)) {
-        shadow_cache_format_ = kShadowDynamicFormat; // coarser depth: more bias needed, but shadows work
-    }
     if (auto r = create_pipelines(); !r) {
         return r;
     }
@@ -1005,6 +1022,11 @@ Result<void> SdlGpuRenderer::init(const RendererConfig& config) {
     if (auto r = gpu_smaa_.create(device_, clamp_linear_, frame_sampler_); !r) {
         SDL_Log("SMAA is off: %s", r.error().message.c_str());
         gpu_smaa_.release();
+    }
+    // So is drawing at a smaller size.
+    if (auto r = gpu_upscale_.create(device_, clamp_linear_); !r) {
+        SDL_Log("Render scale is off: %s", r.error().message.c_str());
+        gpu_upscale_.release();
     }
     // So are the reflections (D-128).
     if (auto r = gpu_ssr_.create(device_, clamp_linear_, frame_sampler_, hdr_format_); !r) {
@@ -1201,6 +1223,7 @@ Result<void> SdlGpuRenderer::create_pipelines(int surfaces) {
     SDL_GPUShader* detail_fs =
         make_shader(full ? shaders::kDetailFrag : shaders::kDetailPlainFrag, SDL_GPU_SHADERSTAGE_FRAGMENT);
     SDL_GPUShader* depth_fs = make_shader(shaders::kDepthOnlyFrag, SDL_GPU_SHADERSTAGE_FRAGMENT);
+    SDL_GPUShader* depth_alpha_fs = make_shader(shaders::kPrepassAlphaFrag, SDL_GPU_SHADERSTAGE_FRAGMENT);
     SDL_GPUShader* highlight_fs = make_shader(shaders::kTargetHighlightFrag, SDL_GPU_SHADERSTAGE_FRAGMENT);
     if (!full && !fullscreen_vs_) {
         fullscreen_vs_ = make_shader(shaders::kFullscreenVert, SDL_GPU_SHADERSTAGE_VERTEX);
@@ -1210,14 +1233,15 @@ Result<void> SdlGpuRenderer::create_pipelines(int surfaces) {
     }
     auto release = [&] {
         for (auto* s : {mesh_vs, skinned_vs, opaque_fs, alpha_fs, overlay_vs, overlay_fs, water_fs, detail_fs,
-                        depth_fs, highlight_fs}) {
+                        depth_fs, depth_alpha_fs, highlight_fs}) {
             if (s) {
                 SDL_ReleaseGPUShader(device_, s);
             }
         }
     };
     if (!mesh_vs || !skinned_vs || !opaque_fs || !alpha_fs || !overlay_vs || !overlay_fs || !water_fs ||
-        !detail_fs || !depth_fs || !highlight_fs || !fullscreen_vs_ || !tonemap_fs_ || !ui_vs_ || !ui_fs_) {
+        !detail_fs || !depth_fs || !depth_alpha_fs || !highlight_fs || !fullscreen_vs_ || !tonemap_fs_ ||
+        !ui_vs_ || !ui_fs_) {
         const std::string error = sdl_error("SDL_CreateGPUShader");
         release();
         return make_error(error);
@@ -1331,21 +1355,26 @@ Result<void> SdlGpuRenderer::create_pipelines(int surfaces) {
         SDL_GPUColorTargetDescription no_color = color;
         no_color.blend_state.enable_color_write_mask = true;
         no_color.blend_state.color_write_mask = 0;
-        const SDL_GPUColorTargetDescription prepass_targets[3] = {no_color, dist_write, reflect_masked};
+        const SDL_GPUColorTargetDescription prepass_targets[3] = {no_color, dist_masked, reflect_masked};
         pi.target_info.color_target_descriptions = prepass_targets;
-        pi.fragment_shader = depth_fs;
         pi.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_GREATER_OR_EQUAL;
         pi.depth_stencil_state.enable_depth_write = true;
-        if (!full) {
-            scene_.prepass_pipelines[k] = create_graphics_pipeline(device_, &pi);
+        for (int bucket : {kStaticOpaque + k, kStaticAlpha + k}) {
+            if (!full) {
+                pi.fragment_shader = bucket >= kStaticAlpha ? depth_alpha_fs : depth_fs;
+                scene_.prepass_pipelines[bucket] = create_graphics_pipeline(device_, &pi);
+            }
+            if (!scene_.prepass_pipelines[bucket]) {
+                return failed();
+            }
         }
-        const SDL_GPUColorTargetDescription shade_targets[3] = {color, dist_masked, reflect_write};
+        const SDL_GPUColorTargetDescription shade_targets[3] = {color, dist_write, reflect_write};
         pi.target_info.color_target_descriptions = shade_targets;
         pi.fragment_shader = opaque_fs;
         pi.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_EQUAL;
         pi.depth_stencil_state.enable_depth_write = false;
         scene_.after_prepass_pipelines[surfaces][k] = create_graphics_pipeline(device_, &pi);
-        if (!scene_.prepass_pipelines[k] || !scene_.after_prepass_pipelines[surfaces][k]) {
+        if (!scene_.after_prepass_pipelines[surfaces][k]) {
             return failed();
         }
     }
@@ -1779,7 +1808,11 @@ void SdlGpuRenderer::release_target(Target& t) {
 
 Result<void> SdlGpuRenderer::ensure_target(Target& t, std::uint32_t width, std::uint32_t height,
                                            bool offscreen) {
-    if (t.hdr && t.width == width && t.height == height) {
+    const std::uint32_t out_width = width, out_height = height;
+    width = scaled(width);
+    height = scaled(height);
+    if (t.hdr && t.width == width && t.height == height && t.out_width == out_width &&
+        t.out_height == out_height) {
         return {};
     }
     release_target(t);
@@ -1795,7 +1828,11 @@ Result<void> SdlGpuRenderer::ensure_target(Target& t, std::uint32_t width, std::
     t.hdr = SDL_CreateGPUTexture(device_, &ci);
     if (offscreen) {
         ci.format = kImageFormat;
+        ci.width = out_width;
+        ci.height = out_height;
         t.ldr = SDL_CreateGPUTexture(device_, &ci);
+        ci.width = width;
+        ci.height = height;
     }
     ci.format = dist_format_;
     ci.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
@@ -1811,6 +1848,8 @@ Result<void> SdlGpuRenderer::ensure_target(Target& t, std::uint32_t width, std::
     }
     t.width = width;
     t.height = height;
+    t.out_width = out_width;
+    t.out_height = out_height;
     return {};
 }
 
@@ -2208,6 +2247,12 @@ void SdlGpuRenderer::stream_textures(const render::FrameParams& frame, const ren
     if (streamed_.empty()) {
         return;
     }
+    // Once everything wanted is there, looking again every few frames is enough. A picture (no limit)
+    // always looks.
+    if (stream_settled_ && upload_limit != UINT64_MAX && ++stream_waited_ < 6) {
+        return;
+    }
+    stream_waited_ = 0;
     ++stream_frame_;
     const Mat4& p = frame.projection;
     const bool perspective = p.m[3][2] != 0;
@@ -2277,6 +2322,7 @@ void SdlGpuRenderer::stream_textures(const render::FrameParams& frame, const ren
             uploaded += s.bytes;
         }
     }
+    stream_settled_ = uploaded == 0;
 }
 
 Result<std::uint32_t> SdlGpuRenderer::create_texture(const model::Texture& texture, bool srgb) {
@@ -2687,10 +2733,10 @@ Result<std::uint32_t> SdlGpuRenderer::create_mesh(const render::RenderMesh& mesh
     const std::uint32_t stride = skinned ? sizeof(render::SkinnedVertex) : sizeof(render::Vertex);
     const std::uint64_t vbytes64 = std::uint64_t{g.vertex_count} * stride;
     const std::uint64_t ibytes64 = mesh.indices.size() * sizeof(std::uint32_t);
-    if (vbytes64 > 0x7fffffff || ibytes64 > 0x7fffffff) {
+    if (vbytes64 > 0x3fffffff || ibytes64 > 0x7fffffff) { // the levels add at most as many vertices
         return make_error("mesh too large");
     }
-    const auto vbytes = static_cast<std::uint32_t>(vbytes64);
+    auto vbytes = static_cast<std::uint32_t>(vbytes64);
     auto ibytes = static_cast<std::uint32_t>(ibytes64);
     if (vbytes == 0 || ibytes == 0) {
         g.submeshes.clear();
@@ -2708,30 +2754,21 @@ Result<std::uint32_t> SdlGpuRenderer::create_mesh(const render::RenderMesh& mesh
         }
     }
     g.shadow_lod[0] = {g.shadow_first, g.shadow_count, 0};
-    std::vector<std::uint32_t> extra;
-    if (mesh.allow_lod && !g.dynamic && !skinned && g.shadow_contiguous && g.radius > 0 &&
-        ibytes < (1u << 27)) {
-        // A simplified material range can sit far from an unchanged one. Pack the
-        // latter at the end so an opaque caster still needs only one shadow draw.
-        auto build_level = [&](unsigned level, unsigned cells) {
-            const auto start = extra.size();
-            auto parts = render::build_mesh_lod(mesh, cells, extra);
-            if (g.shadow_whole && !parts.empty()) {
-                for (auto& sm : parts) {
-                    if (sm.first_index < mesh.indices.size()) {
-                        const auto* first = mesh.indices.data() + sm.first_index;
-                        sm.first_index = static_cast<std::uint32_t>(mesh.indices.size() + extra.size());
-                        extra.insert(extra.end(), first, first + sm.index_count);
-                    }
-                }
-                g.shadow_lod[level] = {static_cast<std::uint32_t>(mesh.indices.size() + start),
-                                       static_cast<std::uint32_t>(extra.size() - start), 0};
-            }
-            return parts;
-        };
-        g.medium = build_level(1, 32);
-        g.coarse = build_level(2, 12);
-        ibytes += static_cast<std::uint32_t>(extra.size() * sizeof(std::uint32_t));
+    g.shape.center = g.center;
+    g.shape.radius = g.radius;
+    g.shape.keep = skinned; // people are never too small to draw
+    render::MeshLodData extra;
+    if (mesh.allow_lod && !g.dynamic && g.shadow_contiguous && g.radius > 0 && ibytes < (1u << 27)) {
+        auto lods = render::build_mesh_lods(mesh, g.shadow_whole);
+        g.simplified = std::move(lods.levels);
+        extra = std::move(lods.extra);
+        for (std::uint8_t level = 1; level <= render::kMeshLods; ++level) {
+            const bool made = !g.simplified[level - 1u].empty();
+            g.shape.level[level] = made ? level : g.shape.level[level - 1u];
+            g.shadow_lod[level] = made ? lods.whole[level - 1u] : g.shadow_lod[level - 1u];
+        }
+        ibytes += static_cast<std::uint32_t>(extra.indices.size() * sizeof(std::uint32_t));
+        vbytes += static_cast<std::uint32_t>(extra.vertices.size() * stride); // none for a skinned mesh
     }
     const std::uint32_t block_vertex = skinned ? kSkinnedBlockVertexBytes : kStaticBlockVertexBytes;
     const std::uint32_t block_index = skinned ? kSkinnedBlockIndexBytes : kStaticBlockIndexBytes;
@@ -2767,11 +2804,15 @@ Result<std::uint32_t> SdlGpuRenderer::create_mesh(const render::RenderMesh& mesh
     if (skinned) {
         upload_buffer(b.vertices, b.vertex_used, mesh.skinned_vertices.data(), vbytes, false);
     } else {
-        upload_buffer(b.vertices, b.vertex_used, mesh.vertices.data(), vbytes, false);
+        const auto own = static_cast<std::uint32_t>(vbytes64);
+        upload_buffer(b.vertices, b.vertex_used, mesh.vertices.data(), own, false);
+        if (vbytes > own) {
+            upload_buffer(b.vertices, b.vertex_used + own, extra.vertices.data(), vbytes - own, false);
+        }
     }
     upload_buffer(b.indices, b.index_used, mesh.indices.data(), static_cast<std::uint32_t>(ibytes64), false);
-    if (!extra.empty()) {
-        upload_buffer(b.indices, b.index_used + static_cast<std::uint32_t>(ibytes64), extra.data(),
+    if (!extra.indices.empty()) {
+        upload_buffer(b.indices, b.index_used + static_cast<std::uint32_t>(ibytes64), extra.indices.data(),
                       ibytes - static_cast<std::uint32_t>(ibytes64), false);
     }
     b.vertex_used += vbytes;
@@ -2996,8 +3037,32 @@ void SdlGpuRenderer::update_detail_sampler() {
     stats_.sampler_failed = !next && requested != DetailDebug::Sampling{};
 }
 
+// Splits the frame's instances by level of detail and drops those too small to see. The meshes keep
+// their largest instance's level, for their dynamic shadows.
+void SdlGpuRenderer::choose_detail(const render::DrawList& list, const Mat4& view, float focal, bool shadows,
+                                   render::LodList& out) {
+    out.clear();
+    out.list.instances.reserve(list.instances.size());
+    const int forced = detail_debug.mesh - 1;
+    for (const auto& range : list.ranges) {
+        if (range.mesh >= meshes_.size() || range.count == 0 ||
+            std::uint64_t{range.first} + range.count > list.instances.size()) {
+            continue;
+        }
+        GpuMesh& m = meshes_[range.mesh];
+        const float size =
+            render::split_by_lod(list, range, m.shape, view, focal, detail_debug.lod, forced, out);
+        if (shadows && size > m.diameter) {
+            m.diameter = size;
+            const unsigned level =
+                forced >= 0 ? static_cast<unsigned>(forced) : render::mesh_lod_level(size, detail_debug.lod);
+            m.level = m.shape.level[std::min(level, render::kMeshLods)];
+        }
+    }
+}
+
 Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Target& target,
-                                          const render::FrameParams& frame, const render::DrawList& list,
+                                          const render::FrameParams& frame, const render::DrawList& all,
                                           const render::ShadowFrame* shadows) {
     upload_stream_textures(cmd);
     update_detail_sampler();
@@ -3020,7 +3085,7 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
     stats_.scene_width = target.width;
     stats_.scene_height = target.height;
     stats_.streamed_bytes = streamed_bytes_;
-    std::fill_n(stats_.lod_instances, 3, 0u);
+    std::fill(std::begin(stats_.lod_instances), std::end(stats_.lod_instances), 0u);
     stats_.shadow_draws = 0;
     stats_.shadow_passes = 0;
     stats_.shadow_triangles = 0;
@@ -3039,8 +3104,20 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
         frame.targets && !frame.targets->empty() && scene_.highlight_pipelines[0] && scene_.highlight_pipelines[1]
             ? frame.targets
             : nullptr;
+    // The detail of every instance, before their upload. Depth, colour and the highlight agree on it:
+    // it depends on the instance alone.
+    for (auto& m : meshes_) {
+        m.diameter = 0;
+        m.level = 0;
+    }
+    const float focal = std::abs(frame.projection.m[1][1]) * 0.5f * static_cast<float>(target.height);
+    choose_detail(all, frame.view, focal, true, scene_detail_);
+    if (targets) {
+        choose_detail(targets->list, frame.view, focal, false, highlight_detail_);
+    }
+    const render::DrawList& list = scene_detail_.list;
     if (auto r = upload_frame_data(cmd, list, shadows, frame.lamps, frame.hero, frame.vehicle_shadows,
-                                   targets ? &targets->list : nullptr);
+                                   targets ? &highlight_detail_.list : nullptr);
         !r) {
         return r;
     }
@@ -3088,27 +3165,6 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
     if (auto r = gpu_lamps_.upload(cmd, frame.lamps); !r) {
         return r;
     }
-    // Static and moving instances can occupy separate ranges of the same mesh.
-    // Use the largest across both for consistent depth, colour and highlight passes.
-    for (auto& m : meshes_) {
-        m.diameter = 0;
-    }
-    for (const auto& range : list.ranges) {
-        if (range.mesh >= meshes_.size() || std::uint64_t{range.first} + range.count > list.instances.size()) {
-            continue;
-        }
-        auto& m = meshes_[range.mesh];
-        if (m.medium.empty() && m.coarse.empty()) {
-            continue;
-        }
-        const auto batch = std::span(list.instances).subspan(range.first, range.count);
-        const float size = render::projected_diameter(m.center, m.radius, frame.view,
-                                                       std::abs(light_camera.focal), batch);
-        m.diameter = std::max(m.diameter, size);
-    }
-    for (auto& m : meshes_) {
-        m.select_lod(detail_debug);
-    }
     record_lamp_heights(cmd);
     gpu_lamps_.record(cmd);
     if (frame.hero && frame.hero->count > 0) {
@@ -3126,6 +3182,9 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
     for (auto& b : buckets_) {
         b.clear();
     }
+    for (auto& d : depth_items_) {
+        d.clear();
+    }
     glass_items_.clear();
     overlay_items_.clear();
     detail_items_.clear();
@@ -3138,18 +3197,19 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
     stats_.instances = 0;
     stats_.triangles = 0;
     std::uint8_t overlay_layers = 0;
-    for (const auto& range : list.ranges) {
-        if (range.mesh >= meshes_.size() || range.count == 0) {
-            continue;
-        }
+    for (std::size_t r = 0; r < list.ranges.size(); ++r) {
+        const auto& range = list.ranges[r];
+        const std::uint8_t level = scene_detail_.levels[r];
         const GpuMesh& m = meshes_[range.mesh];
         stats_.instances += range.count;
-        stats_.lod_instances[m.level] += range.count;
+        stats_.lod_instances[level] += range.count;
+        auto& depth = depth_items_[m.skinned ? 1 : 0];
+        const std::size_t first_run = depth.size();
         for (std::uint32_t s = 0; s < m.submeshes.size(); ++s) {
-            const auto& sm = m.visible()[s];
+            const auto& sm = m.parts(level)[s];
             const render::Material mat =
                 sm.material < m.materials.size() ? m.materials[sm.material] : render::Material{};
-            const DrawItem item{range.mesh, s, range.first, range.count};
+            const DrawItem item{range.mesh, s, range.first, range.count, level};
             if (mat.shading == render::Shading::Water && !m.skinned) {
                 if (frame.water_quality == 0) {
                     continue;
@@ -3171,10 +3231,32 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
                     overlay_layers, static_cast<std::uint8_t>(std::min(mat.layer, kMaxOverlayLayers) + 1));
             } else {
                 const bool alpha = mat.alpha == render::AlphaMode::Test;
-                buckets_[(alpha ? kStaticAlpha : kStaticOpaque) + (m.skinned ? 1 : 0)].push_back(item);
+                auto& bucket = buckets_[(alpha ? kStaticAlpha : kStaticOpaque) + (m.skinned ? 1 : 0)];
+                bucket.push_back(item);
+                bucket.back().order = std::uint64_t{m.block} << 32 | mat.texture;
+                if (!alpha) {
+                    if (depth.size() > first_run && depth.back().first_index + depth.back().index_count ==
+                                                        m.first_index + sm.first_index) {
+                        depth.back().index_count += sm.index_count;
+                    } else {
+                        depth.push_back({range.mesh, m.first_index + sm.first_index, sm.index_count,
+                                         range.first, range.count});
+                    }
+                }
             }
             stats_.triangles += std::uint64_t{sm.index_count / 3} * range.count;
         }
+    }
+    // Their order does not show: the depth test sorts them. Few changes of texture save the driver work.
+    for (auto& b : buckets_) {
+        std::sort(b.begin(), b.end(), [](const DrawItem& x, const DrawItem& y) {
+            return x.order != y.order ? x.order < y.order : x.first_instance < y.first_instance;
+        });
+    }
+    for (auto& d : depth_items_) {
+        std::stable_sort(d.begin(), d.end(), [this](const DepthItem& x, const DepthItem& y) {
+            return meshes_[x.mesh].block < meshes_[y.mesh].block;
+        });
     }
     sort_glass(frame, list);
     // The target highlight's items: the targets' surfaces as the scene sorts them; overlays, glass
@@ -3184,13 +3266,12 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
     }
     if (targets) {
         const std::uint32_t base = shadow_bases_[highlight_base_];
-        for (const auto& range : targets->list.ranges) {
-            if (range.mesh >= meshes_.size() || range.count == 0) {
-                continue;
-            }
+        for (std::size_t r = 0; r < highlight_detail_.list.ranges.size(); ++r) {
+            const auto& range = highlight_detail_.list.ranges[r];
+            const std::uint8_t level = highlight_detail_.levels[r];
             const GpuMesh& m = meshes_[range.mesh];
             for (std::uint32_t s = 0; s < m.submeshes.size(); ++s) {
-                const auto& sm = m.visible()[s];
+                const auto& sm = m.parts(level)[s];
                 const render::Material mat =
                     sm.material < m.materials.size() ? m.materials[sm.material] : render::Material{};
                 const bool untinted =
@@ -3200,7 +3281,7 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
                 }
                 const bool alpha = mat.alpha == render::AlphaMode::Test;
                 highlight_buckets_[(alpha ? kStaticAlpha : kStaticOpaque) + (m.skinned ? 1 : 0)].push_back(
-                    {range.mesh, s, base + range.first, range.count});
+                    {range.mesh, s, base + range.first, range.count, level});
             }
         }
     }
@@ -3384,7 +3465,10 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
         fire.fire_vents[3 * i + 2][0] = v.glow;
         fire.fire_vents[3 * i + 2][1] = v.soot;
     }
-    const render::ShadowUniforms& su = shadows ? shadows->uniforms : no_shadows_;
+    render::ShadowUniforms su = shadows ? shadows->uniforms : no_shadows_;
+    for (auto& set : su.sets) {
+        set.basis[3][1] -= 1.5f / 65535.0f; // the cache rounds depth to 16 bits: never into shadow
+    }
     auto push_frame = [&] {
         SDL_PushGPUVertexUniformData(cmd, 0, &vfu, sizeof(vfu));
         SDL_PushGPUFragmentUniformData(cmd, 0, &lu, sizeof(lu));
@@ -3392,23 +3476,32 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
         SDL_PushGPUFragmentUniformData(cmd, 3, &fire, sizeof(fire)); // water.frag's slot 3 is its own
     };
 
-    // Depth pre-pass: the opaque surfaces' depth, no shading.
-    const bool prepass = depth_prepass_ &&
-                         (!buckets_[kStaticOpaque].empty() || !buckets_[kSkinnedOpaque].empty());
+    // Depth pre-pass: depth alone, no shading; the solid surfaces first, so that they hide leaves. With
+    // the full surface shaders the alpha test may read moved texture coordinates (relief, a mod's
+    // shader), which the pre-pass cannot know: alpha-tested surfaces are then tested and shaded at once.
+    const bool prepass = depth_prepass_;
+    const auto in_prepass = [&](int bucket) {
+        return prepass && (surfaces == 0 || (bucket != kStaticAlpha && bucket != kSkinnedAlpha));
+    };
     if (prepass) {
-        for (int k = 0; k < 2; ++k) {
-            const int bucket = k == 0 ? kStaticOpaque : kSkinnedOpaque;
-            if (buckets_[bucket].empty()) {
+        for (int bucket : {kStaticOpaque, kSkinnedOpaque, kStaticAlpha, kSkinnedAlpha}) {
+            if (buckets_[bucket].empty() || !in_prepass(bucket)) {
                 continue;
             }
-            SDL_BindGPUGraphicsPipeline(pass, scene_.prepass_pipelines[k]);
+            SDL_BindGPUGraphicsPipeline(pass, scene_.prepass_pipelines[bucket]);
             SDL_PushGPUVertexUniformData(cmd, 0, &vfu, sizeof(vfu));
-            SDL_PushGPUFragmentUniformData(cmd, 0, lu.eye, sizeof(lu.eye)); // depth_only.frag: the eye
-            if (k == 1) {
+            SDL_PushGPUFragmentUniformData(cmd, 0, lu.eye,
+                                           sizeof(lu.eye)); // a mod's depth_only.frag: the eye
+            if (bucket == kSkinnedOpaque || bucket == kSkinnedAlpha) {
                 SDL_BindGPUVertexStorageBuffers(pass, 0, &bones_, 1);
             }
             const std::uint32_t before = stats_.draws;
-            draw_items(pass, cmd, buckets_[bucket], false, kAlphaCutoff);
+            const bool alpha = bucket == kStaticAlpha || bucket == kSkinnedAlpha;
+            if (alpha) {
+                draw_items(pass, cmd, buckets_[bucket], true, kAlphaCutoff, -1, MapBindings::None);
+            } else {
+                draw_depth(pass, depth_items_[bucket == kSkinnedOpaque ? 1 : 0]);
+            }
             stats_.prepass_draws += stats_.draws - before;
         }
     }
@@ -3418,19 +3511,17 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
         if (items.empty()) {
             continue;
         }
-        SDL_GPUGraphicsPipeline* pipeline = scene_.pipelines[surfaces][bucket];
-        if (prepass && bucket == kStaticOpaque) {
-            pipeline = scene_.after_prepass_pipelines[surfaces][0];
-        } else if (prepass && bucket == kSkinnedOpaque) {
-            pipeline = scene_.after_prepass_pipelines[surfaces][1];
-        }
-        SDL_BindGPUGraphicsPipeline(pass, pipeline);
+        const bool skinned = bucket == kSkinnedOpaque || bucket == kSkinnedAlpha;
+        const bool tested = bucket == kStaticAlpha || bucket == kSkinnedAlpha;
+        SDL_BindGPUGraphicsPipeline(pass, in_prepass(bucket)
+                                              ? scene_.after_prepass_pipelines[surfaces][skinned ? 1 : 0]
+                                              : scene_.pipelines[surfaces][bucket]);
         push_frame();
         bind_shadow_maps(pass, shadows);
-        if (bucket == kSkinnedOpaque || bucket == kSkinnedAlpha) {
+        if (skinned) {
             SDL_BindGPUVertexStorageBuffers(pass, 0, &bones_, 1);
         }
-        draw_items(pass, cmd, items, true, kAlphaCutoff);
+        draw_items(pass, cmd, items, true, !tested ? 0 : in_prepass(bucket) ? kMatteCutoff : kAlphaCutoff);
     }
 
     // Detail polygons, multiplied onto the surfaces; then overlays, layer by layer.
@@ -3792,7 +3883,7 @@ void SdlGpuRenderer::sort_glass(const render::FrameParams& frame, const render::
             };
             const float dx = at(0) - frame.eye.x, dy = at(1) - frame.eye.y, dz = at(2) - frame.eye.z;
             glass_order_.push_back({dx * dx + dy * dy + dz * dz,
-                                    {item.mesh, item.submesh, static_cast<std::uint32_t>(i), 1}});
+                                    {item.mesh, item.submesh, static_cast<std::uint32_t>(i), 1, item.level}});
         }
     }
     std::sort(glass_order_.begin(), glass_order_.end(), [](const auto& a, const auto& b) {
@@ -3808,6 +3899,24 @@ void SdlGpuRenderer::sort_glass(const render::FrameParams& frame, const render::
     }
 }
 
+void SdlGpuRenderer::draw_depth(SDL_GPURenderPass* pass, const std::vector<DepthItem>& items) {
+    std::uint32_t bound_block = 0xffffffff;
+    for (const DepthItem& item : items) {
+        const GpuMesh& m = meshes_[item.mesh];
+        if (m.block != bound_block) {
+            const Block& b = blocks_[m.block];
+            const SDL_GPUBufferBinding vbs[2] = {{b.vertices, 0}, {instances_, 0}};
+            SDL_BindGPUVertexBuffers(pass, 0, vbs, 2);
+            const SDL_GPUBufferBinding ib{b.indices, 0};
+            SDL_BindGPUIndexBuffer(pass, &ib, SDL_GPU_INDEXELEMENTSIZE_32BIT);
+            bound_block = m.block;
+        }
+        SDL_DrawGPUIndexedPrimitives(pass, item.index_count, item.instance_count, item.first_index,
+                                     static_cast<Sint32>(m.first_vertex), item.first_instance);
+        ++stats_.draws;
+    }
+}
+
 void SdlGpuRenderer::draw_items(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
                                 const std::vector<DrawItem>& items, bool bind_materials, float alpha_cutoff,
                                 int only_layer, MapBindings maps) {
@@ -3818,7 +3927,7 @@ void SdlGpuRenderer::draw_items(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* c
     SDL_GPUTexture* bound_response = nullptr;
     for (const DrawItem& item : items) {
         const GpuMesh& m = meshes_[item.mesh];
-        const auto& sm = m.visible()[item.submesh];
+        const auto& sm = m.parts(item.level)[item.submesh];
         const render::Material mat =
             sm.material < m.materials.size() ? m.materials[sm.material] : render::Material{};
         if (only_layer >= 0 && std::min(mat.layer, kMaxOverlayLayers) != only_layer) {
@@ -3839,11 +3948,13 @@ void SdlGpuRenderer::draw_items(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* c
                 SDL_BindGPUFragmentSamplers(pass, 0, &tsb, 1);
                 bound_texture = tex;
             }
-            MaterialUniforms mu{
-                {mat.color.x, mat.color.y, mat.color.z, mat.color.w},
-                {alpha_cutoff, mat.unlit ? 1.0f : 0.0f, mat.reflective ? 1.0f : 0.0f,
-                 mat.shading == render::Shading::Glass ? 1.0f : 0.0f},
-                {mat.scroll.x, mat.scroll.y, mat.scroll.z, mat.scroll.w}};
+            const bool matte =
+                mat.matte && mat.alpha == render::AlphaMode::Opaque && maps == MapBindings::Mesh;
+            MaterialUniforms mu{{mat.color.x, mat.color.y, mat.color.z, mat.color.w},
+                                {matte ? kMatteCutoff : alpha_cutoff, mat.unlit ? 1.0f : 0.0f,
+                                 mat.reflective ? 1.0f : 0.0f,
+                                 mat.shading == render::Shading::Glass ? 1.0f : 0.0f},
+                                {mat.scroll.x, mat.scroll.y, mat.scroll.z, mat.scroll.w}};
             if (maps != MapBindings::None) {
                 // Surface map and response map; where they are bound depends on the shader. A mesh's
                 // response map takes the slot of the legacy shine picture, which it replaces.
@@ -3878,10 +3989,11 @@ void SdlGpuRenderer::draw_items(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* c
             }
             if (detail_debug.tint && mat.shading == render::Shading::Surface &&
                 mat.alpha != render::AlphaMode::Blend) {
-                // Full green, medium amber, coarse magenta. Keep material alpha for cutouts.
-                mu.color[0] = m.level == 0 ? 0.1f : 1.0f;
-                mu.color[1] = m.level == 0 ? 1.0f : m.level == 1 ? 0.55f : 0.1f;
-                mu.color[2] = m.level == 2 ? 1.0f : 0.1f;
+                // From green (full) over amber to magenta (the tiniest). Keep material alpha for cutouts.
+                const float t = static_cast<float>(item.level) / static_cast<float>(render::kMeshLods);
+                mu.color[0] = item.level == 0 ? 0.1f : 1.0f;
+                mu.color[1] = 1.0f - 0.9f * t;
+                mu.color[2] = item.level == 0 ? 0.1f : t * t;
                 mu.params[1] = 1;
             }
             if (!(mu == bound_material)) {
@@ -4419,6 +4531,19 @@ Result<void> SdlGpuRenderer::record_tonemap(SDL_GPUCommandBuffer* cmd, const Tar
                                             SDL_GPUTexture* output, SDL_GPUTextureFormat format,
                                             std::uint32_t width, std::uint32_t height,
                                             const render::FrameParams& frame) {
+    // At a render scale below 1 all of this makes a small picture; the last pass enlarges it.
+    SDL_GPUTexture* const final_output = output;
+    const SDL_GPUTextureFormat final_format = format;
+    const std::uint32_t final_width = width, final_height = height;
+    if (target.width != width || target.height != height) {
+        if (SDL_GPUTexture* reduced = gpu_upscale_.color(target.width, target.height)) {
+            output = reduced;
+            format = GpuUpscale::color_format();
+            width = target.width;
+            height = target.height;
+        }
+    }
+    const bool enlarge = output != final_output; // else: stretched by the tone mapper's sampler
     // With SMAA the tone-mapped picture goes into its own texture; SMAA writes the output, and the
     // interface is drawn over that, unsmoothed.
     SDL_GPUTexture* picture = frame.smaa.enabled ? gpu_smaa_.color(width, height, format) : nullptr;
@@ -4430,7 +4555,7 @@ Result<void> SdlGpuRenderer::record_tonemap(SDL_GPUCommandBuffer* cmd, const Tar
     stats_.smaa_bytes = picture ? gpu_smaa_.memory() : 0;
     stats_.ui_draws = 0;
     stats_.ui_vertices = 0;
-    SDL_GPUGraphicsPipeline* ui = frame.ui && !frame.ui->empty() ? ui_pipeline(format) : nullptr;
+    SDL_GPUGraphicsPipeline* ui = frame.ui && !frame.ui->empty() ? ui_pipeline(final_format) : nullptr;
     upload_stream_textures(cmd); // a video's new picture, before the pass that draws it
     if (ui) {
         if (auto r = upload_ui(cmd, *frame.ui); !r) {
@@ -4501,9 +4626,16 @@ Result<void> SdlGpuRenderer::record_tonemap(SDL_GPUCommandBuffer* cmd, const Tar
             return make_error(sdl_error("SMAA"));
         }
     }
+    if (enlarge) {
+        SDL_EndGPURenderPass(pass);
+        pass = gpu_upscale_.finish(cmd, final_output, final_format, final_width, final_height);
+        if (!pass) {
+            return make_error(sdl_error("enlarging the picture"));
+        }
+    }
     if (ui && ui_uploaded_) {
         SDL_BindGPUGraphicsPipeline(pass, ui);
-        record_ui(pass, cmd, *frame.ui, width, height);
+        record_ui(pass, cmd, *frame.ui, final_width, final_height);
     }
     SDL_EndGPURenderPass(pass);
     return coronas;
@@ -4521,7 +4653,7 @@ Result<void> SdlGpuRenderer::draw(const render::FrameParams& frame, const render
     {
         std::uint32_t dw = 0, dh = 0;
         drawable_size(dw, dh);
-        stream_textures(frame, list, dh, 32ull << 20);
+        stream_textures(frame, list, scaled(dh), 32ull << 20);
     }
     if (auto r = flush_uploads(); !r) {
         return r;
@@ -4624,7 +4756,7 @@ Result<std::uint64_t> SdlGpuRenderer::draw_to_view(std::uint32_t view, const ren
         return make_error("no such view or an empty one");
     }
     const auto t0 = std::chrono::steady_clock::now();
-    stream_textures(frame, list, height, 32ull << 20);
+    stream_textures(frame, list, scaled(height), 32ull << 20);
     if (auto r = flush_uploads(); !r) {
         return r.error();
     }
@@ -4741,7 +4873,7 @@ Result<void> SdlGpuRenderer::draw_and_wait(const render::FrameParams& frame, con
         (void)rebuild_core_pipelines(); // a pipeline made while drawing refused a mod
     }
     const auto t0 = std::chrono::steady_clock::now();
-    stream_textures(frame, list, height, 32ull << 20);
+    stream_textures(frame, list, scaled(height), 32ull << 20);
     if (auto r = flush_uploads(); !r) {
         return r;
     }
@@ -4774,7 +4906,7 @@ Result<model::Image> SdlGpuRenderer::draw_to_image(const render::FrameParams& fr
     if (mods_.refusals_new) {
         (void)rebuild_core_pipelines(); // a pipeline made while drawing refused a mod
     }
-    stream_textures(frame, list, height, ~0ull); // a picture is saved: everything it needs at once
+    stream_textures(frame, list, scaled(height), ~0ull); // a picture is saved: everything it needs at once
     if (auto r = flush_uploads(); !r) {
         return r.error();
     }

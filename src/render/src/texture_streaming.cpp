@@ -102,6 +102,61 @@ bool samples_translucency(const RenderMesh& mesh, const Submesh& sm, const model
     return false;
 }
 
+bool has_cutouts(const model::Texture& t) {
+    constexpr unsigned kHalf = 128; // alpha below 0.5
+    const auto& d = t.data;
+    switch (t.format) {
+    case model::PixelFormat::Rgba8:
+        for (std::size_t at = 3; at < d.size(); at += 4) {
+            if (d[at] < kHalf)
+                return true;
+        }
+        return false;
+    case model::PixelFormat::Bc1: // the first colour not above the second: index 3 is transparent
+        for (std::size_t at = 0; at + 8 <= d.size(); at += 8) {
+            if ((d[at] | d[at + 1] << 8) > (d[at + 2] | d[at + 3] << 8))
+                continue;
+            for (std::size_t i = 4; i < 8; ++i) {
+                if (d[at + i] & (d[at + i] >> 1) & 0x55)
+                    return true;
+            }
+        }
+        return false;
+    case model::PixelFormat::Bc2: // 4-bit alpha
+        for (std::size_t at = 0; at + 16 <= d.size(); at += 16) {
+            for (std::size_t i = 0; i < 8; ++i) {
+                if ((d[at + i] & 0xf) < 8 || (d[at + i] >> 4) < 8)
+                    return true;
+            }
+        }
+        return false;
+    case model::PixelFormat::Bc3: // two ends and 3-bit indices into the steps between them
+        for (std::size_t at = 0; at + 16 <= d.size(); at += 16) {
+            const unsigned a = d[at], b = d[at + 1];
+            if (std::min(a, b) >= kHalf && a > b)
+                continue;
+            unsigned steps[8] = {a, b};
+            const unsigned n = a > b ? 7 : 5;
+            for (unsigned i = 1; i < n; ++i)
+                steps[i + 1] = ((n - i) * a + i * b) / n;
+            if (a <= b) {
+                steps[6] = 0;
+                steps[7] = 255;
+            }
+            std::uint64_t bits = 0;
+            for (std::size_t i = 0; i < 6; ++i)
+                bits |= std::uint64_t{d[at + 2 + i]} << (8 * i);
+            for (std::size_t i = 0; i < 16; ++i) {
+                if (steps[(bits >> (3 * i)) & 7] < kHalf)
+                    return true;
+            }
+        }
+        return false;
+    default:
+        return true;
+    }
+}
+
 float texture_world_size(const RenderMesh& mesh, const Submesh& submesh) {
     double world = 0, uv = 0;
     const std::size_t end = std::min<std::size_t>(std::size_t{submesh.first_index} + submesh.index_count,

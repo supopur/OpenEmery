@@ -164,6 +164,7 @@ options:
   --no-vsync               present as fast as possible
   --vsync                  keep vsync on (also with --benchmark)
   --msaa <n>               multisampling: 1 (off), 2, 4 (default) or 8
+  --render-scale <0.5..1>  draw the scene at this part of the window's size and enlarge it
   --graphics <tier>        graphics tier: low, medium, high (default), ultra, or saved (what View/Graphics
                            in the debug HUD saved; a window without --screenshot or --benchmark starts
                            with it). The flags --msaa --shadows --water --fire --bloom --light-shadows
@@ -1039,6 +1040,10 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             const auto samples = static_cast<std::uint32_t>(std::max(1, std::atoi(next().c_str())));
             opt.graphics_overrides.push_back(
                 [samples](oe::render::GraphicsSettings& g) { g.anti_aliasing.msaa_samples = samples; });
+        } else if (a == "--render-scale") {
+            const auto scale = static_cast<float>(std::atof(next().c_str()));
+            opt.graphics_overrides.push_back(
+                [scale](oe::render::GraphicsSettings& g) { g.resolution.scale = scale; });
         } else if (a == "--graphics") {
             opt.graphics = next();
             if (opt.graphics != "saved" && !oe::render::parse_graphics_tier(opt.graphics)) {
@@ -1968,6 +1973,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             applied_detail = graphics.mesh_detail;
             applied_tier = graphics.tier;
         }
+        gpu.set_render_scale(graphics.resolution.scale);
         const auto requested = graphics.anti_aliasing.msaa_samples;
         if (failed_msaa != requested) failed_msaa.reset();
         if (config.msaa_samples != requested && !failed_msaa) {

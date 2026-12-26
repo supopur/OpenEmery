@@ -3,6 +3,27 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-157 — 2026-12-26 — Draw less: foliage in the pre-pass, detail per instance, render scale
+
+**Decision.** From measurements of BFERF freeplay on a GTX 1070 (28 fps at High,
+[performance.md](performance.md) "BFERF: the renderer's costs"):
+- Alpha-tested materials whose texture has no holes are drawn as opaque. The others are tested in the
+  depth pre-pass and shaded with an equal-depth test.
+- Mesh detail is chosen per instance, with five levels and a rule of its own for foliage, instead of
+  two levels by the largest instance of a batch. Skinned models have levels too.
+- Objects under 1 to 4 px are not drawn. Animation out of view or tiny is skipped or slowed. Both are
+  presentation only; the simulation does not know.
+- The static sun shadow cache is D16.
+- A render scale with a spatial upscaler, 0.75 on Low.
+- The fetched SDL is patched (`cmake/PatchSdl.cmake`): its Vulkan driver searched a list of all textures of
+  the frame at every texture change, 15 % of the game's processor time. The patch stops the
+  configuration if a new SDL release no longer fits. A system SDL is used unpatched.
+
+**Rejected.** Temporal upscaling (DLSS, FSR 2 and later, XeSS): they mix earlier frames into the picture,
+against D-120, and need motion vectors nobody writes yet. GPU-driven culling and mesh shaders: SDL_GPU
+has no mesh shaders and no indirect count, and drawing calls are no longer what the time goes to.
+Merging corners across texture seams, bones or loose car panels: cheaper, but it visibly broke cars.
+
 ## D-156 — 2026-12-25 — Looks: light and colour as data, per mod and map
 Mods set light and colour in `OpenEmery/look.toml` and `<map>.look.toml`, layered setting by setting,
 with times of day and weather. The engine's own look is a file of the same kind, for the

@@ -620,6 +620,23 @@ bool carries_shine_mask(const CpuTexture& t) {
     }
 }
 
+// The loader's workers ask for the same few textures again and again: the answer is kept in them.
+bool cut_out(const CpuTexture& t) {
+    int known = t.cutouts.value.load(std::memory_order_relaxed);
+    if (known < 0) {
+        if (t.image) {
+            known = 0;
+            for (std::size_t at = 3; at < t.image->rgba.size() && !known; at += 4) {
+                known = t.image->rgba[at] < 128;
+            }
+        } else {
+            known = !t.texture || render::has_cutouts(*t.texture);
+        }
+        t.cutouts.value.store(known, std::memory_order_relaxed);
+    }
+    return known != 0;
+}
+
 bool use_baked_mesh(const vfs::Vfs& files, std::string_view source, std::string_view baked) {
     // The layer a path comes from, counted from 1; 0: it is not there.
     const auto layer = [&](std::string_view path) -> std::size_t {
@@ -760,15 +777,22 @@ std::shared_ptr<const CpuModel> AssetLoader::load_model(const std::string& path,
         out->own_animations = std::move(own_anims);
         out->render = render::build_render_mesh(out->mesh);
         out->textures.resize(out->render.materials.size());
+        // Vertex colours take part in the alpha test.
+        const bool faded = std::any_of(out->render.vertices.begin(), out->render.vertices.end(),
+                                       [](const render::Vertex& v) { return (v.color >> 24) != 255; });
         for (std::size_t i = 0; i < out->mesh.materials.size() && i < out->render.materials.size(); ++i) {
             const auto& src = out->mesh.materials[i];
             out->textures[i] = i < embedded.size() && embedded[i] ? embedded[i] : texture_for_model(path, src.texture);
             // SRF field 7 = 2 marks alpha-tested surfaces (docs/formats/v3o.md); a glTF material says MASK.
             const bool tested = src.extra.get_int("srf7").value_or(0) == 2 ||
                                 src.extra.get_string("alpha_mode").value_or("") == "MASK";
-            out->render.materials[i].alpha = !reflective && tested ? render::AlphaMode::Test
-                                                                   : render::AlphaMode::Opaque;
             const auto& texture = out->textures[i];
+            // Most of the data's alpha-tested surfaces have solid textures. Testing them would cost the
+            // depth pre-pass and early depth rejection, so only the ones with holes are tested.
+            const bool holes = tested && (faded || !texture || !texture->ok() || cut_out(*texture));
+            out->render.materials[i].alpha =
+                !reflective && holes ? render::AlphaMode::Test : render::AlphaMode::Opaque;
+            out->render.materials[i].matte = !reflective && tested && !holes;
             out->render.materials[i].reflective = reflective && texture && carries_shine_mask(*texture);
         }
         if (!reflective && out->mesh.skin.empty()) {

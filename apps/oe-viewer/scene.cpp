@@ -1212,6 +1212,29 @@ Mat4 Scene::Part::door_pose(const Mat4& rest) const {
     return door_phase > 0 && tracks ? tracks->front().sample(door_phase) * rest : rest;
 }
 
+std::optional<Vec4> MapStream::object_sphere(const Scene& scene, std::uint32_t id) const {
+    std::optional<Vec4> all;
+    const auto include = [&](render::InstanceSet::Id part) {
+        const Vec4 s = scene.instances.sphere(part);
+        if (!all) {
+            all = s;
+            return;
+        }
+        const float x = s.x - all->x, y = s.y - all->y, z = s.z - all->z;
+        all->w = std::max(all->w, std::sqrt(x * x + y * y + z * z) + s.w);
+    };
+    if (const auto* placed = placed_object(id)) {
+        for (const auto& part : placed->parts) {
+            include(part.id);
+        }
+    } else if (const auto it = stationary_.find(id); it != stationary_.end() && it->second.first) {
+        for (std::size_t i = 0; i < it->second.prototype->parts.size(); ++i) {
+            include(*it->second.first + static_cast<render::InstanceSet::Id>(i));
+        }
+    }
+    return all;
+}
+
 void MapStream::pose_object(drivers::Renderer& renderer, Scene& scene, std::uint32_t id,
                             const std::string& animation, double elapsed) {
     const auto pose = [&](render::InstanceSet::Id instance, const CpuModel& model) {

@@ -53,6 +53,8 @@ TEST_CASE("graphics tiers: Low is SMAA alone, Medium and up add MSAA, High is th
     CHECK(low.tier == GraphicsTier::Low);
     CHECK(low.anti_aliasing.msaa_samples == 1);
     CHECK(low.anti_aliasing.smaa == Smaa::Low);
+    CHECK(low.resolution.scale < 1); // the scene is drawn smaller; everywhere else at full size
+    CHECK(GraphicsSettings{}.resolution.scale == 1);
 
     std::uint32_t samples = 1;
     for (const GraphicsTier tier : {GraphicsTier::Medium, GraphicsTier::High, GraphicsTier::Ultra}) {

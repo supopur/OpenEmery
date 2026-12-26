@@ -63,7 +63,7 @@ highlight (D-131, an interface aid kept here so it is saved with the rest). One 
 effect; a stage adds its fields to its own sub-struct **and one line to `visit_graphics_fields`**
 in the header, which saving, "Custom", clamping and the debug HUD's panel all read.
 
-- **Tiers.** Low uses SMAA alone (`msaa_samples` 1), Low sun shadows, no light shadows,
+- **Tiers.** Low draws at 0.75 of the resolution ("Render scale") and uses SMAA alone (`msaa_samples` 1), Low sun shadows, no light shadows,
   Low water and fire, no screen-space reflections and cheaper bloom and fog. Medium requests
   2× MSAA, High (the default) 4× and Ultra 8×. Ultra also enables shadows for all eligible
   emergency lamps, a finer fog pass and bigger fire budgets. `GraphicsSettings::for_tier`
@@ -85,7 +85,7 @@ in the header, which saving, "Custom", clamping and the debug HUD's panel all re
 - **`oe-viewer`.** `--graphics low|medium|high|ultra|saved` picks the tier. A window you play in
   (no `--screenshot`, `--benchmark` or `--offscreen`) starts from the saved file, else from High;
   screenshots and benchmarks start from High so that pictures and numbers compare, unless
-  `--graphics saved`. The single-field flags (`--msaa`, `--shadows`, `--water`, `--fire`,
+  `--graphics saved`. The single-field flags (`--msaa`, `--render-scale`, `--shadows`, `--water`, `--fire`,
   `--bloom`, `--light-shadows`, `--emergency-shadows`, `--beacons`) are applied on top of the tier,
   whatever their order on the command line. `main.cpp` copies the settings to the scene, the lights
   and the fire effects at the start of every frame, so a flag, the **View/Graphics** panel and a
@@ -127,29 +127,72 @@ to the persistent hidden-object set and its lamp updates.
 
 ## Mesh detail and map overview
 
-The renderer builds two optional index lists per rigid model at upload. Vertex clustering
-on 32- and 12-cell grids reuses the original vertex buffer. Each material keeps its original
-range if simplification removes every triangle or saves less than a quarter. Skinned models,
-rewritten vertex buffers, terrain chunks, water and blended overlays keep their geometry.
+The renderer builds up to five simpler versions of a model at upload (`render::build_mesh_lods`,
+D-157): vertex clusters on grids of 128, 64, 32, 12 and 6 cells along the longest side, so a cluster
+stays about one or two pixels. A version is kept only if it at least halves the triangles of the one
+before and saves 256 of them; a missing one falls back to the finer. Rewritten vertex buffers, terrain chunks, water and
+blended overlays keep their geometry.
 
-Each frame the largest visible instance of a model sets the detail for the whole batch.
-The projected diameter of its bounding sphere selects a level. The limits below are
-inclusive, in scene pixels. Larger meshes use the original geometry. A missing level
-falls back to the next finer one.
+- **Solid surfaces**: the corners of a cluster move to one of them. Each face keeps its own texture
+  coordinates and normal (a new vertex where they differ), so textures do not smear.
+- **Skinned models** (people, vehicles with bones): corners on different bones never merge, and no
+  vertices are added.
+- **Foliage** keeps 100, 50, 25, 20 and 20 % of its leaf cards, enlarged to cover the same area.
+  Clustering would eat the cards. Foliage is an alpha-tested surface of at least 64 loose pieces
+  (faces that touch count as one piece) of at most 16 triangles and 30 % of the model's size, which make
+  up at least 70 % of its triangles; larger pieces (trunks) stay. Vehicles are alpha-tested too
+  and made of loose faces, but those touch.
 
-| Preset | Coarse up to | Medium up to |
-|---|---:|---:|
-| Low | 64 | 128 |
-| Medium | 40 | 80 |
-| High | 24 | 48 |
-| Ultra | 16 | 32 |
+The projected diameter of the bounding sphere picks the level **for each instance**
+(`render::split_by_lod`), in scene pixels: up to half of *coarse*, *coarse*, *medium*, twice and four
+times *medium*; the full model above. Objects under *smallest* are not drawn (people always are).
 
-These are tier defaults. The viewer, game and editor read `coarse_px` and
-`medium_px` from `[mesh_detail]`. Medium cannot fall below coarse. Depth, shading, target tint and
-dynamic shadows share the choice. Cached static sun shadows stay independent of the camera.
-Thin parts and texture seams can change at the transitions. Picking still uses the original model.
+| Preset | Coarse up to | Medium up to | Smallest |
+|---|---:|---:|---:|
+| Low | 64 | 128 | 4 |
+| Medium | 40 | 80 | 3 |
+| High | 24 | 48 | 2 |
+| Ultra | 16 | 32 | 1 |
 
-Scene targets match the output dimensions at every zoom. The depth prepass follows
+These are tier defaults. The viewer, game and editor read `coarse_px`, `medium_px` and `cull_px`
+from `[mesh_detail]`. Medium cannot fall below coarse. Depth, shading and target tint share the
+choice; dynamic shadows use the level of the model's largest instance. Cached static sun shadows stay
+independent of the camera. Picking still uses the original model. F12 → View → Render shows a level's
+tint, forces one and counts the instances of each.
+
+### Alpha-tested surfaces
+
+Most materials that mods mark as alpha-tested have a texture without holes: in BFERF half of all
+alpha-tested triangles. The loader draws those as opaque (`render::has_cutouts`, `Material::matte`
+keeps their look: no puddles, no guessed reflections). What does have holes is tested once, in the depth
+pre-pass (`prepass_alpha.frag`, a texture read and nothing else); the lighting then runs once per
+pixel with an equal-depth test, as for solid surfaces. Before, every leaf card in front of another
+paid for the whole lighting shader.
+
+### Animation only where it shows
+
+`render::ViewCut` says how large an object looks, 0 out of view (with a margin of 800 units for its
+shadow). It changes the picture only, never the simulation (`sim_view.cpp`):
+
+| Looks like | Skeletons | Wheels | Doors and script animations |
+|---|---|---|---|
+| out of view | not posed | not turned | not moved |
+| under 10 px | 10 times a second | not turned | moved |
+| 10 to 20 px | 20 times a second | not turned | moved |
+| 20 to 40 px | 40 times a second | not turned | moved |
+| 40 px and more | every frame | turned | moved |
+
+### Render scale
+
+`[resolution] scale` (0.5 to 1, `--render-scale`) draws the scene, its post effects and SMAA at that
+part of the window's width and height; `gpu_upscale.cpp` enlarges the result with a sharpened
+Catmull-Rom filter held within the neighbouring pixels. The interface is drawn afterwards at full
+resolution. Texture streaming and mesh detail follow the smaller size. Low uses 0.75, the others 1.
+No earlier frame is involved (D-120).
+
+### Scene targets
+
+Scene targets are the output dimensions times the render scale. The depth prepass follows
 the Render panel setting. The HDR scene uses R11G11B10 floating-point RGB where the
 device supports it at the requested sample count, with RGBA16F as fallback. This halves
 the bytes per colour sample with lower channel precision. Later passes only read RGB.
@@ -441,7 +484,11 @@ buffer under 8 MB. Candidate and light data use separate buffers.
 4. `lighting.glsl` reads the list for each pixel's tile and depth. Fire lights share
    the lists when clustering is active. The sun stays a uniform. Fog follows the same
    slices along the view ray. The grid depends on light bounds and camera projection,
-   so it can be built before the scene's depth prepass.
+   so it can be built before the scene's depth prepass. Without ray tracing the loop reads only a light's
+   position until it is known to reach the pixel and to be in front of the surface.
+
+The live lights, their bounds and the grid are written and read by the GPU alone, so there is one copy
+of each, not one per frame under way.
 
 #### Static lights: a baked top-down light texture
 
@@ -1951,7 +1998,7 @@ uncompressed PNG, more than an 8 GB card holds with everything else.
 - Each frame the renderer asks every drawn submesh how many pixels one repeat of its texture covers
   (`render::texture_world_size` of its triangles, the nearest instance, the focal length), takes
   twice that for slanted surfaces, and loads the levels needed, at most 32 MB a frame (a saved
-  screenshot: all at once).
+  screenshot: all at once). While nothing is missing it looks only every sixth frame.
 - Nothing is taken back until the streamed textures reach the budget (2048 MB,
   `OE_TEXTURE_BUDGET_MB`); then what has not been drawn for longest goes back first.
 - The CPU keeps every level (that is where they are loaded from). The interface, particles, water

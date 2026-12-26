@@ -1301,8 +1301,12 @@ class Simulation {
         std::string name;
         std::vector<Vec3> polygon;
         std::string terrain;
+        Vec3 low{}, high{}; // the polygon's bounds on the ground
     };
     std::vector<VirtualArea> virtual_areas_;
+    // By name without case (its hash): scripts ask by name for every object, every tick.
+    std::unordered_multimap<std::uint64_t, std::uint32_t> virtual_area_names_;
+    void add_virtual_area(std::string name, std::vector<Vec3> polygon, std::string terrain);
     struct SpawnPointInfo {
         std::string name;
         Vec3 position;

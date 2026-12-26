@@ -49,10 +49,22 @@ Mat4 child_transform(const model::PropertyNode& child);
 
 std::vector<render::PartTrack> child_tracks(const model::PropertyNode& child);
 
+// An answer found out once and shared by the loader's workers; copies carry it along.
+struct KnownFlag {
+    KnownFlag() = default;
+    KnownFlag(const KnownFlag& other) : value(other.value.load(std::memory_order_relaxed)) {}
+    KnownFlag& operator=(const KnownFlag& other) {
+        value.store(other.value.load(std::memory_order_relaxed), std::memory_order_relaxed);
+        return *this;
+    }
+    std::atomic<int> value{-1}; // -1: not looked at yet
+};
+
 struct CpuTexture {
     std::string path;
     std::shared_ptr<const model::Texture> texture; // block-compressed or RGBA8 with its own mips
     std::optional<model::Image> image;     // decoded image; the GPU makes mips
+    mutable KnownFlag cutouts;             // has it texels an alpha test discards
     bool ok() const { return texture != nullptr || image.has_value(); }
 };
 

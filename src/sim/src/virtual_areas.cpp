@@ -18,6 +18,14 @@ bool same_name(std::string_view a, std::string_view b) {
            });
 }
 
+std::uint64_t name_hash(std::string_view name) { // FNV-1a over what same_name compares
+    std::uint64_t h = 0xcbf29ce484222325ull;
+    for (char c : name) {
+        h = (h ^ static_cast<unsigned char>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c)) * 0x100000001b3ull;
+    }
+    return h;
+}
+
 bool inside(std::span<const Vec3> poly, float x, float y) {
     bool in = false;
     for (std::size_t i = 0, j = poly.size() - 1; i < poly.size(); j = i++) {
@@ -86,8 +94,9 @@ Vec3 Simulation::spawn_point_position(std::size_t index) const {
 }
 
 bool Simulation::has_virtual_object(std::string_view name) const {
-    return std::any_of(virtual_areas_.begin(), virtual_areas_.end(),
-                       [&](const VirtualArea& a) { return same_name(a.name, name); });
+    const auto [first, last] = virtual_area_names_.equal_range(name_hash(name));
+    return std::any_of(first, last,
+                       [&](const auto& entry) { return is_virtual_object_named(entry.second, name); });
 }
 
 std::string_view Simulation::virtual_object_name(std::size_t index) const {
@@ -127,12 +136,23 @@ bool Simulation::colliding_with_virtual_object(ObjectId id, std::string_view nam
     if (s == World::kNoSlot || (world_.flags(s) & kHidden) != 0) {
         return false;
     }
-    for (std::size_t i = 0; i < virtual_areas_.size(); ++i) {
-        if (is_virtual_object_named(i, name) && touches_area(s, i)) {
-            return true;
+    const auto [first, last] = virtual_area_names_.equal_range(name_hash(name));
+    return std::any_of(first, last, [&](const auto& entry) {
+        return is_virtual_object_named(entry.second, name) && touches_area(s, entry.second);
+    });
+}
+
+void Simulation::add_virtual_area(std::string name, std::vector<Vec3> polygon, std::string terrain) {
+    VirtualArea area{std::move(name), std::move(polygon), std::move(terrain)};
+    if (!area.polygon.empty()) {
+        area.low = area.high = area.polygon.front();
+        for (const Vec3& p : area.polygon) {
+            area.low = {std::min(area.low.x, p.x), std::min(area.low.y, p.y), 0};
+            area.high = {std::max(area.high.x, p.x), std::max(area.high.y, p.y), 0};
         }
     }
-    return false;
+    virtual_area_names_.emplace(name_hash(area.name), static_cast<std::uint32_t>(virtual_areas_.size()));
+    virtual_areas_.push_back(std::move(area));
 }
 
 bool Simulation::is_virtual_object_named(std::size_t index, std::string_view name) const {
@@ -140,7 +160,17 @@ bool Simulation::is_virtual_object_named(std::size_t index, std::string_view nam
 }
 
 bool Simulation::touches_area(std::uint32_t slot, std::size_t index) const {
-    return touches_polygon(slot, virtual_areas_[index].polygon);
+    const VirtualArea& area = virtual_areas_[index];
+    const Vec3 at = world_.position(slot);
+    float reach = world_.radius_xy(slot);
+    if (const Mover* m = world_.mover(world_.id(slot)); m && m->params.length > 0 && m->params.width > 0) {
+        reach = (m->params.length + m->params.width) * 0.5f; // no corner of its box is farther
+    }
+    if (at.x + reach < area.low.x || at.x - reach > area.high.x || at.y + reach < area.low.y ||
+        at.y - reach > area.high.y) {
+        return false;
+    }
+    return touches_polygon(slot, area.polygon);
 }
 
 bool Simulation::is_in_virtual_object(std::size_t index, Vec3 point) const {

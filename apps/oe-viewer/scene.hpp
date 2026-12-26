@@ -251,6 +251,8 @@ class MapStream {
         const auto it = placed_index_.find(id);
         return it == placed_index_.end() ? nullptr : &tracked_[it->second];
     }
+    // World sphere round everything drawn of a placed object, moving or not; nothing if unknown.
+    std::optional<Vec4> object_sphere(const Scene& scene, std::uint32_t id) const;
     // A script animating an originally stationary object (doors, barriers).
     void pose_object(drivers::Renderer& renderer, Scene& scene, std::uint32_t id,
                      const std::string& animation, double elapsed);

@@ -518,7 +518,7 @@ void GpuLights::record_clusters(SDL_GPUCommandBuffer* cmd,
     const auto written_to = [](SDL_GPUBuffer* buffer) {
         SDL_GPUStorageBufferReadWriteBinding b{};
         b.buffer = buffer;
-        b.cycle = true;
+        b.cycle = false; // only the GPU touches them, in order: one copy, not one per frame under way
         return b;
     };
     struct {

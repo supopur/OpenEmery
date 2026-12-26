@@ -2472,7 +2472,8 @@ object's user data and pass that area to a later command.
 
 A map's virtual objects are ground polygons with a name. `IsCollidingWithVirtualObject` and
 `Game::CollectObstaclesOnVirtualObject` test a vehicle's footprint (length by width) or an
-object's ground circle against every polygon of the name (without ASCII case). Hidden
+object's ground circle against every polygon of the name (without ASCII case), found through an
+index of the folded names and rejected by bounding box first: scripts ask every tick. Hidden
 objects touch nothing.
 
 The map's spawn points are script-visible actors too (`Game::GetActors(ACTOR_SPAWNPOINT)`,

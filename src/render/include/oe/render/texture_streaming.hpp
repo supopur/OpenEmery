@@ -17,6 +17,10 @@ model::Texture with_mips(const model::Image& image);
 // Does this submesh predominantly sample translucent texels of an RGBA atlas?
 bool samples_translucency(const RenderMesh& mesh, const Submesh& submesh, const model::Texture& texture);
 
+// Can an alpha test at one half discard anything of this texture: is a texel of any level below it?
+// Much legacy data marks solid surfaces as alpha-tested; without holes they are drawn as opaque.
+bool has_cutouts(const model::Texture& texture);
+
 // Model units one repeat of the texture covers on a submesh: sqrt(area / area in UV). 0 if the
 // submesh has no area in either.
 float texture_world_size(const RenderMesh& mesh, const Submesh& submesh);

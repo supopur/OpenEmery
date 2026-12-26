@@ -40,10 +40,13 @@ std::optional<GraphicsTier> parse_graphics_tier(std::string_view text); // "low"
 // The tier supplies defaults for automatic mesh detail.
 constexpr MeshLodThresholds mesh_lod_thresholds(GraphicsTier tier) {
     switch (tier) {
-    case GraphicsTier::Low: return {64, 128};
-    case GraphicsTier::Medium: return {40, 80};
+    case GraphicsTier::Low:
+        return {64, 128, 4};
+    case GraphicsTier::Medium:
+        return {40, 80, 3};
     case GraphicsTier::High: return {};
-    case GraphicsTier::Ultra: return {16, 32};
+    case GraphicsTier::Ultra:
+        return {16, 32, 1};
     }
     return {};
 }
@@ -55,6 +58,11 @@ struct AntiAliasingSettings {
     // Off, Low, High (render/smaa.hpp); Low and High differ in thresholds and search steps.
     using Smaa = SmaaQuality;
     Smaa smaa = Smaa::High;
+};
+
+// The scene's resolution: the strongest lever on a weak GPU. The interface is always at full resolution.
+struct ResolutionSettings {
+    float scale = 1; // of the window's width and height, 0.5..1
 };
 
 // Sun shadows (docs/shadows.md) and the light shadows of docs/presentation.md "Lights".
@@ -142,6 +150,7 @@ struct GraphicsSettings {
     bool looks = true; // light and colour from look.toml files (docs/modding/look.md)
     GraphicsTier tier = GraphicsTier::High; // the last tier applied; fields may differ (Custom)
     MeshLodThresholds mesh_detail;
+    ResolutionSettings resolution;
     AntiAliasingSettings anti_aliasing;
     ShadowSettings shadows;
     LightSettings lights;
@@ -183,10 +192,11 @@ struct GraphicsField {
 
 // The heading of a group of fields in settings menus; a group not named here shows its key.
 constexpr const char* graphics_group_title(const char* group) {
-    constexpr const char* kTitles[][2] = {
-        {"anti_aliasing", "Edges"},  {"appearance", "Appearance"}, {"ray_tracing", "Ray tracing"},
-        {"shadows", "Shadows"},      {"lights", "Lights"},         {"water", "Water"},
-        {"fire", "Fire"},            {"picking", "Picking"},       {"night_windows", "Night windows"}};
+    constexpr const char* kTitles[][2] = {{"resolution", "Resolution"}, {"anti_aliasing", "Edges"},
+                                          {"appearance", "Appearance"}, {"ray_tracing", "Ray tracing"},
+                                          {"shadows", "Shadows"},       {"lights", "Lights"},
+                                          {"water", "Water"},           {"fire", "Fire"},
+                                          {"picking", "Picking"},       {"night_windows", "Night windows"}};
     for (const auto& t : kTitles) {
         if (std::string_view(t[0]) == group) return t[1];
     }
@@ -249,8 +259,15 @@ template <class S, class V> void visit_graphics_fields(S& s, V&& v) {
 
     v.real({"mesh_detail", "coarse_px", "Coarse mesh limit", "Maximum screen diameter in pixels."},
            s.mesh_detail.coarse_px, 0.f, 256.f);
-    v.real({"mesh_detail", "medium_px", "Medium mesh limit", "Use full detail above this diameter."},
-           s.mesh_detail.medium_px, 0.f, 512.f);
+    v.real(
+        {"mesh_detail", "medium_px", "Medium mesh limit", "Use full detail above four times this diameter."},
+        s.mesh_detail.medium_px, 0.f, 512.f);
+    v.real({"mesh_detail", "cull_px", "Smallest object",
+            "Skip objects smaller than this many pixels (never people)."},
+           s.mesh_detail.cull_px, 0.f, 32.f);
+    v.real({"resolution", "scale", "Render scale",
+            "Draws the scene smaller and enlarges it; the interface stays sharp. Lower is much faster."},
+           s.resolution.scale, 0.5f, 1.0f);
     v.one_of({"anti_aliasing", "msaa_samples", "MSAA samples",
               "Multisampling of the scene. 1 disables MSAA. The GPU may use fewer samples."},
              s.anti_aliasing.msaa_samples, samples);

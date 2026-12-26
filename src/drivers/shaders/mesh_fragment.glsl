@@ -151,8 +151,15 @@ void main() {
     // Weather on the surface (lighting.glsl "Ground weather"): the instance's snow, and fire melts it.
     surface_snow = in_burn.z;
 #ifdef ALPHA_TEST
-    surface_puddles = 0.0; // foliage: wet, but no puddle on a canopy
+    const bool matte = true;
+#elif defined(BLEND)
+    const bool matte = false; // x is the cutoff there
+#else
+    bool matte = material_params.x > 1.0; // tested in the pre-pass, or marked so in the data
 #endif
+    if (matte) {
+        surface_puddles = 0.0; // foliage: wet, but no puddle on a canopy
+    }
     // Only what burns now is hot: a cold, charred surface collects snow again.
     surface_hot = in_burn.y < 0.0 ? -1.0 - in_burn.y : in_burn.y;
     // A response map owns the material's response, including on legacy meshes.
@@ -233,7 +240,7 @@ void main() {
     float roughness = 1.0;
 #if !defined(ALPHA_TEST) && !defined(BLEND)
     const bool person = in_burn.y < 0.0;
-    if (material_params.y < 0.5 && reflect_flags.x != 0u && !person) {
+    if (material_params.y < 0.5 && reflect_flags.x != 0u && !person && !matte) {
         reflectance = surface_reflectance;
         roughness = surface_roughness;
         if (reflectance > 0.0) {

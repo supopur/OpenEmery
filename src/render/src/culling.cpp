@@ -1,6 +1,7 @@
 #include "oe/render/culling.hpp"
 
 #include <cmath>
+#include <limits>
 
 namespace oe::render {
 
@@ -21,6 +22,27 @@ Frustum frustum_from(const Mat4& vp) {
         }
     }
     return f;
+}
+
+float ViewCut::pixels(Vec3 center, float radius, float margin) const {
+    constexpr float kHuge = std::numeric_limits<float>::infinity();
+    if (focal <= 0) {
+        return kHuge;
+    }
+    if (!sphere_visible(frustum, center, radius + margin)) {
+        return 0;
+    }
+    const float x = center.x - eye.x, y = center.y - eye.y, z = center.z - eye.z;
+    const float distance = std::sqrt(x * x + y * y + z * z) - radius;
+    return distance > 1 ? 2 * radius * focal / distance : kHuge;
+}
+
+float pose_interval_ms(float pixels) {
+    return pixels >= 40   ? 0.0f
+           : pixels >= 20 ? 25.0f
+           : pixels >= 10 ? 50.0f
+           : pixels > 0   ? 100.0f
+                          : std::numeric_limits<float>::infinity();
 }
 
 } // namespace oe::render

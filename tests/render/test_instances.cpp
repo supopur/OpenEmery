@@ -7,6 +7,8 @@
 
 #include <doctest/doctest.h>
 
+#include <cmath>
+
 using namespace oe;
 
 TEST_CASE("the frustum of a camera keeps what is in front of it") {
@@ -126,10 +128,10 @@ TEST_CASE("mesh LOD appends reduced indices and leaves blended surfaces intact")
         }
     }
     mesh.submeshes = {{0, 768, 0}, {768, 768, 1}};
-    std::vector<std::uint32_t> extra;
+    render::MeshLodData extra;
     for (unsigned cells : {8u, 4u}) {
-        const auto first = mesh.indices.size() + extra.size();
-        const auto lod = render::build_mesh_lod(mesh, cells, extra);
+        const auto first = mesh.indices.size() + extra.indices.size();
+        const auto lod = render::build_mesh_lod(mesh, {cells, 1.0f}, extra);
         REQUIRE(lod.size() == 2);
         CHECK(lod[0].first_index == first);
         CHECK(lod[0].index_count < 768);
@@ -138,9 +140,217 @@ TEST_CASE("mesh LOD appends reduced indices and leaves blended surfaces intact")
         CHECK(lod[1].index_count == 768);
         CHECK(lod[1].material == 1);
     }
-    for (auto i : extra) {
-        CHECK(i < mesh.vertices.size());
+    for (auto i : extra.indices) {
+        CHECK(i < mesh.vertices.size() + extra.vertices.size());
     }
+}
+
+TEST_CASE("mesh LOD moves no corner by more than a cluster, whatever the bounds say") {
+    render::RenderMesh mesh;
+    mesh.bounds = {{0, 0, 0}, {1, 1, 0}}; // far too small for the vertices
+    mesh.materials.resize(1);
+    constexpr unsigned kSide = 41;
+    for (unsigned y = 0; y < kSide; ++y) {
+        for (unsigned x = 0; x < kSide; ++x) {
+            render::Vertex v;
+            v.position = {static_cast<float>(x) - 20, static_cast<float>(y) - 20, 0};
+            mesh.vertices.push_back(v);
+            const auto i = y * kSide + x;
+            if (x && y) {
+                mesh.indices.insert(mesh.indices.end(),
+                                    {i - kSide - 1, i - kSide, i, i, i - 1, i - kSide - 1});
+            }
+        }
+    }
+    mesh.submeshes = {{0, static_cast<std::uint32_t>(mesh.indices.size()), 0}};
+    render::MeshLodData extra;
+    const auto lod = render::build_mesh_lod(mesh, {10, 1.0f}, extra);
+    REQUIRE(lod.size() == 1);
+    for (std::size_t i = 0; i + 2 < extra.indices.size(); i += 3) {
+        const auto at = [&](std::uint32_t v) {
+            return v < mesh.vertices.size() ? mesh.vertices[v].position
+                                            : extra.vertices[v - mesh.vertices.size()].position;
+        };
+        const Vec3 a = at(extra.indices[i]), b = at(extra.indices[i + 1]);
+        CHECK(std::hypot(b.x - a.x, b.y - a.y) < 3 * 4.0f * 1.42f); // a cluster is 4 wide
+    }
+}
+
+TEST_CASE("mesh LOD never joins corners of different bones") {
+    render::RenderMesh mesh;
+    mesh.materials.resize(1);
+    constexpr unsigned kSide = 33;
+    for (std::uint8_t part = 0; part < 2; ++part) { // a body and a door, one on the other in this pose
+        const auto base = static_cast<std::uint32_t>(mesh.vertices.size());
+        for (unsigned y = 0; y < kSide; ++y) {
+            for (unsigned x = 0; x < kSide; ++x) {
+                render::Vertex v;
+                v.position = {static_cast<float>(x), static_cast<float>(y), 0.1f * static_cast<float>(part)};
+                mesh.vertices.push_back(v);
+                render::SkinnedVertex skinned{};
+                skinned.influence[0] = {v.position.x, v.position.y, v.position.z, 1};
+                skinned.bones[0] = part;
+                mesh.skinned_vertices.push_back(skinned);
+                const auto i = base + y * kSide + x;
+                if (x && y) {
+                    mesh.indices.insert(mesh.indices.end(),
+                                        {i - kSide - 1, i - kSide, i, i, i - 1, i - kSide - 1});
+                }
+            }
+        }
+    }
+    mesh.submeshes = {{0, static_cast<std::uint32_t>(mesh.indices.size()), 0}};
+    render::MeshLodData extra;
+    const auto lod = render::build_mesh_lod(mesh, {8, 1.0f}, extra);
+    REQUIRE(lod.size() == 1);
+    CHECK(extra.vertices.empty());
+    std::size_t of_door = 0;
+    for (std::size_t i = 0; i + 2 < extra.indices.size(); i += 3) {
+        const auto bone = [&](std::size_t k) { return mesh.skinned_vertices[extra.indices[k]].bones[0]; };
+        CHECK(bone(i) == bone(i + 1));
+        CHECK(bone(i) == bone(i + 2));
+        of_door += bone(i);
+    }
+    CHECK(of_door > 0);
+    CHECK(of_door < extra.indices.size() / 3);
+}
+
+TEST_CASE("mesh LOD keeps each face's own texture coordinates") {
+    render::RenderMesh mesh;
+    mesh.materials.resize(1);
+    constexpr unsigned kSide = 33;
+    for (unsigned face = 0; face < 2; ++face) { // two sheets close together, one atlas half each
+        const auto base = static_cast<std::uint32_t>(mesh.vertices.size());
+        for (unsigned y = 0; y < kSide; ++y) {
+            for (unsigned x = 0; x < kSide; ++x) {
+                render::Vertex v;
+                v.position = {static_cast<float>(x), static_cast<float>(y), 0.1f * static_cast<float>(face)};
+                v.normal = {0, 0, 1};
+                v.uv = {face == 0 ? 0.1f : 0.9f, 0.5f};
+                mesh.vertices.push_back(v);
+                const auto i = base + y * kSide + x;
+                if (x && y) {
+                    mesh.indices.insert(mesh.indices.end(),
+                                        {i - kSide - 1, i - kSide, i, i, i - 1, i - kSide - 1});
+                }
+            }
+        }
+    }
+    mesh.submeshes = {{0, static_cast<std::uint32_t>(mesh.indices.size()), 0}};
+    render::MeshLodData extra;
+    const auto lod = render::build_mesh_lod(mesh, {8, 1.0f}, extra);
+    REQUIRE(lod.size() == 1);
+    const auto uv = [&](std::size_t k) {
+        const auto i = extra.indices[k];
+        return i < mesh.vertices.size() ? mesh.vertices[i].uv.x
+                                        : extra.vertices[i - mesh.vertices.size()].uv.x;
+    };
+    for (std::size_t i = 0; i + 2 < extra.indices.size(); i += 3) {
+        CHECK(uv(i) == uv(i + 1));
+        CHECK(uv(i) == uv(i + 2));
+    }
+}
+
+TEST_CASE("mesh LOD thins foliage and keeps about its leaf area") {
+    render::RenderMesh mesh;
+    mesh.bounds = {{0, 0, 0}, {40, 40, 1}};
+    mesh.materials.resize(1);
+    mesh.materials[0].alpha = render::AlphaMode::Test;
+    for (unsigned leaf = 0; leaf < 1600; ++leaf) { // loose quads
+        const auto x = static_cast<float>(leaf % 40), y = static_cast<float>(leaf / 40);
+        const auto base = static_cast<std::uint32_t>(mesh.vertices.size());
+        for (unsigned c = 0; c < 4; ++c) {
+            render::Vertex v;
+            v.position = {x + 0.5f * static_cast<float>(c & 1), y + 0.5f * static_cast<float>(c >> 1), 0};
+            mesh.vertices.push_back(v);
+        }
+        mesh.indices.insert(mesh.indices.end(), {base, base + 1, base + 2, base + 1, base + 3, base + 2});
+    }
+    mesh.submeshes = {{0, static_cast<std::uint32_t>(mesh.indices.size()), 0}};
+    render::MeshLodData extra;
+    const auto lod = render::build_mesh_lod(mesh, {64, 0.25f}, extra);
+    REQUIRE(lod.size() == 1);
+    CHECK(lod[0].index_count < mesh.indices.size() / 2);
+    const auto at = [&](std::uint32_t i) {
+        return i < mesh.vertices.size() ? mesh.vertices[i].position
+                                        : extra.vertices[i - mesh.vertices.size()].position;
+    };
+    float area = 0;
+    for (std::size_t i = lod[0].first_index - mesh.indices.size(); i + 2 < extra.indices.size(); i += 3) {
+        const Vec3 a = at(extra.indices[i]), b = at(extra.indices[i + 1]), c = at(extra.indices[i + 2]);
+        area += std::abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)) * 0.5f;
+    }
+    CHECK(area > 1600 * 0.25f * 0.7f);
+    CHECK(area < 1600 * 0.25f * 1.3f);
+}
+
+TEST_CASE("mesh LOD does not take an alpha-tested car body for foliage") {
+    render::RenderMesh mesh;
+    mesh.materials.resize(1);
+    mesh.materials[0].alpha = render::AlphaMode::Test;
+    for (unsigned panel = 0; panel < 1600; ++panel) { // touching quads that share no corners in the file
+        const auto x = static_cast<float>(panel % 40), y = static_cast<float>(panel / 40);
+        const auto base = static_cast<std::uint32_t>(mesh.vertices.size());
+        for (unsigned c = 0; c < 4; ++c) {
+            render::Vertex v;
+            v.position = {x + static_cast<float>(c & 1), y + static_cast<float>(c >> 1), 0};
+            mesh.vertices.push_back(v);
+        }
+        mesh.indices.insert(mesh.indices.end(), {base, base + 1, base + 2, base + 1, base + 3, base + 2});
+    }
+    mesh.submeshes = {{0, static_cast<std::uint32_t>(mesh.indices.size()), 0}};
+    render::MeshLodData extra;
+    (void)render::build_mesh_lod(mesh, {12, 0.25f}, extra);
+    for (const render::Vertex& v : extra.vertices) { // no enlarged pieces: only corners that are there
+        CHECK(v.position.x == std::floor(v.position.x));
+        CHECK(v.position.y == std::floor(v.position.y));
+    }
+}
+
+TEST_CASE("mesh LOD splits a draw by size and drops what is too small to see") {
+    render::DrawList list;
+    list.instances.resize(4);
+    const float distance[] = {10, 100, 1000, 100000};
+    for (int i = 0; i < 4; ++i) {
+        list.instances[static_cast<std::size_t>(i)].rows[2][3] = -distance[i];
+    }
+    render::DrawRange range{};
+    range.mesh = 7;
+    range.first = 0;
+    range.count = 4;
+    render::LodShape shape;
+    shape.radius = 1;
+    for (unsigned i = 0; i <= render::kMeshLods; ++i) {
+        shape.level[i] = static_cast<std::uint8_t>(i);
+    }
+    const render::MeshLodThresholds limits{24, 48, 2};
+    render::LodList out;
+    render::split_by_lod(list, range, shape, Mat4{}, 1500, limits, -1, out);
+    std::uint32_t drawn = 0;
+    for (const auto& r : out.list.ranges) {
+        CHECK(r.mesh == 7);
+        drawn += r.count;
+    }
+    CHECK(drawn == 3); // the farthest is a fraction of a pixel
+    CHECK(out.levels.size() == out.list.ranges.size());
+    CHECK(out.levels.size() == 3);
+    out.clear();
+    shape.keep = true; // people
+    render::split_by_lod(list, range, shape, Mat4{}, 1500, limits, -1, out);
+    drawn = 0;
+    for (const auto& r : out.list.ranges) {
+        drawn += r.count;
+    }
+    CHECK(drawn == 4);
+}
+
+TEST_CASE("skeletons are posed less often the smaller they look and not at all out of view") {
+    CHECK(render::pose_interval_ms(200) == 0);
+    CHECK(render::pose_interval_ms(25) > 0);
+    CHECK(render::pose_interval_ms(5) > render::pose_interval_ms(25));
+    CHECK(std::isinf(render::pose_interval_ms(0)));
+    render::ViewCut all; // no camera given: everything counts as seen
+    CHECK(all.pixels({0, 0, 0}, 1) > 40);
 }
 
 TEST_CASE("picking grid covers overhangs and doors moving beyond their original cell") {

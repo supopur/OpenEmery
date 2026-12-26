@@ -46,3 +46,32 @@ TEST_CASE("translucency follows the cover UVs on a shared atlas") {
     atlas.data.pop_back();
     CHECK_FALSE(render::samples_translucency(mesh, {3, 3, 1}, atlas));
 }
+
+TEST_CASE("only textures with texels below one half have cutouts") {
+    const auto texture = [](model::PixelFormat format, std::vector<std::uint8_t> data) {
+        return model::Texture{format, 4, 4, std::move(data), 1};
+    };
+    using F = model::PixelFormat;
+    std::vector<std::uint8_t> rgba(64, 255);
+    CHECK_FALSE(render::has_cutouts(texture(F::Rgba8, rgba)));
+    rgba[7] = 128;
+    CHECK_FALSE(render::has_cutouts(texture(F::Rgba8, rgba)));
+    rgba[7] = 127;
+    CHECK(render::has_cutouts(texture(F::Rgba8, rgba)));
+    // BC1: index 3 is transparent only when the first colour is not above the second.
+    CHECK_FALSE(render::has_cutouts(texture(F::Bc1, {2, 0, 1, 0, 0xff, 0xff, 0xff, 0xff})));
+    CHECK(render::has_cutouts(texture(F::Bc1, {1, 0, 2, 0, 0, 0, 0xc0, 0})));
+    CHECK_FALSE(render::has_cutouts(texture(F::Bc1, {1, 0, 2, 0, 0x99, 0x66, 0x18, 0})));
+    CHECK_FALSE(render::has_cutouts(texture(F::Bc2, std::vector<std::uint8_t>(16, 0x88))));
+    CHECK(render::has_cutouts(texture(F::Bc2, std::vector<std::uint8_t>(16, 0x78))));
+    // BC3: unused low steps do not count, used ones do.
+    std::vector<std::uint8_t> bc3(16, 0);
+    bc3[0] = 255;
+    CHECK_FALSE(render::has_cutouts(texture(F::Bc3, bc3))); // every index 0: opaque
+    bc3[2] = 1;
+    CHECK(render::has_cutouts(texture(F::Bc3, bc3))); // index 1: alpha 0
+    bc3[0] = bc3[1] = 200;
+    CHECK_FALSE(render::has_cutouts(texture(F::Bc3, bc3)));
+    bc3[2] = 6;
+    CHECK(render::has_cutouts(texture(F::Bc3, bc3))); // equal ends: 6 is transparent
+}

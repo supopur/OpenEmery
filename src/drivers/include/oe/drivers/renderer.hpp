@@ -121,7 +121,7 @@ struct ClusterStats {
 
 // Session-only inspection controls. Mip indices are relative to the resident texture.
 struct DetailDebug {
-    int mesh = 0; // automatic, full, medium, coarse
+    int mesh = 0; // 0: automatic, else this level + 1 for every mesh
     render::MeshLodThresholds lod;
     bool tint = false;
     bool shadow_lod = true;
@@ -136,7 +136,7 @@ struct DetailDebug {
 
 // What the last frame cost.
 struct FrameStats {
-    std::uint32_t lod_instances[3] = {};
+    std::uint32_t lod_instances[render::kMeshLods + 1] = {}; // level 0 (full) first
     std::uint32_t scene_width = 0, scene_height = 0;
     bool sampler_failed = false;
     std::uint64_t streamed_bytes = 0;
@@ -325,6 +325,9 @@ class Renderer {
     // old scene pipelines and targets intact. msaa_samples() reports the actual count.
     virtual Result<void> set_msaa_samples(std::uint32_t samples) = 0;
     virtual std::uint32_t msaa_samples() const = 0;
+    // The scene is drawn at this part of the output's width and height (0.25..1) and enlarged; the
+    // interface stays sharp. From the next frame on.
+    virtual void set_render_scale(float scale) { (void)scale; }
     virtual bool depth_prepass() const { return false; }
     virtual void set_depth_prepass(bool enabled) { (void)enabled; }
 };

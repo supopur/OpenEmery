@@ -384,11 +384,18 @@ vec3 cluster_lighting(Surface s, float wet, float puddle, out vec3 retro, out ve
     uint count = min(cluster_counts[c], uint(CLUSTER_CAPACITY));
     vec3 diffuse = vec3(0.0);
     for (uint i = 0u; i < count; ++i) {
-        LiveLight l = live_lights[cluster_indices[c * uint(CLUSTER_CAPACITY) + i]];
-        vec3 d = l.position.xyz - s.position;
-        float range2 = l.position.w * l.position.w;
+        uint index = cluster_indices[c * uint(CLUSTER_CAPACITY) + i];
+        // Most lights of a cluster do not reach the pixel or face away from it: read only where the
+        // light is until that is known.
+        vec4 place = live_lights[index].position;
+        vec3 d = place.xyz - s.position;
+        float range2 = place.w * place.w;
         float dist2 = dot(d, d);
         vec4 transfer = vec4(0.0);
+#ifdef OE_PLAIN
+        if (dist2 >= range2 || dot(s.normal, d) <= 0.0) continue;
+#endif
+        LiveLight l = live_lights[index];
         if (ray_weight > 0.0) {
             uint tile_code;
             float fade;
@@ -420,6 +427,9 @@ vec3 cluster_lighting(Surface s, float wet, float puddle, out vec3 retro, out ve
             // Lamps sit low and meet the road at a grazing angle, where rough ground answers more
             // than a smooth surface would.
             lambert = sqrt(n_dot_l);
+            if (beam <= 0.0 && wet <= 0.0) {
+                continue; // outside the beam: only its image in wet ground could show
+            }
         }
         vec3 light = l.color.rgb * (window * window * beam);
         float open = 1.0 - transfer.a; // the traced shadow

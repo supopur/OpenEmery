@@ -17,8 +17,8 @@ above, and the sun moves slowly. A cache turns most shadow work into a one-off
 cost: in steady state only the tiles the camera scrolls into and the moving
 casters are drawn. It is the same idea as the cached shadow maps in recent
 engines (Unreal's virtual shadow maps cache static pages; Far Cry and Assassin's
-Creed cache cascades). The cost is memory (about 240 MB of video memory at High,
-50 MB at Low) and some bookkeeping, which is plain CPU code that is unit-tested.
+Creed cache cascades). The cost is memory (about 110 MB of video memory at High,
+25 MB at Low) and some bookkeeping, which is plain CPU code that is unit-tested.
 
 **How does it work with levels of detail?** The cache is a clipmap: square
 windows around the camera's focus, each twice as large as the previous one
@@ -82,8 +82,12 @@ pre-pass and a screen-space shadow mask; see [performance.md](performance.md).
 | Cache tiles rendered per frame at most | 12 | 16 |
 | Sun step | 1° | 0.5° |
 | Filter | 2×2 bilinear taps (4 PCF samples each) | 3×3 bilinear taps, tent weights |
-| Video memory | 40 MB cache + 2.5 MB dynamic | 192 MB cache + 12 MB dynamic |
+| Video memory | 20 MB cache + 2.5 MB dynamic | 96 MB cache + 12 MB dynamic |
 | Dynamic layer | 512², 4 taps, every 2nd frame (levels staggered), no casters under 1.5 m or 2.5 px, alpha tests ignored | 1024², 4 taps, every frame, no casters under 1.2 px |
+
+The cache is D16 (D32 until 2026-12-26, D-157), half the memory for a depth step of the map's depth range
+/ 65,536. The renderer moves receivers 1.5 steps towards the light, so rounding never makes a surface
+shadow itself.
 
 - Light space: an orthonormal basis with `forward` along the sun's rays. Levels
   are squares in the light's x/y plane centered near the camera's focus point.

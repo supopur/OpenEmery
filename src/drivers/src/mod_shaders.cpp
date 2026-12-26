@@ -465,6 +465,7 @@ std::span<const BuiltinStage> builtin_stages() {
         stage("precip_far_composite.frag", shaders::kPrecipFarCompositeFrag, false),
         stage("precip_splash.frag", shaders::kPrecipSplashFrag, false),
         stage("precip_splash.vert", shaders::kPrecipSplashVert, true),
+        stage("prepass_alpha.frag", shaders::kPrepassAlphaFrag, false),
         stage("shadow.frag", shaders::kShadowFrag, false),
         stage("shadow.vert", shaders::kShadowVert, true),
         stage("shadow_alpha.frag", shaders::kShadowAlphaFrag, false),
@@ -480,6 +481,7 @@ std::span<const BuiltinStage> builtin_stages() {
         stage("tonemap.frag", shaders::kTonemapFrag, false),
         stage("ui.frag", shaders::kUiFrag, false),
         stage("ui.vert", shaders::kUiVert, true),
+        stage("upscale.frag", shaders::kUpscaleFrag, false),
         stage("water.frag", shaders::kWaterFrag, false),
     };
     return kStages;

@@ -235,6 +235,7 @@ GraphicsSettings GraphicsSettings::for_tier(GraphicsTier tier) {
     g.mesh_detail = mesh_lod_thresholds(tier);
     switch (tier) {
     case GraphicsTier::Low:
+        g.resolution.scale = 0.75f;
         g.anti_aliasing = {1, AntiAliasingSettings::Smaa::Low};
         g.shadows.sun = ShadowQuality::Low;
         g.shadows.light_shadows = false;

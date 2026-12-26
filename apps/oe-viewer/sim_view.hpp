@@ -407,8 +407,8 @@ class SimView {
     };
     std::optional<Mat4> animate_part(drivers::Renderer& renderer, Scene& scene, const Scene::Part& part,
                                      const sim::ObjectState& state, const sim::Snapshot& snapshot,
-                                     double dt_ms, const PersonContext& context,
-                                     const Mat4& local, Aabb* pick_bounds);
+                                     double dt_ms, const PersonContext& context, const Mat4& local,
+                                     float seen_px, Aabb* pick_bounds);
     // A held (arrested or linked) person is drawn straight ahead of its officer, from the officer's
     // drawn place, and moves there over render::kLeadBlendSeconds when taken hold of (D-135).
     // Returns the transform to draw it with; `speed` becomes the officer's while held.
@@ -460,6 +460,8 @@ class SimView {
         std::uint32_t palette = 0;
         render::ScriptedClip scripted;   // the last SwitchAnim: one-shot clips play once
         render::PersonAnimator animator; // base clip, one-shots, fades
+        double posed_ms = -1;            // anim_clock_ms_ of the pose on the GPU; -1: none yet
+        std::optional<Mat4> hand;        // of that pose
     };
     struct ClipLookup; // render::ClipSource over a ModelClips
     // Person clips by folded name: true loops, false plays once (Specs/animationinfo.xml).
@@ -469,6 +471,8 @@ class SimView {
     std::vector<Mat4> anim_local_, anim_world_, anim_fade_, anim_upper_; // scratch, one per bone
     std::vector<std::uint8_t> anim_scratch_;
     double last_frame_s_ = -1;
+    double anim_clock_ms_ = 0; // counts up with the frames, for how long poses may be kept
+    render::ViewCut cut_;      // this frame's view: what is not seen is not animated
     bool vehicle_snow_on_ = true, slush_on_ = true;
     render::SlushMap slush_;
     std::uint32_t slush_grid_[2] = {0, 0}; // size of the weather grids it was made for
