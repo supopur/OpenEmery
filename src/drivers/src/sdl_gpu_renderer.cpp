@@ -158,7 +158,7 @@ struct LightingUniforms {
     float hero_count[4];
     float ground_grid[4];   // xy: origin of the weather grid, zw: 1 / its size
     float ground_params[4]; // x: wetness everywhere (< 0: the grid), y: snow cover, z: rain
-    std::uint32_t ground_flags[4]; // x: wet quality, y: puddles, z: snow, w: slush
+    std::uint32_t ground_flags[4]; // x: wet quality, y: 1 puddles, 2 detailed rain, z: snow, w: slush
     float ground_water[4];  // xy: origin of the water mask, zw: 1 / its size (zw 0: none)
     std::uint32_t reflect_flags[4]; // x: SsrSurface bits the shaders write a reflectance for (0: none)
     render::HeroLightGpu hero[render::kMaxHeroLights];
@@ -3477,7 +3477,7 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
         const bool wet_here = wet_all > 0.0f || (wet_all < 0.0f && ground_any_wet_);
         const bool snow_here = snow_all > 0.0f || (snow_all < 0.0f && ground_any_snow_);
         lu.ground_flags[0] = wet_here ? gw.wet_quality : 0u;
-        lu.ground_flags[1] = gw.puddles ? 1u : 0u;
+        lu.ground_flags[1] = (gw.puddles ? 1u : 0u) | (gw.detailed_rain ? 2u : 0u);
         lu.ground_flags[2] = gw.snow_cover && snow_here ? 1u : 0u;
         lu.ground_flags[3] = gw.slush_on && grid && slush_any_ && snow_here ? 1u : 0u;
     }
@@ -3662,9 +3662,19 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
     stats_.precip_particles = 0;
     if (frame.precipitation && frame.precipitation->active()) {
         const render::PrecipFrame& precip = *frame.precipitation;
+        // What the detailed rain reads besides the distance: the lights in the air, and how the ground
+        // reflects (written only while the reflection pass is on).
+        GpuPrecip::Surroundings around;
+        around.lights = &gpu_lights_;
+        around.lamps = &gpu_lamps_;
+        around.light_grid = lu.cluster_grid[3] != 0;
+        around.lamp_strength = lu.lamp_params[0];
+        std::copy(lu.lamp_map, lu.lamp_map + 4, around.lamp_map);
+        around.reflect = target.reflect;
+        around.ground_known = (lu.reflect_flags[0] & 1u) != 0 && lu.ground_flags[0] != 0;
         stats_.precip_draws = gpu_precip_.record(cmd, target.hdr, target.dist, target.width, target.height,
                                                  gpu_matrix(render::operator*(frame.projection, frame.view)),
-                                                 frame, precip);
+                                                 frame, precip, around);
         if (stats_.precip_draws > 0) {
             stats_.precip_particles = precip.rain_instances + precip.snow_instances + precip.splash_instances;
             stats_.draws += stats_.precip_draws;
@@ -3865,7 +3875,7 @@ void SdlGpuRenderer::upload_ground(SDL_GPUCommandBuffer* cmd, const render::Grou
     if (!weather_textures_tried_) {
         weather_textures_tried_ = true;
         weather_noise_ = make_static_texture(cmd, render::make_weather_noise(), render::kWeatherNoiseSize);
-        ripple_atlas_ = make_static_texture(cmd, render::make_ripple_flipbook(), render::kRippleAtlasSize);
+        ripple_atlas_ = make_static_texture(cmd, render::make_ripple_rings(), render::kRippleTextureSize);
     }
     const bool grid = ground.wet && ground.width > 0 && ground.height > 0;
     upload_ground_texture(cmd, ground_grid_, grid ? ground.width : 0, grid ? ground.height : 0,

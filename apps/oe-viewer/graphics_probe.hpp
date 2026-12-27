@@ -30,6 +30,7 @@ class GraphicsProbe {
         add("precipitation (all)", [](G& g) { g.precipitation.on = false; });
         add("far rain/snow", [](G& g) { g.precipitation.far_layers = 0; });
         add("splashes", [](G& g) { g.precipitation.splashes = false; });
+        add("detailed rain", [](G& g) { g.precipitation.detailed_rain = false; });
         add("puddles", [](G& g) { g.ground_weather.puddles = false; });
         add("wet ground (all)", [](G& g) { g.ground_weather.wet_quality = 0; });
         add("snow cover", [](G& g) { g.ground_weather.snow_cover = false; });

@@ -654,6 +654,11 @@ void GpuLights::bind_clusters(SDL_GPURenderPass* pass) const {
     SDL_BindGPUFragmentStorageBuffers(pass, 0, grid, 3);
 }
 
+void GpuLights::bind_clusters_vertex(SDL_GPURenderPass* pass) const {
+    SDL_GPUBuffer* grid[3] = {live_.buffer, ground_counts_.buffer, ground_indices_.buffer};
+    SDL_BindGPUVertexStorageBuffers(pass, 0, grid, 3);
+}
+
 void GpuLights::bind_volume(SDL_GPURenderPass* pass) const {
     // Without the grid the fog reads none of it, but its slots must be bound.
     SDL_GPUBuffer* grid[3] = {live_.buffer, volume_ ? cluster_counts_.buffer : ground_counts_.buffer,

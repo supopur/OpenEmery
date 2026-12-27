@@ -29,6 +29,8 @@ class GpuLamps {
     bool shown() const { return frame_ && frame_->strength > 0; }
     // The array of two layers (light, towards) for the shaders, black without a map.
     void bind(SDL_GPURenderPass* pass, std::uint32_t slot) const;
+    // The same for a vertex shader.
+    void bind_vertex(SDL_GPURenderPass* pass, std::uint32_t slot) const;
     std::uint32_t memory() const;
 
   private:

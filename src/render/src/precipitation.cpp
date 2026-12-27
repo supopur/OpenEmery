@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 
 namespace oe::render {
 
@@ -127,7 +128,19 @@ PrecipFrame build_precip_frame(const PrecipitationSettings& settings, const Prec
     // 1536 of them at Ultra in heavy snow. Rain is a quarter of that (a streak is bigger).
     constexpr float kCellVolume = kPrecipCellMetres * kPrecipCellMetres * kPrecipHeightMetres;
     constexpr float kPerCell = kCellVolume / kPrecipVolumeUnit;
-    out.rain_per_cell = rain_count * kPerCell * kRainVolumeShare;
+    out.detailed = settings.detailed_rain && rain_count > 0 && !out.orthographic;
+    if (out.detailed) {
+        out.streak_seconds = kDetailedStreakSeconds;
+        out.rain_width = kDetailedRainWidth;
+        out.rain_alpha = 0.62f;
+        // Thin streaks: the far ones are a haze that the far bands and the veil give.
+        out.thin_near = 22.0f * kM;
+        out.thin_least = 0.2f;
+        const float gap = (length(frame.eye - focus) - out.fade_end) / kM; // from the eye to the box
+        const float t = std::clamp((gap - 4.0f) / 14.0f, 0.0f, 1.0f);
+        out.near_bands = t * t * (3.0f - 2.0f * t);
+    }
+    out.rain_per_cell = rain_count * kPerCell * (out.detailed ? kDetailedRainShare : kRainVolumeShare);
     out.snow_per_cell = snow_count * kPerCell;
     out.snow_instances = 0;
     out.rain_instances = 0;
@@ -236,7 +249,25 @@ PrecipFrame build_precip_frame(const PrecipitationSettings& settings, const Prec
     if (settings.splashes && out.rain_instances > 0 && !out.orthographic) {
         out.splash_cell = kSplashCellMetres * kM;
         out.splash_chance = kSplashChance * rain * std::min(settings.density, 1.0f);
-        out.splash_instances = kSplashCellsPerSide * kSplashCellsPerSide * kSplashSlots;
+        out.splash_side = kSplashCellsPerSide;
+        std::uint32_t slots = kSplashSlots;
+        if (out.detailed) {
+            std::size_t step = 0;
+            while (step < std::size(kDetailedSplashCellReach) &&
+                   length(frame.eye - focus) > kDetailedSplashCellReach[step] * kM) {
+                ++step;
+            }
+            out.splash_cell = kDetailedSplashCellMetres[step] * kM;
+            out.splash_side = kDetailedSplashCellsPerSide;
+            out.splash_seconds = kDetailedSplashSeconds;
+            out.splash_size = kDetailedSplashSize;
+            out.splash_alpha = 1.0f;
+            slots =
+                std::clamp(static_cast<std::uint32_t>(static_cast<float>(kDetailedSplashSlots) *
+                                                      static_cast<float>(settings.max_particles) / 49152.0f),
+                           4u, 40u);
+        }
+        out.splash_instances = out.splash_side * out.splash_side * slots;
     }
 
     // Light: the sun and the sky as the frame has them (as FireEffects::set_sky), then the nearest

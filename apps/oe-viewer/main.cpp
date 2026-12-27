@@ -144,6 +144,8 @@ options:
   --wind <m/s>,<deg>       wind that slants rain and carries snow: speed in m/s and the direction it blows
                            towards, degrees counter-clockwise from +X (as --rain)
   --splashes on|off        rain splashes on the ground and roofs (default on; Low tier: off)
+  --rain-look simple|detailed  the rain of Low and Medium, or of High and Ultra (thin streaks lit by every
+                           lamp, splash crowns, rings and run-off, drifting veils)
   --far-layers <0..8>      depth bands of distant rain and snow over the whole view (Low 3, Medium 4,
                            High 5, Ultra 6; 0 off)
   --night-windows on|off   the better look's lit house windows at night (default on); the windows are
@@ -986,6 +988,15 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             }
             opt.graphics_overrides.push_back(
                 [on = v == "on"](oe::render::GraphicsSettings& g) { g.precipitation.splashes = on; });
+        } else if (a == "--rain-look") {
+            const std::string v = next();
+            if (v != "simple" && v != "detailed") {
+                std::fprintf(stderr, "--rain-look takes simple or detailed\n");
+                return 2;
+            }
+            opt.graphics_overrides.push_back([on = v == "detailed"](oe::render::GraphicsSettings& g) {
+                g.precipitation.detailed_rain = on;
+            });
         } else if (a == "--far-layers") {
             const int n = std::atoi(next().c_str());
             if (n < 0 || n > 8) {
@@ -1762,15 +1773,17 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             g = {};
             g.wet_quality = on && wet_variant ? (l.wet_roads ? gw.wet_quality : std::min<std::uint8_t>(gw.wet_quality, 1)) : 0;
             g.puddles = gw.puddles;
+            g.detailed_rain = graphics.precipitation.detailed_rain;
             g.snow_cover = gw.snow_cover;
             g.slush_on = gw.slush;
             sim_view.set_ground_weather(gw.vehicle_snow, gw.slush);
+            g.rain = std::max(opt.rain, 0.0f); // --rain; the simulation's below unless it is given
             ground_grids.reset();
             if (opt.sim) {
                 if (const oe::viewer::GameLink* game = sim_view.game()) {
                     const auto latest = game->view().latest;
                     if (latest) {
-                        g.rain = latest->weather_now.rain;
+                        g.rain = opt.rain < 0 ? latest->weather_now.rain : g.rain;
                         const auto& grids = latest->weather_grids;
                         const std::size_t cells = grids ? std::size_t{grids->width} * grids->height : 0;
                         if (cells > 0 && grids->wet.size() == cells) {

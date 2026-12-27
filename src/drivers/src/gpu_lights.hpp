@@ -88,6 +88,8 @@ class GpuLights {
     std::uint32_t tiles_y() const { return tiles_y_; }
     // The grid for the mesh shaders' three storage buffers (bound also when it is off).
     void bind_clusters(SDL_GPURenderPass* pass) const;
+    // The same for a vertex shader (drops lit in the air).
+    void bind_clusters_vertex(SDL_GPURenderPass* pass) const;
     // The screen grid instead, for the fog; only in a frame uploaded with `volume`.
     void bind_volume(SDL_GPURenderPass* pass) const;
 

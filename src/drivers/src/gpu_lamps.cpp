@@ -255,6 +255,11 @@ void GpuLamps::bind(SDL_GPURenderPass* pass, std::uint32_t slot) const {
     SDL_BindGPUFragmentSamplers(pass, slot, &maps, 1);
 }
 
+void GpuLamps::bind_vertex(SDL_GPURenderPass* pass, std::uint32_t slot) const {
+    const SDL_GPUTextureSamplerBinding maps{shown() && maps_ ? maps_ : black_, linear_};
+    SDL_BindGPUVertexSamplers(pass, slot, &maps, 1);
+}
+
 std::uint32_t GpuLamps::memory() const {
     const std::uint32_t height_bytes = depth_format_ == SDL_GPU_TEXTUREFORMAT_D16_UNORM ? 2u : 4u;
     return width_ * height_texels_ * (8 + 8 + height_bytes * render::kLampHeightScale * render::kLampHeightScale) +

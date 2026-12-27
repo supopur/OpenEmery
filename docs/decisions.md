@@ -3,6 +3,19 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-159 — 2026-12-27 — Detailed rain on High and Ultra
+
+**Decision.** Low and Medium keep the cheap rain. High and Ultra get a second look
+([presentation.md](presentation.md) "Weather", "Detailed rain"): thin streaks of drops of every size, lit
+by all lamps through the light grid; splash crowns with droplets drawn in the fragment shader; rings that
+bend what puddles mirror; a drifting veil of rain. Still stateless, no particles stored. It costs 0.9 ms
+at High and 1.3 ms at Ultra on a GTX 1070 ([performance.md](performance.md) "Rain and snow").
+The ring texture replaces the ripple flipbook on every tier.
+
+**Rejected.** Splash sprites from a texture: they repeat, and up close they are blurred. A height map from above to
+place the splashes: one more pass over the town, and moving vehicles would need it every frame; the search
+along the scene's distance already finds roofs and vehicles.
+
 ## D-158 — 2026-12-27 — Shade less: a light grid on the ground, a dry shader, targets with their own memory
 
 **Decision.** Second round on BFERF ([performance.md](performance.md) "BFERF: the renderer's costs"):

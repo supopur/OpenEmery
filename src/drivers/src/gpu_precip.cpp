@@ -1,6 +1,8 @@
 #include "gpu_precip.hpp"
 
 #include "gpu_common.hpp"
+#include "gpu_lamps.hpp"
+#include "gpu_lights.hpp"
 
 #include "oe/render/snowflakes.hpp"
 
@@ -38,6 +40,8 @@ struct PrecipCameraUniforms {
     float light_pos[render::kPrecipLights][4];
     float light_color[render::kPrecipLights][4];
     render::PrecipCell cells[render::kPrecipMaxCells];
+    float detail[4]; // x: detailed rain, y: light grid, z: strength of the lamp map
+    float lamp_map[4];
 };
 static_assert(sizeof(PrecipCameraUniforms) <= 4096);
 
@@ -56,6 +60,8 @@ struct SplashCameraUniforms {
     float pixel[4];   // x: pixel size per unit of distance, y: opacity
     float light_pos[render::kPrecipLights][4];
     float light_color[render::kPrecipLights][4];
+    float detail[4]; // x: the reflection target tells the ground, y: light grid, z: lamp map, w: colour cap
+    float lamp_map[4];
 };
 static_assert(sizeof(SplashCameraUniforms) <= 4096);
 
@@ -69,6 +75,7 @@ struct FarUniforms {
     float phase[4];    // w: opacity of a drop
     float velocity[4]; // w: streak seconds
     float colour[4];   // w: share of the background a drop covers
+    float detail[4];   // x: detailed rain, y: share of the nearer bands, z: ground known, w: time
 };
 
 void put3(float* dst, Vec3 v, float w = 0) {
@@ -217,9 +224,10 @@ Result<void> GpuPrecip::create(SDL_GPUDevice* device, SDL_GPUSampler* nearest, S
     atlas_ = upload_atlas();
     streaks_ = make_pipeline(device_, shaders::kPrecipVert, shaders::kPrecipFrag, hdr_format);
     splashes_ = make_pipeline(device_, shaders::kPrecipSplashVert, shaders::kPrecipSplashFrag, hdr_format);
+    crowns_ = make_pipeline(device_, shaders::kPrecipCrownVert, shaders::kPrecipCrownFrag, hdr_format);
     far_ = make_pipeline(device_, shaders::kFullscreenVert, shaders::kPrecipFarFrag, kFarFormat, true);
     far_composite_ = make_pipeline(device_, shaders::kFullscreenVert, shaders::kPrecipFarCompositeFrag, hdr_format);
-    if (!streaks_ || !splashes_ || !far_ || !far_composite_ || !atlas_ || !atlas_sampler_) {
+    if (!streaks_ || !splashes_ || !crowns_ || !far_ || !far_composite_ || !atlas_ || !atlas_sampler_) {
         const std::string error = std::string("creating the rain and snow pipelines: ") + SDL_GetError();
         release();
         return make_error(error);
@@ -244,7 +252,7 @@ void GpuPrecip::release() {
         far_target_ = nullptr;
         far_w_ = far_h_ = 0;
     }
-    for (SDL_GPUGraphicsPipeline** p : {&streaks_, &splashes_, &far_, &far_composite_}) {
+    for (SDL_GPUGraphicsPipeline** p : {&streaks_, &splashes_, &crowns_, &far_, &far_composite_}) {
         if (*p) {
             SDL_ReleaseGPUGraphicsPipeline(device_, *p);
             *p = nullptr;
@@ -254,14 +262,16 @@ void GpuPrecip::release() {
 
 std::uint32_t GpuPrecip::record(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* hdr, SDL_GPUTexture* distance,
                                 std::uint32_t width, std::uint32_t height, const Mat4& view_projection,
-                                const render::FrameParams& frame, const render::PrecipFrame& precip) {
-    if (!streaks_ || !splashes_ || !far_ || !far_composite_ || !precip.active() || width == 0 || height == 0) {
+                                const render::FrameParams& frame, const render::PrecipFrame& precip,
+                                const Surroundings& around) {
+    if (!streaks_ || !splashes_ || !crowns_ || !around.lights || !around.lamps || !around.reflect || !far_ ||
+        !far_composite_ || !precip.active() || width == 0 || height == 0) {
         return 0;
     }
     // Far rain and snow first, at half the width and height into their own target (a quarter of
     // the pixels: the bands' loop is the expensive part), laid over the picture below.
     const bool far = precip.far_layers > 0 && (precip.rain_level > 0 || precip.snow_level > 0) &&
-                     record_far(cmd, distance, width, height, frame, precip);
+                     record_far(cmd, distance, width, height, frame, precip, around);
     std::uint32_t draws = far ? 2 : 0;
     SDL_GPUColorTargetInfo color{};
     color.texture = hdr;
@@ -287,6 +297,8 @@ std::uint32_t GpuPrecip::record(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* hdr, 
     const SDL_GPUTextureSamplerBinding flake_atlas{atlas_, atlas_sampler_};
     SDL_BindGPUFragmentSamplers(pass, 0, &flake_atlas, 1);
     SDL_BindGPUVertexSamplers(pass, 0, &scene, 1);
+    around.lamps->bind_vertex(pass, 1);
+    around.lights->bind_clusters_vertex(pass);
     for (const bool snow : {false, true}) {
         const std::uint32_t instances = snow ? precip.snow_instances : precip.rain_instances;
         if (instances == 0) {
@@ -323,6 +335,10 @@ std::uint32_t GpuPrecip::record(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* hdr, 
         put3(cu.sun_color, precip.sun_color);
         put3(cu.ambient, precip.ambient, static_cast<float>(precip.light_count));
         put_lights(precip, cu.light_pos, cu.light_color);
+        cu.detail[0] = precip.detailed ? 1.0f : 0.0f;
+        cu.detail[1] = around.light_grid ? 1.0f : 0.0f;
+        cu.detail[2] = around.lamp_strength;
+        std::copy(around.lamp_map, around.lamp_map + 4, cu.lamp_map);
         SDL_PushGPUVertexUniformData(cmd, 0, &cu, sizeof(cu));
         SDL_DrawGPUPrimitives(pass, 4, instances, 0, 0);
         ++draws;
@@ -337,7 +353,7 @@ std::uint32_t GpuPrecip::record(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* hdr, 
 
     // Splashes of the rain, on every surface that faces up.
     if (precip.splash_instances > 0) {
-        SDL_BindGPUGraphicsPipeline(pass, splashes_);
+        SDL_BindGPUGraphicsPipeline(pass, precip.detailed ? crowns_ : splashes_);
         SplashCameraUniforms cu{};
         cu.view_projection = view_projection;
         put3(cu.eye, frame.eye, precip.time);
@@ -351,15 +367,26 @@ std::uint32_t GpuPrecip::record(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* hdr, 
         cu.screen[3] = precip.splash_size;
         put3(cu.focus, precip.focus, precip.fade_end);
         put3(cu.sun_dir, precip.sun_direction, precip.splash_cell);
-        put3(cu.sun_color, precip.sun_color, static_cast<float>(render::kSplashCellsPerSide));
+        put3(cu.sun_color, precip.sun_color, static_cast<float>(precip.splash_side));
         put3(cu.ambient, precip.ambient, static_cast<float>(precip.light_count));
         cu.pixel[0] = precip.pixel_per_depth;
         cu.pixel[1] = precip.splash_alpha;
         cu.pixel[2] = precip.near_start;
         cu.pixel[3] = precip.near_end;
         put_lights(precip, cu.light_pos, cu.light_color);
+        cu.detail[0] = around.ground_known ? 1.0f : 0.0f;
+        cu.detail[1] = around.light_grid ? 1.0f : 0.0f;
+        cu.detail[2] = around.lamp_strength;
+        cu.detail[3] = colour_cap;
+        std::copy(around.lamp_map, around.lamp_map + 4, cu.lamp_map);
         SDL_PushGPUVertexUniformData(cmd, 0, &cu, sizeof(cu));
         SDL_BindGPUVertexSamplers(pass, 0, &scene, 1);
+        if (precip.detailed) {
+            const SDL_GPUTextureSamplerBinding ground{around.reflect, nearest_};
+            SDL_BindGPUVertexSamplers(pass, 1, &ground, 1);
+            around.lamps->bind_vertex(pass, 2);
+            around.lights->bind_clusters_vertex(pass);
+        }
         SDL_DrawGPUPrimitives(pass, 4, precip.splash_instances, 0, 0);
         ++draws;
     }
@@ -367,10 +394,9 @@ std::uint32_t GpuPrecip::record(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* hdr, 
     return draws;
 }
 
-
 bool GpuPrecip::record_far(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* distance, std::uint32_t width,
                            std::uint32_t height, const render::FrameParams& frame,
-                           const render::PrecipFrame& precip) {
+                           const render::PrecipFrame& precip, const Surroundings& around) {
     const std::uint32_t w = std::max(width / 2, 1u), h = std::max(height / 2, 1u);
     if (!far_target_ || far_w_ != w || far_h_ != h) {
         if (far_target_) {
@@ -411,7 +437,8 @@ bool GpuPrecip::record_far(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* distance, 
     // (precip_far.frag), so it falls over the whole view and not only in the box around the focus.
     {
         SDL_BindGPUGraphicsPipeline(pass, far_);
-        SDL_BindGPUFragmentSamplers(pass, 0, &scene, 1);
+        const SDL_GPUTextureSamplerBinding maps[2] = {scene, {around.reflect, nearest_}};
+        SDL_BindGPUFragmentSamplers(pass, 0, maps, 2);
         const float p00 = frame.projection.m[0][0], p11 = frame.projection.m[1][1];
         const float sun_up = std::clamp(-precip.sun_direction.z * 2.0f, 0.0f, 1.0f);
         for (const bool snow : {false, true}) {
@@ -428,7 +455,10 @@ bool GpuPrecip::record_far(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* distance, 
             fu.screen[1] = static_cast<float>(far_h_);
             fu.screen[2] = precip.pixel_per_depth * static_cast<float>(height) / static_cast<float>(far_h_);
             fu.screen[3] = static_cast<float>(precip.far_layers);
-            put3(fu.phase, snow ? precip.snow_phase : precip.rain_phase, snow ? 0.5f : 0.28f);
+            put3(fu.phase, snow ? precip.snow_phase : precip.rain_phase,
+                 snow              ? 0.5f
+                 : precip.detailed ? 0.2f
+                                   : 0.28f);
             put3(fu.velocity, snow ? precip.snow_velocity : precip.rain_velocity, precip.streak_seconds);
             // Lit like the near particles (precip.vert), without the lamps: far drops are many and faint.
             Vec3 lit;
@@ -443,6 +473,12 @@ bool GpuPrecip::record_far(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* distance, 
             }
             lit = {std::min(lit.x, colour_cap), std::min(lit.y, colour_cap), std::min(lit.z, colour_cap)};
             put3(fu.colour, lit, snow ? 0.85f : 0.5f);
+            if (precip.detailed && !snow) {
+                fu.detail[0] = 1;
+                fu.detail[1] = precip.near_bands;
+                fu.detail[2] = around.ground_known ? 1.0f : 0.0f;
+                fu.detail[3] = precip.time;
+            }
             SDL_PushGPUFragmentUniformData(cmd, 0, &fu, sizeof(fu));
             SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
         }

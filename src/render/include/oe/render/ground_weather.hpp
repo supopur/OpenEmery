@@ -39,6 +39,7 @@ struct GroundWeatherFrame {
     float rain = 0;
 
     // Settings (render::GroundWeatherSettings) as the viewer applies them:
+    bool detailed_rain = false;   // rings in the film on hard ground, softer puddles, walls that run wet
     std::uint8_t wet_quality = 2; // 0 off, 1 darker and glossy, 2 also lamp streaks and ripples
     bool puddles = true;
     bool snow_cover = true; // snow on the ground, roads and roofs of buildings

@@ -8,13 +8,12 @@
 //    channel, each channel about 0..1 with mean 0.5 like the value noise it replaces:
 //      R patchy drying, ~100 units      G puddle shape, 0.7 x 233 units + 0.3 x 50 units
 //      B snow edge, 0.6 x 40 units + 0.4 x 25 units     A width of the lamps' images, ~32 units
-//  * The ripples: a flipbook of rain rings, 16 frames of 128 x 128 in a 4 x 4 atlas (512 x 512
-//    RGBA8). A frame is a tile of 4 x 4 cells, kRippleCellUnits world units each; a cell holds one
-//    drop at its own phase. R, G: the slope the rings add (x, y; 0..255 is -1..1), B: the cell's
-//    chance threshold (a cell shows its drop while threshold < 0.25 + 0.7 x rain), A: 255. The
-//    rings stay inside their cell, so frames and tiles do not bleed into each other.
+//  * The ripples: discs that touch no other, 512 x 512 RGBA8, tiling every kRipplePeriod units. A
+//    disc is the water one drop stirs: R how far in, 0 at the edge to 1 in the middle, G, B the way
+//    out (x, y; 0..255 is -1..1), A when in the cycle the drop falls. The shader runs the rings from
+//    these and the time, so they move smoothly; a flipbook of 16 frames did not.
 //
-// The constants are mirrored in src/drivers/shaders/lighting.glsl (`weather_noise_at`, `ripples`).
+// The constants are mirrored in src/drivers/shaders/lighting.glsl (`weather_noise_at`, `ripple_slope`).
 
 #include <cstdint>
 #include <vector>
@@ -24,17 +23,15 @@ namespace oe::render {
 inline constexpr std::uint32_t kWeatherNoiseSize = 256;
 inline constexpr float kWeatherNoisePeriod = 2560.0f; // world units one tile covers
 
-inline constexpr std::uint32_t kRippleFrameSize = 128; // texels per frame side
-inline constexpr std::uint32_t kRippleCells = 4;       // cells per frame side
-inline constexpr std::uint32_t kRippleFramesPerSide = 4;
-inline constexpr std::uint32_t kRippleFrames = kRippleFramesPerSide * kRippleFramesPerSide;
-inline constexpr std::uint32_t kRippleAtlasSize = kRippleFrameSize * kRippleFramesPerSide;
-inline constexpr float kRippleCellUnits = 40.0f; // world units of one cell; a frame covers 160
+inline constexpr std::uint32_t kRippleTextureSize = 512;
+inline constexpr float kRipplePeriod = 160.0f; // world units one tile covers, at the first layer's scale
+inline constexpr float kRippleMaxRadius = 0.062f,
+                       kRippleMinRadius = 0.024f; // of a disc, in tiles: 15 to 6 cm
 
 // RGBA8, kWeatherNoiseSize squared, row 0 first.
 std::vector<std::uint8_t> make_weather_noise();
 
-// RGBA8, kRippleAtlasSize squared, row 0 first; frame f at column f % 4, row f / 4.
-std::vector<std::uint8_t> make_ripple_flipbook();
+// RGBA8, kRippleTextureSize squared, row 0 first.
+std::vector<std::uint8_t> make_ripple_rings();
 
 } // namespace oe::render

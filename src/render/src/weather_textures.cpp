@@ -72,39 +72,50 @@ std::vector<std::uint8_t> make_weather_noise() {
     return out;
 }
 
-std::vector<std::uint8_t> make_ripple_flipbook() {
-    const std::uint32_t atlas = kRippleAtlasSize;
-    const std::uint32_t cell_px = kRippleFrameSize / kRippleCells;
-    std::vector<std::uint8_t> out(std::size_t{atlas} * atlas * 4, 0);
-    for (std::uint32_t f = 0; f < kRippleFrames; ++f) {
-        const std::uint32_t col = f % kRippleFramesPerSide;
-        const std::uint32_t row = f / kRippleFramesPerSide;
-        for (std::uint32_t y = 0; y < kRippleFrameSize; ++y) {
-            for (std::uint32_t x = 0; x < kRippleFrameSize; ++x) {
-                const std::uint32_t cx = x / cell_px;
-                const std::uint32_t cy = y / cell_px;
-                const std::uint32_t key = (cy * kRippleCells + cx + 1u) * 2654435761u;
-                // The drop of this cell: where it lands, when in the cycle, and the chance threshold.
-                const float centre_x = 0.35f + 0.3f * hash01(key + 1u);
-                const float centre_y = 0.35f + 0.3f * hash01(key + 2u);
-                const float offset = hash01(key + 3u);
-                const float threshold = hash01(key + 4u);
-                const float phase = std::fmod(static_cast<float>(f) / static_cast<float>(kRippleFrames) + offset, 1.0f);
-                // Position inside the cell, 0..1.
-                const float px = (static_cast<float>(x % cell_px) + 0.5f) / static_cast<float>(cell_px) - centre_x;
-                const float py = (static_cast<float>(y % cell_px) + 0.5f) / static_cast<float>(cell_px) - centre_y;
+std::vector<std::uint8_t> make_ripple_rings() {
+    constexpr std::uint32_t n = kRippleTextureSize;
+    struct Disc {
+        float x, y, radius, clock;
+    };
+    // Discs thrown at random, big ones first, kept where they touch no other: the same every time.
+    std::vector<Disc> discs;
+    for (std::uint32_t i = 0; i < 4000 && discs.size() < 160; ++i) {
+        const float share = static_cast<float>(i) / 4000.0f;
+        const Disc d{hash01(i * 4u + 11u), hash01(i * 4u + 12u),
+                     kRippleMaxRadius + (kRippleMinRadius - kRippleMaxRadius) * std::sqrt(share),
+                     hash01(i * 4u + 13u)};
+        const bool free = std::none_of(discs.begin(), discs.end(), [&](const Disc& o) {
+            const float dx = d.x - o.x - std::round(d.x - o.x), dy = d.y - o.y - std::round(d.y - o.y);
+            const float least = d.radius + o.radius;
+            return dx * dx + dy * dy < least * least;
+        });
+        if (free) {
+            discs.push_back(d);
+        }
+    }
+    std::vector<std::uint8_t> out(std::size_t{n} * n * 4);
+    for (std::size_t i = 0; i < out.size(); i += 4) {
+        out[i + 1] = out[i + 2] = 128; // no slope
+    }
+    for (const Disc& d : discs) {
+        const int reach = static_cast<int>(std::ceil(d.radius * static_cast<float>(n))) + 1;
+        const int cx = static_cast<int>(d.x * static_cast<float>(n)),
+                  cy = static_cast<int>(d.y * static_cast<float>(n));
+        for (int y = cy - reach; y <= cy + reach; ++y) {
+            for (int x = cx - reach; x <= cx + reach; ++x) {
+                const float px = (static_cast<float>(x) + 0.5f) / static_cast<float>(n) - d.x;
+                const float py = (static_cast<float>(y) + 0.5f) / static_cast<float>(n) - d.y;
                 const float dist = std::sqrt(px * px + py * py);
-                // A ring that spreads from the drop and fades, as the shader's former procedural one.
-                const float k = (dist - phase * 0.24f) / 0.045f;
-                const float ring = std::sin(k * 2.5f) * std::exp(-k * k) * (1.0f - phase) * (1.0f - phase);
-                const float sx = dist > 1e-4f ? px / dist * ring : 0.0f;
-                const float sy = dist > 1e-4f ? py / dist * ring : 0.0f;
-                std::uint8_t* p = &out[((std::size_t{row} * kRippleFrameSize + y) * atlas +
-                                        std::size_t{col} * kRippleFrameSize + x) * 4];
-                p[0] = to_byte(0.5f + 0.5f * sx);
-                p[1] = to_byte(0.5f + 0.5f * sy);
-                p[2] = to_byte(threshold);
-                p[3] = 255;
+                if (dist >= d.radius) {
+                    continue;
+                }
+                const std::uint32_t wx = static_cast<std::uint32_t>(x) % n,
+                                    wy = static_cast<std::uint32_t>(y) % n;
+                std::uint8_t* p = &out[(std::size_t{wy} * n + wx) * 4];
+                p[0] = to_byte(1.0f - dist / d.radius);
+                p[1] = to_byte(0.5f + 0.5f * (dist > 1e-5f ? px / dist : 0.0f));
+                p[2] = to_byte(0.5f + 0.5f * (dist > 1e-5f ? py / dist : 0.0f));
+                p[3] = to_byte(d.clock);
             }
         }
     }

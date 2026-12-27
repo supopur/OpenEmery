@@ -45,7 +45,7 @@ layout(set = 3, binding = 0) uniform Lighting {
     vec4 hero_count;      // x: lights with real shadows
     vec4 ground_grid;     // xy: world origin of the weather grid, zw: 1 / its size (zw 0: no grid)
     vec4 ground_params;   // x: wetness everywhere (< 0: read the grid), y: snow cover everywhere (< 0: the grid), z: rain now
-    uvec4 ground_flags;   // x: wet quality 0..2, y: puddles, z: snow on the ground, w: slush
+    uvec4 ground_flags;   // x: wet quality 0..2, y: 1 puddles, 2 detailed rain, z: snow on the ground, w: slush
     vec4 ground_water;    // xy: world origin of the water mask, zw: 1 / its size (zw 0: no mask)
     uvec4 reflect_flags;  // x: SsrSurface bits (render/ssr.hpp) that write a reflectance: 1 wet ground,
                           //    2 water, 4 glass, 8 car paint; y: ray grid side (0 off), zw: origin bits
@@ -99,6 +99,8 @@ const bool kDry = false;
 #endif
 // How wide the lamps' images in wet ground are here, 0.7..1.3 (ground_weather sets it from the noise).
 float surface_streak = 1.0;
+// How far the rings on the water tilt what it mirrors (xy of the normal), 0: still.
+vec2 surface_ripple = vec2(0.0);
 
 // What the reflection pass needs to know about this surface (docs/presentation.md "Reflections"),
 // set by evaluate_lighting for wet ground and read by the mesh shaders: the reflectance at normal
@@ -376,6 +378,7 @@ vec3 cluster_lighting(Surface s, float wet, float puddle, out vec3 retro, out ve
     if (wet > 0.0) {
         vec3 view = normalize(eye.xyz - s.position);
         mirrored = vec3(-view.x, -view.y, view.z);
+        mirrored.xy += surface_ripple * (2.0 * view.z); // a lamp's image breaks up on the rings
         side = normalize(vec2(-mirrored.y, mirrored.x) + vec2(0.0, 1e-5));
         across_width = mix(0.11, 0.04, puddle) * surface_streak;
     }
@@ -526,24 +529,33 @@ float ground_slush(vec3 p) {
     return 0.0;
 }
 
-// Rain ripples: the slope that rings spreading on standing water add, from the flipbook (16 frames
-// of 4 x 4 cells of 40 units, a frame covers 160 units). Two layers of different scale, speed and
-// frame so that the repeat does not show; a cell shows its drop while its threshold is below the
-// chance rain gives. No tests of hashes, no sin or exp: two fetches.
-vec2 ripple_slope(vec2 p, float t, float rain) {
+// Rain ripples: the slope that rings spreading on standing water add. The texture holds discs of
+// 10 to 20 cm (render/weather_textures.hpp), one drop each: how far in (r), which way out (gb) and when in
+// the cycle (a). A ring runs from the middle of its disc to the edge with two smaller waves behind it,
+// smooth at any frame rate; which discs a drop hits changes every cycle and follows the rain.
+// `layers` of different scale and speed, so that the repeat does not show: a fetch and a sine each.
+vec2 ripple_slope(vec3 at, float t, float rain, int layers) {
     vec2 slope = vec2(0.0);
 #ifdef GROUND_MAP
-    float cycles = t * mix(0.4, 1.1, rain);
-    float chance = 0.25 + 0.7 * rain;
-    for (int layer = 0; layer < 2; ++layer) {
-        float period = layer == 0 ? 160.0 : 230.0;
-        vec2 w = fract(p / period + (layer == 0 ? vec2(0.0) : vec2(0.37, 0.61)));
-        float frame = floor(fract(cycles * (layer == 0 ? 1.0 : 0.83) + (layer == 0 ? 0.0 : 0.31)) * 16.0);
-        vec2 cell = vec2(mod(frame, 4.0), floor(frame * 0.25));
-        vec4 r = textureLod(ripple_atlas, (cell + w) * 0.25, 0.0);
-        slope += (r.rg * 2.0 - 1.0) * smoothstep(r.b, r.b + 0.1, chance);
+    // Rings are a pixel or less from about 100 m away: only noise there.
+    float seen = 1.0 - smoothstep(2600.0, 6500.0, distance(eye.xyz, at));
+    vec2 p = at.xy;
+    if (seen <= 0.0) {
+        return slope;
     }
-    slope *= 0.6;
+    float chance = 0.2 + 0.75 * rain;
+    const vec4 kLayer[4] = vec4[](vec4(0.0, 0.0, 1.5, 1.35), vec4(0.37, 0.61, 2.1, 1.1),
+                                  vec4(0.71, 0.13, 1.05, 1.8), vec4(0.19, 0.83, 1.3, 1.6)); // offset, scale, speed
+    for (int i = 0; i < layers; ++i) {
+        vec4 k = kLayer[i];
+        vec4 r = textureLod(ripple_atlas, p / (160.0 * k.z) + k.xy, 0.0);
+        float clock = r.a + t * k.w;
+        float phase = fract(clock);
+        float hit = step(fract(r.a * 7.31 + floor(clock) * 0.61803), chance);
+        float behind = phase - (1.0 - r.r); // the ring is here at 0, its waves follow
+        slope += (r.gb * 2.0 - 1.0) * (hit * r.r * (1.0 - phase) * sin(clamp(behind * 10.0, 0.0, 3.0) * 3.14159));
+    }
+    slope *= 0.55 * seen;
 #endif
     return slope;
 }
@@ -564,6 +576,15 @@ void ground_weather(inout Surface s, out float wet, out float puddle, out float 
     bool wet_on = ground_flags.x != 0u && s.normal.z > 0.9;
     bool snow_on = (own ? surface_snow > 0.0 : ground_flags.z != 0u) && s.normal.z > (own ? 0.78 : 0.55);
     if (!wet_on && !snow_on) {
+        // Walls and leaves in the rain, detailed: darker, with darker runs where water comes down.
+        if ((ground_flags.y & 2u) != 0u && ground_flags.x != 0u && !own && s.normal.z > -0.2) {
+            float soaked = ground_cover(s.position).x;
+            if (soaked > 0.0) {
+                vec2 along = vec2(dot(s.position.xy, vec2(-s.normal.y, s.normal.x)), s.position.z * 0.09);
+                float runs = smoothstep(0.42, 0.72, weather_noise_at(along).a);
+                s.albedo *= 1.0 - soaked * (0.10 + 0.09 * runs * (1.0 - clamp(s.normal.z, 0.0, 1.0)));
+            }
+        }
         return;
     }
     vec2 cover = ground_cover(s.position);
@@ -597,6 +618,7 @@ void ground_weather(inout Surface s, out float wet, out float puddle, out float 
     }
 
     if (wet_on) {
+        bool detailed = (ground_flags.y & 2u) != 0u;
         // Asphalt and concrete are grey or black: low saturation, low to mid brightness, in the
         // surface's own colour before the weather touches it, with soft edges so that the texture's
         // pixels do not show in the mask. Grass, dirt, sand and everything coloured is not.
@@ -618,16 +640,20 @@ void ground_weather(inout Surface s, out float wet, out float puddle, out float 
         // pitched roofs, foliage (alpha-tested), props, people or vehicles (own).
         float level = clamp((cover.x - 0.45) / 0.55, 0.0, 1.0);
         float flat_roof = surface_snow <= -1.5 ? smoothstep(0.965, 0.985, s.normal.z) : 1.0;
-        if (wet > 0.0 && ground_flags.y != 0u && !own && level > 0.0 && surface_puddles > 0.5 &&
+        if (wet > 0.0 && (ground_flags.y & 1u) != 0u && !own && level > 0.0 && surface_puddles > 0.5 &&
             grey * flat_roof > 0.0) {
             float edge = 0.9 - 0.25 * level;
-            puddle = smoothstep(edge, edge + 0.08, nz.g + 0.5 - material_height) * wet * grey * flat_roof;
-            if (puddle > 0.0 && ground_flags.x >= 2u && ground_params.z > 0.02) {
-                vec2 slope = ripple_slope(s.position.xy, fire_params.y, ground_params.z);
-                mirror_normal = normalize(s.normal - vec3(slope, 0.0) * puddle);
-            }
+            puddle = smoothstep(edge, edge + (detailed ? 0.16 : 0.08), nz.g + 0.5 - material_height) * wet * grey * flat_roof;
         }
-        s.albedo *= 1.0 - 0.3 * wet - 0.25 * puddle;
+        // Rings on standing water; detailed, also faint ones in the film of water on hard ground.
+        float film = detailed && !own ? max(puddle, 0.22 * wet * grey) : puddle;
+        if (film > 0.02 && ground_flags.x >= 2u && ground_params.z > 0.02) {
+            vec2 slope = ripple_slope(s.position, fire_params.y, ground_params.z,
+                                      detailed && puddle > 0.0 ? 4 : 2);
+            mirror_normal = normalize(s.normal - vec3(slope, 0.0) * film);
+            surface_ripple = detailed ? mirror_normal.xy - s.normal.xy : vec2(0.0);
+        }
+        s.albedo *= 1.0 - 0.3 * wet - (detailed ? 0.4 : 0.25) * puddle;
         // The sky shows in wet grey ground; coloured ground (grass) only darkens, a little shine.
         shine = wet * mix(0.25, 1.0, grey);
     }
@@ -661,8 +687,12 @@ vec3 wet_gloss(Surface s, float wet, float puddle, vec3 mirror_normal) {
     float inv = 1.0 - n_dot_v;
     float inv2 = inv * inv;
     float fresnel = inv2 * inv2 * inv;
-    float f = mix(0.02 + 0.3 * fresnel, 0.2 + 0.7 * fresnel, puddle);
-    return sky_radiance(reflect(-v, mirror_normal)) * (f * wet);
+    float still = (ground_flags.y & 2u) != 0u ? 0.32 : 0.2;
+    float f = mix(0.02 + 0.3 * fresnel, still + 0.65 * fresnel, puddle);
+    // An overcast sky is one grey, so a tilted bit of water would show nothing: what draws the rings is
+    // that the side leaning away mirrors more and the brighter sky low down, the other side less.
+    float lean = (ground_flags.y & 2u) != 0u ? dot(mirror_normal.xy - s.normal.xy, -v.xy) : 0.0;
+    return sky_radiance(reflect(-v, mirror_normal)) * (f * wet * clamp(1.0 + 13.0 * lean, 0.15, 4.0));
 }
 
 // Light leaving the surface towards the eye.

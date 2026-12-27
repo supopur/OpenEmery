@@ -46,29 +46,27 @@ TEST_CASE("weather noise: tiles, the texel after the last is the first one's nei
     CHECK(worst_wrap <= worst_inside + 8);
 }
 
-TEST_CASE("ripple flipbook: size, the rings stay inside their cell and the frame edges are quiet") {
-    const auto a = make_ripple_flipbook();
-    REQUIRE(a.size() == std::size_t{kRippleAtlasSize} * kRippleAtlasSize * 4);
-    int moving = 0;
-    int edge_loud = 0;
-    for (std::uint32_t f = 0; f < kRippleFrames; ++f) {
-        const std::uint32_t col = f % kRippleFramesPerSide, row = f / kRippleFramesPerSide;
-        for (std::uint32_t y = 0; y < kRippleFrameSize; ++y) {
-            for (std::uint32_t x = 0; x < kRippleFrameSize; ++x) {
-                const std::size_t i = ((std::size_t{row} * kRippleFrameSize + y) * kRippleAtlasSize +
-                                       col * kRippleFrameSize + x) * 4;
-                const int sx = std::abs(int{a[i]} - 128), sy = std::abs(int{a[i + 1]} - 128);
-                CHECK(a[i + 3] == 255);
-                if (sx > 10 || sy > 10) {
-                    ++moving;
-                }
-                const bool edge = x == 0 || y == 0 || x == kRippleFrameSize - 1 || y == kRippleFrameSize - 1;
-                if (edge && (sx > 3 || sy > 3)) {
-                    ++edge_loud;
-                }
+TEST_CASE("ripple rings: discs of one drop each, quiet at their edges and between them") {
+    const auto a = make_ripple_rings();
+    constexpr std::uint32_t n = kRippleTextureSize;
+    REQUIRE(a.size() == std::size_t{n} * n * 4);
+    CHECK(a == make_ripple_rings()); // the same every time
+    std::size_t covered = 0, middles = 0, mixed = 0;
+    for (std::uint32_t y = 0; y < n; ++y) {
+        for (std::uint32_t x = 0; x < n; ++x) {
+            const std::uint8_t* p = &a[(std::size_t{y} * n + x) * 4];
+            covered += p[0] > 0;
+            middles += p[0] > 235;
+            if (p[0] == 0) {
+                continue;
             }
+            // Neighbours well inside a disc belong to the same drop, across the tile's edge too.
+            const std::uint8_t* q = &a[(std::size_t{y} * n + (x + 1) % n) * 4];
+            mixed += p[0] > 30 && q[0] > 30 && p[3] != q[3];
         }
     }
-    CHECK(moving > 1000); // there are rings
-    CHECK(edge_loud == 0);
+    CHECK(covered > n * n / 3); // the water is well stirred
+    CHECK(covered < n * n);
+    CHECK(middles > 50);
+    CHECK(mixed == 0);
 }

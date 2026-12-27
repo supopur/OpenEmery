@@ -461,6 +461,8 @@ std::span<const BuiltinStage> builtin_stages() {
         stage("particles.vert", shaders::kParticlesVert, true),
         stage("precip.frag", shaders::kPrecipFrag, false),
         stage("precip.vert", shaders::kPrecipVert, true),
+        stage("precip_crown.frag", shaders::kPrecipCrownFrag, false),
+        stage("precip_crown.vert", shaders::kPrecipCrownVert, true),
         stage("precip_far.frag", shaders::kPrecipFarFrag, false),
         stage("precip_far_composite.frag", shaders::kPrecipFarCompositeFrag, false),
         stage("precip_splash.frag", shaders::kPrecipSplashFrag, false),

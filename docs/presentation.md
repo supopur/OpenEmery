@@ -1013,6 +1013,16 @@ carries the grid, the settings and the constants that replace it: `--wet` and `-
 wet and no snow anywhere the shader returns after reading a few uniforms (the renderer sets the
 flags from the grid's contents).
 
+**Rings.** `make_ripple_rings()` makes one tiling texture of 160 discs that touch no other: how far in, the
+way out, and when in the cycle the drop falls. `ripple_slope` runs a ring with two waves behind it from
+the middle of each disc, smooth at any frame rate, and which discs are hit changes every cycle with the
+rain's strength. Two layers, four in the puddles of detailed rain, a fetch and a sine each; gone by 100 m.
+It replaced a flipbook of 16 frames. An overcast sky is one grey, so the tilt alone shows nothing:
+with detailed rain the side of a ring that leans away mirrors more and the other less (`wet_gloss`), and
+lamps' images break up on the rings (`surface_ripple`). Detailed rain also has faint rings in the film on
+hard ground, darker puddles that mirror more, with softer edges, and walls and leaves that darken, with
+darker runs where water comes down. `--rain` without a simulation drives the rings too.
+
 **Melting.** Snow melts on a surface only while it burns: `GpuInstance::heat` (the viewer sets it
 on burning objects each frame). Char and damage stay dark after the fire and collect snow again.
 
@@ -1032,7 +1042,7 @@ where terrain and roads (the default `kSnowFromGround`, -1) take puddles on thei
 | Effect | Rule (`GroundWeatherSettings`) |
 |---|---|
 | **Wet ground** | `wet_quality` 0 off, 1 darker albedo (30%) and a subtle sky mirror that grows towards grazing angles (Fresnel; a quarter as strong on coloured ground such as grass, which only darkens), 2 also the lamps' streaks (the cluster loop's images, as before) and rain ripples. Only on flat surfaces (normal.z above 0.9), patchy while it dries (a noise threshold on the grid's value), none under snow |
-| **Puddles** (`puddles`) | Standing water, only where the surface is **grey or black like asphalt or concrete**: a colour mask on the surface's own albedo (before the weather: saturation `(max - min) / max` under ~0.14 fading out by 0.30, luminance under ~0.30 fading out by 0.50, both soft so the texture's pixels do not show), multiplied with the noise and the wetness. Grass, dirt, sand and any coloured surface get none, however wet; no game data classifies anything. On terrain and roads (`kSnowFromGround`), and on **flat roofs only** (scenery with the world normal above ~0.97, about 14 degrees, fading in from 0.965; pitched roofs get none) that also pass the mask. Never on alpha-tested surfaces (foliage), props, people or vehicles. Wetness above 0.45 fills them (full at 1: up to about a quarter of the grey ground). Darker, mirror-like (sky at a strong Fresnel, much sharper lamp streaks), and at `wet_quality` 2 with rain falling, ripple rings (two layers of 0.6-0.85 m cells from the flipbook, a drop per cell per cycle, `ripple_slope`). No height lookup yet: noise stands for the low spots; SSR (stage 5) replaces the sky reflection |
+| **Puddles** (`puddles`) | Standing water, only where the surface is **grey or black like asphalt or concrete**: a colour mask on the surface's own albedo (before the weather: saturation `(max - min) / max` under ~0.14 fading out by 0.30, luminance under ~0.30 fading out by 0.50, both soft so the texture's pixels do not show), multiplied with the noise and the wetness. Grass, dirt, sand and any coloured surface get none, however wet; no game data classifies anything. On terrain and roads (`kSnowFromGround`), and on **flat roofs only** (scenery with the world normal above ~0.97, about 14 degrees, fading in from 0.965; pitched roofs get none) that also pass the mask. Never on alpha-tested surfaces (foliage), props, people or vehicles. Wetness above 0.45 fills them (full at 1: up to about a quarter of the grey ground). Darker, mirror-like (sky at a strong Fresnel, much sharper lamp streaks), and at `wet_quality` 2 with rain falling, ripple rings ("Rings" above). No height lookup yet: noise stands for the low spots; SSR (stage 5) replaces the sky reflection |
 | **Snow** (`snow_cover`) | Surfaces facing up (normal.z 0.55 to 0.85 for ground, roads and roofs; 0.78 to 0.93 for a vehicle's own) mix to snow white by the grid's cover, with a ragged edge from the weather noise (two octaves baked into one channel): patches at low cover, everywhere at 1 |
 | **Water** | The map's water (`render::WaterMask`, built from the area grid's value 253 when the map loads, 256 x 256 bytes over the terrain) gets no snow, wetness or slush: the terrain under a river is seen through the semi-transparent water and would turn it white. A third small texture, sampled at the same place as the grid. Known gap: a bridge over water gets none either (no heights to tell a deck from the bed). A map with no area grid shows snow on its water |
 | **Slush** (`slush`) | `render::SlushMap` (render/slush_map.hpp): a client-only map over the grid's rectangle, 4 m texels (two to a grid cell), filled where vehicles drive in snow (a full texel in 1.5 s at speed, gone in 240 s) from the snapshot's positions; renewed as a texture twice a second while it changes. The shader turns snow dark grey there (not on vehicle roofs). Built by `SimView`, never replicated |
@@ -1055,10 +1065,8 @@ ripples (8 hashes, `sin`, `exp`). It now does, in this order, and leaves as soon
    texture made on the CPU at start-up, 2560 world units a tile, one scale per channel: patchy
    drying (r), puddle shape (g), snow edge (b), width of the lamps' images (a). Each channel is
    value noise with a mean of 0.5 like the one it replaces. It uses world xy, not 3D.
-4. Ripples (puddle pixels only, `wet_quality` 2, rain falling): two fetches of a 512 x 512 flipbook of
-   16 frames (4 x 4 cells of 40 units; a cell holds one drop at its own phase; the slope in rg, a
-   chance threshold in b), two layers of different scale and speed. No hashes, `sin` or `exp` in the
-   shader.
+4. Ripples (`wet_quality` 2, rain falling; puddles, with detailed rain all hard wet ground): two to four
+   fetches of a 512 x 512 texture, "Rings" above.
 5. The Fresnel term is multiplications, not `pow`.
 
 Expected: about 1.5-2 ms back at Ultra in the setup above (measured by the coordinator, not by the
@@ -1482,10 +1490,29 @@ about 3.2 KB, under the 4096-byte limit).
   cluster light grid is not read: eight lights cost nothing, and the fog pass (light in rain, halos and cones)
   already lights the air itself. The glow is per particle, not per pixel; lamps farther than the 8th do
   not light the rain.
+- **Detailed rain** (D-159; `detailed_rain`, High and Ultra, `--rain-look simple|detailed`; rain only, the
+  bullets above are the simple look and all of the snow). The same stateless, world-stable particles with
+  these differences:
+  - *Streaks:* 5 times the drops of the simple look, of every size (most small and faint, few big and bright), smeared over 0.035 s,
+    2 to 8 mm wide and so nearly always a pixel wide and fainter for it. Within 14 m of the eye they go out
+    of focus: wide and pale. Brightness wobbles along a streak, directions differ a little.
+  - *Light* (`precip_light.glsl`): every lamp instead of the nearest eight. The vertex shader reads the
+    ground light grid (at most 24 lights of the cell, with their beam shapes) and the lamp map. Water bends
+    light forward, so a drop in front of a lamp flashes and one beside it glimmers (`drop_phase`).
+  - *Splashes* (`precip_crown.vert/.frag`; the vertex shader is `precip_splash_vertex.glsl` with
+    `DETAILED`): a standing quad on which the fragment shader draws a low, torn crown, six droplets on
+    their arcs and, in some puddles, the jet, 0.2 s long and up to 17 cm high. Under about 6 pixels it is one low
+    fleck; a round dot reads as snow. 33 x 33 cells of 1 to 3 m by the eye's distance, 24 slots at High.
+    The reflection target tells the ground: hard wet ground splashes, puddles more, grass hardly. With
+    reflections off everything counts as hard.
+  - *Air* (`precip_far.frag`): finer far drops, two nearer bands while the eye is far from the particle
+    box, a grey veil (`1 - exp(-distance / 450 m)` in heavy rain) in sheets that drift with the wind, and
+    puffs of spray over hard ground.
+  - *Surfaces* (`lighting.glsl`, bit 2 of `ground_flags.y`): "Rings" under "Weather on surfaces".
 - **Orthographic views** (an editor axis view): rain and snow work (the pixel size is a constant), splashes
   are not drawn.
 
-**Settings** (`PrecipitationSettings`): `on`, `density` (0..1), `max_particles`, `splashes`. Tiers (Low /
+**Settings** (`PrecipitationSettings`): `on`, `density` (0..1), `max_particles`, `splashes`, `detailed_rain`. Tiers (Low /
 Medium / High / Ultra): 24576 / 40960 / 49152 / 65536, density 0.9 / 0.9 / 1 / 1, so the flakes of snow 1 are
 0.34 / 0.56 / 0.75 / 1 a cubic metre, splashes off on Low. **Expected look (snow 1, Ultra, a low camera 12 m
 from the focus on a 1280 x 720 frame): about 3000 to 6000 flakes drawn, a third of that at Low**; snow 0.3 is light. Flags: `oe-viewer --rain <0..1>`, `--snow <0..1>`, `--wind <m/s>,<degrees>` (degrees

@@ -29,6 +29,7 @@ PrecipitationSettings settings(std::uint32_t max = 10000) {
     s.density = 1.0f;
     s.max_particles = max;
     s.splashes = true;
+    s.detailed_rain = false; // the simple look; the detailed one has its own test
     return s;
 }
 
@@ -448,4 +449,38 @@ TEST_CASE("precip: heavy snow puts thousands of flakes in view, a third of them 
     // Snow thins with the square of the distance, rain with the distance.
     CHECK(defaults.snow_thin_near < defaults.thin_near);
     CHECK(defaults.snow_thin_least < defaults.thin_least);
+}
+
+TEST_CASE("precip: detailed rain has more and finer drops and leaves snow alone") {
+    PrecipitationInput in;
+    in.rain = 1;
+    in.snow = 1;
+    PrecipitationSettings simple = settings(49152), detailed = simple;
+    detailed.detailed_rain = true;
+    const PrecipFrame a = build(simple, in, camera()), b = build(detailed, in, camera());
+    CHECK_FALSE(a.detailed);
+    REQUIRE(b.detailed);
+    CHECK(b.rain_per_cell > 3 * a.rain_per_cell);
+    CHECK(b.rain_width < a.rain_width);
+    CHECK(b.splash_instances > 5 * a.splash_instances);
+    CHECK(b.splash_instances == b.splash_side * b.splash_side * kDetailedSplashSlots);
+    CHECK(b.snow_instances == a.snow_instances);
+    CHECK(b.snow_per_cell == a.snow_per_cell);
+    // The clock wraps after 600 s: a whole number of splash lives, so none jumps.
+    const float lives = 600.0f / b.splash_seconds;
+    CHECK(lives == doctest::Approx(std::round(lives)));
+    // Rain that is too light to see is not made detailed either, and neither is an editor's axis view.
+    in.rain = 0;
+    CHECK_FALSE(build(detailed, in, camera()).detailed);
+
+    // The far pass takes the near bands over only when the eye is outside the near particles' box.
+    in.rain = 1;
+    CHECK(build(detailed, in, camera({0, -1000, 800})).near_bands == 0);
+    CHECK(build(detailed, in, camera({0, -5000, 5000})).near_bands == doctest::Approx(1.0f));
+
+    // Low and Medium keep the simple rain.
+    CHECK_FALSE(GraphicsSettings::for_tier(GraphicsTier::Low).precipitation.detailed_rain);
+    CHECK_FALSE(GraphicsSettings::for_tier(GraphicsTier::Medium).precipitation.detailed_rain);
+    CHECK(GraphicsSettings::for_tier(GraphicsTier::High).precipitation.detailed_rain);
+    CHECK(GraphicsSettings::for_tier(GraphicsTier::Ultra).precipitation.detailed_rain);
 }

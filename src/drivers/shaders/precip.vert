@@ -20,6 +20,8 @@
 #include "common.glsl"
 
 layout(set = 0, binding = 0) uniform sampler2D scene_distance;
+#define PRECIP_LAMPS 1
+#define PRECIP_GRID 2
 
 layout(set = 1, binding = 0) uniform PrecipCamera {
     mat4 view_projection;
@@ -39,11 +41,15 @@ layout(set = 1, binding = 0) uniform PrecipCamera {
     vec4 light_pos[8];   // xyz, w: range
     vec4 light_color[8]; // rgb
     vec4 cells[169];  // x, y: the cell; z: its first instance; w: its particles (fractional)
+    vec4 detail;      // x: detailed rain; y: light grid; z: strength of the lamp map
+    vec4 lamp_map;    // xy: origin; zw: 1 / size
 };
+
+#include "precip_light.glsl"
 
 layout(location = 0) out vec2 out_uv;
 layout(location = 1) out vec4 out_color; // rgb: lit colour; a: opacity
-layout(location = 2) flat out float out_kind; // 0 rain streak, 1 snow dot, 2 snowflake shape
+layout(location = 2) flat out float out_kind; // 0 rain streak, 1 snow dot, 2 snowflake shape, 3 detailed streak
 
 const float kTwoPi = 6.2831853;
 
@@ -153,6 +159,38 @@ void main() {
     vec2 corners[4] = vec2[](vec2(-1, -1), vec2(1, -1), vec2(-1, 1), vec2(1, 1));
     vec2 c = corners[corner];
     vec3 world;
+    if (!snow && detail.x > 0.5) {
+        // Detailed rain, as a camera sees it: a drop of 1.5 to 5 mm smeared over the time the shutter is
+        // open. Most drops are small, slow and hardly seen, a few are big and bright. A streak is thinner
+        // than a pixel almost everywhere: it is drawn a pixel wide and as much fainter. Close to the lens
+        // drops are out of focus, wide and pale.
+        float big = rnd(h, 20u);
+        big *= big;
+        vec3 vel = velocity.xyz * (0.6 + 0.5 * big);
+        vel.xy += (vec2(rnd(h, 21u), rnd(h, 22u)) - 0.5) * (0.05 * abs(vel.z)); // gusts between the drops
+        float speed = length(vel);
+        vec3 vv = vel / max(speed, 1e-3);
+        float len = min(max(speed * look.x, pixel * 4.0), dist * 0.12);
+        vec3 ray = (pos - eye.xyz) / max(dist, 1e-3);
+        vec3 side_dir = cross(vv, ray);
+        float sl = length(side_dir);
+        side_dir = sl > 1e-3 ? side_dir / sl : cam_right.xyz;
+        float half_width = look.y * (0.45 + 1.1 * big);
+        float blur = pixel * 5.0 * clamp(1.0 - dist / (14.0 * 65.0), 0.0, 1.0);
+        float wide = max(half_width, pixel * 0.62) + blur;
+        float strength = look.z * fade * thin_boost * (0.3 + 0.7 * big) * pow(half_width / wide, 0.55);
+        world = pos - vv * (len * (c.y * 0.5 + 0.5)) + side_dir * (c.x * wide);
+        // A drop shows the sky and the street upside down: brighter than a dark wall, lost against a
+        // bright one. Lamps behind it flash through it.
+        float up_sun = clamp(-sun_dir.z * 2.0, 0.0, 1.0);
+        vec3 sky = ambient.rgb * 1.45 + sun_color.rgb * (up_sun * 0.35) + vec3(0.005);
+        vec3 lit = min(sky, vec3(look.w)) + min(light_in_air(pos, ray) * 1.6, vec3(1.8 * look.w));
+        out_color = vec4(lit, strength);
+        out_uv = c * 0.5 + 0.5;
+        out_kind = 3.0 + 0.9 * rnd(h, 23u);
+        gl_Position = view_projection * vec4(world, 1.0);
+        return;
+    }
     vec2 uv = c * 0.5 + 0.5;
     float kind = 0.0;
     if (snow) {
