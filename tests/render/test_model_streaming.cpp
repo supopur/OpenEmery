@@ -187,7 +187,7 @@ TEST_CASE("range allocator: ranges never overlap and all of it comes back") {
     std::vector<Range> held;
     for (int i = 0; i < 5000; ++i) {
         if (held.empty() || random() % 2 == 0) {
-            const std::uint32_t size = 1 + random() % 90;
+            const std::uint32_t size = 1 + static_cast<std::uint32_t>(random() % 90);
             if (const auto at = ranges.take(size)) {
                 CHECK(*at + size <= 1000);
                 for (const Range& r : held) {
