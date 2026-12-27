@@ -1387,7 +1387,7 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
         world.left_pressed = world.right_pressed = false;
         world.left_button = world.right_button = world.middle_button = false;
         world.mouse_dx = world.mouse_dy = 0;
-        world.wheel = 0;
+        world.wheel = world.scroll_turn_x = world.scroll_turn_y = 0;
     }
     if (nav.overlay == 1) list_.quad(screen_rect, {}, 0, 0x66000000u, screen_rect);
     if (nav.overlay) {

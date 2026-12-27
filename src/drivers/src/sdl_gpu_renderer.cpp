@@ -624,6 +624,7 @@ class SdlGpuRenderer final : public Renderer {
         float x = 0, y = 0; // window coordinates where the button went down
         bool down = false;
     };
+    ScrollTurn scroll_turn_;
     Press press_[2]; // left, right: for telling clicks from drags
     bool cursor_shown_ = true;
     bool wait_for_gpu_ = false;
@@ -1972,7 +1973,13 @@ void SdlGpuRenderer::poll_input(InputFrame& input) {
             input.mouse_dy += e.motion.yrel;
             break;
         case SDL_EVENT_MOUSE_WHEEL:
-            input.wheel += e.wheel.y;
+            if (scroll_turn_.feed((SDL_GetModState() & SDL_KMOD_ALT) != 0, e.wheel.timestamp)) {
+                const float way = e.wheel.direction == SDL_MOUSEWHEEL_FLIPPED ? -1.0f : 1.0f;
+                input.scroll_turn_x += e.wheel.x * way;
+                input.scroll_turn_y += e.wheel.y * way;
+            } else {
+                input.wheel += e.wheel.y;
+            }
             break;
 #if SDL_VERSION_ATLEAST(3, 4, 0)
         case SDL_EVENT_PINCH_UPDATE:
@@ -2046,7 +2053,7 @@ void SdlGpuRenderer::poll_input(InputFrame& input) {
                 input.mouse_dx = 0;
                 input.mouse_dy = 0;
             }
-            input.wheel = 0;
+            input.wheel = input.scroll_turn_x = input.scroll_turn_y = 0;
             input.left_button = input.right_button = input.middle_button = false;
             input.left_clicked = input.right_clicked = input.left_double_clicked = input.right_double_clicked = false;
             input.left_pressed = input.right_pressed = false;

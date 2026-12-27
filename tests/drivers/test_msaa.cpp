@@ -90,7 +90,7 @@ TEST_CASE("renderer: clustered lights count overflow across batches after switch
     render::LightFrameBuilder builder;
     builder.begin(library, nullptr, 0, 0, false);
     render::LightSwitches on;
-    on.groups = 1u << static_cast<unsigned>(lamp.group);
+    on.groups = static_cast<std::uint16_t>(1u << static_cast<unsigned>(lamp.group));
     for (unsigned i = 0; i < 513; ++i) builder.add(*set, Mat4{}, on);
     render::FrameParams frame;
     frame.object_lights = &builder.end(render::kLightAllParts, true);

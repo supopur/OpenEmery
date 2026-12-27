@@ -2,6 +2,15 @@
 
 namespace oe::drivers {
 
+bool ScrollTurn::feed(bool alt, std::uint64_t time_ns) {
+    if (time_ns < last_ || time_ns - last_ > kPause) {
+        turning_ = false;
+    }
+    last_ = time_ns;
+    turning_ = turning_ || alt;
+    return turning_;
+}
+
 // Resolve bindings before viewer shortcuts. Keep physical modifiers for selection and scripts.
 void InputFrame::bind_keys(const model::ControlMap& map) {
     controls = {};

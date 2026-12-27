@@ -518,6 +518,11 @@ void Scene::control(const drivers::InputFrame& in, float dt, bool simulating) {
     if ((simulating ? in.middle_button : in.left_button) && (in.mouse_dx != 0 || in.mouse_dy != 0)) {
         turn(in.mouse_dx * 0.005f, in.mouse_dy * 0.005f);
     }
+    // Alt / Option + two fingers on a touchpad: towards where they go, up to the sky.
+    if (in.scroll_turn_x != 0 || in.scroll_turn_y != 0) {
+        constexpr float kStep = 0.03f; // radians
+        turn(in.scroll_turn_x * kStep, -in.scroll_turn_y * kStep);
+    }
     if (in.right_button || (!simulating && in.middle_button)) {
         const float units = camera.distance * 0.0015f; // per pixel
         camera.slide(-in.mouse_dx * units, in.mouse_dy * units);

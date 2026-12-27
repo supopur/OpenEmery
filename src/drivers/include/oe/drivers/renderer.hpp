@@ -49,10 +49,27 @@ using Key = model::InputKey;
 inline constexpr float kClickSlop = 5;
 
 // Input gathered since the previous poll.
+// Tells scrolling that turns the camera (begun or going on with Alt / Option held) from scrolling that
+// zooms. A touchpad keeps scrolling after the fingers are gone: that rest belongs to the swipe it came
+// from, also when the key was let go first.
+class ScrollTurn {
+  public:
+    // One scroll event, `time_ns` on any steady clock. True: it turns the camera.
+    bool feed(bool alt, std::uint64_t time_ns);
+
+  private:
+    static constexpr std::uint64_t kPause = 100'000'000; // longer without scrolling: a new swipe
+    std::uint64_t last_ = 0;
+    bool turning_ = false;
+};
+
 struct InputFrame {
     bool quit = false;
     float mouse_dx = 0, mouse_dy = 0; // pixels
     float wheel = 0;                  // scroll steps, positive away from the user
+    // Scrolling with Alt / Option held, instead of `wheel`: the way the fingers went, whatever the system's
+    // scroll direction is; x positive to the right, y away from the user.
+    float scroll_turn_x = 0, scroll_turn_y = 0;
     float pinch = 1;                  // a touchpad's pinch: how much apart the fingers got
     bool left_button = false, right_button = false, middle_button = false;
     float mouse_x = 0, mouse_y = 0; // cursor in drawable pixels from the top left

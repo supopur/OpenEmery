@@ -51,3 +51,13 @@ TEST_CASE("controls: world button swap keeps drag origin and fractional wheel st
     CHECK(input.left_double_clicked);
     CHECK_FALSE(input.right_double_clicked);
 }
+
+TEST_CASE("controls: a swipe begun with Alt turns the camera until it has run out") {
+    constexpr std::uint64_t kMs = 1'000'000;
+    drivers::ScrollTurn swipe;
+    CHECK_FALSE(swipe.feed(false, 1000 * kMs));
+    CHECK(swipe.feed(true, 1016 * kMs));  // the key pressed on the way
+    CHECK(swipe.feed(false, 1032 * kMs)); // let go, the touchpad still scrolls
+    CHECK(swipe.feed(false, 1120 * kMs));
+    CHECK_FALSE(swipe.feed(false, 1300 * kMs)); // the next swipe zooms again
+}

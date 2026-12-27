@@ -267,6 +267,7 @@ options:
 
 controls:
   left drag: orbit    right drag / WASD: pan    wheel / R F: zoom    Q E: turn
+  Alt / Option + wheel or two fingers: tilt and turn
   space: pause animation    N / P: next / previous clip    Esc: quit
   with --sim: left click selects, Shift selects visible peers, Ctrl / Cmd toggles one
               left drag selects a group, Ctrl / Cmd adds to it, middle drag orbits

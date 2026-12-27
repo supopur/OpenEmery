@@ -245,6 +245,8 @@ See [fire modes](fire.md#fire-simulation-setting).
 
 **Controls.** Right drag or WASD pans, the wheel zooms and Q and E turn. Left drag orbits
 outside simulation. With `--sim`, middle drag orbits and left drag selects a group.
+On a touchpad two fingers zoom, and with **Option** (Alt) held they tilt (up: towards the sky) and turn the
+camera; Alt + mouse wheel tilts too.
 Ctrl or Cmd adds a dragged group or toggles one clicked unit. Shift + click selects visible
 peers. A plain click selects one unit or clears on empty ground. Right click gives the
 default order, the command bar holds the rest, and 1 to 6 recall unit groups.
