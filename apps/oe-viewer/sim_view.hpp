@@ -459,20 +459,18 @@ class SimView {
     };
     struct PartAnim {
         std::uint32_t palette = 0;
-        render::ScriptedClip scripted;   // the last SwitchAnim: one-shot clips play once
+        sim::ObjectId owner; // a pooled part can be assigned to a different person
         render::PersonAnimator animator; // base clip, one-shots, fades
         double posed_ms = -1;            // anim_clock_ms_ of the pose on the GPU; -1: none yet
         std::optional<Mat4> hand;        // of that pose
     };
     struct ClipLookup; // render::ClipSource over a ModelClips
-    // Person clips by folded name: true loops, false plays once (Specs/animationinfo.xml).
-    std::unordered_map<std::string, bool> clip_loops_;
+    std::unordered_map<std::string, model::ClipPlayback> clip_playback_;
     std::unordered_map<const CpuModel*, ModelClips> model_clips_;
     std::unordered_map<render::InstanceSet::Id, PartAnim> part_anims_;
     std::vector<Mat4> anim_local_, anim_world_, anim_fade_, anim_upper_; // scratch, one per bone
     std::vector<std::uint8_t> anim_scratch_;
-    double last_frame_s_ = -1;
-    double anim_clock_ms_ = 0; // counts up with the frames, for how long poses may be kept
+    double anim_clock_ms_ = -1; // time of the displayed snapshot pair, including interpolation
     render::ViewCut cut_;      // this frame's view: what is not seen is not animated
     bool vehicle_snow_on_ = true, slush_on_ = true;
     render::SlushMap slush_;

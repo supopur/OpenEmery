@@ -601,45 +601,34 @@ EquipmentProfiles equipment_profiles(const FileReader& read, const std::string& 
     if (!deployed.empty()) load(deployed, false);
     if (!folded.empty()) load(folded, true);
     // Resolve shared adult clips in one pass, including when a mod omits the pad.
-    struct ActionClip {
-        std::string_view name;
-        float& seconds;
-        float speed = 1;
-    };
     auto& actions = profiles.actions;
-    ActionClip work[] = {{"scout_sitdown", actions.scout_sit}, {"scout_standup", actions.scout_stand},
-                         {"putobj", actions.put_toolbag}, {"putobj_b", actions.lift_toolbag}};
-    float put_speed = 1, lift_speed = 1;
+    std::unordered_map<std::string, model::ClipPlayback> playback;
     if (const auto data = read("mod:Specs/animationinfo.xml")) {
-        const auto doc = read_legacy_xml(*data);
-        const auto* root = doc ? find_child_ci(doc->root, "animationinfo") : nullptr;
-        if (const auto* set = root ? find_child_ci(*root, "adultset") : nullptr) {
-            for (const auto& anim : set->children) {
-                const auto name = anim.get_string("name").value_or("");
-                for (auto& action : work)
-                    if (equal_ci(name, action.name)) action.speed = anim.get_float("speed").value_or(1);
-                if (equal_ci(name, "putobj03")) put_speed = anim.get_float("speed").value_or(1);
-                if (equal_ci(name, "putobj03_b")) lift_speed = anim.get_float("speed").value_or(1);
-            }
-        }
+        if (auto info = read_clip_playback(*data)) playback = std::move(*info);
     }
     if (const auto data = read("mod:Models/Persons/adult_anim.vmo")) {
         if (const auto animations = read_vmo(*data)) {
             for (const auto& clip : animations->clips) {
                 if (clip.key_times_ms.empty()) continue;
-                for (auto& action : work) {
-                    if (equal_ci(clip.name, action.name))
-                        action.seconds = static_cast<float>(duration(clip.key_times_ms.back(), action.speed,
-                                                                     action.seconds));
-                }
-                if (equal_ci(clip.name, "putobj03")) {
-                    profile.put_down = duration(clip.key_times_ms.back(), put_speed, profile.put_down);
+                const auto key = lower(clip.name);
+                const auto it = playback.find(key);
+                const float speed = it == playback.end() ? 1 : it->second.speed;
+                const double seconds = duration(clip.key_times_ms.back(), speed, 0);
+                if (seconds <= 0) continue;
+                const auto length = static_cast<float>(seconds);
+                actions.clip_seconds.emplace(key, length);
+                if (key == "scout_sitdown") actions.scout_sit = length;
+                if (key == "scout_standup") actions.scout_stand = length;
+                if (key == "putobj") actions.put_toolbag = length;
+                if (key == "putobj_b") actions.lift_toolbag = length;
+                if (key == "putobj03") {
+                    profile.put_down = seconds;
                     if (!clip.key_bounds.empty()) {
                         const auto& box = clip.key_bounds.front();
                         if (box.max.z > box.min.z) profile.person_height = box.max.z - box.min.z;
                     }
-                } else if (equal_ci(clip.name, "putobj03_b")) {
-                    profile.lift = duration(clip.key_times_ms.back(), lift_speed, profile.lift);
+                } else if (key == "putobj03_b") {
+                    profile.lift = seconds;
                 }
             }
         }
@@ -647,7 +636,7 @@ EquipmentProfiles equipment_profiles(const FileReader& read, const std::string& 
     return profiles;
 }
 
-Result<std::unordered_map<std::string, bool>> read_clip_loops(ByteView data) {
+Result<std::unordered_map<std::string, model::ClipPlayback>> read_clip_playback(ByteView data) {
     auto doc = read_legacy_xml(data);
     if (!doc) {
         return doc.error();
@@ -656,7 +645,7 @@ Result<std::unordered_map<std::string, bool>> read_clip_loops(ByteView data) {
     if (!root) {
         return make_error("no <animationinfo> element");
     }
-    std::unordered_map<std::string, bool> out;
+    std::unordered_map<std::string, model::ClipPlayback> out;
     for (const auto& set : root->children) { // <adultset>
         for (const auto& a : set.children) {
             if (!equal_ci(a.name, "animation")) {
@@ -666,7 +655,9 @@ Result<std::unordered_map<std::string, bool>> read_clip_loops(ByteView data) {
             if (!name || name->empty()) {
                 continue;
             }
-            out.insert_or_assign(lower(*name), a.get_int("mode").value_or(1) != 0);
+            const float speed = a.get_float("speed").value_or(1);
+            out.insert_or_assign(lower(*name), model::ClipPlayback{a.get_int("mode").value_or(1) != 0,
+                                                                   std::isfinite(speed) && speed > 0 ? speed : 1});
         }
     }
     return out;

@@ -386,6 +386,32 @@ TEST_CASE("unit actions: animations by name") {
     CHECK(sim.animation_name(999).empty());
 }
 
+TEST_CASE("unit actions: interrupt a run for one pass of a shared clip then restore the previous pose") {
+    SimSetup setup;
+    setup.person_actions.clip_seconds["cough"] = 0.5f;
+    Simulation sim(setup);
+    const ObjectId p = spawn(sim, ObjectKind::Person, "", "p", {});
+    sim.execute(cmd::SetObjectAnimation{p, cmd::AnimOp::Play, "idle"});
+    sim.execute(cmd::MoveTo{p, {1000, 0, 0}});
+    for (int i = 0; i < 10; ++i) sim.tick();
+    REQUIRE(sim.world().mover(p)->speed > 0);
+    sim.execute(cmd::SwitchAnim{p, "Cough", ActionInsert::NewList, 0});
+    Snapshot snap;
+    for (int i = 0; i < 9; ++i) {
+        sim.tick();
+        sim.write_snapshot(snap);
+        const auto* state = snap.find(p);
+        REQUIRE(state);
+        CHECK(state->speed == 0);
+        CHECK((state->pose.bits & kPoseActionClip) != 0);
+        CHECK(sim.animation_name(state->animation) == "Cough");
+    }
+    sim.tick();
+    sim.write_snapshot(snap);
+    CHECK((snap.find(p)->pose.bits & kPoseActionClip) == 0);
+    CHECK(sim.animation_name(snap.find(p)->animation) == "idle");
+}
+
 TEST_CASE("unit actions: an InterruptAnim with a time shows its clip that long, then the old one") {
     Simulation sim(SimSetup{});
     const ObjectId p = spawn(sim, ObjectKind::Person, "", "p", {0, 0, 0});

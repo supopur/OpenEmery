@@ -14,6 +14,11 @@ bool moving(float speed) {
     return speed > 1 || speed < -1;
 }
 
+bool signalling(PersonActivity activity) {
+    return activity == PersonActivity::HaltPersons || activity == PersonActivity::HaltVehicles ||
+           activity == PersonActivity::SendVehicle || activity == PersonActivity::SendPeople;
+}
+
 bool has(std::uint32_t equipment, std::uint32_t bit) {
     return (equipment & bit) != 0;
 }
@@ -42,7 +47,7 @@ std::span<const std::string_view> person_clips(const PersonPoseInput& in, std::s
             out[n++] = name;
         }
     };
-    const bool move = moving(in.speed);
+    const bool move = moving(in.speed) && !signalling(in.activity);
     const bool run = in.speed > kPersonRunSpeed;
     const bool equipped = in.equipment != model::kEquipNone;
     const bool pistol = has(in.equipment, model::kEquipPistol);
@@ -91,6 +96,7 @@ std::span<const std::string_view> person_clips(const PersonPoseInput& in, std::s
         add(run ? "run" : "walk");
         add("walk");
     } else {
+        add(in.action_clip);
         const bool kneeling = person_kneels(in);
         switch (in.activity) {
         case PersonActivity::Extinguish:
@@ -173,8 +179,9 @@ std::span<const std::string_view> person_clips(const PersonPoseInput& in, std::s
 
 std::string_view person_upper_clip(const PersonPoseInput& in) {
     const bool rifle = has(in.equipment, model::kEquipRifle);
-    if (!in.aim || !(moving(in.speed) || (rifle && in.light_gun)) || in.injured || in.dead || in.carried ||
-        in.carrying || in.led || in.leading) {
+    if (!in.aim || signalling(in.activity) || !in.action_clip.empty() ||
+        !(moving(in.speed) || (rifle && in.light_gun)) || in.injured || in.dead || in.carried || in.carrying ||
+        in.led || in.leading) {
         return {};
     }
     return rifle ? "targetrifle" : "pistoltarget";
@@ -319,7 +326,7 @@ std::string_view ScriptedClip::update(std::string_view scripted, bool loops, dou
     } else {
         played_ms_ += std::max(0.0, dt_ms);
     }
-    if (name_.empty() || duration_ms <= 0 || ended_) {
+    if (name_.empty() || duration_ms <= 0 || (!loops && ended_)) {
         return {}; // none, one the model lacks, or one the person moved on from
     }
     if (!loops && active) {
@@ -331,11 +338,15 @@ std::string_view ScriptedClip::update(std::string_view scripted, bool loops, dou
 
 float person_clip_rate(std::string_view clip, float speed) {
     const float s = speed < 0 ? -speed : speed;
-    if (clip.starts_with("walk") || clip == "arrest") { // arrest: the walk gait, holding someone
-        return std::clamp(s / 110.0f, 0.4f, 2.5f);
+    // Approximate backward speed of the planted foot in the shared clips (world units/s).
+    // A stationary script playing a gait explicitly still gets normal playback.
+    if (!moving(speed)) return 1;
+    if (clip.starts_with("walk") || clip == "arrest") {
+        const float stride_speed = clip.starts_with("walkinjured") ? 50.0f : 75.0f;
+        return std::clamp(s / stride_speed, 0.4f, 2.5f);
     }
     if (clip.starts_with("run")) {
-        return std::clamp(s / 300.0f, 0.5f, 2.5f);
+        return std::clamp(s / 132.0f, 0.5f, 2.5f);
     }
     return 1;
 }
@@ -374,10 +385,26 @@ void PersonAnimator::start(std::string_view name, int priority, bool upper, cons
     shot_ = {name, 0, length, priority, upper};
 }
 
-PersonFrame PersonAnimator::update(const PersonPoseInput& in, PoseCounters counters, double dt_ms,
+PersonFrame PersonAnimator::update(const PersonPoseInput& input, PoseCounters counters, double dt_ms,
                                    const ClipSource& clips) {
+    auto in = input;
     const double dt = std::max(0.0, dt_ms);
-    const bool move = moving(in.speed);
+    fade_left_ = std::max(0.0, fade_left_ - dt);
+    const bool override_pose = signalling(in.activity) || !in.action_clip.empty();
+    if (override_pose) {
+        in.aim = false;
+        in.kneel = false;
+    }
+    const bool move = moving(in.speed) && !signalling(in.activity);
+    const bool busy = move || in.activity != PersonActivity::None || in.carried || in.carrying ||
+                      in.injured || in.dead || in.led || in.leading;
+    if (!in.action_clip.empty()) {
+        scripted_.cover(in.anim_serial, busy);
+    } else {
+        const auto name = in.scripted;
+        in.scripted = scripted_.update(name, name.empty() || clips.clip_loops(name),
+                                       name.empty() ? 0 : clips.clip_length(name), dt, in.anim_serial, busy);
+    }
     const bool down = (in.injured || in.dead) && !in.carried;
     const bool kneeling = person_kneels(in);
     const bool rifle = has(in.equipment, model::kEquipRifle);
@@ -390,8 +417,9 @@ PersonFrame PersonAnimator::update(const PersonPoseInput& in, PoseCounters count
 
     // The one-shot clip that plays goes on, or ends with a fade back to the base clip.
     if (!shot_.name.empty()) {
-        shot_.time_ms += dt;
-        const bool cut = !shot_.upper && move && shot_.priority < kPriorityFall; // walking off
+        shot_.time_ms += dt * clips.clip_speed(shot_.name);
+        const bool cut = shot_.priority < kPriorityFall &&
+                         (override_pose || down || in.carried || in.led || (!shot_.upper && move));
         if (shot_.time_ms >= shot_.length_ms || cut) {
             if (!shot_.upper) {
                 fade_name_.assign(shot_.name);
@@ -405,10 +433,8 @@ PersonFrame PersonAnimator::update(const PersonPoseInput& in, PoseCounters count
     if (down && !down_) {
         start(in.variant % 2 == 0 ? "becomeunconsc" : "becomeunconsc2", kPriorityFall, false, clips);
     }
-    if (!down) {
-        if (!shot_.name.empty() && shot_.priority == kPriorityFall) {
-            shot_ = {}; // got up again (healed, carried away)
-        }
+    if (!down && shot_.priority == kPriorityFall) shot_ = {}; // healed or carried away
+    if (!down && !override_pose && !in.carried && !in.led) {
         if (rifle && !move && kneeling != kneeling_) {
             start(kneeling ? "kneelrifle" : "standrifle", kPriorityKneel, false, clips);
         }
@@ -427,7 +453,11 @@ PersonFrame PersonAnimator::update(const PersonPoseInput& in, PoseCounters count
     // The base clip.
     std::array<std::string_view, kPersonClipChoices> names;
     const std::string_view base = pick(person_clips(in, names), clips);
-    if (base != body_) {
+    const bool restart = in.anim_serial != anim_serial_ &&
+                         ((!in.scripted.empty() && base == in.scripted) ||
+                          (!in.action_clip.empty() && base == in.action_clip));
+    anim_serial_ = in.anim_serial;
+    if (base != body_ || restart) {
         if (!body_.empty() && (shot_.name.empty() || shot_.upper)) {
             fade_name_ = body_;
             fade_ms_ = body_ms_;
@@ -436,14 +466,17 @@ PersonFrame PersonAnimator::update(const PersonPoseInput& in, PoseCounters count
         body_.assign(base);
         body_ms_ = 0;
     } else if (!body_.empty()) {
-        double rate = person_clip_rate(body_, in.speed);
+        double rate = person_clip_rate(body_, in.speed) * clips.clip_speed(body_);
         const double length = clips.clip_length(body_);
-        if (body_ == "throwgrenade01" && length > 0) {
+        if (in.activity == PersonActivity::Throw && body_ == "throwgrenade01" && length > 0) {
             rate = length / kThrowWindupMs; // the release comes when the thing lands
         }
         body_ms_ += dt * rate;
         if (length > 0) {
-            body_ms_ = clips.clip_loops(body_) ? std::fmod(body_ms_, length) : std::min(body_ms_, length);
+            // A timed tool action keeps swinging. A script playing the same swing once still holds.
+            const bool repeat = in.activity == PersonActivity::UseEquipment && body_ == "useaxe";
+            body_ms_ = (repeat || clips.clip_loops(body_)) ? std::fmod(body_ms_, length)
+                                                          : std::min(body_ms_, length);
         }
     }
     // A blow: the fight clip goes to its next strike, so the fist lands with the hit.
@@ -479,10 +512,10 @@ PersonFrame PersonAnimator::update(const PersonPoseInput& in, PoseCounters count
         upper_.assign(upper);
         upper_ms_ = 0;
     } else if (!upper_.empty()) {
-        upper_ms_ += dt;
+        upper_ms_ += dt * clips.clip_speed(upper_);
         const double length = clips.clip_length(upper_);
         if (length > 0) {
-            upper_ms_ = std::fmod(upper_ms_, length);
+            upper_ms_ = clips.clip_loops(upper_) ? std::fmod(upper_ms_, length) : std::min(upper_ms_, length);
         }
     }
 
@@ -495,9 +528,6 @@ PersonFrame PersonAnimator::update(const PersonPoseInput& in, PoseCounters count
     if (fade_left_ > 0 && !fade_name_.empty()) {
         f.fade_from = {fade_name_, fade_ms_};
         f.fade = static_cast<float>(1.0 - fade_left_ / kFadeMs);
-        fade_left_ -= dt;
-    } else {
-        fade_left_ = 0;
     }
     if (!shot_.name.empty() && shot_.upper) {
         f.upper = {shot_.name, shot_.time_ms};

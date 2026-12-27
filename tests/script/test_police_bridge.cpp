@@ -49,6 +49,15 @@ int TestQueue()
     return mask;
 }
 
+int CheckSignal()
+{
+    GameObjectList lc("cop"); GameObject *Cop = lc.GetObject(0);
+    if (Cop->IsCurrentAnimation("sendvehicle")) return 1;
+    if (Cop->IsCurrentAnimation("cough")) return 2;
+    if (Cop->IsCurrentAnimation("idle")) return 3;
+    return 0;
+}
+
 int TestCarry()
 {
     GameObjectList lc("cop"); GameObject *Cop = lc.GetObject(0);
@@ -150,6 +159,20 @@ TEST_CASE("script: police and carrying actions bridge") {
     host.set_simulation(&sim);
     auto sid = host.load_source("police_test.script", kScript);
     REQUIRE_MESSAGE(sid, sid.error().message);
+
+    sim.execute(cmd::SetObjectAnimation{cop, cmd::AnimOp::Play, "idle"});
+    sim.execute(cmd::SwitchAnim{cop, "cough", ActionInsert::NewList, 1});
+    sim.tick();
+    CHECK(call_int(host, *sid, "CheckSignal") == 2);
+    cmd::PushOrder redirect;
+    redirect.object = cop;
+    redirect.kind = OrderKind::Redirect;
+    redirect.insert = ActionInsert::NewList;
+    sim.execute(redirect);
+    sim.tick();
+    CHECK(call_int(host, *sid, "CheckSignal") == 1);
+    sim.execute(cmd::ClearActions{cop});
+    CHECK(call_int(host, *sid, "CheckSignal") == 3);
 
     CHECK(call_int(host, *sid, "TestQueue") == 31);
     sim.execute(cmd::ClearActions{cop});

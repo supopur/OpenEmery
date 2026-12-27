@@ -2801,8 +2801,13 @@ void Simulation::apply(const CommandMessage& msg) {
                     Action a = action(Action::Type::SwitchAnim);
                     a.path = animation_index(c.animation);
                     if (std::isfinite(c.duration) && c.duration >= 0) {
-                        a.mode = c.duration > 0 ? 1 : 2; // timed or one-shot InterruptAnim
                         a.value = c.duration;
+                        if (a.value == 0 && world_.kind(world_.slot(c.object)) == ObjectKind::Person) {
+                            const auto& lengths = setup_.person_actions.clip_seconds;
+                            if (const auto it = lengths.find(lower_ascii(c.animation)); it != lengths.end())
+                                a.value = it->second;
+                        }
+                        a.mode = a.value > 0 ? 1 : 2; // temporary override or no known timeline
                     }
                     push_action(c.object, a, c.insert);
                 }
@@ -7216,6 +7221,8 @@ void Simulation::update(Mover& m) {
         finish_action(m, true);
         break;
     case Action::Type::SwitchAnim:
+        // Replacing a walk must not leave the legs moving throughout the clip or its following wait.
+        if (world_.kind(m.slot) == ObjectKind::Person) m.speed = 0;
         if (a.mode == 1) { // InterruptAnim: shown while it is at the front (write_snapshot)
             if (a.phase == 0) {
                 a.phase = 1;
@@ -7305,6 +7312,7 @@ void Simulation::update(Mover& m) {
         contamination_step(m, a);
         break;
     case Action::Type::Wait:
+        if (world_.kind(m.slot) == ObjectKind::Person) m.speed = 0;
         a.value -= dt_;
         if (a.value <= 0) {
             finish_action(m, true);
@@ -7344,6 +7352,7 @@ void Simulation::update(Mover& m) {
         break;
     }
     case Action::Type::TurnTo: {
+        if (world_.kind(m.slot) == ObjectKind::Person) m.speed = 0;
         const float err = wrap_angle(heading_to(world_.position(m.slot), a.target) - m.heading);
         const float rate = m.vehicle_like() ? 1.5f : m.params.turn_rate;
         const float heading = wrap_angle(m.heading + std::clamp(err, -rate * dt_, rate * dt_));
@@ -8357,6 +8366,28 @@ void set_bit(PoseState& pose, PoseBit bit) {
 }
 } // namespace
 
+std::uint32_t Simulation::action_clip(const Mover& m) {
+    if (m.actions.empty() || !m.actions.front().started) return 0;
+    const auto& a = m.actions.front();
+    switch (a.type) {
+    case Action::Type::SwitchAnim: return a.mode == 1 ? a.path : 0;
+    case Action::Type::OperatePump: return a.path;
+    case Action::Type::UseEquipment: return a.phase == 1 ? a.path : 0;
+    case Action::Type::Order:
+        switch (static_cast<OrderKind>(a.mode)) {
+        case OrderKind::Halt:
+        case OrderKind::Redirect:
+        case OrderKind::SendPeople: return a.path;
+        case OrderKind::PickUp: return a.phase >= 2 ? a.path : 0;
+        case OrderKind::ScoutHouse:
+        case OrderKind::Use:
+        case OrderKind::Repair: return a.phase != 0 ? a.path : 0;
+        default: return 0;
+        }
+    default: return 0;
+    }
+}
+
 void Simulation::write_pose(const Mover& m, ObjectState& s) const {
     PoseState& pose = s.pose;
     pose = {};
@@ -8373,14 +8404,9 @@ void Simulation::write_pose(const Mover& m, ObjectState& s) const {
         pose.phase = a.phase;
         if (a.type == Action::Type::Shoot) {
             set_bit(pose, kPoseAimAt);
-        } else if ((a.type == Action::Type::SwitchAnim && a.mode == 1) || a.type == Action::Type::OperatePump ||
-                   (a.type == Action::Type::UseEquipment && a.phase == 1) ||
-                   (a.type == Action::Type::Order &&
-                    ((a.mode == static_cast<std::uint8_t>(OrderKind::PickUp) && a.phase >= 2) ||
-                     (a.mode == static_cast<std::uint8_t>(OrderKind::ScoutHouse) && a.phase != 0) ||
-                     (a.mode == static_cast<std::uint8_t>(OrderKind::Use) && a.phase != 0) ||
-                     (a.mode == static_cast<std::uint8_t>(OrderKind::Repair) && a.phase != 0)))) {
-            s.animation = a.path; // InterruptAnim: shown while it is at the front
+        } else if (const auto clip = action_clip(m)) {
+            s.animation = clip;
+            set_bit(pose, kPoseActionClip);
         }
     }
     const CombatState& cs = world_.combat(m.id);

@@ -50,6 +50,8 @@ struct PersonPoseInput {
     bool carrying = false; // carrying a person
     bool stretcher = false; // carried lying on a paramedic team's stretcher (sim::kPoseStretcher)
     std::string_view scripted; // the last SwitchAnim, or empty
+    std::string_view action_clip; // a temporary clip owned by the current action
+    std::uint8_t anim_serial = 0; // changes even when the new clip has the same name
     bool led = false;      // held by an officer (arrested or linked): its own walk or idle
     bool leading = false;  // holds a person: the officer's arrest clips
     bool aim = false;      // points its weapon at someone (also between shots, or while moving)
@@ -80,7 +82,7 @@ bool person_kneels(const PersonPoseInput& in);
 
 // A clip a script switched a person to (SwitchAnim), as the original plays it: a looping one
 // until something replaces it, a one-shot one (Specs/animationinfo.xml mode 0: KH's
-// "putobj03_b" setting a standpipe) once, and then the person's own clips again. The
+// "putobj03_b" setting a standpipe) once and held until the person moves on. The
 // simulation keeps the last switch; this follows it per drawn person.
 class ScriptedClip {
 public:
@@ -94,6 +96,12 @@ public:
     // (sim::PoseState::anim_serial) restarts the same clip when a script sets it again.
     std::string_view update(std::string_view scripted, bool loops, double duration_ms, double dt_ms,
                             std::uint8_t serial = 0, bool active = false);
+    // A temporary clip occupies the snapshot name slot and shares the switch counter.
+    // Its serial must not replay a cancelled one-shot when the recorded name returns.
+    void cover(std::uint8_t serial, bool active) {
+        serial_ = serial;
+        ended_ = ended_ || active;
+    }
     // How far into the clip it is, in milliseconds.
     double played_ms() const { return played_ms_; }
 
@@ -119,6 +127,7 @@ public:
     // Whether it loops (Specs/animationinfo.xml mode 1, and clips the file does not list); a clip
     // that does not loop holds its last frame.
     virtual bool clip_loops(std::string_view name) const = 0;
+    virtual float clip_speed(std::string_view) const { return 1; }
 };
 
 // A clip at a time. Names are views of string literals (or of the scripted name the caller keeps).
@@ -164,6 +173,8 @@ private:
     bool started_ = false;
     PoseCounters counters_;
     bool down_ = false, kneeling_ = false;
+    ScriptedClip scripted_;
+    std::uint8_t anim_serial_ = 0;
     Shot shot_;              // the one-shot clip playing (name empty: none)
     std::string body_;       // the base clip and its time
     double body_ms_ = 0;

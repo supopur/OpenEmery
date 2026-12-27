@@ -131,18 +131,13 @@ bool GameObject::IsCurrentAnimation(const char* name) {
     if (!b || !name) {
         return false;
     }
-    const std::string& set = b.sim->world().anim_state(b.id).animation;
-    if (!set.empty()) {
-        return bridge::equal_ci(set, name);
-    }
     const sim::Mover* m = b.sim->world().mover(b.id);
     if (!m) {
-        return false;
+        const auto& set = b.sim->world().anim_state(b.id).animation;
+        return !set.empty() && bridge::equal_ci(set, name);
     }
-    // An InterruptAnim with a time shows while it is at the front.
-    if (!m->actions.empty() && m->actions.front().type == sim::Action::Type::SwitchAnim &&
-        m->actions.front().mode == 1) {
-        return bridge::equal_ci(b.sim->animation_name(m->actions.front().path), name);
+    if (const auto clip = sim::Simulation::action_clip(*m)) {
+        return bridge::equal_ci(b.sim->animation_name(clip), name);
     }
     if (m->animation != 0) {
         return bridge::equal_ci(b.sim->animation_name(m->animation), name);
@@ -179,10 +174,8 @@ bool GameObject::IsAnimationFinished() const {
     return true;
 }
 
-// **likely**: an action that shows the clip; without a time like SwitchAnim (done at once, a one-shot
-// clip plays once). With a time (Mission 16: "usescissors", 7 s) the action lasts that long and the
-// person's own clip comes back afterwards (cmd::SwitchAnim::duration). The last flag (BFERF passes
-// true) is ignored: its meaning is unknown, maybe "loop".
+// A temporary interruption. Without explicit seconds, use one pass of a known person clip.
+// The last flag's meaning is unknown.
 void GameObject::PushActionInterruptAnim(ActionInsertMode mode, const char* name) {
     if (const Bound b = bind(*this); b && name) {
         bridge::execute(sim::cmd::SwitchAnim{b.id, name, bridge::insert_mode(mode), 0.0f});

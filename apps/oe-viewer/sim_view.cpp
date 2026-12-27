@@ -146,10 +146,10 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
         }
     }
     hose_view_.start(loader, renderer, scene);
-    // Which person clips play once (a script's SwitchAnim to one of them ends after one play).
+    // Use the same mounted playback settings as the server.
     if (auto xml = loader.read("Specs/animationinfo.xml")) {
-        if (auto loops = codec::legacy::read_clip_loops(*xml)) {
-            clip_loops_ = std::move(*loops);
+        if (auto info = codec::legacy::read_clip_playback(*xml)) {
+            clip_playback_ = std::move(*info);
         }
     }
     // The view's own copy of the map: the ground for picking, roads for the overlay.
@@ -1424,12 +1424,11 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     stream.pump(scene, 2); // places spawned objects whose prototype has loaded
 
     // Move the placed vehicles and persons to their interpolated states.
-    const double now_s =
-        std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-    const double anim_dt_ms =
-        last_frame_s_ < 0 ? 0 : std::min(0.25, now_s - last_frame_s_) * 1000.0 * latest.game_speed;
-    last_frame_s_ = now_s;
-    anim_clock_ms_ += anim_dt_ms;
+    // Legs and action clocks advance with the positions, including time scaling, pause and stalls.
+    light_time_ = previous.time + (latest.time - previous.time) * view.alpha;
+    const double now_ms = light_time_ * 1000.0;
+    const double anim_dt_ms = anim_clock_ms_ < 0 ? 0 : std::max(0.0, now_ms - anim_clock_ms_);
+    anim_clock_ms_ = now_ms;
     cut_.frustum = render::frustum_from(render::operator*(
         scene.camera.projection(static_cast<float>(width) / static_cast<float>(std::max(height, 1u))),
         scene.camera.view()));
@@ -1454,7 +1453,6 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     }
     fire_.apply_damage(latest, stream, scene);
     apply_hidden(stream, scene);
-    light_time_ = previous.time + (latest.time - previous.time) * view.alpha;
     for (const auto& states : latest.child_states) {
         // Out of view, nothing is animated: these poses follow from the clock alone, so whatever comes
         // into view is right at once.
@@ -1907,8 +1905,8 @@ void SimView::hold(MapStream& stream, Scene& scene, sim::ObjectId person, std::s
 // The clips of a model by name for render::PersonAnimator; folds the name into a kept buffer, so a
 // lookup allocates nothing once the buffer has grown.
 struct SimView::ClipLookup final : render::ClipSource {
-    ClipLookup(const ModelClips& clips, const std::unordered_map<std::string, bool>& loops)
-        : clips_(clips), loops_(loops) {}
+    ClipLookup(const ModelClips& clips, const std::unordered_map<std::string, model::ClipPlayback>& playback)
+        : clips_(clips), playback_(playback) {}
     const ClipRef* find(std::string_view name) const {
         if (name.empty()) {
             return nullptr;
@@ -1921,13 +1919,15 @@ struct SimView::ClipLookup final : render::ClipSource {
         const ClipRef* c = find(name);
         return c ? c->duration_ms : -1.0;
     }
-    bool clip_loops(std::string_view name) const override {
-        fold(name);
-        const auto it = loops_.find(key_);
-        return it == loops_.end() || it->second;
-    }
+    bool clip_loops(std::string_view name) const override { return settings(name).loop; }
+    float clip_speed(std::string_view name) const override { return settings(name).speed; }
 
 private:
+    model::ClipPlayback settings(std::string_view name) const {
+        fold(name);
+        const auto it = playback_.find(key_);
+        return it == playback_.end() ? model::ClipPlayback{} : it->second;
+    }
     void fold(std::string_view name) const {
         key_.assign(name);
         for (char& c : key_) {
@@ -1937,7 +1937,7 @@ private:
         }
     }
     const ModelClips& clips_;
-    const std::unordered_map<std::string, bool>& loops_;
+    const std::unordered_map<std::string, model::ClipPlayback>& playback_;
     inline static thread_local std::string key_; // kept between frames: no allocation once grown
 };
 
@@ -1967,8 +1967,7 @@ render::PersonActivity person_activity(const sim::ObjectState& state) {
         switch (static_cast<sim::OrderKind>(state.pose.mode)) {
         case sim::OrderKind::Halt: // agent: the HaltType; 1 is HALT_VEHICLES
             return state.pose.agent == 1 ? A::HaltVehicles : A::HaltPersons;
-        case sim::OrderKind::Redirect: return A::HaltVehicles;
-        case sim::OrderKind::RedirectCar: return A::SendVehicle;
+        case sim::OrderKind::Redirect: return A::SendVehicle;
         case sim::OrderKind::SendPeople: return A::SendPeople;
         case sim::OrderKind::Negotiate: return A::Negotiate;
         case sim::OrderKind::AskPerson: return A::Talk;
@@ -2033,6 +2032,12 @@ std::optional<Mat4> SimView::animate_part(drivers::Renderer& renderer, Scene& sc
         pa.palette = *palette;
         scene.instances.set_bone_base(part.id, pa.palette);
     }
+    if (pa.owner != state.id) {
+        pa.owner = state.id;
+        pa.animator = {};
+        pa.posed_ms = -1;
+        pa.hand.reset();
+    }
     // What the person does.
     render::PersonPoseInput in;
     in.speed = context.speed;
@@ -2057,19 +2062,12 @@ std::optional<Mat4> SimView::animate_part(drivers::Renderer& renderer, Scene& sc
     in.variant = state.id.value;
     in.activity = person_activity(state);
     if (state.animation && snapshot.animation_names && state.animation < snapshot.animation_names->size()) {
-        // A one-shot clip plays once and holds its last frame until the person moves on.
-        const std::string& name = (*snapshot.animation_names)[state.animation];
-        const std::string key = vfs::fold_case(name);
-        const auto found = mc.by_name.find(key);
-        const auto mode = clip_loops_.find(key);
-        in.scripted = pa.scripted.update(name, mode == clip_loops_.end() || mode->second,
-                                         found != mc.by_name.end() ? found->second.duration_ms : 0, dt_ms,
-                                         pose.anim_serial,
-                                         in.activity != render::PersonActivity::None || std::abs(state.speed) > 1.0f);
-    } else {
-        pa.scripted.update({}, true, 0, dt_ms, pose.anim_serial);
+        const auto& name = (*snapshot.animation_names)[state.animation];
+        if (pose.bits & sim::kPoseActionClip) in.action_clip = name;
+        else in.scripted = name;
     }
-    const ClipLookup lookup(mc, clip_loops_);
+    in.anim_serial = pose.anim_serial;
+    const ClipLookup lookup(mc, clip_playback_);
     const render::PersonFrame f = pa.animator.update(
         in, render::PoseCounters{pose.shots, pose.blows, pose.hits, pose.throws}, dt_ms, lookup);
     const ClipRef* body = lookup.find(f.body.name);
@@ -2079,7 +2077,8 @@ std::optional<Mat4> SimView::animate_part(drivers::Renderer& renderer, Scene& sc
     // The clips' clocks run on above; the skeleton itself is only posed as often as anyone can tell.
     const float keep_ms = render::pose_interval_ms(seen_px);
     const bool rough_pick = seen_px < 20; // the box of the resting model picks a figure this small
-    if (pa.posed_ms >= 0 && anim_clock_ms_ - pa.posed_ms < keep_ms && (!pick_bounds || rough_pick)) {
+    if (pa.posed_ms >= 0 && anim_clock_ms_ >= pa.posed_ms && anim_clock_ms_ - pa.posed_ms < keep_ms &&
+        (!pick_bounds || rough_pick)) {
         if (pick_bounds) {
             include_pick_box(*pick_bounds, model.render.bounds, local);
         }

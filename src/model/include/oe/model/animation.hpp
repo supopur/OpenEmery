@@ -14,15 +14,23 @@
 
 #include <cstdint>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace oe::model {
+
+struct ClipPlayback {
+    bool loop = true;
+    float speed = 1;
+};
 
 // Durations after playback speed, in seconds. Use these fallbacks only when
 // the mounted person animation set has no matching timeline.
 struct PersonActionTimes {
     float scout_sit = 2.333f, scout_stand = 2.333f;
     float put_toolbag = .633f, lift_toolbag = .500f;
+    // One pass of each shared person clip, keyed by lower-case name, for temporary interruptions.
+    std::unordered_map<std::string, float> clip_seconds;
 };
 
 struct BoneTrack {

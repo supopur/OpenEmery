@@ -69,6 +69,46 @@ int count_tags(const Simulation& sim, ObjectId id, const std::string& tag) {
 
 } // namespace
 
+TEST_CASE("orders: giving a traffic signal interrupts a running officer on the first tick") {
+    Simulation sim(order_setup());
+    const ObjectId cop = spawn(sim, ObjectKind::Person, "cop.e4p", {}, PlayerId{1});
+    sim.execute(cmd::SetMaxSpeed{cop, 220});
+    sim.execute(cmd::MoveTo{cop, {1200, 0, 0}, ActionInsert::NewList});
+    run(sim, 1);
+    REQUIRE(sim.world().mover(cop)->speed > 190);
+    const auto at = pos(sim, cop);
+    auto signal = order(cop, OrderKind::Halt);
+    signal.value = 250;
+    std::string_view expected = "stopperson";
+    SUBCASE("stop pedestrians") { signal.halt_type = 0; }
+    SUBCASE("stop cars") {
+        signal.halt_type = 1;
+        expected = "stopvehicle";
+    }
+    SUBCASE("redirect cars") {
+        signal.kind = OrderKind::Redirect;
+        expected = "sendvehicle";
+    }
+    sim.execute(signal);
+    Snapshot snapshot;
+    for (int tick = 0; tick < 10; ++tick) {
+        sim.tick();
+        sim.write_snapshot(snapshot);
+        const auto* officer = snapshot.find(cop);
+        REQUIRE(officer);
+        CHECK(officer->position == at);
+        CHECK(officer->speed == 0);
+        CHECK(officer->action == static_cast<int>(Action::Type::Order) + 1);
+        CHECK(officer->pose.mode == static_cast<std::uint8_t>(signal.kind));
+        CHECK(officer->pose.agent == signal.halt_type);
+        CHECK((officer->pose.bits & kPoseActionClip) != 0);
+        CHECK(sim.animation_name(officer->animation) == expected);
+    }
+    sim.execute(cmd::MoveTo{cop, {1200, 0, 0}, ActionInsert::NewList});
+    run(sim, 1);
+    CHECK(pos(sim, cop).x > at.x);
+}
+
 TEST_CASE("orders: a halt holds civilians in range until a tag clears it") {
     Simulation sim(order_setup());
     const ObjectId cop = spawn(sim, ObjectKind::Person, "cop.e4p", {0, 0, 0}, PlayerId{1});

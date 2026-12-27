@@ -35,7 +35,9 @@ public:
             {"layingwounded01", {3333, true}}, {"unconscious01", {33, true}}, {"fistfight", {3999, true}},
             {"fistfightpol", {3999, true}}, {"fistfightend01", {2166, false}}, {"arrest", {999, true}},
             {"arrestidle", {6699, true}}, {"throwgrenade01", {1933, false}},
-            {"throwgrenade02", {1700, false}},
+            {"throwgrenade02", {1700, false}}, {"stopperson", {3999, true}},
+            {"stopvehicle", {3999, true}}, {"sendvehicle", {2999, true}}, {"kneeldown", {2333, false}},
+            {"putobj03", {1000, false}}, {"useaxe", {1266, false}}, {"usescissors", {1499, true}},
         };
         for (const auto& [name, v] : all) {
             clips_[name] = v;
@@ -44,6 +46,9 @@ public:
     double clip_length(std::string_view name) const override {
         const auto it = clips_.find(std::string(name));
         return it == clips_.end() ? -1 : it->second.first;
+    }
+    float clip_speed(std::string_view name) const override {
+        return name == "usescissors" ? 0.5f : 1.0f;
     }
     bool clip_loops(std::string_view name) const override {
         const auto it = clips_.find(std::string(name));
@@ -103,8 +108,10 @@ TEST_CASE("person pose: equipment in the hand and clip rates") {
     CHECK(equipment_prototype(model::kEquipFireHose, false).ends_with("firehose01.e4p"));
     CHECK(equipment_prototype(model::kEquipFireHose, true).ends_with("firehose02.e4p"));
     CHECK(equipment_prototype(model::kEquipFireAxe, false).ends_with("fireaxe.e4p"));
-    CHECK(person_clip_rate("walk", 110) == doctest::Approx(1));
-    CHECK(person_clip_rate("walk", 0) == doctest::Approx(0.4f));
+    CHECK(person_clip_rate("walk", 75) == doctest::Approx(1));
+    CHECK(person_clip_rate("walk", 0) == 1); // explicitly played by a script
+    CHECK(person_clip_rate("walkinjured", 100) == doctest::Approx(2));
+    CHECK(person_clip_rate("runequipped", 220) == doctest::Approx(220.0 / 132));
     CHECK(person_clip_rate("idle", 500) == 1);
 }
 
@@ -205,7 +212,7 @@ TEST_CASE("person pose: police orders, arrests, fights and crowds") {
     CHECK(clips(officer).front() == "arrestidle");
     officer.speed = 110;
     CHECK(clips(officer).front() == "arrest");
-    CHECK(person_clip_rate("arrest", 110) == doctest::Approx(1));
+    CHECK(person_clip_rate("arrest", 75) == doctest::Approx(1));
     // The held person walks and stands as itself, also with a weapon taken off it or not.
     PersonPoseInput held;
     held.led = true;
@@ -281,6 +288,92 @@ TEST_CASE("person animator: a shot, a hit, going down") {
     CHECK(f.body.name == "becomeunconsc"); // the variant of person 0 is even (odd: becomeunconsc2)
     f = a.update(in, c, 2400, lib);
     CHECK(f.body.name == "layingwounded01");
+}
+
+TEST_CASE("person animator: a signal replaces running and stale upper-body aim until cancelled") {
+    const FakeClips lib;
+    PersonAnimator animator;
+    PersonPoseInput in;
+    in.speed = 220;
+    in.aim = true;
+    in.equipment = model::kEquipPistol;
+    PoseCounters counters;
+    animator.update(in, counters, 0, lib);
+    ++counters.shots;
+    auto frame = animator.update(in, counters, 60, lib);
+    CHECK(frame.body.name == "rungun");
+    CHECK(frame.body.time_ms == doctest::Approx(100));
+    CHECK(frame.upper.name == "pistolshoot");
+
+    in.activity = PersonActivity::SendVehicle;
+    frame = animator.update(in, counters, 16, lib);
+    CHECK(frame.body.name == "sendvehicle");
+    CHECK(frame.fade_from.name == "rungun");
+    CHECK(frame.upper.name.empty());
+    CHECK_FALSE(frame.aim_upper);
+    frame = animator.update(in, counters, 75, lib);
+    CHECK(frame.fade == doctest::Approx(0.5));
+    frame = animator.update(in, counters, 0, lib); // paused
+    CHECK(frame.body.time_ms == 75);
+    CHECK(frame.fade == doctest::Approx(0.5));
+    in.speed = 0;
+    in.activity = PersonActivity::HaltPersons;
+    CHECK(animator.update(in, counters, 16, lib).body.name == "stopperson");
+    in.activity = PersonActivity::HaltVehicles;
+    CHECK(animator.update(in, counters, 16, lib).body.name == "stopvehicle");
+    in.activity = PersonActivity::None;
+    in.aim = false;
+    in.speed = 220;
+    CHECK(animator.update(in, counters, 16, lib).body.name == "rungun");
+    in.injured = true;
+    in.activity = PersonActivity::SendVehicle;
+    CHECK(animator.update(in, counters, 16, lib).body.name == "becomeunconsc");
+}
+
+TEST_CASE("person animator: action clips, playback speed, and restarting a held script pose") {
+    const FakeClips lib;
+    PersonAnimator animator;
+    PersonPoseInput in;
+    in.scripted = "kneeldown";
+    animator.update(in, {}, 0, lib);
+    CHECK(animator.update(in, {}, 3000, lib).body.time_ms == 2333);
+    ++in.anim_serial;
+    CHECK(animator.update(in, {}, 16, lib).body.time_ms == 0);
+    in.activity = PersonActivity::UseEquipment;
+    in.action_clip = "putobj03";
+    in.equipment = model::kEquipJumppad;
+    CHECK(animator.update(in, {}, 16, lib).body.name == "putobj03");
+    in.action_clip = "usescissors";
+    animator.update(in, {}, 16, lib);
+    CHECK(animator.update(in, {}, 800, lib).body.time_ms == 400);
+    ++in.anim_serial;
+    CHECK(animator.update(in, {}, 16, lib).body.time_ms == 0);
+    in.action_clip = {};
+    in.equipment = model::kEquipFireAxe;
+    CHECK(animator.update(in, {}, 16, lib).body.name == "useaxe");
+    CHECK(animator.update(in, {}, 1500, lib).body.time_ms == 234);
+    in.activity = PersonActivity::None;
+    in.equipment = 0;
+    CHECK(animator.update(in, {}, 16, lib).body.name == "idle"); // work ended the held pose
+}
+
+TEST_CASE("person animator: finishing a signal cannot restart a cancelled kneel") {
+    const FakeClips lib;
+    PersonAnimator animator;
+    PersonPoseInput in;
+    in.scripted = "kneeldown";
+    CHECK(animator.update(in, {}, 16, lib).body.name == "kneeldown");
+    in.scripted = {};
+    in.activity = PersonActivity::HaltPersons;
+    in.action_clip = "stopperson";
+    ++in.anim_serial;
+    CHECK(animator.update(in, {}, 16, lib).body.name == "stopperson");
+    in.activity = PersonActivity::None;
+    in.action_clip = {};
+    in.scripted = "kneeldown"; // the snapshot exposes the recorded name again
+    CHECK(animator.update(in, {}, 16, lib).body.name == "idle");
+    ++in.anim_serial;
+    CHECK(animator.update(in, {}, 16, lib).body.name == "kneeldown");
 }
 
 TEST_CASE("person animator: kneeling, throwing and fists in time with the blows") {

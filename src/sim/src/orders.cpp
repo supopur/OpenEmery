@@ -55,7 +55,14 @@ bool Simulation::start_order(Mover& m, Action& a) {
     case OrderKind::Halt:
     case OrderKind::Redirect:
     case OrderKind::SendPeople:
-        return !inside && !m.vehicle_like();
+        if (inside || m.vehicle_like()) return false;
+        // These orders replace the walk and signal from a standstill, even mid-stride.
+        m.speed = 0;
+        if (kind == OrderKind::Halt) a.path = animation_index(a.agent == 1 ? "stopvehicle" : "stopperson");
+        if (kind == OrderKind::Redirect) a.path = animation_index("sendvehicle");
+        if (kind == OrderKind::SendPeople) a.path = animation_index("sendperson");
+        ++m.anim_serial;
+        return true;
     case OrderKind::RedirectCar: {
         if (!m.ground_vehicle() || inside) return false;
         m.halted_time = 0;

@@ -321,6 +321,7 @@ enum PoseBit : std::uint16_t {
     kPosePolice = 1u << 6,  // a police squad member (its own fist fight clip)
     kPoseGangster = 1u << 7,
     kPoseLightGun = 1u << 8, // its rifle is a light long gun (LongGun::Smg, Carbine): aims standing
+    kPoseActionClip = 1u << 10, // animation belongs to the current action, overriding the idle pose
     kPoseStretcher = 1u << 9, // carried lying on a paramedic team's stretcher (Simulation::begin_stretcher)
 };
 // Counters only grow (they wrap at 256): a view plays one clip per new shot, blow, hit or throw
@@ -1004,6 +1005,8 @@ class Simulation {
                                                  std::size_t preferred = 0, std::size_t ring_size = 0) const;
     // Name of an animation index (Mover::animation); "" for 0 and unknown indices.
     const std::string& animation_name(std::uint32_t index) const;
+    // A temporary clip supplied by the running action, or zero when it has none.
+    static std::uint32_t action_clip(const Mover& m);
     // Flying height above the ground.
     static constexpr float kFlyHeight = 1000;
 

@@ -112,7 +112,7 @@ that pick these clips: [sim.md](../sim.md) "Arrests and fights" (`ObjectState::s
   by name (`render::equipment_prototype`). Mods replace the prototypes or models of the
   same path (BFERF's axe is a Halligan tool).
 
-## As built (2026-12-15)
+## Playback in OpenEmery
 
 `render/person_pose.hpp` chooses the clip from what a person does (moving, running,
 equipment held, the action at the front of its list, injured, dead, carried or
@@ -121,6 +121,19 @@ equipped clips still walk. Walk and run clips play faster with speed. The viewer
 each skinned person its own bone palette and draws the equipment prototype at the posed
 `hand_r` (the nozzle while its hose is connected). Snapshots carry what this needs
 (`ObjectState::equipment`, `animation`, `action`, `Snapshot::animation_names`).
+
+The viewer advances clips and cross-fades by the interpolated simulation time used for
+positions. A pause or a stalled playout clock holds the pose. A part reused for a different
+person starts with fresh playback state.
+
+**Gait estimates.** Composing the left foot's transforms up to the anchor in the base
+`adult_anim.vmo` gives these positions along X during ground contact (**confirmed**).
+In `run` the foot moves from 17.24 at 533 ms to −0.37 at 666 ms, about 132 units/s
+backwards. In `walk` it moves from 1.06 at 0 ms to −18.18 at 266 ms, about 72 units/s.
+`walkinjured` moves from 22.04 to 2.88 over the first 366 ms. OpenEmery uses approximate
+reference speeds of 132, 75 and 50 respectively, scaling the gait by the ratio of movement
+speed to reference speed. These are estimates for reducing foot sliding. The original's
+playback rates and the best fit for custom skeletons remain unknown.
 
 The first visible skinned part with a right hand supplies the grip for the whole
 person. The main mesh comes first. Montana's `mpfd_ff` has a second firefighter
@@ -136,16 +149,18 @@ toward the left hand and the bar follows the cutting stroke. Checked visually
 on Montana's `mpfd_ff`. A script replacing the equipment model keeps the ordinary
 clip rotation.
 
-A clip a script switches to (`PushActionSwitchAnim`) plays as `Data/Specs/animationinfo.xml`
-says: a looping one (`mode="1"`, `idleequipped2`) whenever the person is idle, until something
-replaces it; a one-shot one (`mode="0"`, `putobj03_b`, `kneeldown`) once, and then it **holds its
-last frame** until the script switches to another clip (confirmed by play observation, 2026-12-17:
-BFERF's medic stays kneeling after `kneeldown` until its script plays `standup`). Walking off or
-any work of the person's own ends a held one-shot clip for good (**likely**). A clip the model
-does not have (BFERF's `standup`: the base `adult_anim.vmo` has 187 clips, all listed in
-`animationinfo.xml` but `zombiewalk`, and no `standup`) gives the person's own clips again, so
-the medic stands (`render::ScriptedClip`). The action itself ends at once, which is why scripts
-wait after it (KH's `FOXUseStandrohr`: `putobj03_b`, then a 1 s wait).
+A script's `PushActionSwitchAnim` completes immediately. A loop (`mode="1"`, e.g.
+`idleequipped2`) can play again when idle. A one-shot (`mode="0"`, e.g. `kneeldown`)
+holds its last frame until replaced or interrupted by movement or work. BFERF's medic
+stays kneeling until the script plays `standup` (play observation, 2026-12-17).
+The base set contains both clips, lasting 2333 and 2999 ms respectively (**confirmed**).
+Missing clips fall back to the person's own poses. Reissuing the same clip restarts its
+sample clock. During a timed axe action the firefighter repeats the swing, while a
+scripted `useaxe` still plays once.
+
+Both playback and the server's action durations use the mounted clip speed multiplier.
+The base entries all specify 1.0. Poland Mod 1.0 sets `usescissors` to 0.5 and Miami-Dade
+v2.2 sets `diverwalk` to 3.0 (**confirmed** in their animation settings).
 
 ## Scripted object animations
 
@@ -213,10 +228,20 @@ plays twice.
 | leading someone | moving `arrest`, standing `arrestidle` |
 | led | its own `walk` / `run` / `idle`, drawn 38 ahead of the officer |
 | throwing | `throwgrenade01` while walking up to throw, `throwgrenade02` once when the thing flies |
-| halting persons / vehicles, redirecting | `stopperson` / `stopvehicle`; `sendvehicle`, `sendperson` |
+| halting persons / vehicles, redirecting vehicles | `stopperson` / `stopvehicle` / `sendvehicle` |
 | negotiating, asking | `talkmegaphone` with a megaphone, else `talkto` |
 | hostage, panicking | `hostage_kneel`; `panic` (civilian behaviours 2 and 6, or fleeing) |
 | a flag starter | `waveflag` |
+
+The base Halt, HaltVehicle and Redirect buttons replace the action list (**confirmed** in
+the command scripts). Their signals stop the officer immediately and override movement,
+aim and earlier combat gestures. A fall still takes priority. A new move ends the signal.
+`RedirectCar` runs on the vehicle itself.
+
+Checked in the viewer on the flat map with the base command scripts and `--fight-demo`.
+The selected `demo_cop2` ran to a ground click, signalled with Redirect, moved again
+and switched to Halt and then HaltVehicle. The officer's feet stayed planted during the
+signals while the arms continued to move.
 
 **One-shot clips** (`render::PersonAnimator`) play once over the base clip and fade back
 (150 ms cross-fade on every clip change). When two arrive together the stronger one plays:
@@ -245,15 +270,18 @@ it was drawn (`SimView::place_held`). Only the picture moves; picking and the si
 simulation's place. The arrest work (`ArrestRules::hold_forward` 38, `hold_side` 0, branch
 `claude/police-arrest-fight-824d2c`) moves the simulation's place there too; then the viewer only smooths.
 
-**Scripts.** `PushActionInterruptAnim(mode, clip, time, bool)` with a time over 0 shows the clip
-that many seconds while the action is at the front, then the clip before (the base game's `M16UseShears`:
-`usescissors` for 7 s); with no time it is a `PushActionSwitchAnim`. The last parameter is
-**unknown** and ignored. `SetAnimation` switches at once. `IsCurrentAnimation` sees both.
+**Scripts.** `PushActionInterruptAnim` temporarily overrides the person's recorded clip.
+Explicit seconds control the action length (mission 16 uses seven seconds of `usescissors`).
+Without a positive duration a known shared person clip gets one pass (**likely**).
+Missions 2 and 19 insert `cough` while a person is idle or waiting, and mission 18
+sets `throwgrenade02` before interrupting with `throwgrenade01`. The previous setting
+is available again on completion or cancellation. Without a known timeline an untimed
+interrupt still behaves like a switch. The last boolean is **unknown** and ignored.
+`IsCurrentAnimation` checks the running action's clip before the recorded name.
 
 Not yet: `fistfightend02` (the simulation snaps the held person into place, so the turn would
 jump), `streetfight01`/`02` and the `mg_*` clips (no situation picks them), `demonstrate` and
 `hostage_down` without a script asking, `getblended` without a script asking (no flash-grenade
 effect sends one), a standing rifle aim (no clip), female clips, idle variants, one-shot clips
 the person's own pose picks (`getinjuredup` loops), the paramedic team's lift and put-down clips, the cost
-of animating every person every frame (not yet measured in a Release build). Nothing here has
-been looked at in the viewer yet.
+of animating every person every frame (not yet measured in a Release build).
