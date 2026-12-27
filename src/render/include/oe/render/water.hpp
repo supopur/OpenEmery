@@ -31,8 +31,8 @@ std::vector<std::uint32_t> triangulate_polygon(std::span<const Vec3> points);
 
 // The surface of a liquid polygon as a mesh with one material: the polygon's area
 // at the heights of its points, normals up, uv = world XY / `texture_size` (the
-// world size one repeat of the liquid's texture covers). Empty if the polygon has
-// no area.
+// world size one repeat of the liquid's texture covers). An outline that crosses
+// itself is filled by the even-odd rule. Empty if the polygon has no area.
 RenderMesh build_water_mesh(std::span<const Vec3> points, float texture_size);
 
 // A tileable normal map of small waves, `size` x `size` (a power of two), RGBA8:

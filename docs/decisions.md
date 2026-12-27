@@ -1998,8 +1998,9 @@ needs a depth copy and per-pixel matrix work); a draw per decal (8,908 decals in
 corpus); hardware depth bias (see above).
 
 ## D-030 — 2026-12-14 — Water: the original's liquids, shaded as water
-A liquid's polygon is triangulated (`render::triangulate_polygon`, ear clipping; the
-points keep their heights, streams slope) and drawn after everything else with
+A liquid's polygon is triangulated (`render::triangulate_polygon`, ear clipping; an
+outline that crosses itself, as some base game rivers do, is filled by the even-odd rule;
+the points keep their heights, streams slope) and drawn after everything else with
 premultiplied blending by `water.frag`:
 - **The original's look as the base**: the effect named by the liquid in `shader.vsf`
   gives the texture and how its two layers scroll. The liquid textures are very dark

@@ -79,6 +79,23 @@ TEST_CASE("build_water_mesh keeps the heights of the points") {
     CHECK(render::build_water_mesh(std::vector<Vec3>{{0, 0, 0}}, 1).vertices.empty());
 }
 
+TEST_CASE("build_water_mesh fills every part of an outline that crosses itself") {
+    // Like a river whose closing edge cuts across its bank (base game campaign "river1"):
+    // two triangles of 25 and 75, meeting where the edges cross.
+    std::vector<Vec3> p{{0, 0, 0}, {10, 10, 0}, {20, -10, 0}, {0, 10, 0}};
+    const auto m = render::build_water_mesh(p, 50);
+    double area = 0;
+    for (std::size_t i = 0; i + 2 < m.indices.size(); i += 3) {
+        const Vec3 a = m.vertices[m.indices[i]].position, b = m.vertices[m.indices[i + 1]].position,
+                   c = m.vertices[m.indices[i + 2]].position;
+        const double twice = (static_cast<double>(b.x) - a.x) * (static_cast<double>(c.y) - a.y) -
+                             (static_cast<double>(b.y) - a.y) * (static_cast<double>(c.x) - a.x);
+        CHECK(twice > 0); // counter-clockwise, as the ear-clipped ones
+        area += twice / 2;
+    }
+    CHECK(area == doctest::Approx(100));
+}
+
 TEST_CASE("the wave normal map tiles and holds unit normals") {
     const auto img = render::build_wave_normal_map(64);
     REQUIRE(img.width == 64);
