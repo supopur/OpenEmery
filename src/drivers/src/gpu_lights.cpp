@@ -549,7 +549,7 @@ Result<void> GpuLights::upload(SDL_GPUCommandBuffer* cmd, const render::LightFra
 static_assert(render::kRayVehicles == 12, "RAY_VEHICLES in shaders/cluster_common.glsl");
 
 void GpuLights::record_clusters(SDL_GPUCommandBuffer* cmd,
-                                const std::array<Vec4, render::kRayVehicles>& links) {
+                                const std::array<Vec4, render::kRayVehicles>& links, float headlight_fog) {
     if (!clustered_) {
         return;
     }
@@ -567,7 +567,8 @@ void GpuLights::record_clusters(SDL_GPUCommandBuffer* cmd,
     } grid{{tiles_x_, tiles_y_, surface_threads_, threads_},
            {kClusterNear, kClusterScale, camera_.focal, static_cast<float>(tile_size_)},
            {static_cast<float>(camera_.width), static_cast<float>(camera_.height),
-            static_cast<float>(ground_shape_.packed()), 0}, links};
+            static_cast<float>(ground_shape_.packed()),
+            frame_->original_headlights ? -1.0f : headlight_fog}, links};
     const SDL_GPUStorageBufferReadWriteBinding lit[2] = {written_to(live_.buffer),
                                                          written_to(bounds_.buffer)};
     if (SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, nullptr, 0, lit, 2)) {
@@ -717,8 +718,9 @@ void GpuLights::draw_ranges(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, 
         const std::uint32_t count = kind == kBrighten   ? s.brighten_count - emit
                                     : kind == kEmissive ? emit
                                     : kind == kDarken   ? s.darken_count
-                                    : frame_->enhanced  ? s.glow_kept
-                                                        : s.glow_count;
+                                    : frame_->enhanced
+                                        ? s.glow_kept + (frame_->original_headlights ? s.glow_head : 0)
+                                        : s.glow_count;
         const bool far = kind == kGlow && d.far && s.far_count > 0;
         if (count == 0 && !far) {
             continue;
@@ -770,7 +772,9 @@ void GpuLights::record_glow(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* hdr, SDL_
     if (!frame_ || !(frame_->parts & render::kLightRadiation) ||
         std::none_of(frame_->draws.begin(), frame_->draws.end(), [&](const render::LightDraw& d) {
             const render::LightSetRange& set = frame_->library->set(d.set);
-            return (frame_->enhanced ? set.glow_kept : set.glow_count) > 0 || (d.far && set.far_count > 0);
+            const std::uint32_t head = frame_->original_headlights ? set.glow_head : 0;
+            return (frame_->enhanced ? set.glow_kept + head : set.glow_count) > 0 ||
+                   (d.far && set.far_count > 0);
         })) {
         return;
     }

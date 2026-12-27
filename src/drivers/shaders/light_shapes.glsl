@@ -12,12 +12,22 @@ float wide_gain(vec3 to, vec3 axis) {
     return mix(kWideLobe[i], kWideLobe[i + 1], x - float(i));
 }
 
-// A headlight on low beam: soft sides, weak on the road right in front of the bumper and above the
-// horizon. `cone` is the cosine of its half angle.
+// A headlight on low beam, as it shows on a wall: brightest just under a sharp cut-off at the lamp's
+// height (which steps up to the right, right-hand traffic), fading downwards so the road near the
+// bumper is not burnt out, a hot spot ahead in a wide soft spread, a little stray light above.
+// `axis` is level with the vehicle; `cone` is the cosine of the half angle.
 float head_gain(vec3 to, vec3 axis, float cone) {
-    float rise = to.z - axis.z;
-    float low = max(-rise, 0.0) / 0.3;
-    return smoothstep(cone, 1.0, dot(to, axis)) * (1.0 - smoothstep(0.08, 0.4, rise)) / (1.0 + low * low);
+    float side = max(1.0 - (1.0 - dot(to, axis)) / (1.0 - cone), 0.0);
+    float per_ahead = 1.0 / max(dot(to.xy, axis.xy), 1e-3);
+    float x = (to.y * axis.x - to.x * axis.y) * per_ahead; // to the left
+    float y = (to.z - axis.z) * per_ahead;                 // up
+    float cut = -0.01 + clamp(-0.27 * x, 0.0, 0.05);
+    float low = max(cut - y, 0.0) / 0.1;
+    float under = (1.0 - smoothstep(cut - 0.02, cut + 0.02, y)) / (1.0 + low * low);
+    float stray = 0.05 * (1.0 - smoothstep(cut + 0.05, cut + 0.35, y));
+    // No hot spot in the wide cone of the fog mode (cluster_expand.comp).
+    float hot = clamp((cone - 0.65) * 7.0, 0.0, 1.0) * 1.6 / (1.0 + 70.0 * x * x + 1.5 * low * low);
+    return side * (0.6 + hot) * max(under, stray);
 }
 
 // A light bar head: wide sideways, narrow up and down.

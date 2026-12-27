@@ -3412,7 +3412,7 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
         !r) {
         return r;
     }
-    gpu_lights_.record_clusters(cmd, frame.ray_links);
+    gpu_lights_.record_clusters(cmd, frame.ray_links, frame.headlight_fog);
     if (auto r = gpu_lamps_.upload(cmd, frame.lamps); !r) {
         return r;
     }

@@ -227,7 +227,7 @@ void ViewLights::set_window_lamps(std::span<const render::LampGpu> ground_lamps,
 
 void ViewLights::end() {
     builder_.set_flash_speed(flash_speed);
-    builder_.end(parts, enhanced);
+    builder_.end(parts, enhanced, original_headlights);
 }
 
 const render::LightFrame* ViewLights::frame() const {

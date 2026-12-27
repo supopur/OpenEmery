@@ -209,7 +209,7 @@ GroupLight group_light(model::LightGroup group) {
     case G::Blue:
         return {1.1f, {0.05f, 0.18f, 1.0f}, 1.0f};
     case G::Head:
-        return {0.8f, {1.0f, 0.93f, 0.82f}, 0.95f};
+        return {1.0f, {1.0f, 0.93f, 0.82f}, 0.95f};
     case G::Special:
         return {0.8f, {1.0f, 0.75f, 0.4f}, 0.7f};
     case G::Brake:
@@ -337,8 +337,9 @@ void place_beams(std::vector<Candidate>& lights, const Aabb& body) {
             const bool along = std::abs(ax) >= std::abs(ay);
             ax = along ? std::copysign(1.0f, ax) : 0.0f;
             ay = along ? 0.0f : std::copysign(1.0f, ay);
-            beam.light.direction[0] = ax * flat;
-            beam.light.direction[1] = ay * flat;
+            beam.light.direction[0] = ax;
+            beam.light.direction[1] = ay;
+            beam.light.direction[2] = 0; // level: the low beam's cut-off is a matter of its shape
         }
         // Along the beam, and to its left.
         const auto ahead = [&](const float* p) { return p[0] * ax + p[1] * ay; };
@@ -462,6 +463,14 @@ void place_beams(std::vector<Candidate>& lights, const Aabb& body) {
             continue;
         }
         Candidate c = lights[i];
+        // A vehicle with headlight beams has no other headlight glow around it: only flashing
+        // lamps and the red at the back stay.
+        const bool red = c.light.color[0] > 5 * c.light.color[1];
+        const bool flashing = (c.key >> 8) != 0;
+        if (legacy_group(c) == model::LightGroup::Head && !red && !flashing &&
+            std::any_of(out.begin(), out.end(), [](const Candidate& o) { return o.shape == kHeadShape; })) {
+            continue;
+        }
         if (!c.placed && legacy_group(c)) {
             // A quad all around the vehicle, stored at its centre: from its lamps, else the roof.
             Vec3 sum{0, 0, 0};
@@ -1084,13 +1093,20 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
     // split from the first corner to the third.
     set.glow_first = static_cast<std::uint32_t>(vertices_.size());
     static constexpr float kCornerUv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
-    for (std::size_t pass = 0; pass < 2 * sources.size(); ++pass) { // static lamps first (glow_kept)
+    // Static lamps first (glow_kept), then headlights (glow_head), then the rest.
+    const auto glow_pass = [](const model::Light& l) -> std::size_t {
+        return !moving_light(l) ? 0 : l.group == model::LightGroup::Head ? 1 : 2;
+    };
+    for (std::size_t pass = 0; pass < 3 * sources.size(); ++pass) {
         const std::size_t i = pass % sources.size();
         const Source& s = sources[i];
+        const auto written = static_cast<std::uint32_t>(vertices_.size()) - set.glow_first;
         if (pass == sources.size()) {
-            set.glow_kept = static_cast<std::uint32_t>(vertices_.size()) - set.glow_first;
+            set.glow_kept = written;
+        } else if (pass == 2 * sources.size()) {
+            set.glow_head = written - set.glow_kept;
         }
-        if (!s.light->glow || moving_light(*s.light) != (pass >= sources.size())) {
+        if (!s.light->glow || glow_pass(*s.light) != pass / sources.size()) {
             continue;
         }
         const model::GroundGlow& g = *s.light->glow;
@@ -1209,12 +1225,8 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
             c.light.range = 3 * kUnitsPerMetre;
             importance *= 0.3f;
         }
-        // Lamps are nearly white, however orange the quad that stood for them.
+        // A headlight has the colour its light's properties give it: modders choose it.
         const bool red = hue.x > 5 * hue.y && hue.x > 5 * hue.z; // not orange
-        if (l.group == model::LightGroup::Head && !red) {
-            hue = {hue.x * 0.35f + group.color.x * 0.65f, hue.y * 0.35f + group.color.y * 0.65f,
-                   hue.z * 0.35f + group.color.z * 0.65f};
-        }
         // The head group also holds the red tail lights: much weaker.
         if (l.group == model::LightGroup::Head && red) {
             group.strength = kTailLight;
@@ -1704,7 +1716,8 @@ void LightFrameBuilder::set_shadow(std::uint32_t object, Vec3 origin, std::uint3
     }
 }
 
-const LightFrame& LightFrameBuilder::end(std::uint8_t parts, bool enhanced) {
+const LightFrame& LightFrameBuilder::end(std::uint8_t parts, bool enhanced, bool original_headlights) {
+    frame_.original_headlights = enhanced && original_headlights;
     frame_.parts = parts;
     frame_.enhanced = enhanced;
     if (enhanced) {
@@ -1733,7 +1746,9 @@ const LightFrame& LightFrameBuilder::end(std::uint8_t parts, bool enhanced) {
         }
         frame_.coronas += s.corona_count;
         frame_.polygon_vertices += s.brighten_count + s.darken_count;
-        frame_.radiation_vertices += enhanced ? s.glow_kept + (far ? s.far_count : 0) : s.glow_count;
+        frame_.radiation_vertices +=
+            enhanced ? s.glow_kept + (frame_.original_headlights ? s.glow_head : 0) + (far ? s.far_count : 0)
+                     : s.glow_count;
         const std::uint32_t surfaces = enhanced ? surface_counts_[p.object] : 0;
         for (std::uint32_t i = 0; i < surfaces; ++i) {
             frame_.surface_lights.push_back({index, s.surface_first + i});

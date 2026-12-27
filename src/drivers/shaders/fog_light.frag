@@ -40,6 +40,8 @@ layout(set = 3, binding = 0) uniform Fog {
     vec4 lamp_params;   // x: how much it shows, 0: none
 };
 
+const float HEAD_IN_AIR = 0.7; // the hot spot is above 1: a headlight's cone as bright as before
+
 void main() {
     vec2 ndc = vec2(in_uv.x * 2.0 - 1.0, 1.0 - in_uv.y * 2.0);
     vec3 dir = normalize(forward.xyz + right.xyz * ndc.x + up.xyz * ndc.y);
@@ -103,6 +105,15 @@ void main() {
                     beam = wide_gain(-normalize(near), l.direction.xyz);
                 } else if ((code & 7) == 2) {
                     beam = linear_gain(-normalize(near), l.direction.xyz);
+                } else if ((code & 7) == 3) {
+                    // A headlight's shape has a sharp edge, so it is taken where the ray passes
+                    // closest to the beam (a line just under the cut-off), not closest to the lamp:
+                    // from the side the glow ends flat on top, from above it has the beam's spread.
+                    vec3 axis = normalize(l.direction.xyz - vec3(0.0, 0.0, 0.07));
+                    float b = dot(dir, axis);
+                    float t = (along - b * dot(d, axis)) / max(1.0 - b * b, 0.02);
+                    vec3 out_of = dir * clamp(t, from, to) - d; // from the lamp
+                    beam = HEAD_IN_AIR * head_gain(normalize(out_of), l.direction.xyz, l.direction.w);
                 } else if (l.direction.w > -1.5) {
                     beam = smoothstep(l.direction.w, mix(l.direction.w, 1.0, 0.75),
                                       dot(-normalize(near), l.direction.xyz));

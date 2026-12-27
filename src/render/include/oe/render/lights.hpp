@@ -120,6 +120,7 @@ struct LightSetRange {
     std::uint32_t darken_first = 0, darken_count = 0;
     std::uint32_t glow_first = 0, glow_count = 0; // vertices of radiation quads
     std::uint32_t glow_kept = 0; // of those, the first ones stay in the better look (static lamps)
+    std::uint32_t glow_head = 0; // the headlight quads after them: kept too with original headlights
     std::uint32_t far_first = 0, far_count = 0; // ground glow of a sidecar vehicle far away
     std::uint32_t surface_first = 0, surface_count = 0; // the most important first
     // The fixed lamps (steady Standard lights: street lamps, windows), in surfaces() too: baked
@@ -326,6 +327,7 @@ struct LightFrame {
     std::uint8_t parts = kLightAllParts;
     // Dense list in draw order. Even a distant object with one light costs just one GPU slot.
     bool enhanced = false;
+    bool original_headlights = false; // the better look with the original's headlights
     struct SurfaceRef {
         std::uint32_t object, surface; // frame object and LightLibrary::surfaces() indices
     };
@@ -386,7 +388,8 @@ class LightFrameBuilder {
     void set_shadow(std::uint32_t object, Vec3 origin, std::uint32_t slot);
     double time() const { return time_; } // the frame's, as given to begin()
     void add(std::uint32_t set, const Mat4& world, const LightSwitches& switches, bool baked = false);
-    const LightFrame& end(std::uint8_t parts = kLightAllParts, bool enhanced = false);
+    const LightFrame& end(std::uint8_t parts = kLightAllParts, bool enhanced = false,
+                          bool original_headlights = false);
     const LightFrame& frame() const { return frame_; }
 
   private:

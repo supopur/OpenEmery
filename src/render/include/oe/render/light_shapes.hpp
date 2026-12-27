@@ -38,15 +38,32 @@ inline float linear_gain(Vec3 to, Vec3 axis) {
            shape_lookup(kLinearUp, std::abs(to.z - axis.z) * 2);
 }
 
-// A headlight on low beam: soft sides, weak on the road right in front of the bumper and above the
-// horizon. `cone` is the cosine of its half angle.
+// A headlight on low beam, as it shows on a wall: brightest just under a sharp cut-off at the lamp's
+// height (which steps up to the right, right-hand traffic), fading downwards so the road near the
+// bumper is not burnt out, a hot spot ahead in a wide soft spread, a little stray light above.
+// `axis` is level with the vehicle; `cone` is the cosine of the half angle.
 inline float head_gain(Vec3 to, Vec3 axis, float cone) {
     const auto smooth = [](float a, float b, float v) {
         const float t = std::clamp((v - a) / (b - a), 0.0f, 1.0f);
         return t * t * (3 - 2 * t);
     };
-    const float rise = to.z - axis.z, low = std::max(-rise, 0.0f) / 0.3f;
-    return smooth(cone, 1.0f, dot(to, axis)) * (1 - smooth(0.08f, 0.4f, rise)) / (1 + low * low);
+    const float side = std::max(1 - (1 - dot(to, axis)) / (1 - cone), 0.0f);
+    const float per_ahead = 1 / std::max(to.x * axis.x + to.y * axis.y, 1e-3f);
+    const float x = (to.y * axis.x - to.x * axis.y) * per_ahead; // to the left
+    const float y = (to.z - axis.z) * per_ahead;                 // up
+    const float cut = -0.01f + std::clamp(-0.27f * x, 0.0f, 0.05f);
+    const float low = std::max(cut - y, 0.0f) / 0.1f;
+    const float under = (1 - smooth(cut - 0.02f, cut + 0.02f, y)) / (1 + low * low);
+    const float stray = 0.05f * (1 - smooth(cut + 0.05f, cut + 0.35f, y));
+    // No hot spot in the wide cone of the fog mode (cluster_expand.comp).
+    const float hot = std::clamp((cone - 0.65f) * 7, 0.0f, 1.0f) * 1.6f / (1 + 70 * x * x + 1.5f * low * low);
+    return side * (0.6f + hot) * std::max(under, stray);
+}
+
+// How far headlights have gone over to fog lamps (0 low beam, 1 fog) for the weather, each 0..1:
+// any real fog or snow, or heavy rain.
+inline float headlight_fog(float fog, float snow, float rain) {
+    return std::clamp(std::max({(fog - 0.1f) * 3, (snow - 0.1f) * 2, (rain - 0.5f) * 2.5f}), 0.0f, 1.0f);
 }
 
 } // namespace oe::render

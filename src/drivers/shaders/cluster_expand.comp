@@ -6,6 +6,10 @@
 #define LIGHT_STORAGE 0
 #define LIGHT_VIEW_SET 2
 #define SHADOW_REACH 195.0 // render::kShadowReach: 3 m in units of 1/65 m
+#define HEAD_SHAPE 3u      // render::lights.cpp kHeadShape
+#define GROUP_HEAD 3u      // model::LightGroup::Head
+#define FOG_CONE 0.62      // cosine of a fog lamp's half angle, about 52 degrees
+#define FOG_RANGE 0.6
 #include "cluster_common.glsl"
 #include "light_common.glsl"
 
@@ -90,6 +94,10 @@ void main() {
         uint record = s.record & 0xffffffu;
         LightRecord r = light_records[record];
         float level = light_level(r, o, record);
+        // pixels.w < 0: the original's headlights (ground quads) stand for the head group.
+        if (pixels.w < 0.0 && ((floatBitsToUint(r.flash.w) >> 4) & 15u) == GROUP_HEAD) {
+            level = 0.0;
+        }
         if (level > 0.0) {
             vec3 aim = s.direction.xyz;
             uint beacon = s.record >> 28;
@@ -98,9 +106,14 @@ void main() {
                 float c = cos(angle), sn = sin(angle);
                 aim.xy = vec2(c * aim.x - sn * aim.y, sn * aim.x + c * aim.y);
             }
+            // Bad weather (pixels.w, render::headlight_fog) turns headlights into fog lamps:
+            // shorter, wider and aimed lower. The colour stays the modder's.
+            float fog = ((s.record >> 24) & 15u) == HEAD_SHAPE ? pixels.w : 0.0;
+            aim.z -= 0.05 * fog;
             vec3 d = vec3(dot(o.rows[0].xyz, aim), dot(o.rows[1].xyz, aim), dot(o.rows[2].xyz, aim));
             l.position = vec4(light_world(o, s.position.xyz), s.position.w);
-            l.direction = vec4(normalize(d), s.direction.w);
+            l.direction = vec4(normalize(d), mix(s.direction.w, FOG_CONE, fog));
+            l.position.w *= mix(1.0, FOG_RANGE, fog);
             l.color = vec4(s.color * level,
                            0.04 + float((s.record >> 24) & 15u) + (beacon != 0u ? 8.0 : 0.0));
             // The emergency lamps are those the vehicle's shadows are for.

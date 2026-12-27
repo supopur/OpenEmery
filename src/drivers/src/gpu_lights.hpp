@@ -80,7 +80,8 @@ class GpuLights {
     bool active() const { return frame_ != nullptr; }
 
     // Fills the light grid, after upload() and before the passes that read it.
-    void record_clusters(SDL_GPUCommandBuffer* cmd, const std::array<Vec4, render::kRayVehicles>& links);
+    void record_clusters(SDL_GPUCommandBuffer* cmd, const std::array<Vec4, render::kRayVehicles>& links,
+                         float headlight_fog);
     bool clustered() const { return clustered_; }
     std::uint32_t tile_size() const { return tile_size_; }
     std::uint32_t ground_shape() const { return ground_shape_.packed(); }

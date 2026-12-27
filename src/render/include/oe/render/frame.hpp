@@ -87,6 +87,7 @@ struct FrameParams {
     float wetness = 0;             // rain on the ground: lamps streak on it, 0..1 (everywhere, unless
                                    // `ground` carries the grid)
     float fog = 0;                 // light scattered in fog and rain: halos and cones; 1 a light mist
+    float headlight_fog = 0; // headlights as fog lamps, 0..1 (headlight_fog() in light_shapes.hpp)
     std::uint8_t bloom_levels = 6; // quality: halved textures of the bloom, 1..6
     std::uint8_t fog_divide = 8;   // quality: the fog's pass is the frame divided by this
     double time = 0;               // seconds; animates water

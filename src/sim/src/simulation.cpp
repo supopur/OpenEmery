@@ -8911,8 +8911,11 @@ void Simulation::update_driving_lights() {
             m.blinker_hold = m.speed > 0 ? std::max(0.0f, m.blinker_hold - dt_) : 0.0f;
         }
         const bool brake = m.brake_hold > 0;
-        // Headlights at night for vehicles somebody drives: civilian traffic, or a crew on board.
-        const bool head = night() && (m.traffic || !m.passengers.empty());
+        // Headlights at night and in bad weather for vehicles somebody drives: civilian traffic,
+        // or a crew on board.
+        const bool murk = freeplay_.weather.fog > 0.1f || freeplay_.weather.hail ||
+                          weather_.now().rain > 0.3f || weather_.now().snow > 0.1f;
+        const bool head = (night() || murk) && (m.traffic || !m.passengers.empty());
         const std::uint8_t blinker = m.blinker_hold > 0 ? m.blinker_side : 0;
         const LightState& current = world_.lights(m.id);
         if (current.auto_brake != brake || current.auto_blinker != blinker || current.auto_head != head) {

@@ -467,19 +467,36 @@ still handle illumination of nearby objects. Legacy mode multiplies the whole ra
 
 #### Headlights and surface lighting
 
+Graphics setting `lights.headlights` (`--headlights original|new`, default new). **Original**: the
+head group's radiation quads are drawn as the original game did (`LightSetRange::glow_head`) and
+its surface lights are off (`cluster_expand.comp`); the rest of the better look stays. **New**:
+what follows. No head-group quads, and a vehicle with beams has no other steady white head glow.
+
 - **Two headlights.** Legacy vehicles have one radiation quad for both headlights, at the
   vehicle's centre (base game, some mods) or on one of the two lamps (three quarters of BFERF).
   `place_beams` (`render/src/lights.cpp`) turns it into a left and a right beam at the lamps
-  furthest ahead, straight along the vehicle, reaching at least 20 m. The quad gives colour (mostly
-  pulled to lamp white), width and length. A head quad whose middle is ahead of its lamp is a beam
+  furthest ahead, straight along the vehicle, reaching at least 20 m. The quad gives colour (as authored), width and length. A head quad whose middle is ahead of its lamp is a beam
   even when it reaches back under the vehicle. Without lamps ahead the beams start at the model's box;
   a vehicle under about 1.2 m wide gets one.
 - **Markers and tail lights.** Head lamps along the sides light nothing: they only have their
   corona. Those at the back are weak red lights. They must not take part in placing the beam, nor
   merge with it: that put the light inside the vehicle and made it shine all round.
 - **Shape.** A headlight has its own emission shape (`head_gain`, `light_shapes.hpp` and `.glsl`,
-  shape 3 of `SurfaceLightGpu::record`): soft sides, weak on the road at the bumper and above the
-  horizon. Its cone also bounds the light for the grid.
+  shape 3 of `SurfaceLightGpu::record`), a low beam as it shows on a wall: a sharp cut-off just
+  under the lamp's height that steps up to the right, the brightest band right below it, fading
+  downwards (the road is lit evenly, the bumper is not burnt out), a hot spot in a wide soft
+  spread and a little stray light above. The beam is level with the vehicle whatever the quad's
+  tilt. Its cone is the quad's, unchanged, and bounds the light for the grid, so the shape costs
+  no more pixels. In fog the visible cone has the same shape (`fog_light.frag`), sampled where the
+  view ray passes closest to a line just under the cut-off and scaled by 0.7: flat on top from
+  the side, spread as wide as the beam from above, wider in the fog mode. The colour is the one the light's
+  properties give.
+- **Weather modes.** `headlight_fog()` (`light_shapes.hpp`) is 0 in clear weather and rises to 1
+  with map fog above 0.1, snow above 0.1 or rain above 0.5 (full from 0.43, 0.6 and 0.9);
+  `FrameParams::headlight_fog` carries it to `cluster_expand.comp`, which blends every head lamp
+  into a fog lamp: 60 % of the range, a 52 degree half angle without hot spot, aimed about 3
+  degrees lower, in the same colour. Area lit stays below the low beam's. There is no high beam. The sim
+  switches driven vehicles' headlights on by day in fog, hail, snow or rain above 0.3.
 - A glow around the vehicle that is stored at its centre (some blue lights) comes from the group's
   lamps, else from the roof.
 - Lamps meet the ground with the square root of the usual cosine, so grazing headlights still light

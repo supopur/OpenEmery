@@ -74,8 +74,12 @@ struct ShadowSettings {
     Emergency emergency = Emergency::Sidecar; // --emergency-shadows
 };
 
+// Original: the game's ground glow cones. New: the low beam and fog lamps (docs/presentation.md).
+enum class Headlights : std::uint8_t { Original, New };
+
 // The better look's extras of docs/presentation.md "Lights" (D-088).
 struct LightSettings {
+    Headlights headlights = Headlights::New; // vehicle headlights (--headlights)
     bool beacons = true;         // rotating beacons (--beacons)
     float bloom = 1;             // 0 off, 1 as designed
     std::uint8_t bloom_levels = 6; // halved textures of the bloom, 1..6
@@ -324,6 +328,11 @@ template <class S, class V> void visit_graphics_fields(S& s, V&& v) {
               "sidecar, or all."},
              s.shadows.emergency, emergency);
 
+    static constexpr const char* kHeadlights[] = {"original", "new"};
+    v.choice({"lights", "headlights", "Headlights",
+              "Original: the ground glow of the original game. New: a low beam that turns into fog "
+              "lamps in bad weather (--headlights)."},
+             s.lights.headlights, std::span<const char* const>(kHeadlights));
     v.flag({"lights", "beacons", "Beacons turn", "Rotating beacons of light sidecars (--beacons)."},
            s.lights.beacons);
     v.real({"lights", "bloom", "Bloom", "Glow around lamps, coronas and fire; 0 is off (--bloom)."},

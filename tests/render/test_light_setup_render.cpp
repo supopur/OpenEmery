@@ -88,18 +88,32 @@ TEST_CASE("light shapes: wide is broad, a bar head is wide sideways and narrow u
     CHECK(linear_gain({0, 0, 1}, ahead) == 0); // straight up does not divide by zero
 }
 
-TEST_CASE("light shapes: a headlight is soft at the sides and weak near the bumper and above") {
+TEST_CASE("light shapes: a low beam has a sharp cut-off, soft sides and a weak foreground") {
     const Vec3 ahead{1, 0, 0};
     const auto at = [](float side, float up) {
         const float l = std::sqrt(1 + side * side + up * up);
         return Vec3{1 / l, side / l, up / l};
     };
     const float cone = std::cos(0.6f);
-    CHECK(head_gain(ahead, ahead, cone) == doctest::Approx(1.0f));
-    CHECK(head_gain(at(0.2f, 0), ahead, cone) > 0.7f);
-    CHECK(head_gain(at(0.8f, 0), ahead, cone) == 0);
-    CHECK(head_gain(at(0, -0.3f), ahead, cone) < 0.6f * head_gain(at(0.3f, 0), ahead, cone));
+    const float hot = head_gain(at(0, -0.03f), ahead, cone);
+    CHECK(hot > 0.9f);
+    CHECK(head_gain(at(0, 0.03f), ahead, cone) < 0.1f * hot);
+    CHECK(head_gain(at(0, -0.3f), ahead, cone) < 0.2f * hot);
+    CHECK(head_gain(at(0.4f, -0.03f), ahead, cone) < 0.5f * hot);
+    CHECK(head_gain(at(0.4f, -0.03f), ahead, cone) > 0.1f * hot);
+    CHECK(head_gain(at(0.8f, -0.03f), ahead, cone) == 0);
+    CHECK(head_gain(at(-0.2f, 0.01f), ahead, cone) > 3 * head_gain(at(0.2f, 0.01f), ahead, cone));
     CHECK(head_gain(at(0, 0.5f), ahead, cone) == 0);
+    CHECK(head_gain({0, 0, 1}, ahead, cone) == 0); // straight up does not divide by zero
+}
+
+TEST_CASE("headlight fog mode: fog, snow and heavy rain, not a drizzle") {
+    CHECK(headlight_fog(0, 0, 0) == 0);
+    CHECK(headlight_fog(0.05f, 0, 0.4f) == 0);
+    CHECK(headlight_fog(0.5f, 0, 0) == 1);
+    CHECK(headlight_fog(0, 0.6f, 0) == 1);
+    CHECK(headlight_fog(0, 0, 0.9f) == doctest::Approx(1));
+    CHECK(headlight_fog(-1, -1, -1) == 0);
 }
 
 TEST_CASE("beacon angle: spinning, held, sweeping and frozen") {

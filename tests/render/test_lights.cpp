@@ -276,6 +276,7 @@ TEST_CASE("surface lights: switched lamps merge by pattern, static lamps keep th
     const LightSetRange& s = library.set(*set);
     CHECK(s.glow_count == 5 * 6);
     CHECK(s.glow_kept == 6); // the window's
+    CHECK(s.glow_head == 6); // the headlight's, for Headlights::Original
     REQUIRE(s.surface_count == 4);
     int directed = 0, round = 0;
     for (std::uint32_t i = 0; i < s.surface_count; ++i) {
@@ -285,8 +286,8 @@ TEST_CASE("surface lights: switched lamps merge by pattern, static lamps keep th
         CHECK((l.record & 0xffffffu) < s.first_record + s.record_count); // the shape is above
         if (l.cone_cos > -1.5f) {
             ++directed;
-            CHECK(l.direction[0] > 0.9f); // forwards, a little down
-            CHECK(l.direction[2] < 0);
+            CHECK(l.direction[0] > 0.9f); // forwards and level
+            CHECK(l.direction[2] == 0);
         } else {
             ++round;
             CHECK(l.color[2] > l.color[0]); // blue although the quad is white

@@ -3063,8 +3063,10 @@ Only switches are in the sim; what a lamp looks like and when it flashes is the 
   with the switch-on times in simulated seconds.
 
 - The clock is `cmd::SetTimeOfDay`; `cmd::SetDayCycle` (sent by the map loader, from the map's
-  time gradient) says when it is night. At night headlights are on for civilian traffic and for
-  vehicles with somebody on board; without a day cycle there is no night.
+  time gradient) says when it is night. At night, and by day in fog, hail, snow or rain above
+  0.3, headlights are on for civilian traffic and for vehicles with somebody on board; without a
+  day cycle there is no night. How the beam changes with the weather: docs/presentation.md
+  "Headlights and surface lighting".
 - `Snapshot::time_of_day` and `Snapshot::night` tell views the same.
 
 ## Debugging traffic

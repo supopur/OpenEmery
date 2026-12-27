@@ -29,6 +29,7 @@
 #include "oe/drivers/paths.hpp"
 #include "oe/drivers/renderer.hpp"
 #include "oe/render/graphics_settings.hpp"
+#include "oe/render/light_shapes.hpp"
 #include "ray_view.hpp"
 #include "oe/render/math.hpp"
 #include "oe/render/precipitation.hpp"
@@ -179,7 +180,7 @@ options:
   --graphics <tier>        graphics tier: low, medium, high (default), ultra, or saved (what View/Graphics
                            in the debug HUD saved; a window without --screenshot or --benchmark starts
                            with it). The flags --msaa --shadows --water --fire --bloom --light-shadows
-                           --emergency-shadows --beacons then change single fields of the tier
+                           --emergency-shadows --beacons --headlights (original|new) then change single fields of the tier
   --smaa off|low|high      SMAA 1x edge smoothing on the finished picture, after multisampling and
                            before the interface (default: the tier's); low: fewer search steps, no
                            diagonals; works with any --msaa, also 1
@@ -936,6 +937,15 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
                              "green, yellow, red, stage1.., ta_.., group:<name>, legacy, enhanced, off\n");
                 return 2;
             }
+        } else if (a == "--headlights") {
+            const std::string v = next();
+            if (v != "original" && v != "new") {
+                std::fprintf(stderr, "--headlights takes original or new\n");
+                return 2;
+            }
+            opt.graphics_overrides.push_back([original = v == "original"](oe::render::GraphicsSettings& g) {
+                g.lights.headlights = original ? oe::render::Headlights::Original : oe::render::Headlights::New;
+            });
         } else if (a == "--beacons") {
             const std::string v = next();
             if (v != "on" && v != "off") {
@@ -2043,8 +2053,16 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             frame.fog_start = 1e30f;
             frame.fog_end = 1e31f;
         }
-        if (!opt.sim || !sim_view.game()) return;
-        const auto latest = sim_view.game()->view().latest;
+        std::shared_ptr<const oe::sim::Snapshot> latest;
+        if (opt.sim && sim_view.game()) latest = sim_view.game()->view().latest;
+        // Headlights follow what is seen: --fog, --snow and --rain over the simulation's weather.
+        float fog = opt.extras.fog, snow = opt.snow, rain = opt.rain;
+        if (latest) {
+            fog = std::max(fog, latest->weather.fog);
+            if (snow < 0) snow = latest->weather.hail ? 1.0f : latest->weather_now.snow;
+            if (rain < 0) rain = latest->weather_now.rain;
+        }
+        frame.headlight_fog = oe::render::headlight_fog(fog, snow, rain);
         if (!latest || !(latest->weather.fog > 0)) return;
         const auto& a = latest->weather;
         frame.background = {a.fog_red, a.fog_green, a.fog_blue};
@@ -2125,6 +2143,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
                                                                                : Casters::Sidecar;
         for (oe::viewer::ViewLights* lights : {&model_lights, &sim_view.view_lights()}) {
             lights->beacons = graphics.lights.beacons;
+            lights->original_headlights = graphics.lights.headlights == oe::render::Headlights::Original;
             lights->emergency_shadows = casters;
             using oe::render::RayMode;
             const auto mode = graphics.rays.mode;
