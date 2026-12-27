@@ -12,6 +12,35 @@ there guards every use:
 #endif
 ```
 
+## Startup scripts
+
+A mod can run code on every map (free play, mission, plain map, multiplayer) without a command
+or a mission script: every file `Scripts/OpenEmery/*.script` in the mounted folders (not in
+subfolders) is loaded after the map's own scripts have started, and its global `OnLoad()` is
+called once. The original engine never looks in that folder, so the files need no `#ifdef`.
+
+| Point | Behaviour |
+|---|---|
+| Order | the order of the mounted files; a mod's file replaces one of the same path |
+| `OnLoad()` | optional; subscribe to events, build a panel, set up `OEData` |
+| Errors | a script that fails to load or whose `OnLoad()` fails is a note in the log; the others still run |
+| Map change | on a mission's next map the scripts stay loaded with their globals, and `OnLoad()` runs again, so subscriptions are made anew |
+
+```cpp
+void OnGo(GameObject *Obj, int Sub, int User)
+{
+    OEData::AddInt(NULL, "mymod.goes", 1);
+}
+
+void OnLoad()
+{
+    OEEvent::Subscribe("mymod.go", "OnGo");
+}
+```
+
+To try it without clicking, `oe-viewer --sim --script-event mymod.go,3,text` raises the event one
+second after the start, as `OEEvent::Raise` would (repeatable).
+
 ## OEData: values on objects, for the game and per player
 
 Every game object (vehicle, person, house, object) can carry named values, and so can the
@@ -329,6 +358,8 @@ events raised by scripts, without polling every second.
 | `GetInt2()` | inside a handler: the `extra` int |
 | `GetFloat()` | inside a handler: the float payload (e.g. damage amount) |
 | `GetText()` | inside a handler: the text payload (e.g. virtual object name, command name, custom text) |
+| `GetPoint()` | inside a `VehicleImpact` handler: where on the bodywork the blow landed (zero elsewhere) |
+| `GetDirection()` | inside a `VehicleImpact` handler: unit vector into the vehicle, level (zero for a blow from above or below, and elsewhere) |
 
 **The callback** has the same signature as `OETimer`:
 
@@ -356,6 +387,13 @@ void OnEvent(GameObject *Object, int Subscription, int User)
 - `ArrestResisted` (`GetObject()` = suspect, `GetOther()` = officer, `GetInt()` = `ARREST_*` outcome)
 - `ArrestFailed` (`GetObject()` = suspect, `GetOther()` = officer, `GetInt()` = `ARRESTFAIL_*` reason)
 - `GaveUp` (`GetObject()` = the person, `GetOther()` = who beat it, if anyone)
+- `VehicleImpact` (`GetObject()` = a vehicle with a body that was struck, `GetOther()` = the other vehicle, invalid for
+  scenery; `GetFloat()` = change of its speed in units per second, at least 60; `GetPoint()`, `GetDirection()`).
+  At most one per vehicle and other in one tick. See [OEPhysics](#oephysics-vehicles-that-collide).
+- `VehicleAtRest` (`GetObject()` = a vehicle the engine let go of, `GetInt()` = 1 if it came to rest, 0 if time ran out)
+- `ScenePhase` (`GetObject()` = vehicle, `GetText()` = scene, `GetInt()` = phase), `SceneDone` and `SceneCancelled`
+  (`GetText()` = scene), and `SceneEvent` (`GetText()` = the `event` of a phase of `scenes.toml`, `GetInt()` = phase),
+  raised at the end of that phase
 
 ### Old way, new way
 
@@ -419,6 +457,11 @@ walking the whole map. A query changes nothing in the game.
 | `DrivingTime(unit, to)` | the same at the unit's top speed, in seconds |
 | `NearestRoadPoint(position)` | closest land road centre line point within 50,000 world units, or the input position if none is found |
 | `NearestByRoad(to, kinds, tag, maxCandidates, owner)` | the unit with the shortest way to `to`, of the `maxCandidates` (8) nearest in a straight line |
+| `IsClearRun(from, to, width, ignore)` | whether a strip `width` wide is free land: no walls, large objects, standing vehicles (but `ignore`), steep slope, water or bridge edge. Up to 20000 units long, 2000 wide |
+| `JunctionCount(center, radius)` | road places where three or more streets meet within `radius` (at most 64) |
+| `Junction(center, radius, index)` | one of them, nearest first; `center` if the index is out of range |
+| `RoadArmCount(at)` | streets leaving the road node nearest to `at` (at most 8) |
+| `RoadArm(at, index)` | the heading of one of them, in radians; 0 if the index is out of range |
 
 All but `center`, `radius`, `from`, `min`, `max`, `to` and the area have defaults, so
 `OEQuery::Nearest(pos, 5000)` is a complete call (`NearestByRoad` also needs `kinds`).
@@ -1145,4 +1188,119 @@ nearest policeman every few seconds, and a loop that counts who is left.
     OEPolice::SetCrowdMoodRate(demo, 1.0f / 120.0f); // furious after two minutes
     OEEvent::Subscribe("CrowdMood", "OnDemoMood");   // at 1: OEPolice::RiotCrowd(demo, OEPolice::RIOT_STONES)
 #endif
+```
+
+## OEPhysics: vehicles that collide
+
+A vehicle given a body can be launched and can hit others and the scenery as rigid bodies. The
+engine moves them and reports; it decides nothing about injuries, jammed doors or rescue. That
+is the mod's job: [examples/crashes](../../examples/crashes/README.md) is a whole one.
+`vehicle` is a `GameObject*`; speeds are world units per second (62.5 units are a metre).
+
+| Function | What it does |
+|---|---|
+| `bool SetBody(v, length = 0, width = 0, height = 0, mass = 0, centreHeight = 0, crumpleEnds = 0, crumpleSides = 0)` | gives the vehicle a body and stops it. A value of 0 or less is worked out from the vehicle; mass is in kg; `crumpleEnds` (front and rear) and `crumpleSides` (0 to 45, at most a quarter of the length or width) are how far the bodywork gives way: pass the depth of the dents you will make, where you will make them, so that dented vehicles touch. `false` while it moves |
+| `bool Launch(v, speed)` | drives it straight ahead along its heading at constant speed (0 to 2500), ignoring roads and orders, until it is about to touch another body or something higher than a kerb; then both become rigid bodies with their speeds. Gives a default body if there is none |
+| `bool SetGrip(v, along, across)` | how hard the tyres hold, units/s2 (default 640 and 1000; 0, 0: not at all); gives a default body if there is none |
+| `bool Release(v)` | back to ordinary driving now; `false` without a body |
+| `bool HasBody(v)` | it was given a body and not released |
+| `bool IsMoving(v)` | launched or a rigid body |
+| `Vector GetSize(v)` | length, width and height as its body has them or would get them |
+| `bool ApplyImpulse(v, impulse, point)` | pushes a vehicle that is a rigid body (after its first contact) at a world point; the zero point is its centre of mass |
+| `Vector GetVelocity(v)`, `Vector GetSpin(v)` | of its body (a launched vehicle: its speed ahead, no spin); zero otherwise |
+
+A NULL, removed or non-vehicle object, a number that is none, or a request the engine refuses
+(hidden, loaded on another, flying, an aircraft) gives `false` or zero.
+
+Rules and limits: a launched vehicle that meets nothing is let go after 10 s. A rigid body is let
+go when it and all moving bodies within 1000 units stood still for 0.75 s, or 12 s after it
+started. Vehicles without a body are not touched. Orders to a moving vehicle are dropped; a
+trapped person travels with it.
+
+Two cars facing each other, named `car_a` and `car_b`, sent into each other and dented where they
+hit (a startup script; raise `mymod.crash` to start):
+
+```cpp
+void OnImpact(GameObject *Car, int Sub, int User)
+{
+    float depth = OEEvent::GetFloat() * 0.04;   // change of speed, units/s
+    if (depth > 40.0) depth = 40.0;
+    OEDamage::Dent(Car, OEEvent::GetPoint(), OEEvent::GetDirection(), depth);
+}
+
+void OnCrash(GameObject *Obj, int Sub, int User)
+{
+    GameObjectList a = Game::GetGameObjects("car_a");
+    GameObjectList b = Game::GetGameObjects("car_b");
+    GameObject *first = a.GetObject(0);
+    GameObject *second = b.GetObject(0);
+    OEPhysics::Launch(first, 1000.0);           // does nothing if there is no such car
+    OEPhysics::Launch(second, 1000.0);
+}
+
+void OnLoad()
+{
+    OEEvent::Subscribe("VehicleImpact", "OnImpact");
+    OEEvent::Subscribe("mymod.crash", "OnCrash");
+}
+```
+
+## OEDamage: dents, doors and debris
+
+| Function | What it does |
+|---|---|
+| `bool Dent(v, point, direction, depth)` | bends the bodywork at a world point, `direction` into the vehicle, for the vehicle as it stands now. Wheels near a deep dent are knocked askew, and the one pushed furthest may come off and roll away (looks only). `true` if the bodywork changed |
+| `int GetDentCount(v)` | how many dents it has |
+| `bool Repair(v)` | drops the dents and the parts that were removed; `false` if there is nothing to repair |
+| `float GetDoorPush(v)` | how far the frame of its first person door is pushed towards the centre line; without such a door, the deepest dent |
+| `float GetDoorShorten(v)` | how much shorter that door opening is |
+| `bool ThrowDebris(v, point, out, strength)` | pieces, sparks, dust and breaking glass at `point`, flying towards `out`; `strength` is their change of speed (at most 2500). Looks only; a script plays its own crash sound |
+
+At most 6 dents, each at most 60 units deep; a blow within 24 units of an older dent deepens it,
+and a blow from above or below is refused. The engine does not decide that a door is jammed: read
+`GetDoorPush` / `GetDoorShorten` and apply your own limit.
+
+## OETrapped: somebody inside
+
+| Function | What it does |
+|---|---|
+| `bool Put(v, person)` | the person is inside, out of sight and out of reach; `false` if somebody is there already or the person sits in a vehicle |
+| `Person Get(v)` | who is inside; `IsValid()` is false if nobody is |
+| `bool Free(v)` | lets them out, visible, beside the person door or on a free spot beside the vehicle |
+
+It is the same state as the original `Vehicle::SetEnclosedPerson` and `HasEnclosedPerson`. The
+engine does not decide who is injured or whether a trapped person can get out: the mod does.
+
+## OEScene: people working on a vehicle together
+
+Joint scenes come from a mod's `OpenEmery/scenes.toml` ([extraction.md](extraction.md)): for
+example a firefighter with shears cutting a car door off while another helps. A small command script starts one;
+copy [examples/crashes](../../examples/crashes/README.md). The server runs the scene.
+
+| Function | What it does |
+|---|---|
+| `bool Has(scene)` | a mounted mod has a scene of this name |
+| `bool CanJoin(scene, vehicle, person)` | the person could join it now: a role is free whose equipment the person holds, the vehicle stands and has every part of the scene |
+| `bool Join(scene, vehicle, person)` | walks the person to a free role's place; the scene starts when every role is filled and in place. `false` if `CanJoin` is |
+| `bool Cancel(vehicle)` | stops the scene on the vehicle; what was already taken off stays off. `false` if there is none |
+| `bool IsRunning(vehicle)` | a scene is being joined or is running on it |
+| `bool IsDone(vehicle, scene)` | this scene was finished on it |
+| `int GetPhase(vehicle)` | the current phase, counted from 0 (also while people walk there); `-1`: no scene |
+| `bool HasPartRemoved(vehicle, part)` | the part of that name (in `parts`, case matters) is off |
+
+`vehicle` is a `GameObject*` and `person` a `Person*`. A null or removed object gives `false` or
+`-1`. A scene is cancelled when one of its people dies, is injured, loses the equipment or gets
+another order, or the vehicle moves, burns or goes away. `OEEvent` tells about it: `ScenePhase`,
+`SceneDone`, `SceneCancelled` and `SceneEvent`, with the vehicle as `GetObject()`. Whether a
+vehicle takes a scene at all (a jammed door, for example) is the mod's rule: check it before `Join`.
+
+```cpp
+    void PushActions(GameObject *Caller, Actor *Target, int childID)
+    {
+#ifdef OPENEMERY
+        Person p(Caller);
+        Vehicle veh(Target);
+        OEScene::Join("door_removal", &veh, &p);
+#endif
+    }
 ```

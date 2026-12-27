@@ -1,0 +1,53 @@
+{
+  "note": "OpenEmery extensions to the script API: rigid-body vehicles that a script launches and lets collide (docs/modding/openemery-api.md, docs/sim.md). Scripts that also run in the original guard calls with #ifdef OPENEMERY.",
+  "scopes": [
+    {
+      "kind": "namespace",
+      "name": "OEPhysics",
+      "functions": [
+        {"name": "SetBody", "returns": "bool", "params": [
+          {"type": "GameObject*", "default": null},
+          {"type": "float", "default": "0"},
+          {"type": "float", "default": "0"},
+          {"type": "float", "default": "0"},
+          {"type": "float", "default": "0"},
+          {"type": "float", "default": "0"},
+          {"type": "float", "default": "0"},
+          {"type": "float", "default": "0"}
+        ]},
+        {"name": "Launch", "returns": "bool", "params": [
+          {"type": "GameObject*", "default": null},
+          {"type": "float", "default": null}
+        ]},
+        {"name": "SetGrip", "returns": "bool", "params": [
+          {"type": "GameObject*", "default": null},
+          {"type": "float", "default": null},
+          {"type": "float", "default": null}
+        ]},
+        {"name": "Release", "returns": "bool", "params": [
+          {"type": "GameObject*", "default": null}
+        ]},
+        {"name": "HasBody", "returns": "bool", "params": [
+          {"type": "GameObject*", "default": null}
+        ]},
+        {"name": "IsMoving", "returns": "bool", "params": [
+          {"type": "GameObject*", "default": null}
+        ]},
+        {"name": "GetSize", "returns": "Vector", "params": [
+          {"type": "GameObject*", "default": null}
+        ]},
+        {"name": "ApplyImpulse", "returns": "bool", "params": [
+          {"type": "GameObject*", "default": null},
+          {"type": "const Vector&", "default": null},
+          {"type": "const Vector&", "default": null}
+        ]},
+        {"name": "GetVelocity", "returns": "Vector", "params": [
+          {"type": "GameObject*", "default": null}
+        ]},
+        {"name": "GetSpin", "returns": "Vector", "params": [
+          {"type": "GameObject*", "default": null}
+        ]}
+      ]
+    }
+  ]
+}

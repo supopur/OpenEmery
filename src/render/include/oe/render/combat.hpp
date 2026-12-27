@@ -36,6 +36,7 @@ enum class HitSurface : std::uint8_t {
     Glass,  // a window: glittering splinters and cracked glass
     Hard,   // a wall, concrete, stone: dust and chips
     Ground, // terrain, a road: a kick of dust
+    Crash,  // a vehicle threw debris, not a bullet: a shower of sparks and glass in a cloud of dust
 };
 
 // Where a person was hit (sim::event::ShotFired::hit_zone).

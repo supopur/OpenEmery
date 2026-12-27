@@ -1,0 +1,21 @@
+{
+  "note": "OpenEmery extensions to the script API: a person enclosed in a vehicle (docs/modding/openemery-api.md, docs/sim.md). Scripts that also run in the original guard calls with #ifdef OPENEMERY.",
+  "scopes": [
+    {
+      "kind": "namespace",
+      "name": "OETrapped",
+      "functions": [
+        {"name": "Put", "returns": "bool", "params": [
+          {"type": "GameObject*", "default": null},
+          {"type": "Person*", "default": null}
+        ]},
+        {"name": "Get", "returns": "Person", "params": [
+          {"type": "GameObject*", "default": null}
+        ]},
+        {"name": "Free", "returns": "bool", "params": [
+          {"type": "GameObject*", "default": null}
+        ]}
+      ]
+    }
+  ]
+}

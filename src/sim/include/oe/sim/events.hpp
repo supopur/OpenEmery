@@ -5,6 +5,7 @@
 // changed only by commands (cmd::SubscribeEvent, cmd::UnsubscribeEvent); those bound to
 // an object die with it. Handlers run only on the server.
 
+#include "oe/core/math.hpp"
 #include "oe/sim/ids.hpp"
 
 #include <cstddef>
@@ -65,6 +66,7 @@ struct ScriptEvent {
     std::string text;
     std::uint16_t depth = 0;
     PlayerId player{}; // whose click this is about; handlers run as that player (none: the game)
+    Vec3 point{}, direction{}; // VehicleImpact: where and which way, world
 };
 
 // One subscription as a view sees it.

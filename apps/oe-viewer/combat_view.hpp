@@ -1,6 +1,6 @@
 #pragma once
 // Combat in the viewer (--sim; docs/presentation.md "Combat"): what the replicated state says of
-// shots, fist hits, wounds and bleeding becomes render::CombatEffects (blood, hit effects, holes,
+// shots, fist hits, wounds, bleeding and vehicle debris becomes render::CombatEffects (blood, hit effects, holes,
 // muzzle flashes, tracers) and audio cues (shots, impacts, fights). Looks and sound only: it reads
 // the snapshot and the client's object table, and never sends anything (D-093).
 //
@@ -63,10 +63,20 @@ class CombatView {
 
     void shot(const sim::event::ShotFired& e, std::uint64_t seq, const sim::Snapshot& latest, const GameLink& link,
               const std::unordered_map<std::uint32_t, Vec3>& hands, double now);
+    // Sparks, dust and the sound of glass where a vehicle threw debris.
+    void debris(const sim::event::VehicleDebris& e, std::uint64_t seq, const sim::Snapshot& latest,
+                const GameLink& link, double now);
     void pool_under(const sim::ObjectState& person, float radius, double now);
     // 0 open ground .. 1 a street between houses, from the houses of the object table near `at`.
     float enclosure(const GameLink& link, Vec3 at);
 
+    struct Shower {
+        Vec3 point;
+        double time = 0; // simulated seconds
+    };
+    static constexpr float kShowerReach = 60;
+    static constexpr double kShowerSeconds = 0.1;
+    std::vector<Shower> showers_;
     render::CombatEffects effects_;
     render::ParticleFrame merged_;
     std::vector<audio::CombatCue> cues_;

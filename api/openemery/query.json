@@ -80,6 +80,28 @@
           {"type": "const char*", "default": "NULL"},
           {"type": "int", "default": "8"},
           {"type": "int", "default": "-1"}
+        ]},
+        {"name": "IsClearRun", "returns": "bool", "params": [
+          {"type": "const Vector&", "default": null},
+          {"type": "const Vector&", "default": null},
+          {"type": "float", "default": null},
+          {"type": "GameObject*", "default": "NULL"}
+        ]},
+        {"name": "JunctionCount", "returns": "int", "params": [
+          {"type": "const Vector&", "default": null},
+          {"type": "float", "default": null}
+        ]},
+        {"name": "Junction", "returns": "Vector", "params": [
+          {"type": "const Vector&", "default": null},
+          {"type": "float", "default": null},
+          {"type": "int", "default": null}
+        ]},
+        {"name": "RoadArmCount", "returns": "int", "params": [
+          {"type": "const Vector&", "default": null}
+        ]},
+        {"name": "RoadArm", "returns": "float", "params": [
+          {"type": "const Vector&", "default": null},
+          {"type": "int", "default": null}
         ]}
       ]
     }

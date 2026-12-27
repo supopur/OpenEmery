@@ -65,6 +65,15 @@ template <class C> void execute(C cmd) {
     execute_boxed(command_index<C>(), new C(std::move(cmd)));
 }
 
+// Whether the simulation took the last command given to execute().
+bool last_accepted();
+
+// execute(), saying whether the simulation took the command.
+template <class C> bool try_execute(C cmd) {
+    execute(std::move(cmd));
+    return last_accepted();
+}
+
 bool valid_ptr(const void* p);
 sim::ObjectId as_object(const Actor& a);
 sim::FireId as_fire(const Actor& a);

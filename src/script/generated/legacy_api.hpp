@@ -1760,6 +1760,15 @@ bool RowBool(const char*, int, const char*, bool);
 const char* RowString(const char*, int, const char*, const char*);
 }
 
+namespace OEDamage {
+bool Dent(GameObject*, const Vector&, const Vector&, float);
+int GetDentCount(GameObject*);
+bool Repair(GameObject*);
+float GetDoorPush(GameObject*);
+float GetDoorShorten(GameObject*);
+bool ThrowDebris(GameObject*, const Vector&, const Vector&, float);
+}
+
 namespace OEData {
 bool Has(GameObject*, const char*);
 void Remove(GameObject*, const char*);
@@ -1827,6 +1836,8 @@ int GetInt();
 int GetInt2();
 float GetFloat();
 const char* GetText();
+Vector GetPoint();
+Vector GetDirection();
 }
 
 namespace OEFire {
@@ -1880,6 +1891,19 @@ namespace OEAnimation {
 void Play(GameObject*, const char*, bool, float);
 bool IsOpen(GameObject*, const char*);
 bool Moving(GameObject*, const char*);
+}
+
+namespace OEPhysics {
+bool SetBody(GameObject*, float = 0, float = 0, float = 0, float = 0, float = 0, float = 0, float = 0);
+bool Launch(GameObject*, float);
+bool SetGrip(GameObject*, float, float);
+bool Release(GameObject*);
+bool HasBody(GameObject*);
+bool IsMoving(GameObject*);
+Vector GetSize(GameObject*);
+bool ApplyImpulse(GameObject*, const Vector&, const Vector&);
+Vector GetVelocity(GameObject*);
+Vector GetSpin(GameObject*);
 }
 
 namespace OEPolice {
@@ -1941,6 +1965,22 @@ bool LineOfSight(const Vector&, const Vector&);
 float DrivingDistance(GameObject*, const Vector&);
 float DrivingTime(GameObject*, const Vector&);
 GameObject* NearestByRoad(const Vector&, int, const char* = nullptr, int = 8, int = -1);
+bool IsClearRun(const Vector&, const Vector&, float, GameObject* = nullptr);
+int JunctionCount(const Vector&, float);
+Vector Junction(const Vector&, float, int);
+int RoadArmCount(const Vector&);
+float RoadArm(const Vector&, int);
+}
+
+namespace OEScene {
+bool Has(const char*);
+bool CanJoin(const char*, GameObject*, Person*);
+bool Join(const char*, GameObject*, Person*);
+bool Cancel(GameObject*);
+bool IsRunning(GameObject*);
+bool IsDone(GameObject*, const char*);
+int GetPhase(GameObject*);
+bool HasPartRemoved(GameObject*, const char*);
 }
 
 namespace OETags {
@@ -1961,6 +2001,12 @@ void CancelAll(GameObject*);
 bool IsActive(int);
 float Remaining(int);
 void SetPaused(int, bool);
+}
+
+namespace OETrapped {
+bool Put(GameObject*, Person*);
+Person Get(GameObject*);
+bool Free(GameObject*);
 }
 
 namespace OEUI {

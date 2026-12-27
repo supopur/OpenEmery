@@ -431,6 +431,11 @@ void Simulation::queue_sim_events() {
                     bus.raise({"EnteredVehicle", ev.person, ev.vehicle, 0, 0, 0.0f, {}, 0});
                 } else if constexpr (std::is_same_v<T, event::LeftVehicle>) {
                     bus.raise({"LeftVehicle", ev.person, ev.vehicle, 0, 0, 0.0f, {}, 0});
+                } else if constexpr (std::is_same_v<T, event::VehicleImpact>) {
+                    bus.raise({"VehicleImpact", ev.vehicle, ev.other, 0, 0, ev.delta_v, {}, 0, {}, ev.point,
+                               ev.direction});
+                } else if constexpr (std::is_same_v<T, event::VehicleAtRest>) {
+                    bus.raise({"VehicleAtRest", ev.vehicle, {}, ev.settled ? 1 : 0, 0, 0.0f, {}, 0});
                 }
             },
             e);

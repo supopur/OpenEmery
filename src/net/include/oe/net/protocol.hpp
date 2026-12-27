@@ -60,7 +60,9 @@ namespace oe::net {
 // 62: rotor dust at startup and touchdown in the recent effects stream.
 // 63: EnteredHouse carries an ObjectId rather than a floating point setting.
 // 64: scripts can invert a player's mouse wheel (cmd::InvertWheel, ScriptCamera::inverted_wheel).
-inline constexpr std::uint32_t kProtocolVersion = 64;
+// 65: vehicle bodies, dents, debris and joint scenes (cmd::LaunchVehicle, Snapshot::vehicle_dents,
+//     vehicle_parts, scene_actors).
+inline constexpr std::uint32_t kProtocolVersion = 65;
 inline constexpr std::uint8_t kMaxLobbySeats = 16;
 
 // One team per frozen seat. Zero is private, including between two zeroes.

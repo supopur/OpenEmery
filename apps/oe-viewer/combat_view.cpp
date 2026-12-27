@@ -58,6 +58,7 @@ audio::CombatSlot slot_of(render::HitSurface surface, bool stopped) {
 void CombatView::reset() {
     effects_.reset();
     cues_.clear();
+    showers_.clear();
     wounds_.clear();
     trails_.clear();
     last_seq_ = 0;
@@ -226,6 +227,32 @@ void CombatView::run_demo(const GameLink& link, double now) {
     cues_.push_back(impact);
 }
 
+void CombatView::debris(const sim::event::VehicleDebris& e, std::uint64_t seq, const sim::Snapshot& latest,
+                        const GameLink& link, double now) {
+    // Two vehicles often throw at the one place they met: one shower for both.
+    std::erase_if(showers_, [&](const Shower& s) { return std::abs(latest.time - s.time) > kShowerSeconds; });
+    if (std::ranges::any_of(showers_,
+                            [&](const Shower& s) { return render::length(e.point - s.point) <= kShowerReach; })) {
+        return;
+    }
+    showers_.push_back({e.point, latest.time});
+    render::ShotEffect s;
+    s.surface = render::HitSurface::Crash;
+    s.impact = e.point;
+    s.normal = render::normalize(Vec3{e.out.x, e.out.y, 0});
+    s.muzzle = e.point + s.normal * 100.0f;
+    s.ground = link.ground_height(e.point.x, e.point.y);
+    s.seed = hash32(seq);
+    effects_.impact(s, now);
+    audio::CombatCue glass;
+    glass.kind = audio::CombatCue::Kind::Impact;
+    glass.position = e.point;
+    glass.impact = audio::CombatSlot::Glass;
+    glass.delay = 0.06f;
+    glass.seed = s.seed;
+    cues_.push_back(glass);
+}
+
 void CombatView::update(const sim::Snapshot& latest, const GameLink& link,
                         const std::unordered_map<std::uint32_t, Vec3>& hands, const Scene& scene,
                         std::uint32_t width, std::uint32_t height) {
@@ -247,6 +274,8 @@ void CombatView::update(const sim::Snapshot& latest, const GameLink& link,
         newest = std::max(newest, n.seq);
         if (const auto* e = std::get_if<sim::event::ShotFired>(&n.event)) {
             shot(*e, n.seq, latest, link, hands, now);
+        } else if (const auto* thrown = std::get_if<sim::event::VehicleDebris>(&n.event)) {
+            debris(*thrown, n.seq, latest, link, now);
         } else if (const auto* f = std::get_if<sim::event::FistHit>(&n.event)) {
             if (const sim::ObjectState* victim = latest.find(f->victim)) {
                 audio::CombatCue blow;

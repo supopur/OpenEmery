@@ -254,7 +254,8 @@ void CombatEffects::add_hole(const ShotEffect& s, double time) {
         }
         return;
     }
-    if (!settings_.decals || settings_.max_holes == 0 || s.surface == HitSurface::None) {
+    if (!settings_.decals || settings_.max_holes == 0 || s.surface == HitSurface::None ||
+        s.surface == HitSurface::Crash) {
         return;
     }
     Mark& m = place(holes_, settings_.max_holes);
@@ -537,6 +538,36 @@ void CombatEffects::add_burst(const Burst& b, const FireView& view, double time)
         }
         break;
     }
+    case HitSurface::Crash:
+        // `n` points out of the struck side; most of it is squeezed out sideways and up.
+        if (Pending* p = burst(ParticleKind::Spark, seed ^ 13u, 70, d, ia, 0.09f, 0.55f)) {
+            set4(p->e.origin, s.impact, 14);
+            set4(p->e.velocity, n * 90 + Vec3{0, 0, 150}, 420);
+            set4(p->e.accel, 0, 0, kGravity, 0.4f);
+            set4(p->e.shape, 2.6f, 1.2f, 0.55f, 0);
+            set4(p->e.color0, Vec3{1.0f, 0.80f, 0.45f} * 12, 0);
+            set4(p->e.color1, Vec3{1.0f, 0.32f, 0.06f} * 2, 0);
+            p->e.extra[2] = 0.022f;
+        }
+        if (Pending* p = burst(ParticleKind::Debris, seed ^ 14u, 90, d, ia, 0.08f, 0.9f)) {
+            set4(p->e.origin, s.impact, 16);
+            set4(p->e.velocity, n * 60 + Vec3{0, 0, 140}, 260);
+            set4(p->e.accel, 0, 0, kGravity, 0.2f);
+            set4(p->e.shape, 1.3f, 1.3f, 0.9f, 0);
+            set4(p->e.color0, Vec3{0.80f, 0.86f, 0.88f}, 0.9f);
+            set4(p->e.color1, Vec3{0.80f, 0.86f, 0.88f}, 0.5f);
+            p->e.extra[1] = 12;
+        }
+        if (Pending* p = burst(ParticleKind::Smoke, seed ^ 15u, 12, d, ia, 0.12f, 1.8f)) {
+            set4(p->e.origin, s.impact, 18);
+            set4(p->e.velocity, n * 30 + Vec3{0, 0, 26}, 60);
+            set4(p->e.accel, 0, 0, 6, 2);
+            set4(p->e.shape, 14, 58, 1.8f, 0);
+            set4(p->e.color0, Vec3{0.50f, 0.48f, 0.45f}, 0.34f);
+            set4(p->e.color1, Vec3{0.55f, 0.54f, 0.52f}, 0);
+            p->e.misc[3] = bits(kFlagBurst | kFlagTexB);
+        }
+        break;
     case HitSurface::None:
         break;
     }

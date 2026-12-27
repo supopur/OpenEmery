@@ -16,6 +16,7 @@
 #include "oe/codec/legacy/vehicle_sizes.hpp"
 #include "oe/codec/legacy/soundtracks.hpp"
 #include "oe/codec/legacy/xml.hpp"
+#include "oe/codec/native/scene.hpp"
 #include "oe/core/parallel.hpp"
 #include "oe/core/text.hpp"
 #include "oe/model/vehicle_type.hpp"
@@ -87,6 +88,30 @@ namespace vt = model::vehicle_type;
 // An entry point that takes every kind of vehicle.
 bool any_vehicle(const Entry& e) {
     return e.vehicle_type == 0 || e.vehicle_type == static_cast<std::uint32_t>(vt::kAllSquadVehicles);
+}
+
+// The mods' joint scenes (docs/sim.md "Joint scenes"), lowest first; none without a file.
+std::vector<model::SceneDef> load_scenes(const vfs::Vfs& vfs, std::vector<std::string>& notes) {
+    const std::string name(codec::native::kSceneFile);
+    const auto warn = [&](const std::string& text) {
+        std::fprintf(stderr, "warning: %s\n", text.c_str());
+        notes.push_back("warning: " + text);
+    };
+    const std::vector<vfs::LayerFile> files = vfs.read_layers(name);
+    std::vector<codec::native::SceneLayer> layers;
+    for (const vfs::LayerFile& file : files) {
+        const std::string where = file.folder + "/" + name;
+        if (!file.data) {
+            warn(where + ": " + file.data.error().message);
+            continue;
+        }
+        layers.push_back({where, {reinterpret_cast<const char*>(file.data->data()), file.data->size()}});
+    }
+    codec::native::SceneFile read = codec::native::read_scenes(layers);
+    for (const std::string& warning : read.warnings) {
+        warn(warning);
+    }
+    return std::move(read.scenes);
 }
 
 const std::vector<std::string>& compat_list(const model::CompatRules& rules, const char* key) {
@@ -408,6 +433,25 @@ void load_command_scripts(const vfs::Vfs& vfs, const ServerOptions& options, Ses
                   "loaded in %.0f ms",
                   files, *preprocessed, session.scripts->commands().size(), failed, ms);
     session.notes.push_back(line);
+}
+
+// The mods' startup scripts: every file directly in Scripts/OpenEmery/ (docs/modding/openemery-api.md
+// "Startup scripts"), in the order the mounted files list them. The original engine never looks there.
+void load_startup_scripts(const vfs::Vfs& vfs, Session& session) {
+    constexpr std::string_view kFolder = "scripts/openemery/";
+    for (const auto& path : vfs.list()) {
+        const std::string folded = lower_ascii(path);
+        if (!folded.starts_with(kFolder) || !folded.ends_with(".script") ||
+            folded.find('/', kFolder.size()) != std::string::npos) {
+            continue;
+        }
+        if (const auto id = session.scripts->load(path)) {
+            session.startup_scripts.push_back(*id);
+        } else {
+            session.notes.push_back("startup script " + path + ": " + id.error().message);
+        }
+    }
+    session.run_startup_scripts();
 }
 
 // ServerOptions::random_seed: what this game's random choices start from.
@@ -1034,6 +1078,7 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     }
     session->simulation = std::make_unique<sim::Simulation>(*map, setup);
     sim::Simulation& sim = *session->simulation;
+    sim.set_scenes(load_scenes(vfs, session->notes));
     sim.declare_config(load_mod_config(vfs, options.config_dir, [&](const std::string& text) {
         session->notes.push_back(text);
         options.log("server: " + text);
@@ -1104,8 +1149,21 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
                 session->notes.push_back("mission " + mission->name + ": " + mission->script);
             }
         }
+        load_startup_scripts(vfs, *session);
+        // Test aid (ServerOptions::script_events): after the startup scripts have subscribed.
+        for (const ScriptEventRequest& request : options.script_events) {
+            sim.execute(sim::cmd::RaiseEvent{request.name, {}, {}, request.user, 0, 0.0f, request.text, 1.0f});
+        }
     }
     return session;
+}
+
+void Session::run_startup_scripts() {
+    for (const script::ScriptId id : startup_scripts) {
+        if (const auto started = scripts->run_on_load(id); !started) {
+            notes.push_back("startup script " + std::string(scripts->path(id)) + ": " + started.error().message);
+        }
+    }
 }
 
 } // namespace oe::server

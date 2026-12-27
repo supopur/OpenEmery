@@ -1495,7 +1495,7 @@ bool set_beacon(LightState& l, const cmd::SetBeacon& c, double now) {
 
 void Simulation::apply(const CommandMessage& msg) {
     if (apply_equipment(msg) || apply_violence(msg) || apply_arrest(msg) || apply_ladder(msg) || apply_water_air(msg) ||
-        apply_physics(msg) || apply_sounds(msg) || apply_data(msg) || apply_tags(msg) || apply_timers(msg) ||
+        apply_physics(msg) || apply_vehicle(msg) || apply_scene(msg) || apply_sounds(msg) || apply_data(msg) || apply_tags(msg) || apply_timers(msg) ||
         apply_events(msg) || apply_script_ui(msg) || apply_freeplay(msg) || apply_callouts(msg) || apply_weather(msg) || apply_look(msg) ||
         apply_presentation(msg) || apply_mission(msg) || apply_fleet(msg)) {
         return;
@@ -2474,6 +2474,11 @@ void Simulation::apply(const CommandMessage& msg) {
                     world_.set_prototype(s, c.prototype);
                     world_.set_model(s, {});
                     adopt_prototype(c.object, c.prototype);
+                    std::erase_if(dents_, [&](const VehicleDents& d) { return d.id == c.object; }); // another body
+                    release_vehicle_body(c.object);
+                    if (!scene_runs_.empty() || !scene_parts_.empty() || !scenes_done_.empty()) {
+                        forget_scene_vehicle(c.object);
+                    }
                 }
             } else if constexpr (std::is_same_v<T, cmd::ChangeModel>) {
                 if (system_only() && check(c.object) && !c.model.empty()) {
@@ -3832,6 +3837,9 @@ void Simulation::remove_object(ObjectId id) {
             }
         }
     }
+    if (!scene_runs_.empty() || !scene_parts_.empty() || !scenes_done_.empty()) {
+        forget_scene_vehicle(id);
+    }
     set_in_pathfinder(id, false);
     walk_obstacles_.erase(id.value);
     world_.remove(id);
@@ -4245,6 +4253,7 @@ bool Simulation::start_action(Mover& m, Action& a) {
     case Action::Type::ContaminationByObject:
     case Action::Type::Wait:
     case Action::Type::TurnTo:
+    case Action::Type::Scene:
         return true;
     case Action::Type::RotateTarget:
         return world_.exists(a.other);
@@ -7519,6 +7528,9 @@ void Simulation::update(Mover& m) {
     case Action::Type::ExecuteCommand:
         finish_action(m, true);
         break;
+    case Action::Type::Scene: // scene.cpp ends it
+        m.speed = 0;
+        break;
     }
 }
 
@@ -8465,7 +8477,8 @@ void Simulation::remember_fire_events() {
         }
         const bool combat = std::holds_alternative<event::ShotFired>(e) || std::holds_alternative<event::FistHit>(e) ||
                             std::holds_alternative<event::PersonInjured>(e) ||
-                            std::holds_alternative<event::PersonDied>(e);
+                            std::holds_alternative<event::PersonDied>(e) ||
+                            std::holds_alternative<event::VehicleDebris>(e);
         if (combat) {
             recent_combat_events_.push_back({++event_seq_, e});
         }
@@ -8652,6 +8665,9 @@ void Simulation::tick() {
     update_traffic_controls();
     const bool scan_fires = tick_ % scan_ticks() == 0;
     for (auto& m : movers) {
+        if (!bodies_.empty() && vehicle_body_moving(m.id)) {
+            continue; // vehicle_body.cpp moves it
+        }
         if (scan_fires && m.actions.empty() && m.speed == 0 && !m.sustained) {
             auto_extinguish(m);
         }
@@ -8779,7 +8795,9 @@ void Simulation::tick() {
     {
         const auto t3 = Clock::now();
         physics_events_.clear();
+        update_vehicle_bodies(); // after the driving code, which stops idle vehicles
         physics_.update(world_, terrain_, dt_, physics_events_);
+        take_vehicle_impacts();
         for (const auto& e : physics_events_.physics) {
             events_.push_back(e);
         }
@@ -8788,6 +8806,9 @@ void Simulation::tick() {
         }
         stats_.bodies = static_cast<std::uint32_t>(physics_.body_count());
         stats_.physics_ms = ms_since(t3);
+    }
+    if (!scene_runs_.empty()) {
+        update_scenes(); // after fire and persons: who is hurt no longer helps
     }
     take(stats_.fire_ms_unused);
     update_behaviour();
@@ -9162,6 +9183,8 @@ void Simulation::write_snapshot(Snapshot& out) const {
     }
     std::sort(out.blood.begin(), out.blood.end(),
               [](const BloodState& a, const BloodState& b) { return a.id < b.id; });
+    out.vehicle_dents = dents_;
+    write_scenes(out);
     // Children scripts switched (in id order: anims_ is a map).
     auto& children = out.child_states.refill();
     children.clear();

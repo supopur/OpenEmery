@@ -122,6 +122,9 @@ public:
     // other calls (KH's free play: 9 s in a Debug build), so this one has its own time
     // limit of two minutes (none if the host's limit is 0).
     Result<void> start_mission(std::string_view path);
+    // The second half of start_mission for a script already loaded: calls its global OnLoad()
+    // (none is fine) under the same time limit. Startup scripts run it again on every map.
+    Result<void> run_on_load(ScriptId id);
 
     // A campaign mission (docs/sim.md "Missions"): loads the script, makes the simulation's
     // mission active and calls Start() on its MissionScript objects, with the same time

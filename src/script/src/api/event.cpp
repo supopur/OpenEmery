@@ -181,6 +181,14 @@ const char* GetText() {
     return current_event().text.c_str();
 }
 
+Vector GetPoint() {
+    return bridge::vec_to_legacy(current_event().point);
+}
+
+Vector GetDirection() {
+    return bridge::vec_to_legacy(current_event().direction);
+}
+
 } // namespace OEEvent
 } // namespace oe::legacy_api
 

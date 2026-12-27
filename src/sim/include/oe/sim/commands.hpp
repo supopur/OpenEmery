@@ -1147,6 +1147,71 @@ struct ExplosionForce {
     float radius = 0;
     float speed = 0;
 };
+// --- Vehicle bodies and damage (vehicle_body.hpp, docs/sim.md "Vehicle bodies"). The game only.
+// Lengths are world units, speeds units per second. A refused command changes nothing.
+
+// Registers the vehicle as a body and stops it. A value <= 0 is worked out from the vehicle.
+// `crumple_ends`, `crumple_sides`: how far the front and rear and the two sides give way (0 to 45,
+// at most a quarter of the length or width): the rigid body is this much smaller there. With the
+// depth of the dents to come, dented vehicles touch.
+struct SetVehicleBody {
+    ObjectId object;
+    float length = 0, width = 0, height = 0, mass = 0, centre_height = 0;
+    float crumple_ends = 0, crumple_sides = 0;
+};
+// Drives straight along its heading, on the ground, at constant speed (0 to 2500), ignoring roads
+// and orders, until it is about to touch another body, a standing vehicle (which is then given a
+// body and shoved) or something higher than a kerb. Moving traffic is ignored. It gets a default
+// body if it has none.
+struct LaunchVehicle {
+    ObjectId object;
+    float speed = 0;
+};
+// How hard the tyres of its rigid body hold, units/s2 (0, 0: not at all).
+struct SetVehicleGrip {
+    ObjectId object;
+    float along = 0, across = 0;
+};
+// Back to ordinary driving, now.
+struct ReleaseVehicleBody {
+    ObjectId object;
+};
+// Bends the bodywork: `point` and `direction` (into the vehicle) in the world, for the vehicle as
+// it stands now.
+struct DentVehicle {
+    ObjectId object;
+    Vec3 point;
+    Vec3 direction;
+    float depth = 0;
+};
+// Drops dents and removed parts.
+struct RepairVehicle {
+    ObjectId object;
+};
+// Pieces fly off at `point` towards `out`. `strength`: their change of speed.
+struct ThrowDebris {
+    ObjectId object;
+    Vec3 point;
+    Vec3 out;
+    float strength = 0;
+};
+// The trapped person gets out, visible, on a free spot beside the vehicle.
+struct FreeEnclosedPerson {
+    ObjectId vehicle;
+};
+
+// --- Joint scenes (scene.hpp, docs/sim.md "Joint scenes") ---
+// The person takes a free role of the scene on the vehicle that its equipment fits: it walks to
+// the role's place and waits for the others. The person's owner or the game.
+struct JoinScene {
+    ObjectId object; // the person
+    std::string scene{};
+    ObjectId vehicle{};
+};
+// Calls off the scene on a vehicle. The game, or whoever commands one of those helping.
+struct CancelScene {
+    ObjectId vehicle;
+};
 
 // --- Script sounds and messages (sounds.hpp, docs/sim.md "Script sounds and messages"). The
 // game only. A command naming a sound that has ended changes nothing: scripts keep old handles.
@@ -1681,7 +1746,9 @@ using CommandTypes = detail::TypeList<
     cmd::SetSpawnPointEnabled, cmd::WaterOrder, cmd::AerialOrder, cmd::RotateTarget, cmd::SetWaitingPointActive,
     cmd::SetAtmosphere, cmd::FlashNow, cmd::MissionInput, cmd::SetHighlight, cmd::SetMessageGroup,
     cmd::HealPerson, cmd::SetCurrentPathSpeed, cmd::ContaminationArea, cmd::Expose, cmd::ContaminationByObject, cmd::SetLook,
-    cmd::InvertWheel>;
+    cmd::InvertWheel,
+    cmd::SetVehicleBody, cmd::LaunchVehicle, cmd::SetVehicleGrip, cmd::ReleaseVehicleBody, cmd::DentVehicle,
+    cmd::RepairVehicle, cmd::ThrowDebris, cmd::FreeEnclosedPerson, cmd::JoinScene, cmd::CancelScene>;
 
 // A command: one of the alternatives of CommandTypes. Works like a std::variant of them
 // (index(), get_if, holds, get, visit), except that its code lives in commands.cpp.

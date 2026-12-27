@@ -210,6 +210,7 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
         options.blue_lights_full_response = lan.blue_lights_full_response;
         options.traffic = traffic;
         options.log_orders = log_orders_;
+        options.script_events = script_events_;
         options.script_report = script_report_;
         options.script_calls = script_calls_;
         options.script_calls_all = script_calls_all_;
@@ -1542,9 +1543,24 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
                     }
                 }
             }
-            switches.enabled_attachments = enabled_atts;
-            switches.disabled_attachments = disabled_atts;
         }
+        // Lamps on a part taken off the vehicle are out.
+        if (!latest.vehicle_parts.empty()) {
+            const auto gone = std::ranges::lower_bound(latest.vehicle_parts, id, {}, &sim::VehicleParts::id);
+            if (gone != latest.vehicle_parts.end() && gone->id == id) {
+                const std::size_t count = std::min(o.parts.size(), o.prototype->parts.size());
+                for (const sim::RemovedPart& removed : gone->parts) {
+                    for (std::size_t p = 0; p < count; ++p) {
+                        const auto& part = o.prototype->parts[p];
+                        if (!part.attachment.empty() && is_removed(removed, o.parts[p], part)) {
+                            disabled_atts.push_back(part.attachment);
+                        }
+                    }
+                }
+            }
+        }
+        switches.enabled_attachments = enabled_atts;
+        switches.disabled_attachments = disabled_atts;
         switches.object = id.value;
         switches.burn_state = static_cast<std::uint8_t>(1u << o.burnt);
         if (o.prototype->light_setup && std::find(selected_.begin(), selected_.end(), id) != selected_.end()) {
@@ -1602,6 +1618,10 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
                 }
             }
         }
+        if (!is_vehicle(id) && !latest.scene_actors.empty()) {
+            person.acting = scene_actor(latest, previous, id, light_time_);
+            person.time = light_time_;
+        }
         const float seen_px = cut_.pixels({world.m[0][3], world.m[1][3], world.m[2][3]},
                                           is_vehicle(id) ? kVehicleRadius : kPersonRadius, kShadowReach);
         // Wheels roll by the distance driven and steer by how sharply the vehicle turns, where it shows.
@@ -1644,6 +1664,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
                 wheel_state = &w;
             }
         }
+        float roof_snow = 0;
         if (is_vehicle(id)) {
             // Snow on the roof (the simulation's value, replicated); tracks where it drives in snow.
             float roof = 0.0f;
@@ -1655,6 +1676,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
                     roof = static_cast<float>(at->amount) / 255.0f;
                 }
             }
+            roof_snow = roof;
             for (const auto& part : placed[i].parts) {
                 scene.instances.set_snow(part.id, roof);
             }
@@ -1705,6 +1727,39 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
                 box.rotation.m[row][col] = world.m[row][col];
             }
         }
+        // Bent bodywork; at the blow itself, the dent waits until the cars are drawn touching.
+        dents_.clear();
+        if (is_vehicle(id)) {
+            const auto& bent = view.alpha < 0.5f ? previous.vehicle_dents : latest.vehicle_dents;
+            const auto of = std::ranges::lower_bound(bent, id, {}, &sim::VehicleDents::id);
+            if (of != bent.end() && of->id == id) {
+                for (const sim::Dent& d : of->dents) {
+                    dents_.push_back({d.point, d.direction, d.depth});
+                }
+            }
+            if (!dents_.empty() || !scene.dented_meshes.empty()) {
+                stream.dent_object(scene, id.value, dents_);
+            }
+        }
+        if (is_vehicle(id)) {
+            loose_wheels_.next_vehicle(id.value, placed[i], dents_, world, *link_,
+                                       static_cast<float>(anim_dt_ms / 1000));
+        }
+        removals_.clear();
+        roofs_.next_vehicle();
+        if (!latest.vehicle_parts.empty() && is_vehicle(id)) {
+            const auto gone = std::ranges::lower_bound(latest.vehicle_parts, id, {}, &sim::VehicleParts::id);
+            if (gone != latest.vehicle_parts.end() && gone->id == id) {
+                const auto was =
+                    std::ranges::lower_bound(previous.vehicle_parts, id, {}, &sim::VehicleParts::id);
+                const bool known = was != previous.vehicle_parts.end() && was->id == id;
+                removals_.pose(*gone, known ? &*was : nullptr, placed[i], light_time_);
+                if (stream.gpu()) {
+                    roofs_.prepare(renderer, *stream.gpu(), scene, stream, placed[i], *gone,
+                                   known ? &*was : nullptr, dents_, light_time_);
+                }
+            }
+        }
         std::optional<Mat4> held_hand;
         for (const auto& part : placed[i].parts) {
             bool shown = part.burn_visible && (part.child < 0 || part.child_on);
@@ -1718,7 +1773,25 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
                 shown = shown && part.burn_visible;
                 scene.instances.set_visible(part.id, shown);
             }
-            if (children && part.morph_assets && seen_px > 0) {
+            // Taken off: drawn where it was put, shut, and no longer part of the car's pick box.
+            const auto part_index = static_cast<std::size_t>(&part - placed[i].parts.data());
+            const Mat4* off = removals_.world(part_index);
+            if (!off) {
+                off = roofs_.world(part_index);
+            }
+            if (const Mat4* wheel = is_vehicle(id) ? loose_wheels_.world(part) : nullptr) { // rolling away
+                scene.instances.set_transform(part.id, *wheel * render::translation(part.hub * -1.0f) * part.offset);
+                continue;
+            }
+            if (off) {
+                if (part.morph_assets && stream.gpu() && scene.animated_meshes.contains(part.id)) {
+                    scene.instances.set_mesh(part.id, stream.gpu()->model(*part.model).mesh);
+                    scene.release_pose(renderer, part.id);
+                }
+                scene.instances.set_transform(part.id, *off * part.offset);
+                continue;
+            }
+            if (children && part.morph_assets && seen_px > 0 && !roofs_.cut(part_index)) {
                 for (const auto& motion : children->doors) {
                     if (part.attachment != motion.attachment &&
                         !(part.door && motion.attachment == "door:" + std::to_string(part.door)))
@@ -1731,6 +1804,9 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
                                    ? wheel_turn(part, steer_angle(part, wheel_state->base, wheel_state->bend),
                                                 wheel_state->rolled) * part.offset
                                    : part.offset;
+            if (part.wheel && !dents_.empty()) { // a wheel is pushed in and knocked askew, not bent
+                local = render::dented_wheel(dents_, part.hub) * local;
+            }
             if (children && part.tracks) {
                 for (const auto& track : *part.tracks) {
                     const auto joint = std::ranges::find(children->joints, track.channel, &sim::JointPose::channel);
@@ -1773,6 +1849,20 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
                 include_pick_box(*part_bounds, part.model->render.bounds, local);
             }
         }
+        // Something heavy is carried with both hands: the tool is not drawn meanwhile.
+        if (held_hand && person.acting && latest.animation_names &&
+            person.acting->clip < latest.animation_names->size()) {
+            const std::string_view clip = (*latest.animation_names)[person.acting->clip];
+            // They lift or carry with both hands (`dragheavyobj`, `walkinjured`).
+            const auto has = [&](std::string_view part) {
+                return !std::ranges::search(clip, part, [](char a, char b) {
+                            return (a >= 'A' && a <= 'Z' ? static_cast<char>(a - 'A' + 'a') : a) == b;
+                        }).empty();
+            };
+            if (has("heavyobj") || has("injured")) {
+                held_hand.reset();
+            }
+        }
         if (held_hand) {
             if (b->equipment)
                 hose_hands_[id.value] = render::transform_point(*held_hand, {0, 0, 0});
@@ -1788,6 +1878,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
                 hold(stream, scene, id, held, *held_hand);
             }
         }
+        roofs_.place(scene, roof_snow);
         if (update_box) {
             if (bounds.min.x > bounds.max.x) {
                 // A placeholder for a unit whose model could not be loaded.
@@ -1810,6 +1901,10 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
             it->second.seen = false;
             ++it;
         }
+    }
+    loose_wheels_.end_frame();
+    if (!roofs_.empty() && stream.gpu()) {
+        roofs_.end_frame(renderer, *stream.gpu(), scene, stream);
     }
     // Hands that no longer hold anything (or are gone): their equipment hidden for reuse.
     for (auto it = held_.begin(); it != held_.end();) {
@@ -1837,6 +1932,8 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     update_route_overlay(renderer, scene, latest);
     fire_.update(latest, stream, scene, hose_hands_);
     combat_.update(latest, *link_, hose_hands_, scene, width, height);
+    debris_view_.update(previous, latest, view.alpha < 0.5f ? previous : latest, *link_, stream, scene, renderer,
+                        static_cast<float>(anim_dt_ms / 1000));
     hose_hands_.clear();
     gather_target_parts(stream);
 }
@@ -2061,15 +2158,50 @@ std::optional<Mat4> SimView::animate_part(drivers::Renderer& renderer, Scene& sc
     in.police = (pose.bits & sim::kPosePolice) != 0;
     in.variant = state.id.value;
     in.activity = person_activity(state);
-    if (state.animation && snapshot.animation_names && state.animation < snapshot.animation_names->size()) {
+    if (context.acting) { // stands to it: the clip below, or the idle that fits what it holds
+        in.speed = 0;
+        in.activity = render::PersonActivity::None;
+    } else if (state.animation && snapshot.animation_names && state.animation < snapshot.animation_names->size()) {
         const auto& name = (*snapshot.animation_names)[state.animation];
         if (pose.bits & sim::kPoseActionClip) in.action_clip = name;
         else in.scripted = name;
     }
     in.anim_serial = pose.anim_serial;
     const ClipLookup lookup(mc, clip_playback_);
-    const render::PersonFrame f = pa.animator.update(
+    render::PersonFrame f = pa.animator.update(
         in, render::PoseCounters{pose.shots, pose.blows, pose.hits, pose.throws}, dt_ms, lookup);
+    bool in_scene = false;
+    if (const sim::SceneActor* acting = context.acting) {
+        f.upper = {};
+        f.aim_upper = false;
+        const auto* names = snapshot.animation_names.get();
+        const std::string_view name = acting->clip && names && acting->clip < names->size()
+                                          ? std::string_view{(*names)[acting->clip]}
+                                          : std::string_view{};
+        if (const ClipRef* clip = lookup.find(name)) {
+            // Every client samples by the simulation's clock, so a crew stays in step.
+            const double elapsed = std::max(0.0, (context.time - acting->start) * 1000.0);
+            const double played = elapsed * lookup.clip_speed(name);
+            const double time_ms = lookup.clip_loops(name) && clip->duration_ms > 0
+                                       ? std::fmod(played, clip->duration_ms)
+                                       : std::min(played, clip->duration_ms);
+            if (pa.scene_start != acting->start || pa.scene_clip != name) {
+                const bool was = pa.scene_start >= 0;
+                pa.scene_from = was ? std::string_view{pa.scene_clip} : f.body.name;
+                pa.scene_from_ms = was ? pa.scene_ms : f.body.time_ms;
+                pa.scene_clip = name;
+                pa.scene_start = acting->start;
+            }
+            pa.scene_ms = time_ms;
+            f.body = {name, time_ms};
+            f.fade_from = {pa.scene_from, pa.scene_from_ms};
+            f.fade = static_cast<float>(std::min(1.0, elapsed / render::PersonAnimator::kFadeMs));
+            in_scene = true;
+        }
+    }
+    if (!in_scene) {
+        pa.scene_start = -1;
+    }
     const ClipRef* body = lookup.find(f.body.name);
     if (!body) {
         return unposed();

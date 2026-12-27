@@ -26,6 +26,11 @@ add_library(oe_render
   src/overlays.cpp
   src/fire.cpp
   src/combat.cpp
+  src/dents.cpp
+  src/removed_part.cpp
+  src/roof_cut.cpp
+  src/crash_debris.cpp
+  src/loose_wheel.cpp
   src/ui.cpp
   src/lights.cpp
   src/beacons.cpp

@@ -1578,6 +1578,147 @@ explicit activation. Map scenery, decks and houses lack automatic collision bodi
 `ReplacePhysicsObject` and `GetPhysicsAngularVelocity` are pending. Sleeping bodies make no contacts, so
 `HasPhysicsCollision` is false for a body at rest.
 
+### Vehicle bodies
+
+Any number of ground vehicles driven straight at speed and handed to rigid bodies as they touch
+(`vehicle_body.hpp`, `src/sim/src/vehicle_body.cpp`). The engine does the physics; who crashes, how
+fast, and what a blow means (injury, trapped people, wrecks, sounds) are scripts'
+([modding/openemery-api.md](modding/openemery-api.md), `OEPhysics`). All numbers are **choices to tune**
+(`VehicleBodyRules`); nothing here is taken from the original. All commands are the game's own.
+
+| Command | Does |
+|---|---|
+| `SetVehicleBody` | registers the vehicle and stops it; length, width, height, mass, centre of mass, `crumple_ends`, `crumple_sides` (values <= 0 are worked out) |
+| `LaunchVehicle` | drives straight along its heading at a constant speed (0 to 2500, 144 km/h), ignoring roads and orders; registers a default body if needed |
+| `SetVehicleGrip` | how hard the tyres hold along and across the wheels (default 640 and 1000 units/s2; 0, 0: not at all) |
+| `ReleaseVehicleBody` | back to ordinary driving at once |
+
+- **States:** registered (stands or drives by orders), launched, dynamic (a rigid body). While launched
+  or dynamic a vehicle's orders are dropped, its heading follows the body and a trapped person goes
+  with it.
+- **What gets hit:** every registered vehicle, moving or not, and every other ground vehicle that stands
+  there: visible, not loaded, not in the air, with collision, speed 0 and no order to move. Such a parked
+  car or old wreck is given a default body the tick before it would be touched and is shoved, released and
+  reported like the others (a scene on it is cancelled). Unregistered vehicles that are on their way are
+  never touched. Only vehicles near a launched or dynamic body are tested.
+- **Refused:** a missing object, not a vehicle, aircraft, hidden or unplaced, loaded on another, not on
+  the ground (bodies), a bad number, launching one that is still rolling.
+- **Size and mass:** length and width default to the footprint. Height is the top of the prototype's
+  collision shapes, without any 62 units times width / 83 for a wider vehicle (40 to 250); only the
+  shapes the simulation was given count (the prototypes the map places). Mass is length x width x height
+  at the density that makes a 180 x 83 x 62 car 1400 kg (600 to 20000 kg). Centre of mass at 22/62 of
+  the height. `crumple_ends` and `crumple_sides` (0 to 45, at most a quarter of the length or width) shrink the rigid
+  body at front and rear and at the sides: with the depth of the dents to come, dented cars touch instead of
+  leaving a gap. Only shrink what will be struck: two narrow bodies meeting head-on slide past each other.
+- **Hand over:** a launched or dynamic vehicle looks 2 ticks ahead. It and whatever vehicle it would
+  overlap become dynamic bodies with their speeds; a launched one also when it would run into a static
+  obstacle more than 25 units high. Obstacles within 1900 units of a new body become fixed boxes, shared
+  between bodies and removed with the last that needs them. Bridge decks do not: the bodies rest on the
+  terrain. About 62.5 units are a metre, but `physics.cpp` counts a unit as a centimetre, so gravity is
+  1.6 times too strong at this scale. The bodies hardly rub on the ground (friction 0.01).
+- **Tyres:** once it touched something (or after 0.3 s), each of the four wheels of an upright vehicle
+  pushes against its motion over the ground, up to the grip (1 g is 613 units/s2). On its side or roof
+  there are no tyres and friction is 0.4.
+- **Blows:** `event::VehicleImpact` for every contact of a dynamic vehicle with another or with scenery
+  (not the ground) in a tick in which its velocity changed by 60 or more: the other vehicle (none for
+  scenery), a point on its bodywork and the direction into it, both in the world for where it stands at
+  the end of the tick, and `delta_v`. A blow from above or below has a zero direction. The event is not
+  replicated.
+- **Letting go:** a dynamic body is released when it and all dynamic bodies within 1000 units stood
+  (below 10 units/s) for 0.75 s, or 12 s after it became one. A launched vehicle that meets nothing is
+  stopped and released after 10 s. Each raises `event::VehicleAtRest` (`settled` false when time ran
+  out). Released vehicles stand where they came to lie and have no body. Removing, hiding, loading or
+  changing the prototype of a vehicle drops its body silently.
+
+### Vehicle damage
+
+`src/sim/src/vehicle_damage.cpp`; values **choices to tune**.
+
+- `DentVehicle` (world point, direction, depth) bends the body: the point moves onto the side the blow
+  came through (from sill to window height), depth is clamped to 0..60. A blow within 24 units of an
+  older dent deepens it; at most 6 per vehicle. `Snapshot::vehicle_dents` sends them to every client
+  (presentation.md "Dents"). They stay until `RepairVehicle`, removal or a new prototype.
+- `RepairVehicle` also puts back parts a scene took off and forgets the scenes done.
+- `ThrowDebris` (point, direction out, change of speed up to 2500) raises `event::VehicleDebris`, which
+  reaches clients in `Snapshot::recent_combat_events`.
+- `Simulation::door_crush` says what the dents did to the first door of use Person: the opening runs 62
+  units backwards from the door's position, from 0.2 to 0.75 of the body's height; a grid of 6 x 4 points
+  on that side of the undamaged box goes through the dent maths of the picture (`model::dented_point`).
+  `push` is how far towards the centre line, `shorten` how much shorter. Without a person door, `push`
+  is the deepest dent. When that counts as jammed is a script's rule.
+- `FreeEnclosedPerson` takes the trapped person out, visible: beside the person door (70 units out, 130
+  where a door fell beside the vehicle), else on a free side of the vehicle. Legacy `UseShears` works
+  independently of it.
+
+### Clear runs
+
+For a script that sends a vehicle straight somewhere (`src/sim/src/clear_run.cpp`; `OEQuery`):
+
+- `clear_run(from, to, width, ignore)`: a strip up to 2000 wide and 20000 long is free of walls and
+  large objects (more than 25 units high), standing vehicles (but `ignore`), slopes above 0.12, water,
+  off-map ground and bridge decks. It asks about ground, not roads.
+- `road_junctions(centre, radius)`: road nodes with three or more arms, nearest first, at most 64.
+- `road_arms(at)`: headings of the streets leaving the road node nearest to `at`, at most 8.
+
+The same map and query give the same answer.
+
+### Joint scenes
+
+Several people work on a vehicle in step: walk to places around it, start together and play clips
+through timed phases while a part comes off (`scene.hpp`, `src/sim/src/scene.cpp`). Scenes come from the
+mods' `OpenEmery/scenes.toml` (`model::SceneDef`, format below) and run only when a script asks
+(`OEScene`); a game without the file has no scenes, state or snapshot entries. Legacy `useshears`, the
+enclosed person and mission scenes are untouched. The server runs them, clients draw the snapshot; what
+is cut off stays off if a scene ends early. Distances and times here are **choices to tune**.
+
+- **Join** (`cmd::JoinScene`, the person's owner or the game): the person takes a free role whose
+  equipment it holds (roles that want equipment first). Its actions are replaced by a walk to the
+  role's place, a turn to the vehicle and `Action::Type::Scene`, which waits. Refused: unknown or
+  finished scene, a person who cannot act (dead, injured, hidden, inside something, held) or has
+  `protected` actions, no free role for it or already in one, another scene on the vehicle, a vehicle
+  that moves, burns, is hidden, loaded or launched or rolling as a body, or lacks a named part (`door`: the
+  first door of use Person). Any standing vehicle can take a scene: which fits (say, whether the doors are
+  jammed) is the script's rule.
+- **Start:** when every role is filled and each person waits within 60 units of its place. All phases
+  run on simulation time; the clip of each role is in `Snapshot::scene_actors` with one start time.
+  The people keep holding their tools.
+- **Parts:** a part appears in `Snapshot::vehicle_parts` when a phase first moves it, with the
+  vehicle's pose at that moment; `ground` is the ground under its end place. While a phase moves a
+  part, the people move by the same horizontal change and face the way they go.
+- **Other end:** if the place where a roof or child part ends is taken (`place_free` with the vehicle's own
+  size) and the mirrored one is free, the part goes there (`x` turned round), decided when the scene starts.
+- **Fall** (`move = { part, fall = true }`): the part is not carried. It goes into `vehicle_parts` with
+  `fall` set, to tip over its lower outer edge and land flat right beside its place (`ground` is taken 30
+  units outwards). It counts as landed: a cancelled scene lets it finish, later moves leave it.
+- **Stand** (`stand = { <role> = [x, y] }`, anchored as the role's `at`): the role walks there in a straight
+  line over the phase, facing the way it goes, and faces the vehicle's middle when it arrives. Without a
+  clip of its own it plays `walk`. A role that a phase does not move turns to the vehicle's middle at its
+  start if the phase before moved it. Not in a phase that carries a part.
+- **Events** (`event = "<name>"`): at the end of the phase scripts hear `SceneEvent` with that name. Taking
+  the trapped person out is such a script's `FreeEnclosedPerson`.
+- **End:** the waiting actions are taken off, the scene is remembered as done for that vehicle.
+- **Cancel:** `cmd::CancelScene` (the game, or the owner of one of those helping), or an actor that
+  dies, is injured, hidden, removed, loses the equipment, gets another order or cannot reach its place,
+  or a vehicle that moves, burns, is hidden or loaded. Everyone is left idle; parts not yet lying drop
+  flat where they are in 0.5 s. A later run skips the phases about parts already off (their
+  events are still raised). Removing the vehicle or changing its prototype drops all its scene
+  state and parts.
+- Scripts hear `ScenePhase` and `SceneEvent` (`user`: the phase), `SceneDone` and `SceneCancelled` through
+  `OEEvent`, with the vehicle as object and as text the scene name (`SceneEvent`: the phase's event name).
+
+**File format.** `[scene.<name>]` with `target = "vehicle"`, `roles`, `parts` and `phase`. Positions are
+in vehicle space (x forward, y left, z up). A role with `from = "door"`, and a door's `to`, are measured
+from the door with y outward, so one file fits both sides.
+- `roles`: `{ name, equipment, from, at }`, at most 8.
+- `parts`: `{ name, part, height }`, at most 4; `part` is `door`, `roof` (cut at `height`, a share of the
+  vehicle's height) or `child:<name>`.
+- `phase`: `{ name, seconds, clips, move, stand, event }`, at most 16, run in order. `clips` names one clip
+  per role (`all` for the others, none: idle). `move = { part, to, lay, fall }`, `to` being the offset from
+  the part's place on the vehicle; `lay` brings it flat onto the ground.
+- A scene with a bad role, part or move is left out with a warning; numbers are clamped (0.1 to 120 s,
+  2000 units). An unknown key is warned about and ignored. The reader is full TOML 1.0, so each inline
+  table is on one line. A later mod's scene of the same name replaces an earlier one.
+
 ## Spatial queries
 
 `sim::SpatialIndex` (`oe/sim/spatial_index.hpp`) is a sparse uniform grid over the ground,
@@ -2800,7 +2941,8 @@ release pillars, ignition dose progress rings, burn status; off by default). `--
 make traffic (see "Traffic"); spawned objects are placed when their prototype has
 loaded, and the parts of removed ones are reused for the next of the same
 prototype. `--roads` shows the network from the start. **`C`** explodes at the cursor (`ExplodeAt`), `--sim-speed <x>`
-runs the simulation faster, `--fire-demo <n>` sets the n houses nearest the camera on fire through the sim. The sim's
+runs the simulation faster (below 1: slower). `--script-event <name>[,<int>[,<text>]]` (repeatable) raises an
+`OEEvent` a second after the start, to drive a mod's scripts without clicking. `--fire-demo <n>` sets the n houses nearest the camera on fire through the sim. The sim's
 fire is drawn by the fire effects (docs/presentation.md "Fire": `Snapshot::agent_jets`, one `AgentJet` per hose,
 extinguisher, cannon or ladder cannon delivering this tick; `Snapshot::recent_fire_events`, numbered events a view
 draws once however many ticks passed between frames). Code: `apps/oe-viewer/sim_view.cpp` and `apps/oe-viewer/fire_debug.cpp`.

@@ -1,0 +1,41 @@
+{
+  "note": "OpenEmery extensions to the script API: joint scenes on vehicles from a mod's OpenEmery/scenes.toml (docs/modding/extraction.md). Scripts that also run in the original guard calls with #ifdef OPENEMERY.",
+  "scopes": [
+    {
+      "kind": "namespace",
+      "name": "OEScene",
+      "functions": [
+        {"name": "Has", "returns": "bool", "params": [
+          {"type": "const char*", "default": null}
+        ]},
+        {"name": "CanJoin", "returns": "bool", "params": [
+          {"type": "const char*", "default": null},
+          {"type": "GameObject*", "default": null},
+          {"type": "Person*", "default": null}
+        ]},
+        {"name": "Join", "returns": "bool", "params": [
+          {"type": "const char*", "default": null},
+          {"type": "GameObject*", "default": null},
+          {"type": "Person*", "default": null}
+        ]},
+        {"name": "Cancel", "returns": "bool", "params": [
+          {"type": "GameObject*", "default": null}
+        ]},
+        {"name": "IsRunning", "returns": "bool", "params": [
+          {"type": "GameObject*", "default": null}
+        ]},
+        {"name": "IsDone", "returns": "bool", "params": [
+          {"type": "GameObject*", "default": null},
+          {"type": "const char*", "default": null}
+        ]},
+        {"name": "GetPhase", "returns": "int", "params": [
+          {"type": "GameObject*", "default": null}
+        ]},
+        {"name": "HasPartRemoved", "returns": "bool", "params": [
+          {"type": "GameObject*", "default": null},
+          {"type": "const char*", "default": null}
+        ]}
+      ]
+    }
+  ]
+}

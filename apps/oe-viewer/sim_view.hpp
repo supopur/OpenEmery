@@ -25,10 +25,14 @@
 // on the server. Their messages go to stderr.
 
 #include "combat_view.hpp"
+#include "debris_view.hpp"
+#include "wheel_view.hpp"
 #include "fire_debug.hpp"
 #include "game_link.hpp"
 #include "hose_view.hpp"
 #include "scene.hpp"
+#include "roof_view.hpp"
+#include "scene_parts.hpp"
 #include "sim_fire.hpp"
 #include "view_lights.hpp"
 
@@ -117,6 +121,10 @@ class SimView {
     }
     // --log-orders (before start()): orders, buttons and hose water marks on stderr.
     void log_orders() { log_orders_ = true; }
+    // --script-event (before start()): OEEvents the server raises one second after the start.
+    void raise_script_events(std::vector<server::ScriptEventRequest> events) {
+        script_events_ = std::move(events);
+    }
     // --log-stubs (before start()).
     void report_scripts(std::string path) { script_report_ = std::move(path); }
     void log_calls(std::string path, bool all) {
@@ -405,6 +413,8 @@ class SimView {
     struct PersonContext {
         float speed = 0;   // to walk at: its own, or for a held person its officer's
         float aim_yaw = 0; // radians the upper body turns to face its target (0: none known)
+        const sim::SceneActor* acting = nullptr; // in a joint scene: its clip, by the simulation's clock
+        double time = 0;                         // simulated seconds this frame shows
     };
     std::optional<Mat4> animate_part(drivers::Renderer& renderer, Scene& scene, const Scene::Part& part,
                                      const sim::ObjectState& state, const sim::Snapshot& snapshot,
@@ -434,6 +444,9 @@ class SimView {
     bool hose_demo_ = false;
     bool fight_demo_ = false;
     std::string fight_cop_;
+    std::vector<render::Dent> dents_; // of the vehicle being drawn
+    PartRemovals removals_;           // the same, the parts taken off it
+    RoofCuts roofs_;                  // and the roofs cut off vehicles
     std::unordered_map<std::uint32_t, Vec3> hose_hands_; // this frame's hands, by person id
     // Wheels of driving vehicles, by id: where the vehicle was last frame, how far it has rolled
     // and how sharply it turns (docs/presentation.md "Wheels").
@@ -463,6 +476,9 @@ class SimView {
         render::PersonAnimator animator; // base clip, one-shots, fades
         double posed_ms = -1;            // anim_clock_ms_ of the pose on the GPU; -1: none yet
         std::optional<Mat4> hand;        // of that pose
+        // The last joint scene clip and the one it fades in from (start -1: not in a scene).
+        std::string scene_clip, scene_from;
+        double scene_ms = 0, scene_from_ms = 0, scene_start = -1;
     };
     struct ClipLookup; // render::ClipSource over a ModelClips
     std::unordered_map<std::string, model::ClipPlayback> clip_playback_;
@@ -493,6 +509,7 @@ class SimView {
     std::unique_ptr<GameLink> link_;
     bool squad_pending_ = false; // asked for at the first frame, where the camera is
     bool log_orders_ = false;
+    std::vector<server::ScriptEventRequest> script_events_;
     std::string script_report_;
     std::string script_calls_;
     bool script_calls_all_ = false;
@@ -578,6 +595,8 @@ class SimView {
     FireDebug fire_debug_;
     SimFire fire_;
     CombatView combat_;
+    DebrisView debris_view_;
+    LooseWheels loose_wheels_;
     ViewLights lights_;
     model::ControlMap bindings_;
     std::uint8_t inverted_wheel_ = 0; // model::kInvertWheel... bits from the last snapshot

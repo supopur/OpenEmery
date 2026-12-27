@@ -34,7 +34,9 @@
         {"name": "GetInt", "returns": "int", "params": []},
         {"name": "GetInt2", "returns": "int", "params": []},
         {"name": "GetFloat", "returns": "float", "params": []},
-        {"name": "GetText", "returns": "const char*", "params": []}
+        {"name": "GetText", "returns": "const char*", "params": []},
+        {"name": "GetPoint", "returns": "Vector", "params": []},
+        {"name": "GetDirection", "returns": "Vector", "params": []}
       ]
     }
   ]

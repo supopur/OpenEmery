@@ -231,3 +231,108 @@ TEST_CASE("physics: cost of 300 bodies per tick") {
         CHECK(std::isfinite(pos(sim, id).z));
     }
 }
+
+namespace {
+
+// A world and its physics without a Simulation (set_shape and static boxes change the system).
+struct ShapedRig {
+    World world;
+    PhysicsSystem physics;
+    model::Heightfield ground; // empty: flat at z = 0
+    PhysicsEvents events;
+    std::vector<Impact> impacts;
+
+    ObjectId add(ObjectKind kind, Vec3 at) {
+        World::ObjectSpec spec;
+        spec.kind = kind;
+        spec.position = at;
+        return world.create(spec);
+    }
+    ObjectId car(Vec3 at, Vec3 half, float mass) {
+        const ObjectId id = add(ObjectKind::Vehicle, at);
+        REQUIRE(physics.set_shape(world, ground, id, BodyShape{half, mass, half.z * 0.7f}));
+        REQUIRE(physics.set(world, ground, id, PhysicsValue::Simulating, 1, {}));
+        return id;
+    }
+    void send(ObjectId id, Vec3 velocity) {
+        REQUIRE(physics.set(world, ground, id, PhysicsValue::Velocity, 0, velocity));
+    }
+    void run(int ticks) {
+        for (int i = 0; i < ticks; ++i) {
+            events.clear();
+            physics.update(world, ground, 0.05f, events);
+            impacts.insert(impacts.end(), events.impacts.begin(), events.impacts.end());
+        }
+    }
+    Vec3 at(ObjectId id) const { return world.position(world.slot(id)); }
+};
+
+} // namespace
+
+TEST_CASE("physics: a shaped body rests level with its origin on the ground") {
+    ShapedRig rig;
+    const ObjectId a = rig.car({500, 500, 80}, {200, 90, 70}, 1400);
+    CHECK(rig.physics.mass(a) == doctest::Approx(1400));
+    rig.run(60);
+    CHECK(std::abs(rig.at(a).z) < 5);
+    CHECK(std::abs(rig.at(a).x - 500) < 5);
+    CHECK(rig.world.rotation(rig.world.slot(a)).m[2][2] > 0.999f);
+}
+
+TEST_CASE("physics: two shaped bodies driven into each other report one impact") {
+    ShapedRig rig;
+    const ObjectId a = rig.car({0, 0, 0}, {200, 90, 70}, 1500);
+    const ObjectId b = rig.car({1000, 0, 0}, {200, 90, 70}, 1500);
+    rig.send(a, {1000, 0, 0});
+    rig.send(b, {-1000, 0, 0});
+    rig.run(10);
+    int between = 0;
+    for (const Impact& hit : rig.impacts) {
+        if (hit.a == a && hit.b == b) {
+            ++between;
+            CHECK(hit.closing_speed > 1000);
+            CHECK(hit.closing_speed < 2100);
+            CHECK(hit.normal.x > 0.9f);
+            CHECK(std::abs(hit.point.x - 500) < 100);
+        }
+    }
+    CHECK(between == 1);
+    Vec3 va, vb;
+    REQUIRE(rig.physics.linear_velocity(a, va));
+    REQUIRE(rig.physics.linear_velocity(b, vb));
+    CHECK(std::abs(va.x) < 500);
+    CHECK(std::abs(vb.x) < 500);
+}
+
+TEST_CASE("physics: a fast shaped body is stopped by a thin static box until it is removed") {
+    ShapedRig rig;
+    const StaticBox wall{{1000, 0, 100}, {5, 300, 100}, 0};
+    const std::uint32_t handle = rig.physics.add_static_boxes(std::span(&wall, 1));
+    REQUIRE(handle != 0);
+    const ObjectId a = rig.car({0, 0, 0}, {100, 50, 50}, 1000);
+    rig.send(a, {20000, 0, 0}); // further per step than the body and the wall are long
+    rig.run(10);
+    CHECK(rig.at(a).x < 920);
+    CHECK_FALSE(rig.impacts.empty());
+    for (const Impact& hit : rig.impacts) {
+        CHECK(hit.a == ObjectId{});
+    }
+
+    rig.physics.remove_static_boxes(handle);
+    const ObjectId b = rig.car({0, -220, 0}, {100, 50, 50}, 1000);
+    rig.send(b, {20000, 0, 0});
+    rig.run(3);
+    CHECK(rig.at(b).x > 1500);
+}
+
+TEST_CASE("physics: bodies without a shape report no impacts") {
+    ShapedRig rig;
+    const ObjectId a = rig.add(ObjectKind::Object, {0, 0, 100});
+    const ObjectId b = rig.add(ObjectKind::Object, {300, 0, 100});
+    REQUIRE(rig.physics.set(rig.world, rig.ground, a, PhysicsValue::Simulating, 1, {}));
+    REQUIRE(rig.physics.set(rig.world, rig.ground, b, PhysicsValue::Simulating, 1, {}));
+    rig.send(a, {800, 0, 0});
+    rig.send(b, {-800, 0, 0});
+    rig.run(20);
+    CHECK(rig.impacts.empty());
+}

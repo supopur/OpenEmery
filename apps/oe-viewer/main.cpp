@@ -119,6 +119,9 @@ options:
   --log-all-calls          the same with every call (very large)
   --log-stubs              with --sim: write stubs, script errors and refused commands to stub-log.txt
   --log-orders             with --sim: print orders, the selection's buttons and hose water marks
+  --script-event <name>[,<int>[,<text>]]
+                           with --sim: raise this OEEvent one second after the start, as a script's
+                           OEEvent::Raise would (repeatable; a test aid for mods)
   --challenge              with --sim on a freeplay map: the challenge mode (too much chaos ends it)
   --light-stress <n>       maps without --sim: n flashing reference vehicles (blue,
                            head, special and both blinkers on); with --benchmark the
@@ -682,6 +685,31 @@ void print_pass(const char* name, const std::vector<FrameRecord>& all, int pass,
     std::printf("\n");
 }
 
+// --script-event "name[,int[,text]]"; the text may hold commas.
+std::optional<oe::server::ScriptEventRequest> parse_script_event(std::string_view arg) {
+    oe::server::ScriptEventRequest event;
+    const std::size_t first = arg.find(',');
+    event.name = std::string(arg.substr(0, first));
+    if (event.name.empty() || event.name.size() > oe::sim::kMaxEventNameLength) {
+        return std::nullopt;
+    }
+    if (first == std::string_view::npos) {
+        return event;
+    }
+    std::string_view rest = arg.substr(first + 1);
+    const std::size_t second = rest.find(',');
+    const std::string_view number = rest.substr(0, second);
+    const auto end = number.data() + number.size();
+    const auto parsed = std::from_chars(number.data(), end, event.user);
+    if (number.empty() || parsed.ec != std::errc{} || parsed.ptr != end) {
+        return std::nullopt;
+    }
+    if (second != std::string_view::npos) {
+        event.text = std::string(rest.substr(second + 1));
+    }
+    return event;
+}
+
 // Loads every prototype of the mounted folders on the workers and uploads it.
 int check_prototypes(const oe::vfs::Vfs& vfs, oe::viewer::AssetLoader& loader, oe::viewer::GpuAssets& gpu,
                      unsigned threads) {
@@ -815,6 +843,7 @@ struct Options {
     std::string fight_cop;   // --fight-cop
     bool combat_demo = false;
     bool log_orders = false;
+    std::vector<oe::server::ScriptEventRequest> script_events; // --script-event
     bool log_stubs = false;
     bool log_calls = false;
     bool log_all_calls = false;
@@ -1382,6 +1411,14 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             opt.log_stubs = true;
         } else if (a == "--log-orders") {
             opt.log_orders = true;
+        } else if (a == "--script-event") {
+            const auto event = parse_script_event(next());
+            if (!event) {
+                std::fprintf(stderr, "--script-event needs <name>[,<int>[,<text>]], the name 1 to 128 "
+                                     "characters\n");
+                return 2;
+            }
+            opt.script_events.push_back(*event);
         } else if (a == "--challenge") {
             opt.sim = opt.challenge = true;
         } else if (a == "--hose-stress") {
@@ -1453,6 +1490,10 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
         return 0;
     }
     const bool joining = !opt.lan.endpoint.empty();
+    if (!opt.script_events.empty() && (!opt.sim || joining)) {
+        std::fprintf(stderr, "--script-event needs --sim, on the host\n");
+        return 2;
+    }
     if (opt.lan.online && ((!joining && !opt.lan.host) || (opt.lan.host && opt.lan.advertise))) {
         std::fprintf(stderr, "use oe-online for internet play\n");
         return 2;
@@ -1671,6 +1712,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
         if (opt.log_stubs) {
             sim_view.report_scripts("stub-log.txt");
         }
+        sim_view.raise_script_events(opt.script_events);
         if (opt.log_orders) {
             sim_view.log_orders();
         }

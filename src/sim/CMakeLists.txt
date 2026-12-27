@@ -38,6 +38,10 @@ add_library(oe_sim
   src/physics.cpp
   src/presentation.cpp
   src/simulation_physics.cpp
+  src/vehicle_body.cpp
+  src/vehicle_damage.cpp
+  src/clear_run.cpp
+  src/scene.cpp
   src/sounds.cpp
   src/virtual_areas.cpp
   src/data.cpp

@@ -834,34 +834,92 @@ TEST_CASE("net: shots, fist hits and blood reach the client, each shot once") {
     first.snapshot.recent_combat_events.push_back(
         {7, sim::event::FistHit{sim::ObjectId{9}, sim::ObjectId{3}}});
     first.snapshot.blood = {{sim::ObjectId{3}, 2.5f, false}, {sim::ObjectId{1000}, 0, true}};
+    first.snapshot.vehicle_dents = {{sim::ObjectId{9}, {{{10, -40, 30}, {0, 1, 0}, 20}}}};
+    first.snapshot.recent_combat_events.push_back(
+        {9, sim::event::VehicleDebris{sim::ObjectId{9}, {10, -40, 30}, {0, -1, 0}, 400}});
     SharedState client;
     sim::NavigatorState navigator;
     REQUIRE(read_state(payload(nullptr, first, nullptr, {}, {}), true, client, navigator));
-    REQUIRE(client.snapshot.recent_combat_events.size() == 3);
+    REQUIRE(client.snapshot.recent_combat_events.size() == 4);
+    const auto* debris = std::get_if<sim::event::VehicleDebris>(&client.snapshot.recent_combat_events[3].event);
+    REQUIRE(debris);
+    CHECK(debris->vehicle == sim::ObjectId{9});
+    CHECK(debris->out.y == doctest::Approx(-1.0f));
+    CHECK(debris->strength == doctest::Approx(400.0f));
     const auto* got = std::get_if<sim::event::ShotFired>(&client.snapshot.recent_combat_events[0].event);
     REQUIRE(got);
     CHECK(got->hit == sim::ObjectId{3});
     CHECK(got->hit_zone == 2);
     CHECK(got->travel == doctest::Approx(0.02f));
     CHECK(client.snapshot.blood == first.snapshot.blood);
+    CHECK(client.snapshot.vehicle_dents == first.snapshot.vehicle_dents);
 
     // The next tick: one more shot (a vest stopped it), the oldest dropped, the bleeding slower.
     SharedState second = first;
     second.snapshot.recent_combat_events.erase(second.snapshot.recent_combat_events.begin());
     const auto stopped_zone = static_cast<std::uint8_t>(2 | sim::kHitZoneStopped);
-    second.snapshot.recent_combat_events.push_back(shot(8, 3, stopped_zone));
+    second.snapshot.recent_combat_events.push_back(shot(10, 3, stopped_zone));
     second.snapshot.blood[0].bleeding = 1.0f;
+    second.snapshot.vehicle_dents[0].dents.push_back({{90, 0, 30}, {-1, 0, 0}, 12});
     const Bytes delta = payload(&first, second, nullptr, {}, {});
     REQUIRE(read_state(delta, false, client, navigator));
     CHECK(whole(client) == whole(second));
-    REQUIRE(client.snapshot.recent_combat_events.size() == 3);
-    CHECK(client.snapshot.recent_combat_events.back().seq == 8);
+    REQUIRE(client.snapshot.recent_combat_events.size() == 4);
+    CHECK(client.snapshot.recent_combat_events.back().seq == 10);
     const auto* stopped = std::get_if<sim::event::ShotFired>(&client.snapshot.recent_combat_events.back().event);
     REQUIRE(stopped);
     CHECK((stopped->hit_zone & sim::kHitZoneStopped) != 0);
     CHECK(client.snapshot.blood[0].bleeding == doctest::Approx(1.0f));
+    CHECK(client.snapshot.vehicle_dents == second.snapshot.vehicle_dents);
     // Nothing new: the lists cost a byte each.
     CHECK(payload(&second, second, nullptr, {}, {}).size() < delta.size());
+}
+
+TEST_CASE("net: removed vehicle parts, scene actors and the scene commands reach the other side") {
+    sim::RemovedPart door;
+    door.name = "door";
+    door.door = 1;
+    door.base_position = {1, 2, 3};
+    door.base_rotation.m = {{{0, -1, 0}, {1, 0, 0}, {0, 0, 1}}};
+    door.to_offset = {0, -80, 0};
+    door.to_heading = 0.5f;
+    door.ground = -2;
+    door.start = 12.5;
+    door.seconds = 2;
+    door.lay = true;
+    sim::RemovedPart roof;
+    roof.name = "roof";
+    roof.kind = model::ScenePart::Kind::Roof;
+    roof.height = 0.66f;
+    roof.child = "lid";
+    roof.fall = true;
+
+    SharedState first = sample();
+    first.snapshot.vehicle_parts = {{sim::ObjectId{9}, {door, roof}}};
+    first.snapshot.scene_actors = {{sim::ObjectId{3}, 0, 12.5}, {sim::ObjectId{4}, 1, 12.5}};
+    SharedState client;
+    sim::NavigatorState navigator;
+    REQUIRE(read_state(payload(nullptr, first, nullptr, {}, {}), true, client, navigator));
+    CHECK(client.snapshot.vehicle_parts == first.snapshot.vehicle_parts);
+    CHECK(client.snapshot.scene_actors == first.snapshot.scene_actors);
+
+    SharedState second = first;
+    second.snapshot.scene_actors.clear();
+    second.snapshot.vehicle_parts[0].parts.pop_back();
+    REQUIRE(read_state(payload(&first, second, nullptr, {}, {}), false, client, navigator));
+    CHECK(client.snapshot.vehicle_parts == second.snapshot.vehicle_parts);
+    CHECK(client.snapshot.scene_actors.empty());
+
+    for (const sim::Command& command : {sim::Command{sim::cmd::JoinScene{sim::ObjectId{3}, "door_removal",
+                                                                         sim::ObjectId{9}}},
+                                        sim::Command{sim::cmd::CancelScene{sim::ObjectId{9}}}}) {
+        Bytes bytes;
+        sim::encode({sim::PlayerId{1}, command}, bytes);
+        ByteReader reader(bytes);
+        const auto back = sim::decode(reader);
+        REQUIRE(back.ok());
+        CHECK(back->command.index() == command.index());
+    }
 }
 
 TEST_CASE("net: a damaged weather grid is refused without harm") {

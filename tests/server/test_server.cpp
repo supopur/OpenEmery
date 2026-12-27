@@ -2147,3 +2147,62 @@ TEST_CASE("server: LA mission 9 keeps its start time and bystanders answer" *
     for (int i = 0; i < 600 && !answered(); ++i) step(server, {&host});
     CHECK(answered());
 }
+
+TEST_CASE("server: startup scripts run on every map and hear the events raised for tests") {
+    namespace fs = std::filesystem;
+    const fs::path temp = fs::temp_directory_path() / "oe_server_startup_test";
+    fs::remove_all(temp);
+    const fs::path folder = temp / "mymod" / "Scripts" / "OpenEmery";
+    fs::create_directories(folder / "parts");
+    const auto write = [](const fs::path& path, const char* text) {
+        std::ofstream out(path, std::ios::binary);
+        out << text;
+    };
+    write(folder / "a_broken.script", "void OnLoad() { this is not a script\n");
+    write(folder / "b_good.script", R"(
+void OnGo(GameObject *Obj, int Sub, int User)
+{
+    OEData::SetGlobalInt("test.go", User);
+    OEData::SetGlobalString("test.text", OEEvent::GetText());
+}
+void OnLoad()
+{
+    OEData::SetGlobalInt("test.loaded", 1);
+    OEEvent::Subscribe("Go", "OnGo");
+}
+)");
+    write(folder / "parts" / "c_nested.script", "void OnLoad() { OEData::SetGlobalInt(\"test.nested\", 1); }\n");
+    vfs::Vfs vfs;
+    auto mount = vfs::DirectoryMount::open(temp / "mymod");
+    REQUIRE(mount);
+    vfs.add_mount("mod1", std::move(*mount));
+
+    server::ServerOptions options;
+    options.map = "flat";
+    options.script_events = {{"Go", 7, "a, b"}};
+    options.log = [](const std::string&) {};
+    auto server = server::GameServer::create(vfs, std::move(options));
+    REQUIRE(server);
+    CHECK(std::ranges::any_of((*server)->notes(), [](const std::string& note) {
+        return note.find("startup script") != std::string::npos && note.find("a_broken") != std::string::npos;
+    }));
+    const auto global = [&](const char* key) {
+        std::int32_t value = 0;
+        (*server)->simulation().world().data().get_int(sim::DataOwner::global(), key, value);
+        return value;
+    };
+    CHECK(global("test.loaded") == 1);
+    CHECK(global("test.nested") == 0);
+    CHECK(global("test.go") == 0); // raised one second after the start, not at once
+    const int ticks = static_cast<int>(2.0f / (*server)->simulation().dt());
+    for (int i = 0; i < ticks; ++i) {
+        (*server)->step();
+    }
+    CHECK(global("test.go") == 7);
+    const std::string* text =
+        (*server)->simulation().world().data().get_string(sim::DataOwner::global(), "test.text");
+    REQUIRE(text);
+    CHECK(*text == "a, b");
+    server->reset();
+    fs::remove_all(temp);
+}

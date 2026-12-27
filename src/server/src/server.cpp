@@ -1725,6 +1725,9 @@ Result<std::string> GameServer::advance_map() {
     // Its units keep their roles too (what the new map's prototypes say comes first).
     next.unit_roles.merge(previous.unit_roles);
     next.script_log = std::move(previous.script_log);
+    // The new map has no subscriptions: the startup scripts, still loaded, register them again.
+    next.startup_scripts = std::move(previous.startup_scripts);
+    next.run_startup_scripts();
     next.replies = std::move(previous.replies);
     next.sirens = std::move(previous.sirens);
     // The local client reconnects with a new object table, snapshot and command bar.

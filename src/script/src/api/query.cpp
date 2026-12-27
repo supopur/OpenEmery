@@ -54,6 +54,28 @@ sim::ObjectId object_of(const GameObject* object) {
     return object && bridge::valid_ptr(object) ? bridge::as_object(*object) : sim::kNoObject;
 }
 
+bool finite(const oe::Vec3& v) {
+    return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+}
+
+std::vector<oe::Vec3> junctions(const Vector& centre, float radius) {
+    const sim::Simulation* s = bridge::simulation();
+    const oe::Vec3 at = bridge::vec_from_legacy(centre);
+    if (!s || !finite(at) || !std::isfinite(radius) || radius <= 0.0f) {
+        return {};
+    }
+    return s->road_junctions(at, radius);
+}
+
+std::vector<float> arms(const Vector& near_point) {
+    const sim::Simulation* s = bridge::simulation();
+    const oe::Vec3 at = bridge::vec_from_legacy(near_point);
+    if (!s || !finite(at)) {
+        return {};
+    }
+    return s->road_arms(at);
+}
+
 } // namespace
 
 namespace OEQuery {
@@ -151,6 +173,37 @@ GameObject* NearestByRoad(const Vector& to, int kinds, const char* tag, int max_
     sim::Simulation* s = bridge::simulation();
     return bridge::borrow_game_object(
         s ? s->nearest_by_road(bridge::vec_from_legacy(to), filter, max_candidates) : sim::kNoObject);
+}
+
+bool IsClearRun(const Vector& from, const Vector& to, float width, GameObject* ignore) {
+    const sim::Simulation* s = bridge::simulation();
+    const oe::Vec3 a = bridge::vec_from_legacy(from);
+    const oe::Vec3 b = bridge::vec_from_legacy(to);
+    return s && finite(a) && finite(b) && std::isfinite(width) && s->clear_run(a, b, width, object_of(ignore));
+}
+
+int JunctionCount(const Vector& centre, float radius) {
+    return static_cast<int>(junctions(centre, radius).size());
+}
+
+Vector Junction(const Vector& centre, float radius, int index) {
+    const std::vector<oe::Vec3> found = junctions(centre, radius);
+    if (index < 0 || static_cast<std::size_t>(index) >= found.size()) {
+        return centre;
+    }
+    return bridge::vec_to_legacy(found[static_cast<std::size_t>(index)]);
+}
+
+int RoadArmCount(const Vector& at) {
+    return static_cast<int>(arms(at).size());
+}
+
+float RoadArm(const Vector& at, int index) {
+    const std::vector<float> found = arms(at);
+    if (index < 0 || static_cast<std::size_t>(index) >= found.size()) {
+        return 0.0f;
+    }
+    return found[static_cast<std::size_t>(index)];
 }
 
 } // namespace OEQuery

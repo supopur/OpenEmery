@@ -1,0 +1,35 @@
+{
+  "note": "OpenEmery extensions to the script API: dents, crushed doors and debris of vehicles (docs/modding/openemery-api.md, docs/sim.md). Scripts that also run in the original guard calls with #ifdef OPENEMERY.",
+  "scopes": [
+    {
+      "kind": "namespace",
+      "name": "OEDamage",
+      "functions": [
+        {"name": "Dent", "returns": "bool", "params": [
+          {"type": "GameObject*", "default": null},
+          {"type": "const Vector&", "default": null},
+          {"type": "const Vector&", "default": null},
+          {"type": "float", "default": null}
+        ]},
+        {"name": "GetDentCount", "returns": "int", "params": [
+          {"type": "GameObject*", "default": null}
+        ]},
+        {"name": "Repair", "returns": "bool", "params": [
+          {"type": "GameObject*", "default": null}
+        ]},
+        {"name": "GetDoorPush", "returns": "float", "params": [
+          {"type": "GameObject*", "default": null}
+        ]},
+        {"name": "GetDoorShorten", "returns": "float", "params": [
+          {"type": "GameObject*", "default": null}
+        ]},
+        {"name": "ThrowDebris", "returns": "bool", "params": [
+          {"type": "GameObject*", "default": null},
+          {"type": "const Vector&", "default": null},
+          {"type": "const Vector&", "default": null},
+          {"type": "float", "default": null}
+        ]}
+      ]
+    }
+  ]
+}

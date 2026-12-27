@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <span>
 #include <vector>
 
 namespace oe::sim {
@@ -78,13 +79,37 @@ struct Contact {
 };
 } // namespace event
 
+// The body of an object, in place of the square box its bounding radii give. The object's origin
+// is the middle of the box's bottom face; length is along the object's +X.
+struct BodyShape {
+    Vec3 half;               // half length, half width, half height, world units
+    float mass = 0;          // kilograms
+    float centre_height = 0; // of the centre of mass above the bottom, world units
+};
+// Scenery that dynamic bodies cannot pass (buildings, props near a crash).
+struct StaticBox {
+    Vec3 centre;
+    Vec3 half; // half length (along heading), half width, half height
+    float heading = 0;
+};
+// Two bodies began to touch. Speeds are from before the contact was solved.
+struct Impact {
+    ObjectId a, b;           // the lower id first; a is none for the ground or a StaticBox
+    Vec3 point;              // world units
+    Vec3 normal;             // unit length, from a towards b
+    float closing_speed = 0; // along the normal, world units per second, never negative
+};
+
 // Events a step produced; the simulation turns them into its own.
 struct PhysicsEvents {
     std::vector<event::PhysicsEvent> physics;
     std::vector<event::Contact> contacts;
+    // Only pairs where a body has a BodyShape; sorted by a, b. One per pair and update, the hardest.
+    std::vector<Impact> impacts;
     void clear() {
         physics.clear();
         contacts.clear();
+        impacts.clear();
     }
 };
 
@@ -110,6 +135,14 @@ class PhysicsSystem {
     // A burst that throws every dynamic body within `radius` away from the object; `speed` is the
     // speed it gives at the centre (world units per second), falling off to the edge.
     void explode(World& world, ObjectId origin, float radius, float speed);
+
+    // Gives an object its own body shape, kept until the object's physics is switched off. Such a
+    // body is swept along its path (it cannot tunnel) and reports impacts. Replaces an existing
+    // body, keeping its velocity. False for a missing object or a shape that is not finite and positive.
+    bool set_shape(World& world, const model::Heightfield& terrain, ObjectId id, const BodyShape& shape);
+    // Adds fixed boxes; returns a handle for remove_static_boxes (0: none added). Bad boxes are skipped.
+    std::uint32_t add_static_boxes(std::span<const StaticBox> boxes);
+    void remove_static_boxes(std::uint32_t handle);
 
     // One fixed step. Writes dynamic bodies back into `world`. `terrain` is the ground (flat at
     // 0 if empty); it is read once, when the first body appears.

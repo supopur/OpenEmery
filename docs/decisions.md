@@ -3,6 +3,18 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-171 — 2026-12-27 — Crashes and rescues are mod scripts; the engine offers the building blocks
+
+The engine gives vehicles rigid bodies (`OEPhysics`), dents and thrown parts (`OEDamage`), people held inside
+(`OETrapped`), several people working in step (`OEScene`, `OpenEmery/scenes.toml`) and questions about streets and
+clear ground (`OEQuery`), and says what happened (`VehicleImpact`, `VehicleAtRest`, `SceneEvent`). Who crashes, who
+is hurt or trapped, when a door is jammed and what the crew does are scripts:
+[examples/crashes](../examples/crashes/README.md) is a complete set to copy
+([modding/crashes.md](modding/crashes.md)). `Scripts/OpenEmery/*.script` run on every map, so a mod needs no map
+script for this. Nothing changes for a mod that uses none of it: the original shears and placed wrecks work as before.
+**Rejected:** crash rules in the engine (the first version; every mod wants others); a swap to a wreck model at the blow
+(it changes the car's colour and shape, and fits no dent); crashes of ordinary traffic (they would change the old mods).
+
 ## D-170 — 2026-12-27 — A map's models have a memory budget; what matters least from the camera is dropped
 
 `MapStream` keeps the prototypes that look largest from the camera (size over distance), as many as

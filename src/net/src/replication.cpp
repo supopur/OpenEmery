@@ -794,6 +794,9 @@ void write_shared(const SharedState* base, const SharedState& next, Bytes& out) 
         w, was ? &was->recent_combat_events : nullptr, s.recent_combat_events,
         [](const auto& v) { return v.seq; }, [](const auto& a, const auto& b) { return a.seq == b.seq; });
     write_keyed(w, was ? &was->blood : nullptr, s.blood, [](const auto& v) { return v.id; }, equal);
+    write_keyed(w, was ? &was->vehicle_dents : nullptr, s.vehicle_dents, [](const auto& v) { return v.id; }, equal);
+    write_keyed(w, was ? &was->vehicle_parts : nullptr, s.vehicle_parts, [](const auto& v) { return v.id; }, equal);
+    write_keyed(w, was ? &was->scene_actors : nullptr, s.scene_actors, [](const auto& v) { return v.id; }, equal);
     write_keyed(w, was ? &was->child_states.read() : nullptr, s.child_states.read(), [](const auto& v) { return v.id; },
                 equal);
     write_if_changed(w, was ? &was->script_audio : nullptr, s.script_audio);
@@ -953,6 +956,9 @@ Result<void> read_state(ByteView payload, bool full, SharedState& state, sim::Na
     read_if_changed(r, s.look_overrides);
     read_keyed(r, s.recent_combat_events, [](const auto& v) { return v.seq; }, ignore);
     read_keyed(r, s.blood, [](const auto& v) { return v.id; }, ignore);
+    read_keyed(r, s.vehicle_dents, [](const auto& v) { return v.id; }, ignore);
+    read_keyed(r, s.vehicle_parts, [](const auto& v) { return v.id; }, ignore);
+    read_keyed(r, s.scene_actors, [](const auto& v) { return v.id; }, ignore);
     read_shared_list(r, s.child_states, [](const auto& v) { return v.id; });
     read_if_changed(r, s.script_audio);
     bool config_changed = false;

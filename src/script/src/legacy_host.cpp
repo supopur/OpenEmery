@@ -765,11 +765,16 @@ Result<void> LegacyScriptHost::start_mission(std::string_view path)
 {
     const Result<ScriptId> id = load(path);
     if (!id) return id.error();
-    if (!has_function(*id, "OnLoad")) return {};
+    return run_on_load(*id);
+}
+
+Result<void> LegacyScriptHost::run_on_load(ScriptId id)
+{
+    if (!has_function(id, "OnLoad")) return {};
     constexpr std::uint32_t kStartLimitMs = 120000;
     const std::uint32_t limit = impl_->options.call_time_limit_ms;
     if (limit != 0) impl_->options.call_time_limit_ms = std::max(limit, kStartLimitMs);
-    const Result<Value> run = call_function(*id, "OnLoad");
+    const Result<Value> run = call_function(id, "OnLoad");
     impl_->options.call_time_limit_ms = limit;
     if (!run) return run.error();
     return {};

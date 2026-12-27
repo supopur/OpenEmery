@@ -34,8 +34,10 @@
 #include "oe/sim/physics.hpp"
 #include "oe/sim/queries.hpp"
 #include "oe/sim/road_graph.hpp"
+#include "oe/sim/scene.hpp"
 #include "oe/sim/script_presentation.hpp"
 #include "oe/sim/sounds.hpp"
+#include "oe/sim/vehicle_body.hpp"
 #include "oe/sim/weather.hpp"
 #include "oe/sim/world.hpp"
 
@@ -306,7 +308,8 @@ using Event = std::variant<event::ActionFinished, event::CommandRejected, event:
                            event::Flashover, event::FlaredUp, event::Destroyed, event::Endangered,
                            event::Injured, event::PersonInjured, event::PersonDied, event::PersonTreated, event::ActionTag,
                            event::ShotFired, event::ThingThrown, event::FistHit, event::PhysicsEvent,
-                           event::Contact, event::AirDrop, event::RotorDust>;
+                           event::Contact, event::AirDrop, event::RotorDust, event::VehicleImpact,
+                           event::VehicleAtRest, event::VehicleDebris>;
 
 // The player a single-player game is: the first one that joins a server.
 inline constexpr PlayerId kHostPlayer{1};
@@ -541,9 +544,13 @@ struct SnapshotBase {
     // PersonDied), numbered like recent_fire_events, for blood, hit effects, muzzle flashes and
     // their sounds (docs/presentation.md "Combat"): a view keeps the `seq` of the last one it
     // showed, so it shows every shot once however often it draws.
-    std::vector<NumberedEvent> recent_combat_events;
+    std::vector<NumberedEvent> recent_combat_events; // also VehicleDebris (sparks, glass, pieces)
     // Persons with bleeding > 0 or a blood puddle, sorted by id: pools and trails of blood.
     std::vector<BloodState> blood;
+    std::vector<VehicleDents> vehicle_dents; // sorted by id: bent bodywork (docs/sim.md "Vehicle damage")
+    // Joint scenes (scene.hpp): parts taken off vehicles and people in a running phase, by id.
+    std::vector<VehicleParts> vehicle_parts;
+    std::vector<SceneActor> scene_actors;
     SnapshotList<ChildStates> child_states; // sorted by id
     // Agent coming out of hoses, extinguishers and cannons in this tick, for drawing and sound.
     std::vector<AgentJet> agent_jets;
@@ -1013,6 +1020,34 @@ class Simulation {
 
     // --- Physics (physics.hpp, simulation_physics.cpp; docs/sim.md, "Physics") ---
     const PhysicsSystem& physics() const { return physics_; }
+    // --- Vehicle bodies (vehicle_body.hpp, vehicle_body.cpp; docs/sim.md "Vehicle bodies") ---
+    bool has_vehicle_body(ObjectId vehicle) const;
+    bool vehicle_body_moving(ObjectId vehicle) const; // launched or a rigid body
+    // Length, width and height as its body has them or would get them; zero if it is not a vehicle.
+    Vec3 vehicle_size(ObjectId vehicle) const;
+    // --- Vehicle damage (vehicle_damage.cpp; docs/sim.md "Vehicle damage") ---
+    const std::vector<VehicleDents>& vehicle_dents() const { return dents_; }
+    const std::vector<Dent>* dents(ObjectId vehicle) const; // nullptr: none
+    // What the vehicle's dents did to the opening of its first person door; without such a door,
+    // push is the deepest dent.
+    DoorCrush door_crush(ObjectId vehicle) const;
+    // --- Clear runs (clear_run.cpp; docs/sim.md "Clear runs") ---
+    // Whether a strip `width` wide from `from` to `to` is free: land without walls, large objects,
+    // standing vehicles (but `ignore`), steep slopes or bridge decks.
+    bool clear_run(Vec3 from, Vec3 to, float width, ObjectId ignore = {}) const;
+    // Road nodes with three or more arms within `radius`, nearest first, at most 64.
+    std::vector<Vec3> road_junctions(Vec3 centre, float radius) const;
+    // Headings (radians) of the streets leaving the road node nearest to `at`, at most 8.
+    std::vector<float> road_arms(Vec3 at) const;
+    // --- Joint scenes (scene.hpp, scene.cpp; docs/sim.md "Joint scenes") ---
+    void set_scenes(std::vector<model::SceneDef> scenes); // the mods', before the first tick
+    const std::vector<model::SceneDef>& scenes() const { return scenes_; }
+    const model::SceneDef* find_scene(std::string_view name) const;
+    // Why the person cannot join the scene on the vehicle; nullptr: it can.
+    const char* scene_refusal(std::string_view scene, ObjectId vehicle, ObjectId person) const;
+    const SceneRun* scene_run(ObjectId vehicle) const; // joined or running
+    bool scene_done(ObjectId vehicle, std::string_view scene) const;
+    const VehicleParts* removed_parts(ObjectId vehicle) const; // nullptr: none came off
 
     // --- Violence (violence.cpp; docs/sim.md, "Violence") ---
     const CombatRules& combat_rules() const { return setup_.combat; }
@@ -1210,6 +1245,72 @@ class Simulation {
     bool apply_violence(const CommandMessage& message);
     // Physics commands (simulation_physics.cpp); false if the command is another one.
     bool apply_physics(const CommandMessage& message);
+    // Vehicle bodies and damage (vehicle_body.cpp, vehicle_damage.cpp); false if the command is
+    // another one. The handlers answer why they refused, or nullptr.
+    bool apply_vehicle(const CommandMessage& message);
+    bool is_vehicle(ObjectId id) const;
+    // Why a command cannot act on the object; `on_ground`: it needs a ground vehicle that stands on it.
+    const char* vehicle_refusal(ObjectId id, bool on_ground) const;
+    const char* set_vehicle_body(const cmd::SetVehicleBody& c);
+    const char* launch_vehicle(const cmd::LaunchVehicle& c);
+    const char* set_vehicle_grip(const cmd::SetVehicleGrip& c);
+    const char* dent_vehicle(const cmd::DentVehicle& c);
+    const char* repair_vehicle(const cmd::RepairVehicle& c);
+    const char* throw_debris(const cmd::ThrowDebris& c);
+    const char* free_enclosed_person(const cmd::FreeEnclosedPerson& c);
+    const VehicleBody* find_vehicle_body(ObjectId id) const;
+    VehicleBody* find_vehicle_body(ObjectId id);
+    VehicleBody make_vehicle_body(const Mover& m, const cmd::SetVehicleBody& size) const;
+    VehicleBody& register_vehicle_body(ObjectId id); // with a default body if it has none
+    void release_vehicle_body(ObjectId id);          // back to ordinary driving, silently
+    void update_vehicle_bodies(); // before the physics step: launched ones drive, hand over to bodies
+    // Gives a body to the parked vehicles a launched or rolling one is about to touch.
+    template <class Motion> void register_parked_ahead(float horizon, const Motion& motion);
+    void take_vehicle_impacts();  // after it: blows, settling
+    void make_body_dynamic(VehicleBody& body, Vec3 velocity);
+    void add_body_scenery(VehicleBody& body);
+    void apply_grip(const VehicleBody& body); // the tyres of a rigid body, for this tick
+    void report_impact(const VehicleBody& body, const Impact& impact, float delta_v);
+    void carry_enclosed();
+    Vec3 spot_beside(const Mover& v) const; // where somebody getting out of a vehicle is put
+    // Takes the trapped person out of a vehicle and puts it at `at`, visible.
+    void release_enclosed(ObjectId vehicle, Vec3 at);
+    // Joint scenes (scene.cpp). What the server keeps of a run besides what it tells.
+    struct SceneState {
+        SceneRun run{};
+        std::vector<std::uint64_t> serials{}; // by role: of the actor's Action::Type::Scene
+        std::vector<std::uint32_t> clips{};   // by role: of the current phase (animation_index)
+        std::uint32_t skipped = 0;            // parts (bits) that were off when it started
+        std::uint32_t mirrored = 0;           // parts (bits) carried to the other end of the vehicle
+        std::vector<std::optional<Vec3>> goals{}; // by role: where it walks in this phase, world
+        std::uint32_t moved = 0;                  // roles (bits) the current phase moves
+    };
+    bool apply_scene(const CommandMessage& message); // false if the command is another one
+    void update_scenes();
+    void raise_scene_event(const model::ScenePhase& phase, const SceneRun& run);
+    void write_scenes(Snapshot& out) const;
+    const model::UnitDoor* scene_door(ObjectId vehicle) const;
+    // Whether a part must go to the other end, because something stands where it would be put.
+    bool scene_other_end(const model::SceneDef& def, ObjectId vehicle, std::size_t part) const;
+    std::optional<Vec3> scene_part_place(ObjectId vehicle, model::ScenePart::Kind kind,
+                                         const std::string& child) const;
+    const RemovedPart* scene_removed(ObjectId vehicle, const model::ScenePart& part) const;
+    bool scene_person_fit(ObjectId person) const;
+    bool scene_vehicle_fit(ObjectId vehicle) const;
+    int scene_free_role(const model::SceneDef& def, const SceneRun* run, std::uint32_t equipment) const;
+    bool scene_holds(const model::SceneDef& def, const SceneState& s) const;
+    bool begin_scene_phase(const model::SceneDef& def, SceneState& s, double start);
+    void move_scene_part(ObjectId vehicle, const model::ScenePart& part, const model::ScenePhase& phase,
+                         double start);
+    void carry_scene_actors(const model::SceneDef& def, const SceneState& s, double now);
+    // A role's anchored point on the ground, world; nothing if it wants a door and there is none.
+    std::optional<Vec3> scene_spot(ObjectId vehicle, const model::SceneRole& role, Vec3 local) const;
+    void walk_scene_actors(const model::SceneDef& def, const SceneState& s, double now);
+    void turn_scene_actor(ObjectId person, float heading);
+    void drop_scene_actions(const SceneState& s, bool success);
+    void drop_scene_parts(ObjectId vehicle);
+    void cancel_scene(std::size_t index);
+    void forget_scene_vehicle(ObjectId vehicle);
     bool start_violence(Mover& m, Action& a);
     void violence_step(Mover& m, Action& a);
     void shoot_step(Mover& m, Action& a);
@@ -1814,6 +1915,18 @@ class Simulation {
     FireSystem fire_;
     PhysicsSystem physics_;
     PhysicsEvents physics_events_;
+    struct SceneryBox {
+        std::uint32_t handle = 0; // PhysicsSystem::add_static_boxes
+        std::uint32_t users = 0;  // bodies near it
+    };
+    VehicleBodyRules body_rules_;
+    std::vector<VehicleBody> bodies_;               // sorted by id
+    std::map<std::uint32_t, SceneryBox> scenery_;   // by the obstacle's index in static_obstacles_
+    std::vector<VehicleDents> dents_;               // sorted by id
+    std::vector<model::SceneDef> scenes_;
+    std::vector<SceneState> scene_runs_;    // one per vehicle, in the order first joined
+    std::vector<VehicleParts> scene_parts_; // sorted by id
+    std::vector<std::pair<ObjectId, std::string>> scenes_done_;
     std::vector<FireEvent> fire_events_;
     void take_fire_events();
     PersonSystem persons_;

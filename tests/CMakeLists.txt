@@ -70,6 +70,7 @@ oe_add_tests(model
   SOURCES
     model/test_property_tree.cpp
     model/test_map_children.cpp
+    model/test_dents.cpp
 )
 
 oe_add_tests(codec
@@ -85,6 +86,7 @@ oe_add_tests(codec
     codec/test_lights_game_data.cpp
     codec/test_light_setup.cpp
     codec/test_native_map.cpp
+    codec/test_scene.cpp
     codec/test_floor_import.cpp
     codec/test_native_prototype.cpp
     codec/test_gltf.cpp
@@ -152,6 +154,11 @@ oe_add_tests(render
     render/test_hero_lights.cpp
     render/test_fire.cpp
     render/test_combat.cpp
+    render/test_dents.cpp
+    render/test_removed_part.cpp
+    render/test_roof_cut.cpp
+    render/test_crash_debris.cpp
+    render/test_loose_wheel.cpp
     render/test_lights.cpp
     render/test_light_setup_render.cpp
     render/test_daylight.cpp
@@ -200,6 +207,8 @@ oe_add_tests(script
     script/test_tags_bridge.cpp
     script/test_timers_bridge.cpp
     script/test_weather_bridge.cpp
+    script/test_scene_bridge.cpp
+    script/test_physics_api_bridge.cpp
     script/test_events_bridge.cpp
     script/test_ui_bridge.cpp
     script/test_unit_bridge.cpp
@@ -245,6 +254,7 @@ oe_add_tests(script
 # The generated legacy API declarations (enum values as the scripts see them).
 target_include_directories(oe_tests_script PRIVATE ${PROJECT_SOURCE_DIR}/src/script/generated)
 # Test scripts in the original dialect.
+target_compile_definitions(oe_tests_codec PRIVATE OE_EXAMPLES_DIR="${PROJECT_SOURCE_DIR}/examples")
 target_compile_definitions(oe_tests_script PRIVATE OE_TEST_SCRIPT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/script/scripts"
                                                    OE_TEST_MODS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/mods")
 
@@ -289,6 +299,10 @@ oe_add_tests(sim
     sim/test_water_air.cpp
     sim/test_lights.cpp
     sim/test_physics.cpp
+    sim/test_vehicle_body.cpp
+    sim/test_vehicle_damage.cpp
+    sim/test_clear_run.cpp
+    sim/test_scene.cpp
     sim/test_sounds.cpp
     sim/test_sim_game_data.cpp
 )

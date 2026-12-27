@@ -13,6 +13,7 @@
 #include "oe/model/map.hpp"
 #include "oe/render/animation.hpp"
 #include "oe/render/camera.hpp"
+#include "oe/render/dents.hpp"
 #include "oe/render/frame.hpp"
 #include "oe/render/water_mask.hpp"
 #include "oe/render/instances.hpp"
@@ -130,6 +131,17 @@ class Scene {
     using Pose = std::shared_ptr<AnimatedMesh>;
     std::unordered_map<const CpuModel*, std::vector<Pose>> pose_pool;
     std::unordered_map<render::InstanceSet::Id, Pose> animated_meshes;
+
+    // Bent bodywork (docs/presentation.md "Dents"): a part with dents has a mesh of its own, made
+    // once when they change. No dents, or a part that shows an animated pose: its model's mesh.
+    void set_dents(drivers::Renderer& renderer, GpuAssets& gpu, const Part& part,
+                   std::span<const render::Dent> dents);
+    struct DentedMesh {
+        const CpuModel* model = nullptr;
+        std::vector<render::Dent> dents;
+        std::optional<std::uint32_t> mesh; // none: no dent reaches this part
+    };
+    std::unordered_map<render::InstanceSet::Id, DentedMesh> dented_meshes;
 
     // Water and overlays (map_surfaces.hpp); time animates the water.
     render::WaterQuality water = render::WaterQuality::High;
@@ -298,7 +310,10 @@ class MapStream {
     void switch_scenery_children(Scene& scene, std::uint32_t id, std::span<const std::int32_t> on,
                                  std::span<const std::int32_t> off);
     void move_scenery(Scene& scene, std::uint32_t id, const Mat4& world);
+    // Bends the bodywork of a placed vehicle; cheap when nothing changed.
+    void dent_object(Scene& scene, std::uint32_t id, std::span<const render::Dent> dents);
     const std::vector<PlacedObject>& placed_objects() const { return tracked_; }
+    GpuAssets* gpu() const { return gpu_; }
     // What is not drawn is never clicked: pick_scenery skips a hidden object, and the ceiling
     // of an open house while it is off.
     void set_hidden(std::uint32_t map_id, bool hidden) {

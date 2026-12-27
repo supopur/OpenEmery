@@ -40,6 +40,10 @@ add_library(oe_script
   src/api/vehicle_lights.cpp
   src/api/oe_lights.cpp
   src/api/oe_weather.cpp
+  src/api/oe_scene.cpp
+  src/api/oe_physics.cpp
+  src/api/oe_damage.cpp
+  src/api/oe_trapped.cpp
   src/api/oe_look.cpp
   src/api/persons.cpp
   src/api/arrest.cpp

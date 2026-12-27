@@ -21,6 +21,13 @@
 
 namespace oe::server {
 
+// An OEEvent a test raises from outside (ServerOptions::script_events).
+struct ScriptEventRequest {
+    std::string name;
+    int user = 0;
+    std::string text;
+};
+
 struct ServerOptions {
     std::string map;         // a map in the mounted files, or "flat"
     bool original_fire = true;
@@ -33,6 +40,9 @@ struct ServerOptions {
     std::string script_calls;  // if set: a log of script API calls, to this file
     bool script_calls_all = false; // every call, not only those that break the pattern
     bool scripts = true;     // load the command scripts and the free play script
+    // Raised on the OEEvent bus one second after the start, as a script's OEEvent::Raise would
+    // (oe-viewer --script-event). Needs `scripts`.
+    std::vector<ScriptEventRequest> script_events;
     bool campaign = true;    // run the mission of Specs/campaign.xml on its map (needs scripts)
     // Free play as a challenge: its own parameter file, and too much chaos ends it.
     bool challenge = false;

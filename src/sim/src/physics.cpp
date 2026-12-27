@@ -17,6 +17,7 @@
 #include <Jolt/Physics/Collision/ContactListener.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/HeightFieldShape.h>
+#include <Jolt/Physics/Collision/Shape/OffsetCenterOfMassShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/PhysicsSystem.h>
 #include <Jolt/RegisterTypes.h>
@@ -24,6 +25,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <map>
 #include <mutex>
 #include <unordered_map>
 
@@ -34,6 +36,7 @@ namespace {
 constexpr float kToJolt = 0.01f;
 constexpr float kFromJolt = 100.0f;
 constexpr float kGravity = 9.81f;
+constexpr float kSnag = 0.8f; // friction of a shaped body against a side
 constexpr std::uint32_t kMaxBodies = 8192;
 // Collision steps per tick: the tick is 50 ms, a thrown object can cross its own size in that.
 constexpr float kStepLength = 1.0f / 60.0f;
@@ -57,7 +60,13 @@ void ensure_runtime() {
     (void)runtime;
 }
 
-// Object layers: 0 is the ground; 1..4 are bodies, by what they ignore.
+// A shaped body's contacts below this closing speed (world units per second) are resting, not impacts.
+constexpr float kMinImpactSpeed = 20.0f;
+// Body user data: the object's id (0: ground and static boxes) and this bit for a body with a
+// BodyShape, so that the contact listener knows without looking anything up.
+constexpr std::uint64_t kShapedBit = std::uint64_t{1} << 32;
+
+// Object layers: 0 is the ground and the static boxes; 1..4 are bodies, by what they ignore.
 constexpr JPH::ObjectLayer kGround = 0;
 constexpr JPH::ObjectLayer kBodyLayerBase = 1;
 
@@ -106,17 +115,28 @@ class ObjectVsBroad final : public JPH::ObjectVsBroadPhaseLayerFilter {
     bool ShouldCollide(JPH::ObjectLayer, JPH::BroadPhaseLayer) const override { return true; }
 };
 
+JPH::Vec3 to_jolt(Vec3 v) {
+    return JPH::Vec3(v.x * kToJolt, v.y * kToJolt, v.z * kToJolt);
+}
+Vec3 from_jolt(JPH::Vec3 v) {
+    return {v.GetX() * kFromJolt, v.GetY() * kFromJolt, v.GetZ() * kFromJolt};
+}
+
 class Contacts final : public JPH::ContactListener {
   public:
-    void OnContactAdded(const JPH::Body& a, const JPH::Body& b, const JPH::ContactManifold&,
-                        JPH::ContactSettings&) override {
+    void OnContactAdded(const JPH::Body& a, const JPH::Body& b, const JPH::ContactManifold& manifold,
+                        JPH::ContactSettings& settings) override {
         add(a, b);
+        snag(a, b, manifold, settings);
+        add_impact(a, b, manifold);
     }
-    void OnContactPersisted(const JPH::Body& a, const JPH::Body& b, const JPH::ContactManifold&,
-                            JPH::ContactSettings&) override {
+    void OnContactPersisted(const JPH::Body& a, const JPH::Body& b, const JPH::ContactManifold& manifold,
+                            JPH::ContactSettings& settings) override {
         add(a, b);
+        snag(a, b, manifold, settings);
     }
     std::vector<std::pair<std::uint32_t, std::uint32_t>> pairs;
+    std::vector<Impact> impacts; // world units, any order, several per pair possible
     std::mutex mutex;
 
   private:
@@ -124,14 +144,50 @@ class Contacts final : public JPH::ContactListener {
         std::lock_guard lock(mutex);
         pairs.emplace_back(static_cast<std::uint32_t>(a.GetUserData()), static_cast<std::uint32_t>(b.GetUserData()));
     }
-};
 
-JPH::Vec3 to_jolt(Vec3 v) {
-    return JPH::Vec3(v.x * kToJolt, v.y * kToJolt, v.z * kToJolt);
-}
-Vec3 from_jolt(JPH::Vec3 v) {
-    return {v.GetX() * kFromJolt, v.GetY() * kFromJolt, v.GetZ() * kFromJolt};
-}
+    // Bodywork crumples and hooks into what it hits: a shaped body neither bounces off the side of
+    // something nor glides along it, however little it rubs on the ground (Friction).
+    static void snag(const JPH::Body& a, const JPH::Body& b, const JPH::ContactManifold& manifold,
+                     JPH::ContactSettings& settings) {
+        const bool shaped = ((a.GetUserData() | b.GetUserData()) & kShapedBit) != 0;
+        if (shaped && std::abs(manifold.mWorldSpaceNormal.GetZ()) < 0.7f) {
+            settings.mCombinedFriction = kSnag;
+            settings.mCombinedRestitution = 0;
+        }
+    }
+
+    // The velocities are still those from before the contact was solved. The manifold's normal
+    // points from body 1 to body 2.
+    void add_impact(const JPH::Body& a, const JPH::Body& b, const JPH::ContactManifold& manifold) {
+        const bool shaped = ((a.GetUserData() | b.GetUserData()) & kShapedBit) != 0;
+        if (!shaped || manifold.mRelativeContactPointsOn1.empty()) {
+            return;
+        }
+        // The middle of the touching area, not one of its corners.
+        JPH::Vec3 middle = JPH::Vec3::sZero();
+        for (const JPH::Vec3& corner : manifold.mRelativeContactPointsOn1) {
+            middle += corner;
+        }
+        middle /= static_cast<float>(manifold.mRelativeContactPointsOn1.size());
+        const JPH::RVec3 point = manifold.mBaseOffset + middle;
+        JPH::Vec3 n = manifold.mWorldSpaceNormal;
+        // Static bodies have no motion: GetPointVelocity gives zero for them.
+        const float closing = (a.GetPointVelocity(point) - b.GetPointVelocity(point)).Dot(n) * kFromJolt;
+        if (!(closing >= kMinImpactSpeed)) {
+            return;
+        }
+        auto first = static_cast<std::uint32_t>(a.GetUserData());
+        auto second = static_cast<std::uint32_t>(b.GetUserData());
+        if (first > second) { // the header wants the lower object id first, the normal from it
+            std::swap(first, second);
+            n = -n;
+        }
+        const Impact impact{ObjectId{first}, ObjectId{second}, from_jolt(JPH::Vec3(point)),
+                            {n.GetX(), n.GetY(), n.GetZ()}, closing};
+        std::lock_guard lock(mutex);
+        impacts.push_back(impact);
+    }
+};
 
 JPH::Quat to_quat(const Mat3& r) {
     const auto& m = r.m;
@@ -194,6 +250,20 @@ JPH::RefConst<JPH::Shape> make_box(Vec3 half) {
     return shifted.Create().Get();
 }
 
+// The box of a BodyShape with its centre of mass `centre_height` above the bottom. The body's
+// position stays that of the shape's origin, the middle of the bottom face.
+JPH::RefConst<JPH::Shape> make_shaped(const BodyShape& shape) {
+    const JPH::RefConst<JPH::Shape> box = make_box(shape.half);
+    JPH::OffsetCenterOfMassShapeSettings moved(
+        JPH::Vec3(0, 0, (shape.centre_height - shape.half.z) * kToJolt), box.GetPtr());
+    return moved.Create().Get();
+}
+
+bool valid(const BodyShape& s) {
+    return finite(s.half) && s.half.x > 0 && s.half.y > 0 && s.half.z > 0 && std::isfinite(s.mass) && s.mass > 0 &&
+           std::isfinite(s.centre_height) && s.centre_height >= 0;
+}
+
 } // namespace
 
 struct PhysicsSystem::Impl {
@@ -224,6 +294,13 @@ struct PhysicsSystem::Impl {
         for (auto& [id, rec] : recs) {
             (void)id;
             drop(bi, rec);
+        }
+        for (const auto& [handle, bodies] : static_boxes) {
+            (void)handle;
+            for (const JPH::BodyID body : bodies) {
+                bi.RemoveBody(body);
+                bi.DestroyBody(body);
+            }
         }
         if (!ground.IsInvalid()) {
             bi.RemoveBody(ground);
@@ -291,17 +368,23 @@ struct PhysicsSystem::Impl {
             return nullptr;
         }
         ensure_ground(terrain);
-        const Box box = box_of(world, slot);
+        const auto own = shapes.find(id);
+        const bool shaped = own != shapes.end();
+        const Box box = shaped ? Box{own->second.half, own->second.mass} : box_of(world, slot);
+        const JPH::RefConst<JPH::Shape> shape = shaped ? make_shaped(own->second) : make_box(box.half);
         const JPH::EMotionType motion = motion_for(s);
-        JPH::BodyCreationSettings bcs(make_box(box.half).GetPtr(), to_jolt(world.position(slot)),
-                                      to_quat(world.rotation(slot)), motion, layer_of(s));
+        JPH::BodyCreationSettings bcs(shape.GetPtr(), to_jolt(world.position(slot)), to_quat(world.rotation(slot)),
+                                      motion, layer_of(s));
         bcs.mAllowDynamicOrKinematic = true;
         bcs.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
         bcs.mMassPropertiesOverride.mMass = box.mass;
         bcs.mFriction = s.friction;
-        bcs.mRestitution = 0.2f;
+        bcs.mRestitution = shaped ? 0.1f : 0.2f;
+        if (shaped) {
+            bcs.mMotionQuality = JPH::EMotionQuality::LinearCast; // swept: no tunnelling
+        }
         bcs.mIsSensor = s.no_response || (s.collision_mode & kCollideNoResponse) != 0;
-        bcs.mUserData = id.value;
+        bcs.mUserData = id.value | (shaped ? kShapedBit : std::uint64_t{0});
         bcs.mLinearDamping = 0.05f;
         bcs.mAngularDamping = 0.1f;
         JPH::BodyInterface& bi = system.GetBodyInterface();
@@ -311,6 +394,13 @@ struct PhysicsSystem::Impl {
         }
         bi.AddBody(body->GetID(), motion == JPH::EMotionType::Dynamic ? JPH::EActivation::Activate
                                                                        : JPH::EActivation::DontActivate);
+        // A shaped body that is dynamic from the start keeps its mover's speed, as in refresh().
+        if (shaped && motion == JPH::EMotionType::Dynamic) {
+            if (const Mover* m = world.mover(id); m && m->speed != 0) {
+                bi.SetLinearVelocity(body->GetID(), to_jolt({std::cos(m->heading) * m->speed,
+                                                             std::sin(m->heading) * m->speed, 0}));
+            }
+        }
         Rec& r = recs[id];
         r.body = body->GetID();
         r.mass = box.mass;
@@ -371,6 +461,9 @@ struct PhysicsSystem::Impl {
     JPH::PhysicsSystem system;
     JPH::BodyID ground;
     std::unordered_map<ObjectId, Rec> recs;
+    std::unordered_map<ObjectId, BodyShape> shapes; // set_shape; absent: box_of
+    std::map<std::uint32_t, std::vector<JPH::BodyID>> static_boxes; // by handle
+    std::uint32_t next_static = 1;
 };
 
 PhysicsSystem::PhysicsSystem() = default;
@@ -400,6 +493,9 @@ bool PhysicsSystem::set(World& world, const model::Heightfield& terrain, ObjectI
         if (!on) {
             s.simulating = s.frozen = false;
             s.event_steps = 0;
+            if (impl_) {
+                impl_->shapes.erase(id);
+            }
         }
         break;
     case PhysicsValue::Simulating:
@@ -485,6 +581,99 @@ bool PhysicsSystem::set(World& world, const model::Heightfield& terrain, ObjectI
                                                                            : JPH::EActivation::DontActivate);
     }
     return true;
+}
+
+bool PhysicsSystem::set_shape(World& world, const model::Heightfield& terrain, ObjectId id,
+                              const BodyShape& shape) {
+    if (world.slot(id) == World::kNoSlot || !valid(shape)) {
+        return false;
+    }
+    if (!impl_) {
+        ensure_runtime();
+        impl_ = std::make_unique<Impl>();
+    }
+    impl_->shapes[id] = shape;
+    const auto it = impl_->recs.find(id);
+    const auto settings = settings_.find(id);
+    if (it == impl_->recs.end() || settings == settings_.end()) {
+        return true; // used when the body is made
+    }
+    // Rebuild the body, keeping how it moves.
+    JPH::BodyInterface& bi = impl_->system.GetBodyInterface();
+    const Impl::Rec old = it->second;
+    JPH::Vec3 linear = JPH::Vec3::sZero(), angular = JPH::Vec3::sZero();
+    if (old.motion != JPH::EMotionType::Static) {
+        bi.GetLinearAndAngularVelocity(old.body, linear, angular);
+    }
+    Impl::drop(bi, it->second);
+    impl_->recs.erase(it);
+    Impl::Rec* rec = impl_->make_body(world, terrain, id, settings->second);
+    if (!rec) {
+        return false;
+    }
+    rec->release_velocity = old.release_velocity;
+    if (rec->motion != JPH::EMotionType::Static) {
+        bi.SetLinearAndAngularVelocity(rec->body, linear, angular);
+    }
+    return true;
+}
+
+std::uint32_t PhysicsSystem::add_static_boxes(std::span<const StaticBox> boxes) {
+    std::vector<JPH::BodyID> added;
+    for (const StaticBox& box : boxes) {
+        if (!finite(box.centre) || !finite(box.half) || !std::isfinite(box.heading) || !(box.half.x > 0) ||
+            !(box.half.y > 0) || !(box.half.z > 0)) {
+            continue;
+        }
+        if (!impl_) {
+            ensure_runtime();
+            impl_ = std::make_unique<Impl>();
+        }
+        // In the ground's layer: it collides with bodies as the ground does, and not with the ground.
+        JPH::BodyCreationSettings bcs(new JPH::BoxShape(to_jolt(box.half), 0.0f), to_jolt(box.centre),
+                                      JPH::Quat::sRotation(JPH::Vec3::sAxisZ(), box.heading),
+                                      JPH::EMotionType::Static, kGround);
+        bcs.mFriction = 0.5f;
+        bcs.mRestitution = 0.1f;
+        const JPH::BodyID body =
+            impl_->system.GetBodyInterface().CreateAndAddBody(bcs, JPH::EActivation::DontActivate);
+        if (!body.IsInvalid()) {
+            added.push_back(body);
+        }
+    }
+    if (added.empty()) {
+        return 0;
+    }
+    const std::uint32_t handle = impl_->next_static++;
+    impl_->static_boxes.emplace(handle, std::move(added));
+    return handle;
+}
+
+void PhysicsSystem::remove_static_boxes(std::uint32_t handle) {
+    if (!impl_) {
+        return;
+    }
+    const auto it = impl_->static_boxes.find(handle);
+    if (it == impl_->static_boxes.end()) {
+        return;
+    }
+    JPH::BodyInterface& bi = impl_->system.GetBodyInterface();
+    for (const JPH::BodyID body : it->second) {
+        JPH::AABox around;
+        {
+            const JPH::BodyLockRead lock(impl_->system.GetBodyLockInterface(), body);
+            if (lock.Succeeded()) {
+                around = lock.GetBody().GetWorldSpaceBounds();
+            }
+        }
+        bi.RemoveBody(body);
+        bi.DestroyBody(body);
+        if (around.IsValid()) { // wake what was leaning on it
+            around.ExpandBy(JPH::Vec3::sReplicate(0.1f));
+            bi.ActivateBodiesInAABox(around, JPH::BroadPhaseLayerFilter(), JPH::ObjectLayerFilter());
+        }
+    }
+    impl_->static_boxes.erase(it);
 }
 
 bool PhysicsSystem::apply_force(World&, ObjectId id, Vec3 force, Vec3 point, bool impulse) {
@@ -579,8 +768,12 @@ void PhysicsSystem::update(World& world, const model::Heightfield& terrain, floa
         ++it;
     }
 
+    std::erase_if(im.shapes,
+                  [&world](const auto& entry) { return world.slot(entry.first) == World::kNoSlot; });
+
     // 2. Step.
     im.contacts.pairs.clear();
+    im.contacts.impacts.clear();
     const int steps = std::max(1, static_cast<int>(std::ceil(dt / kStepLength - 1e-4f)));
     im.system.Update(dt, steps, &im.temp, &im.jobs);
 
@@ -607,7 +800,22 @@ void PhysicsSystem::update(World& world, const model::Heightfield& terrain, floa
         rec.last_rot = wr;
     }
 
-    // 4. Contacts, then timers.
+    // 4. Impacts (the hardest per pair), contacts, then timers.
+    std::vector<Impact>& impacts = im.contacts.impacts;
+    std::sort(impacts.begin(), impacts.end(), [](const Impact& l, const Impact& r) {
+        if (l.a.value != r.a.value) {
+            return l.a.value < r.a.value;
+        }
+        if (l.b.value != r.b.value) {
+            return l.b.value < r.b.value;
+        }
+        return l.closing_speed > r.closing_speed;
+    });
+    impacts.erase(std::unique(impacts.begin(), impacts.end(),
+                              [](const Impact& l, const Impact& r) { return l.a == r.a && l.b == r.b; }),
+                  impacts.end());
+    events.impacts.insert(events.impacts.end(), impacts.begin(), impacts.end());
+
     for (const auto& [a, b] : im.contacts.pairs) {
         for (const auto& [x, y] : {std::pair{a, b}, std::pair{b, a}}) {
             if (x == 0) {
@@ -710,6 +918,8 @@ bool PhysicsSystem::would_collide(const World& world, ObjectId id, Vec3 at) cons
             return false;
         }
         shape = lock.GetBody().GetShape();
+    } else if (const auto own = impl_->shapes.find(id); own != impl_->shapes.end()) {
+        shape = make_shaped(own->second);
     } else {
         shape = make_box(box_of(world, slot).half);
     }

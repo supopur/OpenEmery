@@ -680,6 +680,36 @@ template <class A> void fields(A& a, cmd::ApplyForce& c) {
 template <class A> void fields(A& a, cmd::ExplosionForce& c) {
     a(c.object, c.radius, c.speed);
 }
+template <class A> void fields(A& a, cmd::SetVehicleBody& c) {
+    a(c.object, c.length, c.width, c.height, c.mass, c.centre_height, c.crumple_ends, c.crumple_sides);
+}
+template <class A> void fields(A& a, cmd::LaunchVehicle& c) {
+    a(c.object, c.speed);
+}
+template <class A> void fields(A& a, cmd::SetVehicleGrip& c) {
+    a(c.object, c.along, c.across);
+}
+template <class A> void fields(A& a, cmd::ReleaseVehicleBody& c) {
+    a(c.object);
+}
+template <class A> void fields(A& a, cmd::DentVehicle& c) {
+    a(c.object, c.point, c.direction, c.depth);
+}
+template <class A> void fields(A& a, cmd::RepairVehicle& c) {
+    a(c.object);
+}
+template <class A> void fields(A& a, cmd::ThrowDebris& c) {
+    a(c.object, c.point, c.out, c.strength);
+}
+template <class A> void fields(A& a, cmd::FreeEnclosedPerson& c) {
+    a(c.vehicle);
+}
+template <class A> void fields(A& a, cmd::JoinScene& c) {
+    a(c.object, c.scene, c.vehicle);
+}
+template <class A> void fields(A& a, cmd::CancelScene& c) {
+    a(c.vehicle);
+}
 
 constexpr std::uint8_t max_enum(model::WidgetKind) {
     return model::kWidgetKindCount - 1;
@@ -1824,6 +1854,38 @@ std::string describe(const Command& command) {
             return "ExplosionForce " + id_text(c.object) + " radius " + std::to_string(c.radius) + " speed " +
                    std::to_string(c.speed);
         }
+        std::string operator()(const cmd::SetVehicleBody& c) const {
+            return "SetVehicleBody " + id_text(c.object) + " size " + std::to_string(c.length) + " " +
+                   std::to_string(c.width) + " " + std::to_string(c.height) + " mass " + std::to_string(c.mass) +
+                   " centre " + std::to_string(c.centre_height) + " crumple " + std::to_string(c.crumple_ends) +
+                   " " + std::to_string(c.crumple_sides);
+        }
+        std::string operator()(const cmd::LaunchVehicle& c) const {
+            return "LaunchVehicle " + id_text(c.object) + " at " + std::to_string(c.speed);
+        }
+        std::string operator()(const cmd::SetVehicleGrip& c) const {
+            return "SetVehicleGrip " + id_text(c.object) + " along " + std::to_string(c.along) + " across " +
+                   std::to_string(c.across);
+        }
+        std::string operator()(const cmd::ReleaseVehicleBody& c) const {
+            return "ReleaseVehicleBody " + id_text(c.object);
+        }
+        std::string operator()(const cmd::DentVehicle& c) const {
+            return "DentVehicle " + id_text(c.object) + " " + vec_text(c.point) + " towards " +
+                   vec_text(c.direction) + " depth " + std::to_string(c.depth);
+        }
+        std::string operator()(const cmd::RepairVehicle& c) const { return "RepairVehicle " + id_text(c.object); }
+        std::string operator()(const cmd::ThrowDebris& c) const {
+            return "ThrowDebris " + id_text(c.object) + " " + vec_text(c.point) + " out " + vec_text(c.out) +
+                   " strength " + std::to_string(c.strength);
+        }
+        std::string operator()(const cmd::FreeEnclosedPerson& c) const {
+            return "FreeEnclosedPerson " + id_text(c.vehicle);
+        }
+        std::string operator()(const cmd::JoinScene& c) const {
+            return "JoinScene " + id_text(c.object) + " '" + c.scene + "' on " + id_text(c.vehicle);
+        }
+        std::string operator()(const cmd::CancelScene& c) const { return "CancelScene " + id_text(c.vehicle); }
     };
     return command.visit(Visitor{});
 }

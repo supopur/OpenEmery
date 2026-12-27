@@ -303,6 +303,49 @@ void Scene::release_pose(drivers::Renderer& renderer, render::InstanceSet::Id id
     if (pool->second.empty()) pose_pool.erase(pool);
 }
 
+void Scene::set_dents(drivers::Renderer& renderer, GpuAssets& gpu, const Part& part,
+                      std::span<const render::Dent> dents) {
+    const auto known = dented_meshes.find(part.id);
+    const bool posed = animated_meshes.contains(part.id);
+    if (dents.empty() || posed) {
+        if (known == dented_meshes.end()) return;
+        const auto old = known->second.mesh;
+        dented_meshes.erase(known);
+        if (!old) return;
+        if (!posed && part.model) {
+            const GpuModel& g = gpu.model(*part.model);
+            instances.replace_geometry(part.id, g.mesh, g.bounds);
+        }
+        renderer.destroy_mesh(*old);
+        ray_models.erase(*old);
+        return;
+    }
+    // Rolling parts are moved as a whole (render::dented_wheel).
+    if (!part.model || part.model->skinned || part.wheel) return;
+    if (known != dented_meshes.end() && known->second.model == part.model &&
+        std::ranges::equal(known->second.dents, dents)) {
+        return;
+    }
+    const GpuModel& g = gpu.model(*part.model);
+    if (g.placeholder) return;
+    DentedMesh made{part.model, {dents.begin(), dents.end()}, std::nullopt};
+    if (auto mesh = render::dent_mesh(part.model->render, part.offset, dents)) {
+        gpu.bind_materials(*mesh, *part.model);
+        if (auto handle = renderer.create_mesh(*mesh, true)) {
+            made.mesh = *handle;
+            instances.replace_geometry(part.id, *handle, mesh->bounds);
+            ray_register(*handle, std::move(*mesh), *part.model);
+        }
+    }
+    DentedMesh& entry = dented_meshes[part.id];
+    if (entry.mesh) {
+        if (!made.mesh) instances.replace_geometry(part.id, g.mesh, g.bounds);
+        renderer.destroy_mesh(*entry.mesh);
+        ray_models.erase(*entry.mesh);
+    }
+    entry = std::move(made);
+}
+
 // Keep one buffer per simultaneous pose, independent of animation length.
 // Keep the index buffer fixed, including for thin, rapidly moving rotor blades.
 void Scene::morph_pose(drivers::Renderer& renderer, GpuAssets& gpu, render::InstanceSet::Id id,
@@ -1586,6 +1629,14 @@ void MapStream::pose_door(Scene& scene, std::uint32_t id, const std::string& cha
     }
 }
 
+void MapStream::dent_object(Scene& scene, std::uint32_t id, std::span<const render::Dent> dents) {
+    const auto it = placed_index_.find(id);
+    if (it == placed_index_.end()) return;
+    for (const auto& part : tracked_[it->second].parts) {
+        scene.set_dents(*renderer_, *gpu_, part, dents);
+    }
+}
+
 void MapStream::switch_scenery_children(Scene& scene, std::uint32_t id, std::span<const std::int32_t> on,
                                          std::span<const std::int32_t> off) {
     const auto it = stationary_.find(id);
@@ -1763,6 +1814,7 @@ void MapStream::despawn(std::uint32_t id, Scene& scene) {
         show_burnt(o, 0, scene);                                // the parts are reused for an intact one
         const Mat4 hidden = render::translation({0, 0, -1e7f}); // far below the map: culled
         for (const auto& part : o.parts) {
+            scene.set_dents(*renderer_, *gpu_, part, {});
             if (part.morph_assets) {
                 scene.instances.set_mesh(part.id, gpu_->model(*part.model).mesh);
                 scene.release_pose(*renderer_, part.id);

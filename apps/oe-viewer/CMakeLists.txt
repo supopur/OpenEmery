@@ -7,7 +7,8 @@ target_link_libraries(oe_view PUBLIC oe::assets oe::server Threads::Threads)
 oe_set_warnings(oe_view)
 
 add_library(oe_gameplay STATIC main.cpp ray_view.cpp fire_debug.cpp sim_view.cpp lobby.cpp sim_fire.cpp hud_view.cpp
-  system_font.cpp input_script.cpp hose_view.cpp supervisor_view.cpp)
+  system_font.cpp input_script.cpp hose_view.cpp supervisor_view.cpp
+  scene_parts.cpp roof_view.cpp) # joint scenes: parts off a vehicle, synced crews
 target_link_libraries(oe_gameplay PUBLIC oe_view oe::sim oe::net oe::ui)
 oe_set_warnings(oe_gameplay)
 
@@ -27,7 +28,7 @@ endif()
 target_sources(oe_gameplay PRIVATE fire_demo.cpp)
 
 # Combat with --sim: blood, hit effects, muzzle flashes, their sounds (docs/presentation.md "Combat").
-target_sources(oe_gameplay PRIVATE combat_view.cpp)
+target_sources(oe_gameplay PRIVATE combat_view.cpp debris_view.cpp wheel_view.cpp)
 
 # Developer debug HUD (Dear ImGui, D-086).
 file(GLOB OE_DEBUG_PANELS CONFIGURE_DEPENDS "debug_panels/*.cpp")

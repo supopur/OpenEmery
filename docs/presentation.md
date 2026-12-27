@@ -1902,6 +1902,70 @@ whose holder a script hid (KH's stand-in at a splitter) or who is indoors lies f
 ground to the holder's place (`Snapshot::HoseLine::in_hand`).
 
 
+## Dents
+
+A vehicle with `Snapshot::vehicle_dents` (docs/sim.md "Vehicle damage") is drawn with bent bodywork.
+`render::dent_mesh` (`src/render/src/dents.cpp`) copies a part's mesh, splits long edges
+(over 4 units near the blow, 9 further away; at most 60,000 vertices a part), pushes the metal in, raises ridges across
+the blow that fade out behind the struck face, and turns the normals with the surface. The steps keep the order of the
+points, so metal never passes through metal; the waves must stay much longer than the edges, or the metal looks torn.
+Everything follows from the position in the vehicle, so body and doors stay together, seams do
+not crack and every client sees the same dent. Where a point goes is `model::dented_point` (`src/model/src/dents.cpp`),
+which the simulation uses too, for jammed doors. The viewer makes the mesh once per part when the dents change
+(`Scene::set_dents`); it has no levels of detail and is freed with the vehicle or its dents. Wheels are not bent:
+`render::dented_wheel` moves them with the metal, and where that is pushed far they lean in and turn (both front wheels
+the same way), as with a broken suspension. The wheel pushed furthest comes off when that is far enough (`render::broken_wheel`, at most one a
+vehicle): `render::LooseWheel` rolls it away, tips it over and leaves it flat (`apps/oe-viewer/wheel_view.cpp`). It is for looks only and
+bumps into nothing; it goes when the vehicle is removed or repaired.
+Not bent: skinned parts and parts that show a morph pose (an opening door). Glass bends instead of breaking, and lamps
+stay where they were. All values are **choices to tune**.
+
+## Debris
+
+A script throws debris (`OEDamage::ThrowDebris`, `cmd::ThrowDebris`); `event::VehicleDebris` travels in
+`Snapshot::recent_combat_events` (docs/sim.md "Vehicle damage"). The vehicle needs no dent. On the client only:
+
+- **At the blow:** `HitSurface::Crash` of the combat effects: sparks, a glitter of glass and a cloud of dust,
+  with breaking glass. Events within 60 units and 0.1 s of each other make one shower and one glass sound.
+  The crash sound itself is the script's.
+- **On the road:** `render::CrashDebris` (`src/render/src/crash_debris.cpp`), one heap per event: glass, broken
+  plastic, a bent bumper skin or trim strip, a wheel cover, coloured lamp glass, and paint chips cut from the picture of the
+  panel that was struck. The harder the hit, the more. The pieces fly, bounce, scrape to a stop and settle flat. One mesh per heap, whose
+  vertices are rewritten until all lie still (1 to 3 s); after that it costs one draw per material. The viewer keeps the last 16 heaps
+  (`apps/oe-viewer/debris_view.cpp`). Pieces pass through vehicles and are not cleared away yet.
+
+A client that joins later sees the dents but not the debris. All values are **choices to tune**.
+
+## Removed parts and crews
+
+Built (client), from `Snapshot::vehicle_parts` and
+`Snapshot::scene_actors` alone, so a late joiner and every client show the same. Times are the simulation
+time the picture shows.
+
+- **A part taken off** (`render/removed_part.hpp`, `apps/oe-viewer/scene_parts.*`) is the vehicle's own
+  instance, placed as on the car where it came off, then moved by the offset and turned by the heading.
+  `lay` turns the thinnest axis of its bounds up (outer face on top) and lands its lowest point on the
+  ground. It keeps its dents, is not opened by door animations, its lamps go out, and it does not count
+  into the car's pick box. It goes away with the car. A `child` part is matched by attachment name
+  (only its models and lamps).
+- **A falling part** (`fall`, a door that just drops off) tips about its lower edge on the side away
+  from the car's middle line, slowly at first, while that edge drops to the ground; it ends flat, painted
+  face down, after one small bounce.
+- **A cut roof** (`Kind::Roof`; `render/roof_cut.hpp`, `apps/oe-viewer/roof_view.*`). `height` is a
+  share of the height of the vehicle's rigid non-wheel parts, undamaged. Every such part crossing that
+  plane is dented first, then split exactly: the lower half stays on the car, the upper halves (and
+  parts wholly above, such as a light bar) move together as one piece, moved as `lay` says. The body
+  (largest own part) gets a dark floor at 28 % of the height, inner walls up to the cut and simple seats
+  (two in front, a bench behind), all built from the convex hull of the cut; the roof gets a dark lining.
+  A door that came off before the roof is not cut. The meshes are made once per change of height, dents
+  or models. Rays see the halves without the interior and lining. A part cut in two shows no morph door
+  animation; lamps of parts that left with the roof still shine where they were; the roof piece is not
+  charred by fire.
+- **A crew member** plays the scene's clip at `time - start` (looping or holding as
+  `animationinfo.xml` says), with a 150 ms blend from the clip before and a cut on leaving. No clip, or
+  one the model lacks: the idle that fits what it holds. The tool stays in the hand, except during a
+  clip whose name contains `heavyobj` or `injured` (carried with both hands).
+
 ## Combat
 
 Built (D-136; `render/combat.hpp`, `audio/combat.hpp`, `apps/oe-viewer/combat_view.*`).

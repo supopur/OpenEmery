@@ -79,6 +79,10 @@ struct Session {
     std::shared_ptr<ScriptLogLine> script_log = std::make_shared<ScriptLogLine>();
     bool free_play = false; // the mod's free play script runs
     bool mission = false;   // a campaign mission script runs
+    // The mods' startup scripts (Scripts/OpenEmery/*.script) that loaded, in the order they ran.
+    std::vector<script::ScriptId> startup_scripts;
+    // Calls OnLoad() of each of them; a failing one is a note, the others still run.
+    void run_startup_scripts();
 };
 
 // ASCII lower case.

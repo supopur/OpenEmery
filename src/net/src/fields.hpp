@@ -18,7 +18,7 @@ template <class A> sim::Response enum_max(A&, sim::Response) {
     return sim::Response::LightsAndSiren;
 }
 template <class A> sim::Action::Type enum_max(A&, sim::Action::Type) {
-    return sim::Action::Type::ContaminationByObject;
+    return sim::Action::Type::Scene;
 }
 template <class A> sim::HoseSize enum_max(A&, sim::HoseSize) {
     return sim::HoseSize::D;
@@ -55,6 +55,9 @@ template <class A> sim::MessageKind enum_max(A&, sim::MessageKind) {
 }
 template <class A> sim::TaskState enum_max(A&, sim::TaskState) {
     return sim::TaskState::Failed;
+}
+template <class A> model::ScenePart::Kind enum_max(A&, model::ScenePart::Kind) {
+    return model::ScenePart::Kind::Child;
 }
 template <class A> model::FireClass enum_max(A&, model::FireClass) {
     return static_cast<model::FireClass>(model::kFireClassCount - 1);
@@ -292,6 +295,15 @@ template <class A> void fields(A& a, sim::event::PhysicsEvent& e) {
 template <class A> void fields(A& a, sim::event::Contact& e) {
     a(e.a, e.b);
 }
+template <class A> void fields(A& a, sim::event::VehicleImpact& e) {
+    a(e.vehicle, e.other, e.point, e.direction, e.delta_v);
+}
+template <class A> void fields(A& a, sim::event::VehicleAtRest& e) {
+    a(e.vehicle, e.settled);
+}
+template <class A> void fields(A& a, sim::event::VehicleDebris& e) {
+    a(e.vehicle, e.point, e.out, e.strength);
+}
 
 // An event: the index of the alternative, then its members.
 inline void write_event(Writer& w, const sim::Event& event) {
@@ -336,6 +348,22 @@ template <class A> void fields(A& a, sim::VehicleSnow& v) {
 }
 template <class A> void fields(A& a, sim::BloodState& b) {
     a(b.id, b.bleeding, b.puddle);
+}
+template <class A> void fields(A& a, sim::Dent& d) {
+    a(d.point, d.direction, d.depth);
+}
+template <class A> void fields(A& a, sim::VehicleDents& v) {
+    a(v.id, v.dents);
+}
+template <class A> void fields(A& a, sim::RemovedPart& p) {
+    a(p.name, p.kind, p.door, p.child, p.height, p.base_position, p.base_rotation, p.from_offset, p.to_offset,
+      p.from_heading, p.to_heading, p.ground, p.start, p.seconds, p.lay, p.fall);
+}
+template <class A> void fields(A& a, sim::VehicleParts& v) {
+    a(v.id, v.parts);
+}
+template <class A> void fields(A& a, sim::SceneActor& s) {
+    a(s.id, s.clip, s.start);
 }
 template <class A> void fields(A& a, sim::DoorMotion& d) {
     a(d.attachment, d.start_pose, d.open, d.start, d.duration, d.hold);

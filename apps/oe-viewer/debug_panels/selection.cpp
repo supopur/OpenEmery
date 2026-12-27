@@ -103,6 +103,7 @@ const char* action_type_name(sim::Action::Type t) {
     case sim::Action::Type::UncoupleHose: return "UncoupleHose";
     case sim::Action::Type::RotateTarget: return "RotateTarget";
     case sim::Action::Type::ContaminationByObject: return "ContaminationByObject";
+    case sim::Action::Type::Scene: return "Scene";
     case sim::Action::Type::MoveToPoint: return "MoveToPoint";
     }
     return "Unknown";
