@@ -123,7 +123,8 @@ struct BehaviourRules {
     // health is below `low_health` of the most, or near an armed hostile (`danger_range`).
     bool alert_running = true;
     bool squad_always_run = true;  // player squad persons always run unless carrying/leading/injured/shooting
-    float run_factor = 2.0f;       // times the walking speed (the run clip plays above 190)
+    // Times the walking speed (the run clip plays above render::kPersonRunSpeed).
+    float run_factor = model::kPersonRunClipSpeed / model::kPersonWalkClipSpeed;
     float fight_memory = 60;
     float shot_alert_range = 2000; // about 32 m
     float shot_alert_time = 10;

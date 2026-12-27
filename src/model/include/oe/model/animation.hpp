@@ -19,6 +19,12 @@
 
 namespace oe::model {
 
+// Ground speeds the shared person clips are animated for, world units per second: how fast the
+// planted foot of the base adult_anim.vmo moves back (docs/legacy/animations.md "Gait estimates").
+// People move at these speeds, so their clips play at the rate they were made.
+inline constexpr float kPersonWalkClipSpeed = 75;
+inline constexpr float kPersonRunClipSpeed = 132;
+
 struct ClipPlayback {
     bool loop = true;
     float speed = 1;

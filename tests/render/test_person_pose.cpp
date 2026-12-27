@@ -64,7 +64,7 @@ private:
 TEST_CASE("person pose: the clip follows what the person does") {
     PersonPoseInput in;
     CHECK(clips(in).front() == "idle");
-    in.speed = 110;
+    in.speed = 75;
     CHECK(clips(in).front() == "walk");
     in.speed = 300;
     CHECK(clips(in).front() == "run");
@@ -81,7 +81,7 @@ TEST_CASE("person pose: the clip follows what the person does") {
     in.equipment = 0;
     in.scripted = "curse";
     CHECK(clips(in).front() == "curse");
-    in.speed = 110; // moving wins over a scripted clip
+    in.speed = 75; // moving wins over a scripted clip
     CHECK(clips(in).front() == "walk");
 
     PersonPoseInput hurt;
@@ -145,7 +145,7 @@ TEST_CASE("person pose: weapons, aiming and kneeling riflemen") {
     in.activity = PersonActivity::Shoot;
     CHECK(clips(in).front() == "pistoltarget");
     CHECK(person_upper_clip(in).empty()); // standing: the whole body aims
-    in.speed = 110;
+    in.speed = 75;
     CHECK(clips(in).front() == "walkgun");
     CHECK(person_upper_clip(in) == "pistoltarget"); // shooting while moving: layered
     in.speed = 300;
@@ -163,7 +163,7 @@ TEST_CASE("person pose: weapons, aiming and kneeling riflemen") {
     CHECK(clips(rifle).front() == "targetrifle");
     rifle.kneel = false; // a rifle shoots kneeling
     CHECK(person_kneels(rifle));
-    rifle.speed = 110;
+    rifle.speed = 75;
     CHECK_FALSE(person_kneels(rifle));
     CHECK(clips(rifle).front() == "walkrifle");
     rifle.aim = true;
@@ -210,7 +210,7 @@ TEST_CASE("person pose: police orders, arrests, fights and crowds") {
     PersonPoseInput officer;
     officer.leading = true;
     CHECK(clips(officer).front() == "arrestidle");
-    officer.speed = 110;
+    officer.speed = 75;
     CHECK(clips(officer).front() == "arrest");
     CHECK(person_clip_rate("arrest", 75) == doctest::Approx(1));
     // The held person walks and stands as itself, also with a weapon taken off it or not.
@@ -218,7 +218,7 @@ TEST_CASE("person pose: police orders, arrests, fights and crowds") {
     held.led = true;
     held.equipment = model::kEquipPistol;
     CHECK(clips(held).front() == "idle");
-    held.speed = 110;
+    held.speed = 75;
     CHECK(clips(held).front() == "walk");
 
     PersonPoseInput civil;
@@ -267,7 +267,7 @@ TEST_CASE("person animator: a shot, a hit, going down") {
     CHECK(f.fade_from.name.empty());
 
     // Shooting while walking: the legs walk, the upper body shoots.
-    in.speed = 110;
+    in.speed = 75;
     c.shots = 7;
     f = a.update(in, c, 16, lib);
     CHECK(f.body.name == "walkgun");
@@ -480,7 +480,7 @@ TEST_CASE("person pose: hand attachment offset aligns Z-up props with hand_r") {
     PersonPoseInput axe;
     axe.equipment = model::kEquipFireAxe;
     CHECK(clips(axe).front() == "idleequipped2");
-    axe.speed = 110;
+    axe.speed = 75;
     CHECK(clips(axe).front() == "walkequipped2");
     axe.speed = 300;
     CHECK(clips(axe).front() == "runequipped2");

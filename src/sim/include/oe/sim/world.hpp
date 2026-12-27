@@ -10,6 +10,7 @@
 // else reads snapshots.
 
 #include "oe/core/math.hpp"
+#include "oe/model/animation.hpp"
 #include "oe/model/terrain_types.hpp"
 #include "oe/sim/mod_config.hpp"
 #include "oe/sim/script_ui.hpp"
@@ -215,7 +216,7 @@ struct Waypoint {
 // Movement parameters (world units, seconds, radians).
 struct MoverParams {
     MoverClass mover_class = MoverClass::Civilian;
-    float max_speed = 110;
+    float max_speed = model::kPersonWalkClipSpeed; // vehicles set their own
     float acceleration = 400;
     float deceleration = 600;
     float turn_rate = 10;     // people: radians per second

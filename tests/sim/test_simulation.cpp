@@ -2321,6 +2321,6 @@ TEST_CASE("simulation: squad_always_run and unit speed scaling") {
     sim.execute(cmd::MoveTo{sq, {1000, 0, 0}});
     sim.execute(cmd::MoveTo{civ, {1000, 200, 0}});
     for (int i = 0; i < 20; ++i) sim.tick();
-    CHECK(sim.world().mover(civ)->speed == doctest::Approx(110.0f));
-    CHECK(sim.world().mover(sq)->speed == doctest::Approx(always_run ? 220.0f : 110.0f));
+    CHECK(sim.world().mover(civ)->speed == doctest::Approx(75.0f));
+    CHECK(sim.world().mover(sq)->speed == doctest::Approx(always_run ? 132.0f : 75.0f));
 }

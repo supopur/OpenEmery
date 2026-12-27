@@ -1365,7 +1365,7 @@ command, draw and shoot at the shooter until it is down. Busy units (any queued 
 player's order, a treatment) keep to it.
 
 **Context-aware running** (`BehaviourRules::alert_running`; project decision, 2026-12-17): a walking
-person runs (`run_factor` 2 times its speed, so the run clip plays) while `PersonState::alert_until`
+person runs (`run_factor` 132/75 times its speed, the speed the run clip is animated for) while `PersonState::alert_until`
 lies ahead, or while its health is below `low_health` (0.4) of the most. `Simulation::update_alerts`
 sets it every tick: for `fight_memory` (60 s) the shooter, the target and the hit person of a shot
 and both sides of a fist blow; for `shot_alert_time` (10 s) everyone within `shot_alert_range`
@@ -2287,7 +2287,8 @@ large synthetic map; `oe-sim bench --lod-camera [--no-lod]` does it on a real ma
 
 Until the vehicle specs and prototypes are read for movement, defaults stand in:
 vehicles (class Car) 500 units/s top speed, 220 acceleration, 500 deceleration,
-turning radius 120 (300 at first: far too wide in a play test), footprint from the map's bounds; persons 110 units/s. These are
+turning radius 120 (300 at first: far too wide in a play test), footprint from the map's bounds; persons 75 units/s (the speed the walk clip is animated for,
+[legacy/animations.md](legacy/animations.md)). These are
 guesses that look right in the viewer, not the original's values.
 `Specs/vehicles.xml` has a `speed` attribute (NEF 120, RTW 100, ITW 80, RHC 160)
 whose unit is **unknown**; a person in KH is about 113 units tall, so a unit is

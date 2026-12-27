@@ -131,7 +131,8 @@ person starts with fresh playback state.
 In `run` the foot moves from 17.24 at 533 ms to −0.37 at 666 ms, about 132 units/s
 backwards. In `walk` it moves from 1.06 at 0 ms to −18.18 at 266 ms, about 72 units/s.
 `walkinjured` moves from 22.04 to 2.88 over the first 366 ms. OpenEmery uses approximate
-reference speeds of 132, 75 and 50 respectively, scaling the gait by the ratio of movement
+reference speeds of 132, 75 and 50 respectively. People walk at 75 and run at 132, so the
+base clips play at their own rate; other movement (fleeing, chasing, map paths) is shown by scaling the gait by the ratio of movement
 speed to reference speed. These are estimates for reducing foot sliding. The original's
 playback rates and the best fit for custom skeletons remain unknown.
 

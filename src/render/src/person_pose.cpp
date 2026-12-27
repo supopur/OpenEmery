@@ -342,11 +342,11 @@ float person_clip_rate(std::string_view clip, float speed) {
     // A stationary script playing a gait explicitly still gets normal playback.
     if (!moving(speed)) return 1;
     if (clip.starts_with("walk") || clip == "arrest") {
-        const float stride_speed = clip.starts_with("walkinjured") ? 50.0f : 75.0f;
+        const float stride_speed = clip.starts_with("walkinjured") ? 50.0f : model::kPersonWalkClipSpeed;
         return std::clamp(s / stride_speed, 0.4f, 2.5f);
     }
     if (clip.starts_with("run")) {
-        return std::clamp(s / 132.0f, 0.5f, 2.5f);
+        return std::clamp(s / model::kPersonRunClipSpeed, 0.5f, 2.5f);
     }
     return 1;
 }

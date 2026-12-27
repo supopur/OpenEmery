@@ -5,6 +5,7 @@
 // (SwitchAnim). The choice is ours from the clip names and their poses (docs/legacy/animations.md;
 // which clip the original plays when is mostly likely, not confirmed).
 
+#include "oe/model/animation.hpp"
 #include "oe/core/math.hpp"
 
 #include <cstddef>
@@ -209,8 +210,8 @@ std::string_view equipment_prototype(std::uint32_t equipment, bool hose_connecte
 // Pass the held equipment for model-specific grip corrections, zero for a script prop.
 Mat4 hand_attachment_offset(std::string_view clip, std::uint32_t equipment = 0);
 
-// Above this a moving person runs (world units per second; walking is about 110).
-inline constexpr float kPersonRunSpeed = 190;
+// Above this a moving person runs (world units per second; walking is 75, running 132).
+inline constexpr float kPersonRunSpeed = 100;
 
 // Where a held (arrested or linked) person is drawn: this far straight ahead of the officer who
 // holds it, with the officer's heading. The officer's arrest clips reach 31 units ahead with both
