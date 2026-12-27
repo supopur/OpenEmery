@@ -2375,6 +2375,12 @@ field: none means `Simulation::camera_player()`, the player a script named (belo
   (the same bits, **likely**) stop the player's input on the view; the view also takes no input during a
   cut-scene or a move (**confirmed** by play observation, 2026-12-17: the original locks the player's camera
   during a cut-scene). `Set/GetMin/MaxCamPitch` limit the pitch in degrees.
+- **Following during play:** `FollowTarget` works without a cut-scene. The player can still turn and zoom, but
+  not move away; `FollowTarget(NULL, offset, true)` lets go. (`Mission::StartCutScene` locks all input.)
+- **Wheel:** `System::Execute("invertcontrol ui Mouse0.Z0+ on")` (`Z0-` for the other direction, `off` for normal)
+  makes that direction of the player's mouse wheel do the opposite: `cmd::InvertWheel`, kept in
+  `ScriptCamera::inverted_wheel`, applied by the view to its key bindings (`model::with_inverted_wheel`). That
+  inverting swaps the two scroll actions is **likely**. Other console lines only log a warning.
 - **Shake** uses `StartCamShake(seconds, strength)` and `SetShakingEnabled`.
   OpenEmery maps one strength unit to 10 world units of sway.
 - **Cut-scene end:** `Mission::EndCutScene(true, seconds)` moves each view back to where it was when

@@ -580,6 +580,14 @@ TEST_CASE("sim camera: follow, turn and locks are the game's, and a cut-scene's 
     sim.execute(cmd::CameraLock{model::kCameraLockMove, false});
     CHECK(sim.script_camera().locks == model::kCameraLockZoom);
 
+    // The wheel's directions turn round one by one, for one player; unknown bits are dropped.
+    sim.execute(CommandMessage{kHostPlayer, cmd::InvertWheel{1, true}});
+    CHECK(sim.script_camera().inverted_wheel == 0);
+    sim.execute(cmd::InvertWheel{0xff, true});
+    CHECK(sim.script_camera().inverted_wheel == 3);
+    sim.execute(cmd::InvertWheel{1, false});
+    CHECK(sim.script_camera().inverted_wheel == 2);
+
     sim.execute(cmd::SetMissionCutscene{true});
     sim.execute(cmd::CameraFollow{unit, kNoObject, {}});
     sim.execute(cmd::CameraSpin{0.5f, 3.0f});

@@ -5,7 +5,7 @@
 
 namespace oe::legacy_api {
 
-const std::size_t kFunctionCount = 1680;
+const std::size_t kFunctionCount = 1681;
 
 const FunctionInfo kFunctions[] = {
     {"", "snprintf", "int snprintf(char*, unsigned int, const char*, ...)", true},
@@ -1347,6 +1347,7 @@ const FunctionInfo kFunctions[] = {
     {"System", "GetGFXExtensionsString", "const char* System::GetGFXExtensionsString()", true},
     {"System", "GetGFXRendererString", "const char* System::GetGFXRendererString()", true},
     {"System", "SetGFXFeatureFlag", "void System::SetGFXFeatureFlag(const char*, bool)", false},
+    {"System", "Execute", "void System::Execute(const char*)", true},
     {"Process", "Kill", "void Process::Kill()", false},
     {"Process", "Boost", "void Process::Boost(int, Process::ProcessPriority)", false},
     {"EditorScript", "EditorScript", "EditorScript::EditorScript(const char*, const char*)", true},
@@ -2226,7 +2227,7 @@ const ConstantInfo kConstants[] = {
     {"OEUI", "INFO_BAR"},
 };
 
-std::uint64_t g_call_counts[1680] = {};
+std::uint64_t g_call_counts[1681] = {};
 
 void* neutral_object(std::string_view class_name)
 {

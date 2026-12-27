@@ -2,6 +2,7 @@
 // sound"). The simulation only keeps it: every view carries it out itself. It times the
 // camera moves, because the mission is told when one ends.
 
+#include "oe/model/controls.hpp"
 #include "oe/sim/simulation.hpp"
 
 #include <algorithm>
@@ -72,7 +73,8 @@ void Simulation::end_cutscene_cameras() {
 
 bool Simulation::apply_presentation(const CommandMessage& msg) {
     using PlayerCameraCommands = CommandSet<cmd::CameraMove, cmd::CameraFollow, cmd::CameraSpin, cmd::CameraShake,
-                                            cmd::CameraShakeEnabled, cmd::CameraLock, cmd::SetCameraPitchLimit>;
+                                            cmd::CameraShakeEnabled, cmd::CameraLock, cmd::SetCameraPitchLimit,
+                                            cmd::InvertWheel>;
     using SoundSettingCommands = CommandSet<cmd::PlayMusic, cmd::SetMusicLevel, cmd::SetAmbientVolume>;
     if (!PlayerCameraCommands::holds(msg.command) && !SoundSettingCommands::holds(msg.command)) {
         return false;
@@ -127,6 +129,10 @@ bool Simulation::apply_presentation(const CommandMessage& msg) {
     } else if (const auto* lock = msg.command.get_if<cmd::CameraLock>()) {
         const auto bits = static_cast<std::uint8_t>(lock->locks & model::kCameraLockAll);
         camera.locks = static_cast<std::uint8_t>(lock->locked ? camera.locks | bits : camera.locks & ~bits);
+    } else if (const auto* wheel = msg.command.get_if<cmd::InvertWheel>()) {
+        const auto bits = static_cast<std::uint8_t>(wheel->directions & model::kInvertWheelAll);
+        camera.inverted_wheel =
+            static_cast<std::uint8_t>(wheel->inverted ? camera.inverted_wheel | bits : camera.inverted_wheel & ~bits);
     } else if (const auto* limit = msg.command.get_if<cmd::SetCameraPitchLimit>()) {
         const float degrees = std::isfinite(limit->degrees) && limit->degrees >= 0 ? std::min(limit->degrees, 89.0f) : -1;
         (limit->upper ? camera.max_pitch : camera.min_pitch) = degrees;

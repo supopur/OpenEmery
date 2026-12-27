@@ -510,6 +510,9 @@ template <class A> void fields(A& a, cmd::CameraShakeEnabled& c) {
 template <class A> void fields(A& a, cmd::CameraLock& c) {
     a(c.locks, c.locked, c.player);
 }
+template <class A> void fields(A& a, cmd::InvertWheel& c) {
+    a(c.directions, c.inverted, c.player);
+}
 template <class A> void fields(A& a, cmd::SetCameraPitchLimit& c) {
     a(c.upper, c.degrees, c.player);
 }
@@ -1662,6 +1665,9 @@ std::string describe(const Command& command) {
         }
         std::string operator()(const cmd::CameraLock& c) const {
             return std::string(c.locked ? "CameraLock " : "CameraUnlock ") + std::to_string(c.locks);
+        }
+        std::string operator()(const cmd::InvertWheel& c) const {
+            return std::string("InvertWheel ") + std::to_string(c.directions) + (c.inverted ? " on" : " off");
         }
         std::string operator()(const cmd::SetCameraPitchLimit&) const {
             return "SetCameraPitchLimit";

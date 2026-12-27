@@ -191,7 +191,8 @@ class SimView {
     const render::SlushMap& slush() const { return slush_; }
     // A short status for the window title.
     std::string status() const;
-    const model::ControlMap& bindings() const { return bindings_; }
+    // The mod's bindings, with the wheel as scripts left it (System::Execute "invertcontrol").
+    model::ControlMap bindings() const { return model::with_inverted_wheel(bindings_, inverted_wheel_); }
     bool running() const { return link_ != nullptr; }
     FireDebug& fire_debug() { return fire_debug_; }
     const FireDebug& fire_debug() const { return fire_debug_; }
@@ -581,6 +582,7 @@ class SimView {
     CombatView combat_;
     ViewLights lights_;
     model::ControlMap bindings_;
+    std::uint8_t inverted_wheel_ = 0; // model::kInvertWheel... bits from the last snapshot
     Vec3 entry_{};
     float start_pitch_ = 0;
     float resume_speed_ = 1;

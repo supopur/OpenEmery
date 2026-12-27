@@ -2,6 +2,7 @@
 // and Game:: trigger queries against oe::sim::Simulation.
 #include "../sim/sim_test_maps.hpp"
 
+#include "oe/model/controls.hpp"
 #include "oe/script/legacy_command_dispatch.hpp"
 #include "oe/script/legacy_host.hpp"
 #include "oe/sim/simulation.hpp"
@@ -423,6 +424,36 @@ int Target()
     return OECamera::GetTargetPlayer() == 1;
 }
 
+int Wheel()
+{
+    System::Execute("invertcontrol ui Mouse0.Z0+ on");
+    System::Execute("invertcontrol Mouse0.Z0- on");
+    System::Execute("invertcontrol ui Mouse0.Z0+ off");
+    System::Execute("invertcontrol ui Keyboard0.W on");
+    System::Execute("invertcontrol");
+    System::Execute("nosuchcommand 1");
+    System::Execute("");
+    return 1;
+}
+
+int FollowInPlay()
+{
+    Camera::UnlockCameraMovement();
+    Camera::UnlockCameraRotation();
+    Camera::UnlockCameraZoom();
+    GameObjectList l = Game::GetGameObjects("Unit1");
+    Vector offset;
+    Camera::FollowTarget(l.GetObject(0), offset, true);
+    return 1;
+}
+
+int StopFollowing()
+{
+    Vector offset;
+    Camera::FollowTarget(NULL, offset, true);
+    return 1;
+}
+
 int Finished() { return g_finished; }
 )";
     auto sid = host.load_source("camera_test.script", source);
@@ -464,6 +495,20 @@ int Finished() { return g_finished; }
     CHECK((other.locks & model::kCameraLockZoom) != 0);
     CHECK(other.move > 0);
     CHECK(sim.script_camera().locks == host_locks);
+
+    // Console lines: only the wheel can be inverted; what is not supported does nothing.
+    CHECK(call_int(host, *sid, "Wheel") == 1);
+    CHECK(sim.script_camera().inverted_wheel == model::kInvertWheelDown);
+    CHECK(sim.script_camera_of(sim::PlayerId{2}).inverted_wheel == 0);
+
+    // Following a unit needs no cut-scene: the player keeps turning and zooming.
+    CHECK(call_int(host, *sid, "FollowInPlay") == 1);
+    sim.tick();
+    CHECK(sim.script_camera().follow == unit.value);
+    CHECK(sim.script_camera().locks == 0);
+    CHECK_FALSE(sim.script_camera().cutscene);
+    CHECK(call_int(host, *sid, "StopFollowing") == 1);
+    CHECK(sim.script_camera().follow == 0);
 }
 
 TEST_CASE("script: OnExplode can replace vehicle blasts and allow other objects in freeplay") {

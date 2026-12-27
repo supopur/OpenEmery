@@ -94,6 +94,22 @@ struct ControlMap {
     Control operator[](InputKey key) const { return keys[static_cast<std::size_t>(key)]; }
 };
 
+// Which directions of the mouse wheel a script turned round (System::Execute "invertcontrol").
+inline constexpr std::uint8_t kInvertWheelUp = 1;
+inline constexpr std::uint8_t kInvertWheelDown = 2;
+inline constexpr std::uint8_t kInvertWheelAll = 3;
+
+// The map with those directions doing the opposite: scrolling up becomes down and back.
+inline ControlMap with_inverted_wheel(ControlMap map, std::uint8_t inverted) {
+    const auto flip = [](Control& c) {
+        if (c == Control::ScrollUp) c = Control::ScrollDown;
+        else if (c == Control::ScrollDown) c = Control::ScrollUp;
+    };
+    if (inverted & kInvertWheelUp) flip(map.wheel_up);
+    if (inverted & kInvertWheelDown) flip(map.wheel_down);
+    return map;
+}
+
 struct ControlState {
     using Buttons = std::bitset<static_cast<std::size_t>(Control::Count)>;
     Buttons pressed, held;

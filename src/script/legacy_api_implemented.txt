@@ -1586,3 +1586,4 @@ Person::GetMessageGroup() const
 Person::HasMsgGroup() const
 Person::SetMessageGroup(const char*)
 Person::SetDefaultMessageGroup()
+System::Execute(const char*)

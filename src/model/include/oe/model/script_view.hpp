@@ -76,6 +76,7 @@ struct ScriptCamera {
     bool shake_enabled = true;
 
     std::uint8_t locks = 0;
+    std::uint8_t inverted_wheel = 0; // kInvertWheel... bits (oe/model/controls.hpp)
     bool cutscene = false; // the player's camera is in a cut-scene: no input, a view remembers its camera
     float min_pitch = -1; // degrees; negative: none
     float max_pitch = -1;

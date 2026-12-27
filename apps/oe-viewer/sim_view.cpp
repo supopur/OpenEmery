@@ -831,6 +831,7 @@ void SimView::sync_camera(const sim::Snapshot& latest, double time,
     shot.object_position = where;
     shot.ground_height = [this](float x, float y) { return link_->ground_height(x, y); };
     camera_driver_.apply(camera, latest.script_camera, shot);
+    inverted_wheel_ = latest.script_camera.inverted_wheel;
     const Vec3 forward = camera.forward();
     if (latest.camera_jump != camera_jumps_) {
         camera_jumps_ = latest.camera_jump;

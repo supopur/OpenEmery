@@ -59,7 +59,8 @@ namespace oe::net {
 // 61: scripts hold light and colour settings (OELook, cmd::SetLook).
 // 62: rotor dust at startup and touchdown in the recent effects stream.
 // 63: EnteredHouse carries an ObjectId rather than a floating point setting.
-inline constexpr std::uint32_t kProtocolVersion = 63;
+// 64: scripts can invert a player's mouse wheel (cmd::InvertWheel, ScriptCamera::inverted_wheel).
+inline constexpr std::uint32_t kProtocolVersion = 64;
 inline constexpr std::uint8_t kMaxLobbySeats = 16;
 
 // One team per frozen seat. Zero is private, including between two zeroes.

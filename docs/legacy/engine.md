@@ -103,6 +103,15 @@ the SDK model before generating bindings.
 
 ### Additional calls observed in mods
 
+`System::Execute(const char* line)` runs a line of the original's console (**likely**: Em4.exe
+lists a `System` function with one string argument named `Line` that the SDK does not have; the
+return type is unknown). `invertcontrol [context] <control> <on|off>` is one of its input commands
+(**confirmed** usage text), next to `invertaction`, `bind`, `unbind`, `controls` and `devices`.
+`ui.ScrollUp` is bound to `Mouse0.Z0+` and `ui.ScrollDown` to `Mouse0.Z0-`, so
+`invertcontrol ui Mouse0.Z0+ off` puts the wheel's up direction back to normal. Nothing found ties it to
+the camera following a unit: that is `Camera::FollowTarget`. OpenEmery carries out `invertcontrol` for
+the wheel only and logs a warning for every other line (docs/sim.md "Script camera and sound").
+
 Emergency3 MOD 1.0.5 uses both `Camera::Get()` and `Camera::Get(Vector&)`
 in mission 34. OpenEmery fills the output vector with the same eye position.
 Mission 37 passes a sample path and three coordinates to `Audio::PlaySample3D`.

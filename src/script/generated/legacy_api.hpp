@@ -1675,6 +1675,7 @@ const char* GetGFXVendorString();
 const char* GetGFXExtensionsString();
 const char* GetGFXRendererString();
 void SetGFXFeatureFlag(const char*, bool);
+void Execute(const char*);
 }
 
 namespace Process {

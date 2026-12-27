@@ -695,6 +695,24 @@
           "status": "likely: the struct lives in namespace Mission"
         }
       ]
+    },
+    {
+      "kind": "namespace",
+      "name": "System",
+      "evidence": "Em4.exe lists a System function with one string argument named Line, next to SetEnv, that the SDK does not have; a modder's script calls System::Execute(\"invertcontrol ui Mouse0.Z0+ off\"), and invertcontrol is a console command of the exe.",
+      "functions": [
+        {
+          "name": "Execute",
+          "returns": "void",
+          "params": [
+            {
+              "type": "const char*",
+              "default": null
+            }
+          ],
+          "status": "likely: runs a line of the console; the return type is unknown"
+        }
+      ]
     }
   ]
 }

@@ -295,6 +295,7 @@ leftover bytes, out-of-range enums and, from clients, numbers that are not finit
 `kProtocolVersion` must change with any change of the encoded form. See
 [`protocol.hpp`](../src/net/include/oe/net/protocol.hpp) for the current version.
 
+Protocol 64 adds the mouse wheel directions a script inverted to each player's `ScriptCamera`.
 Protocol 63 sends the house in `SetPersonBehaviour::EnteredHouse` as a 32-bit
 object ID. This preserves IDs above 16,777,216 in commands and replays.
 

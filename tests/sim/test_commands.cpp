@@ -271,6 +271,7 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::CameraShake{2.0f, 1.5f},
         cmd::CameraShakeEnabled{false},
         cmd::CameraLock{5, true},
+        cmd::InvertWheel{1, false, PlayerId{2}},
         cmd::SetCameraPitchLimit{true, 60.0f},
         cmd::PlayMusic{"7", 0.3f},
         cmd::SetMusicLevel{0.6f},

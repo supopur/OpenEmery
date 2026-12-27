@@ -1465,6 +1465,12 @@ struct CameraLock {
     bool locked = true;
     PlayerId player = kNoPlayer;
 };
+// model::kInvertWheel... bits: directions of the player's mouse wheel that do the opposite.
+struct InvertWheel {
+    std::uint8_t directions = 0;
+    bool inverted = true;
+    PlayerId player = kNoPlayer;
+};
 // The camera's pitch in degrees; negative: no limit.
 struct SetCameraPitchLimit {
     bool upper = false;
@@ -1676,7 +1682,8 @@ using CommandTypes = detail::TypeList<
     cmd::RemoveFromRouter, cmd::SetPathPaused,
     cmd::SetSpawnPointEnabled, cmd::WaterOrder, cmd::AerialOrder, cmd::RotateTarget, cmd::SetWaitingPointActive,
     cmd::SetAtmosphere, cmd::FlashNow, cmd::MissionInput, cmd::SetHighlight, cmd::SetMessageGroup,
-    cmd::HealPerson, cmd::SetCurrentPathSpeed, cmd::ContaminationArea, cmd::Expose, cmd::ContaminationByObject, cmd::SetLook>;
+    cmd::HealPerson, cmd::SetCurrentPathSpeed, cmd::ContaminationArea, cmd::Expose, cmd::ContaminationByObject, cmd::SetLook,
+    cmd::InvertWheel>;
 
 // A command: one of the alternatives of CommandTypes. Works like a std::variant of them
 // (index(), get_if, holds, get, visit), except that its code lives in commands.cpp.

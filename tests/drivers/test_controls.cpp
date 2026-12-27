@@ -52,6 +52,22 @@ TEST_CASE("controls: world button swap keeps drag origin and fractional wheel st
     CHECK_FALSE(input.right_double_clicked);
 }
 
+TEST_CASE("controls: an inverted wheel direction scrolls the other way") {
+    model::ControlMap map;
+    map.wheel_up = C::ScrollUp;
+    map.wheel_down = C::ScrollDown;
+    const auto scrolled = [&](std::uint8_t inverted, float wheel) {
+        drivers::InputFrame input;
+        input.wheel = wheel;
+        input.bind_pointer(model::with_inverted_wheel(map, inverted));
+        return input.wheel;
+    };
+    CHECK(scrolled(0, 1) == 1);
+    CHECK(scrolled(model::kInvertWheelUp, 1) == -1);
+    CHECK(scrolled(model::kInvertWheelUp, -1) == -1);
+    CHECK(scrolled(model::kInvertWheelAll, -0.5f) == 0.5f);
+}
+
 TEST_CASE("controls: a swipe begun with Alt turns the camera until it has run out") {
     constexpr std::uint64_t kMs = 1'000'000;
     drivers::ScrollTurn swipe;

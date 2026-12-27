@@ -3,12 +3,16 @@
 #include "bridge.hpp"
 #include "host_hooks.hpp"
 #include "legacy_api.hpp"
+#include "oe/model/controls.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdarg>
 #include <cstdio>
 #include <map>
 #include <string>
+#include <string_view>
+#include <vector>
 
 namespace oe::legacy_api {
 namespace {
@@ -50,7 +54,59 @@ bool set_variable(const char* name, std::string value) {
     return true;
 }
 
+bool same(std::string_view a, std::string_view b) {
+    const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
+    return std::ranges::equal(a, b, [&](char x, char y) { return lower(x) == lower(y); });
+}
+
+std::vector<std::string_view> words(std::string_view line) {
+    constexpr std::string_view kSpace = " \t\r\n";
+    std::vector<std::string_view> out;
+    for (std::size_t at = line.find_first_not_of(kSpace); at != std::string_view::npos;) {
+        const std::size_t end = std::min(line.find_first_of(kSpace, at), line.size());
+        out.push_back(line.substr(at, end - at));
+        at = line.find_first_not_of(kSpace, end);
+    }
+    return out;
+}
+
+void warn(std::string text) { oe::script::detail::script_output(Severity::Warning, std::move(text)); }
+
+// invertcontrol [context] <control> <on|off>: the control does the opposite of its binding. Only
+// the mouse wheel has an opposite here; that inverting swaps scrolling up and down is **likely**.
+void invert_control(const std::vector<std::string_view>& args) {
+    const bool on = !args.empty() && same(args.back(), "on");
+    if ((args.size() != 3 && args.size() != 4) || (!on && !same(args.back(), "off"))) {
+        warn("System::Execute: usage: invertcontrol [context] <control> <on|off>");
+        return;
+    }
+    const std::string_view control = args[args.size() - 2];
+    const std::uint8_t direction = same(control, "Mouse0.Z0+")   ? oe::model::kInvertWheelUp
+                                   : same(control, "Mouse0.Z0-") ? oe::model::kInvertWheelDown
+                                                                 : std::uint8_t{0};
+    if (direction == 0 || (args.size() == 4 && !same(args[1], "ui"))) {
+        warn("System::Execute: invertcontrol works only on the mouse wheel (ui Mouse0.Z0+ and Mouse0.Z0-)");
+        return;
+    }
+    if (const sim::Simulation* s = bridge::simulation()) {
+        bridge::execute(sim::cmd::InvertWheel{direction, on, s->camera_target()});
+    }
+}
+
 } // namespace
+
+// A line of the original's console. Unknown commands do nothing but say so.
+void System::Execute(const char* line) {
+    const auto args = words(line ? line : "");
+    if (args.empty()) {
+        return;
+    }
+    if (same(args.front(), "invertcontrol")) {
+        invert_control(args);
+    } else {
+        warn("System::Execute: console command not supported: " + std::string(args.front()));
+    }
+}
 
 void System::Print(const char* fmt, ...)
 {
