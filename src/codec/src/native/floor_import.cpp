@@ -71,7 +71,7 @@ Result<void> import_floor(const model::Image& picture, const FloorImportOptions&
                 fail("tile " + std::to_string(k) + ": " + texture.error().message);
                 return;
             }
-            auto dds = image::write_dds_bc1(*texture);
+            auto dds = image::write_dds_bc(*texture);
             if (!dds) {
                 fail("tile " + std::to_string(k) + ": " + dds.error().message);
                 return;

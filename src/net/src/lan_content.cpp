@@ -1,6 +1,7 @@
 #include "oe/net/lan.hpp"
 
 #include "oe/vfs/container.hpp"
+#include "oe/vfs/pack.hpp"
 #include "oe/vfs/path.hpp"
 #include "oe/vfs/vfs.hpp"
 
@@ -128,6 +129,37 @@ void add_selected_map(const vfs::Vfs& vfs, const vfs::ParsedPath& parsed,
 
 } // namespace
 
+Result<vfs::ContentHash> content_digest(std::string_view key, Bytes data) {
+    if (vfs::is_container(data)) {
+        if (auto unwrapped = vfs::unwrap_container(data))
+            data = std::move(*unwrapped);
+    }
+    if (key.ends_with(".xml") || key.ends_with(".toml") || key.ends_with(".e4p"))
+        normalize_text(data);
+
+    // One context per thread: the game check digests thousands of files.
+    thread_local const std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> ctx(EVP_MD_CTX_new(),
+                                                                                   EVP_MD_CTX_free);
+    vfs::ContentHash digest{};
+    unsigned int len = 0;
+    if (!ctx || !EVP_DigestInit_ex(ctx.get(), EVP_sha256(), nullptr) || !hash_u64(ctx.get(), key.size()) ||
+        !EVP_DigestUpdate(ctx.get(), key.data(), key.size()) || !hash_u64(ctx.get(), data.size()) ||
+        !EVP_DigestUpdate(ctx.get(), data.data(), data.size()) ||
+        !EVP_DigestFinal_ex(ctx.get(), digest.data(), &len) || len != kSha256Bytes) {
+        return make_error("could not check " + std::string(key));
+    }
+    return digest;
+}
+
+bool is_gameplay_content(std::string_view key) {
+    if (is_gameplay_file(key))
+        return true;
+    if (!key.starts_with("maps/") || key.find("/floor/") != key.npos || key.ends_with("/minimap.png"))
+        return false;
+    return key.ends_with(".e4m") || key.ends_with(".oemap") || key.ends_with(".toml") ||
+           key.ends_with("/cells.png") || key.ends_with("/height.png");
+}
+
 Result<LanGame> lan_game(const vfs::Vfs& vfs, std::string_view map,
                          const std::function<bool(std::size_t, std::size_t)>& progress) {
     // Collect effective (top-most mount wins) gameplay files only.
@@ -155,7 +187,7 @@ Result<LanGame> lan_game(const vfs::Vfs& vfs, std::string_view map,
     // Hash every file in parallel across all CPU cores (parallel I/O, container
     // decompression, text normalization and SHA-256), then combine the sorted
     // per-file digests deterministically.
-    std::vector<std::array<unsigned char, kSha256Bytes>> digests(total);
+    std::vector<vfs::ContentHash> digests(total);
     std::atomic<std::size_t> next{0};
     std::atomic<std::size_t> done{0};
     std::atomic<bool> stop{false};
@@ -174,13 +206,6 @@ Result<LanGame> lan_game(const vfs::Vfs& vfs, std::string_view map,
     std::atomic<std::size_t> active{worker_count};
 
     auto worker_fn = [&] {
-        std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> ctx(EVP_MD_CTX_new(), EVP_MD_CTX_free);
-        if (!ctx) {
-            set_error("could not initialize content check");
-            active.fetch_sub(1, std::memory_order_release);
-            return;
-        }
-        const EVP_MD* sha256 = EVP_sha256();
         for (;;) {
             if (stop.load(std::memory_order_relaxed))
                 break;
@@ -188,26 +213,24 @@ Result<LanGame> lan_game(const vfs::Vfs& vfs, std::string_view map,
             if (idx >= total)
                 break;
             const auto& [key, mount] = entries[idx];
-            auto bytes = mount->read_raw(key);
-            if (!bytes) {
-                set_error(bytes.error().message);
-                break;
-            }
-            if (vfs::is_container(*bytes)) {
-                if (auto unwrapped = vfs::unwrap_container(*bytes))
-                    *bytes = std::move(*unwrapped);
-            }
-            if (key.ends_with(".xml") || key.ends_with(".toml") || key.ends_with(".e4p"))
-                normalize_text(*bytes);
-
-            unsigned int len = 0;
-            if (!EVP_DigestInit_ex(ctx.get(), sha256, nullptr) || !hash_u64(ctx.get(), key.size()) ||
-                !EVP_DigestUpdate(ctx.get(), key.data(), key.size()) ||
-                !hash_u64(ctx.get(), bytes->size()) ||
-                !EVP_DigestUpdate(ctx.get(), bytes->data(), bytes->size()) ||
-                !EVP_DigestFinal_ex(ctx.get(), digests[idx].data(), &len) || len != kSha256Bytes) {
-                set_error("could not check " + key);
-                break;
+            // A baked mod carries the digest. An edited pack could lie, but so could an edited
+            // client: this finds mismatches, it is not anti-cheat.
+            const auto* pack = dynamic_cast<const vfs::PackMount*>(mount);
+            const auto* info = pack ? pack->info(key) : nullptr;
+            if (info && info->hash != vfs::ContentHash{}) {
+                digests[idx] = info->hash;
+            } else {
+                auto bytes = mount->read_raw(key);
+                if (!bytes) {
+                    set_error(bytes.error().message);
+                    break;
+                }
+                const auto digest = content_digest(key, std::move(*bytes));
+                if (!digest) {
+                    set_error(digest.error().message);
+                    break;
+                }
+                digests[idx] = *digest;
             }
             done.fetch_add(1, std::memory_order_relaxed);
         }

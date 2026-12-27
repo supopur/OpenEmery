@@ -7,8 +7,10 @@ saving and recovering it, and editing prototypes and lights.
 
 Everything is written under a temporary folder; the game folder is only read. The system's folder
 dialog cannot be driven: "Browse..." is given its answer by the script. Exit status 1 if a flow
-fails."""
+fails. OE_UI_JOBS: how many groups of flows run at once (default 3)."""
 
+import concurrent.futures
+import os
 import pathlib
 import subprocess
 import sys
@@ -44,8 +46,8 @@ def mods(editor, root, flows):
         "click dialog.folder", f"type {new}", "click dialog.id", "type uitest",
         "click dialog.name", "type UI test", "click dialog.ok", "project newmod", "gone dialog.ok",
         "log map Maps/first/map.toml", "loaded", "edited no",
-        "settled", "key shift+f9", "frames 6", "scroll properties.panel 0 -80",
-        "frames 6", "click properties.picture.render", "frames 6", "scroll properties.panel 0 -80",
+        "settled", "key shift+f9", "frames 6", "click properties.picture", "frames 6",
+        "scroll properties.panel 0 -80", "frames 6", "click properties.picture.render", "frames 6", "scroll properties.panel 0 -80",
         "frames 5", "wait properties.picture.preview", "click properties.picture.sharpen",
         "click properties.picture.Brightness 0.1 0.5",
         "click properties.picture.Contrast 0.3 0.5", "click properties.picture.Colour 0.7 0.5",
@@ -123,6 +125,34 @@ def unsaved_changes(editor, root, flows):
         ], "--test-document", str(file), "--test-edits")
         flows.check(f"Save changes?: Cancel stays, then {button.split('.')[1]} quits",
                     out is not None and saved(file) == kept)
+
+
+def asset_icons(editor, root, flows):
+    def size():
+        for line in (root / "config" / "preferences.ini").read_text(encoding="utf-8").splitlines():
+            if line.startswith("asset_icon"):
+                return float(line.split("=")[1])
+        return 0
+
+    out = run(editor, root, "icons-larger", ["frames 5", "click assets.search", "key ctrl+equal", "key ctrl+equal",
+                                             "key ctrl+minus", "frames 3"],
+              "--project", str(root / "newmod"))
+    larger = size()
+    out = out is not None and run(editor, root, "icons-normal", ["frames 5", "click assets.search", "key ctrl+0",
+                                                                 "frames 3"], "--project", str(root / "newmod"))
+    flows.check("Ctrl + and - resize the asset browser's icons, and the size is remembered",
+                out is not None and 7 < larger < 7.5 and size() == 6)
+
+
+def packing(editor, root, flows):
+    mod = root / "newmod"
+    out = run(editor, root, "pack", [
+        "project newmod", "click menu.file", "click menu.pack", "wait pack.checked", "click pack.ok",
+        "log Written", "click pack.cancel", "gone pack.ok",
+    ], "--project", str(mod))
+    packed = root / "newmod.oemod"
+    flows.check("Pack mod writes one .oemod beside the mod",
+                out is not None and packed.exists() and packed.stat().st_size > 0)
 
 
 def maps(editor, root, flows, game):
@@ -494,11 +524,13 @@ def prototype_types(editor, root, flows, game):
           lambda s: "oevest" in s and s.count('name = "arrest"') >= 2)
     check("Objects/Stones/boulder06",
           ["click prototype.flags", "frames 4", "click flags.2147483648", "click prototype.flags",
-           "frames 4", "click properties.prototype", "click property.CastShadow", "click property.TerrainClass",
+           "frames 4", "click properties.all", "frames 4", "click properties.prototype", "click property.CastShadow",
+           "scroll sidebar.content 0 -200", "frames 6", "click property.TerrainClass",
            "frames 3", "click option.Truck", "click property.Flags", "frames 3", "click flags.4",
            "click viewport 0.1 0.3", "frames 4",
            "click preview.collisions", "click preview.handles", "click preview.model", "frames 3",
-           "click preview.model", "click prototype.physics", "click physics.add", "key ctrl+z",
+           "click preview.model", "scroll sidebar.content 0 200", "frames 6", "click prototype.physics",
+           "click physics.add", "key ctrl+z",
            "key ctrl+shift+z"],
           lambda s: s.count('name = "rigidbody"') == 2 and "castshadow = 0" in s
           and "terrainclass = 2" in s and "flags = -2147483644" in s, "--size", "1920x1440")
@@ -633,25 +665,31 @@ def main():
         print(__doc__, file=sys.stderr)
         return 2
     editor = str(pathlib.Path(sys.argv[1]).resolve())
-    flows = Flows()
-    with tempfile.TemporaryDirectory(prefix="oe-editor-ui-") as folder:
-        root = pathlib.Path(folder).resolve()
-        # Test number-row shortcuts on every platform, including PCs that default to the keypad.
-        (root / "config").mkdir()
-        (root / "config" / "preferences.ini").write_text("emulate_numpad = true\n", encoding="utf-8")
-        mods(editor, root, flows)
-        unsaved_changes(editor, root, flows)
-        if len(sys.argv) == 3:
-            maps(editor, root, flows, str(pathlib.Path(sys.argv[2]).resolve()))
-            editing(editor, root, flows, str(pathlib.Path(sys.argv[2]).resolve()))
-            saving(editor, root, flows, str(pathlib.Path(sys.argv[2]).resolve()))
-            renaming(editor, root, flows, str(pathlib.Path(sys.argv[2]).resolve()))
-            new_prototype(editor, root, flows, str(pathlib.Path(sys.argv[2]).resolve()))
-            vehicle_parts(editor, root, flows, str(pathlib.Path(sys.argv[2]).resolve()))
-            prototype_types(editor, root, flows, str(pathlib.Path(sys.argv[2]).resolve()))
-            lights(editor, root, flows, str(pathlib.Path(sys.argv[2]).resolve()))
-    print(f"{flows.failed} flows failed")
-    return 1 if flows.failed else 0
+    # Each group has a folder and settings of its own, so that groups can run side by side.
+    groups = [[mods, unsaved_changes, asset_icons, packing]]
+    options = []
+    if len(sys.argv) == 3:
+        options = [str(pathlib.Path(sys.argv[2]).resolve())]
+        groups += [[maps, editing], [saving], [renaming, new_prototype], [vehicle_parts, prototype_types],
+                   [lights]]
+    basic = groups[0]
+
+    def run_group(group):
+        flows = Flows()
+        with tempfile.TemporaryDirectory(prefix="oe-editor-ui-") as folder:
+            root = pathlib.Path(folder).resolve()
+            # Test number-row shortcuts on every platform, including PCs that default to the keypad.
+            (root / "config").mkdir()
+            (root / "config" / "preferences.ini").write_text("emulate_numpad = true\n", encoding="utf-8")
+            for flow in group:
+                flow(editor, root, flows, *([] if group is basic else options))
+        return flows.failed
+
+    jobs = int(os.environ.get("OE_UI_JOBS", "3"))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, jobs)) as pool:
+        failed = sum(pool.map(run_group, groups))
+    print(f"{failed} flows failed")
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

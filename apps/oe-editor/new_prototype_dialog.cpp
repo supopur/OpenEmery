@@ -472,17 +472,8 @@ NewPrototypeDialog::Outcome NewPrototypeDialog::draw(Workspace& workspace, drive
         ImGui::TextDisabled("%s/%s.oeproto.toml", folder_text().c_str(), file_.data());
     }
     const bool complete = name_[0] && file_[0] && folder_[0] && (from_model ? !model_.empty() : !source_.empty());
-    ImGui::BeginDisabled(!writable || !complete);
-    if (ImGui::Button("Create") && create(workspace)) {
-        outcome = Outcome::Created;
-    }
-    ui_mark("new.create");
-    ImGui::EndDisabled();
-    ImGui::SameLine();
-    const bool cancel = ImGui::Button("Cancel");
-    ui_mark("new.cancel");
+    const float width = 6 * em, gap = ImGui::GetStyle().ItemSpacing.x;
     if (!writable) {
-        ImGui::SameLine();
         if (ImGui::Button("New mod...")) {
             outcome = Outcome::NewMod;
         }
@@ -490,7 +481,21 @@ NewPrototypeDialog::Outcome NewPrototypeDialog::draw(Workspace& workspace, drive
         if (ImGui::Button("Open mod...")) {
             outcome = Outcome::OpenMod;
         }
+        ImGui::SameLine();
     }
+    ImGui::SetCursorPosX(ImGui::GetCursorPosX() +
+                         std::max(0.0f, ImGui::GetContentRegionAvail().x - 2 * width - gap));
+    const bool cancel = ImGui::Button("Cancel", ImVec2(width, 0));
+    ui_mark("new.cancel");
+    ImGui::SameLine();
+    ImGui::BeginDisabled(!writable || !complete);
+    ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+    if (ImGui::Button("Create", ImVec2(width, 0)) && create(workspace)) {
+        outcome = Outcome::Created;
+    }
+    ImGui::PopStyleColor();
+    ui_mark("new.create");
+    ImGui::EndDisabled();
     const bool escape = ImGui::IsKeyPressed(ImGuiKey_Escape) && !ImGui::IsAnyItemActive();
     if (cancel || escape || outcome != Outcome::None) {
         open_ = false;

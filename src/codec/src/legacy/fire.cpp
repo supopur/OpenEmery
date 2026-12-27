@@ -3,10 +3,12 @@
 #include "oe/codec/legacy/e4p.hpp"
 #include "oe/codec/legacy/prototype_source.hpp"
 #include "oe/codec/legacy/xml.hpp"
+#include "oe/core/parallel.hpp"
 
 #include <algorithm>
 #include <cstring>
 #include <cmath>
+#include <optional>
 #include <vector>
 #include <string_view>
 
@@ -209,19 +211,20 @@ std::unordered_map<std::string, model::FirePrototype> fire_prototypes(const File
                                                                       const model::Map& map) {
     std::unordered_map<std::string, model::FirePrototype> out;
     std::unordered_map<std::string, bool> tried;
+    struct Wanted {
+        std::string key;
+        const std::string* path;
+        std::optional<model::FirePrototype> made;
+    };
+    std::vector<Wanted> wanted; // each once, in map order
     const auto add = [&](const std::string& path) {
         if (path.empty()) {
             return;
         }
         std::string key = lower(path);
-        if (!tried.emplace(key, true).second) {
-            return;
+        if (tried.emplace(key, true).second) {
+            wanted.push_back({std::move(key), &path, {}});
         }
-        const auto doc = read_prototype_tree(read, path);
-        if (!doc) {
-            return;
-        }
-        out.emplace(std::move(key), fire_prototype(*doc));
     };
     for (const auto& o : map.objects) {
         add(o.prototype);
@@ -231,6 +234,19 @@ std::unordered_map<std::string, model::FirePrototype> fire_prototypes(const File
             for (const auto& c : e.spawns) {
                 add(c.prototype);
             }
+        }
+    }
+    parallel_for(
+        wanted.size(),
+        [&](std::size_t i) {
+            if (const auto doc = read_prototype_tree(read, *wanted[i].path)) {
+                wanted[i].made = fire_prototype(*doc);
+            }
+        },
+        8);
+    for (Wanted& w : wanted) {
+        if (w.made) {
+            out.emplace(std::move(w.key), std::move(*w.made));
         }
     }
     return out;

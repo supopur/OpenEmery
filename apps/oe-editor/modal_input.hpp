@@ -14,7 +14,8 @@ namespace oe::editor_app {
 enum class Action;
 bool transform_action(Action action, editor::Tool& tool, bool& local);
 // The four tool buttons of the column over the viewport, and the axes' choice of its header.
-void transform_shelf(editor::Tool& selected, float size);
+// True when one was pressed; `active`: whether the chosen one is marked.
+bool transform_shelf(editor::Tool& selected, float size, bool active = true);
 void space_combo(bool& local);
 float transform_pixels();
 Mat3 transform_axes(const Mat3& rotation);

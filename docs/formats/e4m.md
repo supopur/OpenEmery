@@ -426,6 +426,16 @@ levels; the viewer decodes them and lets the GPU build mipmaps. A sharper floor 
 belong in an `.eft` (fixed at 512 pixels): a native floor folder beside it replaces it, see
 [native-map.md](native-map.md) "Floor".
 
+#### Borders between tiles
+
+Not part of the format: how OpenEmery avoids a line at chunk borders. A sampler that repeats
+bleeds the opposite side of a tile into the border; a clamped one still stops filtering half a
+texel short of the neighbour. `render::build_floor_tiles` (`oe/render/floor_tiles.hpp`) makes
+BC1 tiles with a 4-texel ring (one block) of the neighbouring chunks' texels and a mip chain.
+Level 0 copies the source blocks without loss; the map's outer edge repeats the tile's own edge.
+The levels below are the engine's own data, made at load time, and are encoded at the encoder's
+normal quality (one refinement step), not the high one.
+
 `Maps/<map>.dds` beside each map is its 256 × 256 minimap (**likely**: it shows the
 playable area of the map from above, +Y up). The in-game minimap stretches it over the
 bounding box of the outer boundary polygon (**likely**: that box matches the area grid's

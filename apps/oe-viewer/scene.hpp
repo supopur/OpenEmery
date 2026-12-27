@@ -68,6 +68,8 @@ class Scene {
         std::uint32_t mesh;
     };
     std::unordered_map<std::size_t, GroundChunk> editable_ground;
+    // Ground tiles carry a border of their neighbours' texels: tile UV = chunk UV * scale + offset.
+    float ground_uv_scale = 1, ground_uv_offset = 0;
     std::optional<model::Heightfield> terrain; // maps: the ground's heights
     std::optional<render::WaterMask> water_mask; // maps with water: no snow or wet ground on it
     Aabb shadow_bounds{{-1, -1, -1}, {1, 1, 1}}; // what can cast or receive shadows

@@ -24,6 +24,7 @@
 #include "oe/model/texture.hpp"
 #include "oe/render/animation.hpp"
 #include "oe/render/mesh.hpp"
+#include "oe/render/texture_streaming.hpp"
 #include "oe/vfs/vfs.hpp"
 #include "oe/model/fire_data.hpp"
 
@@ -35,6 +36,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <shared_mutex>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -61,12 +63,58 @@ struct KnownFlag {
     std::atomic<int> value{-1}; // -1: not looked at yet
 };
 
+class AssetLoader;
+
+// The pixels of a loaded texture: block-compressed or RGBA8, with their own mips. The large levels of
+// one that comes from a file are dropped once the GPU has what it needs (AssetLoader::tidy) and read
+// again by the loader's threads when the camera comes close.
+class TexturePixels final : public render::TextureSource, public std::enable_shared_from_this<TexturePixels> {
+  public:
+    // The way back to the loader, which may be gone before its textures.
+    struct Link {
+        std::shared_mutex mutex;
+        AssetLoader* loader = nullptr;
+    };
+    // `link` and `path`: where to read it again; without them it stays in memory.
+    TexturePixels(std::shared_ptr<const model::Texture> all, std::shared_ptr<Link> link, std::string path);
+
+    const model::Texture& shape() const override { return shape_; }
+    std::shared_ptr<const model::Texture> small() const override { return small_; }
+    void prepare() override;
+    std::shared_ptr<const model::Texture> fetch(bool wait) override;
+    // All levels, read again on this thread if they were dropped. Null only if that fails.
+    std::shared_ptr<const model::Texture> all();
+    // Does dropping the large levels free memory?
+    bool droppable() const { return link_ != nullptr && small_->mip_levels != shape_.mip_levels && !mapped_; }
+    void drop();
+    std::size_t bytes() const { return static_cast<std::size_t>(render::texture_bytes_from(shape_, 0)); }
+
+  private:
+    void read(); // a worker's job
+
+    model::Texture shape_;
+    std::shared_ptr<const model::Texture> small_;
+    std::shared_ptr<Link> link_;
+    std::string path_;
+    bool mapped_ = false; // in a mapped pack: `all_` costs nothing, but its pages may still be on the disk
+    std::mutex mutex_;
+    std::condition_variable done_;
+    std::shared_ptr<const model::Texture> all_;
+    std::weak_ptr<const model::Texture> last_; // still held by somebody
+    bool reading_ = false, ready_ = false, once_ = false;
+};
+
 struct CpuTexture {
     std::string path;
-    std::shared_ptr<const model::Texture> texture; // block-compressed or RGBA8 with its own mips
+    std::shared_ptr<TexturePixels> pixels;
+    // All its levels, or null (see TexturePixels::all).
+    std::shared_ptr<const model::Texture> texture() const { return pixels ? pixels->all() : nullptr; }
+    // The largest level as a plain picture; not valid() if there is none.
+    model::Image picture() const;
     std::optional<model::Image> image;     // decoded image; the GPU makes mips
     mutable KnownFlag cutouts;             // has it texels an alpha test discards
-    bool ok() const { return texture != nullptr || image.has_value(); }
+    mutable KnownFlag shine;               // is its alpha a shine mask
+    bool ok() const { return pixels != nullptr || image.has_value(); }
 };
 
 struct CpuModel {
@@ -176,6 +224,13 @@ class AssetLoader {
     void request(const std::string& path);
     // Moves prototypes finished since the last call into `out`.
     void take_finished(std::vector<std::shared_ptr<const Prototype>>& out);
+    // Once a frame: some time after everything was loaded, drops the large levels of the textures
+    // (TexturePixels). Pictures drawn from now on read back what they need.
+    void tidy();
+    // Runs `job` on a worker, before the queued prototypes.
+    void run(std::function<void()> job);
+    // The texture file with all its levels, read on the calling thread; null if it cannot be.
+    std::shared_ptr<const model::Texture> read_texture(const std::string& path, std::string* error = nullptr);
     // Requests not yet taken out by take_finished.
     std::size_t outstanding() const { return outstanding_.load(); }
 
@@ -223,6 +278,8 @@ class AssetLoader {
 
     std::shared_ptr<const CpuModel> load_model(const std::string& path, bool reflective);
     std::shared_ptr<const CpuTexture> load_texture(const std::string& path);
+    // Pixels that no file of their own holds (a picture inside a model) stay in memory.
+    std::shared_ptr<TexturePixels> hold(std::shared_ptr<const model::Texture> texture, std::string path = {});
     std::shared_ptr<const Prototype> load_prototype(const std::string& path);
     std::shared_ptr<const CpuTexture> texture_for_model(const std::string& model_path,
                                                         const std::string& reference);
@@ -235,6 +292,7 @@ class AssetLoader {
                        std::vector<std::string>* visiting = nullptr,
                        model::LightSetup* merged_setup = nullptr, bool wheel = false);
     void worker();
+    void limit_large(); // while loading: only so many bytes of large levels wait for tidy()
 
     const vfs::Vfs& vfs_;
     model::CompatRules compat_;
@@ -257,6 +315,13 @@ class AssetLoader {
     std::mutex queue_mutex_;
     std::condition_variable queue_cv_;
     std::deque<std::string> queue_;
+    std::deque<std::function<void()>> jobs_;
+    std::shared_ptr<TexturePixels::Link> link_ = std::make_shared<TexturePixels::Link>();
+    std::mutex large_mutex_;
+    std::vector<std::weak_ptr<TexturePixels>> large_; // loaded and not dropped yet
+    std::size_t large_bytes_ = 0;
+    std::size_t large_seen_ = 0;
+    unsigned quiet_frames_ = 0;
     std::vector<std::shared_ptr<const Prototype>> finished_;
     std::atomic<std::size_t> outstanding_{0};
     bool stop_ = false;

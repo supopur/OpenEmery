@@ -7,6 +7,7 @@
 
 #include <doctest/doctest.h>
 
+#include <vector>
 #include <algorithm>
 #include <limits>
 
@@ -48,17 +49,18 @@ TEST_CASE("sky occlusion bakes by tiles and again where the scenery changes") {
 }
 
 TEST_CASE("cut-outs read the alpha of RGBA and BC3 textures") {
-    const model::Texture rgba{model::PixelFormat::Rgba8, 2, 1, {0, 0, 0, 0, 0, 0, 0, 255}};
+    const model::Texture rgba{model::PixelFormat::Rgba8, 2, 1,
+                              std::vector<std::uint8_t>{0, 0, 0, 0, 0, 0, 0, 255}};
     CHECK(ray_texel_alpha(rgba, {0.25f, 0.5f}) == 0.0f);
     CHECK(ray_texel_alpha(rgba, {0.75f, 0.5f}) == 1.0f);
     model::Texture bc3{model::PixelFormat::Bc3, 4, 4, std::vector<std::uint8_t>(16, 0)};
-    bc3.data[0] = 255; // alpha0; every texel takes it
+    bc3.data.edit()[0] = 255; // alpha0; every texel takes it
     CHECK(ray_texel_alpha(bc3, {0.5f, 0.5f}) == 1.0f);
 }
 
 TEST_CASE("reflection texels wrap negative UVs, select the BC block and reject truncated levels") {
     model::Texture texture{model::PixelFormat::Bc1, 8, 4,
-                           {0, 248, 0, 0, 0, 0, 0, 0, 224, 7, 0, 0, 0, 0, 0, 0}};
+                           std::vector<std::uint8_t>{0, 248, 0, 0, 0, 0, 0, 0, 224, 7, 0, 0, 0, 0, 0, 0}};
     const auto image = decode_texture(texture);
     const auto green = ray_texel(texture, {-0.25f, 1.0f});
     REQUIRE(green);
@@ -68,7 +70,7 @@ TEST_CASE("reflection texels wrap negative UVs, select the BC block and reject t
     const auto red = ray_texel(texture, {0, 0});
     REQUIRE(red);
     CHECK(red->x == 1);
-    texture.data.pop_back();
+    texture.data.edit().pop_back();
     CHECK_FALSE(ray_texel(texture, {0.75f, 0}));
     CHECK_FALSE(ray_texel(image, {std::numeric_limits<float>::quiet_NaN(), 0}));
 }

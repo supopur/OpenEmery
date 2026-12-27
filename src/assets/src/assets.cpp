@@ -16,9 +16,11 @@
 #include "oe/codec/native/lights.hpp"
 #include "oe/codec/native/map.hpp"
 #include "oe/codec/native/prototype.hpp"
+#include "oe/render/texture_decode.hpp"
 #include "oe/render/animation.hpp"
 #include "oe/render/math.hpp"
 #include "oe/render/mesh_lod.hpp"
+#include "oe/render/model_prepare.hpp"
 #include "oe/render/texture_streaming.hpp"
 #include "oe/vfs/path.hpp"
 
@@ -30,15 +32,15 @@
 #include <sstream>
 
 namespace oe::assets {
+
+// Defined below, with the loader's other questions about textures.
+bool carries_shine_mask(const CpuTexture& t);
+bool cut_out(const CpuTexture& t);
+
 namespace {
 
 using render::operator*;
 using render::operator+;
-
-std::string file_name(const std::string& path) {
-    const auto slash = path.find_last_of("/\\:");
-    return slash == std::string::npos ? path : path.substr(slash + 1);
-}
 
 std::string without_extension(const std::string& path) {
     const auto slash = path.find_last_of("/\\");
@@ -78,7 +80,156 @@ template <typename Fn> bool guarded(AssetLoader& loader, const std::string& what
     return false;
 }
 
+// The loaded textures of a model's materials, as the material rules ask for them.
+class LoadedTextures final : public render::MaterialTextures {
+  public:
+    explicit LoadedTextures(const std::vector<std::shared_ptr<const CpuTexture>>& textures)
+        : textures_(textures) {}
+    bool usable(std::size_t i) const override { return textures_[i] && textures_[i]->ok(); }
+    bool cut_out(std::size_t i) const override { return assets::cut_out(*textures_[i]); }
+    bool shine_mask(std::size_t i) const override { return assets::carries_shine_mask(*textures_[i]); }
+    const model::Texture* pixels(std::size_t i) const override {
+        if (!textures_[i]) {
+            return nullptr;
+        }
+        held_.push_back(textures_[i]->texture());
+        return held_.back().get();
+    }
+
+  private:
+    const std::vector<std::shared_ptr<const CpuTexture>>& textures_;
+    mutable std::vector<std::shared_ptr<const model::Texture>> held_; // what pixels() gave out
+};
+
+constexpr std::uint32_t kKeptSize = 256; // longer side of the largest level that stays in memory
+
 } // namespace
+
+TexturePixels::TexturePixels(std::shared_ptr<const model::Texture> all, std::shared_ptr<Link> link,
+                             std::string path)
+    : shape_{all->format, all->width, all->height, {}, all->mip_levels}, small_(all), link_(std::move(link)),
+      path_(std::move(path)), mapped_(link_ && all->data.shared()), all_(std::move(all)) {
+    std::uint32_t first = 0;
+    while ((std::max(shape_.width, shape_.height) >> first) > kKeptSize) {
+        ++first;
+    }
+    first = render::usable_texture_level(shape_, first);
+    if (link_ && first > 0) {
+        auto small = render::texture_from_level(all_, first);
+        if (!small.data.empty()) {
+            if (!mapped_) {
+                small.data.edit(); // a copy of its own, or it would keep all levels
+            }
+            small_ = std::make_shared<const model::Texture>(std::move(small));
+        }
+    }
+}
+
+model::Image CpuTexture::picture() const {
+    if (image) {
+        return *image;
+    }
+    const auto all = texture();
+    // An empty picture counts as valid(), so say that a pixel is missing.
+    return all ? render::decode_texture(*all) : model::Image{1, 1, {}};
+}
+
+void TexturePixels::drop() {
+    if (droppable()) {
+        const std::scoped_lock lock(mutex_);
+        last_ = all_;
+        all_.reset();
+    }
+}
+
+std::shared_ptr<const model::Texture> TexturePixels::all() {
+    {
+        const std::scoped_lock lock(mutex_);
+        if (all_) {
+            return all_;
+        }
+        if (auto held = last_.lock()) {
+            return held;
+        }
+    }
+    std::shared_ptr<const model::Texture> again;
+    {
+        const std::shared_lock lock(link_->mutex);
+        if (link_->loader) {
+            again = link_->loader->read_texture(path_);
+        }
+    }
+    // The file may have been replaced since (live reload): the new one belongs to a new texture.
+    if (again && (again->format != shape_.format || again->width != shape_.width ||
+                  again->height != shape_.height || again->mip_levels != shape_.mip_levels)) {
+        again.reset();
+    }
+    const std::scoped_lock lock(mutex_);
+    last_ = again;
+    return again;
+}
+
+void TexturePixels::read() {
+    std::shared_ptr<const model::Texture> pixels = all();
+    if (pixels && mapped_) {
+        // Bring the pages in here, not on the render thread.
+        volatile std::uint8_t sink = 0;
+        for (std::size_t at = 0; at < pixels->data.size(); at += 4096) {
+            sink = pixels->data[at];
+        }
+        (void)sink;
+    }
+    {
+        const std::scoped_lock lock(mutex_);
+        if (!all_) {
+            all_ = std::move(pixels);
+            once_ = true;
+        }
+        ready_ = true;
+        reading_ = false;
+    }
+    done_.notify_all();
+}
+
+void TexturePixels::prepare() {
+    {
+        const std::scoped_lock lock(mutex_);
+        if (reading_ || (all_ && (!mapped_ || ready_))) {
+            return;
+        }
+        reading_ = true;
+    }
+    {
+        const std::shared_lock lock(link_->mutex);
+        if (link_->loader) {
+            link_->loader->run([self = shared_from_this()] { self->read(); });
+            return;
+        }
+    }
+    const std::scoped_lock lock(mutex_);
+    reading_ = false;
+}
+
+std::shared_ptr<const model::Texture> TexturePixels::fetch(bool wait) {
+    if (!wait) {
+        prepare();
+    }
+    std::shared_ptr<const model::Texture> found;
+    {
+        std::unique_lock lock(mutex_);
+        if (wait) {
+            done_.wait(lock, [&] { return !reading_; });
+        }
+        if (!reading_ && all_) {
+            found = all_;
+            if (std::exchange(once_, false)) { // read for this call alone
+                last_ = all_;
+                all_.reset();
+            }
+        }
+    }
+    return found || !wait ? found : all();
+}
 
 Mat3 child_rotation(const model::PropertyNode& child) {
     return parse_rotation(child.get_string("Rotation").value_or("")).value_or(Mat3{});
@@ -229,6 +380,7 @@ AssetLoader::AssetLoader(const vfs::Vfs& vfs, unsigned threads) : vfs_(vfs) {
     for (const std::string& folder : rules.lists["house_prototype_folders"]) {
         house_folders_.push_back("prototypes/" + vfs::fold_case(folder) + "/");
     }
+    link_->loader = this;
     for (unsigned i = 0; i < std::max(1u, threads); ++i) {
         threads_.emplace_back([this] { worker(); });
     }
@@ -243,21 +395,135 @@ AssetLoader::~AssetLoader() {
     for (auto& t : threads_) {
         t.join();
     }
+    const std::scoped_lock lock(link_->mutex);
+    link_->loader = nullptr;
+}
+
+void AssetLoader::run(std::function<void()> job) {
+    {
+        std::lock_guard lock(queue_mutex_);
+        jobs_.push_back(std::move(job));
+    }
+    queue_cv_.notify_one();
+}
+
+void AssetLoader::tidy() {
+    constexpr unsigned kQuietFrames = 120; // by then the first views have what they need
+    std::vector<std::weak_ptr<TexturePixels>> drop;
+    {
+        const std::scoped_lock lock(large_mutex_);
+        if (large_.empty()) {
+            return;
+        }
+        if (outstanding() > 0 || large_.size() != large_seen_) {
+            large_seen_ = large_.size();
+            quiet_frames_ = 0;
+            return;
+        }
+        if (++quiet_frames_ < kQuietFrames) {
+            return;
+        }
+        drop.swap(large_);
+        large_bytes_ = 0;
+        large_seen_ = 0;
+        quiet_frames_ = 0;
+    }
+    // Giving gigabytes back takes a while: not on the render thread.
+    run([drop = std::move(drop)] {
+        for (const auto& texture : drop) {
+            if (const auto pixels = texture.lock()) {
+                pixels->drop();
+            }
+        }
+    });
+}
+
+void AssetLoader::limit_large() {
+    // What was asked for first is nearest to the camera, so the latest go. Somebody using one holds it.
+    constexpr std::size_t kLimit = std::size_t{1536} << 20;
+    std::vector<std::weak_ptr<TexturePixels>> drop;
+    {
+        const std::scoped_lock lock(large_mutex_);
+        while (large_bytes_ > kLimit && !large_.empty()) {
+            if (const auto pixels = large_.back().lock()) {
+                large_bytes_ -= std::min(large_bytes_, pixels->bytes());
+            }
+            drop.push_back(std::move(large_.back()));
+            large_.pop_back();
+        }
+        if (large_.empty()) {
+            large_bytes_ = 0;
+        }
+    }
+    for (const auto& texture : drop) {
+        if (const auto pixels = texture.lock()) {
+            pixels->drop();
+        }
+    }
+}
+
+std::shared_ptr<TexturePixels> AssetLoader::hold(std::shared_ptr<const model::Texture> texture,
+                                                 std::string path) {
+    auto pixels =
+        std::make_shared<TexturePixels>(std::move(texture), path.empty() ? nullptr : link_, std::move(path));
+    if (pixels->droppable()) {
+        const std::scoped_lock lock(large_mutex_);
+        large_.push_back(pixels);
+        large_bytes_ += pixels->bytes();
+    }
+    return pixels;
+}
+
+std::shared_ptr<const model::Texture> AssetLoader::read_texture(const std::string& path, std::string* error) {
+    std::shared_ptr<const model::Texture> out;
+    guarded(*this, path, [&] {
+        // From a pack: the levels stay where they are in the mapped file.
+        const auto shared = vfs_.share(path);
+        std::optional<Bytes> data;
+        if (!shared && !(data = read(path))) {
+            return;
+        }
+        const ByteView bytes = shared ? shared->bytes : ByteView(*data);
+        if (codec::image::is_dds(bytes)) {
+            if (auto r = codec::image::read_dds(bytes, shared ? shared->owner : nullptr)) {
+                out = std::make_shared<const model::Texture>(std::move(*r));
+            } else if (error) {
+                *error = r.error().message;
+            }
+        } else if (auto img = codec::image::read_image(bytes)) {
+            // The mips here, on the worker: the GPU streams its levels.
+            out = std::make_shared<const model::Texture>(render::with_mips(*img));
+        } else if (error) {
+            *error = img.error().message;
+        }
+    });
+    return out;
 }
 
 void AssetLoader::worker() {
     for (;;) {
         std::string path;
+        std::function<void()> job;
         {
             std::unique_lock lock(queue_mutex_);
-            queue_cv_.wait(lock, [&] { return stop_ || !queue_.empty(); });
+            queue_cv_.wait(lock, [&] { return stop_ || !queue_.empty() || !jobs_.empty(); });
             if (stop_) {
                 return;
             }
-            path = std::move(queue_.front());
-            queue_.pop_front();
+            if (!jobs_.empty()) {
+                job = std::move(jobs_.front());
+                jobs_.pop_front();
+            } else {
+                path = std::move(queue_.front());
+                queue_.pop_front();
+            }
+        }
+        if (job) {
+            job();
+            continue;
         }
         auto p = prototype(path);
+        limit_large();
         std::lock_guard lock(queue_mutex_);
         finished_.push_back(std::move(p));
     }
@@ -369,8 +635,7 @@ std::shared_ptr<const MaterialImages> AssetLoader::load_material_images(const st
                 return std::nullopt;
             };
             constexpr std::size_t kMaxFile = std::size_t{256} << 20;
-            const auto* folder = dynamic_cast<const vfs::DirectoryMount*>(mount);
-            const auto data = folder ? folder->read_limited(key, kMaxFile) : mount->read_raw(key);
+            const auto data = mount->read_limited(key, kMaxFile);
             if (!data) {
                 return fail(data.error().message);
             }
@@ -420,25 +685,15 @@ std::shared_ptr<const CpuTexture> AssetLoader::texture(const std::string& path) 
 std::shared_ptr<const CpuTexture> AssetLoader::load_texture(const std::string& path) {
     auto t = std::make_shared<CpuTexture>();
     t->path = path;
-    guarded(*this, path, [&] {
-        auto data = read(path);
-        if (!data) {
-            ++stats_.textures_missing;
-            warn("texture not found: " + path);
-            return;
-        }
-        if (codec::image::is_dds(*data)) {
-            if (auto r = codec::image::read_dds(*data)) {
-                t->texture = std::make_shared<model::Texture>(std::move(*r));
-            } else {
-                warn(path + ": " + r.error().message);
-            }
-        } else if (auto img = codec::image::read_image(*data)) {
-            t->texture = std::make_shared<model::Texture>(render::with_mips(*img)); // here, on the worker: the GPU streams its levels
-        } else {
-            warn(path + ": " + img.error().message);
-        }
-    });
+    std::string problem;
+    if (!vfs_.exists(path)) {
+        ++stats_.textures_missing;
+        warn("texture not found: " + path);
+    } else if (auto read = read_texture(path, &problem)) {
+        t->pixels = hold(std::move(read), path);
+    } else if (!problem.empty()) {
+        warn(path + ": " + problem);
+    }
     if (t->ok()) {
         ++stats_.textures;
     } else if (vfs_.exists(path)) {
@@ -452,40 +707,16 @@ std::shared_ptr<const CpuTexture> AssetLoader::texture_for_model(const std::stri
     if (reference.empty() || reference == "0") {
         return nullptr;
     }
-    // Candidate paths: as a virtual path ("mod:..."), relative to the model's
-    // folder, the bare file name in the model's folder (for absolute paths of the
-    // author's machine), and the bare file name in the shared "basedata" folder
-    // (base-game models use textures from there). Each with the given extension,
-    // then the other image extensions: the original falls back to .dds when e.g. a
-    // .tif is missing.
-    const std::string dir = parent_path(model_path);
-    std::string ref = reference;
-    std::replace(ref.begin(), ref.end(), '\\', '/');
-    std::vector<std::string> bases;
-    if (ref.find(':') != std::string::npos && ref.find(':') > 1) {
-        bases.push_back(ref);
-    } else if (ref.size() < 2 || ref[1] != ':') {
-        bases.push_back(join(dir, ref));
-    }
-    bases.push_back(join(dir, file_name(ref)));
-    bases.push_back("basedata/" + file_name(ref));
-    for (const auto& base : bases) {
-        if (vfs_.exists(base)) {
-            if (auto t = texture(base); t->ok()) {
+    for (const auto& candidate : render::model_texture_candidates(model_path, reference)) {
+        if (vfs_.exists(candidate)) {
+            if (auto t = texture(candidate); t->ok()) {
                 return t;
             }
         }
     }
-    for (const auto& base : bases) {
-        const std::string stem = without_extension(base);
-        for (const char* ext : {".dds", ".png", ".tga", ".jpg", ".bmp"}) {
-            if (vfs_.exists(stem + ext)) {
-                if (auto t = texture(stem + ext); t->ok()) {
-                    return t;
-                }
-            }
-        }
-    }
+    const std::string dir = parent_path(model_path);
+    std::string ref = reference;
+    std::replace(ref.begin(), ref.end(), '\\', '/');
     // Missing: a shared entry per reference, so it is counted and logged once.
     auto slot = textures_.slot("missing:" + asset_key(join(dir, ref)));
     std::call_once(slot->once, [&] {
@@ -573,53 +804,24 @@ void AssetLoader::pose_bind(CpuModel& m) {
 // AlphaReflection reads a texture's alpha as the shine mask. One that is opaque everywhere (a
 // JPEG, a picture without alpha) has none: it would light up whole, so it does not reflect.
 bool carries_shine_mask(const CpuTexture& t) {
-    const auto see_through = [](const std::uint8_t* rgba, std::size_t pixels) {
-        for (std::size_t i = 0; i < pixels; ++i) {
-            if (rgba[i * 4 + 3] != 255) {
-                return true;
-            }
-        }
-        return false;
-    };
     if (t.image) {
-        return t.image->valid() && see_through(t.image->rgba.data(), t.image->rgba.size() / 4);
-    }
-    if (!t.texture) {
-        return false;
-    }
-    const model::Texture& x = *t.texture;
-    const std::size_t level = std::min(x.data.size(), model::texture_level_size(x.format, x.width, x.height));
-    switch (x.format) {
-    case model::PixelFormat::Rgba8:
-        return see_through(x.data.data(), level / 4);
-    case model::PixelFormat::Bc2: // 8 bytes of 4-bit alpha, then the colours
-        for (std::size_t at = 0; at + 16 <= level; at += 16) {
-            for (std::size_t i = 0; i < 8; ++i) {
-                if (x.data[at + i] != 0xff) {
-                    return true;
-                }
-            }
+        if (!t.image->valid()) {
+            return false;
         }
-        return false;
-    case model::PixelFormat::Bc3: // two alpha ends and 3-bit indices, then the colours
-        for (std::size_t at = 0; at + 16 <= level; at += 16) {
-            if (x.data[at] != 255 || x.data[at + 1] != 255) {
+        for (std::size_t at = 3; at < t.image->rgba.size(); at += 4) {
+            if (t.image->rgba[at] != 255) {
                 return true;
             }
-            std::uint64_t indices = 0;
-            for (std::size_t i = 0; i < 6; ++i) {
-                indices |= std::uint64_t{x.data[at + 2 + i]} << (8 * i);
-            }
-            for (std::size_t i = 0; i < 16; ++i) {
-                if (((indices >> (3 * i)) & 7) == 6) { // with equal ends, 6 is transparent
-                    return true;
-                }
-            }
         }
         return false;
-    default:
-        return false; // DXT1 has no alpha channel
     }
+    int known = t.shine.value.load(std::memory_order_relaxed);
+    if (known < 0) {
+        const auto all = t.texture();
+        known = all && render::carries_shine_mask(*all);
+        t.shine.value.store(known, std::memory_order_relaxed);
+    }
+    return known != 0;
 }
 
 // The loader's workers ask for the same few textures again and again: the answer is kept in them.
@@ -632,7 +834,8 @@ bool cut_out(const CpuTexture& t) {
                 known = t.image->rgba[at] < 128;
             }
         } else {
-            known = !t.texture || render::has_cutouts(*t.texture);
+            const auto all = t.texture();
+            known = !all || render::has_cutouts(*all);
         }
         t.cutouts.value.store(known, std::memory_order_relaxed);
     }
@@ -691,7 +894,7 @@ std::shared_ptr<const CpuModel> AssetLoader::load_model(const std::string& path,
                         auto t = std::make_shared<CpuTexture>();
                         t->path = baked_path + "#" + bm->images[static_cast<std::size_t>(k)].name;
                         if (auto img = codec::image::read_image(bm->images[static_cast<std::size_t>(k)].data)) {
-                            t->texture = std::make_shared<model::Texture>(render::with_mips(*img));
+                            t->pixels = hold(std::make_shared<model::Texture>(render::with_mips(*img)));
                             ++stats_.textures;
                         } else {
                             warn(t->path + ": " + img.error().message);
@@ -752,7 +955,7 @@ std::shared_ptr<const CpuModel> AssetLoader::load_model(const std::string& path,
                     auto t = std::make_shared<CpuTexture>();
                     t->path = path + "#" + imported->images[static_cast<std::size_t>(k)].name;
                     if (auto img = codec::image::read_image(imported->images[static_cast<std::size_t>(k)].data)) {
-                        t->texture = std::make_shared<model::Texture>(render::with_mips(*img));
+                        t->pixels = hold(std::make_shared<model::Texture>(render::with_mips(*img)));
                         ++stats_.textures;
                     } else {
                         warn(t->path + ": " + img.error().message);
@@ -779,40 +982,12 @@ std::shared_ptr<const CpuModel> AssetLoader::load_model(const std::string& path,
         out->own_animations = std::move(own_anims);
         out->render = render::build_render_mesh(out->mesh);
         out->textures.resize(out->render.materials.size());
-        // Vertex colours take part in the alpha test.
-        const bool faded = std::any_of(out->render.vertices.begin(), out->render.vertices.end(),
-                                       [](const render::Vertex& v) { return (v.color >> 24) != 255; });
         for (std::size_t i = 0; i < out->mesh.materials.size() && i < out->render.materials.size(); ++i) {
-            const auto& src = out->mesh.materials[i];
-            out->textures[i] = i < embedded.size() && embedded[i] ? embedded[i] : texture_for_model(path, src.texture);
-            // SRF field 7 = 2 marks alpha-tested surfaces (docs/formats/v3o.md); a glTF material says MASK.
-            const bool tested = src.extra.get_int("srf7").value_or(0) == 2 ||
-                                src.extra.get_string("alpha_mode").value_or("") == "MASK";
-            const auto& texture = out->textures[i];
-            // Most of the data's alpha-tested surfaces have solid textures. Testing them would cost the
-            // depth pre-pass and early depth rejection, so only the ones with holes are tested.
-            const bool holes = tested && (faded || !texture || !texture->ok() || cut_out(*texture));
-            out->render.materials[i].alpha =
-                !reflective && holes ? render::AlphaMode::Test : render::AlphaMode::Opaque;
-            out->render.materials[i].matte = !reflective && tested && !holes;
-            out->render.materials[i].reflective = reflective && texture && carries_shine_mask(*texture);
+            out->textures[i] = i < embedded.size() && embedded[i]
+                                   ? embedded[i]
+                                   : texture_for_model(path, out->mesh.materials[i].texture);
         }
-        if (!reflective && out->mesh.skin.empty()) {
-            for (const auto& sm : out->render.submeshes) {
-                const auto i = sm.material;
-                if (i >= out->mesh.materials.size() ||
-                    !out->mesh.materials[i].extra.get_int("infer_opacity").value_or(0)) {
-                    continue;
-                }
-                const auto& texture = out->textures[i];
-                if (texture && texture->texture &&
-                    render::samples_translucency(out->render, sm, *texture->texture)) {
-                    auto& material = out->render.materials[i];
-                    material.alpha = render::AlphaMode::Blend;
-                    material.shading = render::Shading::Glass;
-                }
-            }
-        }
+        render::apply_material_rules(out->mesh, out->render, reflective, LoadedTextures(out->textures));
         if (!out->mesh.skin.empty() && !out->mesh.bones.empty()) {
             std::size_t truncated = 0;
             out->render.skinned_vertices = render::build_skinned_vertices(out->mesh, &truncated);
@@ -822,7 +997,19 @@ std::shared_ptr<const CpuModel> AssetLoader::load_model(const std::string& path,
         }
         // Morphs rewrite the vertices in the order of the file.
         if (out->mesh.morph_animations.empty()) {
-            render::prepare_mesh(out->render);
+            // A baked mod stores the finished result beside the model; used only if it was made from
+            // exactly this geometry and these materials.
+            const std::string stored = (loaded_from_baked ? baked_path : path) + ".oelod";
+            bool ready = false;
+            if (render::prepared_mesh_storable(out->render) && vfs_.exists(stored)) {
+                if (const auto bytes = read(stored)) {
+                    ready = render::read_prepared_mesh(*bytes, render::hash_prepare_inputs(out->render),
+                                                       out->render);
+                }
+            }
+            if (!ready) {
+                render::prepare_mesh(out->render);
+            }
         }
         m = std::move(out);
     });
@@ -1162,7 +1349,7 @@ std::uint32_t GpuAssets::texture(const CpuTexture* t) {
     }
     std::uint32_t handle = checker_;
     if (t->ok()) {
-        auto h = t->texture ? renderer_.create_streamed_texture(t->texture)
+        auto h = t->pixels ? renderer_.create_streamed_texture(t->pixels)
                             : renderer_.create_texture(*t->image);
         if (h) {
             handle = *h;

@@ -7,6 +7,8 @@
 
 #include "oe/codec/legacy/e4m.hpp"
 
+#include "oe/codec/native/baked.hpp"
+
 #include "oe/core/text.hpp"
 
 #include <algorithm>
@@ -1301,6 +1303,15 @@ template <class IO> void map_layout(IO& io, Map& m) {
 } // namespace
 
 Result<model::Map> read_e4m(ByteView data) {
+    // A baked mod holds the native map under the name missions and scripts use. It was converted
+    // from an `.e4m` 1:1: no separate object scale and no floor (the `.eft` is still read).
+    if (native::is_baked_map(data)) {
+        auto baked = native::read_baked_map(data);
+        if (!baked) {
+            return make_error(baked.error().message);
+        }
+        return std::move(baked->map);
+    }
     In in(data);
     Map m;
     map_layout(in, m);

@@ -41,6 +41,7 @@ if(TARGET oe_assets)
       assets/test_baked_mesh.cpp
       assets/test_material_maps.cpp
       assets/test_openings.cpp
+      assets/test_texture_pixels.cpp
   )
 endif()
 
@@ -51,6 +52,7 @@ oe_add_tests(core
     core/test_text.cpp
     core/test_math.cpp
     core/test_spsc_queue.cpp
+    core/test_parallel.cpp
 )
 
 oe_add_tests(vfs
@@ -59,6 +61,7 @@ oe_add_tests(vfs
     vfs/test_path.cpp
     vfs/test_container.cpp
     vfs/test_vfs.cpp
+    vfs/test_pack.cpp
     vfs/test_game_data.cpp
 )
 
@@ -115,8 +118,9 @@ oe_add_tests(codec
 )
 
 oe_add_tests(image
-  LIBS oe::codec oe::vfs
+  LIBS oe::codec oe::vfs oe::stb ZLIB::ZLIB
   SOURCES
+    image/test_png.cpp
     image/test_dds.cpp
     image/test_bc1.cpp
     image/test_truetype.cpp
@@ -129,9 +133,11 @@ oe_add_tests(render
     render/test_render_math.cpp
     render/test_camera.cpp
     render/test_texture_streaming.cpp
+    render/test_model_prepare.cpp
     render/test_script_camera.cpp
     render/test_animation.cpp
     render/test_person_pose.cpp
+    render/test_floor_tiles.cpp
     render/test_terrain.cpp
     render/test_instances.cpp
     render/test_mesh_order.cpp
@@ -345,12 +351,13 @@ oe_add_tests(server
 )
 
 oe_add_tests(editor
-  LIBS oe::editor oe::codec oe::bake oe::vfs
+  LIBS oe::editor oe::codec oe::bake oe::render oe::vfs oe::script
   SOURCES
     editor/test_preferences.cpp
     editor/test_document_core.cpp
     editor/test_project.cpp
     editor/test_bake.cpp
+    editor/test_mod_bake.cpp
     editor/test_vehicle_import.cpp
     editor/test_vehicle_edit.cpp
     editor/test_native_map.cpp

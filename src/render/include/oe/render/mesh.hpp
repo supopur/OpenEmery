@@ -85,6 +85,9 @@ struct Material {
     // Opaque, but the data marks it alpha-tested (its texture has no holes): it keeps the look of
     // alpha-tested surfaces, which hold no puddles and are never taken for glass or paint.
     bool matte = false;
+    // The texture is one tile whose neighbour is another texture (a floor chunk): sampling stops at
+    // its edge. Repeating would blend in the tile's opposite side and draw a line along the border.
+    bool clamp_texture = false;
 };
 
 struct Submesh {

@@ -34,6 +34,7 @@
 #include "oe/render/precipitation.hpp"
 #include "oe/render/texture_decode.hpp"
 #include "oe/vfs/path.hpp"
+#include "oe/vfs/pack.hpp"
 #include "oe/vfs/vfs.hpp"
 
 #include <algorithm>
@@ -1454,7 +1455,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
         if (i == 0 && std::filesystem::is_directory(dir / "Data")) {
             dir /= "Data";
         }
-        auto mount = oe::vfs::DirectoryMount::open(dir);
+        auto mount = oe::vfs::open_mount(dir);
         if (!mount) {
             std::fprintf(stderr, "%s\n", mount.error().message.c_str());
             return 1;
@@ -2070,14 +2071,14 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
     };
     // What reflective clothing and signs reflect (AlphaReflection).
     if (const auto t = loader.texture("mod:Textures/alpha_spec.dds"); t && t->ok()) {
-        const auto image = t->image ? *t->image : oe::render::decode_texture(*t->texture);
+        const auto image = t->picture();
         if (auto handle = gpu.create_texture(image, false)) {
             scene.lighting.reflection_texture = *handle;
         }
     }
     if (opt.sim) {
         if (const auto t = loader.texture("mod:Textures/fullburned01.dds"); t && t->ok()) {
-            const auto image = t->image ? *t->image : oe::render::decode_texture(*t->texture);
+            const auto image = t->picture();
             if (auto handle = gpu.create_texture(image, false)) {
                 scene.lighting.burn_texture = *handle;
             }
@@ -2510,6 +2511,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             model_lights.enhanced = !model_lights.enhanced;
             sim_view.enhance_lights(model_lights.enhanced);
         }
+        loader.tidy();
         const auto now = Clock::now();
         const double frame_time = std::chrono::duration<double, std::milli>(now - last).count();
         const float dt = std::min(0.1f, static_cast<float>(frame_time / 1000));

@@ -100,17 +100,19 @@ NavGrid NavGrid::build(const model::Map& map, const Options& options) {
 
     // 1. The area grid. Its row 0 lies at -Y (unlike the heightmap's).
     g.types_.assign(std::size_t{g.width_} * g.height_, kLand);
-    const bool have_area = map.cell_grid.size() == 256 * 256;
-    const float area_x = extent_x / 256, area_y = extent_y / 256;
+    const model::GridSize area = model::cell_grid_size(map);
+    const bool have_area = area.count() > 0;
+    const float area_x = extent_x / static_cast<float>(std::max(area.x, 1u));
+    const float area_y = extent_y / static_cast<float>(std::max(area.y, 1u));
     for (std::uint32_t r = 0; r < g.height_; ++r) {
         for (std::uint32_t c = 0; c < g.width_; ++c) {
             if (!have_area) {
                 break;
             }
             const float x = (static_cast<float>(c) + 0.5f) * g.cell_, y = (static_cast<float>(r) + 0.5f) * g.cell_;
-            const auto ac = std::min(255u, static_cast<std::uint32_t>(x / area_x));
-            const auto ar = std::min(255u, static_cast<std::uint32_t>(y / area_y));
-            const std::uint8_t v = map.cell_grid[ar * 256 + ac];
+            const auto ac = std::min(area.x - 1, static_cast<std::uint32_t>(x / area_x));
+            const auto ar = std::min(area.y - 1, static_cast<std::uint32_t>(y / area_y));
+            const std::uint8_t v = map.cell_grid[std::size_t{ar} * area.x + ac];
             g.types_[std::size_t{r} * g.width_ + c] = v == kAreaOutside ? kOutside : v == kAreaWater ? kWater : kLand;
         }
     }

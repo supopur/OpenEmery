@@ -36,6 +36,7 @@ struct Mod {
     fs::path path;
     model::ModInfo info;
     Bytes icon;
+    bool packed = false; // a .oemod file
 };
 
 struct Preferences {
@@ -99,7 +100,8 @@ struct Game {
     // Where the mods installed from the menu go: the user's own folder, not the game's.
     static fs::path user_mods_folder();
     void discover(const fs::path& root);
-    std::size_t add_mod(const fs::path& folder);
+    // A mod folder or a .oemod file; returns its index, or the active one if it cannot be added.
+    std::size_t add_mod(const fs::path& folder_or_pack);
     bool mount(std::size_t index);
     void load_preferences();
     bool save_preferences();

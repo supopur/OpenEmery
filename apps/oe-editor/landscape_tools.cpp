@@ -49,11 +49,11 @@ bool names_asset(std::string_view value, const editor::Asset& asset) {
 
 void distance_slider(const char* label, float& value, float lo, float hi) {
     float metres = value / kUnitsPerMetre;
-    if (ImGui::SliderFloat(label, &metres, lo, hi, "%.2f m", kClamp)) value = metres * kUnitsPerMetre;
+    if (ImGui::SliderFloat(prop(label), &metres, lo, hi, "%.2f m", kClamp)) value = metres * kUnitsPerMetre;
 }
 
 void picker(const editor::AssetIndex* assets, bool height, std::string& value, char (&filter)[96]) {
-    if (!ImGui::BeginCombo(height ? "PNG" : "Texture", value.empty() ? "Choose..." : value.c_str())) return;
+    if (!ImGui::BeginCombo(prop(height ? "PNG" : "Texture"), value.empty() ? "Choose..." : value.c_str())) return;
     ImGui::InputTextWithHint("##filter", "Search mounted textures", filter, sizeof filter);
     if (assets) {
         for (const auto& asset : assets->assets()) {
@@ -76,7 +76,7 @@ void picker(const editor::AssetIndex* assets, bool height, std::string& value, c
 }
 
 void prototype_picker(const editor::AssetIndex* assets, bool vehicles, std::string& value, char (&filter)[96]) {
-    if (!ImGui::BeginCombo(vehicles ? "Traffic" : "Mast", value.empty() ? "None" : value.c_str())) return;
+    if (!ImGui::BeginCombo(prop(vehicles ? "Traffic" : "Mast"), value.empty() ? "None" : value.c_str())) return;
     ImGui::InputTextWithHint("##find", "Filter prototypes", filter, sizeof filter);
     if (ImGui::Selectable("None", value.empty())) value.clear();
     if (assets) {
@@ -102,18 +102,23 @@ template <std::size_t N> std::array<Vec3, N> circle(Vec3 at, float radius) {
 
 void MapTools::texture_picker(const editor::AssetIndex* assets) {
     picker(assets, false, texture_, texture_filter_);
-    ImGui::SliderFloat("Repeat", &repeat_, 0.1f, 50, "%.1f", kClamp);
+    ImGui::SliderFloat(prop("Repeat"), &repeat_, 0.1f, 50, "%.1f", kClamp);
 }
 
 bool MapTools::terrain_panel(const editor::AssetIndex* assets) {
     if (!sculpting_) return false;
     const auto& f = edit_.document().map().terrain;
     ImGui::SeparatorText("Terrain");
-    ImGui::TextDisabled("%u x %u samples   %.2f m spacing", f.width, f.height, f.spacing / kUnitsPerMetre);
-    if (brush_at_) ImGui::Text("Elevation  %.2f m", brush_at_->z / kUnitsPerMetre);
+    {
+        char text[64];
+        std::snprintf(text, sizeof text, "%u x %u, %.2f m apart", f.width, f.height, f.spacing / kUnitsPerMetre);
+        prop_text("Samples", text);
+        std::snprintf(text, sizeof text, "%.2f m", brush_at_ ? brush_at_->z / kUnitsPerMetre : 0.0f);
+        prop_text("Elevation", brush_at_ ? text : "-");
+    }
     ImGui::BeginDisabled(stroke_.has_value());
     int mode = painting_ ? 6 : static_cast<int>(brush_.mode);
-    if (ImGui::Combo("Brush", &mode, "Raise\0Lower\0Smooth\0Level\0Noise\0Terrace\0Paint texture\0")) {
+    if (ImGui::Combo(prop("Brush"), &mode, "Raise\0Lower\0Smooth\0Level\0Noise\0Terrace\0Paint texture\0")) {
         painting_ = mode == 6;
         if (!painting_) brush_.mode = static_cast<Sculpt>(mode);
         else brush_.radius = std::clamp(brush_.radius, editor::kMinPaintRadius, editor::kMaxPaintRadius);
@@ -128,37 +133,36 @@ bool MapTools::terrain_panel(const editor::AssetIndex* assets) {
              "leaving the ground starts another.");
         if (paint_.full()) ImGui::TextDisabled("Stroke full");
     } else {
-        ImGui::SliderFloat("Hardness", &brush_.hardness, 0, 1, "%.2f", kClamp);
-        ImGui::SliderFloat("Strength", &brush_.opacity, 0.01f, 1, "%.2f", kClamp);
+        ImGui::SliderFloat(prop("Hardness"), &brush_.hardness, 0, 1, "%.2f", kClamp);
+        ImGui::SliderFloat(prop("Strength"), &brush_.opacity, 0.01f, 1, "%.2f", kClamp);
         if (brush_.mode == Sculpt::Level) {
             distance_slider("Target", brush_.level, kMinHeightMetres, kMaxHeightMetres);
         } else if (brush_.mode != Sculpt::Smooth) {
             distance_slider("Step", brush_.amount, 0.01f, 10);
         }
-        if (brush_.mode == Sculpt::Noise) ImGui::InputScalar("Seed", ImGuiDataType_U32, &brush_.seed);
-        const bool mask = ImGui::TreeNode("Mask");
+        if (brush_.mode == Sculpt::Noise) ImGui::InputScalar(prop("Seed"), ImGuiDataType_U32, &brush_.seed);
+        const bool mask = section("Limits", false);
         tip("Only ground within these elevations and slopes changes");
         if (mask) {
             distance_slider("From", brush_.minimum, kMinHeightMetres, brush_.maximum / kUnitsPerMetre);
             distance_slider("To", brush_.maximum, brush_.minimum / kUnitsPerMetre, kMaxHeightMetres);
-            ImGui::SliderFloat("Max slope", &brush_.max_slope, 0, 90, "%.1f deg", kClamp);
-            if (ImGui::Button("Reset limits")) {
+            ImGui::SliderFloat(prop("Max slope"), &brush_.max_slope, 0, 90, "%.1f deg", kClamp);
+            if (wide_button("Reset limits")) {
                 const editor::Brush fresh;
                 brush_.minimum = fresh.minimum;
                 brush_.maximum = fresh.maximum;
                 brush_.max_slope = fresh.max_slope;
             }
-            ImGui::TreePop();
         }
         help(platform_keys("Drag to sculpt. Shift smooths. Ctrl-click samples a level. [ and ] resize.").c_str());
     }
-    if (ImGui::CollapsingHeader("Import heightmap")) {
+    if (section("Import heightmap", false)) {
         picker(assets, true, png_, png_filter_);
-        ImGui::SliderFloat("Black", &low_, kMinHeightMetres, kMaxHeightMetres, "%.2f m", kClamp);
-        ImGui::SliderFloat("White", &high_, kMinHeightMetres, kMaxHeightMetres, "%.2f m", kClamp);
-        ImGui::Checkbox("Top row is north", &flip_);
+        ImGui::SliderFloat(prop("Black"), &low_, kMinHeightMetres, kMaxHeightMetres, "%.2f m", kClamp);
+        ImGui::SliderFloat(prop("White"), &high_, kMinHeightMetres, kMaxHeightMetres, "%.2f m", kClamp);
+        ImGui::Checkbox(prop("Top row is north"), &flip_);
         ImGui::BeginDisabled(png_.empty());
-        if (ImGui::Button("Replace heights")) {
+        if (wide_button("Replace heights")) {
             feedback_ = "Cannot read heightmap";
             if (auto bytes = view_.loader().read(png_)) {
                 if (auto image = codec::image::read_gray_png(*bytes, 16)) {
@@ -173,7 +177,7 @@ bool MapTools::terrain_panel(const editor::AssetIndex* assets) {
         ImGui::EndDisabled();
         ImGui::TextWrapped("%s", feedback_.c_str());
     }
-    if (ImGui::Button("Done")) cancel();
+    if (wide_button("Done")) cancel();
     ImGui::EndDisabled();
     return true;
 }
@@ -264,39 +268,37 @@ void MapTools::terrain_input(bool pressed, bool stop) {
 bool MapTools::roadside_panel(editor::ElementId id, const editor::AssetIndex* assets, float length) {
     auto& doc = edit_.document();
     const auto& road = *doc.map_entity(id);
-    section_preview_ = ImGui::TreeNode("Crossings, signals and parking");
+    section_preview_ = section("Roadside", false);
     if (!section_preview_) return false;
     float station = station_ * length / kUnitsPerMetre;
-    if (ImGui::SliderFloat("Along road", &station, 0, length / kUnitsPerMetre, "%.2f m", kClamp) && length > 0)
+    if (ImGui::SliderFloat(prop("Along road"), &station, 0, length / kUnitsPerMetre, "%.2f m", kClamp) && length > 0)
         station_ = station * kUnitsPerMetre / length;
-    ImGui::Checkbox("Left side", &left_side_);
+    ImGui::Checkbox(prop("Left side"), &left_side_);
     const auto section = editor::road_section(road, station_ * length);
     if (!section) {
         ImGui::TextDisabled("Choose a point on a non-empty segment.");
-        ImGui::TreePop();
         return false;
     }
     const float side = left_side_ ? 1.f : -1.f;
     const float edge = side * section->half_width;
-    const bool crossing = ImGui::Button("Add crossing");
+    const bool crossing = wide_button("Add crossing");
     ImGui::SeparatorText("Traffic lights");
-    ImGui::InputInt("Junction", &junction_);
+    ImGui::InputInt(prop("Junction"), &junction_);
     junction_ = std::clamp(junction_, 1, 999999);
-    ImGui::SliderInt("Group", &group_, 1, 16, "%d", kClamp);
+    ImGui::SliderInt(prop("Group"), &group_, 1, 16, "%d", kClamp);
     prototype_picker(assets, false, mast_, mast_filter_);
-    if (!mast_.empty()) ImGui::SliderInt("Green", &green_, 3, 120, "%d s", kClamp);
+    if (!mast_.empty()) ImGui::SliderInt(prop("Green"), &green_, 3, 120, "%d s", kClamp);
     help("Place at least two groups with the same junction number. A mast is optional.");
-    const bool signal = ImGui::Button("Add stop line");
+    const bool signal = wide_button("Add stop line");
     ImGui::SeparatorText("Parking areas");
-    ImGui::SliderInt("Bays", &spaces_, 1, 32, "%d", kClamp);
-    ImGui::SliderFloat("Bay width", &bay_width_, 1.5f, 5, "%.1f m", kClamp);
-    ImGui::SliderFloat("Bay depth", &bay_length_, 3, 15, "%.1f m", kClamp);
+    ImGui::SliderInt(prop("Bays"), &spaces_, 1, 32, "%d", kClamp);
+    ImGui::SliderFloat(prop("Bay width"), &bay_width_, 1.5f, 5, "%.1f m", kClamp);
+    ImGui::SliderFloat(prop("Bay depth"), &bay_length_, 3, 15, "%.1f m", kClamp);
     const bool fits = (1 - station_) * length >= static_cast<float>(spaces_) * bay_width_ * kUnitsPerMetre;
     ImGui::BeginDisabled(!fits);
-    const bool park = ImGui::Button("Add bays");
+    const bool park = wide_button("Add bays");
     ImGui::EndDisabled();
     if (!fits) ImGui::TextDisabled("Move back or reduce the bay count.");
-    ImGui::TreePop();
     if (!crossing && !signal && !park) return false;
 
     const auto source = road;
@@ -341,7 +343,7 @@ bool MapTools::road_panel(editor::ElementId id, const editor::AssetIndex* assets
     const auto& road = *doc.map_entity(id);
     const auto& p = road.points;
     if (p.size() < 2 || doc.find(id)->locked) return false;
-    ImGui::SeparatorText("Road design");
+    if (!section("Road design")) return false;
     float length = 0, steepest = 0;
     int short_legs = 0;
     for (std::size_t i = 1; i < p.size(); ++i) {
@@ -363,18 +365,17 @@ bool MapTools::road_panel(editor::ElementId id, const editor::AssetIndex* assets
         const auto i = area_.vertices().front();
         if (i + 1 < p.size() && i < road.widths.size()) {
             float metres = 4 * road.widths[i] / kUnitsPerMetre;
-            const bool apply = ImGui::SliderFloat("Outgoing width", &metres, 1, 50, "%.2f m", kClamp);
+            const bool apply = ImGui::SliderFloat(prop("Outgoing width"), &metres, 1, 50, "%.2f m", kClamp);
             if (ImGui::IsItemActivated()) nudge_gesture_ = edit_.new_gesture();
             if (apply) edit_.edit_entities({id}, [&](auto& e) { e.widths[i] = metres * kUnitsPerMetre / 4; },
                                            "Segment width", nudge_gesture_);
             if (ImGui::IsItemDeactivated()) edit_.history().seal();
         }
     }
-    if (ImGui::TreeNodeEx("Alignment and junctions", ImGuiTreeNodeFlags_DefaultOpen)) {
-        ImGui::SliderFloat("Spacing", &spacing_, 0.5f, 30, "%.1f m", kClamp);
+    if (section("Shape", true)) {
+        ImGui::SliderFloat(prop("Spacing"), &spacing_, 0.5f, 30, "%.1f m", kClamp);
         using Shape = editor::RoadShape;
         const auto shape = [&](const char* label, Shape action) {
-            if (!ImGui::Button(label)) return;
             edit_.edit_entities({id}, [&](auto& e) {
                 if (!editor::shape_road(e, action, spacing_ * kUnitsPerMetre, doc.map().terrain))
                     log_.add("Cannot reshape road. Check length and the " +
@@ -382,36 +383,39 @@ bool MapTools::road_panel(editor::ElementId id, const editor::AssetIndex* assets
             }, label);
             area_.clear_vertices();
         };
-        shape("Round bends", Shape::Round);
-        ui_mark("road.round");
-        ImGui::SameLine();
-        shape("Subdivide", Shape::Subdivide);
-        shape("Straighten", Shape::Straighten);
-        ImGui::SameLine();
-        shape("Drape", Shape::Drape);
-        shape("Constant grade", Shape::Grade);
-        ImGui::SliderFloat("Snap range", &join_, 0.1f, 20, "%.1f m", kClamp);
-        ImGui::SliderFloat("Height limit", &clearance_, 0, 5, "%.1f m", kClamp);
-        if (ImGui::Button("Connect ends")) {
+        switch (button_row({{"Round bends", "Turn corners into curves", "road.round"},
+                            {"Subdivide", "More points along the road"},
+                            {"Straighten", "One line from end to end"},
+                            {"Drape", "Follow the ground"},
+                            {"Even grade", "One slope from end to end"}})) {
+        case 0: shape("Round bends", Shape::Round); break;
+        case 1: shape("Subdivide", Shape::Subdivide); break;
+        case 2: shape("Straighten", Shape::Straighten); break;
+        case 3: shape("Drape", Shape::Drape); break;
+        case 4: shape("Constant grade", Shape::Grade); break;
+        default: break;
+        }
+        ImGui::SliderFloat(prop("Snap range"), &join_, 0.1f, 20, "%.1f m", kClamp);
+        ImGui::SliderFloat(prop("Height limit"), &clearance_, 0, 5, "%.1f m", kClamp);
+        if (wide_button("Connect ends")) {
             if (!edit_.edit_entities({id}, [&](auto& e) {
                 editor::connect_ends(e, doc, id, join_ * kUnitsPerMetre, clearance_ * kUnitsPerMetre);
             }, "Connect street ends")) log_.add("No closer street within snap and height limits");
         }
-        ImGui::TreePop();
     }
     if (roadside_panel(id, assets, length)) return true;
-    if (ImGui::TreeNode("Lanes and paths")) {
-        ImGui::SliderInt("Lanes per side", &lanes_, 1, 4, "%d", kClamp);
-        ImGui::SliderFloat("Lane width", &lane_width_, 2, 5, "%.2f m", kClamp);
-        ImGui::Checkbox("Opposing directions", &reverse_lanes_);
+    if (section("Lanes and paths", false)) {
+        ImGui::SliderInt(prop("Lanes per side"), &lanes_, 1, 4, "%d", kClamp);
+        ImGui::SliderFloat(prop("Lane width"), &lane_width_, 2, 5, "%.2f m", kClamp);
+        ImGui::Checkbox(prop("Opposing directions"), &reverse_lanes_);
         ImGui::Text("Full carriageway %.1f m", 2 * static_cast<float>(lanes_) * lane_width_);
-        if (ImGui::Button("Set width")) {
+        if (wide_button("Set width")) {
             edit_.edit_entities({id}, [&](auto& e) {
                 e.widths.assign(e.points.size(), 0.5f * static_cast<float>(lanes_) * lane_width_ * kUnitsPerMetre);
             }, "Set carriageway width");
         }
         prototype_picker(assets, true, traffic_, traffic_filter_);
-        if (!traffic_.empty()) ImGui::SliderFloat("Interval", &interval_, 2, 120, "%.0f s", kClamp);
+        if (!traffic_.empty()) ImGui::SliderFloat(prop("Interval"), &interval_, 2, 120, "%.0f s", kClamp);
         const float offset = verge_ * kUnitsPerMetre;
         const auto add_paths = [&](bool sidewalks) {
             const auto source = *doc.map_entity(id);
@@ -447,27 +451,25 @@ bool MapTools::road_panel(editor::ElementId id, const editor::AssetIndex* assets
             doc.selection().set(id);
             edit_.history().end();
         };
-        const bool lanes = ImGui::Button("Create lane paths");
-        ImGui::SliderFloat("Verge", &verge_, 0, 8, "%.1f m", kClamp);
-        const bool walks = ImGui::Button("Create sidewalk paths");
+        const bool lanes = wide_button("Create lane paths");
+        ImGui::SliderFloat(prop("Verge"), &verge_, 0, 8, "%.1f m", kClamp);
+        const bool walks = wide_button("Create sidewalk paths");
         help("Paths are independent copies. Choose traffic to add a spawn per lane.");
-        ImGui::TreePop();
         if (lanes || walks) {
             add_paths(walks);
             return true;
         }
     }
-    if (ImGui::TreeNode("Roadbed and paving")) {
-        ImGui::SliderFloat("Shoulder", &shoulder_, 0, 10, "%.1f m", kClamp);
-        ImGui::SliderFloat("Feather", &feather_, 0, 15, "%.1f m", kClamp);
-        if (ImGui::Button("Grade ground")) {
+    if (section("Ground", false)) {
+        ImGui::SliderFloat(prop("Shoulder"), &shoulder_, 0, 10, "%.1f m", kClamp);
+        ImGui::SliderFloat(prop("Feather"), &feather_, 0, 15, "%.1f m", kClamp);
+        if (wide_button("Grade ground")) {
             editor::grade_road(edit_, road, shoulder_ * kUnitsPerMetre, feather_ * kUnitsPerMetre);
         }
         texture_picker(assets);
         ImGui::BeginDisabled(texture_.empty());
-        const bool pave = ImGui::Button("Pave");
+        const bool pave = wide_button("Pave");
         ImGui::EndDisabled();
-        ImGui::TreePop();
         if (pave) {
             auto outline = editor::road_outline(road);
             if (outline.size() > editor::kMaxPaintCorners || editor::self_intersects(outline)) {

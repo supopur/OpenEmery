@@ -30,6 +30,7 @@
 #include "oe/render/mesh.hpp"
 #include "oe/render/mesh_lod.hpp"
 #include "oe/render/shadows.hpp"
+#include "oe/render/texture_streaming.hpp"
 #include "oe/render/water.hpp"
 
 #include <array>
@@ -224,9 +225,10 @@ class Renderer {
     virtual Result<std::uint32_t> create_texture(const model::Image& image, bool srgb = true) = 0;
     // A colour texture for meshes of the scene, with its mips: the GPU holds only the levels the
     // screen needs, loaded as the camera comes closer (docs/presentation.md "Texture streaming"). The
-    // renderer keeps `texture` for that. Only for textures drawn through meshes of a DrawList.
-    virtual Result<std::uint32_t> create_streamed_texture(std::shared_ptr<const model::Texture> texture) {
-        return create_texture(*texture);
+    // renderer keeps `source` for that. Only for textures drawn through meshes of a DrawList.
+    virtual Result<std::uint32_t> create_streamed_texture(std::shared_ptr<render::TextureSource> source) {
+        const auto all = source->fetch(true);
+        return all ? create_texture(*all) : Result<std::uint32_t>(make_error("texture cannot be read"));
     }
 
     // Meshes. The materials are copied. A mesh with skinned_vertices is skinned on

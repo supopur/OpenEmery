@@ -46,16 +46,17 @@ Result<model::Texture> read_tex(ByteView data, TexInfo* info) {
     t.height = height;
     if (bpp == 16) {
         t.format = model::PixelFormat::R16;
-        t.data.assign(src.begin(), src.end());
+        t.data = Bytes(src.begin(), src.end());
     } else {
         // Channel order is unknown (see the doc); read B, G, R as in .tga and .xff.
         t.format = model::PixelFormat::Rgba8;
-        t.data.resize(pixels * 4);
+        Bytes& out = t.data.edit();
+        out.resize(pixels * 4);
         for (std::size_t i = 0; i < pixels; ++i) {
-            t.data[4 * i + 0] = src[3 * i + 2];
-            t.data[4 * i + 1] = src[3 * i + 1];
-            t.data[4 * i + 2] = src[3 * i + 0];
-            t.data[4 * i + 3] = 255;
+            out[4 * i + 0] = src[3 * i + 2];
+            out[4 * i + 1] = src[3 * i + 1];
+            out[4 * i + 2] = src[3 * i + 0];
+            out[4 * i + 3] = 255;
         }
     }
     if (info != nullptr) {

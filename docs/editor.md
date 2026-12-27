@@ -82,6 +82,9 @@ run still needs a GPU and a desktop session (the window exists, it is only not s
   oldest first; "(saved)" marks what is on disk, undone steps are grey, a click goes there).
 - **Asset browser:** below. **Log:** what the editor loaded and what went wrong (also on stderr).
 
+**Start card.** With nothing open, the viewport lists the maps of the mod and the game, or the recent mods if
+no files are mounted. What a tool wants next is written at the top of the picture, what just happened at the bottom.
+
 **What is remembered** (`preferences.ini`): the mod, map and prototype that were open, the camera of
 the last 16 views, the tool, snap, grid and their steps, and the asset browser's mode, folder and
 filters. A start with a window and no `--map` or model path opens the last one again. A hidden run
@@ -167,6 +170,11 @@ the actual blocks against the saved inputs, reuses unchanged compressed blocks a
 skips identical writes. It still validates all sources and rewrites a changed
 container as a whole. It does not prune old outputs after a rename or removal.
 
+## Pack mod
+
+**File > Pack mod** bakes the open mod into one `.oemod` to play, or exports it as a folder without
+unused files, on a worker, and lists what is not kept ([modding/packaging.md](modding/packaging.md)).
+
 ## Editing a map
 
 Editing starts when the map has loaded. Every change is one step of the map's history (the History
@@ -193,8 +201,8 @@ holds the tools and their settings.
 - **Measure** (M): click points on the surface; lengths in metres and their sum. Backspace takes the
   last back.
 - **Placing:** drag a prototype from the asset browser into the viewport, or select it there and
-  press its **Place** button or **P**. A stand-in follows the surface under the pointer; a click places (Shift keeps
-  placing), R turns it by the angle step, Enter places in the middle of the view, right click or
+  press its **Place** button or **P**. A stand-in follows the surface under the pointer; a click places and keeps
+  placing (with Shift only this one), R turns it by the angle step, Enter places in the middle of the view, right click or
   Escape stops. A new object takes its kind, category and commands from the map's others of that
   prototype, else from the folder and the prototype; it is "Unnamed".
 - **Cut, copy, paste, duplicate, delete:** the clipboard holds text, so it works between maps and two
@@ -206,10 +214,12 @@ holds the tools and their settings.
   Legacy maps' own named groups are not these (they are shown in the Inspector's record).
 - **Align** (Edit menu or search): west, middle or east along X, the same along Y and Z, to the
   primary object's box. **Distribute:** middles, or the gaps between, evenly; needs three.
-- **Inspector:** position (game units), rotation in degrees and scale as numbers (several selected:
-  their position, and "Turn by"); name, category, animation, path and commands of this instance, with
-  the commands marked when they differ from the prototype's and a button back to those; the person's
-  health and life (read only); the whole record under **Record**.
+- **Properties > Selection:** a row of buttons (Frame, Edit, Find, Place more), then sections with
+  labels in one column and values in the other: **Transform** (position in metres, rotation in degrees,
+  scale; several selected: their middle and "Turn by"), **Object** (name, category, animation, path),
+  **Commands** (marked `*` when they differ from the prototype's, with Reset) and **Person** (health and
+  life, read only). A change goes to everything selected; "mixed" means they differ. The whole record
+  is under **Advanced**.
 - **Environment** (button above the picture): time of day (maps with a time gradient), sun direction,
   rain (wet ground and mist; falling drops are not drawn), fog, the map's lamps and windows,
   headlights and blue lights of the vehicles. A preview only.
@@ -756,6 +766,9 @@ between. A file of the mod hides the base game's file of the same path.
 
 ## Asset browser
 
+Icon size: Ctrl + and Ctrl - (Cmd on a Mac) or Ctrl and the wheel over the browser; Ctrl 0 resets it. It is
+remembered.
+
 It lists the prototypes, models, textures, sounds and maps of the game and the mods, in two views
 (remembered):
 
@@ -862,6 +875,7 @@ water, bloom, fog light, wet roads of the viewport); a `--hidden` or `--config-d
 | `apps/oe-editor/map_view.{hpp,cpp}` | what the viewport shows (a model or a map): loading, following the document's changes, pick shapes, layers, lights, the lines and marks over the picture |
 | `apps/oe-editor/prototype_panels.cpp`, `vehicle_panels.cpp`, `src/editor/src/vehicle_edit.cpp` | Prototype forms, pickers, attachment transforms and structural edits |
 | `apps/oe-editor/light_tools.{hpp,cpp}`, `light_panels.cpp` | the prototype and light editor: the document, preview and handles; its lists, fields, property tree, sequencer and switches |
+| `apps/oe-editor/widgets.{hpp,cpp}` | what every panel is laid out with: `prop` (label and value columns), `section`, `button_row`, `wide_button`, `dialog_footer`, `search_combo`, `tip`; use these rather than placing buttons by hand |
 | `apps/oe-editor/ui_script.{hpp,cpp}` | `--ui-script`; `tools/editor_ui_test.py` uses it |
 | `apps/oe-editor/workspace.{hpp,cpp}` | what is open: file system, project, index, thumbnails |
 | `apps/oe-editor/asset_browser.{hpp,cpp}` | the asset browser panel |
@@ -915,6 +929,9 @@ A new document type derives `Document`; each command derives `CommandOf<ItsDocum
 old and new values, writes itself and is registered in `commands()`.
 
 ## What is checked and what is not
+
+`python3 -I tools/editor_ui_test.py <oe-editor> "<game dir>"` clicks through the interface in groups that
+run side by side (`OE_UI_JOBS`, default 3; about 45 s with a Release build).
 
 Linux, GCC 14 and Vulkan (2026-12-19). The local `check` build needed warning exceptions
 for existing GCC diagnostics. The repository warning policy is unchanged.

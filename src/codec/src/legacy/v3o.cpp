@@ -1,5 +1,7 @@
 #include "oe/codec/legacy/v3o.hpp"
 
+#include "oe/codec/native/baked.hpp"
+
 #include "oe/core/text.hpp"
 
 #include <algorithm>
@@ -99,6 +101,20 @@ std::optional<std::int64_t> to_int(std::string_view s) {
     if (!s.empty() && s.front() == '+') {
         s.remove_prefix(1);
     }
+    // The common case in place: up to 18 digits cannot overflow.
+    const bool negative = !s.empty() && s.front() == '-';
+    const std::size_t first = negative ? 1 : 0;
+    if (s.size() > first && s.size() - first <= 18) {
+        std::int64_t v = 0;
+        for (std::size_t i = first; i < s.size(); ++i) {
+            const auto digit = static_cast<unsigned>(static_cast<unsigned char>(s[i]) - '0');
+            if (digit > 9) {
+                return std::nullopt;
+            }
+            v = v * 10 + digit;
+        }
+        return negative ? -v : v;
+    }
     std::int64_t v = 0;
     const auto [p, ec] = std::from_chars(s.data(), s.data() + s.size(), v);
     if (ec != std::errc() || p != s.data() + s.size() || s.empty()) {
@@ -186,17 +202,31 @@ public:
         if (end != data.size()) {
             warn_.add("zero bytes at end of file ignored", 0);
         }
-        const std::string text = text::decode_legacy_text(data.first(end));
+        // UTF-8 (and so ASCII), as nearly every model is, is parsed where it lies.
+        const ByteView body = data.first(end);
+        const text::Encoding encoding = text::detect_encoding(body);
+        std::string converted;
+        std::string_view text;
+        if (encoding == text::Encoding::Utf8 || encoding == text::Encoding::Utf8Bom) {
+            text = std::string_view(reinterpret_cast<const char*>(body.data()), body.size());
+            if (encoding == text::Encoding::Utf8Bom) {
+                text.remove_prefix(3);
+            }
+        } else {
+            converted = text::decode_legacy_text(body);
+            text = converted;
+        }
 
+        reserve(text);
         std::size_t line_no = 0;
         std::size_t pos = 0;
         while (pos < text.size()) {
-            std::size_t eol = text.find_first_of("\r\n", pos);
-            if (eol == std::string::npos) {
-                eol = text.size();
+            std::size_t eol = pos;
+            while (eol < text.size() && text[eol] != '\r' && text[eol] != '\n') {
+                ++eol;
             }
             ++line_no;
-            line(std::string_view(text).substr(pos, eol - pos), line_no);
+            line(text.substr(pos, eol - pos), line_no);
             // "\r\n" is one line break; a lone "\r" or "\n" is one too.
             pos = eol;
             if (pos < text.size() && text[pos] == '\r') {
@@ -216,6 +246,22 @@ public:
     }
 
 private:
+    // Room for the vertices and faces, so that the vectors grow once. Only a guess: a line that
+    // starts with D or P is nearly always such a record.
+    void reserve(std::string_view text) {
+        std::size_t vertices = 0, faces = 0;
+        for (std::size_t at = 0; at < text.size();) {
+            if (at + 1 < text.size() && !is_letter(text[at + 1])) {
+                vertices += text[at] == 'D';
+                faces += text[at] == 'P';
+            }
+            const std::size_t next = text.find('\n', at);
+            at = next == std::string_view::npos ? text.size() : next + 1;
+        }
+        mesh_.vertices.reserve(vertices);
+        triangles_.reserve(faces);
+    }
+
     void line(std::string_view raw, std::size_t n) {
         const std::string_view l = trim(raw);
         if (l.empty()) {
@@ -582,6 +628,14 @@ private:
 } // namespace
 
 Result<model::Mesh> read_v3o(ByteView data, std::vector<std::string>* warnings) {
+    // A baked mod holds the converted mesh under the name the prototypes use.
+    if (native::is_baked_mesh(data)) {
+        auto baked = native::read_baked_mesh(data);
+        if (!baked) {
+            return make_error(baked.error().message);
+        }
+        return std::move(baked->mesh);
+    }
     return V3oParser().parse(data, warnings);
 }
 

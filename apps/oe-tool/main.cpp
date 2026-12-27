@@ -1,7 +1,9 @@
 // oe-tool: command-line access to the engine's file layers, for development and
 // compatibility testing. See `oe-tool help`.
 
+#include "map_tile.hpp"
 #include "assets.hpp"
+#include "mod_bake.hpp"
 #include "oe/bake/project.hpp"
 #include "oe/codec/gltf/gltf.hpp"
 #include "oe/codec/image/image.hpp"
@@ -25,6 +27,7 @@
 #include "oe/editor/map_files.hpp"
 #include "oe/model/light_convert.hpp"
 #include "oe/vfs/path.hpp"
+#include "oe/vfs/pack.hpp"
 #include "oe/vfs/vfs.hpp"
 #include "scripts.hpp"
 
@@ -287,7 +290,15 @@ Usage:
                                                         blue and special lights (docs/modding/vehicle-lights.md)
   oe-tool bake [--base <Data dir>] [--mod <lower mod>]... <project>
                                                         bake saved native maps and prototypes into .oe-bake/
+  oe-tool mod-bake --base <Data dir> [--mod <lower mod>]... <mod dir> <out.oemod>
+                                                        the mod as one file: converted, without unused files
+  oe-tool mod-export --base <Data dir> [--mod <lower mod>]... <mod dir> <out dir>
+                                                        the same as an editable folder
+  oe-tool mod-unused --base <Data dir> [--mod <lower mod>]... <mod dir>
+                                                        report what would not be kept
+            (all three: --report <file[.toml]>; docs/modding/packaging.md)
   oe-tool map-import --base <dir> [--mod <dir>]... --out <folder> <map.e4m>
+  oe-tool map-tile --base <dir> [--mod <dir>]... --out <folder> <map.e4m> <nx> <ny>
                                                         save a legacy map as a native map folder
                                                         (docs/formats/native-map.md) and check that it
                                                         reads back the same
@@ -377,7 +388,7 @@ bool build_vfs(const Options& opt, oe::vfs::Vfs& vfs) {
         return false;
     }
     auto add = [&](const std::string& name, const std::string& dir) {
-        auto m = oe::vfs::DirectoryMount::open(dir);
+        auto m = oe::vfs::open_mount(dir);
         if (!m) {
             std::fprintf(stderr, "%s\n", m.error().message.c_str());
             return false;
@@ -910,6 +921,9 @@ int main(int argc, char** argv) {
     if (cmd == "assets") { // its own options
         return cmd_assets(std::vector<std::string>(argv + 2, argv + argc));
     }
+    if (cmd == "mod-bake" || cmd == "mod-export" || cmd == "mod-unused") {
+        return cmd_mod(std::string(cmd), std::vector<std::string>(argv + 2, argv + argc));
+    }
     Options opt;
     if (!parse_options(argc, argv, 2, opt)) {
         return 2;
@@ -950,6 +964,20 @@ int main(int argc, char** argv) {
                     report.written, report.unchanged, report.reused_blocks, report.warnings.size(),
                     report.errors.size());
         return report.errors.empty() ? 0 : 1;
+    }
+    if (cmd == "map-tile") {
+        const auto count = [&](std::size_t i) {
+            return opt.positional.size() == 3 ? std::atoi(opt.positional[i].c_str()) : 0;
+        };
+        if (opt.out.empty() || count(1) < 1 || count(2) < 1 || count(1) > 8 || count(2) > 8) {
+            std::fprintf(stderr, "map-tile needs --out <folder>, a map and the copies along x and y (1 to 8)\n");
+            return 2;
+        }
+        oe::vfs::Vfs vfs;
+        return build_vfs(opt, vfs) ? oe::tool::map_tile(vfs, opt.positional[0], opt.out,
+                                                        static_cast<std::uint32_t>(count(1)),
+                                                        static_cast<std::uint32_t>(count(2)), true)
+                                   : 2;
     }
     if (cmd == "map-import") {
         return cmd_map_import(opt);

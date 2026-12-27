@@ -588,13 +588,7 @@ std::vector<ModShaderCandidate> find_mod_shaders(const vfs::Vfs& files) {
             if (!mount.find(key)) {
                 continue;
             }
-            Result<Bytes> data = make_error("unreadable");
-            if (const auto* folder = dynamic_cast<const vfs::DirectoryMount*>(&mount)) {
-                data = folder->read_limited(key, kMaxModShaderBytes);
-            } else {
-                data = mount.read_raw(key);
-            }
-            candidate.files.push_back({std::string(s.name), std::move(data)});
+            candidate.files.push_back({std::string(s.name), mount.read_limited(key, kMaxModShaderBytes)});
         }
         if (!candidate.files.empty()) {
             out.push_back(std::move(candidate));

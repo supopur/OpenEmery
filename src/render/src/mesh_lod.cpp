@@ -9,6 +9,7 @@
 #include <cmath>
 #include <limits>
 #include <numeric>
+#include <utility>
 
 namespace oe::render {
 namespace {
@@ -80,16 +81,43 @@ float piece_order(std::uint32_t piece) {
     return static_cast<float>((x ^ (x >> 16)) >> 8) / 16777216.0f;
 }
 
-// Keeps a share of the loose pieces of a range, enlarged about their centres. False: not foliage.
-bool thin_foliage(const RenderMesh& mesh, const Submesh& sm, float width, float share, MeshLodData& extra) {
+// The loose pieces of a foliage range: the same at every level, so found once.
+struct Piece {
+    Vec3 low{}, high{};
+    std::uint32_t corners = 0, triangles = 0;
+    bool leaf = false;
+};
+struct Foliage {
+    bool analysed = false, foliage = false;
+    std::vector<std::uint32_t> used;   // sorted: vertex of local index
+    std::vector<std::uint32_t> corner; // local vertex of each index
+    std::vector<std::uint32_t> roots;  // piece of each local vertex
+    std::vector<Piece> pieces;         // by root
+    std::size_t leaves = 0;
+};
+
+// What a vertex of the mesh collapses to.
+struct Corner {
+    std::uint32_t vertex = 0, cluster = 0;
+};
+
+void find_pieces(const RenderMesh& mesh, const Submesh& sm, float width, Foliage& out) {
+    out.analysed = true;
     const auto* indices = mesh.indices.data() + sm.first_index;
-    std::vector<std::uint32_t> used(indices, indices + sm.index_count); // sorted: vertex of local index
-    std::sort(used.begin(), used.end());
-    used.erase(std::unique(used.begin(), used.end()), used.end());
-    const auto local = [&](std::uint32_t v) {
-        return static_cast<std::uint32_t>(std::lower_bound(used.begin(), used.end(), v) - used.begin());
-    };
-    std::vector<std::uint32_t> corner(sm.index_count), parent(used.size());
+    std::vector<std::uint32_t> local(mesh.vertices.size(), kEmpty); // local index of a vertex
+    for (std::uint32_t i = 0; i < sm.index_count; ++i) {
+        local[indices[i]] = 0;
+    }
+    std::vector<std::uint32_t>& used = out.used;
+    for (std::uint32_t v = 0; v < local.size(); ++v) {
+        if (local[v] != kEmpty) {
+            local[v] = static_cast<std::uint32_t>(used.size());
+            used.push_back(v);
+        }
+    }
+    std::vector<std::uint32_t>& corner = out.corner;
+    corner.resize(sm.index_count);
+    std::vector<std::uint32_t> parent(used.size());
     std::iota(parent.begin(), parent.end(), 0u);
     const auto root = [&](std::uint32_t v) {
         while (parent[v] != v) {
@@ -98,35 +126,36 @@ bool thin_foliage(const RenderMesh& mesh, const Submesh& sm, float width, float 
         return v;
     };
     for (std::uint32_t i = 0; i < sm.index_count; ++i) {
-        corner[i] = local(indices[i]);
+        corner[i] = local[indices[i]];
         if (i % 3 != 0) {
             const auto a = root(corner[i]), b = root(corner[i - 1]);
             parent[std::max(a, b)] = std::min(a, b);
         }
     }
-    // Faces that touch belong together even where the file does not share their corners.
+    // Faces that touch belong together even where the file does not share their corners. Positions
+    // are sorted beside their vertex, not through it: far fewer cache misses.
     const auto place = [&](std::uint32_t v) { return mesh.vertices[used[v]].position; };
-    std::vector<std::uint32_t> by_place(used.size());
-    std::iota(by_place.begin(), by_place.end(), 0u);
-    std::sort(by_place.begin(), by_place.end(), [&](std::uint32_t x, std::uint32_t y) {
-        const Vec3 p = place(x), q = place(y);
+    std::vector<std::pair<Vec3, std::uint32_t>> by_place(used.size());
+    for (std::uint32_t v = 0; v < used.size(); ++v) {
+        by_place[v] = {place(v), v};
+    }
+    std::sort(by_place.begin(), by_place.end(), [](const auto& x, const auto& y) {
+        const Vec3 p = x.first, q = y.first;
         return p.x != q.x ? p.x < q.x : p.y != q.y ? p.y < q.y : p.z < q.z;
     });
     for (std::size_t k = 1; k < by_place.size(); ++k) {
-        const Vec3 p = place(by_place[k - 1]), q = place(by_place[k]);
+        const Vec3 p = by_place[k - 1].first, q = by_place[k].first;
         if (p.x == q.x && p.y == q.y && p.z == q.z) {
-            const auto x = root(by_place[k - 1]), y = root(by_place[k]);
+            const auto x = root(by_place[k - 1].second), y = root(by_place[k].second);
             parent[std::max(x, y)] = std::min(x, y);
         }
     }
-    struct Piece {
-        Vec3 low{}, high{};
-        std::uint32_t corners = 0, triangles = 0;
-        bool leaf = false;
-    };
-    std::vector<Piece> pieces(used.size()); // by root
+    std::vector<Piece>& pieces = out.pieces;
+    pieces.resize(used.size());
+    out.roots.resize(used.size());
     for (std::uint32_t v = 0; v < used.size(); ++v) {
-        Piece& piece = pieces[root(v)];
+        out.roots[v] = root(v);
+        Piece& piece = pieces[out.roots[v]];
         const Vec3 p = place(v);
         if (piece.corners++ == 0) {
             piece.low = piece.high = p;
@@ -135,7 +164,7 @@ bool thin_foliage(const RenderMesh& mesh, const Submesh& sm, float width, float 
         piece.high = {std::max(piece.high.x, p.x), std::max(piece.high.y, p.y), std::max(piece.high.z, p.z)};
     }
     for (std::uint32_t i = 0; i < sm.index_count; i += 3) {
-        ++pieces[root(corner[i])].triangles;
+        ++pieces[out.roots[corner[i]]].triangles;
     }
     std::size_t leaves = 0, leaf_triangles = 0;
     for (Piece& piece : pieces) {
@@ -145,10 +174,23 @@ bool thin_foliage(const RenderMesh& mesh, const Submesh& sm, float width, float 
         leaves += piece.leaf;
         leaf_triangles += piece.leaf ? piece.triangles : 0;
     }
-    if (leaves < kLeafPieces ||
-        static_cast<float>(leaf_triangles) < kLeafShare * static_cast<float>(sm.index_count / 3)) {
+    out.leaves = leaves;
+    out.foliage = leaves >= kLeafPieces &&
+                  static_cast<float>(leaf_triangles) >= kLeafShare * static_cast<float>(sm.index_count / 3);
+}
+
+// Keeps a share of the loose pieces of a range, enlarged about their centres. False: not foliage.
+bool thin_foliage(const RenderMesh& mesh, const Submesh& sm, float width, float share, MeshLodData& extra,
+                  Foliage& found) {
+    if (!found.analysed) {
+        find_pieces(mesh, sm, width, found);
+    }
+    if (!found.foliage) {
         return false;
     }
+    const std::vector<std::uint32_t> &used = found.used, &corner = found.corner, &roots = found.roots;
+    const std::vector<Piece>& pieces = found.pieces;
+    const std::size_t leaves = found.leaves;
     share = std::max(share, kFewestLeaves / static_cast<float>(leaves));
     if (share >= 1) {
         return true; // every leaf: nothing to add
@@ -156,7 +198,7 @@ bool thin_foliage(const RenderMesh& mesh, const Submesh& sm, float width, float 
     const float grow = 1 / std::sqrt(share);
     std::vector<std::uint32_t> moved(used.size(), kEmpty);
     for (std::uint32_t v = 0; v < used.size(); ++v) {
-        const auto piece = root(v);
+        const auto piece = roots[v];
         if (!pieces[piece].leaf) {
             moved[v] = used[v]; // a trunk or a branch: as it is
             continue;
@@ -189,8 +231,12 @@ float projected_diameter(Vec3 center, float radius, const Mat4& view, float foca
     return largest;
 }
 
-std::vector<Submesh> build_mesh_lod(const RenderMesh& mesh, const MeshLodSpec& spec, MeshLodData& extra,
-                                    std::vector<std::vector<std::uint32_t>>* finer) {
+namespace {
+
+// build_mesh_lod, with what is the same for every level kept in `foliage`.
+std::vector<Submesh> build_level(const RenderMesh& mesh, const MeshLodSpec& spec, MeshLodData& extra,
+                                 std::vector<std::vector<std::uint32_t>>* finer,
+                                 std::vector<Foliage>& foliage_of) {
     const unsigned cells = spec.cells;
     if (cells < 2 || cells > 1024 || mesh.indices.size() < 96) {
         return {};
@@ -212,7 +258,14 @@ std::vector<Submesh> build_mesh_lod(const RenderMesh& mesh, const MeshLodSpec& s
     // The corners of a cluster move to one of them. Each keeps its own texture coordinates and normal
     // unless they are about the same: taking another face's would smear the texture over the whole
     // face. Never across materials.
-    ClusterTable clusters, looks; // position -> vertex; position and look -> vertex
+    // Position -> vertex; position and look -> vertex. The thread's, so that they are not allocated anew.
+    thread_local ClusterTable clusters, looks;
+    // Each vertex is asked for by several faces: what it collapsed to in this range is remembered.
+    thread_local std::vector<std::uint32_t> known;
+    thread_local std::vector<Corner> remembered;
+    known.assign(mesh.vertices.size(), 0);
+    remembered.resize(mesh.vertices.size());
+    std::uint32_t range = 0;
     const float scale = static_cast<float>(cells) / width;
     const auto cell = [&](float offset) {
         const float x = offset * scale;
@@ -227,9 +280,6 @@ std::vector<Submesh> build_mesh_lod(const RenderMesh& mesh, const MeshLodSpec& s
         const auto* most = std::max_element(std::begin(v.influence), std::end(v.influence),
                                             [](const Vec4& x, const Vec4& y) { return x.w < y.w; });
         return v.bones[most - std::begin(v.influence)];
-    };
-    struct Corner {
-        std::uint32_t vertex, cluster;
     };
     const auto collapse = [&](std::uint32_t i) -> Corner {
         const Vertex& v = mesh.vertices[i];
@@ -264,11 +314,19 @@ std::vector<Submesh> build_mesh_lod(const RenderMesh& mesh, const MeshLodSpec& s
         }
         return {at, rep};
     };
+    const auto collapsed = [&](std::uint32_t i) -> Corner {
+        if (known[i] != range) {
+            remembered[i] = collapse(i);
+            known[i] = range;
+        }
+        return remembered[i];
+    };
     const auto start = extra.indices.size();
     auto ranges = mesh.submeshes;
     if (finer) {
         finer->resize(ranges.size());
     }
+    foliage_of.resize(ranges.size());
     for (std::size_t s = 0; s < ranges.size(); ++s) {
         Submesh& sm = ranges[s];
         if (sm.index_count < 48 || sm.index_count % 3 != 0 || sm.material >= mesh.materials.size() ||
@@ -281,13 +339,14 @@ std::vector<Submesh> build_mesh_lod(const RenderMesh& mesh, const MeshLodSpec& s
         // A skinned mesh draws other vertices than `vertices`: it can drop triangles, not add corners.
         const bool foliage = mesh.skinned_vertices.empty() &&
                              mesh.materials[sm.material].alpha == AlphaMode::Test &&
-                             thin_foliage(mesh, sm, width, spec.leaves, extra);
+                             thin_foliage(mesh, sm, width, spec.leaves, extra, foliage_of[s]);
         if (!foliage) {
             clusters.reset(sm.index_count);
             looks.reset(sm.index_count);
+            ++range;
             for (unsigned j = 0; j < sm.index_count; j += 3) {
                 const auto* tri = mesh.indices.data() + sm.first_index + j;
-                const Corner x = collapse(tri[0]), y = collapse(tri[1]), z = collapse(tri[2]);
+                const Corner x = collapsed(tri[0]), y = collapsed(tri[1]), z = collapsed(tri[2]);
                 if (x.cluster != y.cluster && y.cluster != z.cluster && z.cluster != x.cluster) {
                     extra.indices.insert(extra.indices.end(), {x.vertex, y.vertex, z.vertex});
                 }
@@ -319,10 +378,19 @@ std::vector<Submesh> build_mesh_lod(const RenderMesh& mesh, const MeshLodSpec& s
     return extra.indices.size() == start ? std::vector<Submesh>{} : ranges;
 }
 
+} // namespace
+
+std::vector<Submesh> build_mesh_lod(const RenderMesh& mesh, const MeshLodSpec& spec, MeshLodData& extra,
+                                    std::vector<std::vector<std::uint32_t>>* finer) {
+    std::vector<Foliage> foliage;
+    return build_level(mesh, spec, extra, finer, foliage);
+}
+
 MeshLods build_mesh_lods(const RenderMesh& mesh, bool contiguous) {
     MeshLods out;
     out.contiguous = contiguous;
     std::vector<std::vector<std::uint32_t>> collapsed;
+    std::vector<Foliage> foliage;
     const auto total = [](const std::vector<Submesh>& parts) {
         std::uint64_t n = 0;
         for (const auto& sm : parts) {
@@ -334,7 +402,7 @@ MeshLods build_mesh_lods(const RenderMesh& mesh, bool contiguous) {
     for (unsigned level = 0; level < kMeshLods; ++level) {
         const auto start = out.extra.indices.size();
         const auto start_vertices = out.extra.vertices.size();
-        auto parts = build_mesh_lod(mesh, kMeshLodSpecs[level], out.extra, &collapsed);
+        auto parts = build_level(mesh, kMeshLodSpecs[level], out.extra, &collapsed, foliage);
         const auto count = total(parts);
         if (parts.empty() || static_cast<double>(count) > kMostKept * static_cast<double>(finer) ||
             finer - count < kLeastSaved * 3) {

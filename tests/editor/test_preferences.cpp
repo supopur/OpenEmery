@@ -16,6 +16,7 @@ TEST_CASE("editor preferences survive writing and reading") {
     p.last_was_map = false;
     p.tool = 2;
     p.grid_m = 0.25f;
+    p.asset_icon = 8.5f;
     p.set_camera("mod:Maps/a b.e4m", "1 2 3 4 0 0 0 1 0 ");
     p.set_camera("mod:Maps/a b.e4m", "5 2 3 4 0 0 0 1 0 ");
     CHECK(p.cameras.size() == 1);

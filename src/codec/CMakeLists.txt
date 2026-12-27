@@ -35,6 +35,7 @@ target_sources(oe_codec PRIVATE
   src/image/bc1.cpp
   src/image/dds.cpp
   src/image/image.cpp
+  src/image/png.cpp
   src/image/truetype.cpp
 )
 target_link_libraries(oe_codec PRIVATE oe::stb)
@@ -50,6 +51,7 @@ target_sources(oe_codec PRIVATE
 # refers to, for the editor's asset database.
 target_sources(oe_codec PRIVATE
   src/native/toml.cpp
+  src/native/table_binary.cpp
   src/native/markers.cpp
   src/native/lights.cpp
   src/native/prototype.cpp

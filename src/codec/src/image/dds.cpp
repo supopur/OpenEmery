@@ -52,7 +52,7 @@ bool is_dds(ByteView data) noexcept {
     return data.size() >= 4 && std::memcmp(data.data(), "DDS ", 4) == 0;
 }
 
-Result<model::Texture> read_dds(ByteView data) {
+Result<model::Texture> read_dds(ByteView data, std::shared_ptr<const void> owner) {
     if (!is_dds(data)) {
         return make_error("not a DDS file");
     }
@@ -171,7 +171,9 @@ Result<model::Texture> read_dds(ByteView data) {
             return make_error("DDS data is shorter than its first mip level");
         }
         t.mip_levels = complete;
-        t.data.assign(body.begin(), body.begin() + static_cast<std::ptrdiff_t>(total));
+        const ByteView levels_data = body.first(total);
+        t.data = owner ? model::PixelData(levels_data, std::move(owner))
+                       : model::PixelData(Bytes(levels_data.begin(), levels_data.end()));
         return t;
     }
 
@@ -179,6 +181,7 @@ Result<model::Texture> read_dds(ByteView data) {
     const Channel ch[4] = {Channel(masks[0]), Channel(masks[1]), Channel(masks[2]), Channel(masks[3])};
     const std::size_t bytes_pp = pixel_bits / 8;
     std::size_t pos = 0;
+    Bytes& pixels = t.data.edit();
     t.format = model::PixelFormat::Rgba8;
     t.mip_levels = 0;
     for (std::uint32_t l = 0; l < levels; ++l) {
@@ -188,14 +191,14 @@ Result<model::Texture> read_dds(ByteView data) {
         if (pos + n > body.size()) {
             break;
         }
-        const std::size_t base = t.data.size();
-        t.data.resize(base + w * h * 4);
+        const std::size_t base = pixels.size();
+        pixels.resize(base + w * h * 4);
         for (std::size_t i = 0; i < w * h; ++i) {
             std::uint32_t px = 0;
             for (std::size_t b = 0; b < bytes_pp; ++b) {
                 px |= std::uint32_t(body[pos + i * bytes_pp + b]) << (8 * b);
             }
-            std::uint8_t* out = &t.data[base + i * 4];
+            std::uint8_t* out = &pixels[base + i * 4];
             out[0] = ch[0].get(px, 0);
             out[1] = ch[1].get(px, 0);
             out[2] = ch[2].get(px, 0);
@@ -312,11 +315,11 @@ Result<model::Image> decode_level(const model::Texture& texture, std::uint32_t m
     return image;
 }
 
-Result<Bytes> write_dds_bc1(const model::Texture& texture) {
-    if (texture.format != model::PixelFormat::Bc1 || texture.width == 0 || texture.height == 0 ||
+Result<Bytes> write_dds_bc(const model::Texture& texture) {
+    if ((texture.format != model::PixelFormat::Bc1 && texture.format != model::PixelFormat::Bc3) || texture.width == 0 || texture.height == 0 ||
         texture.width > 16384 || texture.height > 16384 || texture.mip_levels == 0 ||
         texture.mip_levels > 15) {
-        return make_error("not a BC1 texture");
+        return make_error("not a BC1 or BC3 texture");
     }
     std::size_t expected = 0;
     for (std::uint32_t level = 0; level < texture.mip_levels; ++level) {
@@ -347,7 +350,8 @@ Result<Bytes> write_dds_bc1(const model::Texture& texture) {
     }
     u32(32);  // of the pixel format
     u32(0x4); // four character code
-    out.insert(out.end(), {'D', 'X', 'T', '1'});
+    const bool bc1 = texture.format == model::PixelFormat::Bc1;
+    out.insert(out.end(), {'D', 'X', 'T', static_cast<std::uint8_t>(bc1 ? '1' : '5')});
     for (int i = 0; i < 5; ++i) {
         u32(0);
     }

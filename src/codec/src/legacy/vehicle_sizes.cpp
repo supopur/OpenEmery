@@ -3,6 +3,7 @@
 #include "oe/codec/legacy/e4p.hpp"
 #include "oe/codec/legacy/prototype_source.hpp"
 #include "oe/codec/legacy/v3o.hpp"
+#include "oe/core/parallel.hpp"
 
 #include <algorithm>
 
@@ -45,12 +46,16 @@ std::unordered_map<std::string, std::pair<float, float>> vehicle_sizes(const Fil
                                                                         const model::Map& map) {
     std::unordered_map<std::string, std::pair<float, float>> out;
     std::unordered_map<std::string, bool> tried;
+    struct Wanted {
+        std::string key;
+        const std::string* path;
+        std::optional<Aabb> bounds;
+    };
+    std::vector<Wanted> wanted; // each once, in map order
     const auto add = [&](const std::string& path) {
         std::string key = lower(path);
         if (tried.emplace(key, true).second) {
-            if (const auto b = prototype_model_bounds(read, path)) {
-                out.emplace(std::move(key), std::pair{b->max.x - b->min.x, b->max.y - b->min.y});
-            }
+            wanted.push_back({std::move(key), &path, {}});
         }
     };
     for (const auto& o : map.objects) {
@@ -63,6 +68,14 @@ std::unordered_map<std::string, std::pair<float, float>> vehicle_sizes(const Fil
             for (const auto& c : e.spawns) {
                 add(c.prototype);
             }
+        }
+    }
+    parallel_for(
+        wanted.size(), [&](std::size_t i) { wanted[i].bounds = prototype_model_bounds(read, *wanted[i].path); },
+        4);
+    for (Wanted& w : wanted) {
+        if (const auto& b = w.bounds) {
+            out.emplace(std::move(w.key), std::pair{b->max.x - b->min.x, b->max.y - b->min.y});
         }
     }
     return out;

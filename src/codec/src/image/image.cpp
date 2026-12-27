@@ -43,6 +43,9 @@ Result<model::Image> read_image(ByteView data) {
     if (data.size() > static_cast<std::size_t>(INT_MAX)) {
         return make_error("image file too large");
     }
+    if (auto png = read_png_fast(data)) {
+        return std::move(*png);
+    }
     int w = 0, h = 0, comp = 0;
     stbi_uc* px = stbi_load_from_memory(data.data(), static_cast<int>(data.size()), &w, &h, &comp, 4);
     if (!px) {

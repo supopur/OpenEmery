@@ -140,7 +140,7 @@ TEST_CASE("bc1: the DDS writer and reader keep what the encoder made") {
     const auto image = make_image(32, 32, [](int x, int y) { return std::array<int, 3>{x * 8, 255 - y * 8, 60}; });
     const auto texture = codec::image::encode_bc1(image);
     REQUIRE(texture.ok());
-    const auto file = codec::image::write_dds_bc1(*texture);
+    const auto file = codec::image::write_dds_bc(*texture);
     REQUIRE(file.ok());
     const auto back = codec::image::read_dds(*file);
     REQUIRE(back.ok());
@@ -150,4 +150,43 @@ TEST_CASE("bc1: the DDS writer and reader keep what the encoder made") {
 TEST_CASE("bc1: nothing to encode is an error") {
     CHECK_FALSE(codec::image::encode_bc1(model::Image{}).ok());
     CHECK_FALSE(codec::image::encode_bc1(model::Image{4, 4, {}}).ok());
+}
+
+TEST_CASE("bc3: a mip chain is encoded level for level and the DDS keeps it") {
+    // An 8 x 8 chain whose left half is see-through and right half solid, every level flat.
+    model::Texture chain{model::PixelFormat::Rgba8, 8, 8, {}, 4};
+    for (std::uint32_t side = 8; side != 0; side /= 2) {
+        for (std::uint32_t y = 0; y < side; ++y) {
+            for (std::uint32_t x = 0; x < side; ++x) {
+                const std::uint8_t pixel[4] = {200, 100, 50, static_cast<std::uint8_t>(x < side / 2 ? 0 : 255)};
+                chain.data.edit().insert(chain.data.edit().end(), pixel, pixel + 4);
+            }
+        }
+    }
+    const auto texture = codec::image::encode_bc_levels(chain, model::PixelFormat::Bc3);
+    REQUIRE(texture.ok());
+    CHECK(texture->format == model::PixelFormat::Bc3);
+    CHECK(texture->mip_levels == 4);
+    CHECK(texture->data.size() == (4 + 1 + 1 + 1) * 16);
+
+    const auto top = codec::image::decode_level(*texture, 8);
+    REQUIRE(top.ok());
+    for (std::size_t i = 0; i < 64; ++i) {
+        CHECK(int{top->rgba[i * 4 + 3]} == (i % 8 < 4 ? 0 : 255));
+        const std::uint8_t want[3] = {200, 100, 50};
+        CHECK(distance(top->rgba.data() + i * 4, want) <= 8);
+    }
+
+    const auto file = codec::image::write_dds_bc(*texture);
+    REQUIRE(file.ok());
+    const auto back = codec::image::read_dds(*file);
+    REQUIRE(back.ok());
+    CHECK(*back == *texture);
+}
+
+TEST_CASE("bc3: a chain that does not fit its size is an error") {
+    model::Texture chain{model::PixelFormat::Rgba8, 4, 4, Bytes(10), 1};
+    CHECK_FALSE(codec::image::encode_bc_levels(chain, model::PixelFormat::Bc3).ok());
+    chain.data.edit().assign(64, 0);
+    CHECK_FALSE(codec::image::encode_bc_levels(chain, model::PixelFormat::Rgba8).ok());
 }

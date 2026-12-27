@@ -2,6 +2,8 @@
 
 #include "oe/codec/native/map.hpp"
 
+#include "oe/core/parallel.hpp"
+
 #include "oe/codec/image/dds.hpp"
 #include "oe/codec/image/image.hpp"
 #include "oe/model/stable_id.hpp"
@@ -29,7 +31,7 @@ using model::PropertyNode;
 constexpr std::int64_t kHeightZero = 32512;
 constexpr std::int64_t kHeightScale = 16;
 constexpr std::uint32_t kMaxTerrainSide = 4097;
-constexpr std::size_t kCellSide = 256;
+constexpr std::uint32_t kMaxFloorChunks = 128; // along each side
 constexpr std::size_t kMaxFloorTiles = 4096;
 
 constexpr const char* kObjectKinds[] = {"object", "house", "vehicle", "person", "open_house"};
@@ -62,10 +64,6 @@ const EntityFile* entity_file(MapEntityKind kind) {
         }
     }
     return nullptr;
-}
-
-std::string as_text(const Bytes& bytes) {
-    return std::string(bytes.begin(), bytes.end());
 }
 
 Bytes as_bytes(const std::string& text) {
@@ -939,7 +937,7 @@ void add_file(FileSet& out, const NativeMap& map, const std::string& path, Table
 // Parses a file, checks its kind and brings it to the current schema.
 std::optional<Table> open_bytes(const Bytes& bytes, const std::string& path, const std::string& kind,
                                 Problem& problem) {
-    auto parsed = parse_toml(as_text(bytes));
+    auto parsed = read_table(bytes);
     if (!parsed) {
         problem.set(path + ": " + parsed.error().message);
         return std::nullopt;
@@ -973,11 +971,16 @@ Result<Table> floor_table(const model::TerrainTexture& floor) {
     put(table, "tiles_x", Value(static_cast<std::int64_t>(floor.tiles_x)));
     put(table, "tiles_y", Value(static_cast<std::int64_t>(floor.tiles_y)));
     put(table, "tiles", Value(static_cast<std::int64_t>(floor.tiles.size())));
+    const auto [columns, rows] = floor.chunks;
+    if (!columns || !rows || columns > kMaxFloorChunks || rows > kMaxFloorChunks ||
+        floor.chunk_tiles.size() != floor.chunks.count()) {
+        return make_error("the floor's chunk table has the wrong size");
+    }
     Array grid;
-    for (std::size_t y = 0; y < 16; ++y) {
+    for (std::size_t y = 0; y < rows; ++y) {
         Array row;
-        for (std::size_t x = 0; x < 16; ++x) {
-            row.push_back(Value(static_cast<std::int64_t>(floor.chunk_tiles[y * 16 + x])));
+        for (std::size_t x = 0; x < columns; ++x) {
+            row.push_back(Value(static_cast<std::int64_t>(floor.chunk_tiles[y * columns + x])));
         }
         grid.push_back(Value(std::move(row)));
     }
@@ -994,20 +997,26 @@ model::TerrainTexture parse_floor(Fields& f, Problem& problem,
     floor.tiles_x = f.u32("tiles_x");
     floor.tiles_y = f.u32("tiles_y");
     const auto count = static_cast<std::size_t>(f.integer("tiles", 0, kMaxFloorTiles));
-    if (const auto* grid = f.typed<Array>("chunk_tiles", "16 rows of 16 numbers")) {
-        bool ok = grid->size() == 16;
-        for (std::size_t y = 0; ok && y < 16; ++y) {
+    if (const auto* grid = f.typed<Array>("chunk_tiles", "rows of numbers, one for each terrain chunk")) {
+        const auto* first = grid->empty() ? nullptr : std::get_if<Array>(&grid->front().data);
+        const std::size_t rows = grid->size(), columns = first ? first->size() : 0;
+        bool ok = columns > 0 && rows <= kMaxFloorChunks && columns <= kMaxFloorChunks;
+        if (ok) {
+            floor.chunks = {static_cast<std::uint32_t>(columns), static_cast<std::uint32_t>(rows)};
+            floor.chunk_tiles.assign(floor.chunks.count(), 0);
+        }
+        for (std::size_t y = 0; ok && y < rows; ++y) {
             const auto* row = std::get_if<Array>(&(*grid)[y].data);
-            ok = row && row->size() == 16;
-            for (std::size_t x = 0; ok && x < 16; ++x) {
+            ok = row && row->size() == columns;
+            for (std::size_t x = 0; ok && x < columns; ++x) {
                 const auto* v = std::get_if<std::int64_t>(&(*row)[x].data);
                 ok = v && *v >= std::numeric_limits<std::int32_t>::min() &&
                      *v <= std::numeric_limits<std::int32_t>::max();
-                floor.chunk_tiles[y * 16 + x] = ok ? static_cast<std::int32_t>(*v) : 0;
+                floor.chunk_tiles[y * columns + x] = ok ? static_cast<std::int32_t>(*v) : 0;
             }
         }
         if (!ok) {
-            f.wrong("chunk_tiles", "16 rows of 16 numbers");
+            f.wrong("chunk_tiles", "rows of equally many numbers, at most 128 by 128");
         }
     }
     for (std::size_t i = 0; i < count && problem.ok(); ++i) {
@@ -1159,10 +1168,11 @@ Result<FileSet> write_map(const NativeMap& native) {
         put(head, "precache", value_of(map.precache));
     }
     if (!map.cell_grid.empty()) {
-        if (map.cell_grid.size() != kCellSide * kCellSide) {
-            return make_error("the cell grid is not 256 x 256");
+        const model::GridSize size = model::cell_grid_size(map);
+        if (!size.count()) {
+            return make_error("the cell grid does not fit the terrain (16 x 16 cells for each chunk)");
         }
-        image::GrayImage cells{kCellSide, kCellSide, 8, {map.cell_grid.begin(), map.cell_grid.end()}};
+        image::GrayImage cells{size.x, size.y, 8, {map.cell_grid.begin(), map.cell_grid.end()}};
         auto png = image::write_gray_png(cells);
         if (!png) {
             return png.error();
@@ -1359,7 +1369,7 @@ Result<FileSet> write_map(const NativeMap& native) {
         }
         add_file(out, native, "floor/floor.toml", std::move(*table));
         for (std::size_t i = 0; i < floor.tiles.size(); ++i) {
-            auto dds = image::write_dds_bc1(floor.tiles[i]);
+            auto dds = image::write_dds_bc(floor.tiles[i]);
             if (!dds) {
                 return make_error("floor tile " + std::to_string(i) + ": " + dds.error().message);
             }
@@ -1491,8 +1501,11 @@ Result<NativeMap> read_map(const FileSet& files) {
 
     if (const auto at = files.find("cells.png"); at != files.end()) {
         auto cells = image::read_gray_png(at->second, 8);
-        if (!cells || cells->width != kCellSide || cells->height != kCellSide) {
-            return make_error("cells.png: not a picture of 256 x 256");
+        const model::GridSize chunks = model::terrain_chunks(t);
+        const bool fits = cells && cells->width == chunks.x * 16 && cells->height == chunks.y * 16;
+        if (!cells || (!fits && (cells->width != 256 || cells->height != 256))) {
+            return make_error("cells.png: not a picture of " + std::to_string(chunks.x * 16) + " x " +
+                              std::to_string(chunks.y * 16));
         }
         map.cell_grid.resize(cells->samples.size());
         std::transform(cells->samples.begin(), cells->samples.end(), map.cell_grid.begin(),
@@ -1506,25 +1519,40 @@ Result<NativeMap> read_map(const FileSet& files) {
     t.heights.assign(std::size_t{t.width} * t.height, 0);
     const auto columns = owned(t.origin.x, t.spacing, t.width);
     const auto rows = owned(t.origin.y, t.spacing, t.height);
-    for (const auto& [cy, row] : rows) {
-        for (const auto& [cx, column] : columns) {
-            const std::string path = chunk_folder({cx, cy}) + "height.png";
-            const auto at = files.find(path);
-            if (at == files.end()) {
-                return make_error(path + ": not there");
+    using Span = std::remove_cvref_t<decltype(*rows.begin())>;
+    std::vector<std::pair<const Span*, const Span*>> pictures;
+    for (const auto& row : rows) {
+        for (const auto& column : columns) {
+            pictures.emplace_back(&row, &column);
+        }
+    }
+    std::vector<std::string> wrong(pictures.size());
+    parallel_for(pictures.size(), [&](std::size_t i) {
+        const auto& [cy, row] = *pictures[i].first;
+        const auto& [cx, column] = *pictures[i].second;
+        const std::string path = chunk_folder({cx, cy}) + "height.png";
+        const auto at = files.find(path);
+        if (at == files.end()) {
+            wrong[i] = path + ": not there";
+            return;
+        }
+        auto picture = image::read_gray_png(at->second, 16);
+        if (!picture || picture->width != column.second || picture->height != row.second) {
+            wrong[i] = path + ": not a picture of " + std::to_string(column.second) + " x " +
+                       std::to_string(row.second);
+            return;
+        }
+        for (std::uint32_t y = 0; y < row.second; ++y) {
+            for (std::uint32_t x = 0; x < column.second; ++x) {
+                const auto sample = picture->samples[std::size_t{y} * column.second + x];
+                t.heights[std::size_t{row.first + y} * t.width + column.first + x] =
+                    (static_cast<float>(sample) - kHeightZero) / kHeightScale;
             }
-            auto picture = image::read_gray_png(at->second, 16);
-            if (!picture || picture->width != column.second || picture->height != row.second) {
-                return make_error(path + ": not a picture of " + std::to_string(column.second) + " x " +
-                                  std::to_string(row.second));
-            }
-            for (std::uint32_t y = 0; y < row.second; ++y) {
-                for (std::uint32_t x = 0; x < column.second; ++x) {
-                    const auto sample = picture->samples[std::size_t{y} * column.second + x];
-                    t.heights[std::size_t{row.first + y} * t.width + column.first + x] =
-                        (static_cast<float>(sample) - kHeightZero) / kHeightScale;
-                }
-            }
+        }
+    }, 4);
+    for (const std::string& what : wrong) {
+        if (!what.empty()) {
+            return make_error(what);
         }
     }
 
@@ -1538,55 +1566,78 @@ Result<NativeMap> read_map(const FileSet& files) {
     };
     std::vector<Object> objects;
     std::vector<Entity> entities;
-    const auto read_entities = [&](Fields& f, const EntityFile& file, const std::string& path) {
+    // What one file holds. Files are read next to each other and put together in their order.
+    struct Part {
+        Problem problem;
+        std::vector<Object> objects;
+        std::vector<Entity> entities;
+        std::vector<std::pair<std::uint64_t, Table>> unknown;
+        Table unknown_of_file;
+    };
+    const auto read_entities = [&](Fields& f, const EntityFile& file, const std::string& path, Part& part) {
         for (const Table* table : f.tables(file.name)) {
             Entity e;
             e.entity.kind = file.kind;
             Table unknown;
-            read_entity(*table, files, problem, path, e.entity, e.id, unknown);
+            read_entity(*table, files, part.problem, path, e.entity, e.id, unknown);
             if (!unknown.entries.empty()) {
-                native.unknown[e.id] = std::move(unknown);
+                part.unknown.emplace_back(e.id, std::move(unknown));
             }
-            entities.push_back(std::move(e));
+            part.entities.push_back(std::move(e));
         }
     };
+    // An entity file, or nullptr for the file of a chunk.
+    std::vector<std::pair<std::string, const EntityFile*>> sources;
     for (const auto& file : kEntityFiles) {
-        if (!file.path[0]) {
-            continue;
-        }
-        if (const auto table = open_file(files, file.path, std::string("map.") + file.name, problem)) {
-            Fields f(*table, problem, file.path);
-            f.take("schema");
-            f.take("kind");
-            read_entities(f, file, file.path);
-            keep_file(file.path, f);
+        if (file.path[0] && files.contains(std::string_view(file.path))) {
+            sources.emplace_back(file.path, &file);
         }
     }
     for (const auto& [path, bytes] : files) {
-        const auto chunk = chunk_path(path);
-        if (!chunk || chunk->second != "chunk.toml") {
-            continue;
+        if (const auto chunk = chunk_path(path); chunk && chunk->second == "chunk.toml") {
+            sources.emplace_back(path, nullptr);
         }
-        const auto table = open_file(files, path, "map.chunk", problem);
+    }
+    std::vector<Part> parts(sources.size());
+    parallel_for(sources.size(), [&](std::size_t i) {
+        const auto& [path, file] = sources[i];
+        Part& part = parts[i];
+        const auto table =
+            open_file(files, path, file ? std::string("map.") + file->name : "map.chunk", part.problem);
         if (!table) {
-            break;
+            return;
         }
-        Fields f(*table, problem, path);
+        Fields f(*table, part.problem, path);
         f.take("schema");
         f.take("kind");
-        for (const Table* one : f.tables("object")) {
-            Object o;
-            Table unknown;
-            read_object(*one, problem, path, o.object, o.native, unknown);
-            if (!unknown.entries.empty()) {
-                native.unknown[o.native.id] = std::move(unknown);
+        if (file) {
+            read_entities(f, *file, path, part);
+        } else {
+            for (const Table* one : f.tables("object")) {
+                Object o;
+                Table unknown;
+                read_object(*one, part.problem, path, o.object, o.native, unknown);
+                if (!unknown.entries.empty()) {
+                    part.unknown.emplace_back(o.native.id, std::move(unknown));
+                }
+                part.objects.push_back(std::move(o));
             }
-            objects.push_back(std::move(o));
+            read_entities(f, *entity_file(MapEntityKind::Decal), path, part);
         }
-        read_entities(f, *entity_file(MapEntityKind::Decal), path);
-        keep_file(path, f);
-        if (!problem.ok()) {
-            break;
+        part.unknown_of_file = f.unknown();
+    });
+    for (std::size_t i = 0; i < parts.size(); ++i) {
+        Part& part = parts[i];
+        if (!part.problem.ok()) {
+            return make_error(part.problem.text);
+        }
+        std::move(part.objects.begin(), part.objects.end(), std::back_inserter(objects));
+        std::move(part.entities.begin(), part.entities.end(), std::back_inserter(entities));
+        for (auto& [id, unknown] : part.unknown) {
+            native.unknown[id] = std::move(unknown);
+        }
+        if (!part.unknown_of_file.entries.empty()) {
+            native.unknown_of_file[sources[i].first] = std::move(part.unknown_of_file);
         }
     }
 
@@ -1663,7 +1714,7 @@ Result<FileSet> write_floor(const model::TerrainTexture& floor) {
     FileSet out;
     out["floor.toml"] = std::move(*head);
     for (std::size_t i = 0; i < floor.tiles.size(); ++i) {
-        auto dds = image::write_dds_bc1(floor.tiles[i]);
+        auto dds = image::write_dds_bc(floor.tiles[i]);
         if (!dds) {
             return make_error("floor tile " + std::to_string(i) + ": " + dds.error().message);
         }

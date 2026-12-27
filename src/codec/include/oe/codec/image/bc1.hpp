@@ -1,5 +1,5 @@
 #pragma once
-// BC1 (DXT1) encoding, with the mip chain. Not an Emergency 4 format: the encoder behind the floor
+// BC1 (DXT1) and BC3 (DXT5) encoding, with the mip chain. Not an Emergency 4 format: the encoder behind the floor
 // import (`oe-tool floor-import`, D-127) and any tool that wants block-compressed textures with
 // their own mip levels, so that the GPU gets them as they are.
 //
@@ -9,6 +9,9 @@
 #include "oe/core/result.hpp"
 #include "oe/model/image.hpp"
 #include "oe/model/texture.hpp"
+
+#include <cstdint>
+#include <vector>
 
 namespace oe::codec::image {
 
@@ -31,5 +34,18 @@ struct Bc1Options {
 // are padded by repeating the edge. A level of an odd side takes the nearest pixel past the edge
 // twice (the floor's tiles are powers of two, where this never happens).
 Result<model::Texture> encode_bc1(const model::Image& image, const Bc1Options& options = {});
+
+// Every level of an RGBA8 mip chain (level 0 first, tightly packed, the chain may be incomplete) as
+// BC1 (alpha ignored) or BC3 (DXT5: alpha blocks and colour blocks), level for level. The levels are
+// taken as they are, so a chain made by render::with_mips gives exactly its mips, and an authored
+// one is kept.
+Result<model::Texture> encode_bc_levels(const model::Texture& rgba, model::PixelFormat format,
+                                        bool high_quality = true);
+
+// Only the levels below level 0 of the chain encode_bc1 would make (levels 1 to 1 x 1, one after
+// another; empty for a 1 x 1 image), for a caller that already has level 0 as blocks.
+// `options.mips` is ignored.
+Result<std::vector<std::uint8_t>> encode_bc1_lower_levels(const model::Image& image,
+                                                          const Bc1Options& options = {});
 
 } // namespace oe::codec::image

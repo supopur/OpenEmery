@@ -1,5 +1,6 @@
 #include "net_bench.hpp"
 
+#include "oe/vfs/pack.hpp"
 #include "oe/net/client.hpp"
 #include "oe/server/server.hpp"
 
@@ -42,7 +43,7 @@ int net_bench(const std::vector<std::string>& folders, const std::string& map, i
         if (i == 0 && std::filesystem::is_directory(dir / "Data")) {
             dir /= "Data";
         }
-        auto mount = vfs::DirectoryMount::open(dir);
+        auto mount = vfs::open_mount(dir);
         if (!mount) {
             std::fprintf(stderr, "%s\n", mount.error().message.c_str());
             return 1;

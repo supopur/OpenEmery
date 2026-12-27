@@ -164,7 +164,7 @@ NativeMap full_map() {
         model::Texture tile;
         tile.format = model::PixelFormat::Bc1;
         tile.width = tile.height = 8;
-        tile.data.assign(32, static_cast<std::uint8_t>(17 + i));
+        tile.data.edit().assign(32, static_cast<std::uint8_t>(17 + i));
         floor.tiles.push_back(tile);
     }
     native.floor = floor;

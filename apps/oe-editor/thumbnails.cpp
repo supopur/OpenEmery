@@ -184,8 +184,8 @@ std::optional<model::Image> Thumbnails::draw(const assets::Prototype& p) {
             if (t && t->ok()) {
                 const auto [at, added] = textures.try_emplace(t, render::kNoTexture);
                 if (added) {
-                    const auto h = t->texture ? renderer_.create_texture(*t->texture)
-                                              : renderer_.create_texture(*t->image);
+                    const auto all = t->texture();
+                    const auto h = all ? renderer_.create_texture(*all) : renderer_.create_texture(t->picture());
                     if (h) {
                         at->second = *h;
                     }

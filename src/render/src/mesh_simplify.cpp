@@ -142,13 +142,18 @@ struct Removed {
     double distance = 0;
 };
 
+// One per thread, used again and again: its vectors keep their room between calls.
 class Simplifier {
   public:
-    Simplifier(std::span<const Vertex> vertices, std::span<const std::uint32_t> indices,
-               const SimplifyParams& params)
-        : vertices_(vertices), corners_(indices.begin(), indices.end()), params_(params) {}
-
-    std::vector<std::uint32_t> run() {
+    std::vector<std::uint32_t> run(std::span<const Vertex> vertices, std::span<const std::uint32_t> indices,
+                                   const SimplifyParams& params) {
+        vertices_ = vertices;
+        corners_.assign(indices.begin(), indices.end());
+        params_ = params;
+        alive_count_ = 0;
+        positions_.clear();
+        queue_.clear();
+        stamp_ = 0;
         build_points();
         build_triangles();
         drop_loose_parts();
@@ -169,15 +174,12 @@ class Simplifier {
         const std::size_t count = vertices_.size();
         point_of_.assign(count, kNone);
         wedge_.assign(count, kNone);
-        std::vector<std::uint8_t> used(count, 0);
+        next_wedge_.assign(count, kNone);
+        used_.assign(count, 0);
+        std::size_t used_count = 0;
         for (const std::uint32_t v : corners_) {
-            used[v] = 1;
-        }
-        std::vector<std::uint32_t> order;
-        for (std::size_t v = 0; v < count; ++v) {
-            if (used[v]) {
-                order.push_back(static_cast<std::uint32_t>(v));
-            }
+            used_count += used_[v] == 0;
+            used_[v] = 1;
         }
         const auto bits = [&](std::uint32_t v) {
             const Vec3 p = vertices_[v].position;
@@ -185,36 +187,26 @@ class Simplifier {
                                                 std::bit_cast<std::uint32_t>(p.y),
                                                 std::bit_cast<std::uint32_t>(p.z)};
         };
-        std::sort(order.begin(), order.end(), [&](std::uint32_t a, std::uint32_t b) {
-            const auto p = bits(a), q = bits(b);
-            return p != q ? p < q : a < b;
-        });
-        std::vector<std::uint32_t> wedges; // representatives of the current point
-        std::uint32_t first = kNone;
-        for (const std::uint32_t v : order) {
-            if (first == kNone || bits(first) != bits(v)) {
-                first = v;
-                wedges.clear();
-            }
-            point_of_[v] = first; // the first vertex, renumbered below
-            for (const std::uint32_t other : wedges) {
-                if (same_wedge(vertices_[v], vertices_[other])) {
-                    wedge_[v] = other;
-                    break;
-                }
-            }
-            if (wedge_[v] == kNone) {
-                wedge_[v] = v;
-                wedges.push_back(v);
-            }
-        }
-        // Points are numbered as their first vertices come, which keeps neighbours close.
+        // An open-addressed table from a position to its first vertex. Vertices come in order, so
+        // points are numbered as their first vertices come (which keeps neighbours close), and the
+        // wedges of a point (chained from that vertex) are tried in that order.
+        const std::size_t mask = std::bit_ceil(used_count * 2) - 1;
+        table_.assign(mask + 1, kNone);
         Point3 low{}, high{};
-        for (std::size_t v = 0; v < count; ++v) {
-            if (!used[v]) {
+        for (std::uint32_t v = 0; v < count; ++v) {
+            if (!used_[v]) {
                 continue;
             }
-            if (point_of_[v] == v) {
+            const auto at = bits(v);
+            std::uint32_t hash = at[0] * 0x9e3779b1u ^ at[1] * 0x85ebca77u ^ at[2] * 0xc2b2ae3du;
+            std::size_t slot = (hash ^ (hash >> 15)) & mask;
+            while (table_[slot] != kNone && bits(table_[slot]) != at) {
+                slot = (slot + 1) & mask;
+            }
+            const std::uint32_t first = table_[slot];
+            if (first == kNone) {
+                table_[slot] = v;
+                wedge_[v] = v;
                 const Vec3 p = vertices_[v].position;
                 const Point3 q{p.x, p.y, p.z};
                 if (positions_.empty()) {
@@ -224,8 +216,19 @@ class Simplifier {
                 high = {std::max(high.x, q.x), std::max(high.y, q.y), std::max(high.z, q.z)};
                 point_of_[v] = static_cast<std::uint32_t>(positions_.size());
                 positions_.push_back(q);
-            } else {
-                point_of_[v] = point_of_[point_of_[v]]; // the first is the smallest: already renumbered
+                continue;
+            }
+            point_of_[v] = point_of_[first];
+            for (std::uint32_t other = first;; other = next_wedge_[other]) {
+                if (same_wedge(vertices_[v], vertices_[other])) {
+                    wedge_[v] = other;
+                    break;
+                }
+                if (next_wedge_[other] == kNone) {
+                    wedge_[v] = v;
+                    next_wedge_[other] = v;
+                    break;
+                }
             }
         }
         // Around the middle: quadrics lose precision far from the origin.
@@ -297,7 +300,8 @@ class Simplifier {
         if (!(params_.max_error > 0)) {
             return;
         }
-        std::vector<std::uint32_t> parent(positions_.size());
+        std::vector<std::uint32_t>& parent = parent_;
+        parent.resize(positions_.size());
         std::iota(parent.begin(), parent.end(), 0u);
         const auto root = [&](std::uint32_t v) {
             while (parent[v] != v) {
@@ -314,12 +318,8 @@ class Simplifier {
                 parent[std::max(a, b)] = std::min(a, b);
             }
         }
-        struct Part {
-            Point3 low{}, high{};
-            std::size_t triangles = 0;
-            bool seen = false;
-        };
-        std::vector<Part> parts(positions_.size()); // by root
+        std::vector<Part>& parts = parts_; // by root
+        parts.assign(positions_.size(), {});
         for (std::uint32_t v = 0; v < positions_.size(); ++v) {
             if (valence_[v] == 0) {
                 continue;
@@ -338,7 +338,8 @@ class Simplifier {
                 ++parts[root(point(3 * t))].triangles;
             }
         }
-        std::vector<std::pair<double, std::uint32_t>> little; // squared diagonal, root
+        std::vector<std::pair<double, std::uint32_t>>& little = little_; // squared diagonal, root
+        little.clear();
         const double most = static_cast<double>(params_.max_error) * static_cast<double>(params_.max_error);
         for (std::uint32_t v = 0; v < parts.size(); ++v) {
             const Point3 size = sub(parts[v].high, parts[v].low);
@@ -347,7 +348,8 @@ class Simplifier {
             }
         }
         std::sort(little.begin(), little.end());
-        std::vector<std::uint8_t> gone(positions_.size(), 0);
+        std::vector<std::uint8_t>& gone = gone_;
+        gone.assign(positions_.size(), 0);
         std::size_t left = alive_count_;
         for (const auto& [size, v] : little) {
             if (left <= params_.target_triangles || parts[v].triangles >= left) {
@@ -422,10 +424,20 @@ class Simplifier {
         return false;
     }
 
+    static bool cheaper(const Candidate& x, const Candidate& y) {
+        return x.key != y.key ? x.key < y.key : x.point < y.point;
+    }
+
     // The collapses `a` may make by its edges (not yet checked), cheapest first, in candidates_.
     void list_candidates(std::uint32_t a) {
-        candidates_.clear();
         gather(a);
+        find_candidates(a);
+        std::sort(candidates_.begin(), candidates_.end(), cheaper);
+    }
+
+    // The same from the edges in edges_, in no particular order.
+    void find_candidates(std::uint32_t a) {
+        candidates_.clear();
         std::uint32_t specials = 0, borders = 0;
         for (const Edge& e : edges_) {
             if (e.faces > 2) {
@@ -455,9 +467,6 @@ class Simplifier {
             // Short edges first among equals, which keeps triangles well shaped on flat ground.
             candidates_.push_back({squared + 1e-7 * dot3(d, d), i, b});
         }
-        std::sort(candidates_.begin(), candidates_.end(), [](const Candidate& x, const Candidate& y) {
-            return x.key != y.key ? x.key < y.key : x.point < y.point;
-        });
     }
 
     // How far the corner's attributes move, as a share of what is allowed.
@@ -701,8 +710,13 @@ class Simplifier {
             }
         }
         // Planes through borders and seams, square to their faces, hold those lines in place.
+        // The edges are kept for the first queueing: nothing changes in between.
+        all_edges_.clear();
+        edge_start_.assign(positions_.size() + 1, 0);
         for (std::uint32_t a = 0; a < positions_.size(); ++a) {
             gather(a);
+            all_edges_.insert(all_edges_.end(), edges_.begin(), edges_.end());
+            edge_start_[a + 1] = all_edges_.size();
             for (const Edge& e : edges_) {
                 if (e.point < a || !(e.special() || e.faces > 2)) {
                     continue;
@@ -733,9 +747,10 @@ class Simplifier {
     // Queues `a` by its cheapest collapse, checked or not.
     void requeue(std::uint32_t a) {
         ++version_[a];
-        list_candidates(a);
+        gather(a);
+        find_candidates(a);
         if (!candidates_.empty()) {
-            push({candidates_.front().key, a, version_[a]});
+            push({std::min_element(candidates_.begin(), candidates_.end(), cheaper)->key, a, version_[a]});
         }
     }
 
@@ -752,8 +767,16 @@ class Simplifier {
         build_quadrics();
         queue_.reserve(points * 2);
         for (std::uint32_t a = 0; a < points; ++a) {
-            requeue(a);
+            ++version_[a];
+            edges_.assign(all_edges_.begin() + static_cast<std::ptrdiff_t>(edge_start_[a]),
+                          all_edges_.begin() + static_cast<std::ptrdiff_t>(edge_start_[a + 1]));
+            find_candidates(a);
+            if (!candidates_.empty()) {
+                queue_.push_back({std::min_element(candidates_.begin(), candidates_.end(), cheaper)->key, a,
+                                  version_[a]});
+            }
         }
+        std::make_heap(queue_.begin(), queue_.end(), later);
         while (!queue_.empty() && alive_count_ > params_.target_triangles) {
             std::pop_heap(queue_.begin(), queue_.end(), later);
             const Queued entry = queue_.back();
@@ -814,6 +837,19 @@ class Simplifier {
     std::vector<std::uint32_t> touched_;
     std::uint32_t other_ = kNone;
     double lost_after_ = -1, line_after_ = 0;
+
+    // Scratch of build_points, drop_loose_parts and build_quadrics.
+    struct Part {
+        Point3 low{}, high{};
+        std::size_t triangles = 0;
+        bool seen = false;
+    };
+    std::vector<std::uint8_t> used_, gone_;
+    std::vector<std::uint32_t> table_, next_wedge_, parent_;
+    std::vector<Part> parts_;
+    std::vector<std::pair<double, std::uint32_t>> little_;
+    std::vector<Edge> all_edges_;
+    std::vector<std::size_t> edge_start_;
 };
 
 } // namespace
@@ -836,7 +872,13 @@ std::vector<std::uint32_t> simplify(std::span<const Vertex> vertices, std::span<
     if (indices.empty()) {
         return unchanged;
     }
-    return Simplifier(vertices, indices, params).run();
+    // A huge mesh does not leave its room behind.
+    constexpr std::size_t kKeep = std::size_t{1} << 18;
+    if (vertices.size() > kKeep || indices.size() > 3 * kKeep) {
+        return Simplifier{}.run(vertices, indices, params);
+    }
+    thread_local Simplifier simplifier;
+    return simplifier.run(vertices, indices, params);
 }
 
 } // namespace oe::render

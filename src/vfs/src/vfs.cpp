@@ -1,36 +1,90 @@
 #include "oe/vfs/vfs.hpp"
 
 #include "oe/core/archive_names.hpp"
+#include "oe/core/parallel.hpp"
 #include "oe/vfs/path.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <fstream>
 #include <iterator>
 #include <limits>
 #include <set>
 #include <system_error>
 
+#if defined(_WIN32)
+#include <cstdio>
+#include <io.h>
+#include <share.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#else
+#include <cerrno>
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
 namespace oe::vfs {
 namespace {
 
+// One open, one size query and as few reads as the system needs.
+#if defined(_WIN32)
 Result<Bytes> read_file(const std::filesystem::path& p, std::size_t max_bytes) {
-    std::ifstream in(p, std::ios::binary | std::ios::ate);
-    if (!in) {
+    std::FILE* file = nullptr;
+    file = _wfsopen(p.c_str(), L"rbN", _SH_DENYNO); // wide path: any name; N: not inherited
+    if (!file) {
         return make_error("cannot open " + p.string());
     }
-    const auto size = in.tellg();
-    if (size < 0) {
+    const std::unique_ptr<std::FILE, int (*)(std::FILE*)> closer(file, &std::fclose);
+    std::setvbuf(file, nullptr, _IONBF, 0); // straight into the result
+    struct _stat64 info{};
+    if (_fstat64(_fileno(file), &info) != 0 || (info.st_mode & _S_IFMT) != _S_IFREG || info.st_size < 0) {
         return make_error("cannot size " + p.string());
     }
-    if (static_cast<std::uintmax_t>(size) > max_bytes)
+    if (static_cast<std::uintmax_t>(info.st_size) > max_bytes)
         return make_error("file exceeds read limit");
-    in.seekg(0, std::ios::beg);
-    Bytes data(static_cast<std::size_t>(size));
-    if (size > 0 && !in.read(reinterpret_cast<char*>(data.data()), size)) {
+    Bytes data(static_cast<std::size_t>(info.st_size));
+    if (!data.empty() && std::fread(data.data(), 1, data.size(), file) != data.size()) {
         return make_error("cannot read " + p.string());
     }
     return data;
 }
+#else
+Result<Bytes> read_file(const std::filesystem::path& p, std::size_t max_bytes) {
+    struct File {
+        int fd;
+        ~File() {
+            if (fd >= 0)
+                ::close(fd);
+        }
+    } const file{::open(p.c_str(), O_RDONLY | O_CLOEXEC)};
+    if (file.fd < 0) {
+        return make_error("cannot open " + p.string());
+    }
+    struct stat info{};
+    if (::fstat(file.fd, &info) != 0 || !S_ISREG(info.st_mode) || info.st_size < 0) {
+        return make_error("cannot size " + p.string());
+    }
+    if (static_cast<std::uintmax_t>(info.st_size) > max_bytes)
+        return make_error("file exceeds read limit");
+    Bytes data(static_cast<std::size_t>(info.st_size));
+    std::size_t done = 0;
+    while (done < data.size()) {
+        // Some systems refuse a single read of 2 GB or more.
+        const std::size_t want = std::min(data.size() - done, std::size_t{1} << 30);
+        const ssize_t got = ::read(file.fd, data.data() + done, want);
+        if (got < 0 && errno == EINTR) {
+            continue;
+        }
+        if (got <= 0) {
+            return make_error("cannot read " + p.string());
+        }
+        done += static_cast<std::size_t>(got);
+    }
+    return data;
+}
+#endif
 
 Bytes read_head(const std::filesystem::path& p, std::size_t n) {
     std::ifstream in(p, std::ios::binary);
@@ -43,6 +97,60 @@ Bytes read_head(const std::filesystem::path& p, std::size_t n) {
 std::string lower_ascii(std::string_view s) { return fold_case(s); }
 
 std::string to_utf8(const std::u8string& s) { return std::string(reinterpret_cast<const char*>(s.data()), s.size()); }
+
+// A regular file found by the walk.
+struct Found {
+    std::filesystem::path path;
+    std::string rel; // from the root, UTF-8, '/' between folders
+};
+
+// A stretch of the walk, in the order a recursive_directory_iterator visits: either files already
+// listed, or a folder still to be walked. Joined in order they give exactly that sequence.
+struct Stretch {
+    std::filesystem::path folder; // to be walked; empty: `files` is complete
+    std::string prefix;           // of the folder's files, with a trailing '/'
+    std::vector<Found> files;
+    bool failed = false; // the walk stopped with an error after `files`
+};
+
+// Folders nearer to the root than this are listed up front, so that the work splits evenly.
+constexpr int kSplitDepth = 2;
+
+// Lists `folder` into `out`. With `split`, folders at kSplitDepth become stretches of their own.
+// False: an error ended the walk.
+bool walk(const std::filesystem::path& root, const std::filesystem::path& folder, const std::string& prefix,
+          int depth, bool split, std::vector<Stretch>& out) {
+    std::error_code ec;
+    std::filesystem::directory_iterator it(folder, std::filesystem::directory_options::skip_permission_denied,
+                                           ec);
+    for (; !ec && it != std::filesystem::directory_iterator(); it.increment(ec)) {
+        std::error_code type_ec; // the type usually comes with the directory entry: no stat
+        const bool link = it->is_symlink(type_ec);
+        if (!link && it->symlink_status(type_ec).type() == std::filesystem::file_type::directory) {
+            const std::string inner = prefix + to_utf8(it->path().filename().u8string()) + '/';
+            if (split && depth >= kSplitDepth) {
+                out.push_back({it->path(), inner, {}, false});
+                out.emplace_back(); // what follows it
+            } else if (!walk(root, it->path(), inner, depth + 1, split, out)) {
+                return false;
+            }
+            continue;
+        }
+        if (!it->is_regular_file(type_ec)) { // follows links: players build mod folders with them
+            continue;
+        }
+        // A linked file goes by where it points, seen from the root.
+        std::string rel =
+            link ? to_utf8(std::filesystem::relative(it->path(), root, type_ec).generic_u8string())
+                 : prefix + to_utf8(it->path().filename().u8string());
+        out.back().files.push_back({it->path(), std::move(rel)});
+    }
+    if (ec) {
+        out.back().failed = true;
+        return false;
+    }
+    return true;
+}
 
 } // namespace
 
@@ -68,41 +176,52 @@ Result<std::unique_ptr<DirectoryMount>> DirectoryMount::open(const std::filesyst
 }
 
 Result<void> DirectoryMount::index() {
-    std::error_code ec;
+    // Walk the folders on every core, then take the files in the order of a single recursive walk:
+    // which of two names differing only by case wins must not depend on timing.
+    std::vector<Stretch> stretches(1);
+    walk(root_, root_, {}, 0, true, stretches);
+    parallel_for(stretches.size(), [&](std::size_t i) {
+        Stretch& stretch = stretches[i];
+        if (stretch.folder.empty()) {
+            return;
+        }
+        std::vector<Stretch> inner(1);
+        walk(root_, stretch.folder, stretch.prefix, kSplitDepth + 1, false, inner);
+        stretch.files = std::move(inner.front().files);
+        stretch.failed = inner.front().failed;
+    });
+
     std::vector<std::string_view> archive_names;
-    for (auto it = std::filesystem::recursive_directory_iterator(
-             root_, std::filesystem::directory_options::skip_permission_denied, ec);
-         it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
-        if (ec) {
-            break;
+    for (const Stretch& stretch : stretches) {
+        for (const Found& found : stretch.files) {
+            const std::string filename = to_utf8(found.path.filename().u8string());
+            const Bytes head = filename.starts_with("._") ? read_head(found.path, 4) : Bytes{};
+            if (is_os_metadata(filename, head)) {
+                ++stats_.skipped_os_metadata;
+                continue;
+            }
+            const std::string& rel = found.rel;
+            const auto name = normalize(rel);
+            auto [pos, inserted] = files_.emplace(fold_case(name), name);
+            if (inserted) {
+                ++stats_.files;
+                if (name != rel)
+                    disk_paths_.emplace(pos->first, rel);
+                if (pos->first.starts_with("models/") &&
+                    std::any_of(rel.begin(), rel.end(), [](unsigned char c) { return c >= 0x80; }))
+                    archive_names.push_back(pos->second);
+            } else {
+                // A Linux directory can contain two different files with canonically equivalent
+                // names. Never silently omit one from the content check based on iteration order.
+                const auto disk = disk_paths_.find(pos->first);
+                const auto& original = disk == disk_paths_.end() ? pos->second : disk->second;
+                if (fold_case(original) != fold_case(rel))
+                    return make_error("Ambiguous normalized paths: " + original + " and " + rel);
+                ++stats_.case_collisions;
+            }
         }
-        if (!it->is_regular_file(ec)) { // follows links: players build mod folders with them
-            continue;
-        }
-        const std::string filename = to_utf8(it->path().filename().u8string());
-        const Bytes head = filename.starts_with("._") ? read_head(it->path(), 4) : Bytes{};
-        if (is_os_metadata(filename, head)) {
-            ++stats_.skipped_os_metadata;
-            continue;
-        }
-        const std::string rel = to_utf8(std::filesystem::relative(it->path(), root_, ec).generic_u8string());
-        const auto name = normalize(rel);
-        auto [pos, inserted] = files_.emplace(fold_case(name), name);
-        if (inserted) {
-            ++stats_.files;
-            if (name != rel)
-                disk_paths_.emplace(pos->first, rel);
-            if (pos->first.starts_with("models/") &&
-                std::any_of(rel.begin(), rel.end(), [](unsigned char c) { return c >= 0x80; }))
-                archive_names.push_back(pos->second);
-        } else {
-            // A Linux directory can contain two different files with canonically equivalent
-            // names. Never silently omit one from the content check based on iteration order.
-            const auto disk = disk_paths_.find(pos->first);
-            const auto& original = disk == disk_paths_.end() ? pos->second : disk->second;
-            if (fold_case(original) != fold_case(rel))
-                return make_error("Ambiguous normalized paths: " + original + " and " + rel);
-            ++stats_.case_collisions;
+        if (stretch.failed) {
+            break; // as one walk would: nothing after an error
         }
     }
     const auto decoded = text::decode_german_archive_names(archive_names);
@@ -235,6 +354,22 @@ Result<Bytes> Vfs::read(std::string_view virtual_path, ReadInfo* info) const {
     }
     ri->was_container = true;
     return unwrap_container(*raw, &ri->container);
+}
+
+std::optional<FileView> Vfs::share(std::string_view virtual_path) const {
+    bool base_only = false;
+    const auto key = resolve_key(virtual_path, &base_only);
+    if (!key) {
+        return std::nullopt;
+    }
+    const auto first = base_only && !mounts_.empty() ? std::prev(mounts_.rend()) : mounts_.rbegin();
+    for (auto it = first; it != mounts_.rend(); ++it) {
+        if (it->mount->find(*key)) {
+            auto file = it->mount->share(*key);
+            return file && !is_container(file->bytes) ? file : std::nullopt;
+        }
+    }
+    return std::nullopt;
 }
 
 std::vector<LayerFile> Vfs::read_layers(std::string_view path) const {

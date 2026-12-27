@@ -1,19 +1,24 @@
 #pragma once
 // Common image files: PNG, JPEG, TGA and BMP (read), PNG (write).
 //
-// Mods ship model textures in all of these. Decoding uses stb_image.
+// Mods ship model textures in all of these. Decoding uses stb_image, common PNGs zlib (png.cpp).
 
 #include "oe/core/bytes.hpp"
 #include "oe/core/result.hpp"
 #include "oe/model/image.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace oe::codec::image {
 
 // Decodes PNG, JPEG, TGA, BMP (and the other formats stb_image knows) to RGBA8.
 Result<model::Image> read_image(ByteView data);
+
+// The fast path read_image() takes first: PNGs of 8 bits a channel that are not interlaced,
+// byte for byte as stb_image gives them. Empty: not such a file, or a damaged one.
+std::optional<model::Image> read_png_fast(ByteView data);
 
 // Decodes a Radiance .hdr picture, or any other as light (sRGB undone).
 Result<model::FloatImage> read_float_image(ByteView data);

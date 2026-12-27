@@ -1,8 +1,10 @@
 #pragma once
 // Direct multiplayer. The listener and its worker belong to the session, not the tick thread.
+#include "oe/core/bytes.hpp"
 #include "oe/core/result.hpp"
 #include "oe/net/transport.hpp"
 
+#include <array>
 #include <chrono>
 #include <filesystem>
 #include <functional>
@@ -13,6 +15,7 @@
 
 namespace oe::vfs {
 class Vfs;
+using ContentHash = std::array<std::uint8_t, 32>; // as in oe/vfs/pack.hpp
 }
 
 namespace oe::net {
@@ -28,6 +31,13 @@ struct LanGame {
 // Return false from progress(checked, total) to cancel before the next file.
 Result<LanGame> lan_game(const vfs::Vfs& vfs, std::string_view map,
                          const std::function<bool(std::size_t, std::size_t)>& progress = {});
+
+// The digest of one file in that fingerprint. `key` is vfs::fold_case(vfs::normalize(path)),
+// `data` the file as stored (the container is unwrapped and text normalized here). Mod packs
+// keep it per entry (docs/formats/oemod.md).
+Result<vfs::ContentHash> content_digest(std::string_view key, Bytes data);
+// True for keys the fingerprint can cover: gameplay files, and map files under "maps/".
+bool is_gameplay_content(std::string_view key);
 
 // True when a Lan::join error is a gameplay content mismatch that the player may choose to override.
 bool is_content_mismatch(std::string_view error);

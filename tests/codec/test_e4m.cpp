@@ -522,7 +522,7 @@ TEST_CASE("eft: layout and round trip") {
     model::TerrainTexture t;
     t.tiles_x = 2;
     t.tiles_y = 1;
-    t.chunk_tiles.fill(1);
+    t.chunk_tiles.assign(256, 1);
     t.chunk_tiles[0] = 0;
     for (std::uint8_t fill : {std::uint8_t{0x11}, std::uint8_t{0x22}}) {
         t.tiles.push_back({model::PixelFormat::Bc1, 512, 512, Bytes(131072, fill)});

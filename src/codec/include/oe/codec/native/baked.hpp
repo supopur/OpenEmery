@@ -24,6 +24,12 @@ struct BakedMesh {
     bool operator==(const BakedMesh&) const = default;
 };
 
+// Whether `bytes` start as a baked container of that kind. The legacy readers accept one under the
+// legacy name: a baked mod keeps the names its maps and scripts use (docs/formats/baked.md).
+bool is_baked_map(ByteView bytes) noexcept;
+bool is_baked_prototype(ByteView bytes) noexcept;
+bool is_baked_mesh(ByteView bytes) noexcept;
+
 // Each map file has its own compressed range. A previous bake is only a cache, never authoritative.
 Result<Bytes> bake_map(const FileSet& files, ByteView previous = {}, std::size_t* reused = nullptr,
                        NativeMap* decoded = nullptr);

@@ -405,7 +405,11 @@ bool UiScript::step(EditorApp& app, const Log& log) {
     } else if (c.name == "loaded") {
         wait_for(app.view_loaded());
     } else if (c.name == "settled") {
-        wait_for(app.view_settled());
+        if (app.view_settled()) {
+            done();
+        } else if (given_up()) {
+            fail("still waiting for " + app.unsettled());
+        }
     } else if (c.name == "screenshot") {
         screenshot_ = c.rest;
         done();

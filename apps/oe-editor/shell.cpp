@@ -10,6 +10,7 @@
 #include "imgui_internal.h" // the dock builder
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 
 namespace oe::editor_app {
@@ -138,11 +139,19 @@ void EditorApp::workspace_tabs() {
     ui_mark("workspace.Map");
     ImGui::EndDisabled();
     tip("Edit the map");
+    // From a map: what is selected on it, else what was open last.
+    std::string wanted = preferences_.last_prototype;
+    if (const editor::MapDocument* map = view_ && !prototype ? view_->document() : nullptr) {
+        const editor::MapElement* e = map->find(map->selection().primary());
+        if (e && editor::is_object_layer(e->layer) && !e->source.empty()) {
+            wanted = e->source;
+        }
+    }
     const auto tab = [&](const char* label, Context mine, bool lights, const char* mark, const char* about) {
-        ImGui::BeginDisabled(!prototype && preferences_.last_prototype.empty());
+        ImGui::BeginDisabled(!prototype && wanted.empty());
         if (toggle_button(label, now == mine)) {
             if (!prototype) {
-                edit_new_ = preferences_.last_prototype;
+                edit_new_ = wanted;
                 edit_new_lights_ = lights;
                 show_model(edit_new_);
             } else if (now == mine) {
@@ -156,7 +165,7 @@ void EditorApp::workspace_tabs() {
         tip(about);
     };
     tab("Prototype", Context::Prototype, false, "tool.Vehicle",
-        "Edit a vehicle, object, person or house. Click again to close it.");
+        "Edit the selected object's prototype, or the last one open. Click again to close it.");
     tab("Lights", Context::Lights, true, "tool.Lights", "Edit its lights. Click again to close them.");
 }
 
@@ -181,23 +190,29 @@ void EditorApp::properties_window() {
         if (!has_map && sidebar_tab_ == SidebarTab::Map) {
             sidebar_tab_ = SidebarTab::Object;
         }
-        const float side = ImGui::GetFrameHeight() * 1.3f;
-        ImGui::BeginGroup();
-        const auto tab = [&](SidebarTab t, Icon icon, const char* id, const char* about) {
-            if (icon_button(id, icon, sidebar_tab_ == t, side)) {
+        const float gap = ImGui::GetStyle().ItemInnerSpacing.x;
+        const float tabs = has_map ? 3.0f : 2.0f;
+        const float width = std::floor((ImGui::GetContentRegionAvail().x - gap * (tabs - 1)) / tabs);
+        const auto tab = [&](SidebarTab t, const char* label, const char* id, const char* about) {
+            const bool on = sidebar_tab_ == t;
+            ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(on ? ImGuiCol_ButtonActive : ImGuiCol_Button));
+            if (ImGui::Button(label, ImVec2(std::max(1.0f, width), 0))) {
                 sidebar_tab_ = t;
             }
+            ImGui::PopStyleColor();
             ui_mark(std::string("sidebar.") + id);
             tip(about);
         };
-        tab(SidebarTab::Object, Icon::Object, "object", "Selection");
+        tab(SidebarTab::Object, "Selection", "object", "What is selected");
+        ImGui::SameLine(0, gap);
         if (has_map) {
-            tab(SidebarTab::Map, Icon::Map, "map", "Map properties  Shift+F9");
+            tab(SidebarTab::Map, "Map", "map", "Settings of the whole map  Shift+F9");
+            ImGui::SameLine(0, gap);
         }
-        tab(SidebarTab::History, Icon::History, "history", "Undo history");
-        ImGui::EndGroup();
-        ImGui::SameLine();
+        tab(SidebarTab::History, "History", "history", "Undo steps: click one to go there");
+        ImGui::Separator();
         ImGui::BeginChild("content");
+        ui_mark_at("sidebar.content", ImGui::GetWindowPos().x + 40, ImGui::GetWindowPos().y + 60);
         switch (sidebar_tab_) {
         case SidebarTab::Object:
             inspector_content();
@@ -250,6 +265,7 @@ void EditorApp::remember_session() {
     preferences_.angle_degrees = tool_settings_.angle_degrees;
     preferences_.asset_folders = browser_.folder_mode();
     preferences_.asset_kinds = browser_.kinds();
+    preferences_.asset_icon = browser_.icon_size();
     preferences_.asset_from = static_cast<std::uint32_t>(browser_.from());
     preferences_.asset_folder = browser_.folder();
     if (!remember_) {

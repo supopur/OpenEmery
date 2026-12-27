@@ -11,8 +11,10 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <utility>
 
 namespace oe::editor_app {
 namespace {
@@ -33,11 +35,49 @@ constexpr Kind kKinds[] = {{model::AssetKind::Prototype, "Prototype", "Prototype
                            {model::AssetKind::Sound, "Sound", "Sounds"},
                            {model::AssetKind::Map, "Map", "Maps"}};
 
+// Under a picture: in its middle, or cut at the right if it is longer.
+void centred_text(float left, float top, float right, const char* text) {
+    const float spare = right - left - ImGui::CalcTextSize(text).x;
+    ellipsis_text(left + std::max(0.0f, std::floor(spare / 2)), top, right, text);
+}
+
 const char* kind_name(model::AssetKind kind) {
     return kKinds[static_cast<std::size_t>(kind)].one;
 }
 
 } // namespace
+
+void AssetBrowser::set_icon_size(float size) {
+    icon_ = std::isfinite(size) ? std::clamp(size, 3.0f, 16.0f) : kIconSize;
+}
+
+void AssetBrowser::resize_icons(int step) {
+    const float before = icon_;
+    set_icon_size(step == 0 ? kIconSize : icon_ * (step > 0 ? 1.2f : 1 / 1.2f));
+    keep_row_ = keep_row_ || icon_ != before;
+}
+
+// Cmd (Ctrl) with + and - or the wheel, over the browser or while it has the keyboard.
+void AssetBrowser::icon_keys() {
+    const ImGuiIO& io = ImGui::GetIO();
+    const bool over = ImGui::IsWindowHovered(ImGuiHoveredFlags_RootAndChildWindows);
+    if (!io.KeyCtrl || (!over && !ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows))) {
+        return;
+    }
+    const auto pressed = [](ImGuiKey a, ImGuiKey b) { return ImGui::IsKeyPressed(a) || ImGui::IsKeyPressed(b); };
+    if (pressed(ImGuiKey_Equal, ImGuiKey_KeypadAdd)) {
+        resize_icons(1);
+    } else if (pressed(ImGuiKey_Minus, ImGuiKey_KeypadSubtract)) {
+        resize_icons(-1);
+    } else if (pressed(ImGuiKey_0, ImGuiKey_Keypad0)) {
+        resize_icons(0);
+    }
+    if (over && io.MouseWheel != 0) {
+        const float before = icon_;
+        set_icon_size(icon_ * std::exp(std::clamp(io.MouseWheel, -3.0f, 3.0f) * 0.12f));
+        keep_row_ = keep_row_ || icon_ != before;
+    }
+}
 
 void AssetBrowser::set_query(const std::string& query) {
     std::snprintf(query_.data(), query_.size(), "%s", query.c_str());
@@ -73,6 +113,7 @@ void AssetBrowser::draw(Workspace* workspace) {
         help("Start with the game's folder (oe-editor <game dir>), or open a mod.");
         return;
     }
+    icon_keys();
     toolbar(*workspace);
     if (!workspace->index) {
         ImGui::TextDisabled("Listing...");
@@ -107,53 +148,66 @@ void AssetBrowser::draw(Workspace* workspace) {
 
 void AssetBrowser::toolbar(const Workspace& workspace) {
     const float em = ImGui::GetFontSize();
+    // One line: how to look, what for, which kinds and whose; the one button that makes something is
+    // at the right end.
     const auto mode = [this](const char* label, bool folders, const char* hint) {
-        const bool on = folder_mode_ == folders;
-        if (on) {
-            ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
-        }
-        if (ImGui::Button(label)) {
+        if (toggle_button(label, folder_mode_ == folders)) {
             folder_mode_ = folders;
             scroll_to_selected_ = true;
-        }
-        if (on) {
-            ImGui::PopStyleColor();
         }
         ui_mark(std::string("assets.mode.") + label);
         tip(hint);
     };
     mode("Folders", true, "Browse the game's and the mod's folders");
-    ImGui::SameLine(0, 0);
+    ImGui::SameLine(0, 1);
     mode("Search", false, "Search everything by words in the path");
-    ImGui::SameLine(0, em);
-    if (ImGui::Button("+ New prototype")) {
-        new_ = NewPrefill{};
-        new_->folder = folder_mode_ ? prototype_folder() : std::string();
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(std::clamp(ImGui::GetContentRegionAvail().x * 0.22f, 9 * em, 20 * em));
+    if (ImGui::InputTextWithHint("##search", "Search all files", query_.data(), query_.size())) {
+        folder_mode_ = query_[0] == '\0' && folder_mode_;
+        dirty_ = true;
     }
-    ui_mark("assets.new");
-    tip("Make a new object, vehicle, person or house");
-    if (!folder_mode_) {
-        same_line_if_fits(14 * em);
-        ImGui::SetNextItemWidth(14 * em);
-        if (ImGui::InputTextWithHint("##search", "Search", query_.data(), query_.size())) {
-            dirty_ = true;
-        }
-    }
-    for (const Kind& k : kKinds) {
-        same_line_if_fits(button_width(k.many));
-        const unsigned bit = editor::asset_kind_bit(k.kind);
-        if (toggle_button(k.many, (kinds_ & bit) != 0)) {
-            kinds_ ^= bit;
-            dirty_ = true;
-        }
-    }
-    same_line_if_fits(8 * em);
+    ui_mark("assets.search");
+    ImGui::SameLine();
     ImGui::SetNextItemWidth(8 * em);
     int from = static_cast<int>(from_);
     if (ImGui::Combo("##from", &from, "Mod + base\0Mod only\0Base only\0")) {
         from_ = static_cast<editor::AssetFrom>(from);
         dirty_ = true;
     }
+    tip("Whose files are listed");
+    const bool all = kinds_ == editor::kAllAssetKinds;
+    same_line_if_fits(button_width("All"));
+    if (toggle_button("All", all)) {
+        kinds_ = editor::kAllAssetKinds;
+        dirty_ = true;
+    }
+    ui_mark("assets.kind.All");
+    for (const Kind& k : kKinds) {
+        if (const float room = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+            ImGui::GetItemRectMax().x + 1 + button_width(k.many) <= room) {
+            ImGui::SameLine(0, 1);
+        }
+        const unsigned bit = editor::asset_kind_bit(k.kind);
+        if (toggle_button(k.many, !all && (kinds_ & bit) != 0)) {
+            // A click shows that kind alone; with Shift it is added or taken away.
+            kinds_ = ImGui::GetIO().KeyShift && !all ? kinds_ ^ bit : bit;
+            kinds_ = kinds_ == 0 ? static_cast<unsigned>(editor::kAllAssetKinds) : kinds_;
+            dirty_ = true;
+        }
+        ui_mark(std::string("assets.kind.") + k.many);
+        tip("Only these. Shift+click adds or removes them.");
+    }
+    const float make = button_width("New prototype");
+    same_line_if_fits(make);
+    ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(),
+                                  ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - make));
+    if (ImGui::Button("New prototype")) {
+        new_ = NewPrefill{};
+        new_->folder = folder_mode_ ? prototype_folder() : std::string();
+    }
+    ui_mark("assets.new");
+    tip("Make a new object, vehicle, person or house, in the folder that is open");
     if (!workspace.index) {
         return;
     }
@@ -248,15 +302,6 @@ void AssetBrowser::breadcrumb() {
         ui_mark("assets.crumb." + f.path);
         ImGui::PopID();
     }
-    if (!prototype_folder().empty()) {
-        same_line_if_fits(button_width("New here"));
-        if (ImGui::SmallButton("New here")) {
-            new_ = NewPrefill{};
-            new_->folder = prototype_folder();
-        }
-        ui_mark("assets.new_here");
-        tip("A new prototype in this folder");
-    }
 }
 
 void AssetBrowser::grid(Workspace& workspace, float width) {
@@ -265,7 +310,7 @@ void AssetBrowser::grid(Workspace& workspace, float width) {
         return;
     }
     const float em = ImGui::GetFontSize();
-    const float picture = 6 * em, pad = 0.4f * em;
+    const float picture = std::floor(icon_ * em), pad = 0.4f * em;
     const ImVec2 cell(picture + 2 * pad, picture + ImGui::GetTextLineHeight() + 2 * pad);
     const ImVec2 spacing = ImGui::GetStyle().ItemSpacing;
     if (folder_mode_) {
@@ -285,8 +330,15 @@ void AssetBrowser::grid(Workspace& workspace, float width) {
     const int rows = (static_cast<int>(count) + columns - 1) / columns;
     const editor::AssetIndex& index = *shown_;
 
+    // Another size keeps what was at the top there.
+    const float row_height = cell.y + spacing.y, first = ImGui::GetCursorPosY();
+    if (std::exchange(keep_row_, false)) {
+        ImGui::SetScrollY(first + row_share_ * static_cast<float>(rows) * row_height);
+    } else if (rows > 0) {
+        row_share_ = std::max(0.0f, ImGui::GetScrollY() - first) / (static_cast<float>(rows) * row_height);
+    }
     ImGuiListClipper clipper;
-    clipper.Begin(rows, cell.y + spacing.y);
+    clipper.Begin(rows, row_height);
     int target = -1;
     if (scroll_to_selected_ && workspace.scan->done()) {
         const std::size_t asset = index.find(selected_);
@@ -369,7 +421,7 @@ void AssetBrowser::folder_cell(std::uint32_t folder, float picture, float pad) {
     const ImVec2 size = ImGui::CalcTextSize(number.c_str());
     draw->AddText(ImVec2(a0.x + (picture - size.x) / 2, a0.y + picture * 0.55f - size.y / 2),
                   IM_COL32(0, 0, 0, 210), number.c_str());
-    ellipsis_text(a0.x, a1.y, a1.x, f.name.c_str());
+    centred_text(a0.x, a1.y, a1.x, f.name.c_str());
     ImGui::SetItemTooltip("%s\n%zu files", f.path.c_str(), f.total);
 }
 
@@ -420,6 +472,8 @@ void AssetBrowser::asset_cell(Workspace& workspace, std::uint32_t at, float pict
         if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
             if (a.kind == model::AssetKind::Map) {
                 open_map_ = editor::asset_vfs_path(a);
+            } else if (a.kind == model::AssetKind::Prototype && double_places_) {
+                place_ = editor::asset_vfs_path(a);
             } else if (a.kind == model::AssetKind::Prototype || a.kind == model::AssetKind::Model) {
                 edit_ = editor::asset_vfs_path(a);
             }
@@ -451,7 +505,7 @@ void AssetBrowser::asset_cell(Workspace& workspace, std::uint32_t at, float pict
     const std::string name(a.name());
     ImGui::PushStyleColor(ImGuiCol_Text,
                           ImGui::GetStyleColorVec4(a.broken ? ImGuiCol_TextDisabled : ImGuiCol_Text));
-    ellipsis_text(a0.x, a1.y, a1.x, name.c_str());
+    centred_text(a0.x, a1.y, a1.x, name.c_str());
     ImGui::PopStyleColor();
     ImGui::SetItemTooltip("%s\n%s, %s", a.path.c_str(), kind_name(a.kind), a.mod ? "mod" : "base game");
 }
@@ -502,16 +556,14 @@ void AssetBrowser::details(Workspace& workspace) {
         help(a.problem.c_str());
     }
     if (a.kind == model::AssetKind::Map) {
-        if (ImGui::Button("Open map")) {
+        if (wide_button("Open map", nullptr, "assets.open_map")) {
             open_map_ = editor::asset_vfs_path(a);
         }
-        ui_mark("assets.open_map");
     }
     if (a.kind == model::AssetKind::Model) {
-        if (ImGui::Button("Preview")) {
+        if (wide_button("Preview", nullptr, "assets.preview")) {
             edit_ = editor::asset_vfs_path(a);
         }
-        ui_mark("assets.preview");
         const std::string folded = vfs::fold_case(a.path);
         if (folded.ends_with(".glb") || folded.ends_with(".gltf")) {
             const std::string stem = a.path.substr(0, a.path.find_last_of('.'));
@@ -532,9 +584,9 @@ void AssetBrowser::details(Workspace& workspace) {
             ImGui::SeparatorText("glTF import");
             const bool writable = a.mod && workspace.project && !workspace.project->read_only();
             ImGui::BeginDisabled(!writable);
-            ImGui::DragFloat("Scale", &import_settings_.scale, 0.5f, 0.01f, 1000.0f, "%.2f");
-            ImGui::Checkbox("Y up (glTF standard)", &import_settings_.y_up);
-            if (ImGui::Button("Apply & Reimport")) {
+            ImGui::DragFloat(prop("Scale"), &import_settings_.scale, 0.5f, 0.01f, 1000.0f, "%.2f");
+            ImGui::Checkbox(prop("Y up"), &import_settings_.y_up);
+            if (wide_button("Reimport", "Save these settings and read the model again", "assets.reimport")) {
                 const std::string text = codec::gltf::write_import_settings(import_settings_);
                 const auto disk = workspace.project->folder() / std::filesystem::path(std::u8string(toml_rel.begin(), toml_rel.end()));
                 if (auto saved = editor::write_file_atomic(
@@ -545,7 +597,6 @@ void AssetBrowser::details(Workspace& workspace) {
                     import_status_ = saved.error().message;
                 }
             }
-            ui_mark("assets.reimport");
             ImGui::EndDisabled();
             if (!import_status_.empty()) {
                 ImGui::TextDisabled("%s", import_status_.c_str());
@@ -553,36 +604,33 @@ void AssetBrowser::details(Workspace& workspace) {
         }
     }
     if (a.kind == model::AssetKind::Prototype) {
-        if (ImGui::Button("Edit")) {
-            edit_ = editor::asset_vfs_path(a);
-        }
-        ui_mark("assets.edit");
-        tip("Open it on its own, to edit its lights (double-click)");
-        ImGui::SameLine();
-        if (ImGui::Button("Place")) {
+        switch (button_row(
+            {{"Place", "Place it on the open map (P); or drag it into the viewport", "assets.place"},
+             {"Edit", "Open it on its own, to edit it and its lights", "assets.edit"},
+             {"Copy", "A new prototype that starts as this one", "assets.copy"},
+             {"Variant", "A new prototype that keeps following this one and stores only your changes",
+              "assets.variant"}})) {
+        case 0:
             place_ = editor::asset_vfs_path(a);
-        }
-        ui_mark("assets.place");
-        tip("Place it on the open map (P); or drag it into the viewport");
-        if (ImGui::Button("Copy as new")) {
+            break;
+        case 1:
+            edit_ = editor::asset_vfs_path(a);
+            break;
+        case 2:
             new_ = NewPrefill{editor::PrototypeStart::Copy, editor::asset_vfs_path(a), {}, {}};
-        }
-        ui_mark("assets.copy");
-        tip("A new prototype that starts as this one");
-        same_line_if_fits(button_width("Variant"));
-        if (ImGui::Button("Variant")) {
+            break;
+        case 3:
             new_ = NewPrefill{editor::PrototypeStart::Variant, editor::asset_vfs_path(a), {}, {}};
+            break;
+        default:
+            break;
         }
-        ui_mark("assets.variant");
-        tip("A new prototype that keeps following this one and stores only your changes");
     }
     // Only in a mod project: in a legacy mod its own maps would lose it.
     if (a.mod && a.kind != model::AssetKind::Map && workspace.project && !workspace.project->read_only()) {
-        if (ImGui::Button("Rename")) {
+        if (wide_button("Rename", "Rename the file; the mod's native maps follow", "assets.rename")) {
             rename_ = a.path;
         }
-        ui_mark("assets.rename");
-        tip("Rename the file; the mod's native maps follow");
     }
     if (!workspace.scan->done()) {
         ImGui::TextDisabled("Reading...");

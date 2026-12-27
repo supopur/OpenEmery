@@ -1,0 +1,158 @@
+#include "oe/assets/assets.hpp"
+#include "oe/codec/image/dds.hpp"
+#include "oe/codec/image/image.hpp"
+#include "oe/vfs/pack.hpp"
+#include "oe/vfs/vfs.hpp"
+
+#include <doctest/doctest.h>
+
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <thread>
+
+namespace {
+using namespace oe;
+namespace fs = std::filesystem;
+
+struct Folder {
+    fs::path path = fs::temp_directory_path() /
+                    ("oe-pixels-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    Folder() { fs::create_directories(path / "Textures"); }
+    ~Folder() {
+        std::error_code ec;
+        fs::remove_all(path, ec);
+    }
+};
+
+Bytes picture(std::uint32_t side) {
+    model::Image image{side, side, Bytes(std::size_t{side} * side * 4)};
+    for (std::size_t i = 0; i < image.rgba.size(); ++i) {
+        image.rgba[i] = static_cast<std::uint8_t>(i * 31 + i / 997);
+    }
+    auto png = codec::image::write_png(image);
+    REQUIRE(png);
+    return std::move(*png);
+}
+
+void write(const fs::path& path, const Bytes& data) {
+    std::ofstream out(path, std::ios::binary);
+    out.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
+}
+
+std::shared_ptr<const model::Texture> wait_for(assets::TexturePixels& pixels) {
+    for (int i = 0; i < 1000; ++i) {
+        if (auto all = pixels.fetch(false)) {
+            return all;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    return nullptr;
+}
+
+TEST_CASE("texture pixels: the large levels are dropped and read again, the small ones stay") {
+    Folder temp;
+    write(temp.path / "Textures/big.png", picture(512));
+    write(temp.path / "Textures/little.png", picture(64));
+    vfs::Vfs files;
+    auto mount = vfs::DirectoryMount::open(temp.path);
+    REQUIRE(mount);
+    files.add_mount("mod", std::move(*mount));
+
+    std::shared_ptr<const assets::CpuTexture> big;
+    {
+        assets::AssetLoader loader(files, 2);
+        big = loader.texture("Textures/big.png");
+        const auto little = loader.texture("Textures/little.png");
+        REQUIRE(big->pixels);
+        REQUIRE(little->pixels);
+        CHECK_FALSE(little->pixels->droppable());
+        CHECK(little->pixels->small() == little->texture());
+
+        const model::Texture before = *big->texture();
+        CHECK(big->pixels->shape().width == 512);
+        CHECK(big->pixels->small()->width == 256);
+        CHECK(big->pixels->small()->data == render::texture_from_level(big->texture(), 1).data);
+
+        REQUIRE(big->pixels->droppable());
+        const std::weak_ptr<const model::Texture> old = big->texture();
+        big->pixels->drop();
+        CHECK(old.expired()); // the memory is free
+        const auto again = wait_for(*big->pixels);
+        REQUIRE(again);
+        CHECK(*again == before);
+        CHECK(*big->pixels->fetch(true) == before);
+        CHECK(*big->texture() == before);
+
+        // tidy() does it by itself, some frames after everything was loaded.
+        const auto other = loader.texture("textures/BIG.png");
+        CHECK(other == big);
+    }
+    // Without the loader nothing can be read again, and nobody hangs or crashes.
+    CHECK_FALSE(big->pixels->fetch(false));
+    CHECK_FALSE(big->pixels->fetch(true));
+    CHECK_FALSE(big->picture().valid());
+    CHECK(big->pixels->small()->width == 256);
+}
+
+TEST_CASE("texture pixels: tidy drops what was loaded, after a quiet time") {
+    Folder temp;
+    write(temp.path / "Textures/big.png", picture(512));
+    vfs::Vfs files;
+    auto mount = vfs::DirectoryMount::open(temp.path);
+    REQUIRE(mount);
+    files.add_mount("mod", std::move(*mount));
+    assets::AssetLoader loader(files, 1);
+    const std::weak_ptr<const model::Texture> all = loader.texture("Textures/big.png")->texture();
+    loader.tidy();
+    CHECK_FALSE(all.expired());
+    for (int i = 0; i < 1000 && !all.expired(); ++i) {
+        loader.tidy();
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    CHECK(all.expired());
+}
+
+TEST_CASE("texture pixels: block-compressed levels in a pack are used where they lie") {
+    Folder temp;
+    model::Texture bc;
+    bc.format = model::PixelFormat::Bc1;
+    bc.width = bc.height = 512;
+    bc.mip_levels = 10;
+    std::size_t bytes = 0;
+    for (std::uint32_t l = 0; l < bc.mip_levels; ++l) {
+        bytes += model::texture_level_size(bc.format, 512u >> l, 512u >> l);
+    }
+    Bytes blocks(bytes);
+    for (std::size_t i = 0; i < bytes; ++i) {
+        blocks[i] = static_cast<std::uint8_t>(i * 7 + i / 1013);
+    }
+    bc.data = std::move(blocks);
+    const auto dds = codec::image::write_dds_bc(bc);
+    REQUIRE(dds);
+    auto writer = vfs::PackWriter::create(temp.path / "mod.oemod");
+    REQUIRE(writer);
+    REQUIRE(writer->add("Textures/a.dds", *dds, vfs::PackCodec::Store));
+    REQUIRE(writer->finish());
+
+    std::shared_ptr<const model::Texture> kept;
+    {
+        vfs::Vfs files;
+        auto pack = vfs::open_mount(temp.path / "mod.oemod");
+        REQUIRE(pack);
+        files.add_mount("mod", std::move(*pack));
+        assets::AssetLoader loader(files, 1);
+        const auto t = loader.texture("Textures/a.dds");
+        REQUIRE(t->pixels);
+        kept = t->texture();
+        CHECK(kept->data.shared());
+        CHECK(t->pixels->small()->data.shared());
+        CHECK_FALSE(t->pixels->droppable()); // it takes no memory
+        const auto ready = wait_for(*t->pixels);
+        REQUIRE(ready);
+        CHECK(ready == kept);
+    }
+    CHECK(*kept == bc); // the mapping lives as long as somebody uses it
+}
+
+} // namespace

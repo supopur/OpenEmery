@@ -74,9 +74,10 @@ std::uint8_t srgb_of(float linear) {
     return to_srgb_table()[static_cast<std::size_t>(v)];
 }
 
-// One level of RGBA8 as BC1 blocks, row of blocks after row of blocks.
+// One level of RGBA8 as blocks, row of blocks after row of blocks: BC1 (8 bytes a block, alpha
+// ignored) or, with `alpha`, BC3 (16 bytes: the alpha block, then the colours).
 void encode_level(const std::uint8_t* rgba, std::uint32_t width, std::uint32_t height, bool high_quality,
-                  std::uint8_t* out) {
+                  std::uint8_t* out, bool alpha = false) {
     const std::uint32_t blocks_x = (width + 3) / 4, blocks_y = (height + 3) / 4;
     const int mode = high_quality ? STB_DXT_HIGHQUAL : STB_DXT_NORMAL;
     std::uint8_t block[64];
@@ -88,42 +89,42 @@ void encode_level(const std::uint8_t* rgba, std::uint32_t width, std::uint32_t h
                     const std::uint32_t sx = std::min(bx * 4 + x, width - 1);
                     std::uint8_t* d = block + (y * 4 + x) * 4;
                     std::memcpy(d, rgba + (std::size_t{sy} * width + sx) * 4, 4);
-                    d[3] = 255; // stb_dxt wants a constant alpha, and we store none
+                    if (!alpha) {
+                        d[3] = 255; // stb_dxt wants a constant alpha, and we store none
+                    }
                 }
             }
-            stb_compress_dxt_block(out, block, 0, mode);
-            out += 8;
+            stb_compress_dxt_block(out, block, alpha ? 1 : 0, mode);
+            out += alpha ? 16 : 8;
         }
     }
 }
 
 } // namespace
 
-Result<model::Texture> encode_bc1(const model::Image& image, const Bc1Options& options) {
-    if (!image.valid() || image.width == 0 || image.height == 0 || image.width > kMaxSide ||
-        image.height > kMaxSide) {
-        return make_error("an image of 1 to 16384 pixels on a side is needed");
-    }
-    const std::uint32_t levels =
-        options.mips ? static_cast<std::uint32_t>(std::bit_width(std::max(image.width, image.height))) : 1;
+namespace {
 
-    model::Texture out;
-    out.format = model::PixelFormat::Bc1;
-    out.width = image.width;
-    out.height = image.height;
-    out.mip_levels = levels;
+bool usable(const model::Image& image) {
+    return image.valid() && image.width != 0 && image.height != 0 && image.width <= kMaxSide &&
+           image.height <= kMaxSide;
+}
+
+std::uint32_t chain_levels(const model::Image& image) {
+    return static_cast<std::uint32_t>(std::bit_width(std::max(image.width, image.height)));
+}
+
+std::size_t chain_size(const model::Image& image, std::uint32_t first, std::uint32_t levels) {
     std::size_t total = 0;
-    for (std::uint32_t l = 0; l < levels; ++l) {
-        total += model::texture_level_size(out.format, std::max(1u, image.width >> l),
+    for (std::uint32_t l = first; l < levels; ++l) {
+        total += model::texture_level_size(model::PixelFormat::Bc1, std::max(1u, image.width >> l),
                                            std::max(1u, image.height >> l));
     }
-    out.data.resize(total);
+    return total;
+}
 
-    // Level 0 from the picture as it is, never through a round trip.
-    std::uint8_t* at = out.data.data();
-    encode_level(image.rgba.data(), image.width, image.height, options.high_quality, at);
-    at += model::texture_level_size(out.format, image.width, image.height);
-
+// Levels 1 to `levels` - 1 of the chain, written to `at`.
+void encode_lower(const model::Image& image, const Bc1Options& options, std::uint32_t levels,
+                  std::uint8_t* at) {
     // The next levels from the one above: a copy of 8-bit pixels (Srgb) or linear floats.
     std::uint32_t w = image.width, h = image.height;
     std::vector<std::uint8_t> bytes;  // Srgb: the level above
@@ -174,7 +175,7 @@ Result<model::Texture> encode_bc1(const model::Image& image, const Bc1Options& o
             }
         }
         encode_level(level.data(), nw, nh, options.high_quality, at);
-        at += model::texture_level_size(out.format, nw, nh);
+        at += model::texture_level_size(model::PixelFormat::Bc1, nw, nh);
         if (in_linear) {
             linear = std::move(next_linear);
         } else {
@@ -182,6 +183,71 @@ Result<model::Texture> encode_bc1(const model::Image& image, const Bc1Options& o
         }
         w = nw;
         h = nh;
+    }
+}
+
+} // namespace
+
+Result<model::Texture> encode_bc1(const model::Image& image, const Bc1Options& options) {
+    if (!usable(image)) {
+        return make_error("an image of 1 to 16384 pixels on a side is needed");
+    }
+    const std::uint32_t levels = options.mips ? chain_levels(image) : 1;
+
+    model::Texture out;
+    out.format = model::PixelFormat::Bc1;
+    out.width = image.width;
+    out.height = image.height;
+    out.mip_levels = levels;
+    std::vector<std::uint8_t>& blocks = out.data.edit();
+    blocks.resize(chain_size(image, 0, levels));
+
+    // Level 0 from the picture as it is, never through a round trip.
+    encode_level(image.rgba.data(), image.width, image.height, options.high_quality, blocks.data());
+    encode_lower(image, options, levels, blocks.data() + chain_size(image, 0, 1));
+    return out;
+}
+
+Result<std::vector<std::uint8_t>> encode_bc1_lower_levels(const model::Image& image, const Bc1Options& options) {
+    if (!usable(image)) {
+        return make_error("an image of 1 to 16384 pixels on a side is needed");
+    }
+    const std::uint32_t levels = chain_levels(image);
+    std::vector<std::uint8_t> out(chain_size(image, 1, levels));
+    encode_lower(image, options, levels, out.data());
+    return out;
+}
+
+Result<model::Texture> encode_bc_levels(const model::Texture& rgba, model::PixelFormat format,
+                                        bool high_quality) {
+    if (rgba.format != model::PixelFormat::Rgba8 || rgba.width == 0 || rgba.height == 0 ||
+        rgba.width > kMaxSide || rgba.height > kMaxSide || rgba.mip_levels == 0 ||
+        rgba.mip_levels > static_cast<std::uint32_t>(std::bit_width(std::max(rgba.width, rgba.height))) ||
+        (format != model::PixelFormat::Bc1 && format != model::PixelFormat::Bc3)) {
+        return make_error("an RGBA8 mip chain and BC1 or BC3 are needed");
+    }
+    std::size_t in_size = 0, out_size = 0;
+    for (std::uint32_t l = 0; l < rgba.mip_levels; ++l) {
+        const std::uint32_t w = std::max(1u, rgba.width >> l), h = std::max(1u, rgba.height >> l);
+        in_size += model::texture_level_size(model::PixelFormat::Rgba8, w, h);
+        out_size += model::texture_level_size(format, w, h);
+    }
+    if (rgba.data.size() != in_size) {
+        return make_error("the texture's data does not fit its size");
+    }
+    model::Texture out;
+    out.format = format;
+    out.width = rgba.width;
+    out.height = rgba.height;
+    out.mip_levels = rgba.mip_levels;
+    out.data.edit().resize(out_size);
+    const std::uint8_t* from = rgba.data.data();
+    std::uint8_t* to = out.data.edit().data();
+    for (std::uint32_t l = 0; l < rgba.mip_levels; ++l) {
+        const std::uint32_t w = std::max(1u, rgba.width >> l), h = std::max(1u, rgba.height >> l);
+        encode_level(from, w, h, high_quality, to, format == model::PixelFormat::Bc3);
+        from += model::texture_level_size(model::PixelFormat::Rgba8, w, h);
+        to += model::texture_level_size(format, w, h);
     }
     return out;
 }

@@ -7,6 +7,7 @@
 #include "oe/codec/legacy/fire.hpp"
 #include "oe/codec/legacy/v3o.hpp"
 #include "oe/codec/legacy/xml.hpp"
+#include "oe/core/parallel.hpp"
 #include "oe/model/vehicle_type.hpp"
 
 #include <algorithm>
@@ -14,6 +15,8 @@
 #include <cmath>
 #include <cstring>
 #include <memory>
+#include <mutex>
+#include <optional>
 #include <string_view>
 #include <unordered_map>
 
@@ -758,6 +761,7 @@ struct ChildProto {
     model::PropertyDocument doc;
     model::UnitPrototype unit;
 };
+// Several threads may share one: what a file gives never depends on who asks first.
 struct ChildCache {
     ChildCache() = default;
     explicit ChildCache(const model::RotorAnimations& clips) : rotor(clips) {}
@@ -767,20 +771,26 @@ struct ChildCache {
         float start = 0, stop = 0;
     };
     std::unordered_map<std::string, Timing> rotors;
+    std::mutex mutex;
 };
 // Attached prototypes one vehicle may hold: a few files that each list many could ask for millions.
 constexpr int kMaxAttached = 1024;
 
 const ChildProto* child_prototype(const FileReader& read, const std::string& file, const std::string& key,
                                   ChildCache& cache) {
-    const auto [it, fresh] = cache.prototypes.try_emplace(key);
-    if (fresh) {
-        if (auto doc = read_prototype_tree(read, file)) {
-            model::UnitPrototype unit = unit_prototype(*doc);
-            it->second = std::make_shared<const ChildProto>(ChildProto{std::move(*doc), std::move(unit)});
+    {
+        const std::scoped_lock lock(cache.mutex);
+        if (const auto it = cache.prototypes.find(key); it != cache.prototypes.end()) {
+            return it->second.get();
         }
     }
-    return it->second.get();
+    std::shared_ptr<const ChildProto> made;
+    if (auto doc = read_prototype_tree(read, file)) {
+        model::UnitPrototype unit = unit_prototype(*doc);
+        made = std::make_shared<const ChildProto>(ChildProto{std::move(*doc), std::move(unit)});
+    }
+    const std::scoped_lock lock(cache.mutex);
+    return cache.prototypes.try_emplace(key, std::move(made)).first->second.get(); // the first one stays
 }
 
 // Rotor clips may live on the aircraft body or a separate animated child.
@@ -810,10 +820,19 @@ void read_rotor_times(const FileReader& read, const model::PropertyNode& proto, 
                       ChildCache& cache) {
     const auto path = proto.get_string("ModelName");
     if (!path || path->empty()) return;
-    const auto [it, fresh] = cache.rotors.try_emplace(lower(*path));
-    if (fresh) it->second = rotor_times(read, *path, cache.rotor);
-    out.rotor_start_seconds = std::max(out.rotor_start_seconds, it->second.start);
-    out.rotor_stop_seconds = std::max(out.rotor_stop_seconds, it->second.stop);
+    const std::string key = lower(*path);
+    std::optional<ChildCache::Timing> timing;
+    {
+        const std::scoped_lock lock(cache.mutex);
+        if (const auto it = cache.rotors.find(key); it != cache.rotors.end()) timing = it->second;
+    }
+    if (!timing) {
+        timing = rotor_times(read, *path, cache.rotor);
+        const std::scoped_lock lock(cache.mutex);
+        cache.rotors.try_emplace(key, *timing);
+    }
+    out.rotor_start_seconds = std::max(out.rotor_start_seconds, timing->start);
+    out.rotor_stop_seconds = std::max(out.rotor_stop_seconds, timing->stop);
 }
 
 // `instantiated`: every attachment on the way here is on at the start.
@@ -945,26 +964,35 @@ unit_prototypes(const FileReader& read, const model::Map& map,
     std::unordered_map<std::string, model::UnitPrototype> out;
     std::unordered_map<std::string, bool> tried;
     ChildCache children(rotor);
+    struct Wanted {
+        std::string key;
+        const std::string* path;
+        bool only_if_relevant;
+        std::optional<model::UnitPrototype> unit;
+    };
+    std::vector<Wanted> wanted; // each once, in the order asked for
     const auto add = [&](const std::string& path, bool only_if_relevant = false) {
         if (path.empty()) {
             return;
         }
         std::string key = lower(path);
-        if (!tried.emplace(key, true).second) {
-            return;
+        if (tried.emplace(key, true).second) {
+            wanted.push_back({std::move(key), &path, only_if_relevant, {}});
         }
-        const auto doc = read_prototype_tree(read, path);
+    };
+    const auto make = [&](Wanted& w) {
+        const auto doc = read_prototype_tree(read, *w.path);
         if (!doc) {
             return;
         }
         model::UnitPrototype u = unit_prototype(*doc);
-        merge_child_unit_prototypes(read, *doc, path, u, children);
-        if (only_if_relevant && u.object_flags == 0 && !u.hydrant && !u.jumppad && u.connectors.empty() &&
+        merge_child_unit_prototypes(read, *doc, *w.path, u, children);
+        if (w.only_if_relevant && u.object_flags == 0 && !u.hydrant && !u.jumppad && u.connectors.empty() &&
             u.doors.empty() && u.animations.empty() && u.surface_terrain.empty()) {
             return; // plain scenery: nothing a unit uses
         }
-        apply_seats(u, seats, key);
-        out.emplace(std::move(key), std::move(u));
+        apply_seats(u, seats, w.key);
+        w.unit = std::move(u);
     };
     for (const auto& o : map.objects) {
         if (o.kind == model::MapObjectKind::Vehicle || o.kind == model::MapObjectKind::Person ||
@@ -987,6 +1015,12 @@ unit_prototypes(const FileReader& read, const model::Map& map,
     }
     for (const auto& path : more) {
         add(path);
+    }
+    parallel_for(wanted.size(), [&](std::size_t i) { make(wanted[i]); }, 8);
+    for (Wanted& w : wanted) {
+        if (w.unit) {
+            out.emplace(std::move(w.key), std::move(*w.unit));
+        }
     }
     return out;
 }

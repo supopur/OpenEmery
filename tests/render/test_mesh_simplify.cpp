@@ -285,3 +285,11 @@ TEST_CASE("mesh simplify: a target stops early and results repeat") {
     CHECK(out.size() / 3 >= 150);
     CHECK(out == simplify(soup.vertices, soup.indices, within(0.3f, 1.0f, 200)));
 }
+
+TEST_CASE("mesh simplify: a call gives the same result whatever ran on the thread before") {
+    const Soup large = grid(32, true, 0.3f), small = cube(4);
+    const auto first = simplify(large.vertices, large.indices, within(0.1f, 1.0f));
+    const auto boxed = simplify(small.vertices, small.indices, within(0.01f));
+    CHECK(simplify(large.vertices, large.indices, within(0.1f, 1.0f)) == first);
+    CHECK(simplify(small.vertices, small.indices, within(0.01f)) == boxed);
+}

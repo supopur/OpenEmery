@@ -53,17 +53,47 @@ void remove_lights_node(model::PropertyDocument& doc) {
     }
 }
 
-Result<model::PropertyDocument> read_legacy(const FileReader& read, const std::string& path) {
+// The file under a legacy name: an `.e4p` (the whole tree), or the baked form a baked mod keeps
+// there (the tree without `<lights>`, and the lamps). Either way a legacy prototype to the engine.
+struct LegacyFile {
+    model::PropertyDocument tree;
+    std::vector<model::Light> lamps;
+    bool baked = false;
+};
+
+Result<LegacyFile> read_legacy(const FileReader& read, const std::string& path) {
     const auto data = read(path);
     if (!data) {
         return make_error(path + ": not found");
+    }
+    LegacyFile out;
+    if (native::is_baked_prototype(*data)) {
+        auto table = native::read_baked_prototype(*data);
+        if (!table) {
+            return make_error(path + ": " + table.error().message);
+        }
+        auto def = native::prototype_from_table(*table);
+        if (!def) {
+            return make_error(path + ": " + def.error().message);
+        }
+        out.tree = std::move(def->tree);
+        out.lamps = std::move(def->lamps);
+        out.baked = true;
+        return out;
     }
     auto doc = read_e4p(*data);
     if (!doc) {
         return make_error(path + ": " + doc.error().message);
     }
-    return doc;
+    if (const model::PropertyNode* proto = doc->root.child("Prototype")) {
+        out.lamps = read_lights(*proto);
+    }
+    out.tree = std::move(*doc);
+    return out;
 }
+
+// The `hide` and `move` entries of a sidecar applied to the lamps (below).
+void apply_sidecar(model::PrototypeDefinition& out, const model::LightSetup& sidecar);
 
 struct Loaded {
     native::Table table; // complete
@@ -129,11 +159,28 @@ Result<Loaded> load_complete(const FileReader& read, const std::string& path, in
         }
     }
     out.file = path;
-    out.table = native::prototype_table(convert_prototype(*doc, path, has_sidecar ? &sidecar : nullptr));
+    model::PrototypeDefinition converted;
+    converted.origin = "legacy:" + path;
+    converted.tree = std::move(doc->tree);
+    converted.lamps = std::move(doc->lamps);
+    if (!doc->baked) {
+        remove_lights_node(converted.tree);
+    }
+    if (has_sidecar) {
+        apply_sidecar(converted, sidecar);
+    }
+    out.table = native::prototype_table(converted);
     return out;
 }
 
 } // namespace
+
+std::vector<std::string> prototype_file_names(const std::string& path) {
+    if (is_native_path(path)) {
+        return {path};
+    }
+    return {native::baked_prototype_path(path), native::native_prototype_path(path), path};
+}
 
 model::PrototypeDefinition convert_prototype(const model::PropertyDocument& doc, const std::string& source,
                                              const model::LightSetup* sidecar) {
@@ -144,10 +191,16 @@ model::PrototypeDefinition convert_prototype(const model::PropertyDocument& doc,
         out.lamps = read_lights(*proto);
     }
     remove_lights_node(out.tree);
-    if (!sidecar) {
-        return out;
+    if (sidecar) {
+        apply_sidecar(out, *sidecar);
     }
-    out.setup = *sidecar;
+    return out;
+}
+
+namespace {
+
+void apply_sidecar(model::PrototypeDefinition& out, const model::LightSetup& sidecar) {
+    out.setup = sidecar;
     model::LightSetup& setup = out.setup;
     // `move`: the lamp's corona somewhere else; `index` counts the lamps of that id in file order.
     std::vector<model::LightMove> kept_moves;
@@ -187,8 +240,9 @@ model::PrototypeDefinition convert_prototype(const model::PropertyDocument& doc,
                !taken.contains(l.id);
     });
     setup.hidden = std::move(kept_hidden);
-    return out;
 }
+
+} // namespace
 
 Result<native::Table> prototype_table_of(const FileReader& read, const std::string& path) {
     std::set<std::string> visited;
@@ -253,10 +307,8 @@ Result<PrototypeSource> read_prototype_source(const FileReader& read, const std:
     if (!doc) {
         return make_error(doc.error().message);
     }
-    if (const model::PropertyNode* proto = doc->root.child("Prototype")) {
-        out.lamps = read_lights(*proto);
-    }
-    out.tree = std::move(*doc);
+    out.lamps = std::move(doc->lamps);
+    out.tree = std::move(doc->tree);
     out.file = path;
     return out;
 }
@@ -264,7 +316,11 @@ Result<PrototypeSource> read_prototype_source(const FileReader& read, const std:
 Result<model::PropertyDocument> read_prototype_tree(const FileReader& read, const std::string& path) {
     if (!is_native_path(path) && !read(native::native_prototype_path(path)) &&
         !read(native::baked_prototype_path(path))) {
-        return read_legacy(read, path);
+        auto doc = read_legacy(read, path);
+        if (!doc) {
+            return doc.error();
+        }
+        return std::move(doc->tree);
     }
     auto source = read_prototype_source(read, path);
     if (!source) {

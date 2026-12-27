@@ -2250,8 +2250,9 @@ void SimView::build_road_overlay(drivers::Renderer& renderer, Scene& scene) {
     const auto texture = [&](const std::string& name) {
         const auto image = loader_->texture("mod:Textures/" + name + ".dds");
         if (image && image->ok()) {
-            const auto handle = image->texture ? renderer.create_texture(*image->texture)
-                                               : renderer.create_texture(*image->image);
+            const auto all = image->texture();
+            const auto handle = all ? renderer.create_texture(*all)
+                                               : renderer.create_texture(image->picture());
             if (handle) return *handle;
         }
         return render::kNoTexture;

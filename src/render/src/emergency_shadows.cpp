@@ -100,9 +100,12 @@ void EmergencyShadows::add_faces(InstanceSet& instances, std::uint32_t slot, Vec
     // Visit the sorted casters once per vehicle. Each list grows only to its own high-water mark.
     // A sphere can pass the far plane by its radius and a 45-degree side by another sqrt(2)
     // radii. Round up for the broad test, then keep the exact face tests, including overlaps.
-    instances.for_each(filter, [&](std::uint32_t mesh, const GpuInstance& g, const Vec4& s) {
+    const auto reaches = [&](const Vec4& s) {
         const float reach = kFar + 3 * s.w;
-        if (std::abs(s.x - origin.x) > reach || std::abs(s.y - origin.y) > reach) {
+        return std::abs(s.x - origin.x) <= reach && std::abs(s.y - origin.y) <= reach;
+    };
+    instances.for_each_near(filter, reaches, [&](std::uint32_t mesh, const GpuInstance& g, const Vec4& s) {
+        if (!reaches(s)) {
             return;
         }
         for (std::size_t face = 0; face < faces.size(); ++face) {
@@ -195,7 +198,11 @@ const EmergencyShadowFrame& EmergencyShadows::prepare(InstanceSet& instances, Li
             signature = 1;
             CullFilter filter = casters(c, object);
             filter.statics = false;
-            instances.for_each(filter, [&](std::uint32_t mesh, const GpuInstance& g, const Vec4& sphere) {
+            const auto near = [&](const Vec4& s) {
+                return std::abs(s.x - c.origin.x) <= kAround + s.w && std::abs(s.y - c.origin.y) <= kAround + s.w;
+            };
+            instances.for_each_near(filter, near, [&](std::uint32_t mesh, const GpuInstance& g,
+                                                      const Vec4& sphere) {
                 if (std::abs(sphere.x - c.origin.x) > kAround || std::abs(sphere.y - c.origin.y) > kAround) {
                     return;
                 }

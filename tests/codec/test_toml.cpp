@@ -73,3 +73,39 @@ TEST_CASE("toml reader: errors, not crashes") {
     REQUIRE_FALSE(error.ok());
     CHECK(error.error().message.starts_with("line "));
 }
+
+TEST_CASE("binary tables: exact round trip, and damaged data is refused") {
+    using namespace oe;
+    codec::native::Table inner;
+    inner.set("text", "Hradec Kr\xc3\xa1lov\xc3\xa9");
+    inner.set("on", true);
+    codec::native::Table root;
+    root.set("number", std::int64_t{-9007199254740993});
+    root.set("real", 0.1);
+    root.set("list", codec::native::Array{1, 2.5, "x", codec::native::Array{}, inner});
+    root.set("table", inner);
+    const Bytes data = codec::native::write_table_binary(root);
+    CHECK(codec::native::is_table_binary(data));
+    const auto back = codec::native::read_table_binary(data);
+    REQUIRE(back);
+    CHECK(*back == root);
+    const auto either = codec::native::read_table(data);
+    REQUIRE(either);
+    CHECK(*either == root);
+    const std::string text = codec::native::write_toml(root);
+    const auto from_text = codec::native::read_table(
+        ByteView(reinterpret_cast<const std::uint8_t*>(text.data()), text.size()));
+    REQUIRE(from_text);
+    CHECK(*from_text == root);
+
+    for (std::size_t n = 0; n < data.size(); ++n) {
+        CHECK_FALSE(codec::native::read_table_binary(ByteView(data).first(n)));
+    }
+    for (std::size_t i = 0; i < data.size(); ++i) { // any byte may be wrong: an error or a table, no crash
+        for (const std::uint8_t wrong : {std::uint8_t{0}, std::uint8_t{0x7f}, std::uint8_t{0xff}}) {
+            Bytes bad = data;
+            bad[i] = wrong;
+            (void)codec::native::read_table_binary(bad);
+        }
+    }
+}

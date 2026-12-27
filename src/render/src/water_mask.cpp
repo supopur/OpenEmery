@@ -6,13 +6,15 @@ namespace oe::render {
 
 std::optional<WaterMask> build_water_mask(const model::Map& map) {
     const model::Heightfield& hf = map.terrain;
-    if (map.cell_grid.size() != 256u * 256u || hf.width < 2 || hf.height < 2 || !(hf.spacing > 0.0f) ||
+    const model::GridSize cells = model::cell_grid_size(map);
+    if (!cells.count() || hf.width < 2 || hf.height < 2 || !(hf.spacing > 0.0f) ||
         std::none_of(map.cell_grid.begin(), map.cell_grid.end(),
                      [](std::uint8_t v) { return v == kAreaGridWater; })) {
         return std::nullopt;
     }
     WaterMask m;
-    m.width = m.height = 256;
+    m.width = cells.x;
+    m.height = cells.y;
     m.origin_x = hf.origin.x;
     m.origin_y = hf.origin.y;
     m.size_x = static_cast<float>(hf.width - 1) * hf.spacing; // as sim::NavGrid reads the grid

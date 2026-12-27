@@ -855,6 +855,52 @@ one thread for everything; one draw call per object, several times per object
 for the multi-pass effects in `shader.vsf` (e.g. "2 pass Shadows"); no instancing;
 scripts interpreted by CINT; skinning probably on the CPU.
 
+## Loading an unbaked mod folder
+
+What the load of a map does to stay short; none of it changes the result.
+
+- PNGs of 8 bits, not interlaced, are inflated with zlib and unfiltered with loops per pixel size
+  (`codec::image::read_png_fast`); everything else goes to stb_image.
+- Mip chains (`render::with_mips`) are filtered row by row, level 0 copied without zeroing first.
+- Levels of detail: one collapse per vertex and level, the loose pieces of foliage found once for
+  all levels, and the simplifier's scratch kept per thread.
+- A folder is indexed without resolving every file's path (only links are resolved), its
+  subfolders in parallel; files are read with one open, one size query and one read.
+- UTF-8 `.v3o` files are parsed where they lie, without a converted copy.
+- The server reads vehicle sizes, fire and unit prototypes and collision shapes in parallel and enters
+  the results in the old order, so the simulation starts in the same state.
+- Large texture levels are not kept (presentation.md "Texture streaming").
+
+Free play start with server, scripts and navigation, up to the finished picture (`oe-viewer --sim
+--screenshot`, Release, MacBook with 4 + 6 cores and 16 GB, 2026-12-27, files in the system's cache;
+ranges are repeated runs):
+
+| Start | Before | After |
+|---|---|---|
+| BFERF free play, folder | 2.6 to 3.0 s | 2.0 to 2.4 s |
+| BFERF free play, `.oemod` | | 1.6 to 2.1 s |
+| Base game mission `m05` | 0.5 s | 0.4 to 0.5 s |
+
+Without the simulation the BFERF map loads in 1.9 to 2.3 s from the folder (peak memory 5.9 to 7.0 GB,
+9.7 GB before the large levels were dropped) and in 0.4 to 0.6 s from a `.oemod` (3.3 to 4.4 GB; 1.5 to 1.7 s
+when the file is not in the system's cache). What is left of a start is mostly the server: the mod's
+`OnLoad` (BFERF 0.2 to 0.5 s) and the navigation mesh (about 0.2 s).
+
+## Large maps
+
+Goal: 8 times the usual area. Test map: `oe-tool map-tile` lays copies of a map side by side
+(`oe-tool map-tile --base <Data> --mod <mod> --out <folder> <map> 4 2`). BFERF free play, same laptop,
+2026-12-27:
+
+| | Usual size | 8 times |
+|---|---|---|
+| Load without simulation | 1.9 to 2.3 s | 6.9 s |
+| Frame rate (benchmark, camera circling) | 69 to 101 fps | 101 fps |
+| `oe-sim bench`, per tick | 20.5 ms | 151 ms |
+
+Culling the usual map fell from 0.409 to 0.209 ms a frame with the instance grid. **The simulation is not
+ready for a full 8x map**: a tick costs about 7 times as much with 8 times the objects and traffic.
+
 ## Rules
 
 ### Build and test time

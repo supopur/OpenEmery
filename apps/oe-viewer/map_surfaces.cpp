@@ -166,7 +166,7 @@ float srgb_to_linear(float c) {
 // texture's hue where it has one, a natural river green-blue where it is nearly grey
 // (the dark liquids), at the body luminance kWaterBodyLuminance.
 Vec4 water_tint(const CpuTexture& t) {
-    model::Image img = t.image ? *t.image : t.texture ? render::decode_texture(*t.texture) : model::Image{};
+    model::Image img = t.picture();
     if (img.rgba.empty()) {
         return {1, 1, 1, 1};
     }

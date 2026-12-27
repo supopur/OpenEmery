@@ -31,6 +31,11 @@ class AreaTool {
     enum class HeaderKind { Entry, Exit, Camera, Start };
     void begin_header(HeaderKind kind);
     bool drawing() const { return drawing_.has_value(); }
+    // The kind being drawn; nothing for a part of the header.
+    std::optional<model::MapEntityKind> drawn_kind() const {
+        return drawing_ && !drawing_->header ? std::optional(drawing_->kind) : std::nullopt;
+    }
+    bool has_points() const { return drawing_ && !drawing_->points.empty(); }
     // One frame of the viewport while drawing: the pointer, whether it clicked or right-clicked.
     // `keep`: a point-like element stays in the tool for the next one (Shift).
     void draw_frame(Vec2 mouse, Vec2 size, bool hovered, bool clicked, bool right_clicked, bool invert_snap,

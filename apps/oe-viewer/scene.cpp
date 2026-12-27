@@ -7,6 +7,7 @@
 #include "oe/codec/native/prototype.hpp"
 #include "oe/codec/native/baked.hpp"
 #include "oe/codec/legacy/e4m.hpp"
+#include "oe/render/floor_tiles.hpp"
 #include "oe/render/daylight.hpp"
 #include "oe/render/script_camera.hpp"
 #include "oe/render/math.hpp"
@@ -96,7 +97,7 @@ std::vector<render::RayMaterialSource> ray_materials(const CpuModel& model) {
         if (!t) {
             source.average = Vec3{1, 1, 1}; // the material's colour alone
         } else {
-            source.texture = t->texture.get();
+            source.texture = t->pixels ? t->pixels->small().get() : nullptr; // enough for a ray, always there
             source.image = t->image ? &*t->image : nullptr;
         }
         materials.push_back(source);
@@ -158,7 +159,7 @@ void load_daylight(AssetLoader& loader, const std::string& name, Scene& scene) {
         loader.warn("time gradient not found: " + name);
         return;
     }
-    scene.time_gradient = texture->image ? *texture->image : render::decode_texture(*texture->texture);
+    scene.time_gradient = texture->picture();
     scene.day_cycle = render::day_cycle(*scene.time_gradient);
     scene.sun_cycle = render::sun_cycle(*scene.time_gradient);
 }
@@ -909,15 +910,48 @@ Result<void> MapStream::start(AssetLoader& loader, GpuAssets& gpu, drivers::Rend
     scene.look.load(loader, renderer, path);
 
     // Terrain: one mesh per chunk, textured with its floor texture tile.
-    constexpr std::size_t side = 16;
-    auto chunks = render::build_terrain(map->terrain, side);
+    const model::GridSize grid = model::terrain_chunks(map->terrain);
+    auto chunks = render::build_terrain(map->terrain, grid);
     if (!chunks) {
-        return make_error("the terrain cannot be split into 16 x 16 chunks");
+        return make_error("the terrain cannot be split into " + std::to_string(grid.x) + " x " +
+                          std::to_string(grid.y) + " chunks");
     }
     std::vector<std::uint32_t> tiles;
     std::vector<std::int32_t> chunk_tiles;
     std::vector<std::shared_ptr<const model::Image>> ray_tiles; // as `tiles`, for ray tracing
     const auto use = [&](const model::TerrainTexture& texture) {
+        // Each chunk's picture with a border of its neighbours' texels and mip levels of its own, so that
+        // filtering runs across the chunks. Streamed: far ground keeps only its small levels on the GPU.
+        if (texture.chunks == grid) {
+            auto set = render::build_floor_tiles(texture.tiles, texture.chunk_tiles, grid.x, grid.y, 0);
+            if (set) {
+                std::vector<std::shared_ptr<const model::Texture>> shared;
+                shared.reserve(set->tiles.size());
+                for (auto& tile : set->tiles) {
+                    shared.push_back(std::make_shared<const model::Texture>(std::move(tile)));
+                }
+                bool whole = true;
+                for (const auto& tile : shared) {
+                    auto handle = renderer.create_streamed_texture(render::keep_texture(tile));
+                    whole = whole && handle.ok();
+                    tiles.push_back(handle ? *handle : gpu.checker_texture());
+                    ray_tiles.push_back(ray_tile(*tile));
+                }
+                if (whole) {
+                    chunk_tiles.assign(grid.count(), -1);
+                    for (std::size_t c = 0; c < grid.count(); ++c) {
+                        if (set->chunk_tile[c] != render::kNoFloorTile) {
+                            chunk_tiles[c] = static_cast<std::int32_t>(set->chunk_tile[c]);
+                        }
+                    }
+                    scene.ground_uv_scale = set->uv_scale;
+                    scene.ground_uv_offset = set->uv_offset;
+                    return;
+                }
+                tiles.clear(); // no block compression here: the old way decodes the tiles
+                ray_tiles.clear();
+            }
+        }
         for (const auto& tile : texture.tiles) {
             // A tile with its own mip levels (a native floor, D-127) goes to the GPU as it is, still
             // block-compressed. A legacy tile has none: it is decoded so that the GPU builds them.
@@ -930,7 +964,13 @@ Result<void> MapStream::start(AssetLoader& loader, GpuAssets& gpu, drivers::Rend
             }
             tiles.push_back(handle ? *handle : gpu.checker_texture());
         }
-        chunk_tiles.assign(texture.chunk_tiles.begin(), texture.chunk_tiles.end());
+        // A floor made for another size than the terrain's lies at its first chunk, the north-west corner.
+        chunk_tiles.assign(grid.count(), -1);
+        for (std::uint32_t y = 0; y < std::min(grid.y, texture.chunks.y); ++y) {
+            for (std::uint32_t x = 0; x < std::min(grid.x, texture.chunks.x); ++x) {
+                chunk_tiles[std::size_t{y} * grid.x + x] = texture.chunk_tiles[std::size_t{y} * texture.chunks.x + x];
+            }
+        }
         for (const auto& tile : texture.tiles) {
             ray_tiles.push_back(ray_tile(tile));
         }
@@ -947,8 +987,9 @@ Result<void> MapStream::start(AssetLoader& loader, GpuAssets& gpu, drivers::Rend
         maps = gpu.material_maps(path + ".materials/" + std::to_string(c));
         if (maps.surface == render::kNoTexture && maps.response == render::kNoTexture) {
             maps = floor_maps;
-            constexpr float step = 1.0f / side;
-            maps.uv = {step, step, static_cast<float>(c % side) * step, static_cast<float>(c / side) * step};
+            const float step_x = 1.0f / static_cast<float>(grid.x), step_y = 1.0f / static_cast<float>(grid.y);
+            maps.uv = {step_x, step_y, static_cast<float>(c % grid.x) * step_x,
+                       static_cast<float>(c / grid.x) * step_y}; // NOLINT(bugprone-integer-division)
             maps.clamp_uv = true;
         }
         chunk.materials[0].texture = gpu.checker_texture();
@@ -960,6 +1001,16 @@ Result<void> MapStream::start(AssetLoader& loader, GpuAssets& gpu, drivers::Rend
         if (c < chunk_tiles.size() && chunk_tiles[c] >= 0 &&
             static_cast<std::size_t>(chunk_tiles[c]) < tiles.size()) {
             chunk.materials[0].texture = tiles[static_cast<std::size_t>(chunk_tiles[c])];
+            chunk.materials[0].clamp_texture = true;
+            const float s = scene.ground_uv_scale, o = scene.ground_uv_offset;
+            for (auto& v : chunk.vertices) {
+                v.uv = {v.uv.x * s + o, v.uv.y * s + o};
+            }
+            // The material maps lie on the chunk itself, without the border.
+            maps.uv.x /= s;
+            maps.uv.y /= s;
+            maps.uv.z -= maps.uv.x * o;
+            maps.uv.w -= maps.uv.y * o;
         }
         if (auto mesh = renderer.create_mesh(chunk, view.editable_surfaces)) {
             const auto instance = scene.instances.add(*mesh, Mat4{}, chunk.bounds);

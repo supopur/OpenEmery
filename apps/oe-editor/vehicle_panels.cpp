@@ -663,7 +663,7 @@ void LightTools::vehicle_root() {
     if (kind == editor::PrototypeKind::Vehicle) {
         const auto count = [&](const char* label, const char* key) {
             int n = root->get_int(key).value_or(0);
-            if (ImGui::InputInt(label, &n)) {
+            if (ImGui::InputInt(prop(label), &n)) {
                 root->set(key, std::max(n, 0));
             }
         };
@@ -672,7 +672,7 @@ void LightTools::vehicle_root() {
         ImGui::SetItemTooltip("The vehicle catalogue can supply a capacity when this is zero.");
     }
     bool collision = root->get_int("Collision").value_or(1) != 0;
-    if (ImGui::Checkbox("Collision", &collision)) {
+    if (ImGui::Checkbox(prop("Collision"), &collision)) {
         root->set("Collision", collision ? 1 : 0);
     }
     prototype_fields(edit, kind);
@@ -699,23 +699,24 @@ void LightTools::vehicle_root() {
             auto& entries = commands->children;
             for (std::size_t i = 0; i < entries.size(); ++i) {
                 ImGui::PushID(static_cast<int>(i));
-                const bool remove = ImGui::SmallButton("x");
-                ImGui::SameLine();
-                ImGui::BeginDisabled(i == 0);
-                const bool up = ImGui::SmallButton("Up");
-                ImGui::EndDisabled();
-                ImGui::SameLine();
                 const auto command = entries[i].get_string("name").value_or("(unknown)");
                 const auto folded = vfs::fold_case(command);
                 const bool missing =
                     std::none_of(command_choices_.begin(), command_choices_.end(),
                                  [&](const auto& candidate) { return vfs::fold_case(candidate) == folded; });
+                ImGui::BeginDisabled(i == 0);
+                const bool up = ImGui::ArrowButton("up", ImGuiDir_Up);
+                ImGui::EndDisabled();
+                tip("Earlier in the unit's buttons");
+                ImGui::SameLine();
+                ImGui::AlignTextToFramePadding();
                 ImGui::TextUnformatted(command.c_str());
                 if (missing) {
                     ImGui::SameLine();
                     ImGui::TextDisabled("?");
                     ImGui::SetItemTooltip("No matching command declaration found in the mounted scripts.");
                 }
+                const bool remove = remove_button("Remove this command");
                 ImGui::PopID();
                 if (remove) {
                     VehicleEdit::erase(*commands, i);
@@ -746,19 +747,23 @@ void LightTools::vehicle_inspector() {
         return;
     }
     ImGui::SeparatorText(part_group_.c_str());
-    if (ImGui::Button("Duplicate")) {
-        vehicle_action(Action::Duplicate);
+    const auto pressed = button_row({{"Duplicate", nullptr, "vehicle.duplicate"},
+                                     {place_part_ ? "Cancel" : "Place", "Click its place on the model", "vehicle.place"},
+                                     {"Replace", "Another prototype in its place", "vehicle.replace"},
+                                     {"Remove", nullptr, "vehicle.remove", true, true}});
+    if (pressed == 0 || pressed == 3) {
+        vehicle_action(pressed == 0 ? Action::Duplicate : Action::Delete);
         return;
     }
-    ui_mark("vehicle.duplicate");
-    ImGui::SameLine();
-    if (ImGui::Button("Remove")) {
-        vehicle_action(Action::Delete);
-        return;
+    if (pressed == 1) {
+        place_part_ = !place_part_;
     }
-    ui_mark("vehicle.remove");
+    if (pressed == 2) {
+        ImGui::OpenPopup("replace");
+    }
     const auto file_path = node->get_string("Filename").value_or("");
-    ImGui::TextWrapped("%s", file_path.c_str());
+    prop_text("Prototype", file_path.substr(file_path.find_last_of("/\\:") + 1).c_str());
+    tip(file_path.c_str());
     const auto& files = view_.loader().vfs();
     if (prototype_key(file_path) == prototype_key(target_)) {
         ImGui::TextDisabled("This part references its own prototype.");
@@ -766,9 +771,6 @@ void LightTools::vehicle_inspector() {
         ImGui::TextDisabled("This part creates an indirect child cycle.");
     } else if (!files.exists(file_path) && !files.exists(editor::prototype_file_path(file_path))) {
         ImGui::TextDisabled("Missing prototype. Choose a replacement.");
-    }
-    if (ImGui::Button("Replace prototype")) {
-        ImGui::OpenPopup("replace");
     }
     if (ImGui::BeginPopup("replace")) {
         if (auto file = choose_prototype(); !file.empty()) {
@@ -780,65 +782,55 @@ void LightTools::vehicle_inspector() {
     if (text_field("Name", name)) {
         node->set("Name", name);
     }
-    if (ImGui::Button(place_part_ ? "Cancel placement" : "Place on model")) {
-        place_part_ = !place_part_;
-    }
-    ui_mark("vehicle.place");
     if (moving_part_) {
         *node = *moving_part_;
     }
     const auto point = position_of(*node);
     constexpr float units = model::kUnitsPerMetre;
     float xyz[]{point.x / units, point.y / units, point.z / units};
-    if (ImGui::DragFloat3("XYZ (m)", xyz, 0.001f)) {
+    if (ImGui::DragFloat3(prop("Position"), xyz, 0.001f, 0, 0, "%.3f")) {
         move_to(*node, {xyz[0] * units, xyz[1] * units, xyz[2] * units});
     }
     ui_mark("vehicle.xyz");
     const auto scale = assets::child_scale(*node);
     float factors[]{scale.x, scale.y, scale.z};
-    if (ImGui::DragFloat3("Scale", factors, 0.01f, 0.01f, 100, "%.3f", ImGuiSliderFlags_AlwaysClamp)) {
+    if (ImGui::DragFloat3(prop("Scale"), factors, 0.01f, 0.01f, 100, "%.3f", ImGuiSliderFlags_AlwaysClamp)) {
         set_scale(*node, {factors[0], factors[1], factors[2]});
     }
-    ImGui::DragFloat("Step (deg)", &turn_degrees_, 0.25f, 0.01f, 180);
-    for (std::size_t i = 0; i < 3; ++i) {
-        const std::string axis(1, "XYZ"[i]);
-        if (i) {
-            ImGui::SameLine();
-        }
-        if (ImGui::SmallButton(("-" + axis).c_str())) {
-            rotate_by(*node, i, -turn_degrees_);
-        }
-        ImGui::SameLine();
-        if (ImGui::SmallButton(("+" + axis).c_str())) {
-            rotate_by(*node, i, turn_degrees_);
-        }
-        ui_mark("vehicle.rotate." + axis);
+    // Turns by steps about the part's own axes: the file holds a matrix, which has no angles to show.
+    ImGui::DragFloat(prop("Turn by"), &turn_degrees_, 0.25f, 0.01f, 180, "%.4g deg");
+    tip("The step of the buttons below");
+    const int turn = button_row({{"-X", nullptr}, {"+X", nullptr, "vehicle.rotate.X"},
+                                 {"-Y", nullptr}, {"+Y", nullptr, "vehicle.rotate.Y"},
+                                 {"-Z", nullptr}, {"+Z", nullptr, "vehicle.rotate.Z"}});
+    if (turn >= 0) {
+        rotate_by(*node, static_cast<std::size_t>(turn / 2), turn % 2 == 0 ? -turn_degrees_ : turn_degrees_);
     }
-    if (ImGui::SmallButton("Reset orientation")) {
+    if (wide_button("Reset rotation")) {
         node->set("Rotation", std::string("1 0 0 0 1 0 0 0 1"));
     }
     const auto flag = [](PropertyNode& n, const char* key, const char* label, int initial) {
         bool on = n.get_int(key).value_or(initial) != 0;
-        if (ImGui::Checkbox(label, &on)) {
+        if (ImGui::Checkbox(prop(label), &on)) {
             n.set(key, on ? 1 : 0);
         }
     };
     if (part_group_ == "Doors") { // the preview only: nothing of it is saved
         const std::string door = door_key(*node);
         float open = door_phase_.contains(door) ? door_phase_[door] : 0.0f;
-        if (ImGui::SliderFloat("Preview open", &open, 0.0f, 1.0f, "%.2f")) {
+        if (ImGui::SliderFloat(prop("Preview open"), &open, 0.0f, 1.0f, "%.2f")) {
             door_phase_[door] = door_goal_[door] = open;
             redraw_model();
         }
         ui_mark("vehicle.door_open");
     }
     if (part_group_ == "Children") {
-        flag(*node, "Instantiate", "Enabled on map by default", 1);
+        flag(*node, "Instantiate", "On at start", 1);
     }
     for (auto& detail : node->children) {
         if (detail.name == "Door") {
             int role = detail.get_int("ActionType").value_or(0);
-            if (ImGui::Combo("Door use", &role, "Unspecified\0Equipment\0Passenger\0Special / loading\0")) {
+            if (ImGui::Combo(prop("Door use"), &role, "Unspecified\0Equipment\0Passenger\0Special / loading\0")) {
                 detail.set("ActionType", role);
             }
             flag(detail, "Entrance", "Entrance", 0);

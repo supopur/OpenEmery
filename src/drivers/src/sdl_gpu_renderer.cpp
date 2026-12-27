@@ -337,13 +337,14 @@ struct GpuMesh {
 // A texture of which only some levels are on the GPU (create_streamed_texture).
 struct StreamedTexture {
     std::uint32_t handle = 0;
-    std::shared_ptr<const model::Texture> source;
+    std::shared_ptr<render::TextureSource> source;
     SDL_GPUTextureFormat format = SDL_GPU_TEXTUREFORMAT_INVALID;
     std::uint32_t resident = 0; // the largest level on the GPU
     std::uint32_t lowest = 0;   // the level it starts with and goes back to
     std::uint32_t wanted = 0;   // the largest level a frame asked for, this frame
     std::uint64_t used = 0;     // the last frame that drew it
     std::uint64_t bytes = 0;    // of the resident levels
+    bool fetching = false;      // asked the source for its large levels
 };
 
 // The answer of a folder dialog, which may come on another thread.
@@ -466,7 +467,7 @@ class SdlGpuRenderer final : public Renderer {
         }
     }
     void destroy_texture(std::uint32_t texture) override;
-    Result<std::uint32_t> create_streamed_texture(std::shared_ptr<const model::Texture> texture) override;
+    Result<std::uint32_t> create_streamed_texture(std::shared_ptr<render::TextureSource> source) override;
     std::uint64_t stream_ui_image(std::uint32_t handle) const override {
         return handle < textures_.size() ? reinterpret_cast<std::uintptr_t>(textures_[handle]) : 0;
     }
@@ -710,6 +711,8 @@ class SdlGpuRenderer final : public Renderer {
     bool ui_uploaded_ = false; // this frame's interface is in the buffers
     SDL_GPUSampler* sampler_ = nullptr;
     SDL_GPUSampler* detail_sampler_ = nullptr;
+    SDL_GPUSampler* tile_sampler_ = nullptr;        // as sampler_, clamped (Material::clamp_texture)
+    SDL_GPUSampler* detail_tile_sampler_ = nullptr; // as detail_sampler_, clamped
     SDL_GPUSamplerCreateInfo material_sampler_info_{};
     DetailDebug::Sampling applied_sampling_;
     SDL_GPUSampler* frame_sampler_ = nullptr;
@@ -734,7 +737,8 @@ class SdlGpuRenderer final : public Renderer {
     std::uint64_t stream_frame_ = 0;
     void stream_textures(const render::FrameParams& frame, const render::DrawList& list, std::uint32_t height,
                          std::uint64_t upload_limit);
-    bool set_resident(StreamedTexture& s, std::uint32_t level);
+    bool set_resident(StreamedTexture& s, std::uint32_t level, bool wait);
+    std::optional<std::uint32_t> shrink_texture(const StreamedTexture& s, std::uint32_t level);
     std::size_t own_textures_ = 0;          // the renderer's own come first and stay
     // Textures whose pixels change (create_stream_texture): each has a transfer buffer of one picture,
     // filled by update_stream_texture() and copied to the texture at the start of the next frame.
@@ -899,7 +903,7 @@ SdlGpuRenderer::~SdlGpuRenderer() {
         }
         release_core_pipelines();
         if (particle_pipeline_) SDL_ReleaseGPUGraphicsPipeline(device_, particle_pipeline_);
-        for (auto* s : {detail_sampler_, sampler_, frame_sampler_, shadow_wrap_, shadow_clamp_, clamp_linear_, weather_wrap_}) {
+        for (auto* s : {detail_sampler_, detail_tile_sampler_, sampler_, tile_sampler_, frame_sampler_, shadow_wrap_, shadow_clamp_, clamp_linear_, weather_wrap_}) {
             if (s) {
                 SDL_ReleaseGPUSampler(device_, s);
             }
@@ -1019,6 +1023,8 @@ Result<void> SdlGpuRenderer::init(const RendererConfig& config) {
     si.max_anisotropy = 8;
     material_sampler_info_ = si;
     sampler_ = SDL_CreateGPUSampler(device_, &si);
+    si.address_mode_u = si.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+    tile_sampler_ = SDL_CreateGPUSampler(device_, &si);
     SDL_GPUSamplerCreateInfo fi{};
     fi.min_filter = SDL_GPU_FILTER_NEAREST;
     fi.mag_filter = SDL_GPU_FILTER_NEAREST;
@@ -1045,7 +1051,7 @@ Result<void> SdlGpuRenderer::init(const RendererConfig& config) {
     SDL_GPUSamplerCreateInfo wi = li;
     wi.address_mode_u = wi.address_mode_v = wi.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_REPEAT;
     weather_wrap_ = SDL_CreateGPUSampler(device_, &wi);
-    if (!sampler_ || !frame_sampler_ || !shadow_wrap_ || !shadow_clamp_ || !clamp_linear_ || !weather_wrap_) {
+    if (!sampler_ || !tile_sampler_ || !frame_sampler_ || !shadow_wrap_ || !shadow_clamp_ || !clamp_linear_ || !weather_wrap_) {
         return make_error(sdl_error("SDL_CreateGPUSampler"));
     }
     if (auto r = gpu_bloom_.create(device_, clamp_linear_); !r) {
@@ -1212,10 +1218,11 @@ Result<void> SdlGpuRenderer::set_terrain_heights(const render::HeightTexture& h)
         return make_error("the GPU cannot sample 16-bit height textures");
     }
     model::Texture t{model::PixelFormat::R16, h.width, h.height, {}};
-    t.data.resize(h.values.size() * 2);
+    Bytes& texels = t.data.edit();
+    texels.resize(h.values.size() * 2);
     for (std::size_t i = 0; i < h.values.size(); ++i) {
-        t.data[i * 2] = static_cast<std::uint8_t>(h.values[i] & 0xff);
-        t.data[i * 2 + 1] = static_cast<std::uint8_t>(h.values[i] >> 8);
+        texels[i * 2] = static_cast<std::uint8_t>(h.values[i] & 0xff);
+        texels[i * 2 + 1] = static_cast<std::uint8_t>(h.values[i] >> 8);
     }
     auto handle = upload_texture(t, SDL_GPU_TEXTUREFORMAT_R16_UNORM, 1, SDL_GPU_TEXTUREUSAGE_SAMPLER);
     if (!handle) {
@@ -1961,7 +1968,18 @@ void SdlGpuRenderer::poll_input(InputFrame& input) {
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
         if (debug_ui_enabled_ && debug_ui_visible_) {
-            ImGui_ImplSDL3_ProcessEvent(&e);
+            // Dear ImGui knows + and - by their place on a US keyboard; on others they lie elsewhere
+            // (Czech, German), and then count as the numpad's.
+            SDL_Event seen = e;
+            if ((e.type == SDL_EVENT_KEY_DOWN || e.type == SDL_EVENT_KEY_UP) &&
+                e.key.scancode != SDL_SCANCODE_EQUALS && e.key.scancode != SDL_SCANCODE_MINUS) {
+                if (e.key.key == SDLK_PLUS) {
+                    seen.key.key = SDLK_KP_PLUS, seen.key.scancode = SDL_SCANCODE_KP_PLUS;
+                } else if (e.key.key == SDLK_MINUS) {
+                    seen.key.key = SDLK_KP_MINUS, seen.key.scancode = SDL_SCANCODE_KP_MINUS;
+                }
+            }
+            ImGui_ImplSDL3_ProcessEvent(&seen);
         }
         switch (e.type) {
         case SDL_EVENT_QUIT:
@@ -2226,72 +2244,39 @@ Result<void> SdlGpuRenderer::flush_uploads() {
 
 namespace {
 
-// The levels of `texture` from `first` on, as a texture of their own.
-model::Texture levels_from(const model::Texture& texture, std::uint32_t first) {
-    std::size_t skip = 0, total = 0;
-    for (std::uint32_t l = 0; l < texture.mip_levels; ++l) {
-        const std::size_t n = model::texture_level_size(texture.format, std::max(1u, texture.width >> l),
-                                                        std::max(1u, texture.height >> l));
-        (l < first ? skip : total) += n;
-    }
-    model::Texture out{texture.format, std::max(1u, texture.width >> first),
-                       std::max(1u, texture.height >> first), {}, texture.mip_levels - first};
-    if (skip + total <= texture.data.size()) {
-        const auto begin = texture.data.begin() + static_cast<std::ptrdiff_t>(skip);
-        out.data.assign(begin, begin + static_cast<std::ptrdiff_t>(total));
-    }
-    return out;
-}
-
-// Block-compressed levels must stay whole blocks.
-std::uint32_t usable_level(const model::Texture& texture, std::uint32_t level) {
-    level = std::min(level, texture.mip_levels - 1);
-    if (texture.format != model::PixelFormat::Rgba8) {
-        while (level > 0 && (((texture.width >> level) % 4) != 0 || ((texture.height >> level) % 4) != 0)) {
-            --level;
-        }
-    }
-    return level;
-}
-
-std::uint64_t level_bytes(const model::Texture& texture, std::uint32_t first) {
-    std::uint64_t total = 0;
-    for (std::uint32_t l = first; l < texture.mip_levels; ++l) {
-        total += model::texture_level_size(texture.format, std::max(1u, texture.width >> l),
-                                           std::max(1u, texture.height >> l));
-    }
-    return total;
-}
-
 constexpr std::uint32_t kStreamFrom = 256; // smaller textures stay whole
 constexpr std::uint32_t kStreamStart = 64; // the size a streamed texture starts with
 
 } // namespace
 
-Result<std::uint32_t> SdlGpuRenderer::create_streamed_texture(std::shared_ptr<const model::Texture> texture) {
-    const std::uint32_t size = std::max(texture->width, texture->height);
-    if (size < kStreamFrom || texture->mip_levels < 2 ||
-        level_bytes(*texture, 0) > texture->data.size()) {
-        return create_texture(*texture, true);
+Result<std::uint32_t> SdlGpuRenderer::create_streamed_texture(std::shared_ptr<render::TextureSource> source) {
+    const model::Texture& shape = source->shape();
+    const std::uint32_t size = std::max(shape.width, shape.height);
+    const auto small = source->small();
+    if (size < kStreamFrom || shape.mip_levels < 2 || !small ||
+        render::texture_bytes_from(*small, 0) > small->data.size()) {
+        const auto all = source->fetch(true);
+        return all ? create_texture(*all, true) : Result<std::uint32_t>(make_error("texture cannot be read"));
     }
     std::uint32_t start = 0;
     while ((size >> start) > kStreamStart) {
         ++start;
     }
-    start = usable_level(*texture, start);
-    auto handle = create_texture(levels_from(*texture, start), true);
+    const std::uint32_t kept = shape.mip_levels - small->mip_levels; // the first level always in memory
+    start = std::max(render::usable_texture_level(shape, start), kept);
+    auto handle = create_texture(render::texture_from_level(small, start - kept), true);
     if (!handle) {
         return handle;
     }
     StreamedTexture s;
     s.handle = *handle;
-    s.format = texture->format == model::PixelFormat::Rgba8  ? SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB
-               : texture->format == model::PixelFormat::Bc1 ? SDL_GPU_TEXTUREFORMAT_BC1_RGBA_UNORM_SRGB
-               : texture->format == model::PixelFormat::Bc2 ? SDL_GPU_TEXTUREFORMAT_BC2_RGBA_UNORM_SRGB
+    s.format = shape.format == model::PixelFormat::Rgba8  ? SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB
+               : shape.format == model::PixelFormat::Bc1 ? SDL_GPU_TEXTUREFORMAT_BC1_RGBA_UNORM_SRGB
+               : shape.format == model::PixelFormat::Bc2 ? SDL_GPU_TEXTUREFORMAT_BC2_RGBA_UNORM_SRGB
                                                             : SDL_GPU_TEXTUREFORMAT_BC3_RGBA_UNORM_SRGB;
     s.resident = s.lowest = s.wanted = start;
-    s.bytes = level_bytes(*texture, start);
-    s.source = std::move(texture);
+    s.bytes = render::texture_bytes_from(shape, start);
+    s.source = std::move(source);
     streamed_bytes_ += s.bytes;
     if (streamed_of_.size() <= *handle) {
         streamed_of_.resize(*handle + 1, -1);
@@ -2301,10 +2286,57 @@ Result<std::uint32_t> SdlGpuRenderer::create_streamed_texture(std::shared_ptr<co
     return handle;
 }
 
+// A new texture with the levels of `s` from `level` on, copied on the GPU from those it has.
+std::optional<std::uint32_t> SdlGpuRenderer::shrink_texture(const StreamedTexture& s, std::uint32_t level) {
+    const model::Texture& shape = s.source->shape();
+    const auto side = [](std::uint32_t size, std::uint32_t l) { return std::max(1u, size >> l); };
+    SDL_GPUTextureCreateInfo ci{};
+    ci.type = SDL_GPU_TEXTURETYPE_2D;
+    ci.format = s.format;
+    ci.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
+    ci.width = side(shape.width, level);
+    ci.height = side(shape.height, level);
+    ci.layer_count_or_depth = 1;
+    ci.num_levels = shape.mip_levels - level;
+    SDL_GPUTexture* smaller = SDL_CreateGPUTexture(device_, &ci);
+    if (!smaller) {
+        return std::nullopt;
+    }
+    SDL_GPUCopyPass* pass = upload_pass();
+    for (std::uint32_t l = level; l < shape.mip_levels; ++l) {
+        SDL_GPUTextureLocation from{}, to{};
+        from.texture = textures_[s.handle];
+        from.mip_level = l - s.resident;
+        to.texture = smaller;
+        to.mip_level = l - level;
+        SDL_CopyGPUTextureToTexture(pass, &from, &to, side(shape.width, l), side(shape.height, l), 1, false);
+    }
+    textures_.push_back(smaller);
+    return static_cast<std::uint32_t>(textures_.size() - 1);
+}
+
 // Replaces the GPU texture of a streamed one by one with the levels from `level` on.
-bool SdlGpuRenderer::set_resident(StreamedTexture& s, std::uint32_t level) {
-    const model::Texture part = levels_from(*s.source, level);
-    auto made = upload_texture(part, s.format, part.mip_levels, SDL_GPU_TEXTUREUSAGE_SAMPLER);
+// False if that failed or the source is still reading them.
+bool SdlGpuRenderer::set_resident(StreamedTexture& s, std::uint32_t level, bool wait) {
+    std::optional<std::uint32_t> made;
+    if (level > s.resident) {
+        made = shrink_texture(s, level);
+    } else {
+        auto pixels = s.source->small();
+        std::uint32_t first = s.source->shape().mip_levels - pixels->mip_levels; // its first level
+        if (level < first) {
+            pixels = s.source->fetch(wait);
+            s.fetching = !pixels && !wait;
+            first = 0;
+            if (!pixels) {
+                return false;
+            }
+        }
+        const model::Texture part = render::texture_from_level(pixels, level - first);
+        if (auto uploaded = upload_texture(part, s.format, part.mip_levels, SDL_GPU_TEXTUREUSAGE_SAMPLER)) {
+            made = *uploaded;
+        }
+    }
     if (!made) {
         return false;
     }
@@ -2317,7 +2349,7 @@ bool SdlGpuRenderer::set_resident(StreamedTexture& s, std::uint32_t level) {
     SDL_ReleaseGPUTexture(device_, textures_[s.handle]); // SDL keeps it while frames use it
     textures_[s.handle] = fresh;
     streamed_bytes_ -= s.bytes;
-    s.bytes = level_bytes(*s.source, level);
+    s.bytes = render::texture_bytes_from(s.source->shape(), level);
     streamed_bytes_ += s.bytes;
     s.resident = level;
     return true;
@@ -2373,22 +2405,37 @@ void SdlGpuRenderer::stream_textures(const render::FrameParams& frame, const ren
             const float repeat = k < m.texture_size.size() ? m.texture_size[k] : 0.0f;
             // Twice the pixels: surfaces seen at a slant and detail in part of the texture.
             const std::uint32_t level =
-                repeat > 0 ? render::wanted_texture_level(std::max(s.source->width, s.source->height),
+                repeat > 0 ? render::wanted_texture_level(std::max(s.source->shape().width, s.source->shape().height),
                                                           repeat * best * 2.0f)
                            : 0;
             if (s.used != stream_frame_) {
                 s.used = stream_frame_;
                 s.wanted = s.lowest;
             }
-            s.wanted = std::min(s.wanted, usable_level(*s.source, level));
+            s.wanted = std::min(s.wanted, render::usable_texture_level(s.source->shape(), level));
         }
+    }
+    const bool wait = upload_limit == UINT64_MAX;
+    // Few at a time are read in advance, so that a fast camera leaves no long queue of old wishes.
+    constexpr std::size_t kFetchAtOnce = 24;
+    std::size_t fetching = 0;
+    for (StreamedTexture& s : streamed_) {
+        const bool wanted = s.used == stream_frame_ && s.wanted < s.resident;
+        if (wait && wanted) {
+            s.source->prepare(); // all at once, on the source's threads
+        } else if (s.fetching && !wanted) {
+            s.fetching = !s.source->fetch(false); // no longer needed: takes and drops what was read
+        }
+        fetching += s.fetching;
     }
     std::uint64_t uploaded = 0;
     for (StreamedTexture& s : streamed_) {
-        if (s.used != stream_frame_ || s.wanted >= s.resident || uploaded >= upload_limit) {
+        if (s.used != stream_frame_ || s.wanted >= s.resident || uploaded >= upload_limit ||
+            (!wait && !s.fetching && fetching >= kFetchAtOnce)) {
             continue;
         }
-        const std::uint64_t grow = level_bytes(*s.source, s.wanted) - s.bytes;
+        const bool was_fetching = s.fetching;
+        const std::uint64_t grow = render::texture_bytes_from(s.source->shape(), s.wanted) - s.bytes;
         while (streamed_bytes_ + grow > streaming_budget_) {
             StreamedTexture* oldest = nullptr;
             for (StreamedTexture& o : streamed_) {
@@ -2397,16 +2444,19 @@ void SdlGpuRenderer::stream_textures(const render::FrameParams& frame, const ren
                     oldest = &o;
                 }
             }
-            if (!oldest || !set_resident(*oldest, oldest->used == stream_frame_ ? oldest->wanted
-                                                                                : oldest->lowest)) {
+            if (!oldest || !set_resident(*oldest, oldest->used == stream_frame_ ? oldest->wanted : oldest->lowest,
+                                         wait)) {
                 break;
             }
         }
-        if (streamed_bytes_ + grow <= streaming_budget_ && set_resident(s, s.wanted)) {
+        if (streamed_bytes_ + grow <= streaming_budget_ && set_resident(s, s.wanted, wait)) {
             uploaded += s.bytes;
         }
+        if (s.fetching && !was_fetching) {
+            ++fetching;
+        }
     }
-    stream_settled_ = uploaded == 0;
+    stream_settled_ = uploaded == 0 && fetching == 0;
 }
 
 Result<std::uint32_t> SdlGpuRenderer::create_texture(const model::Texture& texture, bool srgb) {
@@ -3114,6 +3164,7 @@ void SdlGpuRenderer::update_detail_sampler() {
         return;
     }
     SDL_GPUSampler* next = nullptr;
+    SDL_GPUSampler* next_tile = nullptr;
     if (requested != DetailDebug::Sampling{}) {
         auto info = material_sampler_info_;
         info.enable_anisotropy = requested.anisotropy > 1;
@@ -3126,11 +3177,16 @@ void SdlGpuRenderer::update_detail_sampler() {
             info.mip_lod_bias = requested.bias;
         }
         next = SDL_CreateGPUSampler(device_, &info);
+        info.address_mode_u = info.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
+        next_tile = SDL_CreateGPUSampler(device_, &info);
     }
-    if (detail_sampler_) {
-        SDL_ReleaseGPUSampler(device_, detail_sampler_);
+    for (auto* old : {detail_sampler_, detail_tile_sampler_}) {
+        if (old) {
+            SDL_ReleaseGPUSampler(device_, old);
+        }
     }
     detail_sampler_ = next;
+    detail_tile_sampler_ = next_tile;
     applied_sampling_ = requested;
     stats_.sampler_failed = !next && requested != DetailDebug::Sampling{};
 }
@@ -4083,6 +4139,7 @@ void SdlGpuRenderer::draw_items(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* c
     std::uint32_t bound_block = 0xffffffff;
     SDL_GPUTexture* bound_texture = nullptr;
     MaterialUniforms bound_material{{-1, -1, -1, -1}, {}, {}};
+    SDL_GPUSampler* bound_sampler = nullptr;
     SDL_GPUTexture* bound_surface = nullptr;
     SDL_GPUTexture* bound_response = nullptr;
     for (const DrawItem& item : items) {
@@ -4103,8 +4160,12 @@ void SdlGpuRenderer::draw_items(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* c
         }
         if (bind_materials) {
             SDL_GPUTexture* tex = material_texture(mat.texture);
-            if (tex != bound_texture) {
-                const SDL_GPUTextureSamplerBinding tsb{tex, detail_sampler_ ? detail_sampler_ : sampler_};
+            SDL_GPUSampler* sampler =
+                mat.clamp_texture ? (detail_tile_sampler_ ? detail_tile_sampler_ : tile_sampler_)
+                                  : (detail_sampler_ ? detail_sampler_ : sampler_);
+            if (tex != bound_texture || sampler != bound_sampler) {
+                const SDL_GPUTextureSamplerBinding tsb{tex, sampler};
+                bound_sampler = sampler;
                 SDL_BindGPUFragmentSamplers(pass, 0, &tsb, 1);
                 bound_texture = tex;
             }

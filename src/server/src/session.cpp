@@ -16,6 +16,7 @@
 #include "oe/codec/legacy/vehicle_sizes.hpp"
 #include "oe/codec/legacy/soundtracks.hpp"
 #include "oe/codec/legacy/xml.hpp"
+#include "oe/core/parallel.hpp"
 #include "oe/core/text.hpp"
 #include "oe/model/vehicle_type.hpp"
 #include "oe/server/compat.hpp"
@@ -169,8 +170,14 @@ Squad choose_squad(const vfs::Vfs& vfs, const sim::SimSetup& setup, const model:
     Squad squad{fallback.engine, fallback.ambulance, fallback.helicopter, fallback.firefighter,
                 fallback.paramedic};
     auto own = [&](const std::string& prototype) {
-        vfs::ReadInfo info;
-        return vfs.read_raw(prototype, &info) && info.mount_name != "base";
+        // An exported mod has the native file in place of the `.e4p`.
+        for (const std::string& file : codec::legacy::prototype_file_names(prototype)) {
+            vfs::ReadInfo info;
+            if (vfs.read_raw(file, &info)) {
+                return info.mount_name != "base";
+            }
+        }
+        return false;
     };
     auto unit = [&](const std::string& prototype) -> const model::UnitPrototype* {
         const auto it = setup.units.find(lower_ascii(prototype));
@@ -787,24 +794,37 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     setup.challenge = options.challenge || map_file.find("challenge") != std::string::npos;
     setup.freeplay = setup.challenge || mode.starts_with("freeplay") || mode.starts_with("mp_freeplay");
     setup.vehicle_sizes = codec::legacy::vehicle_sizes(read, *map);
+    // Shapes and interiors of every prototype the map places, read on all cores and put in place in
+    // map order.
+    struct Shapes {
+        std::string key;
+        const std::string* prototype;
+        bool interior = false;
+        std::vector<model::CollisionShape> collision;
+        std::vector<sim::NavMesh::WalkMesh> parts;
+        std::size_t invalid = 0;
+    };
+    std::vector<Shapes> shapes;
+    std::unordered_map<std::string, std::size_t> shapes_of;
     for (const auto& object : map->objects) {
         std::string key = lower_ascii(object.prototype);
         if (key.empty()) {
             continue;
         }
-        const bool need_collision = !setup.collision.contains(key);
-        const bool need_interior =
-            object.kind == model::MapObjectKind::OpenHouse && !setup.interior_meshes.contains(key);
-        if (!need_collision && !need_interior) {
-            continue;
+        const auto [it, fresh] = shapes_of.try_emplace(key, shapes.size());
+        if (fresh) {
+            shapes.push_back({std::move(key), &object.prototype, false, {}, {}, 0});
         }
-        const auto doc = codec::legacy::read_prototype_tree(read, object.prototype);
-        if (need_collision) {
-            setup.collision.emplace(key, doc ? codec::legacy::collision_shapes(*doc)
-                                             : std::vector<model::CollisionShape>{});
+        shapes[it->second].interior |= object.kind == model::MapObjectKind::OpenHouse;
+    }
+    parallel_for(shapes.size(), [&](std::size_t i) {
+        Shapes& s = shapes[i];
+        const auto doc = codec::legacy::read_prototype_tree(read, *s.prototype);
+        if (!doc) {
+            return;
         }
-        if (need_interior && doc) {
-            std::vector<sim::NavMesh::WalkMesh> parts;
+        s.collision = codec::legacy::collision_shapes(*doc);
+        if (s.interior) {
             for (const auto& part : codec::legacy::open_house_meshes(read, *doc)) {
                 sim::NavMesh::WalkMesh wm;
                 wm.vertices.reserve(part.mesh.vertices.size());
@@ -819,14 +839,20 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
                 }
                 wm.walkable = part.walkable;
                 if (!wm.valid()) {
-                    session->notes.push_back("Ignoring invalid interior walk mesh in " + object.prototype);
+                    ++s.invalid;
                     continue;
                 }
-                parts.push_back(std::move(wm));
+                s.parts.push_back(std::move(wm));
             }
-            if (!parts.empty()) {
-                setup.interior_meshes.emplace(std::move(key), std::move(parts));
-            }
+        }
+    }, 8);
+    for (Shapes& s : shapes) {
+        for (std::size_t i = 0; i < s.invalid; ++i) {
+            session->notes.push_back("Ignoring invalid interior walk mesh in " + *s.prototype);
+        }
+        setup.collision.emplace(s.key, std::move(s.collision));
+        if (!s.parts.empty()) {
+            setup.interior_meshes.emplace(std::move(s.key), std::move(s.parts));
         }
     }
     setup.person_traits = codec::legacy::person_traits; // people a map places injured start so
@@ -904,7 +930,9 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
         auto& drivers = setup.compat.lists["amok_drivers"];
         if (drivers.empty()) session->notes.push_back("No free play actors configured for [lists].amok_drivers");
         std::erase_if(drivers, [&](const auto& path) {
-            if (!path.empty() && vfs.exists(path)) return false;
+            const auto files = codec::legacy::prototype_file_names(path);
+            if (!path.empty() && std::ranges::any_of(files, [&](const auto& file) { return vfs.exists(file); }))
+                return false;
             session->notes.push_back("Missing free play driver in OpenEmery/compat.toml: " + path);
             return true;
         });
@@ -962,18 +990,19 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     for (const std::string& path : squad_persons) {
         if (!path.empty()) spawnable.push_back(lower_ascii(path));
     }
-    for (const auto& path : spawnable) {
-        if (setup.fire.prototypes.contains(path)) {
-            continue;
-        }
-        const auto doc = codec::legacy::read_prototype_tree(
-            [&vfs](const std::string& p) -> std::optional<Bytes> {
-                auto data = vfs.read(p);
-                return data ? std::optional<Bytes>(std::move(*data)) : std::nullopt;
-            },
-            path);
-        if (doc) {
-            setup.fire.prototypes.emplace(path, codec::legacy::fire_prototype(*doc));
+    std::erase_if(spawnable, [&](const std::string& path) { return setup.fire.prototypes.contains(path); });
+    std::vector<std::optional<model::FirePrototype>> spawnable_fire(spawnable.size());
+    parallel_for(
+        spawnable.size(),
+        [&](std::size_t i) {
+            if (const auto doc = codec::legacy::read_prototype_tree(read, spawnable[i])) {
+                spawnable_fire[i] = codec::legacy::fire_prototype(*doc);
+            }
+        },
+        8);
+    for (std::size_t i = 0; i < spawnable.size(); ++i) {
+        if (spawnable_fire[i]) {
+            setup.fire.prototypes.emplace(spawnable[i], std::move(*spawnable_fire[i]));
         }
     }
     // Units that scripts make from prototypes named at run time (the mods' station

@@ -307,6 +307,116 @@ std::optional<PreprocessedScript> read_preprocessed_legacy_script(std::string_vi
     return out;
 }
 
+namespace {
+
+constexpr std::string_view kCompiledMagic = "OESCR001";
+
+std::string script_header(std::string_view ns, int process_id)
+{
+    return "namespace " + std::string(ns) + " { const int PROCESS_ID = " + std::to_string(process_id) + "; ";
+}
+
+void put_number(std::string& out, std::uint64_t value)
+{
+    for (int i = 0; i < 8; ++i) out += static_cast<char>((value >> (8 * i)) & 0xff);
+}
+
+void put_text(std::string& out, std::string_view text)
+{
+    put_number(out, text.size());
+    out += text;
+}
+
+bool take_number(std::string_view& in, std::uint64_t& value)
+{
+    if (in.size() < 8) return false;
+    value = 0;
+    for (int i = 0; i < 8; ++i) value |= static_cast<std::uint64_t>(static_cast<unsigned char>(in[static_cast<std::size_t>(i)])) << (8 * i);
+    in.remove_prefix(8);
+    return true;
+}
+
+bool take_text(std::string_view& in, std::string& text)
+{
+    std::uint64_t size = 0;
+    if (!take_number(in, size) || size > in.size()) return false;
+    text = std::string(in.substr(0, static_cast<std::size_t>(size)));
+    in.remove_prefix(static_cast<std::size_t>(size));
+    return true;
+}
+
+std::uint64_t source_key(std::string_view raw)
+{
+    std::uint64_t hash = 14695981039346656037ull;
+    for (const char c : raw) hash = (hash ^ static_cast<unsigned char>(c)) * 1099511628211ull;
+    return hash;
+}
+
+} // namespace
+
+std::string write_compiled_legacy_script(std::string_view raw)
+{
+    if (read_preprocessed_legacy_script(raw, "x.script", 0)) return {};
+    const PreprocessedScript pp = preprocess_legacy_script(
+        text::decode_legacy_text(ByteView(reinterpret_cast<const std::uint8_t*>(raw.data()), raw.size())),
+        "x.script", 0);
+    const std::string header = script_header(pp.namespace_name, 0);
+    const std::size_t at = pp.source.find(header);
+    if (at == std::string::npos) return {};
+    std::string out(kCompiledMagic);
+    put_number(out, source_key(raw));
+    put_number(out, raw.size());
+    put_text(out, std::string_view(pp.source).substr(0, at)); // hoisted includes
+    put_text(out, std::string_view(pp.source).substr(at + header.size()));
+    put_number(out, pp.objects.size());
+    for (const LegacyObjectDecl& d : pp.objects) {
+        put_text(out, d.name);
+        put_text(out, d.base);
+        put_number(out, static_cast<std::uint64_t>(d.line));
+        put_number(out, d.had_constructor ? 1 : 0);
+    }
+    put_number(out, pp.warnings.size());
+    for (const std::string& warning : pp.warnings) put_text(out, warning);
+    return out;
+}
+
+std::optional<PreprocessedScript> read_compiled_legacy_script(std::string_view compiled, std::string_view raw,
+                                                              std::string_view path, int process_id)
+{
+    if (!compiled.starts_with(kCompiledMagic)) return std::nullopt;
+    compiled.remove_prefix(kCompiledMagic.size());
+    std::uint64_t key = 0, size = 0, count = 0;
+    if (!take_number(compiled, key) || !take_number(compiled, size) || size != raw.size() || key != source_key(raw)) {
+        return std::nullopt;
+    }
+    PreprocessedScript out;
+    out.namespace_name = namespace_for(path);
+    std::string prefix, body;
+    if (!take_text(compiled, prefix) || !take_text(compiled, body) || !take_number(compiled, count) ||
+        count > compiled.size()) {
+        return std::nullopt;
+    }
+    for (std::uint64_t i = 0; i < count; ++i) {
+        LegacyObjectDecl d;
+        std::uint64_t line = 0, had = 0;
+        if (!take_text(compiled, d.name) || !take_text(compiled, d.base) || !take_number(compiled, line) ||
+            !take_number(compiled, had)) {
+            return std::nullopt;
+        }
+        d.line = static_cast<int>(line);
+        d.had_constructor = had != 0;
+        out.objects.push_back(std::move(d));
+    }
+    if (!take_number(compiled, count) || count > compiled.size()) return std::nullopt;
+    for (std::uint64_t i = 0; i < count; ++i) {
+        std::string warning;
+        if (!take_text(compiled, warning)) return std::nullopt;
+        out.warnings.push_back(std::move(warning));
+    }
+    out.source = prefix + script_header(out.namespace_name, process_id) + body;
+    return out;
+}
+
 std::string legacy_object_class_name(std::string_view object_name)
 {
     return "CLASS_" + std::string(object_name);

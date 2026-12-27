@@ -22,6 +22,12 @@ class AssetBrowser {
     // The panel's content, inside its window.
     void draw(Workspace* workspace);
     void set_query(const std::string& query);
+    // The pictures' size in text heights. `resize_icons`: +1 larger, -1 smaller, 0 as at first.
+    float icon_size() const { return icon_; }
+    void set_icon_size(float size);
+    void resize_icons(int step);
+    // Whether a double click on a prototype places it, instead of opening it.
+    void place_on_double_click(bool on) { double_places_ = on; }
     void set_kinds(unsigned mask) { kinds_ = mask, dirty_ = true; }
     void select(std::string path);
     // Kept between runs.
@@ -52,6 +58,8 @@ class AssetBrowser {
     void reset() { results_.clear(), shown_.reset(), dirty_ = true; }
 
   private:
+    static constexpr float kIconSize = 6;
+    void icon_keys();
     void toolbar(const Workspace& workspace);
     void tree(float width);
     void tree_node(std::uint32_t folder);
@@ -67,6 +75,10 @@ class AssetBrowser {
     void links(const char* title, const editor::AssetIndex& index, const std::vector<std::uint32_t>& assets);
 
     std::array<char, 128> query_{};
+    float icon_ = kIconSize;
+    bool keep_row_ = false; // after a new size: scroll so that the same files stay in view
+    float row_share_ = 0;
+    bool double_places_ = false;
     unsigned kinds_ = editor::kAllAssetKinds;
     editor::AssetFrom from_ = editor::AssetFrom::All;
     std::shared_ptr<const editor::AssetIndex> shown_; // what results_ indexes

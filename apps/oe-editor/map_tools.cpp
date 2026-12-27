@@ -548,7 +548,7 @@ void MapTools::viewport(Vec2 from, Vec2 size) {
         return;
     }
     if (area_.drawing()) {
-        area_.draw_frame(mouse_, size, hovered_, clicked, right_clicked, io.KeyCtrl, io.KeyShift);
+        area_.draw_frame(mouse_, size, hovered_, clicked, right_clicked, io.KeyCtrl, !io.KeyShift);
         if (io.MouseDown[ImGuiMouseButton_Left]) {
             owns_left_ = true; // the click that adds a point selects nothing
         }
@@ -592,7 +592,7 @@ void MapTools::viewport(Vec2 from, Vec2 size) {
     if (placing()) {
         update_ghost(hovered_ ? mouse_ : Vec2{size.x / 2, size.y / 2}, io.KeyCtrl);
         if (clicked) {
-            commit_place(io.KeyShift);
+            commit_place(!io.KeyShift); // one after another until Esc; with Shift only this one
         } else if (right_clicked) {
             cancel();
         }
@@ -662,7 +662,7 @@ void MapTools::viewport(Vec2 from, Vec2 size) {
 }
 
 std::string MapTools::hint() const {
-    if (sculpting_) return "Drag to brush   Shift smooth   Ctrl sample height   [ ] radius   Esc cancel";
+    if (sculpting_) return "Drag: brush · Shift: smooth · Ctrl+click: take height · [ ]: radius · Esc: stop";
     if (area_.busy()) {
         return area_.hint();
     }
@@ -670,7 +670,7 @@ std::string MapTools::hint() const {
         return modal_->status(motion_) + " · Enter: confirm · Esc: cancel";
     }
     if (placing()) {
-        return "Placing " + stem(placing_) + " · R: turn · Esc: stop";
+        return "Placing " + stem(placing_) + " · Click: place · R: turn · Shift+click: the last one · Esc: stop";
     }
     if (settings_.measuring) {
         return "Measuring · M: end";
@@ -726,16 +726,16 @@ void MapTools::header() {
 }
 
 void MapTools::shelf(const std::function<void()>& add_marker, float size) {
-    const auto previous_tool = settings_.tool;
-    transform_shelf(settings_.tool, size);
-    if (sculpting_ && settings_.tool != previous_tool) cancel();
-    ImGui::Dummy(ImVec2(size, size * 0.2f));
-    if (icon_button("Measure", Icon::Measure, settings_.measuring, size)) {
-        run(Action::Measure);
+    // One of the column is on: what a click in the picture does.
+    const bool mode = sculpting_ || area_.drawing() || placing() || settings_.measuring;
+    if (transform_shelf(settings_.tool, size, !mode) && mode) {
+        cancel();
+        area_.cancel();
+        settings_.measuring = false;
     }
-    ui_mark("tool.Measure");
-    tip("Measure  M: click points; Backspace takes the last back");
-    if (icon_button("Add", Icon::Add, false, size)) {
+    ImGui::Dummy(ImVec2(size, size * 0.2f));
+    const bool road = area_.drawn_kind() == model::MapEntityKind::Street;
+    if (icon_button("Add", Icon::Add, placing() || (area_.drawing() && !road), size)) {
         ImGui::OpenPopup("add_area");
     }
     ui_mark("tool.Add");
@@ -749,11 +749,17 @@ void MapTools::shelf(const std::function<void()>& add_marker, float size) {
     }
     ui_mark("tool.Terrain");
     tip("Terrain: sculpt or paint the ground");
-    if (icon_button("Road", Icon::Road, false, size)) {
-        run(Action::DrawStreet);
+    if (icon_button("Road", Icon::Road, road, size)) {
+        road ? area_.cancel() : void(run(Action::DrawStreet));
     }
     ui_mark("tool.Road");
     tip("Road: draw a street, then shape it in Properties  Shift+F7");
+    ImGui::Dummy(ImVec2(size, size * 0.2f));
+    if (icon_button("Measure", Icon::Measure, settings_.measuring, size)) {
+        run(Action::Measure);
+    }
+    ui_mark("tool.Measure");
+    tip("Measure  M: click points; Backspace takes the last back");
     if (ImGui::BeginPopup("add_area")) {
         if (ImGui::MenuItem("Position marker", nullptr, false, bool(add_marker))) add_marker();
         ui_mark("tool.add.Position marker");
@@ -784,6 +790,15 @@ void MapTools::shelf(const std::function<void()>& add_marker, float size) {
 
 // --- Commands ----------------------------------------------------------------------------------
 
+void MapTools::show_layer_of(model::MapEntityKind kind) {
+    for (std::size_t i = 0; i < editor::kMapLayers; ++i) {
+        const auto layer = static_cast<editor::MapLayer>(i);
+        if (const editor::EntityKindInfo* info = editor::entity_info(layer); info && info->kind == kind) {
+            view_.set_shown(layer, true);
+        }
+    }
+}
+
 bool MapTools::run(Action action) {
     editor::MapDocument& d = *view_.document();
     if (drag_ || stroke_) {
@@ -797,7 +812,7 @@ bool MapTools::run(Action action) {
             if (drawable(a.kind)) {
                 cancel();
                 settings_.measuring = false;
-                if (a.kind == model::MapEntityKind::Street) view_.set_shown(editor::MapLayer::Streets, true);
+                show_layer_of(a.kind); // what is drawn must be seen
                 area_.begin_draw(a.kind);
             }
             return true;
@@ -807,6 +822,9 @@ bool MapTools::run(Action action) {
         if (a.action == action) {
             cancel();
             settings_.measuring = false;
+            view_.set_shown(a.kind == AreaTool::HeaderKind::Entry || a.kind == AreaTool::HeaderKind::Exit ? editor::MapLayer::EntryPoints
+                                                                                     : editor::MapLayer::Cameras,
+                            true);
             area_.begin_header(a.kind);
             return true;
         }
@@ -815,7 +833,10 @@ bool MapTools::run(Action action) {
         if (sculpting_) cancel();
         return true;
     }
-    if (sculpting_ && (action == Action::PreviousObject || action == Action::NextObject)) return true;
+    // The brush does not touch the selection: keys that would change it do nothing.
+    if (sculpting_ && (action == Action::PreviousObject || action == Action::NextObject || action == Action::Delete ||
+                       action == Action::ModalGrab || action == Action::ModalRotate ||
+                       action == Action::ModalScale || action == Action::DuplicateGrab)) return true;
     if (sculpting_ && action != Action::Undo && action != Action::Redo) cancel();
     const auto align = [&](int axis, editor::Align how) { edit_.align(axis, how); };
     switch (action) {
@@ -842,6 +863,10 @@ bool MapTools::run(Action action) {
         }
         break;
     case Action::Undo:
+        if (area_.drawing() && area_.has_points()) {
+            area_.take_back(); // the last point of the shape being drawn
+            break;
+        }
         edit_.history().undo();
         break;
     case Action::Redo:
@@ -1043,7 +1068,7 @@ void MapTools::keys(float dt) {
         }
         if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false)) {
             update_ghost(hovered_ ? mouse_ : Vec2{size_.x / 2, size_.y / 2}, false);
-            commit_place(io.KeyShift);
+            commit_place(!io.KeyShift); // one after another until Esc; with Shift only this one
         }
     }
 

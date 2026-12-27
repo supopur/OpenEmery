@@ -36,6 +36,10 @@ struct PrototypeSource {
     std::vector<std::string> warnings;
 };
 
+// Every file that can hold the prototype a reference names, in the order the engine tries them.
+// For code that asks whether a prototype is there, or which mount has it.
+std::vector<std::string> prototype_file_names(const std::string& path);
+
 // Reads `path` (a legacy or native prototype path), the native file first. Fails when neither can
 // be read; a native file that is broken is an error too (it is not replaced by the legacy one, so
 // that a mistake shows).

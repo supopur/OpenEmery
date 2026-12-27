@@ -12,11 +12,11 @@ The map is `Maps/<name>/` in a mod; its path is that of `map.toml`.
 | File | Content |
 |---|---|
 | `map.toml` | settings, terrain size, boundary, groups, regions (entry points) |
-| `cells.png` | the legacy 256 × 256 area grid, 8-bit grey; only if the map has one |
+| `cells.png` | the area grid, 8-bit grey, 16 cells along each side of a terrain chunk (256 × 256 for the usual size); only if the map has one |
 | `minimap.png` | the map picture, the in-game map: PNG at native resolution, including older padded 256 × 256 images; only if the map has one. The game's `Maps/<map>.dds` (DXT1, no mipmaps) is made from it by the bake |
 | `chunks/x###_y###/chunk.toml` | the objects and decals in that chunk |
 | `chunks/x###_y###/height.png` | the chunk's terrain heights, 16-bit grey |
-| `floor/floor.toml` | the floor's tile grid: which tile each of 16 × 16 terrain chunks shows |
+| `floor/floor.toml` | the floor's tile grid: which tile each terrain chunk shows: 16 × 16 for the usual size, at most 128 × 128 |
 | `floor/tile_NNN.dds` | the tiles, BC1, as many pixels as the map wants (the legacy `.eft` holds 512), with or without mip levels; see "Floor" below |
 | `network/streets.toml`, `network/paths.toml` | streets and paths. Optional path `widths` give the right-hand vehicle offset per segment, including the closing leg of loops. |
 | `areas/{triggers,virtual,liquids,ambient,detail,waiting,volumes,stopping}.toml` | areas by kind |

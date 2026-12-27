@@ -32,8 +32,9 @@ const Mat4 kAway = render::affine(Mat3{}, {0, 0, -1.0e7f});
 void HoseView::start(AssetLoader& loader, drivers::Renderer& renderer, Scene& scene) {
     const auto picture = loader.texture("mod:Textures/firehose.dds");
     if (picture && picture->ok()) {
-        auto handle = picture->texture ? renderer.create_texture(*picture->texture)
-                                       : renderer.create_texture(*picture->image);
+        const auto all = picture->texture();
+        auto handle = all ? renderer.create_texture(*all)
+                                       : renderer.create_texture(picture->picture());
         if (handle) {
             texture_ = *handle;
             return;

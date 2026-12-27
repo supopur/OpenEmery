@@ -241,7 +241,7 @@ struct LegacyScriptHost::Impl {
         }
     }
 
-    Result<ScriptId> load(std::string_view path, std::string_view raw);
+    Result<ScriptId> load(std::string_view path, std::string_view raw, std::string_view compiled = {});
     void unload(ScriptId id);
     Result<Value> invoke(ScriptId id, G__ClassInfo& scope, G__long address, std::string_view function,
                          std::span<const Value> args);
@@ -401,7 +401,7 @@ Result<void> init_cint()
 
 } // namespace
 
-Result<ScriptId> LegacyScriptHost::Impl::load(std::string_view path, std::string_view raw)
+Result<ScriptId> LegacyScriptHost::Impl::load(std::string_view path, std::string_view raw, std::string_view compiled)
 {
     const ScriptId id = next_id++;
     Script& s = scripts[id];
@@ -414,6 +414,7 @@ Result<ScriptId> LegacyScriptHost::Impl::load(std::string_view path, std::string
     s.cint_name = "oe" + std::to_string(id) + "_" + stem + ".cxx";
 
     std::optional<PreprocessedScript> pre = read_preprocessed_legacy_script(raw, path, static_cast<int>(id));
+    if (!pre && !compiled.empty()) pre = read_compiled_legacy_script(compiled, raw, path, static_cast<int>(id));
     PreprocessedScript pp = pre ? std::move(*pre)
                                 : preprocess_legacy_script(text::decode_legacy_text(ByteView(
                                                                reinterpret_cast<const std::uint8_t*>(raw.data()), raw.size())),
@@ -681,7 +682,14 @@ Result<ScriptId> LegacyScriptHost::load(std::string_view path)
 {
     Result<Bytes> data = impl_->vfs.read(path);
     if (!data) return make_error("cannot read " + std::string(path) + ": " + data.error().message);
-    return impl_->load(path, std::string_view(reinterpret_cast<const char*>(data->data()), data->size()));
+    // A baked mod's preprocessed copy; it is used only if it was made from these bytes.
+    const std::string beside = std::string(path) + std::string(kCompiledScriptSuffix);
+    Bytes compiled;
+    if (impl_->vfs.exists(beside)) {
+        if (Result<Bytes> found = impl_->vfs.read(beside)) compiled = std::move(*found);
+    }
+    return impl_->load(path, std::string_view(reinterpret_cast<const char*>(data->data()), data->size()),
+                       std::string_view(reinterpret_cast<const char*>(compiled.data()), compiled.size()));
 }
 
 Result<ScriptId> LegacyScriptHost::load_source(std::string_view path, std::string_view source)

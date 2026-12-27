@@ -4,6 +4,7 @@
 #include "oe/codec/legacy/units.hpp"
 
 #include "oe/codec/native/baked.hpp"
+#include "oe/core/parallel.hpp"
 #include "oe/vfs/path.hpp"
 
 #include <algorithm>
@@ -31,25 +32,31 @@ Result<codec::native::NativeMap> read_folder(const vfs::Mount& mount, const std:
         return make_error("unfinished save, recover the map in the editor first");
     }
     codec::native::FileSet files;
-    std::string error;
+    std::vector<std::pair<std::string, Bytes*>> work;
     mount.for_each([&](const std::string& path) {
-        if (!error.empty() || path.size() <= prefix.size() ||
+        if (path.size() <= prefix.size() ||
             vfs::fold_case(std::string_view(path).substr(0, prefix.size())) != prefix) {
             return;
         }
         const auto name = path.substr(prefix.size());
-        if (!codec::native::is_map_file(name)) {
-            return;
-        }
-        auto bytes = mount.read_raw(vfs::fold_case(path));
-        if (!bytes) {
-            error = path + ": " + bytes.error().message;
-        } else {
-            files.emplace(name, std::move(*bytes));
+        if (codec::native::is_map_file(name)) {
+            work.emplace_back(path, &files.emplace(name, Bytes{}).first->second);
         }
     });
-    if (!error.empty()) {
-        return make_error(error);
+    // Thousands of small files: most of the time goes to opening them.
+    std::vector<std::string> errors(work.size());
+    parallel_for(work.size(), [&](std::size_t i) {
+        auto bytes = mount.read_raw(vfs::fold_case(work[i].first));
+        if (bytes) {
+            *work[i].second = std::move(*bytes);
+        } else {
+            errors[i] = work[i].first + ": " + bytes.error().message;
+        }
+    }, 8);
+    for (const std::string& error : errors) {
+        if (!error.empty()) {
+            return make_error(error);
+        }
     }
     return codec::native::read_map(files);
 }

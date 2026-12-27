@@ -8,16 +8,16 @@
 namespace oe::render {
 
 std::optional<std::vector<RenderMesh>> build_terrain(const model::Heightfield& field,
-                                                     std::uint32_t chunks_per_side,
+                                                     model::GridSize size,
                                                      std::span<const std::uint8_t> dirty) {
     const std::uint32_t w = field.width;
     const std::uint32_t h = field.height;
-    if (w < 2 || h < 2 || chunks_per_side == 0 || field.heights.size() != std::size_t{w} * h ||
-        (w - 1) % chunks_per_side != 0 || (h - 1) % chunks_per_side != 0) {
+    if (w < 2 || h < 2 || !size.count() || field.heights.size() != std::size_t{w} * h ||
+        (w - 1) % size.x != 0 || (h - 1) % size.y != 0) {
         return std::nullopt;
     }
-    const std::uint32_t cells_x = (w - 1) / chunks_per_side;
-    const std::uint32_t cells_y = (h - 1) / chunks_per_side;
+    const std::uint32_t cells_x = (w - 1) / size.x;
+    const std::uint32_t cells_y = (h - 1) / size.y;
     auto height_at = [&](std::uint32_t col, std::uint32_t row) {
         return field.heights[std::size_t{row} * w + col];
     };
@@ -33,13 +33,12 @@ std::optional<std::vector<RenderMesh>> build_terrain(const model::Heightfield& f
         return normalize(Vec3{-(r - l) / sx, -(u - d) / sy, 1});
     };
 
-    const std::uint32_t n = chunks_per_side;
-    if (!dirty.empty() && dirty.size() != std::size_t{n} * n) return std::nullopt;
-    std::vector<RenderMesh> chunks(std::size_t{n} * n);
-    for (std::uint32_t crow = 0; crow < n; ++crow) {
-        for (std::uint32_t ccol = 0; ccol < n; ++ccol) {
-            if (!dirty.empty() && !dirty[std::size_t{crow} * n + ccol]) continue;
-            RenderMesh& mesh = chunks[std::size_t{crow} * n + ccol];
+    if (!dirty.empty() && dirty.size() != size.count()) return std::nullopt;
+    std::vector<RenderMesh> chunks(size.count());
+    for (std::uint32_t crow = 0; crow < size.y; ++crow) {
+        for (std::uint32_t ccol = 0; ccol < size.x; ++ccol) {
+            if (!dirty.empty() && !dirty[std::size_t{crow} * size.x + ccol]) continue;
+            RenderMesh& mesh = chunks[std::size_t{crow} * size.x + ccol];
             mesh.materials.resize(1);
             // Chunk row 0 is at +Y: the highest sample rows of the heightfield.
             const std::uint32_t row1 = (h - 1) - crow * cells_y; // +Y edge

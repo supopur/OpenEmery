@@ -44,6 +44,18 @@ PreprocessedScript preprocess_legacy_script(std::string_view text, std::string_v
 std::optional<PreprocessedScript> read_preprocessed_legacy_script(std::string_view data, std::string_view path,
                                                                   int process_id);
 
+// A script preprocessed ahead of time, kept beside it in a baked mod as `<script><suffix>`
+// (docs/formats/baked.md). It holds exactly what preprocess_legacy_script() would give; the
+// namespace and PROCESS_ID are filled in at load. It is tied to the source's bytes, so a script
+// that changed (or a higher mod's script of the same name) is preprocessed again.
+// **Change the magic in legacy_preprocess.cpp whenever the preprocessor's output changes.**
+inline constexpr std::string_view kCompiledScriptSuffix = ".oec";
+// `raw` is the script file after container unwrapping. Empty when there is nothing to gain (the
+// file is already preprocessed by the original).
+std::string write_compiled_legacy_script(std::string_view raw);
+std::optional<PreprocessedScript> read_compiled_legacy_script(std::string_view compiled, std::string_view raw,
+                                                              std::string_view path, int process_id);
+
 // Class name the original gives an object: "CLASS_" + name.
 std::string legacy_object_class_name(std::string_view object_name);
 

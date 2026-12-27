@@ -12,6 +12,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -25,12 +26,31 @@ struct IndexStats {
 };
 
 // A source of files addressed by normalized relative paths.
+// A file's bytes inside a mapped pack, valid as long as `owner` is held.
+struct FileView {
+    ByteView bytes;
+    std::shared_ptr<const void> owner;
+};
+
 class Mount {
 public:
     virtual ~Mount() = default;
     // `key` is fold_case(normalize(path)). Returns the stored (original-case) path if present.
     virtual const std::string* find(std::string_view key) const = 0;
     virtual Result<Bytes> read_raw(std::string_view key) const = 0;
+    // read_raw that fails for files over `max_bytes`; mounts that know the size do not read them.
+    virtual Result<Bytes> read_limited(std::string_view key, std::size_t max_bytes) const {
+        Result<Bytes> data = read_raw(key);
+        if (data && data->size() > max_bytes) {
+            return make_error("file exceeds read limit");
+        }
+        return data;
+    }
+    // The stored bytes without a copy, from a mount that has them in memory anyway.
+    virtual std::optional<FileView> share(std::string_view key) const {
+        (void)key;
+        return std::nullopt;
+    }
     // Calls fn(original_case_path) for every file.
     virtual void for_each(const std::function<void(const std::string&)>& fn) const = 0;
     // The name of the folder or archive the files come from (UTF-8); empty if it has none.
@@ -45,7 +65,7 @@ public:
     const std::string* find(std::string_view key) const override;
     Result<Bytes> read_raw(std::string_view key) const override;
     // Bounded read-ahead. Larger files are left to the foreground reader.
-    Result<Bytes> read_limited(std::string_view key, std::size_t max_bytes) const;
+    Result<Bytes> read_limited(std::string_view key, std::size_t max_bytes) const override;
     void for_each(const std::function<void(const std::string&)>& fn) const override;
 
     const IndexStats& stats() const noexcept { return stats_; }
@@ -96,6 +116,9 @@ public:
     Result<Bytes> read(std::string_view virtual_path, ReadInfo* info = nullptr) const;
     // Reads the stored bytes without unwrapping.
     Result<Bytes> read_raw(std::string_view virtual_path, ReadInfo* info = nullptr) const;
+
+    // The file without a copy, if it lies ready in a mapped pack; else read() it.
+    std::optional<FileView> share(std::string_view virtual_path) const;
 
     // Every mount that has the file (a path without a device), lowest priority first: for
     // files of which every mod has its own, not the top one.

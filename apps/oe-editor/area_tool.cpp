@@ -96,8 +96,13 @@ void AreaTool::draw_frame(Vec2 mouse, Vec2 size, bool hovered, bool clicked, boo
     size_ = size;
     Drawing& d = *drawing_;
     d.cursor = hovered ? ground_point(mouse, size, invert_snap) : std::nullopt;
-    if (right_clicked) {
-        cancel();
+    if (right_clicked) { // done: with too few points there is nothing to keep
+        const editor::EntityKindInfo* shape = d.header ? nullptr : editor::entity_info(d.kind);
+        if (shape && shape->shape != editor::EntityShape::Point && d.points.size() >= shape->min_points) {
+            finish_drawing();
+        } else {
+            cancel();
+        }
         return;
     }
     if (d.header) {
@@ -105,7 +110,7 @@ void AreaTool::draw_frame(Vec2 mouse, Vec2 size, bool hovered, bool clicked, boo
             return;
         }
         place_header(*d.header, *d.cursor);
-        if (!keep) {
+        if (!keep || *d.header == HeaderKind::Start) {
             drawing_.reset();
         }
         view_.sync();
@@ -423,17 +428,17 @@ void AreaTool::end_grab(bool keep) {
 
 std::string AreaTool::hint() const {
     if (drawing_ && drawing_->header) {
-        return "Placing an entry, exit or camera · click: place it · Shift: and another · Esc: stop";
+        return "Placing an entry, exit or camera · Click: place · Shift+click: the last one · Esc: stop";
     }
     if (drawing_) {
         const editor::EntityKindInfo* info = editor::entity_info(drawing_->kind);
         const std::string name = info ? info->name : "shape";
         if (info && info->shape == editor::EntityShape::Point) {
-            return "Placing " + name + " · click: place it · Shift: and another · Esc: stop";
+            return "Placing " + name + " · Click: place · Shift+click: the last one · Esc: stop";
         }
         const bool area = info && info->shape == editor::EntityShape::Polygon;
         return "Drawing " + name + " · click: add a point · Enter" +
-               (area ? " or the first point: close" : ": finish") + " · Backspace: take one back · Esc: cancel";
+               (area ? " or the first point: close" : ": finish") + " or right click · Backspace: take one back · Esc: cancel";
     }
     if (grab_) {
         return std::string(grab_->vertices.empty() ? "Moving" : "Moving points") +

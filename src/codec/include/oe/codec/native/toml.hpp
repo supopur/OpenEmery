@@ -3,6 +3,7 @@
 // parsed with toml++ and written by our own canonical writer, so that the same data always gives
 // the same bytes and a diff shows only what changed. Comments are not kept.
 
+#include "oe/core/bytes.hpp"
 #include "oe/core/result.hpp"
 
 #include <cstdint>
@@ -60,5 +61,13 @@ std::string write_toml(const Table& root);
 // The same, with a list of lists on one line per inner list (the points of a line, a mesh), so
 // that a diff shows which of them changed.
 std::string write_toml_rows(const Table& root);
+
+// The same tree as compact binary data, for baked files: reading it takes a small part of the time
+// that parsing the text does. Exact: the tree read back equals the one written.
+Bytes write_table_binary(const Table& root);
+bool is_table_binary(ByteView data) noexcept;
+Result<Table> read_table_binary(ByteView data);
+// A file that may be either: the binary form, or TOML text.
+Result<Table> read_table(ByteView data);
 
 } // namespace oe::codec::native

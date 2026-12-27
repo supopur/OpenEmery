@@ -91,7 +91,7 @@ void FireDemo::load_effects(AssetLoader& loader, drivers::Renderer& renderer, bo
                 if (tiles.size() >= 256) continue;
                 const auto t = loader.texture(layer.texture);
                 if (!t || !t->ok()) continue;
-                const auto image = t->image ? *t->image : render::decode_texture(*t->texture);
+                const auto image = t->picture();
                 if (!image.valid() || !image.width || !image.height) continue;
                 const auto tile = static_cast<std::uint32_t>(tiles.size());
                 it = tiles.emplace(path, tile).first;

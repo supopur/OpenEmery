@@ -252,7 +252,8 @@ Result<Bytes> picture_dds(const model::Image& picture) {
     t.height = picture.height;
     const auto columns = (picture.width + 3) / 4, rows = (picture.height + 3) / 4;
     t.mip_levels = 1;
-    t.data.assign(std::size_t{columns} * rows * 8, 0);
+    Bytes& blocks = t.data.edit();
+    blocks.assign(std::size_t{columns} * rows * 8, 0);
     for (std::uint32_t by = 0; by < rows; ++by) {
         for (std::uint32_t bx = 0; bx < columns; ++bx) {
             std::array<std::array<std::uint8_t, 3>, 16> block{};
@@ -263,10 +264,10 @@ Result<Bytes> picture_dds(const model::Image& picture) {
                 const std::size_t at = (std::size_t{y} * picture.width + x) * 4;
                 block[k] = {picture.rgba[at], picture.rgba[at + 1], picture.rgba[at + 2]};
             }
-            encode_block(block, &t.data[(std::size_t{by} * columns + bx) * 8]);
+            encode_block(block, &blocks[(std::size_t{by} * columns + bx) * 8]);
         }
     }
-    return codec::image::write_dds_bc1(t);
+    return codec::image::write_dds_bc(t);
 }
 
 } // namespace oe::editor

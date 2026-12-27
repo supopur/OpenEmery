@@ -36,19 +36,10 @@ std::string to_utf8(const std::filesystem::path& path) {
 EditorApp::EditorApp(drivers::Renderer& renderer, editor::Preferences& preferences, Log& log,
                      WorkspaceSetup setup)
     : renderer_(renderer), preferences_(preferences), log_(log), setup_(std::move(setup)) {
-    ImGuiStyle& style = ImGui::GetStyle();
-    const float s = style.FontScaleDpi;
-    style.FrameRounding = style.GrabRounding = style.TabRounding = 3 * s;
-    style.WindowRounding = style.PopupRounding = 4 * s;
-    style.WindowBorderSize = 1;
-    // Compact: the editor is used on 13-inch screens.
-    style.WindowPadding = {6 * s, 6 * s};
-    style.FramePadding = {5 * s, 2 * s};
-    style.ItemSpacing = {6 * s, 3 * s};
-    style.ItemInnerSpacing = {4 * s, 3 * s};
-    style.IndentSpacing = 14 * s;
+    apply_theme(ImGui::GetStyle().FontScaleDpi);
     browser_.set_folder_mode(preferences_.asset_folders);
     browser_.set_kinds(preferences_.asset_kinds);
+    browser_.set_icon_size(preferences_.asset_icon);
     browser_.set_from(static_cast<editor::AssetFrom>(preferences_.asset_from));
     browser_.set_folder(preferences_.asset_folder);
     tool_settings_.tool = static_cast<editor::Tool>(preferences_.tool);
@@ -483,17 +474,11 @@ void EditorApp::rename_popup() {
         ImGui::TextDisabled("Save first");
         help("What is open has unsaved changes.");
     }
-    ImGui::Spacing();
-    ImGui::BeginDisabled(unsaved || !rename_edit_[0]);
-    const bool yes = ImGui::Button("Rename") || (entered && !unsaved && rename_edit_[0]);
-    ui_mark("rename.ok");
-    ImGui::EndDisabled();
-    ImGui::SameLine();
-    const bool no = ImGui::Button("Cancel");
-    ui_mark("rename.cancel");
+    const int pressed = dialog_footer("Rename", !unsaved && rename_edit_[0], "rename.ok", "rename.cancel");
+    const bool yes = pressed > 0 || (entered && !unsaved && rename_edit_[0]);
     if (yes) {
         rename_now_ = true;
-    } else if (no || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+    } else if (pressed < 0) {
         rename_asset_.clear();
     }
     if (yes || rename_asset_.empty()) {
@@ -543,16 +528,11 @@ void EditorApp::map_save_popup() {
     if (ImGui::BeginPopupModal(kTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
         ImGui::Text("%s/", imported_map_folder().c_str());
         help("New in this legacy mod folder, in OpenEmery's own format. The original game does not read it.");
-        ImGui::Spacing();
-        const bool yes = ImGui::Button("Save");
-        ui_mark("legacy.save");
-        ImGui::SameLine();
-        const bool no = ImGui::Button("Cancel");
-        ui_mark("legacy.cancel");
-        if (yes) {
+        const int pressed = dialog_footer("Save", true, "legacy.save", "legacy.cancel");
+        if (pressed > 0) {
             save_map();
         }
-        if (yes || no || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+        if (pressed != 0) {
             ask_new_map_ = false;
             ImGui::CloseCurrentPopup();
         }
@@ -690,16 +670,16 @@ void EditorApp::frame(double time, float dt) {
             std::snprintf(line, sizeof line, "assets: %zu, read in %.1f s (listed in %.1f s)",
                           workspace_->index->size(), workspace_->scan->total_seconds(),
                           workspace_->scan->list_seconds());
-            log_.add(line);
+            log_.note(line);
             std::size_t broken = 0;
             for (const editor::Asset& a : workspace_->index->assets()) {
                 if (a.broken && ++broken <= 20) {
-                    log_.add(std::string(a.mod ? "mod " : "game ") + a.path +
+                    log_.note(std::string(a.mod ? "mod " : "game ") + a.path +
                              " cannot be read: " + a.problem);
                 }
             }
             if (broken > 20) {
-                log_.add(std::to_string(broken - 20) + " more files cannot be read");
+                log_.note(std::to_string(broken - 20) + " more files cannot be read");
             }
         }
         workspace_->thumbnails->new_frame();
@@ -714,7 +694,7 @@ void EditorApp::frame(double time, float dt) {
         tools_ = std::make_unique<MapTools>(*view_, tool_settings_, log_);
     }
     const bool asking = after_markers_ || ask_unsaved_ || ask_map_ || ask_new_map_ || !rename_asset_.empty() || ask_lights_ ||
-                        ask_legacy_save_ || palette_open_ || dialog_ != Dialog::None ||
+                        ask_legacy_save_ || palette_open_ || package_.is_open() || dialog_ != Dialog::None ||
                         pending_recovery() != nullptr;
     const bool typing = ImGui::GetIO().WantTextInput;
     const bool popup = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
@@ -819,6 +799,7 @@ void EditorApp::frame(double time, float dt) {
     if (const std::string map = browser_.take_open_map(); !map.empty()) {
         open_map(map);
     }
+    browser_.place_on_double_click(tools_ != nullptr);
     if (const std::string prototype = browser_.take_place(); !prototype.empty() && tools_) {
         tools_->place(prototype);
     }
@@ -855,6 +836,7 @@ void EditorApp::frame(double time, float dt) {
     rename_popup();
     lights_popups();
     palette_popup();
+    package_.draw(renderer_, log_);
     if (editor::OpenDocument* file = lights_ ? lights_->file() : nullptr) {
         file->tick(time);
         for (const auto& problem : file->take_problems()) {
@@ -888,19 +870,22 @@ void EditorApp::frame(double time, float dt) {
     }
 }
 
-bool EditorApp::view_settled() const {
-    if (workspace_ && !workspace_->roots.empty() &&
-        (!workspace_->scan->done() || !workspace_->index || !workspace_->thumbnails->idle())) {
-        return false;
+std::string EditorApp::unsettled() const {
+    if (workspace_ && !workspace_->roots.empty()) {
+        if (!workspace_->scan->done() || !workspace_->index) return "the file list";
+        if (!workspace_->thumbnails->idle()) return "pictures of the asset browser";
     }
-    if (!view_loaded()) {
-        return false;
-    }
-    if (!view_) {
-        return true;
-    }
+    if (!view_loaded()) return "the view's files";
+    if (!view_) return {};
     const render::ShadowStats& shadows = view_->scene().last_shadow_frame().stats;
-    return shadows.missing_tiles == 0 && !shadows.rebaking && !shadows.fading;
+    return shadows.missing_tiles != 0 ? "missing shadow tiles"
+           : shadows.rebaking         ? "shadows being drawn again"
+           : shadows.fading           ? "shadows fading in"
+                                      : "";
+}
+
+bool EditorApp::view_settled() const {
+    return unsettled().empty();
 }
 
 void EditorApp::run(Action action) {
@@ -1291,6 +1276,18 @@ void EditorApp::menu_bar() {
             bake_job_ = std::async(std::launch::async, bake::project, bake_root_, std::move(below));
         }
         ui_mark("menu.bake");
+        tip("Prepares the maps and textures of this project for quick loading. Save first.");
+        ImGui::BeginDisabled(!project || package_.is_open() || map_edited() || (lights_ && lights_->dirty()));
+        if (ImGui::MenuItem("Pack mod...")) {
+            auto below = setup_.below;
+            if (!setup_.base.empty()) {
+                below.insert(below.begin(), setup_.base);
+            }
+            package_.open(project->folder(), std::move(below));
+        }
+        ui_mark("menu.pack");
+        tip("One .oemod file for players, or a clean folder: shows first what the mod does not use. Save first.");
+        ImGui::EndDisabled();
         menu_item(Action::Quit);
         ImGui::EndMenu();
     }
@@ -1299,6 +1296,17 @@ void EditorApp::menu_bar() {
         ImGui::MenuItem("Outliner", nullptr, &preferences_.show_outliner);
         ImGui::MenuItem("Properties", "N", &preferences_.show_inspector);
         ImGui::MenuItem("Asset browser", nullptr, &preferences_.show_assets);
+        ImGui::BeginDisabled(!preferences_.show_assets);
+        const auto icons = [&](const char* label, const char* key, int step) {
+            if (ImGui::MenuItem(label, platform_keys(key).c_str())) {
+                browser_.resize_icons(step);
+            }
+            tip("The asset browser's pictures. The keys and Ctrl with the wheel work with the pointer over it.");
+        };
+        icons("Larger icons", "Ctrl++", 1);
+        icons("Smaller icons", "Ctrl+-", -1);
+        icons("Normal icons", "Ctrl+0", 0);
+        ImGui::EndDisabled();
         ImGui::MenuItem("Log", nullptr, &preferences_.show_log);
         ImGui::MenuItem("Problems", nullptr, &show_problems_);
         ImGui::Separator();
@@ -1431,7 +1439,7 @@ void EditorApp::viewport_panel(double time, float dt) {
         }
         const bool map = view_->document() != nullptr;
         if (map || lights_) {
-            ImGui::SetCursorPos(ImVec2(ImGui::GetCursorPosX() + 4, ImGui::GetCursorPosY() + 2));
+            ImGui::SetCursorPos(ImVec2(ImGui::GetCursorPosX() + 8, ImGui::GetCursorPosY() + 3));
             if (map) {
                 ImGui::BeginDisabled(!tools_);
                 if (tools_) {
@@ -1449,6 +1457,7 @@ void EditorApp::viewport_panel(double time, float dt) {
             ui_mark("tool.Environment");
             tip("Time of day and weather of the preview");
             environment_popup();
+            ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 1);
         }
         const ImVec2 picture_size = ImGui::GetContentRegionAvail();
         const auto picture_width = static_cast<std::uint32_t>(std::max(1.0f, picture_size.x * scale.x));
@@ -1469,6 +1478,12 @@ void EditorApp::viewport_panel(double time, float dt) {
         picture_extent_ = extent;
         const bool frame =
             nav_.controls(scene.camera, controls_, viewport_world(), from, picture_size, !view_->document());
+        if (view_path_.empty() && !lights_) {
+            draw->ChannelsSetCurrent(1);
+            const ImVec2 back = ImGui::GetCursorScreenPos();
+            start_card(from, picture_size);
+            ImGui::SetCursorScreenPos(back);
+        }
         draw->ChannelsSetCurrent(0);
         // The tool column, on the picture's left; submitted first, so that it gets the pointer.
         if (map ? tools_ != nullptr : lights_ && lights_->vehicle()) {
@@ -1543,20 +1558,30 @@ void EditorApp::viewport_panel(double time, float dt) {
         draw->ChannelsSetCurrent(1);
         nav_.draw(*draw, scene.camera);
         draw->ChannelsSetCurrent(0);
+        // What is going on, on dark plates: at the top what the tool wants, at the bottom what was said.
         const float pad = ImGui::GetStyle().ItemSpacing.x + ImGui::GetFrameHeight() * 1.6f + 8;
-        std::string text = view_path_;
-        if (view_path_.empty()) {
-            text = "Nothing open: File > Open map";
-        } else if (!view_->loaded()) {
-            text += "  (loading)";
+        float line = from.y + 8;
+        const std::string state =
+            !view_path_.empty() && !view_->loaded() ? "Loading " + view_path_ : std::string();
+        if (!state.empty()) {
+            line += plate_text(*draw, ImVec2(from.x + pad, line), IM_COL32(230, 230, 230, 255), state.c_str()) + 4;
         }
-        draw->AddText(ImVec2(from.x + pad, from.y + pad), IM_COL32(230, 230, 230, 220), text.c_str());
         if (const std::string hint = tools_    ? tools_->hint()
                                      : lights_ ? lights_->hint()
                                                : std::string();
             !hint.empty()) {
-            draw->AddText(ImVec2(from.x + pad, from.y + pad + ImGui::GetTextLineHeightWithSpacing()),
-                          IM_COL32(255, 230, 120, 230), platform_keys(hint).c_str());
+            plate_text(*draw, ImVec2(from.x + pad, line), IM_COL32(255, 230, 120, 255), platform_keys(hint).c_str());
+        }
+        if (log_.says() != said_) {
+            said_ = log_.says();
+            said_at_ = ImGui::GetTime();
+        }
+        constexpr double kSaySeconds = 5;
+        if (said_ != 0 && ImGui::GetTime() - said_at_ < kSaySeconds) {
+            const std::string& last = log_.said();
+            const std::string shown = last.size() > 160 ? last.substr(0, 157) + "..." : last;
+            plate_text(*draw, ImVec2(from.x + 8, to.y - ImGui::GetFrameHeight() - 8), IM_COL32(230, 230, 230, 255),
+                       shown.c_str());
         }
         draw->ChannelsMerge();
     }
@@ -1759,6 +1784,79 @@ void EditorApp::mod_menu() {
     ui_mark("menu.close_mod");
 }
 
+// With nothing open: what to open.
+void EditorApp::start_card(ImVec2 from, ImVec2 size) {
+    const float em = ImGui::GetFontSize();
+    const float width = std::min(26 * em, size.x - 12 * em);
+    if (width < 12 * em || size.y < 14 * em) {
+        return;
+    }
+    ImGui::SetCursorScreenPos(ImVec2(std::floor(from.x + (size.x - width) / 2), std::floor(from.y + size.y * 0.14f)));
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(32, 33, 36, 245));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(em, em));
+    if (ImGui::BeginChild("start", ImVec2(width, 0),
+                          ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_Borders | ImGuiChildFlags_AlwaysUseWindowPadding)) {
+        const bool listed = assets_listed();
+        if (listed) {
+            if (start_maps_age_-- <= 0) { // reads folders: not every frame
+                start_maps_ = map_paths();
+                start_maps_age_ = 120;
+            }
+            ImGui::TextUnformatted("Open a map");
+            constexpr float kRows = 8;
+            const float rows = std::clamp(static_cast<float>(start_maps_.size()), 1.0f, kRows);
+            if (ImGui::BeginListBox("##maps", ImVec2(-FLT_MIN, rows * ImGui::GetTextLineHeightWithSpacing() +
+                                                                   2 * ImGui::GetStyle().FramePadding.y))) {
+                std::string chosen;
+                for (const std::string& path : start_maps_) {
+                    if (ImGui::Selectable(path.c_str())) {
+                        chosen = path;
+                    }
+                }
+                ImGui::EndListBox();
+                if (!chosen.empty()) {
+                    open_map(chosen);
+                }
+            }
+            tip("The mod's own maps come first");
+        } else if (workspace_ && !workspace_->roots.empty()) {
+            ImGui::TextDisabled("Reading the files...");
+        } else if (!preferences_.recent_mods.empty()) {
+            ImGui::TextUnformatted("Open a mod");
+            const std::vector<std::string> recent = preferences_.recent_mods; // opening reorders it
+            for (const std::string& folder : recent) {
+                const auto slash = folder.find_last_of("/\\");
+                const std::string name = slash == std::string::npos ? folder : folder.substr(slash + 1);
+                if (ImGui::Selectable((name + "##" + folder).c_str())) {
+                    if (const std::string error = open_mod(to_path(folder)); !error.empty()) {
+                        log_.add(folder + ": " + error);
+                    }
+                }
+                tip(folder.c_str());
+            }
+        }
+        ImGui::Spacing();
+        switch (button_row({{"Open mod...", "A mod's folder, old or new", "start.open_mod"},
+                            {"New mod...", "An empty mod", "start.new_mod"},
+                            {"New prototype", "A vehicle, object, person or house", "start.new_prototype", listed}})) {
+        case 0:
+            show_dialog(false);
+            break;
+        case 1:
+            show_dialog(true);
+            break;
+        case 2:
+            run(Action::NewPrototype);
+            break;
+        default:
+            break;
+        }
+    }
+    ImGui::EndChild();
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor();
+}
+
 void EditorApp::map_menu() {
     const bool listed = workspace_ && workspace_->index;
     const bool open = ImGui::BeginMenu("Open map", listed);
@@ -1840,11 +1938,10 @@ void EditorApp::mod_dialog() {
     if (!ImGui::BeginPopupModal(title, nullptr, ImGuiWindowFlags_NoResize)) {
         return;
     }
-    ImGui::TextDisabled("%s", create ? "Empty folder" : "Mod folder");
-    help(create ? "A folder that is new or empty" : "A mod project or a legacy mod folder");
-    ImGui::SetNextItemWidth(-7 * em);
-    ImGui::InputText("##folder", folder_edit_.data(), folder_edit_.size());
+    ImGui::InputText(prop("Folder", button_width("Browse...") + ImGui::GetStyle().ItemSpacing.x), folder_edit_.data(),
+                     folder_edit_.size());
     ui_mark("dialog.folder");
+    tip(create ? "A folder that is new or empty" : "A mod project or a legacy mod folder");
     ImGui::SameLine();
     if (ImGui::Button("Browse...")) {
         if (scripted_folder_.empty()) {
@@ -1855,29 +1952,25 @@ void EditorApp::mod_dialog() {
     }
     ui_mark("dialog.browse");
     if (create) {
-        ImGui::InputText("Id", id_edit_.data(), id_edit_.size());
+        ImGui::InputText(prop("Id"), id_edit_.data(), id_edit_.size());
         ui_mark("dialog.id");
         tip("Letters, digits and '_'");
-        ImGui::InputText("Name", mod_name_edit_.data(), mod_name_edit_.size());
+        ImGui::InputText(prop("Name"), mod_name_edit_.data(), mod_name_edit_.size());
         ui_mark("dialog.name");
-        ImGui::InputText("Version", version_edit_.data(), version_edit_.size());
-        ImGui::InputText("Author", author_edit_.data(), author_edit_.size());
-        ImGui::InputText("Description", info_edit_.data(), info_edit_.size());
+        ImGui::InputText(prop("Version"), version_edit_.data(), version_edit_.size());
+        ImGui::InputText(prop("Author"), author_edit_.data(), author_edit_.size());
+        ImGui::InputText(prop("Description"), info_edit_.data(), info_edit_.size());
     }
     if (!dialog_error_.empty()) {
-        ImGui::TextWrapped("%s", dialog_error_.c_str());
+        warning(dialog_error_.c_str());
     }
-    ImGui::Spacing();
     bool close = false;
-    if (ImGui::Button(create ? "Create" : "Open")) {
+    const int pressed = dialog_footer(create ? "Create" : "Open", folder_edit_[0] != '\0');
+    if (pressed > 0) {
         dialog_error_ = create ? create_mod() : open_mod(to_path(folder_edit_.data()));
         close = dialog_error_.empty();
     }
-    ui_mark("dialog.ok");
-    ImGui::SameLine();
-    const bool cancel = ImGui::Button("Cancel");
-    ui_mark("dialog.cancel");
-    if (cancel || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+    if (pressed < 0) {
         close = true;
     }
     if (close) {
@@ -1897,7 +1990,9 @@ void EditorApp::outliner_panel() {
         } else if (editor::MapDocument* map = view_ ? view_->document() : nullptr) {
             map_outliner(*map);
         } else if (can_edit_lights()) {
-            ImGui::TextDisabled("Edit prototype to see its parts and markers.");
+            if (wide_button("Edit prototype", "Shows its parts, markers and lights here", "outliner.edit")) {
+                enter_prototype(false);
+            }
         } else if (editor::TestDocument* d = editable()) {
             if (ImGui::Button("Add marker")) {
                 add_marker();
@@ -1945,7 +2040,7 @@ void EditorApp::inspector_content() {
             std::snprintf(name_edit_.data(), name_edit_.size(), "%s", marker->name.c_str());
         }
         editor::CommandStack& history = document_->history();
-        ImGui::InputText("Name", name_edit_.data(), name_edit_.size());
+        ImGui::InputText(prop("Name"), name_edit_.data(), name_edit_.size());
         name_active_ = ImGui::IsItemActive();
         if (ImGui::IsItemDeactivatedAfterEdit()) {
             const auto* target = d->find(name_target_);
@@ -1956,7 +2051,7 @@ void EditorApp::inspector_content() {
         }
         if (const auto* m = d->find(d->selection().primary())) {
             float position[2] = {m->x, m->y};
-            const bool changed = ImGui::DragFloat2("Position", position);
+            const bool changed = ImGui::DragFloat2(prop("Position"), position);
             if (ImGui::IsItemActivated()) {
                 history.seal(); // every drag is a step of its own
             }
@@ -2216,16 +2311,11 @@ void EditorApp::lights_popups() {
             ImGui::TextUnformatted(lights_->name().c_str());
             help("This converts the prototype to the OpenEmery format in this legacy mod folder. "
                  "The .e4p stays; the game then uses the new file.");
-            ImGui::Spacing();
-            const bool yes = ImGui::Button("Save");
-            ui_mark("legacy.save");
-            ImGui::SameLine();
-            const bool no = ImGui::Button("Cancel");
-            ui_mark("legacy.cancel");
-            if (yes) {
+            const int pressed = dialog_footer("Save", true, "legacy.save", "legacy.cancel");
+            if (pressed > 0) {
                 save_lights();
             }
-            if (yes || no || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
+            if (pressed != 0) {
                 ask_legacy_save_ = false;
                 ImGui::CloseCurrentPopup();
             }
@@ -2248,19 +2338,14 @@ void EditorApp::lights_popups() {
             ImGui::TextDisabled("Converts it");
             help("Saving writes the prototype in the OpenEmery format into the legacy mod folder; the .e4p stays.");
         }
-        ImGui::Spacing();
         bool done = false, go_on = false;
-        ImGui::BeginDisabled(!lights_->read_only_reason().empty());
-        if (ImGui::Button("Save")) {
+        const int pressed = save_footer(lights_->read_only_reason().empty(), "unsaved.save", "unsaved.dont_save",
+                                        "unsaved.cancel");
+        if (pressed == 1) {
             go_on = save_lights();
             done = true;
         }
-        ui_mark("unsaved.save");
-        ImGui::EndDisabled();
-        ImGui::SameLine();
-        const bool drop = ImGui::Button("Don't save");
-        ui_mark("unsaved.dont_save");
-        if (drop) {
+        if (pressed == 2) {
             if (editor::OpenDocument* file = lights_->file()) {
                 file->discard_changes();
             }
@@ -2268,12 +2353,7 @@ void EditorApp::lights_popups() {
             close_lights_ = true;       // what it holds is not what the file has
             go_on = done = true;
         }
-        ImGui::SameLine();
-        const bool cancel = ImGui::Button("Cancel");
-        ui_mark("unsaved.cancel");
-        if (cancel || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
-            done = true;
-        }
+        done = done || pressed < 0;
         if (done) {
             ask_lights_ = false;
             const std::function<void()> then = std::exchange(after_lights_, nullptr);
@@ -2304,32 +2384,20 @@ void EditorApp::map_popup() {
             ImGui::TextDisabled("Saves as %s/", imported_map_folder().c_str());
             help("A new native map in the open mod.");
         }
-        ImGui::Spacing();
         bool done = false, go_on = false;
-        ImGui::BeginDisabled(!refusal.empty());
-        const bool keep = ImGui::Button("Save");
-        ui_mark("map.save");
-        ImGui::EndDisabled();
-        if (keep) {
+        const int pressed = save_footer(refusal.empty(), "map.save", "map.drop", "map.keep");
+        if (pressed == 1) {
             go_on = save_map();
             done = true;
         }
-        ImGui::SameLine();
-        const bool drop = ImGui::Button("Don't save");
-        ui_mark("map.drop");
-        if (drop) {
+        if (pressed == 2) {
             if (editor::OpenDocument* file = view_->file()) {
                 file->discard_changes();
             }
             view_->history()->clear(); // it counts as unchanged now
             go_on = done = true;
         }
-        ImGui::SameLine();
-        const bool cancel = ImGui::Button("Cancel");
-        ui_mark("map.keep");
-        if (cancel || ImGui::IsKeyPressed(ImGuiKey_Escape)) {
-            done = true;
-        }
+        done = done || pressed < 0;
         if (done) {
             ask_map_ = false;
             const std::function<void()> then = std::exchange(after_map_, nullptr);

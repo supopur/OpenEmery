@@ -40,6 +40,9 @@ struct BeaconPreset {
 };
 std::span<const BeaconPreset> beacon_presets();
 
+// The names of all command scripts of the mounted files, sorted. Reads every script: once is enough.
+std::vector<std::string> script_commands(assets::AssetLoader& loader);
+
 class LightTools {
   public:
     struct Setup {

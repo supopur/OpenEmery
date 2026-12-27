@@ -53,7 +53,9 @@ constexpr TextKey kTexts[] = {{"game_dir", &Preferences::game_dir},
 constexpr NumberKey kNumbers[] = {{"tool", &Preferences::tool, 3},
                                   {"asset_kinds", &Preferences::asset_kinds, 31},
                                   {"asset_from", &Preferences::asset_from, 2}};
-constexpr RealKey kReals[] = {{"grid_m", &Preferences::grid_m}, {"angle_degrees", &Preferences::angle_degrees}};
+constexpr RealKey kReals[] = {{"grid_m", &Preferences::grid_m},
+                              {"angle_degrees", &Preferences::angle_degrees},
+                              {"asset_icon", &Preferences::asset_icon}};
 constexpr FlagKey kFlags[] = {{"last_was_map", &Preferences::last_was_map},
                               {"tool_local", &Preferences::tool_local},
                               {"tool_snap", &Preferences::tool_snap},

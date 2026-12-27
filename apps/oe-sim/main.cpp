@@ -33,6 +33,7 @@
 #include "oe/sim/simulation.hpp"
 #include "oe/sim/vec.hpp"
 #include "oe/vfs/path.hpp"
+#include "oe/vfs/pack.hpp"
 #include "oe/vfs/vfs.hpp"
 #include "query_bench.hpp"
 #include "trip_check.hpp"
@@ -149,7 +150,7 @@ std::optional<Loaded> load(const std::vector<std::string>& positional, bool with
         if (i == 0 && std::filesystem::is_directory(dir / "Data")) {
             dir /= "Data";
         }
-        auto mount = vfs::DirectoryMount::open(dir);
+        auto mount = vfs::open_mount(dir);
         if (!mount) {
             std::fprintf(stderr, "%s\n", mount.error().message.c_str());
             return std::nullopt;

@@ -53,6 +53,10 @@ outside the installation.
 
 ## Main menu
 
+- A mod is a folder or one baked `.oemod` file ([packaging](modding/packaging.md)) in the same
+  places; its name and icon come from its `e4mod.info` and `e4mod.dds` either way. With both
+  `<name>/` and `<name>.oemod`, the file is listed with " (packed)" after its name. A damaged
+  `.oemod` is left out (the reason is printed).
 - **Modifications** lists the installation's `Mods` or `mods` directory. In the repository
   layout it also searches `reference/mods`. Extra paths on the command line and **Add folder**
   add entries for this run. Select one and press **OK**. Loading **Original game** clears

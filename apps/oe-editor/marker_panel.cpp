@@ -252,28 +252,29 @@ void EditorApp::marker_outliner() {
         create_marker(d, view_->scene().camera.pivot);
     }
     if (!view_is_map_) {
-        auto add_slot = [&](const char* btn, const char* prefix) {
-            if (ImGui::SmallButton(btn)) {
-                d.begin();
-                Marker m;
-                m.name = prefix;
-                unique_name(d.list, m);
-                m.position = view_->scene().camera.pivot;
-                d.list.push_back(std::move(m));
-                d.finish();
-                d.visible = true;
-                select_marker(d, d.list.size() - 1, false);
-                d.reveal = true;
-            }
+        auto add_slot = [&](const char* prefix) {
+            d.begin();
+            Marker m;
+            m.name = prefix;
+            unique_name(d.list, m);
+            m.position = view_->scene().camera.pivot;
+            d.list.push_back(std::move(m));
+            d.finish();
+            d.visible = true;
+            select_marker(d, d.list.size() - 1, false);
+            d.reveal = true;
         };
-        add_slot("+ Seat", "Seat");
-        ImGui::SameLine();
-        add_slot("+ Exit", "Exit");
-        ImGui::SameLine();
-        add_slot("+ Equip", "Equipment");
+        const int pressed = button_row({{"Seat", "Add a seat marker"},
+                                        {"Exit", "Add an exit marker"},
+                                        {"Equip", "Add an equipment marker"},
+                                        {"Sync", "Set the vehicle's seat count and equipment flags from the markers",
+                                         nullptr, lights_ && !d.list.empty()}});
+        constexpr const char* kSlots[] = {"Seat", "Exit", "Equipment"};
+        if (pressed >= 0 && pressed < 3) {
+            add_slot(kSlots[pressed]);
+        }
         if (lights_ && !d.list.empty()) {
-            ImGui::SameLine();
-            if (ImGui::SmallButton("Sync")) {
+            if (pressed == 3) {
                 int seats = 0;
                 std::uint32_t equip_flags = 0;
                 const std::pair<const char*, std::uint32_t> kMap[] = {
@@ -300,7 +301,6 @@ void EditorApp::marker_outliner() {
                     log_.add("Synced vehicle seats and equipment flags from markers");
                 }
             }
-            tip("Sync Seat_* count to NumPassengers and equipment items to vehicle Flags");
         }
     }
     if (!view_is_map_ || d.expanded || !query.empty()) {
@@ -377,7 +377,7 @@ void EditorApp::marker_inspector(MarkerDraft& d) {
     auto field = [](const char* label, std::string& value) {
         std::vector<char> buf(value.begin(), value.end());
         buf.resize(buf.size() + 256);
-        if (ImGui::InputText(label, buf.data(), buf.size())) value = buf.data();
+        if (ImGui::InputText(prop(label), buf.data(), buf.size())) value = buf.data();
     };
     field("Name", m.name);
     ui_mark("markers.name");
@@ -386,27 +386,34 @@ void EditorApp::marker_inspector(MarkerDraft& d) {
         ImGui::TextDisabled("Bad name");
         help("Markers are not saved until every name is set and unique.");
     }
-    if (ImGui::Button("Focus")) pivot = m.position;
-    ImGui::SameLine();
-    if (ImGui::Button("Move here")) m.position = pivot;
-    ImGui::SameLine();
-    if (ImGui::Button("Face center"))
+    switch (button_row({{"Focus", "Turn the view round this marker"},
+                        {"Move here", "Put it in the middle of the view"},
+                        {"Face center", "Turn it to the middle of the view"}})) {
+    case 0: pivot = m.position; break;
+    case 1: m.position = pivot; break;
+    case 2:
         m.yaw = std::atan2(pivot.y - m.position.y, pivot.x - m.position.x) * 180.f / std::numbers::pi_v<float>;
-    float xyz[] = {m.position.x, m.position.y, m.position.z};
-    if (ImGui::DragFloat3("Position", xyz, .25f)) m.position = {xyz[0], xyz[1], xyz[2]};
+        break;
+    default: break;
+    }
+    constexpr float unit = model::kUnitsPerMetre;
+    float xyz[] = {m.position.x / unit, m.position.y / unit, m.position.z / unit};
+    if (ImGui::DragFloat3(prop("Position"), xyz, .01f, 0, 0, "%.2f"))
+        m.position = {xyz[0] * unit, xyz[1] * unit, xyz[2] * unit};
+    tip("X, Y and Z in metres");
     float angles[]{m.roll, m.tilt, m.yaw};
-    if (ImGui::DragFloat3("Rotation (deg)", angles, 1.f)) {
+    if (ImGui::DragFloat3(prop("Rotation"), angles, 1.f, 0, 0, "%.1f")) {
         m.roll = angles[0];
         m.tilt = angles[1];
         m.yaw = angles[2];
     }
     float scale[]{m.scale.x, m.scale.y, m.scale.z};
-    if (ImGui::DragFloat3("Scale", scale, .01f, .001f, 1000.f, "%.3f", ImGuiSliderFlags_AlwaysClamp))
+    if (ImGui::DragFloat3(prop("Scale"), scale, .01f, .001f, 1000.f, "%.2f", ImGuiSliderFlags_AlwaysClamp))
         m.scale = {scale[0], scale[1], scale[2]};
-    if (view_is_map_ && ImGui::Button("Snap Z to terrain")) {
+    if (view_is_map_ && wide_button("Drop to ground")) {
         if (const auto z = view_->terrain_height(m.position.x, m.position.y)) m.position.z = *z;
     }
-    if (!view_is_map_ && ImGui::BeginCombo("Door", m.door.empty() ? "None" : m.door.c_str())) {
+    if (!view_is_map_ && ImGui::BeginCombo(prop("Door"), m.door.empty() ? "None" : m.door.c_str())) {
         if (ImGui::Selectable("None", m.door.empty())) m.door.clear();
         if (const auto prototype = view_->prototype(view_path_)) {
             std::set<std::string> attachments;
@@ -426,21 +433,20 @@ void EditorApp::marker_inspector(MarkerDraft& d) {
     ImGui::SeparatorText("Equipment capacity");
     for (auto it = m.equipment.begin(); it != m.equipment.end();) {
         ImGui::PushID(it->first.c_str());
-        const bool remove = ImGui::SmallButton("X");
-        ImGui::SameLine();
-        ImGui::SetNextItemWidth(88);
-        ImGui::InputInt(it->first.c_str(), &it->second);
+        ImGui::InputInt(prop(it->first.c_str(), remove_button_width()), &it->second);
+        const bool remove = remove_button("Remove this item");
         it->second = std::clamp(it->second, 1, 65535);
         ImGui::PopID();
         if (remove) it = m.equipment.erase(it);
         else ++it;
     }
-    ImGui::InputTextWithHint("##item", "Equipment ID", d.item, sizeof(d.item));
+    ImGui::InputTextWithHint(prop("New item", button_width("Add") + ImGui::GetStyle().ItemSpacing.x), "Equipment ID",
+                             d.item, sizeof(d.item));
     ImGui::SameLine();
     const bool taken = std::any_of(d.list.begin(), d.list.end(),
                                    [&](const Marker& other) { return other.equipment.contains(d.item); });
     ImGui::BeginDisabled(taken);
-    if (ImGui::Button("Add item") && *d.item) {
+    if (ImGui::Button("Add") && *d.item) {
         m.equipment.emplace(d.item, 1);
         *d.item = 0;
     }
@@ -454,7 +460,7 @@ void EditorApp::marker_inspector(MarkerDraft& d) {
         d.before->list[index] = std::move(old);
     }
     if (!d.modal && !d.drag && !ImGui::IsAnyItemActive()) d.finish();
-    if (ImGui::Button("Delete")) marker_action(Action::Delete);
+    if (button_row({{"Delete", "Remove (X, Delete or Backspace)", nullptr, true, true}}) == 0) marker_action(Action::Delete);
     ImGui::EndDisabled();
     ImGui::PopID();
 }

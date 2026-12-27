@@ -2089,6 +2089,11 @@ uncompressed PNG, more than an 8 GB card holds with everything else.
   screenshot: all at once). While nothing is missing it looks only every sixth frame.
 - Nothing is taken back until the streamed textures reach the budget (2048 MB,
   `OE_TEXTURE_BUDGET_MB`); then what has not been drawn for longest goes back first.
-- The CPU keeps every level (that is where they are loaded from). The interface, particles, water
-  maps and other textures not drawn through meshes are not streamed.
+- The CPU keeps the levels up to 256 px; larger ones are read from the mod again on the loader threads
+  when the renderer asks (`render::TextureSource`, `assets::TexturePixels`; at most 24 at once, the
+  level that is there is drawn until then). `AssetLoader::tidy()`, called once a frame, drops them after
+  120 quiet frames, and while loading at most 1.5 GB of them stay. Block-compressed levels in a
+  `.oemod` are used from the mapped file and need neither.
+- A texture that gives levels back is shrunk by a copy on the GPU, without reading anything.
+- The interface, particles, water maps and other textures not drawn through meshes are not streamed.
 

@@ -8,6 +8,7 @@
 #include "oe/script/legacy_api_table.hpp"
 #include "oe/script/legacy_host.hpp"
 #include "oe/vfs/path.hpp"
+#include "oe/vfs/pack.hpp"
 #include "oe/vfs/vfs.hpp"
 
 #include <algorithm>
@@ -239,7 +240,7 @@ void print_groups(const char* title, const std::map<std::string, Group>& groups)
 std::vector<std::string> list_scripts(const fs::path& dir)
 {
     std::vector<std::string> out;
-    auto mount = oe::vfs::DirectoryMount::open(dir);
+    auto mount = oe::vfs::open_mount(dir);
     if (!mount) return out;
     (*mount)->for_each([&](const std::string& rel) {
         if (rel.size() > 7 && oe::vfs::fold_case(rel.substr(rel.size() - 7)) == ".script") out.push_back(rel);
@@ -272,7 +273,7 @@ int cmd_scripts(const std::vector<std::string>& positional, bool missions_only)
         // Each corpus gets its own file system: the base game, and the mod on top.
         oe::vfs::Vfs vfs;
         auto add = [&](const std::string& name, const fs::path& dir) {
-            auto m = oe::vfs::DirectoryMount::open(dir);
+            auto m = oe::vfs::open_mount(dir);
             if (!m) {
                 std::fprintf(stderr, "%s\n", m.error().message.c_str());
                 return false;

@@ -392,3 +392,45 @@ TEST_CASE("mesh picking rejects gaps and measures depth on transformed triangles
     CHECK(hit(202, 20) == doctest::Approx(6));
     CHECK(hit(198, 5) == 5);
 }
+
+TEST_CASE("culling a wide, crowded set finds exactly what testing every instance does") {
+    render::InstanceSet set;
+    const Aabb unit{{-10, -10, -10}, {10, 10, 10}};
+    std::uint32_t random = 12345;
+    const auto next = [&](float range) {
+        random = random * 1664525u + 1013904223u;
+        return (static_cast<float>(random >> 8) / 16777216.0f - 0.5f) * range;
+    };
+    std::vector<render::InstanceSet::Id> ids;
+    for (std::uint32_t i = 0; i < 5000; ++i) {
+        const Aabb big{{-3000, -3000, -10}, {3000, 3000, 10}};
+        ids.push_back(set.add(i % 17, render::translation({next(90000), next(90000), next(500)}),
+                              i % 97 == 0 ? big : unit, 0,
+                              i % 11 == 0 ? render::Mobility::Dynamic : render::Mobility::Static));
+    }
+    const auto check = [&] {
+        for (int view = 0; view < 6; ++view) {
+            render::Camera cam;
+            cam.pivot = {next(80000), next(80000), 0};
+            cam.look_along(next(6), 0.6f);
+            cam.distance = 4000;
+            const auto f = render::frustum_from(render::operator*(cam.projection(1.5f), cam.view()));
+            std::size_t expected = 0;
+            for (const auto id : ids) {
+                const Vec4 s = set.sphere(id);
+                expected += render::sphere_visible(f, {s.x, s.y, s.z}, s.w);
+            }
+            render::DrawList list;
+            set.cull(f, list);
+            CHECK(list.instances.size() == expected);
+            for (std::size_t r = 1; r < list.ranges.size(); ++r) {
+                CHECK(list.ranges[r - 1].mesh < list.ranges[r].mesh);
+            }
+        }
+    };
+    check();
+    for (std::size_t i = 0; i < ids.size(); i += 3) { // across cells, and off the first extent
+        set.set_transform(ids[i], render::translation({next(200000), next(200000), 0}));
+    }
+    check();
+}

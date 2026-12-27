@@ -175,8 +175,8 @@ const std::vector<TextureWindow>& OpeningFinder::windows(const CpuTexture& textu
     model::Image image;
     if (texture.image) {
         image = *texture.image;
-    } else if (texture.texture) {
-        image = render::decode_texture(*texture.texture);
+    } else if (const auto all = texture.texture()) {
+        image = render::decode_texture(*all);
     }
     return cache_[&texture] = find_windows(shrink(image));
 }

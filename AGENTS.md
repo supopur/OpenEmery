@@ -132,6 +132,7 @@ Self-test: `python3 -I tests/tools/test_rename_commands.py`.
 | [docs/formats/](docs/formats/README.md) | One file per original file format, and our own mod shader pack ([oes.md](docs/formats/oes.md)) |
 | [docs/modding/graphics.md](docs/modding/graphics.md), [docs/modding/materials.md](docs/modding/materials.md) | What modders can change about the picture: their own shaders (D-155) and material maps |
 | [docs/modding/look.md](docs/modding/look.md) | Light, colour and sky per mod and map (`look.toml`): format, every setting, sky pictures, live editing |
+| [docs/modding/packaging.md](docs/modding/packaging.md) | Baking a mod into a `.oemod`, exporting it without unused files, the report and the keep list |
 | `examples/` | Small example mods (CC0 or our own content only) |
 | [docs/modding/ground-texture.md](docs/modding/ground-texture.md) | A sharper map floor: `oe-tool floor-import`, the native floor folder beside a legacy `.eft` (D-127) |
 | `tools/` | Research scripts (Python) used to study formats |

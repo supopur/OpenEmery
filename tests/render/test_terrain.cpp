@@ -17,16 +17,16 @@ TEST_CASE("terrain chunks run from +Y down, columns from -X") {
             f.heights.push_back(static_cast<float>(r * 100 + c));
         }
     }
-    auto chunks = render::build_terrain(f, 2);
+    auto chunks = render::build_terrain(f, {2, 2});
     REQUIRE(chunks.has_value());
     REQUIRE(chunks->size() == 4);
     const std::uint8_t dirty[] = {0, 1, 0, 0};
-    const auto partial = render::build_terrain(f, 2, dirty);
+    const auto partial = render::build_terrain(f, {2, 2}, dirty);
     REQUIRE(partial);
     CHECK(partial->front().vertices.empty());
     REQUIRE(partial->at(1).vertices.size() == 9);
     CHECK(partial->at(1).vertices[0].normal == chunks->at(1).vertices[0].normal);
-    CHECK_FALSE(render::build_terrain(f, 1, dirty));
+    CHECK_FALSE(render::build_terrain(f, {1, 1}, dirty));
     for (const auto& c : *chunks) {
         CHECK(c.vertices.size() == 9);
         CHECK(c.submeshes.size() == 1);
@@ -57,7 +57,7 @@ TEST_CASE("terrain chunks run from +Y down, columns from -X") {
     CHECK(found);
     CHECK((*chunks)[1].bounds.min.x == 0); // +X neighbour
     CHECK((*chunks)[2].bounds.max.y == 0); // -Y neighbour
-    CHECK_FALSE(render::build_terrain(f, 3).has_value());
+    CHECK_FALSE(render::build_terrain(f, {3, 3}).has_value());
 
     CHECK(*render::terrain_height(f, -20, -20) == 0);
     CHECK(*render::terrain_height(f, -15, -20) == doctest::Approx(0.5));
@@ -89,7 +89,7 @@ TEST_CASE("BC blocks decode to RGBA") {
     t.height = 4;
     // c0 = pure red (0xf800), c1 = pure blue (0x001f), c0 > c1: four-colour mode.
     // Indices: first row 0 1 2 3, rest 0.
-    t.data = {0x00, 0xf8, 0x1f, 0x00, 0b11100100, 0, 0, 0};
+    t.data = std::vector<std::uint8_t>{0x00, 0xf8, 0x1f, 0x00, 0b11100100, 0, 0, 0};
     auto img = render::decode_texture(t);
     REQUIRE(img.valid());
     auto px = [&](int i) {
@@ -101,17 +101,17 @@ TEST_CASE("BC blocks decode to RGBA") {
     CHECK(px(5) == std::vector<std::uint8_t>{255, 0, 0, 255});
 
     // Three-colour mode: index 3 is transparent.
-    t.data = {0x1f, 0x00, 0x00, 0xf8, 0b11000000, 0, 0, 0};
+    t.data = std::vector<std::uint8_t>{0x1f, 0x00, 0x00, 0xf8, 0b11000000, 0, 0, 0};
     CHECK(render::decode_texture(t).rgba[3 * 4 + 3] == 0);
 
     // BC3: alpha endpoints 255 and 0, all pixels index 1 (= 0).
     t.format = model::PixelFormat::Bc3;
-    t.data = {255, 0, 0x49, 0x92, 0x24, 0x49, 0x92, 0x24, 0x00, 0xf8, 0x00, 0xf8, 0, 0, 0, 0};
+    t.data = std::vector<std::uint8_t>{255, 0, 0x49, 0x92, 0x24, 0x49, 0x92, 0x24, 0x00, 0xf8, 0x00, 0xf8, 0, 0, 0, 0};
     img = render::decode_texture(t);
     CHECK(img.rgba[3] == 0);
     CHECK(img.rgba[0] == 255);
 
-    t.data.resize(3);
+    t.data.edit().resize(3);
     CHECK(render::decode_texture(t).width == 0);
 }
 

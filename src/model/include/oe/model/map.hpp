@@ -14,7 +14,7 @@
 #include "oe/model/property_tree.hpp"
 #include "oe/model/texture.hpp"
 
-#include <array>
+#include <cmath>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -35,12 +35,37 @@ struct Heightfield {
     bool operator==(const Heightfield&) const = default;
 };
 
+// Side of a terrain chunk in world units: what one floor tile covers.
+inline constexpr float kTerrainChunkSize = 2048;
+
+struct GridSize {
+    std::uint32_t x = 0, y = 0;
+
+    std::size_t count() const { return std::size_t{x} * y; }
+    bool operator==(const GridSize&) const = default;
+};
+
+// The chunks a terrain is cut into: 16 x 16 for the original's size, more for larger maps. A terrain
+// that does not divide into whole chunks (small test grounds) is cut into 16 x 16 as well.
+inline GridSize terrain_chunks(const Heightfield& t) {
+    const auto along = [&](std::uint32_t samples) -> std::uint32_t {
+        if (samples < 2 || !(t.spacing > 0)) return 0;
+        const float n = static_cast<float>(samples - 1) * t.spacing / kTerrainChunkSize;
+        if (n < 1 || n > 4096 || n != std::floor(n)) return 0;
+        const auto whole = static_cast<std::uint32_t>(n);
+        return (samples - 1) % whole == 0 ? whole : 0;
+    };
+    const GridSize size{along(t.width), along(t.height)};
+    return size.count() ? size : GridSize{16, 16};
+}
+
 // Floor texture of the terrain: square tiles, assigned to the terrain's chunks.
 struct TerrainTexture {
     std::uint32_t tiles_x = 0;
     std::uint32_t tiles_y = 0;
-    // One entry per terrain chunk (16 x 16), as stored: an index into `tiles`.
-    std::array<std::int32_t, 256> chunk_tiles{};
+    // One entry per terrain chunk, as stored: an index into `tiles`. Row 0 is at +Y, column 0 at -X.
+    GridSize chunks{16, 16};
+    std::vector<std::int32_t> chunk_tiles = std::vector<std::int32_t>(256);
     std::vector<Texture> tiles; // tiles_x * tiles_y tiles
 
     bool operator==(const TerrainTexture&) const = default;
@@ -309,11 +334,20 @@ struct Map {
     MapScoring scoring;
     LegacyMapScoring legacy_scoring;
     std::vector<MapCondition> conditions;
-    // 256 x 256 bytes, one per terrain cell block; meaning not established yet.
+    // The area grid, 16 cells along each side of a terrain chunk: 256 x 256 bytes for the original's
+    // size (docs/formats/e4m.md "Area grid"). Row 0 lies at -Y. Its size: cell_grid_size().
     std::vector<std::uint8_t> cell_grid;
     PropertyNode extra;
 
     bool operator==(const Map&) const = default;
 };
+
+// Columns and rows of the map's area grid; zero when it has none or one of the wrong size.
+inline GridSize cell_grid_size(const Map& map) {
+    const GridSize chunks = terrain_chunks(map.terrain);
+    const GridSize size{chunks.x * 16, chunks.y * 16};
+    if (map.cell_grid.size() == size.count()) return size;
+    return map.cell_grid.size() == 256 * 256 ? GridSize{256, 256} : GridSize{};
+}
 
 } // namespace oe::model

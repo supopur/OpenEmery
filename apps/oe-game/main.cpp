@@ -5,6 +5,8 @@
 #include "oe/codec/legacy/ui.hpp"
 #include "oe/codec/native/toml.hpp"
 #include "oe/server/mod_config.hpp"
+#include "oe/vfs/container.hpp"
+#include "oe/vfs/pack.hpp"
 #include "oe/vfs/path.hpp"
 #include "sim_view.hpp"
 
@@ -45,27 +47,78 @@ fs::path game_data(fs::path root) {
 }
 } // namespace
 
+namespace {
+constexpr std::string_view kPackedSuffix = " (packed)";
+
+// A pack beside a folder of the same name would otherwise be listed twice under one name.
+void mark_packed(std::vector<Mod>& mods) {
+    for (auto& pack : mods) {
+        if (!pack.packed || pack.info.name.ends_with(kPackedSuffix))
+            continue;
+        const auto stem = vfs::fold_case(utf8(pack.path.stem()));
+        for (const auto& other : mods)
+            if (!other.packed && !other.path.empty() && vfs::fold_case(utf8(other.path.filename())) == stem) {
+                pack.info.name += kPackedSuffix;
+                break;
+            }
+    }
+}
+
+// The name and icon a pack gives through its own e4mod.info and e4mod.dds. Opening reads the
+// directory only.
+bool read_pack(const fs::path& file, Mod& mod) {
+    auto pack = vfs::PackMount::open(file);
+    if (!pack) {
+        std::fprintf(stderr, "%s: not listed: %s\n", utf8(file).c_str(), pack.error().message.c_str());
+        return false;
+    }
+    const auto read = [&](const std::string& key) -> Bytes {
+        auto data = (*pack)->read_limited(key, 4 * 1024 * 1024);
+        if (data && vfs::is_container(*data))
+            data = vfs::unwrap_container(*data);
+        return data ? std::move(*data) : Bytes{};
+    };
+    if (auto info = codec::legacy::read_legacy_mod_info(read(vfs::fold_case(codec::legacy::kLegacyModInfoFile))))
+        mod.info = std::move(*info);
+    mod.icon = read("e4mod.dds");
+    if (mod.info.name.empty())
+        mod.info.name = (*pack)->folder_name();
+    return true;
+}
+} // namespace
+
 std::size_t Game::add_mod(const fs::path& folder) {
     std::error_code ec;
     auto absolute = fs::weakly_canonical(folder, ec);
-    if (ec || !fs::is_directory(absolute, ec) || absolute == base)
+    if (ec || absolute == base)
+        return active;
+    const bool packed = fs::is_regular_file(absolute, ec) &&
+                        vfs::fold_case(utf8(absolute.extension())) == ".oemod";
+    if (!packed && !fs::is_directory(absolute, ec))
         return active;
     for (std::size_t i = 0; i < mods.size(); ++i)
         if (mods[i].path == absolute)
             return i;
     Mod mod;
     mod.path = absolute;
-    for (fs::directory_iterator it(absolute, ec), end; !ec && it != end; it.increment(ec)) {
-        const auto key = vfs::fold_case(utf8(it->path().filename()));
-        if (key == codec::legacy::kLegacyModInfoFile) {
-            if (auto info = codec::legacy::read_legacy_mod_info(small_file(it->path())))
-                mod.info = std::move(*info);
-        } else if (key == "e4mod.dds")
-            mod.icon = small_file(it->path());
+    mod.packed = packed;
+    if (packed) {
+        if (!read_pack(absolute, mod))
+            return active;
+    } else {
+        for (fs::directory_iterator it(absolute, ec), end; !ec && it != end; it.increment(ec)) {
+            const auto key = vfs::fold_case(utf8(it->path().filename()));
+            if (key == codec::legacy::kLegacyModInfoFile) {
+                if (auto info = codec::legacy::read_legacy_mod_info(small_file(it->path())))
+                    mod.info = std::move(*info);
+            } else if (key == "e4mod.dds")
+                mod.icon = small_file(it->path());
+        }
+        if (mod.info.name.empty())
+            mod.info.name = utf8(absolute.filename());
     }
-    if (mod.info.name.empty())
-        mod.info.name = utf8(absolute.filename());
     mods.push_back(std::move(mod));
+    mark_packed(mods);
     return mods.size() - 1;
 }
 
@@ -105,12 +158,12 @@ bool Game::mount(std::size_t index) {
     for (const auto& path : {base, mods[index].path}) {
         if (path.empty())
             continue;
-        auto folder = vfs::DirectoryMount::open(path);
-        if (!folder) {
-            message = folder.error().message;
+        auto mounted = vfs::open_mount(path);
+        if (!mounted) {
+            message = mounted.error().message;
             return false;
         }
-        next.add_mount(next.mount_count() ? "mod1" : "base", std::move(*folder));
+        next.add_mount(next.mount_count() ? "mod1" : "base", std::move(*mounted));
     }
     const codec::legacy::FileReader read = [&](const std::string& path) -> std::optional<Bytes> {
         auto bytes = next.read(path);

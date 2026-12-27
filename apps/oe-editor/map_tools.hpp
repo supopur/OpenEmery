@@ -69,6 +69,7 @@ class MapTools {
     // --- Commands ----------------------------------------------------------------------------
     // True if the action is one of the map's and was done (or there was nothing to do).
     bool run(Action action);
+    void show_layer_of(model::MapEntityKind kind); // shows the outliner layer of what is drawn
     // The keys that repeat or are held: arrows, brackets, Enter, Escape.
     void keys(float dt);
     // Starts placing a prototype: a ghost follows the pointer.

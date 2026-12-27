@@ -11,6 +11,7 @@
 #include "oe/audio/library.hpp"
 #include "oe/codec/audio/sound.hpp"
 #include "oe/vfs/path.hpp"
+#include "oe/vfs/pack.hpp"
 #include "oe/vfs/vfs.hpp"
 
 #if OE_SOUND_HAVE_DEVICE
@@ -144,7 +145,7 @@ int cmd_check(const std::vector<std::string>& dirs) {
     std::map<std::string, std::size_t> formats;
     const auto start = Clock::now();
     for (const auto& dir : dirs) {
-        auto mount = oe::vfs::DirectoryMount::open(to_path(dir));
+        auto mount = oe::vfs::open_mount(to_path(dir));
         if (!mount) {
             std::printf("%s: %s\n", dir.c_str(), mount.error().message.c_str());
             return 1;
@@ -221,7 +222,7 @@ int cmd_play(const PlayOptions& o) {
             roots.push_back(to_path(m));
         }
         for (std::size_t i = 0; i < roots.size(); ++i) {
-            auto mount = oe::vfs::DirectoryMount::open(roots[i]);
+            auto mount = oe::vfs::open_mount(roots[i]);
             if (!mount) {
                 std::fprintf(stderr, "%s\n", mount.error().message.c_str());
                 return 1;

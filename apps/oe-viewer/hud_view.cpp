@@ -134,7 +134,7 @@ class HudResources final : public ui::UiResources {
         if (t->image) {
             return *t->image;
         }
-        model::Image img = render::decode_texture(*t->texture);
+        model::Image img = t->picture();
         if (!img.valid()) {
             loader_.warn("hud: cannot decode " + path);
             return std::nullopt;

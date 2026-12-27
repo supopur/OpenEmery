@@ -172,7 +172,7 @@ void Simulation::start_window_rescue(const model::FreeplayEventDef& def) {
 
 void Simulation::negotiate_window_rescue(ObjectId house) {
     auto& scene = freeplay_.window;
-    if (!scene || scene->house != house || scene->leave_at || house_jumppad(house)) return;
+    if (!scene || scene->house != house || scene->leave_at > 0 || house_jumppad(house)) return;
     const auto* p = persons_.find(scene->person);
     const auto* m = world_.mover(scene->person);
     if (!m || !p || m->house != house || p->dead || p->injured || p->led_by || p->carried_by) return;

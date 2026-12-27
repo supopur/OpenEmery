@@ -3,6 +3,40 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-166 — 2026-12-27 — Large texture levels are read when they are needed, not kept
+
+The loader kept every level of every texture in memory, although the GPU holds only the levels the
+picture needs. Now levels up to 256 px stay and the larger ones are read again on a loader thread when
+the renderer asks ([presentation.md](presentation.md) "Texture streaming"). Block-compressed levels in a
+`.oemod` are used straight from the mapped file and never copied. Free play of BFERF peaks at 5.9 to
+7.0 GB instead of 9.7. **Rejected:** keeping compressed copies in memory (encoding costs more than the
+load saves); smaller textures by default (visible).
+
+## D-165 — 2026-12-27 — Maps of any size in whole terrain chunks, culled by a grid
+
+A native map may have more (or fewer) than 16 × 16 terrain chunks, goal 8 times the usual area.
+Instances lie in a sparse grid of 2048-unit cells, so culling and shadows skip whole regions; this also
+halves the culling time of today's maps ([performance.md](performance.md) "Large maps"). **Rejected:** a
+quadtree (more pointers, no gain at this density); loading and unloading objects around the camera (the
+server needs all of them, and textures are what takes the memory).
+
+## D-164 — 2026-12-27 — A mod in one `.oemod` file, tables in binary
+
+`oe-tool mod-bake` writes a whole mod into one mapped file with GPU-ready textures, prepared meshes and
+levels of detail, preprocessed scripts and the multiplayer digests; `mod-export` writes an editable
+folder ([modding/packaging.md](modding/packaging.md)). Baked TOML is stored as an exact binary tree,
+because parsing the text was slower than reading the legacy files. Files nothing refers to are left out
+and reported. **Rejected:** zip (entries are not page-aligned, so nothing can be used in place);
+compiled scripts as machine code (CINT has no portable compiled form).
+
+## D-163 — 2026-12-27 — A baked mod keeps the legacy file names
+
+In a `.oemod` a converted `.e4m`, `.e4p`, `.v3o` or model texture keeps its name; the codec for that
+name accepts the baked content by its magic. Scripts, maps, prototypes, listings, mount order and
+the multiplayer content check then work unchanged. **Rejected:** new names (`.oemap`, `.oeproto`,
+`.oemesh`, `.dds`) with fallback lookups: many places ask for the legacy name, and a base-game or
+lower-mod file of that name would shadow the converted one. See [formats/baked.md](formats/baked.md).
+
 ## D-162 — 2026-12-27 — A computed sky in a small map, open to mods in `look.toml`
 
 The background was one colour. The sky is now computed (air, sun, moon, stars, marched clouds) into a map

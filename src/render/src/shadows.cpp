@@ -584,20 +584,29 @@ void SunShadows::prepare_dynamic(const ShadowView& view, InstanceSet& instances,
     filter.shadow_casters = true;
     filter.min_radius = config_.dynamic_min_radius;
     const float min_pixels = config_.dynamic_min_pixels * view.pixel_angle;
-    instances.for_each(filter, [&](std::uint32_t mesh, const GpuInstance& gpu, const Vec4& sphere) {
-        const Vec3 c{sphere.x, sphere.y, sphere.z};
-        const float reach =
-            2 * sphere.w / sin_elevation; // the caster's height over the ground, along the light
+    // Whether the shadow of a caster (or of everything in a sphere of casters) can fall into the view.
+    const auto falls_into_view = [&](const Vec4& sphere) {
         if (view.use_view_frustum) {
-            const Vec3 end = c + cur.basis.forward * reach;
+            const Vec3 c{sphere.x, sphere.y, sphere.z};
+            const Vec3 end = c + cur.basis.forward * (2 * sphere.w / sin_elevation);
             for (const Vec4& pl : view.view_frustum.planes) {
                 const float d0 = pl.x * c.x + pl.y * c.y + pl.z * c.z + pl.w;
                 const float d1 = pl.x * end.x + pl.y * end.y + pl.z * end.z + pl.w;
                 if (std::max(d0, d1) < -sphere.w) {
-                    return;
+                    return false;
                 }
             }
         }
+        return true;
+    };
+    instances.for_each_near(filter, falls_into_view, [&](std::uint32_t mesh, const GpuInstance& gpu,
+                                                         const Vec4& sphere) {
+        if (!falls_into_view(sphere)) {
+            return;
+        }
+        const Vec3 c{sphere.x, sphere.y, sphere.z};
+        const float reach =
+            2 * sphere.w / sin_elevation; // the caster's height over the ground, along the light
         const float distance = length(c - view.eye);
         // Too small on the screen to show: the nearest point of the sphere decides.
         if (min_pixels > 0 && sphere.w < min_pixels * std::max(distance - sphere.w, 1.0f)) {

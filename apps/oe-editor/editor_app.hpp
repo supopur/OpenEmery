@@ -17,6 +17,7 @@
 #include "log.hpp"
 #include "map_tools.hpp"
 #include "map_view.hpp"
+#include "package_dialog.hpp"
 #include "view_nav.hpp"
 #include "workspace.hpp"
 
@@ -109,6 +110,7 @@ class EditorApp {
     // Whether the last frame's picture was complete: the shadow cache fills a few tiles a frame, the
     // asset database is read in the background and thumbnails are made a few a frame.
     bool view_settled() const;
+    std::string unsettled() const; // what view_settled() waits for
 
   private:
     // What is being edited: each has a layout of its own.
@@ -314,7 +316,17 @@ class EditorApp {
     std::array<char, 512> entity_text_{}; // a text field of an area being typed into
     editor::ElementId text_target_;
     int text_field_ = 0; // 0: none is being typed into
-    std::array<char, 64> command_edit_{};
+    void start_card(ImVec2 from, ImVec2 size);
+    std::vector<std::string> start_maps_;
+    int start_maps_age_ = 0;
+    PackageDialog package_;
+    std::size_t said_ = 0; // lines of the log shown over the picture so far, and since when
+    double said_at_ = 0;
+    std::string text_before_;                  // what the field held when typing began
+    std::vector<editor::ElementId> text_ids_;  // the objects the typed text is for
+    std::vector<std::string> command_names_;   // of the mounted command scripts; read when first needed
+    std::vector<std::string> path_names_;      // of the map's paths
+    std::uint64_t path_names_revision_ = ~std::uint64_t{0};
     std::array<float, 3> euler_edit_{};
     bool euler_active_ = false;
     float turn_edit_ = 0;

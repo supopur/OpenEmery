@@ -3,11 +3,11 @@
 // is visible.
 //
 // An InstanceSet holds every placed mesh: its transform, world bounding sphere and
-// (for skinned meshes) bone palette, in arrays sorted by mesh. Culling walks the
-// arrays once and writes the visible instances, grouped by mesh, into a DrawList
-// that the renderer uploads as one instance buffer and draws with one instanced
-// call per mesh and material. The same arrays can later be uploaded for culling
-// on the GPU.
+// (for skinned meshes) bone palette. Every instance also stands in a cell of a sparse
+// grid. Culling looks at the cells a view can see, never at the whole map, and writes
+// the visible instances, grouped by mesh, into a DrawList that the renderer uploads as
+// one instance buffer and draws with one instanced call per mesh and material. Adding,
+// moving or changing an instance touches that instance and its cell alone.
 //
 // Every instance is static (placed once: buildings, trees, terrain) or dynamic
 // (may move or animate: vehicles, people, doors). Shadows depend on it: static
@@ -18,8 +18,10 @@
 #include "oe/core/math.hpp"
 #include "oe/render/culling.hpp"
 
+#include <cmath>
 #include <cstdint>
 #include <optional>
+#include <unordered_map>
 #include <vector>
 
 namespace oe::render {
@@ -132,7 +134,7 @@ class InstanceSet {
     void replace_geometry(Id id, std::uint32_t mesh, const Aabb& bounds, const Mat4& transform);
     void set_casts_shadow(Id id, bool casts_shadow);
     // Changes whether it is cached as static or drawn every frame: the editor moves what is being
-    // dragged out of the shadow cache and back when it is let go. The next culling sorts again.
+    // dragged out of the shadow cache and back when it is let go.
     void set_mobility(Id id, Mobility mobility);
     // A hidden instance is not drawn, casts nothing and is not picked (the editor's layers).
     void set_visible(Id id, bool visible);
@@ -170,22 +172,28 @@ class InstanceSet {
     // Appends the instances whose bounding sphere has its center inside the sphere
     // (center, radius) and is no larger than `max_radius`.
     void find_inside(Vec3 center, float radius, float max_radius, std::vector<Id>& out) const;
-    std::size_t dynamic_count() const;
+    std::size_t dynamic_count() const { return dynamic_count_; }
     // World-space bounds of all instances (empty box if there are none).
     Aabb bounds() const;
 
     // Writes the instances whose bounding sphere touches the frustum into `out`
     // (cleared first), grouped by mesh. Does not allocate once `out` has grown.
-    void cull(const Frustum& frustum, DrawList& out);
+    // Safe to call from several threads at once while nothing changes the set.
+    void cull(const Frustum& frustum, DrawList& out) const;
     // As above, for the instances `filter` takes. If `range` is given, it is
     // widened to the extent of the taken spheres along its axis.
-    void cull(const Frustum& frustum, DrawList& out, const CullFilter& filter, AxisRange* range = nullptr);
+    void cull(const Frustum& frustum, DrawList& out, const CullFilter& filter,
+              AxisRange* range = nullptr) const;
 
     // Calls fn(mesh, const GpuInstance&, const Vec4& world_sphere) for every
     // instance `filter` takes (its frustum test aside), grouped by mesh as cull() writes them.
-    template <typename Fn> void for_each(const CullFilter& filter, Fn&& fn);
+    template <typename Fn> void for_each(const CullFilter& filter, Fn&& fn) const;
+    // As for_each, but skips whole regions: `reaches(const Vec4& sphere)` gets a sphere around
+    // many instances and returns false if none of them can matter. `fn` still tests each one.
+    template <typename Reaches, typename Fn>
+    void for_each_near(const CullFilter& filter, Reaches&& reaches, Fn&& fn) const;
     // As for_each, with fn(id, mesh, const GpuInstance&, const Vec4&, bool dynamic).
-    template <typename Fn> void for_each_with_id(const CullFilter& filter, Fn&& fn);
+    template <typename Fn> void for_each_with_id(const CullFilter& filter, Fn&& fn) const;
 
     // World bounding spheres (center, radius) of static shadow casters that were
     // added, moved, changed or removed from shadows since the last call, old and
@@ -196,45 +204,97 @@ class InstanceSet {
     void reserve(std::size_t count);
 
   private:
-    void sort();
-    void note_static_change(std::uint32_t slot);
+    static constexpr std::uint8_t kDynamic = 1;
+    static constexpr std::uint8_t kCastsShadow = 2;
+    static constexpr std::uint8_t kHidden = 4;
 
-    // Per slot, sorted by mobility, then mesh after sort().
+    // What culling reads of an instance, stored together with its neighbours.
+    struct Entry {
+        Vec4 sphere;
+        Id id = 0;
+        std::uint32_t flags = 0;
+    };
+    // The instances of one mobility whose middle lies in one square of the grid. `bounds` holds all
+    // their spheres; it only grows until the cell is empty again.
+    struct Cell {
+        Aabb bounds;
+        bool dynamic = false;
+        std::vector<Entry> entries;
+    };
+    static bool takes(const CullFilter& filter, const Entry& e) {
+        return (e.flags & kHidden) == 0 && e.sphere.w >= filter.min_radius &&
+               (!filter.shadow_casters || (e.flags & kCastsShadow) != 0) &&
+               !(filter.under && stands_under(e.sphere, *filter.under)) &&
+               !(filter.body && inside_body(e.sphere, *filter.body));
+    }
+    static Vec4 around(const Aabb& b) {
+        const float x = (b.max.x - b.min.x) / 2, y = (b.max.y - b.min.y) / 2, z = (b.max.z - b.min.z) / 2;
+        return {b.min.x + x, b.min.y + y, b.min.z + z, std::sqrt(x * x + y * y + z * z)};
+    }
+
+    void enter_cell(Id id);
+    void leave_cell(Id id);
+    Entry& entry(Id id) { return cells_[cell_[id]].entries[place_[id]]; }
+    void note_static_change(Id id);
+    // Sorts `found` by mesh, keeping the order within a mesh.
+    void group_by_mesh(std::vector<Id>& found) const;
+
+    // Per instance, by id.
     std::vector<std::uint32_t> mesh_;
     std::vector<std::uint8_t> flags_; // kDynamic, kCastsShadow, kHidden
     std::vector<GpuInstance> gpu_;
     std::vector<Vec4> sphere_;       // world center, radius
     std::vector<Vec4> local_sphere_; // model-space center, radius
-    std::vector<Id> id_of_slot_;
-    std::vector<std::uint32_t> slot_of_id_;
-    std::size_t first_dynamic_ = 0; // slots before it are static (after sort())
-    bool sorted_ = true;
+    std::vector<std::uint32_t> cell_, place_; // where its Entry is
+    std::vector<Cell> cells_;
+    std::unordered_map<std::uint64_t, std::uint32_t> cell_of_square_;
+    std::size_t dynamic_count_ = 0;
+    std::uint32_t mesh_end_ = 0; // above every mesh handle seen
     std::vector<Vec4> static_changes_;
     bool static_changes_overflow_ = false;
 };
 
 GpuInstance make_gpu_instance(const Mat4& transform, std::uint32_t bone_base = 0);
 
-template <typename Fn> void InstanceSet::for_each(const CullFilter& filter, Fn&& fn) {
-    for_each_with_id(filter, [&](Id, std::uint32_t mesh, const GpuInstance& gpu, const Vec4& sphere, bool) {
-        fn(mesh, gpu, sphere);
-    });
-}
-
-template <typename Fn> void InstanceSet::for_each_with_id(const CullFilter& filter, Fn&& fn) {
-    if (!sorted_) {
-        sort();
-    }
-    const std::size_t begin = filter.statics ? 0 : first_dynamic_;
-    const std::size_t end = filter.dynamics ? mesh_.size() : first_dynamic_;
-    for (std::size_t s = begin; s < end; ++s) {
-        if (sphere_[s].w < filter.min_radius || (filter.shadow_casters && (flags_[s] & 2) == 0) ||
-            (flags_[s] & 4) != 0 || (filter.under && stands_under(sphere_[s], *filter.under)) ||
-            (filter.body && inside_body(sphere_[s], *filter.body))) {
+template <typename Reaches, typename Fn>
+void InstanceSet::for_each_near(const CullFilter& filter, Reaches&& reaches, Fn&& fn) const {
+    std::vector<Id> found;
+    for (const Cell& cell : cells_) {
+        if (cell.entries.empty() || !(cell.dynamic ? filter.dynamics : filter.statics) ||
+            !reaches(around(cell.bounds))) {
             continue;
         }
-        fn(id_of_slot_[s], mesh_[s], gpu_[s], sphere_[s], (flags_[s] & 1) != 0);
+        for (const Entry& e : cell.entries) {
+            if (takes(filter, e)) {
+                found.push_back(e.id);
+            }
+        }
     }
+    group_by_mesh(found);
+    for (const Id id : found) {
+        fn(mesh_[id], gpu_[id], sphere_[id]);
+    }
+}
+
+template <typename Fn> void InstanceSet::for_each_with_id(const CullFilter& filter, Fn&& fn) const {
+    std::vector<Id> found;
+    for (const Cell& cell : cells_) {
+        if (cell.dynamic ? filter.dynamics : filter.statics) {
+            for (const Entry& e : cell.entries) {
+                if (takes(filter, e)) {
+                    found.push_back(e.id);
+                }
+            }
+        }
+    }
+    group_by_mesh(found);
+    for (const Id id : found) {
+        fn(id, mesh_[id], gpu_[id], sphere_[id], (flags_[id] & kDynamic) != 0);
+    }
+}
+
+template <typename Fn> void InstanceSet::for_each(const CullFilter& filter, Fn&& fn) const {
+    for_each_near(filter, [](const Vec4&) { return true; }, fn);
 }
 
 } // namespace oe::render

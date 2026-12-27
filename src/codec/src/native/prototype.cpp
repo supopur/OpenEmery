@@ -1006,7 +1006,7 @@ Result<Table> parse_prototype(std::string_view text) {
     if (text.size() > kMaxFileBytes) {
         return make_error("larger than 16 MiB");
     }
-    auto parsed = parse_toml(text);
+    auto parsed = read_table({reinterpret_cast<const std::uint8_t*>(text.data()), text.size()});
     if (!parsed) {
         return make_error(parsed.error().message);
     }

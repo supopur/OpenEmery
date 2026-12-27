@@ -5,6 +5,7 @@
 #include "oe/codec/legacy/v3o.hpp"
 #include "oe/codec/legacy/xml.hpp"
 #include "oe/codec/gltf/gltf.hpp"
+#include "oe/codec/native/baked.hpp"
 #include "oe/codec/native/prototype.hpp"
 
 #include <algorithm>
@@ -107,7 +108,13 @@ std::optional<model::AssetKind> asset_kind(std::string_view path) {
 
 Result<std::vector<std::string>> asset_references(model::AssetKind kind, ByteView data) {
     References refs;
-    if (kind == model::AssetKind::Prototype && !detect_e4p(data)) {
+    if (kind == model::AssetKind::Prototype && native::is_baked_prototype(data)) {
+        auto table = native::read_baked_prototype(data);
+        if (!table) {
+            return table.error();
+        }
+        refs.add_native(native::Value(std::move(*table)));
+    } else if (kind == model::AssetKind::Prototype && !detect_e4p(data)) {
         auto table = native::parse_prototype({reinterpret_cast<const char*>(data.data()), data.size()});
         if (!table) {
             return table.error();

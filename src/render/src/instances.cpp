@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <numeric>
 
 namespace oe::render {
 namespace {
@@ -18,18 +17,50 @@ Vec4 world_sphere(const Mat4& m, const Vec4& local) {
     return {c.x, c.y, c.z, local.w * std::sqrt(scale)};
 }
 
-template <typename T> void permute(std::vector<T>& v, const std::vector<std::uint32_t>& order) {
-    std::vector<T> out;
-    out.reserve(v.size());
-    for (const auto i : order) {
-        out.push_back(v[i]);
+// Side of a grid square: a terrain chunk.
+constexpr float kCellSize = 2048;
+// Instances larger than a square (and those with no sensible place) share one cell that every
+// culling looks into, so that they do not blow up the bounds of the square they stand in.
+constexpr std::uint64_t kLargeSquare = ~std::uint64_t{0} >> 1;
+
+std::uint64_t square_of(const Vec4& sphere, bool dynamic) {
+    std::uint64_t key = kLargeSquare;
+    if (sphere.w <= kCellSize && std::abs(sphere.x) < 1e8f && std::abs(sphere.y) < 1e8f) {
+        const auto x = static_cast<std::int32_t>(std::floor(sphere.x / kCellSize)) + (1 << 20);
+        const auto y = static_cast<std::int32_t>(std::floor(sphere.y / kCellSize)) + (1 << 20);
+        key = std::uint64_t(x) << 32 | std::uint64_t(y);
     }
-    v = std::move(out);
+    return key | std::uint64_t{dynamic} << 63;
 }
 
-constexpr std::uint8_t kDynamic = 1;
-constexpr std::uint8_t kCastsShadow = 2;           // also used by InstanceSet::for_each
-constexpr std::uint8_t kHidden = 4;                // also used by InstanceSet::for_each
+Aabb box_of(const Vec4& s) {
+    return {{s.x - s.w, s.y - s.w, s.z - s.w}, {s.x + s.w, s.y + s.w, s.z + s.w}};
+}
+
+void grow(Aabb& a, const Aabb& b) {
+    a.min = {std::min(a.min.x, b.min.x), std::min(a.min.y, b.min.y), std::min(a.min.z, b.min.z)};
+    a.max = {std::max(a.max.x, b.max.x), std::max(a.max.y, b.max.y), std::max(a.max.z, b.max.z)};
+}
+
+enum class Side : std::uint8_t { Outside, Crossing, Inside };
+
+Side side_of(const Frustum& f, const Aabb& b) {
+    Side side = Side::Inside;
+    for (const Vec4& p : f.planes) {
+        const float far = p.x * (p.x > 0 ? b.max.x : b.min.x) + p.y * (p.y > 0 ? b.max.y : b.min.y) +
+                          p.z * (p.z > 0 ? b.max.z : b.min.z) + p.w;
+        if (far < 0) {
+            return Side::Outside;
+        }
+        const float near = p.x * (p.x > 0 ? b.min.x : b.max.x) + p.y * (p.y > 0 ? b.min.y : b.max.y) +
+                           p.z * (p.z > 0 ? b.min.z : b.max.z) + p.w;
+        if (near < 0) {
+            side = Side::Crossing;
+        }
+    }
+    return side;
+}
+
 constexpr std::size_t kMaxStaticChanges = 1 << 16; // beyond this, everything counts as changed
 
 void set_rows(GpuInstance& g, const Mat4& transform) {
@@ -61,26 +92,19 @@ InstanceSet::Id InstanceSet::add(std::uint32_t mesh, const Mat4& transform, cons
                                  std::uint32_t bone_base, Mobility mobility, bool casts_shadow) {
     const Vec3 c = (bounds.min + bounds.max) * 0.5f;
     const Vec4 local{c.x, c.y, c.z, length(bounds.max - bounds.min) * 0.5f};
-    const auto id = static_cast<Id>(slot_of_id_.size());
-    slot_of_id_.push_back(static_cast<std::uint32_t>(mesh_.size()));
-    id_of_slot_.push_back(id);
-    const std::uint8_t flags = static_cast<std::uint8_t>((mobility == Mobility::Dynamic ? kDynamic : 0) |
-                                                         (casts_shadow ? kCastsShadow : 0));
-    // Appending keeps the order (static before dynamic, then by mesh) or marks it for sorting.
-    const bool dynamic = (flags & kDynamic) != 0;
-    const bool last_dynamic = !flags_.empty() && (flags_.back() & kDynamic) != 0;
-    if (!mesh_.empty() &&
-        (last_dynamic && !dynamic ? true : last_dynamic == dynamic && mesh < mesh_.back())) {
-        sorted_ = false;
-    } else if (sorted_ && (!dynamic || !last_dynamic)) {
-        first_dynamic_ = dynamic ? mesh_.size() : mesh_.size() + 1;
-    }
+    const auto id = static_cast<Id>(mesh_.size());
     mesh_.push_back(mesh);
-    flags_.push_back(flags);
+    mesh_end_ = std::max(mesh_end_, mesh + 1);
+    flags_.push_back(static_cast<std::uint8_t>((mobility == Mobility::Dynamic ? kDynamic : 0) |
+                                               (casts_shadow ? kCastsShadow : 0)));
+    dynamic_count_ += mobility == Mobility::Dynamic;
     gpu_.push_back(make_gpu_instance(transform, bone_base));
     local_sphere_.push_back(local);
     sphere_.push_back(world_sphere(transform, local));
-    note_static_change(static_cast<std::uint32_t>(mesh_.size() - 1));
+    cell_.push_back(0);
+    place_.push_back(0);
+    enter_cell(id);
+    note_static_change(id);
     return id;
 }
 
@@ -90,12 +114,38 @@ void InstanceSet::reserve(std::size_t count) {
     gpu_.reserve(count);
     sphere_.reserve(count);
     local_sphere_.reserve(count);
-    id_of_slot_.reserve(count);
-    slot_of_id_.reserve(count);
+    cell_.reserve(count);
+    place_.reserve(count);
 }
 
-void InstanceSet::note_static_change(std::uint32_t slot) {
-    if ((flags_[slot] & (kDynamic | kCastsShadow)) != kCastsShadow || static_changes_overflow_) {
+void InstanceSet::enter_cell(Id id) {
+    const Vec4& s = sphere_[id];
+    const bool dynamic = (flags_[id] & kDynamic) != 0;
+    const auto [it, fresh] =
+        cell_of_square_.try_emplace(square_of(s, dynamic), static_cast<std::uint32_t>(cells_.size()));
+    if (fresh) {
+        cells_.emplace_back().dynamic = dynamic;
+    }
+    Cell& cell = cells_[it->second];
+    if (cell.entries.empty()) {
+        cell.bounds = box_of(s);
+    } else {
+        grow(cell.bounds, box_of(s));
+    }
+    cell_[id] = it->second;
+    place_[id] = static_cast<std::uint32_t>(cell.entries.size());
+    cell.entries.push_back({s, id, flags_[id]});
+}
+
+void InstanceSet::leave_cell(Id id) {
+    auto& entries = cells_[cell_[id]].entries;
+    entries[place_[id]] = entries.back();
+    place_[entries.back().id] = place_[id];
+    entries.pop_back();
+}
+
+void InstanceSet::note_static_change(Id id) {
+    if ((flags_[id] & (kDynamic | kCastsShadow)) != kCastsShadow || static_changes_overflow_) {
         return;
     }
     if (static_changes_.size() >= kMaxStaticChanges) {
@@ -103,7 +153,7 @@ void InstanceSet::note_static_change(std::uint32_t slot) {
         static_changes_.clear();
         return;
     }
-    static_changes_.push_back(sphere_[slot]);
+    static_changes_.push_back(sphere_[id]);
 }
 
 bool InstanceSet::take_static_changes(std::vector<Vec4>& out) {
@@ -114,99 +164,117 @@ bool InstanceSet::take_static_changes(std::vector<Vec4>& out) {
     return ok;
 }
 
-std::size_t InstanceSet::dynamic_count() const {
-    return static_cast<std::size_t>(
-        std::count_if(flags_.begin(), flags_.end(), [](std::uint8_t f) { return (f & kDynamic) != 0; }));
-}
-
 void InstanceSet::set_transform(Id id, const Mat4& transform) {
-    if (id >= slot_of_id_.size()) {
+    if (id >= mesh_.size()) {
         return;
     }
-    const std::uint32_t s = slot_of_id_[id];
-    note_static_change(s); // the old place
-    set_rows(gpu_[s], transform);
-    sphere_[s] = world_sphere(transform, local_sphere_[s]);
-    note_static_change(s); // the new place
+    note_static_change(id); // the old place
+    set_rows(gpu_[id], transform);
+    const Vec4 s = world_sphere(transform, local_sphere_[id]);
+    const bool dynamic = (flags_[id] & kDynamic) != 0;
+    const bool same = square_of(s, dynamic) == square_of(sphere_[id], dynamic);
+    sphere_[id] = s;
+    if (same) {
+        Cell& cell = cells_[cell_[id]];
+        cell.entries[place_[id]].sphere = s;
+        grow(cell.bounds, box_of(s));
+    } else {
+        leave_cell(id);
+        enter_cell(id);
+    }
+    note_static_change(id); // the new place
 }
 
 void InstanceSet::set_bone_base(Id id, std::uint32_t bone_base) {
-    if (id < slot_of_id_.size()) {
-        gpu_[slot_of_id_[id]].bone_base = bone_base;
+    if (id < mesh_.size()) {
+        gpu_[id].bone_base = bone_base;
     }
 }
 
 Vec4 InstanceSet::sphere(Id id) const {
-    return id < slot_of_id_.size() ? sphere_[slot_of_id_[id]] : Vec4{};
+    return id < mesh_.size() ? sphere_[id] : Vec4{};
 }
 
 std::optional<InstanceSet::Drawable> InstanceSet::drawable(Id id) const {
-    if (id >= slot_of_id_.size()) {
+    if (id >= mesh_.size() || (flags_[id] & kHidden) != 0) {
         return std::nullopt;
     }
-    const std::uint32_t s = slot_of_id_[id];
-    if ((flags_[s] & kHidden) != 0) {
-        return std::nullopt;
-    }
-    return Drawable{mesh_[s], gpu_[s], sphere_[s]};
+    return Drawable{mesh_[id], gpu_[id], sphere_[id]};
 }
 
 std::optional<InstanceSet::Pick> InstanceSet::pick(Vec3 origin, Vec3 direction, float max_radius) const {
     std::optional<Pick> best;
-    for (std::size_t s = 0; s < sphere_.size(); ++s) {
-        const Vec4& sp = sphere_[s];
-        if (sp.w <= 0 || sp.w > max_radius || (flags_[s] & kHidden) != 0) {
-            continue;
-        }
+    // Distance along the ray to the sphere, or nothing if it misses.
+    const auto enter = [&](const Vec4& sp) -> std::optional<float> {
         const Vec3 rel{sp.x - origin.x, sp.y - origin.y, sp.z - origin.z};
         const float along = dot(rel, direction);
         const float d2 = dot(rel, rel) - along * along;
         if (d2 > sp.w * sp.w || along + sp.w < 0) {
+            return std::nullopt;
+        }
+        return along - std::sqrt(std::max(0.0f, sp.w * sp.w - d2));
+    };
+    for (const Cell& cell : cells_) {
+        if (cell.entries.empty()) {
             continue;
         }
-        const float enter = along - std::sqrt(std::max(0.0f, sp.w * sp.w - d2));
-        if (!best || enter < best->distance) {
-            best = Pick{id_of_slot_[s], sp, enter};
+        const auto reached = enter(around(cell.bounds));
+        if (!reached || (best && *reached > best->distance)) {
+            continue;
+        }
+        for (const Entry& e : cell.entries) {
+            if (e.sphere.w <= 0 || e.sphere.w > max_radius || (e.flags & kHidden) != 0) {
+                continue;
+            }
+            if (const auto d = enter(e.sphere); d && (!best || *d < best->distance)) {
+                best = Pick{e.id, e.sphere, *d};
+            }
         }
     }
     return best;
 }
 
 void InstanceSet::find_inside(Vec3 center, float radius, float max_radius, std::vector<Id>& out) const {
-    for (std::size_t s = 0; s < sphere_.size(); ++s) {
-        const Vec4& sp = sphere_[s];
-        const Vec3 rel{sp.x - center.x, sp.y - center.y, sp.z - center.z};
-        if (sp.w > 0 && sp.w <= max_radius && dot(rel, rel) <= radius * radius &&
-            (flags_[s] & kHidden) == 0) {
-            out.push_back(id_of_slot_[s]);
+    for (const Cell& cell : cells_) {
+        const Aabb& b = cell.bounds;
+        if (cell.entries.empty() || b.min.x > center.x + radius || b.max.x < center.x - radius ||
+            b.min.y > center.y + radius || b.max.y < center.y - radius) {
+            continue;
+        }
+        for (const Entry& e : cell.entries) {
+            const Vec3 rel{e.sphere.x - center.x, e.sphere.y - center.y, e.sphere.z - center.z};
+            if (e.sphere.w > 0 && e.sphere.w <= max_radius && dot(rel, rel) <= radius * radius &&
+                (e.flags & kHidden) == 0) {
+                out.push_back(e.id);
+            }
         }
     }
 }
 
 void InstanceSet::set_burn_stage(Id id, std::uint8_t stage) {
-    if (id < slot_of_id_.size()) {
-        auto& burn = gpu_[slot_of_id_[id]].burn;
+    if (id < mesh_.size()) {
+        auto& burn = gpu_[id].burn;
         burn = std::fmod(burn, 2.0f) + 2.0f * std::min<std::uint8_t>(stage, 2);
     }
 }
 
 void InstanceSet::set_burn(Id id, float burn, float heat) {
-    if (id < slot_of_id_.size()) {
-        GpuInstance& g = gpu_[slot_of_id_[id]];
+    if (id < mesh_.size()) {
+        GpuInstance& g = gpu_[id];
         g.burn = 2.0f * std::floor(g.burn * 0.5f) + std::clamp(burn, 0.0f, 1.0f);
         g.heat = std::clamp(heat, 0.0f, 1.0f);
     }
 }
 
 void InstanceSet::set_heat(Id id, float heat) {
-    if (id < slot_of_id_.size()) {
-        gpu_[slot_of_id_[id]].heat = std::clamp(heat, 0.0f, 1.0f);
+    if (id < mesh_.size()) {
+        gpu_[id].heat = std::clamp(heat, 0.0f, 1.0f);
     }
 }
 
 void InstanceSet::set_snow(Id id, float snow) {
-    if (id < slot_of_id_.size()) {
-        gpu_[slot_of_id_[id]].snow =
+    if (id < mesh_.size()) {
+        gpu_[id].snow =
             snow <= -2.5f   ? kSnowOnHouse
             : snow <= -1.5f ? kSnowOnScenery
             : snow < 0.0f   ? kSnowFromGround
@@ -215,11 +283,11 @@ void InstanceSet::set_snow(Id id, float snow) {
 }
 
 void InstanceSet::replace_geometry(Id id, std::uint32_t mesh, const Aabb& bounds) {
-    if (id >= slot_of_id_.size()) {
+    if (id >= mesh_.size()) {
         return;
     }
     Mat4 world;
-    const auto& instance = gpu_[slot_of_id_[id]];
+    const auto& instance = gpu_[id];
     for (int r = 0; r < 3; ++r) {
         std::copy_n(instance.rows[r], 4, world.m[r].begin());
     }
@@ -227,60 +295,60 @@ void InstanceSet::replace_geometry(Id id, std::uint32_t mesh, const Aabb& bounds
 }
 
 void InstanceSet::replace_geometry(Id id, std::uint32_t mesh, const Aabb& bounds, const Mat4& transform) {
-    if (id >= slot_of_id_.size()) {
+    if (id >= mesh_.size()) {
         return;
     }
     const Vec3 c = (bounds.min + bounds.max) * 0.5f;
-    local_sphere_[slot_of_id_[id]] = {c.x, c.y, c.z, length(bounds.max - bounds.min) * 0.5f};
+    local_sphere_[id] = {c.x, c.y, c.z, length(bounds.max - bounds.min) * 0.5f};
     set_mesh(id, mesh);
     set_transform(id, transform);
 }
 
 void InstanceSet::set_mesh(Id id, std::uint32_t mesh) {
     // A settled door may request its cached pose on every frame.
-    if (id >= slot_of_id_.size() || mesh_[slot_of_id_[id]] == mesh) {
+    if (id >= mesh_.size() || mesh_[id] == mesh) {
         return;
     }
-    const std::uint32_t slot = slot_of_id_[id];
-    mesh_[slot] = mesh;
-    note_static_change(slot);
-    sorted_ = false;
+    mesh_[id] = mesh;
+    mesh_end_ = std::max(mesh_end_, mesh + 1);
+    note_static_change(id);
 }
 
 void InstanceSet::set_casts_shadow(Id id, bool casts_shadow) {
-    if (id >= slot_of_id_.size()) {
+    if (id >= mesh_.size()) {
         return;
     }
-    const std::uint32_t s = slot_of_id_[id];
-    if (((flags_[s] & kCastsShadow) != 0) != casts_shadow) {
-        flags_[s] |= kCastsShadow; // recorded as a caster, so that its shadow goes away or appears
-        note_static_change(s);
-        flags_[s] = static_cast<std::uint8_t>(casts_shadow ? flags_[s] : flags_[s] & ~kCastsShadow);
+    if (((flags_[id] & kCastsShadow) != 0) != casts_shadow) {
+        flags_[id] |= kCastsShadow; // recorded as a caster, so that its shadow goes away or appears
+        note_static_change(id);
+        flags_[id] = static_cast<std::uint8_t>(casts_shadow ? flags_[id] : flags_[id] & ~kCastsShadow);
+        entry(id).flags = flags_[id];
     }
 }
 
 void InstanceSet::set_mobility(Id id, Mobility mobility) {
-    if (id >= slot_of_id_.size()) {
+    if (id >= mesh_.size()) {
         return;
     }
-    const std::uint32_t s = slot_of_id_[id];
     const bool dynamic = mobility == Mobility::Dynamic;
-    if (((flags_[s] & kDynamic) != 0) != dynamic) {
-        note_static_change(s); // leaving the cache
-        flags_[s] ^= kDynamic;
-        note_static_change(s); // or entering it
-        sorted_ = false;
+    if (((flags_[id] & kDynamic) != 0) != dynamic) {
+        note_static_change(id); // leaving the cache
+        leave_cell(id);
+        flags_[id] ^= kDynamic;
+        enter_cell(id);
+        dynamic_count_ += dynamic ? 1 : std::size_t(-1);
+        note_static_change(id); // or entering it
     }
 }
 
 void InstanceSet::set_visible(Id id, bool visible) {
-    if (id >= slot_of_id_.size()) {
+    if (id >= mesh_.size()) {
         return;
     }
-    const std::uint32_t s = slot_of_id_[id];
-    if (((flags_[s] & kHidden) == 0) != visible) {
-        flags_[s] ^= kHidden;
-        note_static_change(s); // its shadow goes or comes
+    if (((flags_[id] & kHidden) == 0) != visible) {
+        flags_[id] ^= kHidden;
+        entry(id).flags = flags_[id];
+        note_static_change(id); // its shadow goes or comes
     }
 }
 
@@ -296,71 +364,72 @@ Aabb InstanceSet::bounds() const {
     return b;
 }
 
-void InstanceSet::sort() {
-    std::vector<std::uint32_t> order(mesh_.size());
-    std::iota(order.begin(), order.end(), 0u);
-    std::stable_sort(order.begin(), order.end(), [&](auto a, auto b) {
-        const int da = flags_[a] & kDynamic, db = flags_[b] & kDynamic;
-        return da != db ? da < db : mesh_[a] < mesh_[b];
-    });
-    permute(mesh_, order);
-    permute(flags_, order);
-    permute(gpu_, order);
-    permute(sphere_, order);
-    permute(local_sphere_, order);
-    permute(id_of_slot_, order);
-    for (std::uint32_t s = 0; s < id_of_slot_.size(); ++s) {
-        slot_of_id_[id_of_slot_[s]] = s;
+void InstanceSet::group_by_mesh(std::vector<Id>& found) const {
+    // A counting sort over the meshes that occur: the work follows what was found.
+    thread_local std::vector<std::uint32_t> count, meshes;
+    thread_local std::vector<Id> grouped;
+    if (count.size() < mesh_end_) {
+        count.resize(mesh_end_, 0);
     }
-    first_dynamic_ = static_cast<std::size_t>(
-        std::find_if(flags_.begin(), flags_.end(), [](std::uint8_t f) { return (f & kDynamic) != 0; }) -
-        flags_.begin());
-    sorted_ = true;
-}
-
-void InstanceSet::cull(const Frustum& frustum, DrawList& out) {
-    if (!sorted_) {
-        sort();
-    }
-    out.clear();
-    const std::size_t n = mesh_.size();
-    out.instances.reserve(n); // at most everything is visible: no growth while the view changes
-    out.ranges.reserve(n);
-    for (std::size_t s = 0; s < n; ++s) {
-        const Vec4& sp = sphere_[s];
-        if ((flags_[s] & kHidden) == 0 && sphere_visible(frustum, {sp.x, sp.y, sp.z}, sp.w)) {
-            out.add(mesh_[s], gpu_[s]);
+    meshes.clear();
+    for (const Id id : found) {
+        if (count[mesh_[id]]++ == 0) {
+            meshes.push_back(mesh_[id]);
         }
     }
+    std::sort(meshes.begin(), meshes.end());
+    std::uint32_t first = 0;
+    for (const std::uint32_t mesh : meshes) {
+        const std::uint32_t n = count[mesh];
+        count[mesh] = first;
+        first += n;
+    }
+    grouped.resize(found.size());
+    for (const Id id : found) {
+        grouped[count[mesh_[id]]++] = id;
+    }
+    for (const std::uint32_t mesh : meshes) {
+        count[mesh] = 0;
+    }
+    found.assign(grouped.begin(), grouped.end());
 }
 
-void InstanceSet::cull(const Frustum& frustum, DrawList& out, const CullFilter& filter, AxisRange* range) {
-    if (!sorted_) {
-        sort();
-    }
+void InstanceSet::cull(const Frustum& frustum, DrawList& out) const {
+    cull(frustum, out, CullFilter{});
+}
+
+void InstanceSet::cull(const Frustum& frustum, DrawList& out, const CullFilter& filter,
+                       AxisRange* range) const {
     out.clear();
-    const std::size_t begin = filter.statics ? 0 : first_dynamic_;
-    const std::size_t end = filter.dynamics ? mesh_.size() : first_dynamic_;
-    if (begin >= end) {
-        return;
-    }
-    out.instances.reserve(end - begin);
-    out.ranges.reserve(end - begin);
-    for (std::size_t s = begin; s < end; ++s) {
-        const Vec4& sp = sphere_[s];
-        if (sp.w < filter.min_radius || (filter.shadow_casters && (flags_[s] & kCastsShadow) == 0) ||
-            (flags_[s] & kHidden) != 0 || (filter.under && stands_under(sp, *filter.under)) ||
-            (filter.body && inside_body(sp, *filter.body))) {
+    thread_local std::vector<Id> found;
+    found.clear();
+    const bool plain = !filter.shadow_casters && filter.min_radius <= 0 && !filter.under && !filter.body;
+    for (const Cell& cell : cells_) {
+        if (cell.entries.empty() || !(cell.dynamic ? filter.dynamics : filter.statics)) {
             continue;
         }
-        if (sphere_visible(frustum, {sp.x, sp.y, sp.z}, sp.w)) {
-            out.add(mesh_[s], gpu_[s]);
+        const Side side = side_of(frustum, cell.bounds);
+        if (side == Side::Outside) {
+            continue;
+        }
+        for (const Entry& e : cell.entries) {
+            if ((plain ? (e.flags & kHidden) != 0 : !takes(filter, e)) ||
+                (side == Side::Crossing &&
+                 !sphere_visible(frustum, {e.sphere.x, e.sphere.y, e.sphere.z}, e.sphere.w))) {
+                continue;
+            }
+            found.push_back(e.id);
             if (range) {
-                const float d = dot(range->axis, {sp.x, sp.y, sp.z});
-                range->min = std::min(range->min, d - sp.w);
-                range->max = std::max(range->max, d + sp.w);
+                const float d = dot(range->axis, {e.sphere.x, e.sphere.y, e.sphere.z});
+                range->min = std::min(range->min, d - e.sphere.w);
+                range->max = std::max(range->max, d + e.sphere.w);
             }
         }
+    }
+    group_by_mesh(found);
+    out.instances.reserve(found.size());
+    for (const Id id : found) {
+        out.add(mesh_[id], gpu_[id]);
     }
 }
 

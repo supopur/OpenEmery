@@ -291,7 +291,7 @@ const model::Image* ViewLights::image(render::LightTextureKind kind, const std::
     if (!texture || !texture->ok()) {
         return nullptr;
     }
-    decoded_ = texture->image ? *texture->image : render::decode_texture(*texture->texture);
+    decoded_ = texture->picture();
     return decoded_.valid() ? &decoded_ : nullptr;
 }
 

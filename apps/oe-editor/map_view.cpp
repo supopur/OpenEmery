@@ -314,7 +314,7 @@ Result<void> MapView::show_map(const std::string& path) {
     add_entity_shapes();
     // What reflective clothing and signs reflect (AlphaReflection).
     if (const auto t = loader_.texture("mod:Textures/alpha_spec.dds"); t && t->ok()) {
-        const auto image = t->image ? *t->image : render::decode_texture(*t->texture);
+        const auto image = t->picture();
         if (auto handle = renderer_.create_texture(image, false)) {
             scene_.lighting.reflection_texture = *handle;
         }
@@ -736,23 +736,28 @@ void MapView::refresh(std::size_t slot) {
 void MapView::refresh_ground(std::span<const std::uint32_t> samples, bool committed) {
     if (!scene_.terrain || samples.empty()) return;
     auto& field = *scene_.terrain;
-    std::array<std::uint8_t, 256> dirty{};
-    const auto w = (field.width - 1) / 16, h = (field.height - 1) / 16;
+    const model::GridSize grid = model::terrain_chunks(field);
+    const auto w = (field.width - 1) / grid.x, h = (field.height - 1) / grid.y;
     if (!w || !h) return;
+    std::vector<std::uint8_t> dirty(grid.count());
     for (auto index : samples) {
         if (index >= field.heights.size()) continue;
         if (committed) field.heights[index] = document_->map().terrain.heights[index];
         const auto x = index % field.width, y = index / field.width;
-        for (auto j = (y > 1 ? y - 2 : 0) / h; j <= std::min(15u, (y + 1) / h); ++j) {
-            for (auto i = (x > 1 ? x - 2 : 0) / w; i <= std::min(15u, (x + 1) / w); ++i) {
-                dirty[(15 - j) * 16 + i] = 1;
+        for (auto j = (y > 1 ? y - 2 : 0) / h; j <= std::min(grid.y - 1, (y + 1) / h); ++j) {
+            for (auto i = (x > 1 ? x - 2 : 0) / w; i <= std::min(grid.x - 1, (x + 1) / w); ++i) {
+                dirty[std::size_t{grid.y - 1 - j} * grid.x + i] = 1;
             }
         }
     }
-    if (auto chunks = render::build_terrain(field, 16, dirty)) {
+    if (auto chunks = render::build_terrain(field, grid, dirty)) {
         for (const auto& [i, handle] : scene_.editable_ground) {
             if (!dirty[i]) continue;
-            const auto& chunk = (*chunks)[i];
+            auto& chunk = (*chunks)[i];
+            for (auto& v : chunk.vertices) {
+                v.uv = {v.uv.x * scene_.ground_uv_scale + scene_.ground_uv_offset,
+                        v.uv.y * scene_.ground_uv_scale + scene_.ground_uv_offset};
+            }
             renderer_.update_vertices(handle.mesh, chunk.vertices);
             scene_.instances.replace_geometry(handle.instance, handle.mesh, chunk.bounds);
         }
@@ -793,6 +798,7 @@ void MapView::take_loaded() {
 }
 
 void MapView::pump(double budget_ms, Log& log) {
+    loader_.tidy();
     if (stream_ && !complete_) {
         const bool done = stream_->pump(scene_, budget_ms);
         add_placed();
@@ -810,11 +816,15 @@ void MapView::pump(double budget_ms, Log& log) {
     if (loaded()) {
         const auto warnings = loader_.warnings();
         constexpr std::size_t kShown = 20;
+        if (!warnings.empty() && warnings_logged_ == 0) {
+            log.add(std::to_string(warnings.size()) +
+                    (warnings.size() == 1 ? " file is" : " files are") + " missing or broken: View > Log");
+        }
         for (; warnings_logged_ < std::min(warnings.size(), kShown); ++warnings_logged_) {
-            log.add("warning: " + warnings[warnings_logged_]);
+            log.note("warning: " + warnings[warnings_logged_]);
         }
         if (warnings.size() > kShown && warnings_logged_ == kShown) {
-            log.add("warning: " + std::to_string(warnings.size() - kShown) + " more");
+            log.note("warning: " + std::to_string(warnings.size() - kShown) + " more");
             ++warnings_logged_;
         }
     }

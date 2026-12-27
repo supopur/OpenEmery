@@ -60,10 +60,12 @@ bool transform_action(Action action, Tool& tool, bool& local) {
     return true;
 }
 
-void transform_shelf(Tool& selected, float size) {
+bool transform_shelf(Tool& selected, float size, bool active) {
+    bool pressed = false;
     const auto tool = [&](const char* name, Icon icon, Tool t, const char* about) {
-        if (icon_button(name, icon, selected == t, size)) {
+        if (icon_button(name, icon, active && selected == t, size)) {
             selected = t;
+            pressed = true;
         }
         ui_mark(std::string("tool.") + name);
         tip(about);
@@ -72,6 +74,7 @@ void transform_shelf(Tool& selected, float size) {
     tool("Move", Icon::Move, Tool::Move, "Move  W, or G to grab at once");
     tool("Rotate", Icon::Rotate, Tool::Rotate, "Rotate  E, or R to rotate at once");
     tool("Scale", Icon::Scale, Tool::Scale, "Scale  S scales at once");
+    return pressed;
 }
 
 void space_combo(bool& local) {

@@ -2,6 +2,8 @@
 #include "oe/net/lobby.hpp"
 #include "oe/net/protocol.hpp"
 // oe_net links the file system privately; these tests only need its public header.
+#include "oe/vfs/pack.hpp"
+#include "oe/vfs/path.hpp"
 #include "oe/vfs/vfs.hpp"
 
 #include <doctest/doctest.h>
@@ -264,6 +266,58 @@ TEST_CASE("LAN: the content fingerprint matches an independent computation of it
     };
     CHECK(check(false, "<unit>\n  <id>RTW</id>\n</unit>\n") == expected);
     CHECK(check(true, "\xEF\xBB\xBF<unit>  \r\n\r\n  <id>RTW</id>\t\r\n</unit>\r\n") == expected);
+    std::error_code ec;
+    std::filesystem::remove_all(temp, ec);
+}
+
+TEST_CASE("LAN: a baked mod has the same content fingerprint as its folder") {
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const auto temp = std::filesystem::temp_directory_path() / ("oe-pack-lan-" + std::to_string(stamp));
+    const auto root = temp / "mod";
+    std::filesystem::create_directories(root / "Prototypes");
+    std::filesystem::create_directories(root / "Maps");
+    std::ofstream(root / "Prototypes" / "Car.e4p", std::ios::binary) << "proto  \r\n\r\n";
+    std::ofstream(root / "Maps" / "Town.e4m", std::ios::binary) << "map\r\ndata";
+
+    const auto content = [](std::unique_ptr<vfs::Mount> mount) {
+        vfs::Vfs files;
+        files.add_mount("base", std::move(mount));
+        auto game = lan_game(files, "Maps/Town.e4m");
+        REQUIRE(game);
+        return game->content;
+    };
+    // wrong_hash: the stored digest of the prototype is not that of its bytes.
+    const auto bake = [&](const std::filesystem::path& file, bool hashes, bool wrong_hash) {
+        auto folder = vfs::DirectoryMount::open(root);
+        REQUIRE(folder);
+        auto writer = vfs::PackWriter::create(file);
+        REQUIRE(writer);
+        (*folder)->for_each([&](const std::string& path) {
+            const auto key = vfs::fold_case(vfs::normalize(path));
+            auto data = (*folder)->read_raw(key);
+            REQUIRE(data);
+            vfs::ContentHash hash{};
+            if (hashes) {
+                CHECK(is_gameplay_content(key));
+                auto digest = content_digest(key, *data);
+                REQUIRE(digest);
+                hash = *digest;
+                if (wrong_hash && key.ends_with(".e4p"))
+                    hash[0] ^= 1;
+            }
+            REQUIRE(writer->add(path, *data, vfs::PackCodec::Deflate, hash));
+        });
+        REQUIRE(writer->finish());
+        auto pack = vfs::PackMount::open(file);
+        REQUIRE(pack);
+        return content(std::move(*pack));
+    };
+    auto folder = vfs::DirectoryMount::open(root);
+    REQUIRE(folder);
+    const auto expected = content(std::move(*folder));
+    CHECK(bake(temp / "hashed.oemod", true, false) == expected);
+    CHECK(bake(temp / "plain.oemod", false, false) == expected);
+    CHECK(bake(temp / "wrong.oemod", true, true) != expected); // the stored digest is used
     std::error_code ec;
     std::filesystem::remove_all(temp, ec);
 }

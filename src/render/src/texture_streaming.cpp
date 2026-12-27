@@ -4,6 +4,7 @@
 #include <array>
 #include <bit>
 #include <cmath>
+#include <cstring>
 
 namespace oe::render {
 namespace {
@@ -26,6 +27,59 @@ struct SrgbTables {
 
 } // namespace
 
+std::uint32_t usable_texture_level(const model::Texture& texture, std::uint32_t level) {
+    level = std::min(level, std::max(texture.mip_levels, 1u) - 1);
+    if (texture.format != model::PixelFormat::Rgba8) {
+        while (level > 0 && (((texture.width >> level) % 4) != 0 || ((texture.height >> level) % 4) != 0)) {
+            --level;
+        }
+    }
+    return level;
+}
+
+std::uint64_t texture_bytes_from(const model::Texture& texture, std::uint32_t first) {
+    std::uint64_t total = 0;
+    for (std::uint32_t l = first; l < texture.mip_levels; ++l) {
+        total += model::texture_level_size(texture.format, std::max(1u, texture.width >> l),
+                                           std::max(1u, texture.height >> l));
+    }
+    return total;
+}
+
+model::Texture texture_from_level(const std::shared_ptr<const model::Texture>& texture, std::uint32_t first) {
+    model::Texture out{texture->format, std::max(1u, texture->width >> first),
+                       std::max(1u, texture->height >> first), {}, texture->mip_levels - first};
+    const std::uint64_t all = texture_bytes_from(*texture, 0), bytes = texture_bytes_from(*texture, first);
+    if (all <= texture->data.size()) {
+        const std::span<const std::uint8_t> data(texture->data.begin(), texture->data.size());
+        out.data = {data.subspan(static_cast<std::size_t>(all - bytes), static_cast<std::size_t>(bytes)), texture};
+    }
+    return out;
+}
+
+namespace {
+
+class KeptTexture final : public TextureSource {
+public:
+    explicit KeptTexture(std::shared_ptr<const model::Texture> texture) : texture_(std::move(texture)) {
+        shape_ = {texture_->format, texture_->width, texture_->height, {}, texture_->mip_levels};
+    }
+    const model::Texture& shape() const override { return shape_; }
+    std::shared_ptr<const model::Texture> small() const override { return texture_; }
+    void prepare() override {}
+    std::shared_ptr<const model::Texture> fetch(bool) override { return texture_; }
+
+private:
+    std::shared_ptr<const model::Texture> texture_;
+    model::Texture shape_;
+};
+
+} // namespace
+
+std::shared_ptr<TextureSource> keep_texture(std::shared_ptr<const model::Texture> texture) {
+    return std::make_shared<KeptTexture>(std::move(texture));
+}
+
 model::Texture with_mips(const model::Image& image) {
     model::Texture out{model::PixelFormat::Rgba8, 0, 0, {}, 1};
     if (!image.valid() || image.width == 0 || image.height == 0) {
@@ -39,29 +93,32 @@ model::Texture with_mips(const model::Image& image) {
     for (std::uint32_t l = 0; l < out.mip_levels; ++l) {
         total += std::size_t{std::max(1u, image.width >> l)} * std::max(1u, image.height >> l) * 4;
     }
-    out.data.resize(total);
-    std::copy(image.rgba.begin(), image.rgba.end(), out.data.begin());
-    std::size_t from = 0;
+    std::vector<std::uint8_t>& pixels = out.data.edit();
+    pixels.reserve(total);
+    pixels.insert(pixels.end(), image.rgba.begin(), image.rgba.end()); // level 0, not zeroed first
+    pixels.resize(total);
+    const float* linear = tables.linear.data();
+    const std::uint8_t* srgb = tables.srgb.data();
+    std::uint8_t* from = pixels.data();
     std::uint32_t w = image.width, h = image.height;
     for (std::uint32_t l = 1; l < out.mip_levels; ++l) {
-        const std::size_t to = from + std::size_t{w} * h * 4;
+        const std::size_t row = std::size_t{w} * 4;
+        std::uint8_t* to = from + row * h;
         const std::uint32_t nw = std::max(1u, w / 2), nh = std::max(1u, h / 2);
+        // Halving rounds down, so both pixels of a pair are there unless the side is one pixel.
+        const std::size_t right = w > 1 ? 4 : 0, below = h > 1 ? row : 0;
+        std::uint8_t* px = to;
         for (std::uint32_t y = 0; y < nh; ++y) {
-            const std::size_t y0 = from + std::size_t{std::min(y * 2, h - 1)} * w * 4;
-            const std::size_t y1 = from + std::size_t{std::min(y * 2 + 1, h - 1)} * w * 4;
-            std::uint8_t* px = &out.data[to + std::size_t{y} * nw * 4];
-            for (std::uint32_t x = 0; x < nw; ++x, px += 4) {
-                const std::size_t x0 = std::size_t{std::min(x * 2, w - 1)} * 4;
-                const std::size_t x1 = std::size_t{std::min(x * 2 + 1, w - 1)} * 4;
-                const std::uint8_t* s[4] = {&out.data[y0 + x0], &out.data[y0 + x1], &out.data[y1 + x0],
-                                            &out.data[y1 + x1]};
-                for (int c = 0; c < 3; ++c) {
-                    const float mean = (tables.linear[s[0][c]] + tables.linear[s[1][c]] +
-                                        tables.linear[s[2][c]] + tables.linear[s[3][c]]) *
+            const std::uint8_t* top = from + row * 2 * y;
+            const std::uint8_t* bottom = top + below;
+            for (std::uint32_t x = 0; x < nw; ++x, px += 4, top += 8, bottom += 8) {
+                for (std::size_t c = 0; c < 3; ++c) {
+                    const float mean = (linear[top[c]] + linear[top[right + c]] + linear[bottom[c]] +
+                                        linear[bottom[right + c]]) *
                                        0.25f;
-                    px[c] = tables.srgb[static_cast<std::size_t>(mean * 4095.0f + 0.5f)];
+                    px[c] = srgb[static_cast<std::size_t>(mean * 4095.0f + 0.5f)];
                 }
-                px[3] = static_cast<std::uint8_t>((s[0][3] + s[1][3] + s[2][3] + s[3][3] + 2) / 4);
+                px[3] = static_cast<std::uint8_t>((top[3] + top[right + 3] + bottom[3] + bottom[right + 3] + 2) / 4);
             }
         }
         from = to;
@@ -106,12 +163,27 @@ bool has_cutouts(const model::Texture& t) {
     constexpr unsigned kHalf = 128; // alpha below 0.5
     const auto& d = t.data;
     switch (t.format) {
-    case model::PixelFormat::Rgba8:
-        for (std::size_t at = 3; at < d.size(); at += 4) {
-            if (d[at] < kHalf)
+    case model::PixelFormat::Rgba8: {
+        // A block of pixels at a time: the top bit of every alpha byte must be set. Written so that
+        // the compiler can vectorise it.
+        constexpr std::size_t kBlock = 1024;
+        constexpr std::uint8_t kTopBit[4] = {0, 0, 0, 0x80};
+        std::uint32_t mask = 0;
+        std::memcpy(&mask, kTopBit, 4);
+        const std::size_t pixels = d.size() / 4;
+        for (std::size_t first = 0; first < pixels; first += kBlock) {
+            const std::size_t end = std::min(pixels, first + kBlock);
+            std::uint32_t all = mask;
+            for (std::size_t i = first; i < end; ++i) {
+                std::uint32_t pixel = 0;
+                std::memcpy(&pixel, d.data() + i * 4, 4);
+                all &= pixel;
+            }
+            if (all != mask)
                 return true;
         }
         return false;
+    }
     case model::PixelFormat::Bc1: // the first colour not above the second: index 3 is transparent
         for (std::size_t at = 0; at + 8 <= d.size(); at += 8) {
             if ((d[at] | d[at + 1] << 8) > (d[at + 2] | d[at + 3] << 8))
@@ -154,6 +226,46 @@ bool has_cutouts(const model::Texture& t) {
         return false;
     default:
         return true;
+    }
+}
+
+bool carries_shine_mask(const model::Texture& x) {
+    const std::size_t level = std::min(x.data.size(), model::texture_level_size(x.format, x.width, x.height));
+    switch (x.format) {
+    case model::PixelFormat::Rgba8:
+        for (std::size_t at = 3; at < level; at += 4) {
+            if (x.data[at] != 255) {
+                return true;
+            }
+        }
+        return false;
+    case model::PixelFormat::Bc2: // 8 bytes of 4-bit alpha, then the colours
+        for (std::size_t at = 0; at + 16 <= level; at += 16) {
+            for (std::size_t i = 0; i < 8; ++i) {
+                if (x.data[at + i] != 0xff) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    case model::PixelFormat::Bc3: // two alpha ends and 3-bit indices, then the colours
+        for (std::size_t at = 0; at + 16 <= level; at += 16) {
+            if (x.data[at] != 255 || x.data[at + 1] != 255) {
+                return true;
+            }
+            std::uint64_t indices = 0;
+            for (std::size_t i = 0; i < 6; ++i) {
+                indices |= std::uint64_t{x.data[at + 2 + i]} << (8 * i);
+            }
+            for (std::size_t i = 0; i < 16; ++i) {
+                if (((indices >> (3 * i)) & 7) == 6) { // with equal ends, 6 is transparent
+                    return true;
+                }
+            }
+        }
+        return false;
+    default:
+        return false; // DXT1 has no alpha channel
     }
 }
 

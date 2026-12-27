@@ -6,6 +6,7 @@
 #include <fstream>
 #include <random>
 #include <string>
+#include <vector>
 
 namespace fs = std::filesystem;
 using namespace oe::vfs;
@@ -153,4 +154,28 @@ TEST_CASE("Unicode paths reject two equivalent disk names in one mount") {
 
 TEST_CASE("opening a missing directory fails") {
     CHECK_FALSE(DirectoryMount::open("/nonexistent/openemery/dir").ok());
+}
+
+TEST_CASE("a folder of many nested folders is indexed whole and read back") {
+    TempDir dir;
+    std::vector<std::string> names{"top.txt", "a/one.txt", "a/b/two.txt", "a/b/c/three.txt", "a/b/c/d/four.txt",
+                                   "a/z.txt", "empty.bin"};
+    for (int i = 0; i < 20; ++i) {
+        names.push_back("Models/kind" + std::to_string(i % 5) + "/n" + std::to_string(i) + "/File.v3o");
+    }
+    for (const auto& name : names) {
+        dir.write(name, name == "empty.bin" ? std::string() : name);
+    }
+    auto mount = DirectoryMount::open(dir.path);
+    REQUIRE(mount);
+    CHECK((*mount)->stats().files == names.size());
+    Vfs vfs;
+    vfs.add_mount("base", std::move(*mount));
+    for (const auto& name : names) {
+        const auto data = vfs.read(name);
+        REQUIRE(data);
+        CHECK(str(*data) == (name == "empty.bin" ? std::string() : name));
+    }
+    CHECK(vfs.list().size() == names.size());
+    CHECK_FALSE(vfs.mount(0).read_limited("top.txt", 3).ok());
 }

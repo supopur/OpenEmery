@@ -1,6 +1,9 @@
 #include "oe/codec/native/baked.hpp"
 
+#include "oe/core/parallel.hpp"
+
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <zlib.h>
@@ -13,6 +16,7 @@ constexpr std::size_t kMaxFile = 256u << 20, kMaxTotal = 1u << 30, kMaxCount = 1
 constexpr std::size_t kMaxMeshVertices = 8u << 20, kMaxMeshTriangles = 8u << 20;
 constexpr std::size_t kMaxMeshMaterials = 65536, kMaxMeshBones = 1024, kMaxMeshImages = 4096;
 constexpr std::size_t kMaxMeshClips = 1024, kMaxMeshKeys = 16384, kMaxMeshString = 65536;
+constexpr std::size_t kMaxMorphs = 1024, kMaxMorphVertices = 16u << 20;
 
 void put(Bytes& out, std::size_t n) {
     for (unsigned i = 0; i < 4; ++i) {
@@ -138,7 +142,35 @@ Result<Bytes> bake_map(const FileSet& files, ByteView previous, std::size_t* reu
     if (decoded) {
         *decoded = std::move(*map);
     }
-    return pack(files, kMap, previous, reused);
+    // The tables in their binary form: a baked map is only ever read by the engine.
+    std::vector<std::pair<const std::string*, Bytes>> tables;
+    for (const auto& [path, data] : files) {
+        if (path.ends_with(".toml")) {
+            tables.emplace_back(&path, Bytes{});
+        }
+    }
+    std::vector<std::string> wrong(tables.size());
+    parallel_for(tables.size(), [&](std::size_t i) {
+        auto table = read_table(files.at(*tables[i].first));
+        if (table) {
+            tables[i].second = write_table_binary(*table);
+        } else {
+            wrong[i] = *tables[i].first + ": " + table.error().message;
+        }
+    });
+    FileSet packed;
+    std::size_t next = 0;
+    for (const auto& [path, data] : files) {
+        if (next < tables.size() && tables[next].first == &path) {
+            if (!wrong[next].empty()) {
+                return make_error(wrong[next]);
+            }
+            packed.emplace(path, std::move(tables[next++].second));
+        } else {
+            packed.emplace(path, data);
+        }
+    }
+    return pack(packed, kMap, previous, reused);
 }
 
 Result<NativeMap> read_baked_map(ByteView bytes) {
@@ -147,12 +179,20 @@ Result<NativeMap> read_baked_map(ByteView bytes) {
         return index.error();
     }
     FileSet files;
+    std::vector<std::pair<const Entry*, Bytes*>> work;
     for (const auto& [path, entry] : *index) {
-        auto file = expand(entry);
-        if (!file) {
-            return make_error(path + ": " + file.error().message);
+        work.emplace_back(&entry, &files.emplace(path, Bytes{}).first->second);
+    }
+    std::atomic<bool> corrupt{false};
+    parallel_for(work.size(), [&](std::size_t i) {
+        if (auto file = expand(*work[i].first)) {
+            *work[i].second = std::move(*file);
+        } else {
+            corrupt = true;
         }
-        files.emplace(path, std::move(*file));
+    }, 8);
+    if (corrupt) {
+        return make_error("corrupt compressed data");
     }
     return read_map(files);
 }
@@ -161,8 +201,11 @@ Result<Bytes> bake_prototype(const model::PrototypeDefinition& resolved, ByteVie
                              std::size_t* reused) {
     auto flat = resolved;
     flat.extends.clear();
-    const auto text = write_prototype(flat);
-    return pack({{"prototype", Bytes(text.begin(), text.end())}}, kPrototype, previous, reused);
+    const auto table = parse_toml(write_prototype(flat));
+    if (!table) {
+        return table.error();
+    }
+    return pack({{"prototype", write_table_binary(*table)}}, kPrototype, previous, reused);
 }
 
 Result<Table> read_baked_prototype(ByteView bytes) {
@@ -180,6 +223,16 @@ Result<Table> read_baked_prototype(ByteView bytes) {
     }
     return table;
 }
+
+namespace {
+bool starts_with_magic(ByteView bytes, std::string_view magic) noexcept {
+    return bytes.size() >= magic.size() && std::memcmp(bytes.data(), magic.data(), magic.size()) == 0;
+}
+} // namespace
+
+bool is_baked_map(ByteView bytes) noexcept { return starts_with_magic(bytes, kMap); }
+bool is_baked_prototype(ByteView bytes) noexcept { return starts_with_magic(bytes, kPrototype); }
+bool is_baked_mesh(ByteView bytes) noexcept { return starts_with_magic(bytes, kMesh); }
 
 std::string baked_prototype_path(std::string_view path) {
     if (path.ends_with(".oeproto")) {
@@ -317,7 +370,8 @@ bool read_props(ByteReader& in, model::PropertyNode& node) {
 
 Bytes serialize_mesh(const model::Mesh& mesh) {
     Bytes out;
-    put_u32(out, 1); // mesh binary schema 1
+    // Schema 2 adds morph animations; a mesh without any keeps the bytes of schema 1.
+    put_u32(out, mesh.morph_animations.empty() ? 1 : 2);
     put_u32(out, static_cast<std::uint32_t>(mesh.materials.size()));
     for (const auto& m : mesh.materials) {
         put_str(out, m.name);
@@ -362,13 +416,29 @@ Bytes serialize_mesh(const model::Mesh& mesh) {
     put_vec3(out, mesh.sphere_center);
     put_f32(out, mesh.sphere_radius);
     put_props(out, mesh.metadata);
+    if (!mesh.morph_animations.empty()) {
+        put_u32(out, static_cast<std::uint32_t>(mesh.morph_animations.size()));
+        for (const auto& anim : mesh.morph_animations) {
+            put_str(out, anim.name);
+            put_u32(out, static_cast<std::uint32_t>(anim.keys.size()));
+            for (const auto& key : anim.keys) {
+                put_u32(out, key.duration_ms);
+                put_u32(out, static_cast<std::uint32_t>(key.vertices.size()));
+                for (const auto& v : key.vertices) {
+                    put_u32(out, v.vertex);
+                    put_vec3(out, v.position_offset);
+                    put_vec3(out, v.normal);
+                }
+            }
+        }
+    }
     return out;
 }
 
 Result<model::Mesh> deserialize_mesh(ByteView bytes) {
     ByteReader in(bytes);
     const auto ver = in.u32();
-    if (!ver || *ver != 1) {
+    if (!ver || (*ver != 1 && *ver != 2)) {
         return make_error("unsupported baked mesh schema");
     }
     model::Mesh mesh;
@@ -453,7 +523,44 @@ Result<model::Mesh> deserialize_mesh(ByteView bytes) {
         c = *v;
     }
     if (!read_aabb(in, mesh.bounds) || !read_vec3(in, mesh.sphere_center) || !read_f32(in, mesh.sphere_radius) ||
-        !read_props(in, mesh.metadata) || !in.at_end()) {
+        !read_props(in, mesh.metadata)) {
+        return make_error("corrupt baked mesh trailer");
+    }
+    if (*ver == 2) {
+        const auto na = in.u32();
+        if (!na || *na > kMaxMorphs) {
+            return make_error("bad baked morph animation count");
+        }
+        mesh.morph_animations.resize(*na);
+        std::size_t total = 0;
+        for (auto& anim : mesh.morph_animations) {
+            if (!read_str(in, anim.name)) {
+                return make_error("corrupt baked morph animation name");
+            }
+            const auto nk = in.u32();
+            if (!nk || *nk > kMaxMeshKeys) {
+                return make_error("bad baked morph key count");
+            }
+            anim.keys.resize(*nk);
+            for (auto& key : anim.keys) {
+                const auto duration = in.u32();
+                const auto count = in.u32();
+                if (!duration || !count || *count > *nv || (total += *count) > kMaxMorphVertices) {
+                    return make_error("bad baked morph key");
+                }
+                key.duration_ms = *duration;
+                key.vertices.resize(*count);
+                for (auto& v : key.vertices) {
+                    const auto index = in.u32();
+                    if (!index || *index >= *nv || !read_vec3(in, v.position_offset) || !read_vec3(in, v.normal)) {
+                        return make_error("corrupt baked morph vertex");
+                    }
+                    v.vertex = *index;
+                }
+            }
+        }
+    }
+    if (!in.at_end()) {
         return make_error("corrupt baked mesh trailer");
     }
     return mesh;
