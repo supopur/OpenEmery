@@ -503,10 +503,11 @@ Result<void> GpuLights::upload(SDL_GPUCommandBuffer* cmd, const render::LightFra
         constexpr SDL_GPUBufferUsageFlags kGrid = SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ |
                                                   SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ |
                                                   SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE;
+        ground_shape_ = render::ground_grid_shape(frame->objects);
         if (!ensure(live_, threads_ * static_cast<std::uint32_t>(sizeof(LiveLightGpu)), kGrid) ||
             !ensure(bounds_, threads_ * kLightBoundsBytes, kGrid) ||
-            !ensure(ground_counts_, kGroundCells * 4, kGrid, true) ||
-            !ensure(ground_indices_, kGroundCells * kGroundCapacity * 2, kGrid, true)) {
+            !ensure(ground_counts_, ground_shape_.cells() * 4, kGrid, true) ||
+            !ensure(ground_indices_, ground_shape_.cells() * kGroundCapacity * 2, kGrid, true)) {
             return make_error(sdl_error("creating the light grid"));
         }
         clustered_ = true;
@@ -565,7 +566,8 @@ void GpuLights::record_clusters(SDL_GPUCommandBuffer* cmd,
         std::array<Vec4, render::kRayVehicles> ray_links;
     } grid{{tiles_x_, tiles_y_, surface_threads_, threads_},
            {kClusterNear, kClusterScale, camera_.focal, static_cast<float>(tile_size_)},
-           {static_cast<float>(camera_.width), static_cast<float>(camera_.height), 0, 0}, links};
+           {static_cast<float>(camera_.width), static_cast<float>(camera_.height),
+            static_cast<float>(ground_shape_.packed()), 0}, links};
     const SDL_GPUStorageBufferReadWriteBinding lit[2] = {written_to(live_.buffer),
                                                          written_to(bounds_.buffer)};
     if (SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, nullptr, 0, lit, 2)) {
@@ -592,8 +594,8 @@ void GpuLights::record_clusters(SDL_GPUCommandBuffer* cmd,
             SDL_EndGPUComputePass(pass);
         }
     };
-    constexpr std::uint32_t kBlocks = kGroundSide / kGroundBlock;
-    fill(ground_, ground_counts_, ground_indices_, kBlocks, kBlocks);
+    fill(ground_, ground_counts_, ground_indices_, ground_shape_.across() / kGroundBlock,
+         ground_shape_.down() / kGroundBlock);
     if (volume_) {
         fill(bin_, cluster_counts_, cluster_indices_, tiles_x_, tiles_y_);
     }
@@ -624,7 +626,7 @@ ClusterStats GpuLights::read_clusters() {
         cluster_stats_ = {};
         return cluster_stats_;
     }
-    const std::uint32_t bytes = kGroundCells * 4;
+    const std::uint32_t bytes = ground_shape_.cells() * 4;
     if (bytes > readback_size_) {
         if (readback_) {
             SDL_ReleaseGPUTransferBuffer(device_, readback_);

@@ -135,7 +135,7 @@ D-157, D-158): vertex clusters on grids of 256, 128, 64, 32, 12 and 6 cells alon
 cluster stays about one or two pixels. A solid surface takes collapsed edges instead (`mesh_simplify.hpp`,
 quadric error) where they leave fewer triangles. A version is kept only if it saves enough; a missing one
 falls back to the finer. Before that, identical vertices are merged and triangles put in vertex-cache order
-(`mesh_order.hpp`). Rewritten vertex buffers, terrain chunks, water and blended overlays keep their geometry.
+(`mesh_order.hpp`). Rewritten vertex buffers, water and blended overlays keep their geometry.
 
 - **Solid surfaces**: the corners of a cluster move to one of them. Each face keeps its own texture
   coordinates and normal (a new vertex where they differ), so textures do not smear.
@@ -151,14 +151,24 @@ The projected diameter of the bounding sphere picks the level **for each instanc
 (`render::split_by_lod`), in scene pixels: up to half of *coarse*, *coarse*, *medium*, twice, four
 and eight times *medium*; the full model above. Objects under *smallest* are not drawn (people always are).
 
-| Preset | Coarse up to | Medium up to | Smallest |
-|---|---:|---:|---:|
-| Low | 64 | 128 | 4 |
-| Medium | 40 | 80 | 3 |
-| High | 24 | 48 | 2 |
-| Ultra | 16 | 32 | 1 |
+| Preset | Coarse up to | Medium up to | Cards up to | Smallest |
+|---|---:|---:|---:|---:|
+| Low | 64 | 128 | 48 | 4 |
+| Medium | 40 | 80 | 32 | 3 |
+| High | 24 | 48 | 24 | 2 |
+| Ultra | 16 | 32 | 16 | 1 |
 
-These are tier defaults. The viewer, game and editor read `coarse_px`, `medium_px` and `cull_px`
+For views of a large map from high up (D-167):
+
+- **Ground** (`terrain_lod.hpp`): a terrain chunk's levels halve its triangles where the ground is flat enough
+  (about half a pixel of error); skirts hide the gap to a neighbour of another level. Paving and decals
+  on the ground get levels the same way.
+- **Picture cards** (`object_cards.hpp`): a small object is drawn as five quads with 32-pixel pictures of
+  its sides and top, made on the loader threads. Not for skinned models.
+- **Crowds** (`crowd_thresholds`): with more than 10,000 instances in view the pixel limits grow with the
+  count, to at most 2.5 times (the smallest size to 1.5 times). Usual views keep the tier's values.
+
+These are tier defaults. The viewer, game and editor read `coarse_px`, `medium_px`, `card_px` and `cull_px`
 from `[mesh_detail]`. Medium cannot fall below coarse. Depth, shading and target tint share the
 choice; dynamic shadows use the level of the model's largest instance. Cached static sun shadows stay
 independent of the camera. Picking still uses the original model. F12 → View → Render shows a level's
@@ -485,7 +495,8 @@ radiation get ground light this way.
 #### Dynamic lights: clustered forward, binned on the GPU
 
 Two grids (`cluster_common.glsl`, D-158):
-- The **ground grid**, for surfaces: 256 × 256 square cells of 128 units (2 m) seen from above, each listing
+- The **ground grid**, for surfaces: 256 × 256 square cells of 128 units (2 m), on larger maps up to 512 × 512
+  larger cells when the lamps in view span more (`ground_grid_shape`, D-167), seen from above, each listing
   up to 64 lights whose reach touches the column over it. It wraps around the map. From high up a screen tile
   held a whole street's lights; a ground cell never does.
 - The **screen grid**, for the fog's view rays, built only when fog light is drawn: 24 depth slices per

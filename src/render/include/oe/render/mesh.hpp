@@ -106,7 +106,7 @@ struct RenderMesh {
     std::vector<Submesh> submeshes;
     std::vector<Material> materials;
     Aabb bounds;
-    bool allow_lod = false; // only self-contained models, never terrain chunks with shared edges
+    bool allow_lod = false; // only self-contained models; ground has levels of its own (terrain_lod.hpp)
     // Set by prepare_mesh (mesh_lod.hpp), on a loader's thread: the renderer then does neither the ordering
     // nor the levels again. Whoever changes the vertices, indices or submeshes afterwards clears it.
     std::shared_ptr<const MeshLods> lods;

@@ -66,6 +66,10 @@ class Scene {
     struct GroundChunk {
         render::InstanceSet::Id instance;
         std::uint32_t mesh;
+        // Uploaded with its levels of detail among the other ground, like in the game: a map of 16384
+        // chunks is slow to draw otherwise. The first edit gives the chunk a mesh of its own to rewrite.
+        bool own_mesh = false;
+        render::Material material;
     };
     std::unordered_map<std::size_t, GroundChunk> editable_ground;
     // Ground tiles carry a border of their neighbours' texels: tile UV = chunk UV * scale + offset.

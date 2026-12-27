@@ -41,7 +41,7 @@ layout(set = 1, binding = 0) uniform PrecipCamera {
     vec4 light_pos[8];   // xyz, w: range
     vec4 light_color[8]; // rgb
     vec4 cells[169];  // x, y: the cell; z: its first instance; w: its particles (fractional)
-    vec4 detail;      // x: detailed rain; y: light grid; z: strength of the lamp map
+    vec4 detail;      // x: detailed rain; y: light grid; z: strength of the lamp map; w: the grid's shape
     vec4 lamp_map;    // xy: origin; zw: 1 / size
 };
 

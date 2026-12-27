@@ -5,6 +5,7 @@
 #include "map_surfaces.hpp"
 
 #include "oe/codec/native/prototype.hpp"
+#include "oe/core/parallel.hpp"
 #include "oe/codec/native/baked.hpp"
 #include "oe/codec/legacy/e4m.hpp"
 #include "oe/render/floor_tiles.hpp"
@@ -12,6 +13,7 @@
 #include "oe/render/script_camera.hpp"
 #include "oe/render/math.hpp"
 #include "oe/render/terrain.hpp"
+#include "oe/render/terrain_lod.hpp"
 #include "oe/render/water_mask.hpp"
 #include "oe/render/texture_decode.hpp"
 #include "oe/vfs/path.hpp"
@@ -980,6 +982,22 @@ Result<void> MapStream::start(AssetLoader& loader, GpuAssets& gpu, drivers::Rend
     } else if (const auto own = loader.floor_texture(map->floor_texture)) {
         use(*own); // released at the end of this branch, once the GPU has the tiles
     }
+    const auto has_tile = [&](std::size_t c) {
+        return c < chunk_tiles.size() && chunk_tiles[c] >= 0 && static_cast<std::size_t>(chunk_tiles[c]) < tiles.size();
+    };
+    parallel_for(
+        chunks->size(),
+        [&](std::size_t c) {
+            auto& chunk = (*chunks)[c];
+            if (has_tile(c)) {
+                const float s = scene.ground_uv_scale, o = scene.ground_uv_offset;
+                for (auto& v : chunk.vertices) {
+                    v.uv = {v.uv.x * s + o, v.uv.y * s + o};
+                }
+            }
+            render::add_terrain_lods(chunk, (map->terrain.width - 1) / grid.x);
+        },
+        16);
     const auto floor_maps = gpu.material_maps(path);
     for (std::size_t c = 0; c < chunks->size(); ++c) {
         auto& chunk = (*chunks)[c];
@@ -998,23 +1016,21 @@ Result<void> MapStream::start(AssetLoader& loader, GpuAssets& gpu, drivers::Rend
             chunk.materials[0].texture = render::kNoTexture;
             chunk.materials[0].color = {0.16f, 0.17f, 0.15f, 1};
         }
-        if (c < chunk_tiles.size() && chunk_tiles[c] >= 0 &&
-            static_cast<std::size_t>(chunk_tiles[c]) < tiles.size()) {
+        if (has_tile(c)) {
             chunk.materials[0].texture = tiles[static_cast<std::size_t>(chunk_tiles[c])];
             chunk.materials[0].clamp_texture = true;
             const float s = scene.ground_uv_scale, o = scene.ground_uv_offset;
-            for (auto& v : chunk.vertices) {
-                v.uv = {v.uv.x * s + o, v.uv.y * s + o};
-            }
             // The material maps lie on the chunk itself, without the border.
             maps.uv.x /= s;
             maps.uv.y /= s;
             maps.uv.z -= maps.uv.x * o;
             maps.uv.w -= maps.uv.y * o;
         }
-        if (auto mesh = renderer.create_mesh(chunk, view.editable_surfaces)) {
+        if (auto mesh = renderer.create_mesh(chunk)) {
             const auto instance = scene.instances.add(*mesh, Mat4{}, chunk.bounds);
-            if (view.editable_surfaces) scene.editable_ground.emplace(c, Scene::GroundChunk{instance, *mesh});
+            if (view.editable_surfaces) {
+                scene.editable_ground.emplace(c, Scene::GroundChunk{instance, *mesh, false, chunk.materials[0]});
+            }
             // Rays see the drawn ground itself.
             render::RayMaterialSource colour;
             std::shared_ptr<const model::Image> picture;
@@ -1061,6 +1077,10 @@ Result<void> MapStream::start(AssetLoader& loader, GpuAssets& gpu, drivers::Rend
     }
     scene.zoom_min = 1;
     scene.zoom_max = 60000;
+    if (view.editable_surfaces) { // the editor shows any map as a whole
+        const float side = static_cast<float>(std::max(map->terrain.width, map->terrain.height)) * map->terrain.spacing;
+        scene.zoom_max = std::max(scene.zoom_max, side * 1.5f);
+    }
     scene.lighting.fog_start = 30000;
     scene.lighting.fog_end = 80000;
     scene.apply_view_options(view);

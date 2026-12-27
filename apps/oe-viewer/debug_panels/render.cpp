@@ -103,13 +103,16 @@ void draw_detail_panel(DebugContext& ctx) {
     if (ImGui::SliderFloat("Medium up to", &d.lod.medium_px, 0, 512, "%.0f px", ImGuiSliderFlags_AlwaysClamp)) {
         d.lod.coarse_px = std::min(d.lod.coarse_px, d.lod.medium_px);
     }
-    help_marker("Fine reaches to twice this, finest to four times. Set both limits to zero for full detail.");
+    help_marker("Fine reaches to twice this, finest to four times. Set both limits and \"Cards up to\" to zero for full detail.");
     ImGui::SliderFloat("Skip below", &d.lod.cull_px, 0, 32, "%.1f px", ImGuiSliderFlags_AlwaysClamp);
     help_marker("Objects smaller than this are not drawn. People always are.");
+    ImGui::SliderFloat("Cards up to", &d.lod.card_px, 0, 64, "%.0f px", ImGuiSliderFlags_AlwaysClamp);
+    help_marker("Objects up to this size are drawn as flat pictures of themselves.");
     ImGui::EndDisabled();
     ImGui::Checkbox("Tint by mesh LOD", &d.tint);
     const auto& n = stats.lod_instances;
-    ImGui::Text("By level: %u / %u / %u / %u / %u / %u", n[0], n[1], n[2], n[3], n[4], n[5]);
+    ImGui::Text("By level: %u / %u / %u / %u / %u / %u / %u, cards %u", n[0], n[1], n[2], n[3], n[4], n[5], n[6],
+                n[render::kCardLevel]);
     help_marker("Visible instance counts by actual mesh level, full detail first. The tint keeps textures "
                 "and cutouts.");
     ImGui::Checkbox("Use LOD for dynamic shadows", &d.shadow_lod);

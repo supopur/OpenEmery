@@ -15,11 +15,14 @@ namespace oe::render {
 // tiniest lists follow from them (mesh_lod_level). Smaller than `cull_px`: not drawn at all.
 struct MeshLodThresholds {
     float coarse_px = 24, medium_px = 48, cull_px = 2;
+    float card_px = 24; // up to here a model with picture cards (object_cards.hpp) is drawn as those
     bool operator==(const MeshLodThresholds&) const = default;
 };
 
 // Level 0 is the full mesh, 1 to kMeshLods are simplified ones.
 inline constexpr unsigned kMeshLods = 6;
+// The level number of the picture cards.
+inline constexpr unsigned kCardLevel = kMeshLods + 1;
 
 // A level's vertex clusters along the mesh's longest side, and the share of leaves it keeps.
 struct MeshLodSpec {
@@ -28,6 +31,12 @@ struct MeshLodSpec {
 };
 inline constexpr std::array<MeshLodSpec, kMeshLods> kMeshLodSpecs{
     {{256, 1.0f}, {128, 0.5f}, {64, 0.25f}, {32, 0.12f}, {12, 0.06f}, {6, 0.04f}}};
+
+// The thresholds for a frame of so many instances. A view of a large map from high up holds tens of
+// thousands of small objects, more triangles than the screen has pixels: each then gives up some detail.
+// By the count alone, so that it is steady; usual views (up to kCrowd instances) keep the tier's.
+MeshLodThresholds crowd_thresholds(const MeshLodThresholds& tier, std::size_t instances);
+inline constexpr std::size_t kCrowd = 10'000;
 
 // The level for an instance of this projected diameter: a cluster stays about one or two pixels.
 constexpr unsigned mesh_lod_level(float diameter_px, const MeshLodThresholds& t) {
@@ -62,6 +71,10 @@ struct MeshLods {
     std::array<std::vector<Submesh>, kMeshLods> levels; // empty: not worth it, use the finer one
     std::array<Submesh, kMeshLods> whole{};             // with `contiguous`: each level as one range
     bool contiguous = false;
+    // Diameter the levels were made for, if not the mesh's own: a piece of ground takes its level by the
+    // size of a pixel where it lies, however large the piece is (add_ground_lods).
+    float size = 0;
+    Submesh cards{}; // the picture cards; no indices: none (add_object_cards)
 };
 // All levels. `contiguous`: every level is one run of indices (opaque casters are one shadow draw).
 MeshLods build_mesh_lods(const RenderMesh& mesh, bool contiguous);
@@ -91,8 +104,10 @@ struct LodList {
 struct LodShape {
     Vec3 center{};
     float radius = 0;
+    float level_radius = 0; // the level follows this size instead (0: `radius`)
     std::array<std::uint8_t, kMeshLods + 1> level{}; // the level drawn in place of each (missing ones)
     bool keep = false;                               // never culled for its size
+    bool cards = false;                              // has picture cards
 };
 
 // Appends the instances of `range` to `out`, one range per level in use, without those too small to

@@ -220,6 +220,7 @@ class MapView {
     mutable std::vector<std::uint32_t> stale_shapes_; // slots
     mutable std::vector<std::uint8_t> stale_;         // by slot
     bool defer_shapes_ = false;
+    bool heights_stale_ = false; // the water's height texture is older than the ground
     bool shapes_wait_ = false;                      // not in the frame of the move itself
     std::vector<Shape> overlay_;                    // one per element of the document
     std::vector<Visual> visuals_;                   // one per element of the document

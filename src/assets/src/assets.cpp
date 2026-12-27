@@ -21,6 +21,8 @@
 #include "oe/render/math.hpp"
 #include "oe/render/mesh_lod.hpp"
 #include "oe/render/model_prepare.hpp"
+#include "oe/render/mesh_order.hpp"
+#include "oe/render/object_cards.hpp"
 #include "oe/render/texture_streaming.hpp"
 #include "oe/vfs/path.hpp"
 
@@ -1010,7 +1012,28 @@ std::shared_ptr<const CpuModel> AssetLoader::load_model(const std::string& path,
             if (!ready) {
                 render::prepare_mesh(out->render);
             }
+        } else if (out->render.skinned_vertices.empty() && !out->render.indices.empty() &&
+                   render::whole_triangles(out->render)) {
+            // Plants that sway: the levels alone, which stand still.
+            out->render.lods = std::make_shared<const render::MeshLods>(
+                render::build_mesh_lods(out->render, render::casts_whole(out->render)));
         }
+        out->cards = render::add_object_cards(out->render, [&](std::size_t material) {
+            const auto* t = out->textures[material].get();
+            if (!t || !t->ok()) {
+                return model::Image{};
+            }
+            if (!t->pixels) {
+                return *t->image;
+            }
+            const auto small = t->pixels->small();
+            std::uint32_t level = 0;
+            while ((std::max(small->width, small->height) >> level) > 64 && level + 1 < small->mip_levels) {
+                ++level;
+            }
+            return render::decode_texture(
+                render::texture_from_level(small, render::usable_texture_level(*small, level)));
+        });
         m = std::move(out);
     });
     if (m) {
@@ -1408,6 +1431,15 @@ const GpuModel& GpuAssets::model(const CpuModel& m) {
     }
     render::RenderMesh mesh = m.render; // materials get renderer texture handles
     bind_materials(mesh, m);
+    if (m.cards) {
+        auto picture = renderer_.create_texture(*m.cards);
+        if (!picture) { // no block compression here
+            picture = renderer_.create_texture(render::decode_texture(*m.cards));
+        }
+        if (picture) { // without its material the renderer leaves the cards out
+            mesh.materials.push_back(render::card_material(*picture));
+        }
+    }
     GpuModel g;
     g.bounds = m.render.bounds;
     if (auto h = renderer_.create_mesh(mesh)) {

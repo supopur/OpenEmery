@@ -24,7 +24,7 @@ float drop_phase(float c) {
 vec3 light_in_air(vec3 p, vec3 ray) {
     vec3 sum = vec3(0.0);
     if (detail.y > 0.5) {
-        uint c = ground_cell(p.xy);
+        uint c = ground_cell(p.xy, uint(detail.w));
         uint count = min(ground_counts[c], kDropLights);
         for (uint i = 0u; i < count; ++i) {
             uint index = ground_indices[c * (GROUND_CAPACITY / 2u) + (i >> 1)] >> ((i & 1u) << 4) & 0xffffu;

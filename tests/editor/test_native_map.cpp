@@ -293,18 +293,66 @@ TEST_CASE("editor renaming an asset updates the native maps") {
     fs::remove_all(mod);
 }
 
-TEST_CASE("flat_native_map supports 1x through 8x map scales") {
-    const auto map1 = editor::flat_native_map(1);
-    CHECK(map1.map.terrain.width == 513);
-    CHECK(map1.map.terrain.height == 513);
-    CHECK(map1.map.terrain.spacing == 64);
-    CHECK(map1.map.terrain.origin.x == doctest::Approx(-16384.0f));
-    CHECK(map1.map.terrain.origin.y == doctest::Approx(-16384.0f));
+TEST_CASE("flat_native_map takes width and depth in chunks") {
+    const auto usual = editor::flat_native_map();
+    CHECK(usual.map.terrain.width == 513);
+    CHECK(usual.map.terrain.height == 513);
+    CHECK(usual.map.terrain.spacing == 64);
+    CHECK(usual.map.terrain.origin.x == doctest::Approx(-16384.0f));
+    CHECK(usual.map.terrain.origin.y == doctest::Approx(-16384.0f));
+    CHECK(usual.map.start_time == 12 * 3600.0);
+    CHECK(usual.map.time_gradient.empty());
 
-    const auto map8 = editor::flat_native_map(8);
-    CHECK(map8.map.terrain.width == 4097);
-    CHECK(map8.map.terrain.height == 4097);
-    CHECK(map8.map.terrain.spacing == 64);
-    CHECK(map8.map.terrain.origin.x == doctest::Approx(-131072.0f));
-    CHECK(map8.map.terrain.origin.y == doctest::Approx(-131072.0f));
+    editor::NewMapOptions options;
+    options.width_chunks = 1000;
+    options.depth_chunks = 0;
+    const auto clamped = editor::flat_native_map(options);
+    CHECK(clamped.map.terrain.width == 4097);
+    CHECK(clamped.map.terrain.height == 33);
+    CHECK(clamped.map.terrain.origin.x == doctest::Approx(-131072.0f));
+    CHECK(clamped.map.terrain.origin.y == doctest::Approx(-1024.0f));
+}
+
+TEST_CASE("editor new map of odd, unequal sides is written and read back") {
+    editor::NewMapOptions options;
+    options.width_chunks = 5;
+    options.depth_chunks = 3;
+    options.ground_height = 100.03f; // to the nearest sixteenth
+    options.start_time = 21.5 * 3600;
+    options.time_gradient = "Textures/Timegradients/timegradient_satur.tga";
+    const auto map = editor::flat_native_map(options);
+    const auto files = codec::native::write_map(map);
+    REQUIRE(files.ok());
+    const auto read = codec::native::read_map(*files);
+    REQUIRE(read.ok());
+    CHECK(read->map.terrain == map.map.terrain);
+    CHECK(read->map.terrain.width == 161);
+    CHECK(read->map.terrain.height == 97);
+    CHECK(read->map.terrain.heights.front() == 100.0f);
+    CHECK(read->map.start_time == map.map.start_time);
+    CHECK(read->map.time_gradient == map.map.time_gradient);
+
+    options.ground_height = -0.01f; // rounds to zero, which must not be negative
+    CHECK(codec::native::write_map(editor::flat_native_map(options)).ok());
+}
+
+TEST_CASE("editor new map shapes keep the area in whole chunks") {
+    CHECK(editor::shape_map({16, 16}, 1.0f) == editor::MapChunks{16, 16});
+    CHECK(editor::shape_map({16, 16}, 16.0f / 9) == editor::MapChunks{21, 12});
+    CHECK(editor::shape_map({16, 16}, 9.0f / 16) == editor::MapChunks{12, 21});
+    CHECK(editor::shape_map({128, 128}, 2.0f) == editor::MapChunks{128, 64});
+    CHECK(editor::shape_map({1, 1}, 3.0f) == editor::MapChunks{2, 1});
+    CHECK(editor::shape_map({16, 16}, 0.0f) == editor::MapChunks{16, 16});
+    CHECK(editor::map_chunks_metres(16) == doctest::Approx(655.36f));
+}
+
+TEST_CASE("editor new map names") {
+    CHECK(editor::map_name_problem("new_map") == nullptr);
+    CHECK(editor::map_name_problem("") != nullptr);
+    CHECK(editor::map_name_problem("a/b") != nullptr);
+    CHECK(editor::map_name_problem("..") != nullptr);
+    CHECK(editor::map_name_problem("trailing ") != nullptr);
+    CHECK(editor::free_map_name([](const std::string&) { return false; }) == "new_map");
+    CHECK(editor::free_map_name([](const std::string& n) { return n == "new_map" || n == "new_map_2"; }) ==
+          "new_map_3");
 }

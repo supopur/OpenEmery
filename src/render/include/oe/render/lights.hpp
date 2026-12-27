@@ -342,6 +342,20 @@ struct LightFrame {
     bool empty() const { return !library || objects.empty(); }
 };
 
+// The cells of the light grid on the ground (shaders/cluster_common.glsl), powers of two.
+struct GroundGridShape {
+    std::uint32_t across_log2 = 8, down_log2 = 8, cell_log2 = 7;
+    std::uint32_t across() const { return 1u << across_log2; }
+    std::uint32_t down() const { return 1u << down_log2; }
+    std::uint32_t cells() const { return 1u << (across_log2 + down_log2); }
+    std::uint32_t packed() const { return across_log2 | down_log2 << 8 | cell_log2 << 16; }
+    bool operator==(const GroundGridShape&) const = default;
+};
+// The finest grid on which the objects of a frame do not meet others a period away: the usual map
+// as a whole, or a part of a larger one, on 256 x 256 cells of 128 units; more of a larger one on up
+// to 512 x 512 cells, of 256 units or as large as it takes.
+GroundGridShape ground_grid_shape(std::span<const LightObjectGpu> objects);
+
 // Builds LightFrames, reusing its memory.
 class LightFrameBuilder {
   public:

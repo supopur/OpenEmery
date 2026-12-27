@@ -139,6 +139,7 @@ options:
                            simulation's storm is used): darker sky, lightning flashes (graphics
                            storm.flashes), thunder with --audio; --storm-flash holds one flash
   --fog <amount>           the better look in fog: halos and cones of light (1: a light mist)
+  --distance-fog on|off    the haze that hides the far end of a map (default on)
   --rain <0..1>            falling rain with splashes, this heavy (with --sim: instead of the simulation's
                            weather; the rest of the weather stays the simulation's)
   --snow <0..1>            falling snow, this heavy (as --rain)
@@ -791,6 +792,7 @@ struct Options {
     int ray_debug = 0;
     bool ssr_depth_only = false;    // --ssr-depth-only: reflections without the reflection target
     bool lights_enhanced = true;    // --lights legacy: the original's look
+    bool distance_fog = true;
     oe::viewer::LightExtras extras; // --wet, --fog: the weather the extras show
     bool wet_given = false;         // --wet: this wetness, not the simulation's
     float snow_cover = -1;          // --snow-cover: this snow everywhere, not the simulation's (< 0: not given)
@@ -961,6 +963,13 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
                 (a == "--wet" ? opt.extras.wet : opt.extras.fog) = amount;
             }
             opt.wet_given |= a == "--wet";
+        } else if (a == "--distance-fog") {
+            const std::string v = next();
+            if (v != "on" && v != "off") {
+                std::fprintf(stderr, "--distance-fog takes on or off\n");
+                return 2;
+            }
+            opt.distance_fog = v == "on";
         } else if (a == "--snow-cover") {
             const std::string v = next();
             float amount = 0;
@@ -1968,6 +1977,10 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
     oe::viewer::StormView storm_view;
     storm_view.configure(path, opt.storm, opt.storm_flash);
     auto apply_fog = [&](oe::render::FrameParams& frame) {
+        if (!opt.distance_fog) {
+            frame.fog_start = 1e30f;
+            frame.fog_end = 1e31f;
+        }
         if (!opt.sim || !sim_view.game()) return;
         const auto latest = sim_view.game()->view().latest;
         if (!latest || !(latest->weather.fog > 0)) return;

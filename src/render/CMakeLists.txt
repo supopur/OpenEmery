@@ -10,6 +10,8 @@ add_library(oe_render
   src/animation.cpp
   src/person_pose.cpp
   src/terrain.cpp
+  src/terrain_lod.cpp
+  src/object_cards.cpp
   src/floor_tiles.cpp
   src/camera.cpp
   src/script_camera.cpp

@@ -35,8 +35,7 @@ inline constexpr std::uint32_t kClusterSlices = 24, kClusterCapacity = 64;
 inline constexpr float kClusterNear = 200, kClusterFar = 60000; // view depth where the slices lie
 inline constexpr float kClusterScale = 24 / 8.2288187f;         // kClusterSlices / log2(far / near)
 // The ground grid (GROUND_* there).
-inline constexpr std::uint32_t kGroundSide = 256, kGroundCapacity = 64, kGroundBlock = 8;
-inline constexpr std::uint32_t kGroundCells = kGroundSide * kGroundSide;
+inline constexpr std::uint32_t kGroundCapacity = 64, kGroundBlock = 8;
 
 // A light of the frame in world space, as the shaders read it (LiveLight).
 struct LiveLightGpu {
@@ -84,6 +83,7 @@ class GpuLights {
     void record_clusters(SDL_GPUCommandBuffer* cmd, const std::array<Vec4, render::kRayVehicles>& links);
     bool clustered() const { return clustered_; }
     std::uint32_t tile_size() const { return tile_size_; }
+    std::uint32_t ground_shape() const { return ground_shape_.packed(); }
     std::uint32_t tiles_x() const { return tiles_x_; }
     std::uint32_t tiles_y() const { return tiles_y_; }
     // The grid for the mesh shaders' three storage buffers (bound also when it is off).
@@ -162,6 +162,7 @@ class GpuLights {
     SDL_GPUComputePipeline* ground_ = nullptr;
     Buffer live_, bounds_, cluster_counts_, cluster_indices_, ground_counts_, ground_indices_;
     bool clustered_ = false, volume_ = false;
+    render::GroundGridShape ground_shape_{};
     std::uint32_t tile_size_ = 64;
     std::uint32_t tiles_x_ = 0, tiles_y_ = 0, surface_threads_ = 0, threads_ = 0;
     SDL_GPUTransferBuffer* transfer_ = nullptr;

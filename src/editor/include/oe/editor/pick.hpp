@@ -33,8 +33,8 @@ std::optional<Vec2> project(const PickView& view, Vec3 world);
 // camera.
 void screen_segments(const PickView& view, const std::vector<Vec3>& points, bool closed,
                      std::vector<std::pair<Vec2, Vec2>>& out);
-// Where the ray first goes below the terrain; none if it does not within `reach`.
-std::optional<Vec3> ray_terrain(const model::Heightfield& terrain, const Ray& ray, float reach = 2e5f);
+// Where the ray first goes below the terrain, however far away the map is; none if it does not.
+std::optional<Vec3> ray_terrain(const model::Heightfield& terrain, const Ray& ray);
 
 class PickShapes {
   public:

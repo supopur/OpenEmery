@@ -58,8 +58,8 @@ options:
   --check-maps           --hidden, and open every map of the mod and the game in turn, point at
                          everything on it and report what cannot be picked; --map checks only that one
   --ui-script <file>     click and type as the file says (ui_script.hpp), then quit; fails on stderr
-  --benchmark <seconds>  with --map: once it is loaded, turn the camera around it that long, without
-                         vsync, print the frame times and quit
+  --benchmark <seconds>  with --map: once it is loaded, turn the camera that long, first as opened, then with
+                         the whole map in view, without vsync; print the frame times and quit
   --benchmark-edit       with --map: without vsync, drag one object, many and all of them, then build
                          an edited scene and undo and redo all of it; print the frame times of each
   --search <text>        start the asset browser with this search
@@ -655,7 +655,8 @@ int main(int argc, char** argv) {
     }
 
     std::vector<double> frame_ms; // of --benchmark
-    std::chrono::steady_clock::time_point measured_from{};
+    std::chrono::steady_clock::time_point measured_from{}, frame_from{};
+    bool benchmarked = false; // the view as opened is done
     int settled_frames = 0;
 
     const auto start = std::chrono::steady_clock::now();
@@ -726,8 +727,9 @@ int main(int argc, char** argv) {
             if (measured_from.time_since_epoch().count() == 0) {
                 measured_from = now;
             } else {
-                frame_ms.push_back(dt * 1000.0);
+                frame_ms.push_back(std::chrono::duration<double, std::milli>(now - frame_from).count());
             }
+            frame_from = now;
             if (now - measured_from > std::chrono::seconds(opt.benchmark) && !frame_ms.empty()) {
                 std::sort(frame_ms.begin(), frame_ms.end());
                 double sum = 0;
@@ -736,9 +738,15 @@ int main(int argc, char** argv) {
                 }
                 const double mean = sum / static_cast<double>(frame_ms.size());
                 const double slow = frame_ms[frame_ms.size() * 99 / 100];
-                std::printf("%zu frames: mean %.2f ms (%.0f fps), 99th percentile %.2f ms\n", frame_ms.size(),
-                            mean, 1000 / mean, slow);
-                break;
+                std::printf("%s: %zu frames, mean %.2f ms (%.0f fps), 99th percentile %.2f ms\n",
+                            benchmarked ? "the whole map" : "as opened", frame_ms.size(), mean, 1000 / mean, slow);
+                if (std::exchange(benchmarked, true)) {
+                    break;
+                }
+                app.view()->frame_all();
+                frame_ms.clear();
+                measured_from = {};
+                settled_frames = 0;
             }
         }
         // Panels are saved as they are toggled; the window's size when the editor closes.

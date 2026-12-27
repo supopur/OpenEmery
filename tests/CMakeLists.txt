@@ -139,6 +139,7 @@ oe_add_tests(render
     render/test_person_pose.cpp
     render/test_floor_tiles.cpp
     render/test_terrain.cpp
+    render/test_large_maps.cpp
     render/test_instances.cpp
     render/test_mesh_order.cpp
     render/test_mesh_simplify.cpp

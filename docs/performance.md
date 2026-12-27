@@ -901,6 +901,23 @@ Goal: 8 times the usual area. Test map: `oe-tool map-tile` lays copies of a map 
 Culling the usual map fell from 0.409 to 0.209 ms a frame with the instance grid. **The simulation is not
 ready for a full 8x map**: a tick costs about 7 times as much with 8 times the objects and traffic.
 
+**Zoomed out until the whole 8x map is in view** (2560 × 1600, High, MSAA 4, `--pipelined`, M4 laptop):
+41 fps before the ground levels, picture cards and crowd limits of D-167, 67 to 82 fps after, with 1.2 to
+1.4 instead of 3.3 million triangles. The distance fog makes no difference (`--distance-fog off`): what it hides
+is drawn all the same. Measure with `--pipelined`: without it the GPU idles between frames and lowers its clock.
+
+**Editor**, 1470 × 956, `--benchmark 3`, which measures the view as opened and then the whole map:
+
+| Map | Whole map before | after |
+|---|---|---|
+| Flat, 64 × 64 chunks (4x a side), hidden | 26 fps | 154 fps |
+| Flat, 128 × 128 chunks (8x a side), hidden | 3 fps | 87 fps |
+| Flat, 128 × 128 chunks, in a window | not measured | 183 fps |
+| 8 copies of BFERF, in a window | not measured | 123 fps |
+
+Every ground chunk had a vertex buffer of its own and no levels of detail, because any could be edited. Now
+a chunk gets its own buffer at its first edit. A hidden editor waits for each picture, so it is slower.
+
 ## Rules
 
 ### Build and test time

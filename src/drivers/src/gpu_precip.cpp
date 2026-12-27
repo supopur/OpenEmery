@@ -334,6 +334,7 @@ std::uint32_t GpuPrecip::record(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* hdr, 
         put_lights(precip, cu.light_pos, cu.light_color);
         cu.detail[0] = precip.detailed ? 1.0f : 0.0f;
         cu.detail[1] = around.light_grid ? 1.0f : 0.0f;
+        cu.detail[3] = static_cast<float>(around.light_grid_shape);
         cu.detail[2] = around.lamp_strength;
         std::copy(around.lamp_map, around.lamp_map + 4, cu.lamp_map);
         SDL_PushGPUVertexUniformData(cmd, 0, &cu, sizeof(cu));

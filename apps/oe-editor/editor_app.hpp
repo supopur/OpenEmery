@@ -17,6 +17,7 @@
 #include "log.hpp"
 #include "map_tools.hpp"
 #include "map_view.hpp"
+#include "new_map_dialog.hpp"
 #include "package_dialog.hpp"
 #include "view_nav.hpp"
 #include "workspace.hpp"
@@ -356,8 +357,7 @@ class EditorApp {
     std::array<char, 128> mod_name_edit_{}, author_edit_{};
     std::array<char, 32> version_edit_{};
     std::array<char, 512> info_edit_{};
-    std::array<char, 64> new_map_name_{};
-    int new_map_scale_ = 0; // index into {1, 2, 4, 8}
+    NewMapDialog new_map_;
     std::string dialog_error_;
     std::string scripted_folder_;
     std::string title_;

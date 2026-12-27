@@ -5,6 +5,7 @@
 #include "oe/editor/serialize.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <system_error>
 
 namespace oe::editor {
@@ -138,17 +139,75 @@ bool is_native_map(std::string_view path) {
     return path.size() > kName.size() && vfs::fold_case(path.substr(path.size() - kName.size())) == kName;
 }
 
-codec::native::NativeMap flat_native_map(int scale) {
-    const std::uint32_t clamped = static_cast<std::uint32_t>(std::clamp(scale, 1, 8));
-    const std::uint32_t side = 512 * clamped + 1;
-    const float half = 16384.0f * static_cast<float>(clamped);
+int clamp_map_chunks(int chunks) {
+    return std::clamp(chunks, kMinMapChunks, kMaxMapChunks);
+}
+
+float map_chunks_metres(int chunks) {
+    return static_cast<float>(chunks) * codec::native::kMapChunkSize / 50.0f;
+}
+
+MapChunks shape_map(MapChunks size, float ratio) {
+    size = {clamp_map_chunks(size.width), clamp_map_chunks(size.depth)};
+    if (!(ratio > 0) || !std::isfinite(ratio)) {
+        return size;
+    }
+    const float area = static_cast<float>(size.width) * static_cast<float>(size.depth);
+    float width = std::sqrt(area * ratio), depth = std::sqrt(area / ratio);
+    // A side over the limit shrinks both, so that the shape stays.
+    const float over = std::max(width, depth) / static_cast<float>(kMaxMapChunks);
+    if (over > 1) {
+        width /= over;
+        depth /= over;
+    }
+    return {clamp_map_chunks(static_cast<int>(std::lround(width))),
+            clamp_map_chunks(static_cast<int>(std::lround(depth)))};
+}
+
+const char* map_name_problem(std::string_view name) {
+    if (name.empty()) {
+        return "Enter a name";
+    }
+    for (const char c : name) {
+        if (static_cast<unsigned char>(c) < 32 || std::string_view("/\\:*?\"<>|").find(c) != std::string_view::npos) {
+            return "Not allowed: / \\ : * ? \" < > |";
+        }
+    }
+    if (name.front() == ' ' || name.front() == '.' || name.back() == ' ' || name.back() == '.') {
+        return "No space or dot at either end";
+    }
+    return nullptr;
+}
+
+std::string free_map_name(const std::function<bool(const std::string&)>& taken, const std::string& base) {
+    std::string name = base;
+    for (int i = 2; i < 10000 && taken(name); ++i) {
+        name = base + "_" + std::to_string(i);
+    }
+    return name;
+}
+
+codec::native::NativeMap flat_native_map(const NewMapOptions& options) {
+    constexpr std::uint32_t kCells = 32; // of a chunk, along each side
+    constexpr float kSpacing = codec::native::kMapChunkSize / kCells;
+    const auto width = static_cast<std::uint32_t>(clamp_map_chunks(options.width_chunks));
+    const auto depth = static_cast<std::uint32_t>(clamp_map_chunks(options.depth_chunks));
     codec::native::NativeMap native;
     model::Heightfield& t = native.map.terrain;
-    t.width = t.height = side;
-    t.spacing = 64;
-    t.origin = {-half, -half};
-    t.heights.assign(std::size_t{side} * side, 0.0f);
-    native.map.start_time = 12 * 3600;
+    t.width = width * kCells + 1;
+    t.height = depth * kCells + 1;
+    t.spacing = kSpacing;
+    t.origin = {-0.5f * codec::native::kMapChunkSize * static_cast<float>(width),
+                -0.5f * codec::native::kMapChunkSize * static_cast<float>(depth)};
+    // The format stores sixteenths of a unit, and no negative zero.
+    float ground = std::isfinite(options.ground_height) ? options.ground_height : 0.0f;
+    ground = std::round(std::clamp(ground, -kMaxNewGround, kMaxNewGround) * 16.0f) / 16.0f;
+    if (ground == 0.0f) {
+        ground = 0.0f;
+    }
+    t.heights.assign(std::size_t{t.width} * t.height, ground);
+    native.map.start_time = std::isfinite(options.start_time) ? std::clamp(options.start_time, 0.0, 86399.0) : 12 * 3600.0;
+    native.map.time_gradient = options.time_gradient;
     return native;
 }
 

@@ -1,8 +1,10 @@
 #include "map_surfaces.hpp"
 
 #include "oe/codec/legacy/vsf.hpp"
+#include "oe/core/parallel.hpp"
 #include "oe/render/overlays.hpp"
 #include "oe/render/terrain.hpp"
+#include "oe/render/terrain_lod.hpp"
 #include "oe/render/texture_decode.hpp"
 #include "oe/render/water.hpp"
 #include "oe/vfs/path.hpp"
@@ -389,7 +391,11 @@ MapSurfaceCounts add_map_surfaces(AssetLoader& loader, GpuAssets& gpu, drivers::
         }
     }
     counts.overlay_triangles = overlays.triangles();
-    for (auto& batch : overlays.build()) {
+    auto batches = overlays.build();
+    if (!entity) { // the editor makes single ones anew while they are edited
+        parallel_for(batches.size(), [&](std::size_t i) { render::add_ground_lods(batches[i]); });
+    }
+    for (auto& batch : batches) {
         auto& material = batch.materials[0];
         if (auto it = maps.find(material.texture); it != maps.end()) material.maps = it->second;
         if (batch.materials[0].layer == 0) {

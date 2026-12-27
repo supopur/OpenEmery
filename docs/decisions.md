@@ -3,6 +3,18 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-167 — 2026-12-27 — Far views draw pictures of objects, coarser ground and less detail in crowds
+
+An 8x map seen as a whole held more triangles than the screen has pixels. Ground, paving and decals now
+have levels of detail, small objects are five quads with pictures of themselves, and views of more than
+10,000 instances raise the pixel limits ([presentation.md](presentation.md) "Mesh detail and map overview").
+The light grid takes larger cells when the lamps in view span more than one period, where lamps of far
+parts of the map used to share cells and drop out. Shader packs that include the lighting code
+stay right on maps of the usual size; for larger ones they should be rebuilt. The editor uploads ground like the game and gives a chunk
+an editable buffer only when it is first edited. **Rejected:** hiding the distance in fog (people look at
+whole maps, in the editor above all); merging far objects into one mesh per region (memory, and any
+moved or burnt object would rebuild it); a lower render scale when zoomed out (visible everywhere).
+
 ## D-166 — 2026-12-27 — Large texture levels are read when they are needed, not kept
 
 The loader kept every level of every texture in memory, although the GPU holds only the levels the

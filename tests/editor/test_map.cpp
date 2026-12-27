@@ -7,6 +7,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <cmath>
 
 using namespace oe;
 using editor::ElementId;
@@ -124,6 +125,24 @@ TEST_CASE("editor pick: the ray through a place of the picture and back") {
     std::vector<std::pair<Vec2, Vec2>> segments;
     editor::screen_segments(view, {p, ray.origin - ray.direction * 500.0f}, false, segments);
     CHECK(segments.size() == 1); // cut, not dropped
+}
+
+TEST_CASE("editor pick: the ground of a large map is met from far away, and nothing beside it") {
+    model::Heightfield t;
+    t.width = t.height = 129;
+    t.spacing = 2048;
+    t.origin = {-131072, -131072};
+    t.heights.assign(std::size_t{t.width} * t.height, 100.0f);
+    const Vec3 slant = render::normalize(Vec3{1, 0, -1});
+    const auto hit = editor::ray_terrain(t, {{-300000, 0, 300100}, slant});
+    REQUIRE(hit);
+    CHECK(std::abs(hit->x) < 50);
+    CHECK(std::abs(hit->z - 100) < 50);
+    const auto down = editor::ray_terrain(t, {{500, 500, 390000}, {0, 0, -1}});
+    REQUIRE(down);
+    CHECK(down->x == doctest::Approx(500));
+    CHECK_FALSE(editor::ray_terrain(t, {{0, 0, 1000}, {0, 0, 1}}));
+    CHECK_FALSE(editor::ray_terrain(t, {{-300000, 0, 1000}, {-1, 0, 0}}));
 }
 
 TEST_CASE("editor pick: lines first, then what the ray meets from the front, then areas") {

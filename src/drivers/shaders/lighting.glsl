@@ -37,7 +37,7 @@ layout(set = 3, binding = 0) uniform Lighting {
     vec4 view_x;         // the camera's right, up and backward axes (xyz)
     vec4 view_y;
     vec4 view_z;
-    uvec4 cluster_grid;   // w: 1 when the light grid is filled
+    uvec4 cluster_grid;   // x: shape of the ground grid; w: 1 when the light grid is filled
     vec4 cluster_depth;   // w: 1 at night
     vec4 cluster_forward; // xyz: the camera's forward
     vec4 lamp_map;        // xy: world origin of the lamp map, zw: 1 / its size
@@ -387,7 +387,7 @@ vec3 cluster_lighting(Surface s, float wet, float puddle, out vec3 retro, out ve
         side = normalize(vec2(-mirrored.y, mirrored.x) + vec2(0.0, 1e-5));
         across_width = mix(0.11, 0.04, puddle) * surface_streak;
     }
-    uint c = ground_cell(s.position.xy);
+    uint c = ground_cell(s.position.xy, cluster_grid.x);
     uint count = min(cluster_counts[c], GROUND_CAPACITY);
     vec3 diffuse = vec3(0.0);
     for (uint i = 0u; i < count; ++i) {

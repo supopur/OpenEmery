@@ -466,13 +466,30 @@ void prepare_mesh(RenderMesh& mesh) {
                                                                 : MeshLods{});
 }
 
+// At most: the thresholds of detail times this, and the size below which things are left out.
+constexpr float kCrowdScale = 2.5f, kCrowdCull = 1.5f;
+
+MeshLodThresholds crowd_thresholds(const MeshLodThresholds& tier, std::size_t instances) {
+    const float crowd = static_cast<float>(instances) / static_cast<float>(kCrowd);
+    if (!(crowd > 1)) {
+        return tier;
+    }
+    const float scale = std::min(crowd, kCrowdScale);
+    MeshLodThresholds t = tier;
+    t.coarse_px *= scale;
+    t.medium_px *= scale;
+    t.card_px *= scale;
+    t.cull_px *= std::min(scale, kCrowdCull);
+    return t;
+}
+
 float split_by_lod(const DrawList& list, const DrawRange& range, const LodShape& shape, const Mat4& view,
                    float focal, const MeshLodThresholds& thresholds, int forced, LodList& out) {
     constexpr std::uint8_t kCulled = 0xff;
     const auto instances = std::span(list.instances).subspan(range.first, range.count);
     float largest = 0;
     out.scratch.resize(range.count);
-    std::array<std::uint32_t, kMeshLods + 1> counts{};
+    std::array<std::uint32_t, kCardLevel + 1> counts{};
     for (std::uint32_t i = 0; i < range.count; ++i) {
         const float size = instance_diameter(shape.center, shape.radius, view, focal, instances[i]);
         largest = std::max(largest, size);
@@ -480,12 +497,16 @@ float split_by_lod(const DrawList& list, const DrawRange& range, const LodShape&
             out.scratch[i] = kCulled;
             continue;
         }
-        const unsigned level = forced >= 0 ? static_cast<unsigned>(forced) : mesh_lod_level(size, thresholds);
-        const std::uint8_t drawn = shape.level[std::min(level, kMeshLods)];
+        const float level_size = shape.level_radius > 0 ? size * (shape.level_radius / shape.radius) : size;
+        const unsigned level =
+            forced >= 0 ? static_cast<unsigned>(forced) : mesh_lod_level(level_size, thresholds);
+        const std::uint8_t drawn = shape.cards && forced < 0 && size <= thresholds.card_px
+                                       ? static_cast<std::uint8_t>(kCardLevel)
+                                       : shape.level[std::min(level, kMeshLods)];
         out.scratch[i] = drawn;
         ++counts[drawn];
     }
-    for (unsigned level = 0; level <= kMeshLods; ++level) {
+    for (unsigned level = 0; level <= kCardLevel; ++level) {
         if (counts[level] == 0) {
             continue;
         }

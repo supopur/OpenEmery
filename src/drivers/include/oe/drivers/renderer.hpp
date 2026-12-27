@@ -154,7 +154,7 @@ struct DetailDebug {
 
 // What the last frame cost.
 struct FrameStats {
-    std::uint32_t lod_instances[render::kMeshLods + 1] = {}; // level 0 (full) first
+    std::uint32_t lod_instances[render::kCardLevel + 1] = {}; // level 0 (full) first, picture cards last
     std::uint32_t scene_width = 0, scene_height = 0;
     bool sampler_failed = false;
     std::uint64_t streamed_bytes = 0;

@@ -73,6 +73,7 @@
 #include <mutex>
 #include <utility>
 #include <vector>
+#include <cstdio>
 
 #if defined(__unix__) || defined(__APPLE__)
 #include <sys/resource.h>
@@ -315,7 +316,7 @@ struct GpuMesh {
     bool shadow_contiguous = false;
     std::uint32_t shadow_first = 0, shadow_count = 0; // indices, relative to first_index
     std::vector<render::Submesh> submeshes;
-    std::array<std::vector<render::Submesh>, render::kMeshLods> simplified; // levels 1 and up
+    std::array<std::vector<render::Submesh>, render::kCardLevel> simplified; // levels 1 and up, then the cards
     render::Submesh shadow_lod[render::kMeshLods + 1] =
         {};                 // contiguous ranges for single-draw opaque shadows
     render::LodShape shape; // which level is drawn for which, and the size
@@ -2908,7 +2909,12 @@ Result<std::uint32_t> SdlGpuRenderer::create_mesh(const render::RenderMesh& give
         }
         const render::MeshLods& lods =
             mesh.lods && mesh.lods->contiguous == g.shadow_whole ? *mesh.lods : made_now;
-        g.simplified = lods.levels;
+        std::copy(lods.levels.begin(), lods.levels.end(), g.simplified.begin());
+        g.shape.level_radius = lods.size * 0.5f;
+        if (lods.cards.index_count > 0 && lods.cards.material < g.materials.size()) {
+            g.simplified[render::kCardLevel - 1] = {lods.cards};
+            g.shape.cards = true;
+        }
         extra = lods.extra;
         for (std::uint8_t level = 1; level <= render::kMeshLods; ++level) {
             const bool made = !g.simplified[level - 1u].empty();
@@ -3198,6 +3204,7 @@ void SdlGpuRenderer::choose_detail(const render::DrawList& list, const Mat4& vie
     out.clear();
     out.list.instances.reserve(list.instances.size());
     const int forced = detail_debug.mesh - 1;
+    const auto thresholds = render::crowd_thresholds(detail_debug.lod, list.instances.size());
     for (const auto& range : list.ranges) {
         if (range.mesh >= meshes_.size() || range.count == 0 ||
             std::uint64_t{range.first} + range.count > list.instances.size()) {
@@ -3205,11 +3212,11 @@ void SdlGpuRenderer::choose_detail(const render::DrawList& list, const Mat4& vie
         }
         GpuMesh& m = meshes_[range.mesh];
         const float size =
-            render::split_by_lod(list, range, m.shape, view, focal, detail_debug.lod, forced, out);
+            render::split_by_lod(list, range, m.shape, view, focal, thresholds, forced, out);
         if (shadows && size > m.diameter) {
             m.diameter = size;
             const unsigned level =
-                forced >= 0 ? static_cast<unsigned>(forced) : render::mesh_lod_level(size, detail_debug.lod);
+                forced >= 0 ? static_cast<unsigned>(forced) : render::mesh_lod_level(size, thresholds);
             m.level = m.shape.level[std::min(level, render::kMeshLods)];
         }
     }
@@ -3370,8 +3377,9 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
         stats_.lod_instances[level] += range.count;
         auto& depth = depth_items_[m.skinned ? 1 : 0];
         const std::size_t first_run = depth.size();
-        for (std::uint32_t s = 0; s < m.submeshes.size(); ++s) {
-            const auto& sm = m.parts(level)[s];
+        const auto& parts = m.parts(level);
+        for (std::uint32_t s = 0; s < parts.size(); ++s) {
+            const auto& sm = parts[s];
             const render::Material mat =
                 sm.material < m.materials.size() ? m.materials[sm.material] : render::Material{};
             const DrawItem item{range.mesh, s, range.first, range.count, level};
@@ -3435,8 +3443,9 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
             const auto& range = highlight_detail_.list.ranges[r];
             const std::uint8_t level = highlight_detail_.levels[r];
             const GpuMesh& m = meshes_[range.mesh];
-            for (std::uint32_t s = 0; s < m.submeshes.size(); ++s) {
-                const auto& sm = m.parts(level)[s];
+            const auto& parts = m.parts(level);
+            for (std::uint32_t s = 0; s < parts.size(); ++s) {
+                const auto& sm = parts[s];
                 const render::Material mat =
                     sm.material < m.materials.size() ? m.materials[sm.material] : render::Material{};
                 const bool untinted =
@@ -3558,6 +3567,7 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
         lu.cluster_depth[3] = 1; // night
     }
     if (gpu_lights_.clustered()) {
+        lu.cluster_grid[0] = gpu_lights_.ground_shape();
         lu.cluster_grid[3] = 1;
         lu.cluster_depth[3] = frame.object_lights->night ? 1.0f : 0.0f;
         for (std::size_t c = 0; c < 3; ++c) {
@@ -3793,6 +3803,7 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
         GpuPrecip::Surroundings around;
         around.lights = &gpu_lights_;
         around.lamps = &gpu_lamps_;
+        around.light_grid_shape = lu.cluster_grid[0];
         around.light_grid = lu.cluster_grid[3] != 0;
         around.lamp_strength = lu.lamp_params[0];
         std::copy(lu.lamp_map, lu.lamp_map + 4, around.lamp_map);

@@ -42,12 +42,12 @@ std::optional<GraphicsTier> parse_graphics_tier(std::string_view text); // "low"
 constexpr MeshLodThresholds mesh_lod_thresholds(GraphicsTier tier) {
     switch (tier) {
     case GraphicsTier::Low:
-        return {64, 128, 4};
+        return {64, 128, 4, 48};
     case GraphicsTier::Medium:
-        return {40, 80, 3};
+        return {40, 80, 3, 32};
     case GraphicsTier::High: return {};
     case GraphicsTier::Ultra:
-        return {16, 32, 1};
+        return {16, 32, 1, 16};
     }
     return {};
 }
@@ -303,6 +303,9 @@ template <class S, class V> void visit_graphics_fields(S& s, V&& v) {
     v.real({"mesh_detail", "cull_px", "Smallest object",
             "Skip objects smaller than this many pixels (never people)."},
            s.mesh_detail.cull_px, 0.f, 32.f);
+    v.real({"mesh_detail", "card_px", "Picture cards",
+            "Objects up to this many pixels are drawn as flat pictures of themselves. 0: never."},
+           s.mesh_detail.card_px, 0.f, 64.f);
     v.real({"resolution", "scale", "Render scale",
             "Draws the scene smaller and enlarges it; the interface stays sharp. Lower is much faster."},
            s.resolution.scale, 0.5f, 1.0f);

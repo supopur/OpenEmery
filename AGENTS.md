@@ -277,7 +277,7 @@ shows the roads, numpad 5 ignites under the cursor, F6 toggles the fire overlay,
 blue lights, headlights and blinkers of the selection (`--lights blue,head,...` shows them in
 any view; `--lights search` lights the squad helicopter's searchlight, `--light-shadows off` drops
 the real shadows of searchlights and near lamps, `--wet 1`, `--fog 1` and `--bloom 0` switch rain,
-fog light and bloom, `--snow-cover 1` whitens up-facing ground, roads and roofs (docs/presentation.md "Weather on surfaces");
+fog light and bloom, `--distance-fog off` drops the map's distance fog, `--snow-cover 1` whitens up-facing ground, roads and roofs (docs/presentation.md "Weather on surfaces");
 `--rain 0.8`, `--snow 0.6`, `--wind 8,30`, `--splashes off` and `--rain-look simple|detailed` (detailed: High and Ultra, D-159) make rain and snow fall, docs/presentation.md "Weather"; the lights start in the enhanced look,
 `--lights legacy` or F11 (F4 outside simulation) shows the original's;
 `--lineup --lights blue "<game>" "<mod>" "<prototype folder>,..."` shows every vehicle

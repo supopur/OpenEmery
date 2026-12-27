@@ -48,7 +48,7 @@ the asset browser shows the last remembered game, or nothing on the first start.
 | `--map <path>` | open this map (`Maps/freeplay.e4m`; `base:` in front means the game's own, not the mod's) |
 | `--select <words>` | with `--map`: select the first thing the Outliner's search finds, and frame it |
 | `--check-maps` | hidden: open every map of the mod and the game in turn, point at everything on it and report what cannot be picked (with `--map`, only that one); exit status 1 on a failure |
-| `--benchmark <seconds>` | with `--map`: turn the camera around the loaded map without vsync, print frame times and quit |
+| `--benchmark <seconds>` | with `--map`: turn the camera around the loaded map without vsync, first as opened, then with the whole map in view; print frame times and quit |
 | `--benchmark-edit` | with `--map`: without vsync, drag 1, 100, 1000 and all objects, build an edited scene, undo and redo all of it, the same at night; print each phase's frame times and what the edit itself took |
 | `--ui-script <file>` | click and type as the file says (`apps/oe-editor/ui_script.hpp`), then quit |
 | `--search <text>`, `--kinds <list>`, `--select-asset <path>` | start the asset browser with this search, these kinds (`prototype,model,texture,sound,map`) and this asset selected |
@@ -98,9 +98,15 @@ them or cancel.
 
 ## Maps
 
-**File > New map...** creates a new empty native map (`Maps/<name>/map.toml`) in the open writable mod,
-with a size selector from 1× (`32768 × 32768`, 16 × 16 chunks) up to 8× (`262144 × 262144`,
-128 × 128 chunks).
+**File > New map...** creates a new flat native map (`Maps/<name>/map.toml`) in the open writable mod,
+centred on the origin. The dialog (`apps/oe-editor/new_map_dialog.cpp`) offers:
+
+- **Name**: a free one is filled in (`new_map`, `new_map_2`, ...).
+- **Size**: Small (8 chunks a side), Usual (16, `655 x 655 m`), 2x, 4x and 8x the side (up to 128), or
+  Custom. **Shape** (1:1, 4:3, 3:2, 16:9, 2:1, 3:1) keeps the area about the same, **Swap** turns it
+  upright, and **Width** and **Depth** are set on their own in chunks (2048 units, 40.96 m).
+- **Ground** height, **Start time**, and **Daylight**: the base game's time gradient, without which the
+  time of day has no visible effect.
 
 **File > Open map** lists every map of the mod (first) and the game; a double-click on a map in the
 asset browser or its **Open map** button does the same. A legacy map is read into memory

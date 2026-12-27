@@ -308,6 +308,7 @@ Result<void> MapView::show_map(const std::string& path) {
     stale_.clear();
     overlay_.assign(document_->elements().size(), {});
     visuals_.assign(document_->elements().size(), {});
+    heights_stale_ = false;
     if (auto r = renderer_.set_terrain_heights(render::build_height_texture(document_->map().terrain)); !r) {
         loader_.warn("terrain heights for water: " + r.error().message);
     }
@@ -751,21 +752,32 @@ void MapView::refresh_ground(std::span<const std::uint32_t> samples, bool commit
         }
     }
     if (auto chunks = render::build_terrain(field, grid, dirty)) {
-        for (const auto& [i, handle] : scene_.editable_ground) {
+        for (auto& [i, handle] : scene_.editable_ground) {
             if (!dirty[i]) continue;
             auto& chunk = (*chunks)[i];
             for (auto& v : chunk.vertices) {
                 v.uv = {v.uv.x * scene_.ground_uv_scale + scene_.ground_uv_offset,
                         v.uv.y * scene_.ground_uv_scale + scene_.ground_uv_offset};
             }
-            renderer_.update_vertices(handle.mesh, chunk.vertices);
+            if (handle.own_mesh) {
+                renderer_.update_vertices(handle.mesh, chunk.vertices);
+                scene_.ray_models.update_vertices(handle.mesh, chunk.vertices);
+            } else {
+                chunk.materials = {handle.material};
+                const auto mesh = renderer_.create_mesh(chunk, true);
+                if (!mesh) {
+                    loader_.warn("terrain chunk: " + mesh.error().message);
+                    continue;
+                }
+                handle.mesh = *mesh;
+                handle.own_mesh = true;
+            }
             scene_.instances.replace_geometry(handle.instance, handle.mesh, chunk.bounds);
         }
     }
-    if (committed) {
-        if (auto r = renderer_.set_terrain_heights(render::build_height_texture(field)); !r)
-            loader_.warn(r.error().message);
-    }
+    // The water's height texture covers the whole map (slow on a large one): sync() makes it
+    // again, and only for a map that has water.
+    heights_stale_ = heights_stale_ || committed;
 }
 
 void MapView::sync() {
@@ -779,6 +791,13 @@ void MapView::sync() {
         refresh(slot);
     }
     defer_shapes_ = false;
+    if (heights_stale_ && document_->count(MapLayer::Liquids) > 0) {
+        heights_stale_ = false;
+        const auto texture = render::build_height_texture(document_->map().terrain);
+        if (auto r = renderer_.set_terrain_heights(texture); !r) {
+            loader_.warn(r.error().message);
+        }
+    }
 }
 
 void MapView::take_loaded() {

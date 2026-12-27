@@ -1767,4 +1767,31 @@ const LightFrame& LightFrameBuilder::end(std::uint8_t parts, bool enhanced) {
     return frame_;
 }
 
+GroundGridShape ground_grid_shape(std::span<const LightObjectGpu> objects) {
+    // A map's edge lamps may stand a little outside it: a few shared cells there cost nothing.
+    constexpr float kSlack = 1.1f;
+    GroundGridShape shape;
+    if (objects.empty()) {
+        return shape;
+    }
+    float low[2] = {objects[0].rows[0][3], objects[0].rows[1][3]}, high[2] = {low[0], low[1]};
+    for (const LightObjectGpu& o : objects) {
+        for (int axis = 0; axis < 2; ++axis) {
+            low[axis] = std::min(low[axis], o.rows[axis][3]);
+            high[axis] = std::max(high[axis], o.rows[axis][3]);
+        }
+    }
+    const auto fits = [&](const GroundGridShape& s) {
+        const auto cell = static_cast<float>(1u << s.cell_log2) * kSlack;
+        return high[0] - low[0] <= static_cast<float>(s.across()) * cell &&
+               high[1] - low[1] <= static_cast<float>(s.down()) * cell;
+    };
+    while (!fits(shape) && shape.cell_log2 < 12) {
+        const auto cell = static_cast<float>(1u << (shape.cell_log2 + 1)) * kSlack;
+        const auto sides = [&](float extent) { return extent <= 256.0f * cell ? 8u : 9u; };
+        shape = {sides(high[0] - low[0]), sides(high[1] - low[1]), shape.cell_log2 + 1};
+    }
+    return shape;
+}
+
 } // namespace oe::render

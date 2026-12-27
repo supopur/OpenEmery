@@ -29,6 +29,7 @@ class GpuPrecip {
     struct Surroundings {
         const GpuLights* lights = nullptr;
         const GpuLamps* lamps = nullptr;
+        std::uint32_t light_grid_shape = 0; // render::GroundGridShape::packed
         bool light_grid = false;           // the ground grid of lights holds this frame's
         float lamp_strength = 0;           // of the street lamps' map; 0: none
         float lamp_map[4] = {};            // its origin and 1 / size

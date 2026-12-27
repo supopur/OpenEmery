@@ -1854,11 +1854,13 @@ std::string EditorApp::create_mod() {
 }
 
 void EditorApp::show_new_map_dialog() {
+    const auto* project = workspace_ ? workspace_->project.get() : nullptr;
+    if (!project || project->read_only()) {
+        return;
+    }
     dialog_ = Dialog::NewMap;
     dialog_error_.clear();
-    if (!new_map_name_[0]) {
-        std::snprintf(new_map_name_.data(), new_map_name_.size(), "new_map");
-    }
+    new_map_.open(project->folder());
 }
 
 std::string EditorApp::create_map() {
@@ -1866,19 +1868,18 @@ std::string EditorApp::create_map() {
     if (!project || project->read_only()) {
         return "Open a writable mod first.";
     }
-    const std::string name = new_map_name_.data();
-    const std::filesystem::path target = editor::file_in_folder(project->folder(), "Maps/" + name + "/map.toml");
-    if (name.empty() || target.empty()) {
-        return "Enter a valid map folder name.";
+    const std::string name = new_map_.name();
+    if (const char* problem = editor::map_name_problem(name)) {
+        return problem;
     }
-    std::error_code error;
-    if (std::filesystem::exists(target.parent_path(), error) &&
-        !std::filesystem::is_empty(target.parent_path(), error)) {
+    if (NewMapDialog::taken(project->folder(), name)) {
         return "Maps/" + name + "/ already exists.";
     }
-    static constexpr int kScales[] = {1, 2, 4, 8};
-    const int scale = kScales[std::clamp(new_map_scale_, 0, 3)];
-    const auto files = codec::native::write_map(editor::flat_native_map(scale));
+    const std::filesystem::path target = editor::file_in_folder(project->folder(), "Maps/" + name + "/map.toml");
+    if (target.empty()) {
+        return "Enter a valid map folder name.";
+    }
+    const auto files = codec::native::write_map(editor::flat_native_map(new_map_.options()));
     if (!files) {
         return files.error().message;
     }
@@ -1951,44 +1952,10 @@ void EditorApp::new_map_dialog() {
     if (dialog_ != Dialog::NewMap) {
         return;
     }
-    constexpr const char* kTitle = "New map";
-    if (!ImGui::IsPopupOpen(kTitle)) {
-        ImGui::OpenPopup(kTitle);
-    }
-    const float em = ImGui::GetFontSize();
-    ImGui::SetNextWindowSize(ImVec2(30 * em, 0));
-    if (!ImGui::BeginPopupModal(kTitle, nullptr, ImGuiWindowFlags_NoResize)) {
-        return;
-    }
-    ImGui::InputText(prop("Name"), new_map_name_.data(), new_map_name_.size());
-    ui_mark("dialog.map_name");
-    tip("Folder name under Maps/");
-    ImGui::Combo(prop("Size"), &new_map_scale_,
-                 "1x (32768 x 32768, 16x16 chunks)\0"
-                 "2x (65536 x 65536, 32x32 chunks)\0"
-                 "4x (131072 x 131072, 64x64 chunks)\0"
-                 "8x (262144 x 262144, 128x128 chunks)\0");
-    ui_mark("dialog.map_size");
-    if (new_map_name_[0]) {
-        ImGui::Text("Maps/%s/map.toml", new_map_name_.data());
-    }
-    if (!dialog_error_.empty()) {
-        warning(dialog_error_.c_str());
-    }
-    bool close = false;
-    const int pressed = dialog_footer("Create", new_map_name_[0] != '\0');
-    if (pressed > 0) {
-        dialog_error_ = create_map();
-        close = dialog_error_.empty();
-    }
-    if (pressed < 0) {
-        close = true;
-    }
-    if (close) {
+    const auto* project = workspace_ ? workspace_->project.get() : nullptr;
+    if (!project || new_map_.draw(project->folder(), dialog_error_, [this] { return create_map(); })) {
         dialog_ = Dialog::None;
-        ImGui::CloseCurrentPopup();
     }
-    ImGui::EndPopup();
 }
 
 void EditorApp::outliner_panel() {

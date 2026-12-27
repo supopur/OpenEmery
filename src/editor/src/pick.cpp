@@ -293,9 +293,31 @@ std::vector<PickShapes::Hit> PickShapes::pick_ray(const Ray& ray, const std::fun
     return out;
 }
 
-std::optional<Vec3> ray_terrain(const model::Heightfield& terrain, const Ray& ray, float reach) {
+std::optional<Vec3> ray_terrain(const model::Heightfield& terrain, const Ray& ray) {
     if (terrain.spacing <= 0) {
         return std::nullopt;
+    }
+    // Only the part of the ray over the map.
+    float from = 0, reach = 1e7f;
+    const auto clip = [&](float origin, float direction, float low, std::uint32_t samples) {
+        const float high = low + static_cast<float>(samples) * terrain.spacing;
+        if (std::abs(direction) < 1e-6f) {
+            return;
+        }
+        const float a = (low - origin) / direction, b = (high - origin) / direction;
+        from = std::max(from, std::min(a, b) - terrain.spacing);
+        reach = std::min(reach, std::max(a, b) + terrain.spacing);
+    };
+    clip(ray.origin.x, ray.direction.x, terrain.origin.x, terrain.width);
+    clip(ray.origin.y, ray.direction.y, terrain.origin.y, terrain.height);
+    if (ray.direction.z < -1e-3f) { // heights are 16 bits, sixteenths of a unit: never below this
+        reach = std::min(reach, (ray.origin.z + 2100) / -ray.direction.z);
+        from = std::max(from, (ray.origin.z - 2100) / -ray.direction.z);
+    } else if (ray.direction.z > 1e-3f) {
+        reach = std::min(reach, (2100 - ray.origin.z) / ray.direction.z);
+    }
+    if (!(reach > from) || reach - from > 1e6f) {
+        reach = std::min(reach, from + 1e6f);
     }
     const auto above = [&](float t) -> std::optional<float> {
         const Vec3 p = ray.origin + ray.direction * t;
@@ -303,8 +325,8 @@ std::optional<Vec3> ray_terrain(const model::Heightfield& terrain, const Ray& ra
         return ground ? std::optional<float>(p.z - *ground) : std::nullopt;
     };
     const float step = terrain.spacing / 2;
-    std::optional<float> last = above(0);
-    for (float t = step; t <= reach; t += step) {
+    std::optional<float> last = above(from);
+    for (float t = from + step; t <= reach + step; t += step) {
         const std::optional<float> now = above(t);
         if (now && *now <= 0 && last && *last > 0) {
             float low = t - step, high = t;

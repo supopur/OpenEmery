@@ -124,6 +124,7 @@ struct CpuModel {
     // Per material: the texture, or null for none; a texture that is not ok() was
     // referenced but is missing or broken.
     std::vector<std::shared_ptr<const CpuTexture>> textures;
+    std::optional<model::Texture> cards; // the picture of the mesh's picture cards (render/object_cards.hpp)
     bool skinned = false;        // skinned on the GPU (render.skinned_vertices)
     std::vector<Mat4> bind_pose; // model-space bone transforms; empty if none was found
     std::vector<std::uint32_t> bone_order;

@@ -1,21 +1,25 @@
 // The grids of lights of the better look (docs/presentation.md "Lights"). The constants are repeated
 // in gpu_lights.hpp.
 //   - The ground grid, for surfaces: square cells of the map seen from above, each listing the lights
-//     whose reach touches the column over it. It wraps around (cell = world cell modulo GROUND_SIDE),
-//     so it needs no bounds; a light from a map's length away only costs its test. As tight at any
+//     whose reach touches the column over it. It wraps around (cell = world cell modulo the sides),
+//     so it needs no bounds; a light from beyond a period only costs its test. Its shape ("shape"
+//     below) follows how far apart the lights in view are (render::ground_grid_shape): two lit
+//     places must not share a cell. As tight at any
 //     zoom as the lights are small, where a screen tile seen from far up holds a whole street.
 //   - The screen grid, for the fog's view rays: screen tiles times CLUSTER_SLICES depth slices.
 
 #define CLUSTER_SLICES 24
 #define CLUSTER_CAPACITY 64
-#define GROUND_SIDE 256u       // cells, a power of two
-#define GROUND_CELL 128.0      // world units
 #define GROUND_CAPACITY 64u    // lights of a cell, 16 bits each, two to a word
 #define GROUND_BLOCK 8u        // a work group of ground_bin.comp fills 8 x 8 cells
 
-uint ground_cell(vec2 p) {
-    uvec2 c = uvec2(ivec2(floor(p / GROUND_CELL))) & (GROUND_SIDE - 1u);
-    return c.y * GROUND_SIDE + c.x;
+// shape: powers of two, log2 of the cells across | of the cells down << 8 | of a cell's side << 16.
+uvec2 ground_sides(uint shape) { return uvec2(1u << (shape & 255u), 1u << (shape >> 8 & 255u)); }
+float ground_cell_size(uint shape) { return float(1u << (shape >> 16)); }
+
+uint ground_cell(vec2 p, uint shape) {
+    uvec2 c = uvec2(ivec2(floor(p)) >> int(shape >> 16)) & (ground_sides(shape) - 1u);
+    return c.y << (shape & 255u) | c.x;
 }
 
 // Where on the grids a light reaches: cluster_expand.comp writes it, the binning shaders read it.
