@@ -42,7 +42,7 @@ vec3 photo_coat(vec3 rgb, Surface s, bool car, bool glass, float damage, out flo
     vec3 r = reflect(-v, s.normal);
     float f0 = mix(0.045, 0.09, window);
     float f = schlick(f0, dot(v, s.normal));
-    vec3 sky = sky_radiance(r) * smoothstep(-0.3, 0.32, r.z);
+    vec3 sky = sky_radiance(r, 0.12) * smoothstep(-0.3, 0.32, r.z);
     vec3 env = mix(sky, ray_image, ray_mirror);
     traced = ray_mirror * coat;
     float rough = mix(0.36, 0.24, max(window, surface_shine));

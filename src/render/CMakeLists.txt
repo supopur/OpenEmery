@@ -40,6 +40,7 @@ add_library(oe_render
   src/slush_map.cpp
   src/water_mask.cpp
   src/weather_textures.cpp
+  src/sky.cpp
   src/precipitation.cpp
   src/snowflake_atlas.cpp
   src/storm.cpp

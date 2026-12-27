@@ -4,10 +4,10 @@
 // For one pixel of each block it takes the reflected ray and marches it in screen space through the
 // scene's distance target: a few jittered steps, each comparing the ray's depth with the surface's; at
 // the first step that is just behind a surface a binary search finds the crossing, and the lit scene's
-// colour there is the result. Where nothing is hit, or the pixel reflects nothing, the result is the
-// sky colour (so that the composite's smooth upsampling never blends in black). No pyramid: the target
-// is sampled directly, and the steps are few and long, so thin things may be missed.
-// Output: rgb, the radiance seen. The weight is the composite's, from the surface at full size.
+// colour there is the result. No pyramid: the target is sampled directly, and the steps are few and long,
+// so thin things may be missed.
+// Output: rgb, the radiance seen times a; a, how much something was hit (0: the sky, or a pixel that
+// reflects nothing). Premultiplied, so the composite may filter it. The weight is the composite's.
 
 #include "ssr_common.glsl"
 #include "ssr_normal.glsl"
@@ -27,7 +27,7 @@ float behind(vec2 uv, float ray_depth) {
 }
 
 // What the ray from `origin` along `dir` (world space, unit) sees.
-vec3 march(vec3 origin, vec3 dir, float noise) {
+vec4 march(vec3 origin, vec3 dir, float noise) {
     float length_world = trace_params.y;
     float near_plane = forward.w;
     vec3 a = project_now(origin);
@@ -43,7 +43,7 @@ vec3 march(vec3 origin, vec3 dir, float noise) {
     float t_end = min(1.0, min(room.x, room.y));
     float pixels = max(abs(duv.x * sizes.x), abs(duv.y * sizes.y)) * t_end;
     if (pixels < 3.0) {
-        return sky.rgb;
+        return vec4(0.0);
     }
     // A step is at least three pixels of the frame, at most the quality's count of them.
     float count = clamp(floor(pixels / 3.0), 1.0, trace_params.x);
@@ -74,11 +74,11 @@ vec3 march(vec3 origin, vec3 dir, float noise) {
             float edge = min(min(hit.x, 1.0 - hit.x), min(hit.y, 1.0 - hit.y));
             float fade = smoothstep(0.0, max(shade.w, 1e-3), edge) * (1.0 - smoothstep(0.7, 1.0, hi));
             vec3 seen = min(textureLod(scene_color, hit, 0.0).rgb, vec3(shade.y));
-            return mix(sky.rgb, seen, fade); // where the hit fades, the sky is what is left
+            return vec4(seen * fade, fade); // where the hit fades, the sky is what is left
         }
         t_before = t;
     }
-    return sky.rgb;
+    return vec4(0.0);
 }
 
 void main() {
@@ -93,7 +93,7 @@ void main() {
     }
     ivec2 p = min(ivec2((vec2(t) + jitter) * (sizes.xy / sizes.zw)), ivec2(sizes.xy) - 1);
 
-    out_color = vec4(sky.rgb, 1.0);
+    out_color = vec4(0.0);
     vec3 normal;
     float f0;
     float roughness;
@@ -112,5 +112,5 @@ void main() {
     float noise = fract(52.9829189 * fract(dot(vec2(t), vec2(0.06711056, 0.00583715)) +
                                            (frame_index < 4 ? 0.618 * float(frame_index) : 0.0)));
     vec3 world = eye.xyz + view * dist;
-    out_color = vec4(march(world + normal * (0.001 * dist + 1.0), dir, noise), 1.0);
+    out_color = march(world + normal * (0.001 * dist + 1.0), dir, noise);
 }

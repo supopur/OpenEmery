@@ -8,6 +8,7 @@
 // buffers follow all of them. These are SDL_GPU's 16 samplers: all in use.
 #define LAMP_MAP 5
 #define GROUND_MAP 8
+#define SKY_MAP 12
 layout(set = 2, binding = 13) uniform sampler2D burn_map;
 layout(set = 2, binding = 14) uniform sampler2D surface_map;
 layout(set = 2, binding = 15) uniform sampler2D traced_light;
@@ -186,7 +187,7 @@ void main() {
         vec3 f = schlick(f0, max(vec3(1.0 - maps.roughness), f0), n_dot_v);
         // Wet ground already shows the traced scene (evaluate_lighting): once only.
         float mirror = surface_wet_mirror ? 0.0 : ray_mirror * (1.0 - maps.roughness);
-        vec3 sharp = mix(sky_radiance(reflect(-view, n)), ray_image, mirror);
+        vec3 sharp = mix(sky_radiance(reflect(-view, n), maps.roughness), ray_image, mirror);
         // A rough surface sees a wide part of the world: towards the light it receives.
         vec3 reflected = mix(sharp, surface_irradiance, maps.roughness);
         vec3 spec = reflected * f * material_occlusion;

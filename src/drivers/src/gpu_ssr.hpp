@@ -44,6 +44,10 @@ struct SsrInput {
     SDL_GPUTexture* distance = nullptr; // distance from the eye, resolved
     SDL_GPUTexture* reflect = nullptr;  // RGBA8 normal, reflectance, roughness (shaders/ssr_normal.glsl); may be null
     std::uint32_t width = 0, height = 0;
+    // The sky's map (GpuSky) and its brightness times what of it is mirrored; none: a plain gradient.
+    SDL_GPUTexture* sky = nullptr;
+    SDL_GPUSampler* sky_sampler = nullptr;
+    float sky_strength = 0;
 };
 
 class GpuSsr {

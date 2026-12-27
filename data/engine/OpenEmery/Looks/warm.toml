@@ -1,0 +1,28 @@
+# OpenEmery colour preset "warm" (CC0): late summer sun at any hour
+# Players pick it in the graphics settings; it lies over the mod's and map's look files, in both scene
+# styles. docs/modding/look.md "Presets".
+version = 1
+
+[tone]
+curve = "photographic"
+[exposure]
+auto = 0.7
+key = 1.25
+max = 1.2
+[light]
+sky_strength = 1.35
+natural = 0.4
+sun_color = [1.16, 1.0, 0.76]
+sun_strength = 1.6
+[grade]
+temperature = 0.16
+calm = 0.25
+foliage = 0.4
+highlight_tint = [1.04, 1.0, 0.94]
+
+[rain]
+exposure = { bias = -0.55 }
+[storm]
+exposure = { bias = -0.8 }
+[snow]
+exposure = { bias = -0.7 }

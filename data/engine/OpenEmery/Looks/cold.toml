@@ -1,0 +1,29 @@
+# OpenEmery colour preset "cold" (CC0): clear, cool northern light
+# Players pick it in the graphics settings; it lies over the mod's and map's look files, in both scene
+# styles. docs/modding/look.md "Presets".
+version = 1
+
+[tone]
+curve = "photographic"
+[exposure]
+auto = 0.7
+key = 1.3
+max = 1.2
+[light]
+sky_strength = 1.35
+natural = 0.7
+sun_color = [1.0, 1.0, 0.98]
+sky_color = [0.88, 1.0, 1.18]
+[grade]
+temperature = -0.16
+calm = 0.45
+foliage = 0.8
+saturation = 0.86
+contrast = 1.07
+
+[rain]
+exposure = { bias = -0.55 }
+[storm]
+exposure = { bias = -0.8 }
+[snow]
+exposure = { bias = -0.7 }

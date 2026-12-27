@@ -55,7 +55,6 @@ class GpuPrecip {
     SDL_GPUSampler* atlas_sampler_ = nullptr; // linear, mipmapped, clamped; ours
     SDL_GPUGraphicsPipeline* streaks_ = nullptr; // rain streaks and snow flakes
     SDL_GPUGraphicsPipeline* splashes_ = nullptr;
-    SDL_GPUGraphicsPipeline* crowns_ = nullptr; // the splashes of detailed rain
     SDL_GPUGraphicsPipeline* far_ = nullptr; // far rain and snow, half size (precip_far.frag)
     SDL_GPUGraphicsPipeline* far_composite_ = nullptr; // ... laid over the picture
     SDL_GPUTexture* far_target_ = nullptr; // half the picture's width and height

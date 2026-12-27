@@ -3,6 +3,7 @@
 #include "oe/render/math.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace oe::render {
@@ -65,6 +66,38 @@ model::DayCycle day_cycle(const model::Image& gradient) {
         const float at = row / static_cast<float>(gradient.height) * static_cast<float>(kDay);
         (b > kHalf ? cycle.night_to : cycle.night_from) = at;
     }
+    return cycle;
+}
+
+model::DayCycle sun_cycle(const model::Image& gradient) {
+    model::DayCycle cycle;
+    cycle.night_to = 6.5f * 3600;
+    cycle.night_from = 19.5f * 3600;
+    if (gradient.width == 0 || gradient.height < 4 ||
+        gradient.rgba.size() < std::size_t{gradient.width} * gradient.height * 4) {
+        return cycle;
+    }
+    constexpr int kSamples = 288; // five minutes
+    std::array<float, kSamples> light{};
+    for (int i = 0; i < kSamples; ++i) {
+        const Vec3 c = sample(gradient, gradient.width - 1, (i + 0.5) / kSamples * gradient.height);
+        light[static_cast<std::size_t>(i)] = std::max({c.x, c.y, c.z});
+    }
+    const auto [low, high] = std::minmax_element(light.begin(), light.end());
+    if (*high - *low < 0.1f) {
+        return cycle; // the same light all day
+    }
+    const float threshold = *low + 0.25f * (*high - *low);
+    const auto hour = [](int i) { return static_cast<float>(i) * 24.0f / kSamples; };
+    int rise = kSamples / 2, set = kSamples / 2;
+    while (rise > 0 && light[static_cast<std::size_t>(rise)] > threshold) {
+        --rise;
+    }
+    while (set < kSamples - 1 && light[static_cast<std::size_t>(set)] > threshold) {
+        ++set;
+    }
+    cycle.night_to = std::clamp(hour(rise), 4.0f, 9.0f) * 3600;
+    cycle.night_from = std::clamp(hour(set), 16.0f, 22.5f) * 3600;
     return cycle;
 }
 

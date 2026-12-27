@@ -9,6 +9,7 @@
 #include "oe/render/hero_lights.hpp"
 #include "oe/render/lamps.hpp"
 #include "oe/render/look_frame.hpp"
+#include "oe/render/sky.hpp"
 #include "oe/render/smaa.hpp"
 #include "oe/render/ssr.hpp"
 
@@ -131,6 +132,8 @@ struct FrameParams {
     bool photographic = false;
     // Light and colour of a mod's look (render/look.hpp), applied by the tone mapping; off by default.
     LookFrame look;
+    // The sky behind the scene and in what mirrors it (render/sky.hpp); off: `background` and a gradient.
+    SkyFrame sky;
     bool ray_ao = false;
     std::uint32_t ray_debug = 0; // 1 visibility, 2 reflection, 3 diffuse bounce, 4 emergency transfer
     // Wet ground, puddles, snow and slush from the sim's grids (render/ground_weather.hpp). Its

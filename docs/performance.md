@@ -354,6 +354,37 @@ resolved and, with MSAA, multisampled), 4 bytes per sample of the scene pass at 
 | `--ssr medium` | | | frame / 4, 16 samples, trace and composite |
 | `--ssr high` | | | frame / 2, 24 samples, history |
 
+### Scene style and colour presets (D-161), 2026-12-27
+
+GTX 1070, 3440 x 1372, High, BFERF freeplay with traffic, 23:00, dry, in a window,
+`--camera 600,-900,0,20,38,3800`, Release; mean frame time, 1% low in brackets:
+
+| | before | now |
+|---|---|---|
+| Classic | 9.2 ms, 109 fps (73) | 9.4 ms, 107 fps (67) |
+| Photographic | 24.2 ms, 41 fps (29) | 10.4 ms, 97 fps (67) |
+| Photographic, `--colour photoreal` | | 10.6 ms, 94 fps (63) |
+| Classic, `--colour photoreal` | | 9.9 ms, 101 fps (68) |
+
+Photographic used the full surface shaders, with ray tracing and material maps compiled in, and with them
+no foliage pre-pass. It now has slim ones of its own (`OE_PHOTO`, `kPhotoSurfaces`), also for dry
+weather. Ray tracing, a mod's shaders and material maps still need the full set.
+
+### Sky (D-162), 2026-12-27
+
+The same setup, town view at 23:00 (Low: 13:00); a second view looks mostly at the sky at 13:00. Mean of two
+runs for High and Ultra in the town, one run elsewhere:
+
+| | `--sky off` | tier's sky |
+|---|---|---|
+| Low (256, 14 samples) | 3.43 ms, 291 fps | 3.61 ms, 277 fps |
+| High (512, 24 samples) | 8.85 ms, 113 fps | 9.16 ms, 109 fps |
+| Ultra (1024, 40 samples) | 11.90 ms, 84 fps | 12.28 ms, 81 fps |
+| High, camera on the sky | 2.80 ms, 357 fps | 3.23 ms, 309 fps |
+
+Memory (computed): the map 0.7, 2.8 or 11 MB and 0.5 MB of noise (`FrameStats::sky_bytes`); a mod's picture up
+to 8 MB each. Drawing the whole map at once, when the hour or weather jumps, was not measured.
+
 ### Rain and snow (graphics plan stages 3 and 4, precipitation session)
 
 **Detailed rain (D-159), 2026-12-27.** GTX 1070, 3440 x 1372, BFERF freeplay with traffic, 23:00, in a window,
@@ -361,10 +392,12 @@ resolved and, with MSAA, multisampled), 4 bytes per sample of the scene pass at 
 
 | | dry | `--wet 1 --rain 0.9`, simple | detailed |
 |---|---|---|---|
-| High | 9.4 ms, 107 fps (73) | 12.1 ms, 83 fps (58) | 13.0 ms, 77 fps (57) |
-| Ultra | 12.1 ms, 82 fps (61) | 15.3 ms, 65 fps (45) | 16.7 ms, 60 fps (48) |
+| High | 9.4 ms, 107 fps (73) | 12.1 ms, 83 fps (58) | 13.2 ms, 76 fps (55) |
+| Ultra | 12.1 ms, 82 fps (61) | 15.3 ms, 65 fps (45) | 16.8 ms, 59 fps (46) |
 
-GPU time per pass at High (offscreen, a build before the last changes to the rings and crowns): shading 5.6 to 6.1 ms (dry: 3.8, so most of what rain costs is
+The detailed column is with the rougher wet ground and without crowns (D-160); the others are from before it.
+
+GPU time per pass at High (offscreen, a build before the last changes to the rings, with the splash crowns D-160 removed): shading 5.6 to 6.1 ms (dry: 3.8, so most of what rain costs is
 the wet ground, not the rain), far pass 0.37 to 0.80 ms, drops 0.09 ms, splashes 0.18 ms.
 The rest of this section is about the simple look.
 

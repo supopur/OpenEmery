@@ -142,7 +142,7 @@ struct Reader {
                 continue;
             }
             for (const auto& [name, v] : table->entries) {
-                if (group == "grade" && name == "lut") {
+                if ((group == "grade" && name == "lut") || (group == "sky" && name == "image")) {
                     continue; // read by the caller
                 }
                 std::size_t i = 0;
@@ -161,21 +161,23 @@ struct Reader {
         }
     }
 
-    // The lookup table a [grade] table names, if it names one.
-    std::optional<std::string> lut(const Table& from) {
-        const Value* grade = from.find("grade");
-        const auto* table = grade ? std::get_if<Table>(&grade->data) : nullptr;
-        const Value* v = table ? table->find("lut") : nullptr;
+    // The picture a group's `key` names, if it names one.
+    std::optional<std::string> path(const Table& from, std::string_view group, std::string_view key) {
+        const Value* in = from.find(group);
+        const auto* table = in ? std::get_if<Table>(&in->data) : nullptr;
+        const Value* v = table ? table->find(key) : nullptr;
         if (!v) {
             return std::nullopt;
         }
         const auto* s = std::get_if<std::string>(&v->data);
         if (!s || s->size() > kMaxPath) {
-            warn("grade.lut is not a path");
+            warn(std::string(group) + "." + std::string(key) + " is not a path");
             return std::nullopt;
         }
         return *s;
     }
+    std::optional<std::string> lut(const Table& from) { return path(from, "grade", "lut"); }
+    std::optional<std::string> sky(const Table& from) { return path(from, "sky", "image"); }
 };
 
 } // namespace
@@ -209,6 +211,9 @@ Result<LookFile> read_look(std::string_view text) {
     if (auto path = read.lut(root)) {
         look.luts = {{0, std::move(*path)}};
     }
+    if (auto path = read.sky(root)) {
+        look.sky_images = {{0, std::move(*path)}};
+    }
 
     // [[time]]: a parameter named in any block takes its course from the blocks alone.
     if (const Value* times = root.find("time")) {
@@ -217,7 +222,7 @@ Result<LookFile> read_look(std::string_view text) {
             read.warn("time is not a list of at most 96 [[time]] blocks");
         } else {
             std::array<std::vector<model::LookKey>, model::kLookParams> keys;
-            std::vector<model::LookLut> luts;
+            std::vector<model::LookLut> luts, skies;
             for (const Value& item : *list) {
                 const auto* block = std::get_if<Table>(&item.data);
                 const Value* at = block ? block->find("at") : nullptr;
@@ -232,6 +237,9 @@ Result<LookFile> read_look(std::string_view text) {
                 if (auto path = read.lut(*block)) {
                     luts.push_back({*seconds, std::move(*path)});
                 }
+                if (auto path = read.sky(*block)) {
+                    skies.push_back({*seconds, std::move(*path)});
+                }
             }
             const auto by_time = [](const auto& a, const auto& b) { return a.seconds < b.seconds; };
             for (std::size_t i = 0; i < model::kLookParams; ++i) {
@@ -243,6 +251,10 @@ Result<LookFile> read_look(std::string_view text) {
             if (!luts.empty()) {
                 std::stable_sort(luts.begin(), luts.end(), by_time);
                 look.luts = std::move(luts);
+            }
+            if (!skies.empty()) {
+                std::stable_sort(skies.begin(), skies.end(), by_time);
+                look.sky_images = std::move(skies);
             }
         }
     }
@@ -256,6 +268,7 @@ Result<LookFile> read_look(std::string_view text) {
         if (const auto* table = std::get_if<Table>(&v->data)) {
             read.groups(*table, {}, name,
                         [&](std::size_t i, const model::LookValue& value) { look.weather[w][i] = value; });
+            look.weather_sky_images[w] = read.sky(*table);
         } else {
             read.warn(name + " is not a table");
         }
@@ -265,6 +278,18 @@ Result<LookFile> read_look(std::string_view text) {
 
 std::string_view built_in_look_text() {
     return kBuiltInLook;
+}
+
+std::string_view built_in_sky_text() {
+    return kBuiltInSky;
+}
+
+std::string_view look_preset_text(std::string_view name) {
+    for (const BuiltInPreset& p : kBuiltInPresets) {
+        if (p.name == name)
+            return p.text;
+    }
+    return {};
 }
 
 void apply_look_layer(const model::Look& over, model::Look& look) {
@@ -281,9 +306,17 @@ void apply_look_layer(const model::Look& over, model::Look& look) {
     if (!over.luts.empty()) {
         look.luts = over.luts;
     }
+    if (!over.sky_images.empty()) {
+        look.sky_images = over.sky_images;
+    }
+    for (std::size_t w = 0; w < model::kLookWeathers; ++w) {
+        if (over.weather_sky_images[w]) {
+            look.weather_sky_images[w] = over.weather_sky_images[w];
+        }
+    }
 }
 
-std::string write_look(const model::LookValues& values, std::string_view lut) {
+std::string write_look(const model::LookValues& values, std::string_view lut, std::string_view sky_image) {
     Table root;
     root.set("version", 1);
     const model::LookValues initial;
@@ -314,6 +347,9 @@ std::string write_look(const model::LookValues& values, std::string_view lut) {
     }
     if (!lut.empty()) {
         put("grade", "lut", std::string(lut));
+    }
+    if (!sky_image.empty()) {
+        put("sky", "image", std::string(sky_image));
     }
     return write_toml(root);
 }

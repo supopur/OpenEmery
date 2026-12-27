@@ -19,7 +19,8 @@ namespace oe::viewer {
 namespace {
 
 bool colour_like(std::string_view name) {
-    return name.find("color") != std::string_view::npos || name.find("tint") != std::string_view::npos;
+    return name.find("color") != std::string_view::npos || name.find("tint") != std::string_view::npos ||
+           name.find("shade") != std::string_view::npos;
 }
 
 void draw_look_panel(DebugContext& ctx) {
@@ -42,7 +43,7 @@ void draw_look_panel(DebugContext& ctx) {
     if (ImGui::Button("Save") && ctx.graphics_file) {
         const auto path = ctx.graphics_file->parent_path() / "look.toml";
         std::ofstream out(path, std::ios::binary);
-        out << codec::native::write_look(look.current(), look.current_lut());
+        out << codec::native::write_look(look.current(), look.current_lut(), look.current_sky());
         const auto text = path.u8string();
         saved = out ? std::string(text.begin(), text.end()) : "could not save";
     }

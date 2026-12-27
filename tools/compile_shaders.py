@@ -55,7 +55,8 @@ MSL_PIECE = 8000
 # These also get a k<Name>Plain<Stage> variant compiled with OE_PLAIN (shaders/lighting.glsl), with the same
 # resources, so that the renderer binds both alike.
 PLAIN = ("detail.frag", "mesh.frag", "mesh_alpha.frag", "mesh_overlay.frag", "water.frag")
-# And a k<Name>Dry<Stage> variant of the plain one, compiled with OE_DRY too.
+# (k<Name>Photo<Stage>: the same with the photographic style, OE_PHOTO.)
+# And a k<Name>Dry<Stage> and k<Name>PhotoDry<Stage> variant of those, compiled with OE_DRY too.
 DRY = ("mesh.frag",)
 
 
@@ -243,8 +244,10 @@ def main() -> int:
             parts.append(graphics(src, tmp))
             if src.name in PLAIN:
                 parts.append(graphics(src, tmp, "Plain", ["-DOE_PLAIN=1"]))
+                parts.append(graphics(src, tmp, "Photo", ["-DOE_PLAIN=1", "-DOE_PHOTO=1"]))
             if src.name in DRY:
                 parts.append(graphics(src, tmp, "Dry", ["-DOE_PLAIN=1", "-DOE_DRY=1"]))
+                parts.append(graphics(src, tmp, "PhotoDry", ["-DOE_PLAIN=1", "-DOE_PHOTO=1", "-DOE_DRY=1"]))
         # Native Metal and Vulkan ray queries use an acceleration structure at binding zero.
         for src in sorted(SHADERS.glob("*.query")):
             parts.append(query(src, tmp))

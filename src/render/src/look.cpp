@@ -19,7 +19,7 @@ struct Span {
 };
 
 // The two keys around `seconds`, over midnight too.
-template <class Key> Span span_at(const std::vector<Key>& keys, double seconds) {
+template <class Keys> Span span_at(const Keys& keys, double seconds) {
     double day = std::fmod(seconds, kDay);
     day = day < 0 ? day + kDay : day;
     std::size_t next = 0;
@@ -102,12 +102,16 @@ model::LookValues evaluate_look(const model::Look& look, const LookMoment& momen
     return out;
 }
 
-LookLutMix lut_at(const model::Look& look, double seconds) {
-    if (look.luts.empty()) {
+LookLutMix path_mix_at(std::span<const model::LookLut> paths, double seconds) {
+    if (paths.empty()) {
         return {};
     }
-    const Span s = span_at(look.luts, seconds);
-    return {look.luts[s.from].path, look.luts[s.to].path, s.t};
+    const Span s = span_at(paths, seconds);
+    return {paths[s.from].path, paths[s.to].path, s.t};
+}
+
+LookLutMix lut_at(const model::Look& look, double seconds) {
+    return path_mix_at(look.luts, seconds);
 }
 
 float auto_exposure(const model::LookValues& values, const FrameParams& frame) {
@@ -132,6 +136,26 @@ void apply_look(const model::LookValues& values, FrameParams& frame) {
     const auto c = [&](LookParam p) { return rgb(values.color(p)); };
 
     const float stops = n(LookParam::Exposure) + auto_exposure(values, frame);
+
+    // The map's own light with less of its colour cast, as bright as before.
+    const float natural = std::clamp(n(LookParam::NaturalLight), 0.0f, 1.0f);
+    const auto calm = [&](const Vec3& light) {
+        const float y = luma(light);
+        return light * (1.0f - natural) + Vec3{y, y, y} * natural;
+    };
+    if (natural > 0) {
+        for (std::uint32_t i = 0; frame.daylight_on && i < kDaylightColumns; ++i) {
+            frame.daylight[i] = calm(frame.daylight[i]);
+        }
+        for (std::uint32_t i = 0; i < frame.light_count && i < kMaxLights; ++i) {
+            if (frame.lights[i].type == Light::Type::Directional) {
+                frame.lights[i].color = calm(frame.lights[i].color);
+                break;
+            }
+        }
+        frame.sky_ambient = calm(frame.sky_ambient);
+        frame.ground_ambient = calm(frame.ground_ambient);
+    }
 
     const Vec3 sun = c(LookParam::SunColor) * n(LookParam::SunStrength);
     const Vec3 sky = c(LookParam::SkyColor) * n(LookParam::SkyStrength);
@@ -207,8 +231,8 @@ void apply_look(const model::LookValues& values, FrameParams& frame) {
     b[12] = {frame.eye.x, frame.eye.y, frame.eye.z, static_cast<float>(t * n(LookParam::CloudSpeedX))};
     b[13] = {v[0][0] / px, v[0][1] / px, v[0][2] / px,
              static_cast<float>(t * n(LookParam::CloudSpeedY))};
-    b[14] = {v[1][0] / py, v[1][1] / py, v[1][2] / py, 0};
-    b[15] = {-v[2][0], -v[2][1], -v[2][2], 0};
+    b[14] = {v[1][0] / py, v[1][1] / py, v[1][2] / py, n(LookParam::Calm)};
+    b[15] = {-v[2][0], -v[2][1], -v[2][2], n(LookParam::Foliage)};
     b[16] = {to_sun.x, to_sun.y, to_sun.z, 0};
     if (frame.projection.m[3][3] != 0) {
         b[8][3] = 0;

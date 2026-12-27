@@ -25,3 +25,24 @@ vec3 decode_reflect_normal(vec2 e) {
     n.xy += vec2(n.x >= 0.0 ? -t : t, n.y >= 0.0 ? -t : t);
     return normalize(n);
 }
+
+// What the scene's shaders and the reflection passes must agree on, so that the composite can take back
+// exactly the sky that the lit colour holds where something else is reflected.
+
+#include "sky_dome.glsl"
+
+// Without a sky map, the sky seen in `dir`: from the horizon (`base`, the fog colour) to a deeper zenith. Under rain clouds
+// (`overcast`) it is grey from horizon to zenith: no blue zenith in the puddles.
+vec3 sky_gradient(vec3 dir, vec3 base, float overcast) {
+    base = mix(base, vec3(dot(base, vec3(0.3, 0.59, 0.11))), overcast);
+    vec3 zenith = base * mix(vec3(0.5, 0.68, 1.0), vec3(0.8), overcast);
+    return mix(base * 1.2, zenith, sqrt(clamp(dir.z, 0.0, 1.0)));
+}
+
+// How much a wet or watery surface mirrors: Schlick's Fresnel, whose rise at grazing angles a rough
+// surface loses. `facing` is the cosine between the normal and the way to the eye.
+float water_fresnel(float f0, float roughness, float facing) {
+    float m = 1.0 - clamp(facing, 0.0, 1.0);
+    float m2 = m * m;
+    return f0 + max(1.0 - roughness - f0, 0.0) * m2 * m2 * m;
+}

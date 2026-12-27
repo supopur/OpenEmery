@@ -100,7 +100,8 @@ below are relative to OpenEmery's preferences folder.
 
 Under **Graphics → Appearance**, choose [Photographic](presentation.md#photographic-shading)
 for enhanced shading on any map or Classic for the original lighting.
-Both work with ray tracing off. Enable [custom shaders](modding/graphics.md) only for trusted mods.
+Both work with ray tracing off. **Colour preset** lays a
+[look](modding/look.md#presets) over any mod: Photorealistic calms the loud colours of old ones. Enable [custom shaders](modding/graphics.md) only for trusted mods.
 
 Under **Graphics → Ray tracing**, GPU uses native ray queries where supported and
 falls back to CPU. CPU uses fewer rays and a lower resolution. Dynamic sun shadows,

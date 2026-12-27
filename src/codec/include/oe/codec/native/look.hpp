@@ -30,12 +30,20 @@ Result<LookFile> read_look(std::string_view text);
 // The text of data/engine/OpenEmery/look.toml, built into the program.
 std::string_view built_in_look_text();
 
+// The text of data/engine/OpenEmery/sky.toml: the standard sky's weather, under every other look.
+std::string_view built_in_sky_text();
+
+// The text of a colour preset of data/engine/OpenEmery/Looks ("photoreal", ...), built in; empty: no
+// such preset.
+std::string_view look_preset_text(std::string_view name);
+
 // Lays `over` on `look`: each parameter it sets (its whole course over the day), each weather value
-// and, if it has any, its lookup tables replace what was there.
+// and, if it has any, its lookup tables and sky pictures replace what was there.
 void apply_look_layer(const model::Look& over, model::Look& look);
 
 // A file that reads back as `values` at all hours (the F12 panel's "Save"): only what differs from
 // the defaults.
-std::string write_look(const model::LookValues& values, std::string_view lut);
+std::string write_look(const model::LookValues& values, std::string_view lut,
+                       std::string_view sky_image = {});
 
 } // namespace oe::codec::native

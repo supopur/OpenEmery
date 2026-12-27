@@ -11,6 +11,7 @@ add_library(oe_drivers
   src/gpu_precip.cpp
   src/gpu_smaa.cpp
   src/gpu_ssr.cpp
+  src/gpu_sky.cpp
   src/gpu_upscale.cpp
   src/gpu_mods.cpp
   src/mod_shaders.cpp

@@ -155,7 +155,7 @@ oe_add_tests(render
     render/test_ray_tracing.cpp
     render/test_night_windows.cpp
     render/test_slush_map.cpp
-    render/test_weather_textures.cpp
+    render/test_weather_textures.cpp render/test_sky.cpp
     render/test_precipitation.cpp
     render/test_snowflakes.cpp
     render/test_storm.cpp

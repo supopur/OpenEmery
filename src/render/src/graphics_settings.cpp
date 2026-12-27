@@ -255,6 +255,7 @@ GraphicsSettings GraphicsSettings::for_tier(GraphicsTier tier) {
         g.ground_weather.wet_quality = 1;
         g.ground_weather.slush = false;
         g.reflections.quality = ReflectionSettings::Quality::Off;
+        g.sky.quality = SkyQuality::Low;
         g.combat.muzzle_lights = false;
         g.combat.max_pools = 12;
         g.combat.max_drops = 64;
@@ -274,6 +275,7 @@ GraphicsSettings GraphicsSettings::for_tier(GraphicsTier tier) {
         g.precipitation.detailed_rain = false;
         g.precipitation.far_layers = 4;
         g.reflections.quality = ReflectionSettings::Quality::Low;
+        g.sky.quality = SkyQuality::Low;
         g.reflections.car_paint = false;
         g.combat.max_pools = 20;
         g.combat.max_drops = 128;
@@ -292,6 +294,7 @@ GraphicsSettings GraphicsSettings::for_tier(GraphicsTier tier) {
         g.precipitation.max_particles = 65536;
         g.precipitation.far_layers = 6;
         g.reflections.quality = ReflectionSettings::Quality::High;
+        g.sky.quality = SkyQuality::High;
         g.combat.max_pools = 64;
         g.combat.max_drops = 512;
         g.combat.max_holes = 192;
@@ -306,6 +309,7 @@ GraphicsSettings GraphicsSettings::with_tier(GraphicsTier chosen) const {
     g.style = style;
     g.mod_shaders = mod_shaders;
     g.looks = looks;
+    g.look_preset = look_preset;
     g.rays = rays;
     return g;
 }

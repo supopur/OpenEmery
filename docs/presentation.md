@@ -27,14 +27,17 @@ These cost little now and are expensive to retrofit:
 - **Quality settings** select features per pass, so weaker machines turn off
   effects instead of getting a different renderer.
 
-### Surface shaders: a plain and a full set
+### Surface shaders: plain, photographic and full sets
 
-The mesh, water and detail fragment shaders are compiled twice (`PLAIN` in `tools/compile_shaders.py`):
-plain (`OE_PLAIN`: no ray tracing, material maps or photographic style) and full. The renderer draws with
-the plain set unless a frame needs one of those, or mod shaders are loaded, and makes the full pipelines
-then. A uniform branch is not enough: with the features off, the single full set cost 14 % (day) to 19 %
-(wet night) more frame time on a GTX 1070 (2026-12-25); with the plain set it is within 1 %. New code of
-an optional feature in these shaders goes behind `OE_PLAIN` too.
+The mesh, water and detail fragment shaders are compiled three times (`PLAIN` in `tools/compile_shaders.py`):
+plain (`OE_PLAIN`: no ray tracing or material maps, classic style), the same in the photographic style
+(`OE_PHOTO` too) and full. `mesh.frag` also has a dry build of the first two (`OE_DRY`). The renderer
+(`surfaces_for`) draws with the full set only while ray tracing, a material map or mod shaders need it, and
+makes the pipelines of a set when a frame first asks for it. A uniform branch is not enough: with the
+features off, the full set cost 14 % (day) to 19 % (wet night) more frame time on a GTX 1070 (2026-12-25),
+and it cannot use the foliage pre-pass or the dry build, which made the photographic style 2.3 times as
+slow as it is now ([performance.md](performance.md) "Scene style and colour presets"). New code of an
+optional feature in these shaders goes behind `OE_PLAIN` too.
 
 ### Uniform blocks: at most 4096 bytes
 
@@ -57,7 +60,7 @@ SDL_GPU stage has 4 uniform slots; `water.frag` uses all four) or becomes a stor
 Built (docs/graphics-plan.md stage 0a, D-120): `render::GraphicsSettings`
 (`src/render/include/oe/render/graphics_settings.hpp`) is the one struct that holds every graphics
 switch: MSAA samples and SMAA, sun shadows, light shadows and emergency-lamp shadows, beacons,
-bloom, fog light, wet roads, water, fire quality and budgets, lit night windows, combat effects ("Combat": blood, bullet holes, muzzle lights and their
+bloom, fog light, wet roads, the sky, water, fire quality and budgets, lit night windows, combat effects ("Combat": blood, bullet holes, muzzle lights and their
 counts), and the target
 highlight (D-131, an interface aid kept here so it is saved with the rest). One sub-struct per
 effect; a stage adds its fields to its own sub-struct **and one line to `visit_graphics_fields`**
@@ -85,7 +88,7 @@ in the header, which saving, "Custom", clamping and the debug HUD's panel all re
 - **`oe-viewer`.** `--graphics low|medium|high|ultra|saved` picks the tier. A window you play in
   (no `--screenshot`, `--benchmark` or `--offscreen`) starts from the saved file, else from High;
   screenshots and benchmarks start from High so that pictures and numbers compare, unless
-  `--graphics saved`. The single-field flags (`--msaa`, `--render-scale`, `--shadows`, `--water`, `--fire`,
+  `--graphics saved`. The single-field flags (`--msaa`, `--render-scale`, `--shadows`, `--water`, `--sky`, `--fire`,
   `--bloom`, `--light-shadows`, `--emergency-shadows`, `--beacons`) are applied on top of the tier,
   whatever their order on the command line. `main.cpp` copies the settings to the scene, the lights
   and the fire effects at the start of every frame, so a flag, the **View/Graphics** panel and a
@@ -1184,8 +1187,9 @@ The tone pass estimates contact shading from four opposing sample pairs in
 the resolved camera-distance buffer before adding fog light and bloom. It
 rejects large depth jumps, so some contacts near screen edges or behind
 foreground objects can be missed. Bright pixels (lamps, fire) are not darkened.
-The display curve compresses highlights
-and retains saturated beacon colours. The interface is drawn afterwards.
+The display curve (`photographic_curve`, D-161) is a camera's: a soft toe, middle grey (0.18) lifted to
+0.20, a long shoulder to white at 6. Each channel bends by itself, so bright light fades towards white, and
+part of the hue is kept for coloured beacons. The interface is drawn afterwards.
 No new full-resolution render targets or mod assets are required.
 
 ## Looks
@@ -1199,6 +1203,43 @@ tone-mapping pass (`shaders/look.glsl`), so the scene shaders are untouched. The
 `data/engine/OpenEmery/look.toml`, built into the program, for the photographic style only: classic
 without a mod's file looks as before. Auto exposure follows the time-of-day light, not the pixels on
 screen, so it cannot pump and screenshots repeat.
+
+**Colour presets** (D-161, `render::LookPreset`, the setting `appearance.colour_preset`, `--colour <name>`)
+are look files in `data/engine/OpenEmery/Looks/`, built into the program. `LookView` lays the chosen one
+over the mods' and map's files and under `--look` and scripts; it also shows with **Light and colour** off.
+To add one: the file, its name in `src/codec/CMakeLists.txt`, `LookPreset` and `kLookPresetNames`.
+
+## Sky
+
+Built (D-162): a sky with sun, moon, stars and clouds for every hour and weather, or a mod's pictures,
+behind the scene and in what mirrors it. What modders set: [modding/look.md](modding/look.md) "The sky".
+
+- **`render::apply_sky`** (`render/sky.hpp`), after `apply_look`, fills `FrameParams::sky`. Sunrise and
+  sunset are where the map's sunlit gradient column is a quarter of the way up (`sun_cycle`; `day_cycle`,
+  which lamps and windows use, asks for a fixed brightness and is wrong for dim gradients). The sun
+  follows half a sine to `sun_height`, at the azimuth of the map's light, because shadows do not move.
+- **Brightness.** Everything in the map is in units of the sky's own mean, and `SkyFrame::strength`
+  (the map's sky light) scales it when drawn. Mods' gradients stay in charge, and a lightning flash or
+  another exposure redraws nothing.
+- **Air:** single scattering in 12 steps, with a constant share for the rest. `clear_sky` is in C++ (the
+  mean, the horizon's colour, the sun's) and in `shaders/sky.glsl`: **change both together.**
+- **The map** (`GpuSky`, `shaders/sky_map.frag`): the upper half of the sky on a square (`sky_dome.glsl`),
+  RGBA16F with mip levels, 256 (Low), 512 (Medium) or 1024 (High) a side. 1/64 of it is drawn per frame,
+  all of it when hour, weather or picture jump. Alpha is how much of the stars and the sun shows. The mip
+  levels, made once a round, are the blur of rough surfaces.
+- **Clouds:** a layer from 1.3 to 3 km, marched through a 64³ noise made on the CPU while the map loads
+  (evenly spread, so `cloud_cover` is about the share of sky covered), with four samples towards the sun or
+  moon. Four neighbouring texels start a quarter of a step apart, and `sky.frag` averages squares of two by
+  two, which removes the pattern.
+- **Behind the scene** (`shaders/sky.frag`): a full-screen triangle at the far plane after the solid
+  surfaces, so only empty pixels pay. Disc, moon and stars are drawn here at the screen's sharpness. Below
+  the horizon it is hazy land. Orthographic cameras draw none.
+- **Mirrored:** `sky_radiance(dir, roughness)` in `lighting.glsl` for surfaces and water, and the same map
+  in `ssr_composite.frag`. The surface shaders use all 16 samplers; the weather noise and the rain rings
+  share an array texture to make room.
+- **Pictures** are stored as RGBA8 (square roots with a shared factor, `encode_sky_image`), measured without
+  their sun and fitted to the hour's brightness.
+- **Off** (`--sky off`, the setting **Sky**, or `sky.on = 0`): the plain gradient as before.
 
 ## Dynamic ray tracing
 
@@ -1316,19 +1357,20 @@ at 720p in `--measure-graphics`):
    frame pixels, at most `max_steps`), the ray's depth compared with the surface's, a start moved by an
    interleaved gradient noise so the steps' banding becomes grain, and at the first step just behind a
    surface (by less than its thickness: the quality's, 3 % of the depth, and the step's length) a 3-step
-   binary search for the crossing. Output: the lit scene's colour at the hit, fading into the sky colour
-   near the frame's edge and the ray's end; the sky colour on a miss **and where nothing reflects**, so
-   the composite's smooth upsampling never mixes in black. No weight: that is the composite's.
+   binary search for the crossing. Output: the lit scene's colour at the hit times how sure the hit is
+   (fading near the frame's edge and the ray's end), and that share as alpha; 0 on a miss. The composite
+   decides what stands in for the rest.
 2. **Resolve** (`ssr_resolve.frag`), **High only**: the trace takes one of the block's four pixels per
    frame; this blurs it a little and mixes it with **the history of this buffer only** (last frame's
    result, moved by last frame's camera, rejected off screen, after fast motion and outside the colour
    range of its neighbours). The shown picture has no history (no TAA, D-120).
 3. **Composite** (`ssr_composite.frag`), at full size: takes the surface's own normal, reflectance and
    roughness (so edges stay sharp: only the colour comes from the small, bilinearly upsampled result),
-   weighs the reflection with Schlick's Fresnel times `strength`, and blends `scene * (1 - w) + reflection
-   * w` onto the HDR scene (source factor 1, destination 1 - alpha). Pixels that do not reflect or are
-   sky are left alone, so nothing turns black and the analytic reflections in the lit colour stay in the
-   part that is left.
+   and weighs the reflection. **Glass and paint:** Schlick's Fresnel times `strength`, `scene * (1 - w) +
+   reflection * w`, the sky where the ray hit nothing. **Ground and water** (what faces up, D-160) hold
+   their mirrored sky in the lit colour already, so only where the trace hit something 85 % of that sky is
+   taken back and the hit added, weighed by `water_fresnel`; seven taps smear the image up and down the
+   screen by the roughness. Pixels that do not reflect or are sky are left alone.
 
 | Quality | Trace size | Samples | Longest ray | History | Passes |
 |---|---|---|---|---|---|
@@ -1355,7 +1397,7 @@ Vulkan, D3D12 and Metal); the surfaces write F0 0 when `FrameParams::ssr` is off
 
 | Surface | F0 | Roughness | Normal | Where it comes from |
 |---|---|---|---|---|
-| Wet ground (bit 1) | `shine * mix(0.05, 0.14, puddle)` | `mix(0.55, 0.04, puddle)` | the ground weather's `mirror_normal` (puddle ripples) | `evaluate_lighting`, from the weather grid's wetness and the puddle mask of `ground_weather`; wet grass has a low `shine`, dry ground none |
+| Wet ground (bit 1) | `wet_reflectance`: 0.04 on roads (dark grains more, light ones less), 0.11 in puddles, times `shine` | `wet_roughness`: 0.55 on roads, 0.12 in puddles, towards 1 where `shine` is low | the ground weather's `mirror_normal` (puddle ripples) | `evaluate_lighting`, from the weather grid's wetness and the puddle mask of `ground_weather`; wet grass has a low `shine`, dry ground none |
 | Water (bit 2) | 0.05 at the shore fading to 0 | 0.05 | the wave normal | `water.frag`; it also writes its own **distance**, so a reflection starts at the water |
 | Glass (bit 4) | 0.06 | 0.04 | the surface normal | a guess: very dark (luma under 0.03 to 0.07) and not facing up (windows, windscreens) |
 | Car paint (bit 8) | 0.05 | 0.3 | the surface normal | a guess: any other surface of an instance that has its own snow (vehicles; props and people share it) |
@@ -1499,12 +1541,8 @@ about 3.2 KB, under the 4096-byte limit).
   - *Light* (`precip_light.glsl`): every lamp instead of the nearest eight. The vertex shader reads the
     ground light grid (at most 24 lights of the cell, with their beam shapes) and the lamp map. Water bends
     light forward, so a drop in front of a lamp flashes and one beside it glimmers (`drop_phase`).
-  - *Splashes* (`precip_crown.vert/.frag`; the vertex shader is `precip_splash_vertex.glsl` with
-    `DETAILED`): a standing quad on which the fragment shader draws a low, torn crown, six droplets on
-    their arcs and, in some puddles, the jet, 0.2 s long and up to 17 cm high. Under about 6 pixels it is one low
-    fleck; a round dot reads as snow. 33 x 33 cells of 1 to 3 m by the eye's distance, 24 slots at High.
-    The reflection target tells the ground: hard wet ground splashes, puddles more, grass hardly. With
-    reflections off everything counts as hard.
+  - *No splashes* (D-160): the rings on the ground show where drops land. Crowns on top of them looked
+    pasted on.
   - *Air* (`precip_far.frag`): finer far drops, two nearer bands while the eye is far from the particle
     box, a grey veil (`1 - exp(-distance / 450 m)` in heavy rain) in sheets that drift with the wind, and
     puffs of spray over hard ground.

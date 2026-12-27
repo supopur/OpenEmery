@@ -5,8 +5,8 @@
 //   2 gain.rgb, pivot              11 cloud strength, coverage, scale, softness
 //   3 shadow tint, vibrance        12 eye, cloud drift x
 //   4 highlight tint, balance      13 camera right, cloud drift y
-//   5 temperature, tint, curve,    14 camera up
-//     lut strength                 15 camera forward
+//   5 temperature, tint, curve,    14 camera up, calm
+//     lut strength                 15 camera forward, foliage
 //   6 black, white, vignette, size 16 towards the sun
 //   7 sharpen, grain, contact shadows, lut mix
 //   8 haze colour, haze amount
@@ -44,7 +44,7 @@ vec3 look_atmosphere(vec4 look[LOOK_VECTORS], vec3 hdr, vec2 uv, float depth, fl
     if (depth < 1.0 || (look[11].x <= 0.0 && look[8].w <= 0.0)) return hdr;
     vec3 ray = look_ray(look, uv);
     vec3 world = look[12].xyz + ray * depth;
-    if (look[11].x > 0.0) {
+    if (look[11].x > 0.0 && depth < 60000.0) { // not on the sky
         // Seen along the sun, so that walls and ground in one shadow agree.
         vec3 sun = look[16].xyz;
         vec2 ground = world.xy - sun.xy * (world.z / max(sun.z, 0.25));
@@ -96,6 +96,18 @@ vec3 look_grade(vec4 look[LOOK_VECTORS], sampler2D lut_from, sampler2D lut_to, v
     float chroma = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
     float saturation = look[0].w * (1.0 + look[3].w * (1.0 - clamp(chroma, 0.0, 1.0)));
     c = mix(vec3(luma), c, max(saturation, 0.0));
+    if (look[15].w > 0.0) {
+        // Leaves and grass: green over blue and at least about as strong as red. Real ones are olive,
+        // darker and duller than painted ones; yellow paint has more red and stays.
+        float leaf = clamp((c.g - max(c.b * 1.05, c.r * 0.80)) / max(c.g, 0.02) * 4.0, 0.0, 1.0) * look[15].w;
+        float y = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        c = mix(c, mix(vec3(y), c, 0.62) * vec3(1.03, 0.93, 0.92), leaf);
+    }
+    if (look[14].w > 0.0) {
+        float top = max(c.r, max(c.g, c.b));
+        float loud = (top - min(c.r, min(c.g, c.b))) / max(top, 0.15);
+        c = mix(c, vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), look[14].w * 0.6 * smoothstep(0.25, 0.95, loud));
+    }
     float bright = smoothstep(look[4].w - 0.25, look[4].w + 0.25, luma);
     c *= mix(look[3].rgb, look[4].rgb, bright);
     c = clamp((c - look[6].x) / max(look[6].y - look[6].x, 0.05), 0.0, 1.0);

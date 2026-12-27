@@ -26,6 +26,7 @@ struct LookLutMix {
     std::string_view from, to;
     float t = 0;
 };
+LookLutMix path_mix_at(std::span<const model::LookLut> paths, double seconds);
 LookLutMix lut_at(const model::Look& look, double seconds);
 
 // Auto exposure in stops for a frame's light: how far its daylight is from the look's key.

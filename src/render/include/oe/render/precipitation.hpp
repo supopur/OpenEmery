@@ -89,9 +89,8 @@ struct PrecipFrame {
     // focus, `kSplashSlots` each; a slot shows a splash in a given cycle with `splash_chance`. Where
     // a splash is follows from its cell, slot and cycle, never from the camera.
     float splash_cell = 0, splash_chance = 0;
-    std::uint32_t splash_side = 0; // cells each side
     // Detailed rain (PrecipitationSettings::detailed_rain): the shaders' better look, with its own
-    // numbers of drops and splashes, sizes and opacities.
+    // number of drops, sizes and opacities, and no splashes.
     bool detailed = false;
     // How much the far pass adds two bands nearer than 30 m, 0..1: while the eye is far from the box
     // of the near particles, whose drops would fill them.
@@ -114,7 +113,7 @@ struct PrecipFrame {
     float streak_seconds = 0.05f;     // a rain streak is its velocity times this long
     float rain_width = 0.9f;          // half width of a streak (units)
     float snow_size = 1.4f;           // mean radius of a flake (units): a 2.5 to 6 cm aggregate; on screen 1.4 to 12 px across
-    float splash_size = 7;            // radius of a splash at its biggest (units): about 11 cm, a small crown
+    float splash_size = 7;            // radius of a splash at its biggest (units): about 11 cm
     float splash_seconds = 0.3f;      // life of a splash; divides 600
     float time = 0;                   // seconds, wrapped (precip.vert uses whole-number frequencies of 600 s)
     float rain_alpha = 0.32f;         // opacity of a streak
@@ -172,19 +171,11 @@ inline constexpr float kSplashCellMetres = 3.0f;      // splash grid cell side
 inline constexpr std::uint32_t kSplashCellsPerSide = 17; // 51 m across around the focus
 inline constexpr std::uint32_t kSplashSlots = 8;      // per cell
 inline constexpr float kSplashChance = 0.8f;          // a slot's chance of a splash per cycle, in full rain
-// Detailed rain: more and finer drops, and splashes in smaller cells over a wider square.
+// Detailed rain: more and finer drops.
 inline constexpr float kDetailedRainShare = 1.3f;       // rain drops a cubic metre, in snow flakes' terms
 inline constexpr float kDetailedStreakSeconds = 0.035f; // the shutter: 1/30 s
 inline constexpr float kDetailedRainWidth =
     0.16f; // half width of a middling drop's streak (units): 5 mm across
-// The cell grows with the eye's distance, in steps: the same number of splashes covers what is seen, close
-// together near by. A step only deals the splashes anew, and they live a fifth of a second.
-inline constexpr float kDetailedSplashCellMetres[] = {1.0f, 1.5f, 2.0f, 3.0f};
-inline constexpr float kDetailedSplashCellReach[] = {22.0f, 35.0f, 55.0f}; // metres from the eye to the focus
-inline constexpr std::uint32_t kDetailedSplashCellsPerSide = 33;           // 33 to 99 m across
-inline constexpr std::uint32_t kDetailedSplashSlots = 24; // per cell at `max_particles` of High
-inline constexpr float kDetailedSplashSeconds = 0.2f;     // divides 600
-inline constexpr float kDetailedSplashSize = 11.0f; // how high the spray of a big drop reaches (units): 17 cm
 inline constexpr float kMaxRainSlant = 0.8f;        // horizontal speed / fall speed
 inline constexpr float kMaxSnowDrift = 6.0f;        // m/s
 

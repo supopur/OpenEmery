@@ -15,6 +15,9 @@ namespace oe::codec::image {
 // Decodes PNG, JPEG, TGA, BMP (and the other formats stb_image knows) to RGBA8.
 Result<model::Image> read_image(ByteView data);
 
+// Decodes a Radiance .hdr picture, or any other as light (sRGB undone).
+Result<model::FloatImage> read_float_image(ByteView data);
+
 // The size read_image() would give, from the header alone: check it before decoding a mod's file.
 struct ImageSize {
     std::uint32_t width = 0, height = 0;

@@ -208,17 +208,15 @@ bool GpuSsr::run(SDL_GPUCommandBuffer* cmd, const SsrInput& in, const render::Fr
     std::copy(last.forward, last.forward + 4, u.prev_forward);
     std::copy(last.proj_right, last.proj_right + 4, u.prev_proj_right);
     std::copy(last.proj_up, last.proj_up + 4, u.prev_proj_up);
-    // Under rain clouds the sky a missed ray sees is grey (as sky_radiance in lighting.glsl).
-    const Vec3 b = frame.background;
-    const float lum = 0.3f * b.x + 0.59f * b.y + 0.11f * b.z, o = frame.overcast;
-    set4(u.sky, b.x + (lum - b.x) * o, b.y + (lum - b.y) * o, b.z + (lum - b.z) * o, params.strength);
+    set4(u.sky, frame.background.x, frame.background.y, frame.background.z, params.strength);
     set4(u.sizes, static_cast<float>(in.width), static_cast<float>(in.height),
          static_cast<float>(size.width), static_cast<float>(size.height));
     set4(u.trace, static_cast<float>(params.max_steps), params.max_distance, params.thickness,
          params.thickness_relative);
     set4(u.shade, history && have_history_ ? std::clamp(params.history, 0.0f, 0.95f) : 0.0f,
          params.max_radiance, params.roughness_cutoff, params.edge_fade);
-    set4(u.mode, 0, params.depth_only ? 1.0f : 0.0f, std::clamp(frame.wetness, 0.0f, 1.0f), 0);
+    set4(u.mode, frame.overcast, params.depth_only ? 1.0f : 0.0f, std::clamp(frame.wetness, 0.0f, 1.0f),
+         in.sky ? in.sky_strength : 0.0f);
 
     // The depth-only debug mode reads no reflection target; the trace's third sampler is a stand-in then.
     SDL_GPUTexture* reflect = in.reflect ? in.reflect : in.distance;
@@ -235,9 +233,12 @@ bool GpuSsr::run(SDL_GPUCommandBuffer* cmd, const SsrInput& in, const render::Fr
         pass(cmd, radiance, resolve_, resolve_maps, 3, u, size.width, size.height);
     }
     // 3. The composite: onto the scene.
-    const SDL_GPUTextureSamplerBinding composite_maps[3] = {
-        {radiance, linear_}, {reflect, nearest_}, {in.distance, nearest_}};
-    pass(cmd, in.scene, composite_, composite_maps, 3, u, in.width, in.height);
+    const SDL_GPUTextureSamplerBinding composite_maps[4] = {
+        {radiance, linear_},
+        {reflect, nearest_},
+        {in.distance, nearest_},
+        {in.sky ? in.sky : radiance, in.sky ? in.sky_sampler : linear_}};
+    pass(cmd, in.scene, composite_, composite_maps, 4, u, in.width, in.height);
 
     previous_ = u;
     if (history) {

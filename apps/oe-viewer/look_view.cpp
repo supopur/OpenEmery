@@ -51,12 +51,16 @@ void LookView::set_extra_file(std::filesystem::path file) {
 
 void LookView::reload() {
     luts_.clear(); // their textures stay with the renderer until it goes
+    skies_.clear();
     compose(read_sources());
 }
 
 std::vector<LookView::Source> LookView::read_sources() {
     checked_ = now_seconds();
-    std::vector<Source> sources{{"OpenEmery (built in)", std::string(codec::native::built_in_look_text())}};
+    std::vector<Source> sources;
+    sources.push_back({"OpenEmery sky (built in)", std::string(codec::native::built_in_sky_text())});
+    if (enabled_)
+        sources.push_back({"OpenEmery (built in)", std::string(codec::native::built_in_look_text())});
     const auto layers = [&](std::string_view path) {
         for (const vfs::LayerFile& layer : loader_->vfs().read_layers(path)) {
             if (!layer.data) continue;
@@ -67,9 +71,14 @@ std::vector<LookView::Source> LookView::read_sources() {
             }
         }
     };
-    layers(codec::native::kLookFile);
-    if (!map_look_.empty()) layers(map_look_);
-    if (!extra_.empty()) {
+    if (enabled_) {
+        layers(codec::native::kLookFile);
+        if (!map_look_.empty())
+            layers(map_look_);
+    }
+    if (!preset_.empty())
+        sources.push_back({"Colour preset", std::string(preset_)});
+    if (enabled_ && !extra_.empty()) {
         std::ifstream in(extra_, std::ios::binary);
         if (in) {
             const auto name = extra_.u8string();
@@ -130,22 +139,89 @@ std::uint32_t LookView::lut_texture(std::string_view path) {
     return lut.texture;
 }
 
-void LookView::apply(render::FrameParams& frame, const render::LookMoment& moment, bool photographic,
-                     bool enabled) {
+const render::SkyImage* LookView::sky_image(std::string_view path) {
+    if (path.empty() || !renderer_)
+        return nullptr;
+    for (const Sky& s : skies_) {
+        if (s.path == path)
+            return &s.image;
+    }
+    // Pictures come from mods: their size is looked at before they are decoded.
+    constexpr std::uint32_t kMaxWidth = 4096;
+    Sky sky{std::string(path), {}};
+    if (const auto bytes = loader_->vfs().read(path)) {
+        const auto size = codec::image::image_size(*bytes);
+        if (size && size->width <= kMaxWidth && size->height <= kMaxWidth / 2) {
+            if (const auto picture = codec::image::read_float_image(*bytes)) {
+                const auto stored = render::encode_sky_image(*picture, sky.image.mean);
+                if (stored.width > 0) {
+                    if (const auto texture = renderer_->create_texture(stored, false)) {
+                        sky.image.texture = *texture;
+                    }
+                }
+            }
+        }
+    }
+    if (sky.image.texture == 0xffffffff) {
+        const std::string text =
+            "sky picture " + sky.path + " is not a readable panorama of at most 4096 x 2048";
+        loader_->warn(text);
+        warnings_.push_back(text);
+    }
+    skies_.push_back(std::move(sky));
+    return &skies_.back().image;
+}
+
+void LookView::apply(render::FrameParams& frame, render::LookMoment moment, bool photographic, bool enabled,
+                     std::string_view preset, render::SkyQuality sky, const model::DayCycle& cycle) {
     frame.look = {};
     if (!loader_) return;
+    const std::string_view text = codec::native::look_preset_text(preset);
+    if (text != preset_ || enabled != enabled_) {
+        preset_ = text;
+        enabled_ = enabled;
+        reload();
+    }
+    if (!enabled)
+        moment.overrides = {}; // scripts change nothing for a player who turned looks off
     if (now_seconds() - checked_ > 1.0) {
         auto sources = read_sources();
         if (sources != sources_) {
             luts_.clear();
+            skies_.clear();
             compose(std::move(sources));
         }
     }
     const model::Look& look = photographic ? photographic_ : classic_;
     current_ = edit ? *edit : render::evaluate_look(look, moment);
-    const render::LookLutMix lut = render::lut_at(look, moment.seconds);
+    if (enabled || !preset_.empty())
+        apply_look(frame, look, moment.seconds);
+
+    if (sky == render::SkyQuality::Off)
+        return;
+    // Every picture the files name is loaded at once, so that none stalls the game at dusk or in rain.
+    skies_.reserve(look.sky_images.size() + model::kLookWeathers);
+    for (const model::LookLut& image : look.sky_images)
+        sky_image(image.path);
+    for (const auto& image : look.weather_sky_images) {
+        if (image)
+            sky_image(*image);
+    }
+    const render::SkyImageMix images = render::sky_images_at(look, moment);
+    current_sky_ = std::string(images.t < 0.5f ? images.from : images.to);
+    render::SkyInput input;
+    input.seconds = moment.seconds;
+    input.cycle = cycle;
+    input.quality = sky;
+    input.image_from = sky_image(images.from);
+    input.image_to = sky_image(images.to);
+    input.image_mix = images.t;
+    render::apply_sky(current_, frame, input, sky_cache_);
+}
+
+void LookView::apply_look(render::FrameParams& frame, const model::Look& look, double seconds) {
+    const render::LookLutMix lut = render::lut_at(look, seconds);
     current_lut_ = std::string(lut.t < 0.5f ? lut.from : lut.to);
-    if (!enabled) return;
     render::apply_look(current_, frame);
     if (look.luts.empty()) return;
     // A lookup table without grading values still shows: the block's defaults change nothing.

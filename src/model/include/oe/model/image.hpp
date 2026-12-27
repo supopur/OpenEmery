@@ -18,4 +18,13 @@ struct Image {
     bool valid() const noexcept { return rgba.size() == std::size_t{width} * height * 4; }
 };
 
+// A picture of light: linear RGB without an upper limit, rows top to bottom.
+struct FloatImage {
+    std::uint32_t width = 0;
+    std::uint32_t height = 0;
+    std::vector<float> rgb; // width * height * 3
+
+    bool valid() const noexcept { return rgb.size() == std::size_t{width} * height * 3; }
+};
+
 } // namespace oe::model

@@ -16,12 +16,13 @@ layout(set = 3, binding = 0) uniform Ssr {
     vec4 prev_forward;
     vec4 prev_proj_right;
     vec4 prev_proj_up;
-    vec4 sky;             // rgb: what a ray that finds nothing sees; w: strength of the reflection
+    vec4 sky;             // rgb: the horizon's colour (sky_gradient); w: strength of the reflection
     vec4 sizes;           // xy: the frame; zw: the trace's texture
     vec4 trace_params;    // x: samples; y: longest ray (world units); z: thickness; w: thickness per depth
     vec4 shade;           // x: weight of the history (0: none); y: radiance limit; z: roughness cutoff;
                           //   w: edge fade
-    vec4 mode;            // y: 1 when no reflection target is read; z: wetness (that mode)
+    vec4 mode;            // x: overcast; y: 1 when no reflection target is read; z: wetness (that mode);
+                          //   w: brightness of the sky map, 0: none
 };
 
 // The ray through a point of the frame (uv, y down), scaled to depth 1.

@@ -93,3 +93,49 @@ TEST_CASE("look: a layer replaces only what it sets, and what is saved reads bac
     CHECK(track(back->look, LookParam::Curve).keys[0].value[0] == 2.0f);
     CHECK(back->look.luts.size() == 1);
 }
+
+TEST_CASE("look: every colour preset reads without a warning and suits both scene styles") {
+    for (const char* name : {"photoreal", "cinematic", "film", "warm", "cold", "vivid"}) {
+        CAPTURE(name);
+        const auto file = codec::native::read_look(codec::native::look_preset_text(name));
+        REQUIRE(file);
+        CHECK(file->warnings.empty());
+        CHECK(file->style == codec::native::LookStyle::Any);
+        CHECK_FALSE(file->look.empty());
+    }
+    CHECK(codec::native::look_preset_text("off").empty());
+}
+
+TEST_CASE("look: sky settings and pictures are read, layered and saved") {
+    const auto file = codec::native::read_look(R"(
+[sky]
+cloud_cover = 0.8
+image = "OpenEmery/Skies/day.hdr"
+[[time]]
+at = "20:00"
+sky = { image = "OpenEmery/Skies/night.hdr", stars = 2 }
+[storm]
+sky = { image = "OpenEmery/Skies/storm.hdr", cloud_cover = 1 }
+)");
+    REQUIRE(file);
+    CHECK(file->warnings.empty());
+    REQUIRE(file->look.sky_images.size() == 1); // the blocks win over the value for all hours
+    CHECK(file->look.sky_images[0].path == "OpenEmery/Skies/night.hdr");
+    CHECK(file->look.weather_sky_images[1] == "OpenEmery/Skies/storm.hdr");
+    model::Look look;
+    codec::native::apply_look_layer(file->look, look);
+    const auto over = codec::native::read_look("[sky]\ncloud_cover = 0.1\n");
+    REQUIRE(over);
+    codec::native::apply_look_layer(over->look, look);
+    CHECK(track(look, LookParam::CloudCover).keys[0].value[0] == doctest::Approx(0.1f));
+    CHECK(look.sky_images.size() == 1);
+    CHECK(look.weather_sky_images[1].has_value());
+    const auto back = codec::native::read_look(codec::native::write_look({}, "", "a.hdr"));
+    REQUIRE(back);
+    CHECK(back->look.sky_images[0].path == "a.hdr");
+
+    const auto standard = codec::native::read_look(codec::native::built_in_sky_text());
+    REQUIRE(standard);
+    CHECK(standard->warnings.empty());
+    CHECK(standard->style == codec::native::LookStyle::Any);
+}

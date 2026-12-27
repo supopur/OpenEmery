@@ -16,6 +16,8 @@ tree (`OE_ENGINE_DATA_DIR`), and `OE_ENGINE_DATA=<dir>` names another one. Desig
 | Path | What |
 |---|---|
 | `OpenEmery/compat.toml` | The names and numbers the original engine knows and the game's files do not say ([docs/sim.md](../../docs/sim.md#compatibility-rules), D-153). Built into the program. Unlike other engine files, a mod's file at this path does not replace it but lies over it key by key |
+| `OpenEmery/sky.toml` | What clouds, sun and stars become in rain, storm and snow ([docs/modding/look.md](../../docs/modding/look.md) "The sky"), built into the program, under every look |
+| `OpenEmery/look.toml`, `OpenEmery/Looks/*.toml` | The look of the photographic style and the colour presets ([docs/modding/look.md](../../docs/modding/look.md)), built into the program |
 | `OpenEmery/Sounds/Weather/thunder_near_01.ogg` … `_03.ogg` | Thunder of a bolt closer than about 1.5 km: a sharp crack and a roll. Mono or stereo, Ogg Vorbis, 5 to 12 s |
 | `OpenEmery/Sounds/Weather/thunder_far_01.ogg` … `_03.ogg` | Thunder of a far bolt: a long low rumble without a crack, 8 to 20 s |
 

@@ -21,18 +21,18 @@ void main() {
     vec2 uv = (vec2(t) + 0.5) / sizes.zw;
 
     // The centre counts twice, its four neighbours once; and their colour range.
-    vec3 c = texelFetch(trace_map, t, 0).rgb;
-    vec3 l = texelFetch(trace_map, clamp(t + ivec2(-1, 0), ivec2(0), size - 1), 0).rgb;
-    vec3 r = texelFetch(trace_map, clamp(t + ivec2(1, 0), ivec2(0), size - 1), 0).rgb;
-    vec3 u = texelFetch(trace_map, clamp(t + ivec2(0, -1), ivec2(0), size - 1), 0).rgb;
-    vec3 d = texelFetch(trace_map, clamp(t + ivec2(0, 1), ivec2(0), size - 1), 0).rgb;
-    vec3 now = (2.0 * c + l + r + u + d) * (1.0 / 6.0);
-    out_color = vec4(now, 1.0);
+    vec4 c = texelFetch(trace_map, t, 0);
+    vec4 l = texelFetch(trace_map, clamp(t + ivec2(-1, 0), ivec2(0), size - 1), 0);
+    vec4 r = texelFetch(trace_map, clamp(t + ivec2(1, 0), ivec2(0), size - 1), 0);
+    vec4 u = texelFetch(trace_map, clamp(t + ivec2(0, -1), ivec2(0), size - 1), 0);
+    vec4 d = texelFetch(trace_map, clamp(t + ivec2(0, 1), ivec2(0), size - 1), 0);
+    vec4 now = (2.0 * c + l + r + u + d) * (1.0 / 6.0);
+    out_color = now;
     if (shade.x <= 0.0) {
         return;
     }
-    vec3 lo = min(min(min(l, r), min(u, d)), c);
-    vec3 hi = max(max(max(l, r), max(u, d)), c);
+    vec4 lo = min(min(min(l, r), min(u, d)), c);
+    vec4 hi = max(max(max(l, r), max(u, d)), c);
 
     // Where this surface was in the last frame.
     float dist = texelFetch(distance_map, min(ivec2(uv * sizes.xy), ivec2(sizes.xy) - 1), 0).r;
@@ -43,9 +43,9 @@ void main() {
     if (before.z <= 0.0 || before.x < 0.0 || before.x >= 1.0 || before.y < 0.0 || before.y >= 1.0) {
         return;
     }
-    vec3 old = textureLod(history_map, before.xy, 0.0).rgb;
+    vec4 old = textureLod(history_map, before.xy, 0.0);
     float moved = length((before.xy - uv) * sizes.zw); // in texels
     float keep = shade.x * (1.0 - smoothstep(1.0, 8.0, moved));
-    vec3 margin = 0.05 * hi + 0.01;
-    out_color = vec4(mix(now, clamp(old, lo - margin, hi + margin), keep), 1.0);
+    vec4 margin = 0.05 * hi + 0.01;
+    out_color = max(mix(now, clamp(old, lo - margin, hi + margin), keep), vec4(0.0));
 }

@@ -127,6 +127,7 @@ class Scene {
     // The original's time-of-day light (render/daylight.hpp): maps with a time gradient.
     std::optional<model::Image> time_gradient;
     model::DayCycle day_cycle;
+    model::DayCycle sun_cycle{19.5f * 3600, 6.5f * 3600}; // sunset and sunrise for the sky
     double day_seconds = 12 * 3600.0; // after midnight
     bool day_forced = false;          // --time-of-day: nothing else sets the start
     bool daylight_enabled = true;     // false: ignore time_gradient and use plain sun

@@ -145,7 +145,7 @@ options:
                            towards, degrees counter-clockwise from +X (as --rain)
   --splashes on|off        rain splashes on the ground and roofs (default on; Low tier: off)
   --rain-look simple|detailed  the rain of Low and Medium, or of High and Ultra (thin streaks lit by every
-                           lamp, splash crowns, rings and run-off, drifting veils)
+                           lamp, rings and run-off, drifting veils; no splashes)
   --far-layers <0..8>      depth bands of distant rain and snow over the whole view (Low 3, Medium 4,
                            High 5, Ultra 6; 0 off)
   --night-windows on|off   the better look's lit house windows at night (default on); the windows are
@@ -175,6 +175,9 @@ options:
                            before the interface (default: the tier's); low: fewer search steps, no
                            diagonals; works with any --msaa, also 1
   --style classic|photographic       scene shading
+  --colour off|photoreal|cinematic|film|warm|cold|vivid
+                           colour preset over the mod's look (docs/modding/look.md "Presets")
+  --sky off|low|medium|high          sun, moon, stars and clouds, behind the scene and in reflections
   --look <file.toml>                 a look file over the game's and mods' (docs/modding/look.md)
   --no-look                          no look files: neither the engine's nor a mod's
   --mod-shaders                     enable GPU programs from trusted mounted mods
@@ -1078,6 +1081,29 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             opt.look_file = next();
         } else if (a == "--no-look") {
             opt.graphics_overrides.push_back([](oe::render::GraphicsSettings& g) { g.looks = false; });
+        } else if (a == "--colour") {
+            const std::string v = next();
+            const auto& names = oe::render::kLookPresetNames;
+            const auto found = std::find(std::begin(names), std::end(names), v);
+            if (found == std::end(names)) {
+                std::fprintf(stderr, "--colour takes off, photoreal, cinematic, film, warm, cold or vivid\n");
+                return 2;
+            }
+            const auto preset = static_cast<oe::render::LookPreset>(found - std::begin(names));
+            opt.graphics_overrides.push_back(
+                [preset](oe::render::GraphicsSettings& g) { g.look_preset = preset; });
+        } else if (a == "--sky") {
+            using oe::render::SkyQuality;
+            const auto v = next();
+            const std::string_view names[] = {"off", "low", "medium", "high"};
+            const auto found = std::find(std::begin(names), std::end(names), v);
+            if (found == std::end(names)) {
+                std::fprintf(stderr, "--sky takes off, low, medium or high\n");
+                return 2;
+            }
+            const auto quality = static_cast<SkyQuality>(found - std::begin(names));
+            opt.graphics_overrides.push_back(
+                [quality](oe::render::GraphicsSettings& g) { g.sky.quality = quality; });
         } else if (a == "--style") {
             using oe::render::SceneStyle;
             const auto v = next();
@@ -1856,7 +1882,9 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
         if (opt.rain >= 0) moment.rain = opt.rain;
         if (opt.snow >= 0) moment.snow = opt.snow;
         if (opt.storm) moment.storm = *opt.storm;
-        scene.look.apply(p, moment, graphics.style == oe::render::SceneStyle::Photographic, graphics.looks);
+        scene.look.apply(p, moment, graphics.style == oe::render::SceneStyle::Photographic, graphics.looks,
+                         oe::render::kLookPresetNames[static_cast<std::size_t>(graphics.look_preset)],
+                         graphics.sky.quality, scene.sun_cycle);
     };
     auto trace_scene = [&](oe::render::FrameParams& p, bool wait) {
         if (stream.done() || scene.preview_floor) ray_view.update(scene, gpu, graphics.rays, p, wait);

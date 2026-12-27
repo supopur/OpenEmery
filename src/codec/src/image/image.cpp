@@ -56,6 +56,23 @@ Result<model::Image> read_image(ByteView data) {
     return img;
 }
 
+Result<model::FloatImage> read_float_image(ByteView data) {
+    if (data.size() > static_cast<std::size_t>(INT_MAX)) {
+        return make_error("image file too large");
+    }
+    int w = 0, h = 0, comp = 0;
+    float* px = stbi_loadf_from_memory(data.data(), static_cast<int>(data.size()), &w, &h, &comp, 3);
+    if (!px) {
+        return make_error(std::string("cannot decode image: ") + stbi_failure_reason());
+    }
+    model::FloatImage img;
+    img.width = static_cast<std::uint32_t>(w);
+    img.height = static_cast<std::uint32_t>(h);
+    img.rgb.assign(px, px + std::size_t(img.width) * img.height * 3);
+    stbi_image_free(px);
+    return img;
+}
+
 Result<ImageSize> image_size(ByteView data) {
     int w = 0, h = 0, comp = 0;
     if (data.size() > static_cast<std::size_t>(INT_MAX) ||

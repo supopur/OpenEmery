@@ -462,13 +462,10 @@ TEST_CASE("precip: detailed rain has more and finer drops and leaves snow alone"
     REQUIRE(b.detailed);
     CHECK(b.rain_per_cell > 3 * a.rain_per_cell);
     CHECK(b.rain_width < a.rain_width);
-    CHECK(b.splash_instances > 5 * a.splash_instances);
-    CHECK(b.splash_instances == b.splash_side * b.splash_side * kDetailedSplashSlots);
+    CHECK(a.splash_instances > 0);
+    CHECK(b.splash_instances == 0); // the rings on the ground show its drops
     CHECK(b.snow_instances == a.snow_instances);
     CHECK(b.snow_per_cell == a.snow_per_cell);
-    // The clock wraps after 600 s: a whole number of splash lives, so none jumps.
-    const float lives = 600.0f / b.splash_seconds;
-    CHECK(lives == doctest::Approx(std::round(lives)));
     // Rain that is too light to see is not made detailed either, and neither is an editor's axis view.
     in.rain = 0;
     CHECK_FALSE(build(detailed, in, camera()).detailed);

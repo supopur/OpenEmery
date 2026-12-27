@@ -85,3 +85,15 @@ TEST_CASE("look: auto exposure brightens dim light within its limits") {
     frame.daylight.fill({100, 100, 100});
     CHECK(render::auto_exposure(values, frame) == doctest::Approx(-1.0f));
 }
+
+TEST_CASE("look: natural light takes the colour cast out and keeps the brightness") {
+    render::FrameParams frame;
+    frame.daylight_on = true;
+    frame.daylight.fill({0.6f, 0.2f, 0.2f}); // a red dusk
+    model::LookValues values;
+    values.at(LookParam::NaturalLight) = {1, 1, 1};
+    render::apply_look(values, frame);
+    const auto light = frame.daylight[3];
+    CHECK(light.x == doctest::Approx(light.z));
+    CHECK(light.y == doctest::Approx(0.2126f * 0.6f + 0.7874f * 0.2f));
+}

@@ -42,7 +42,7 @@ layout(set = 3, binding = 0) uniform Lighting {
     vec4 cluster_forward; // xyz: the camera's forward
     vec4 lamp_map;        // xy: world origin of the lamp map, zw: 1 / its size
     vec4 lamp_params;     // x: how much it shows (0: none), y: size of a texel
-    vec4 hero_count;      // x: lights with real shadows
+    vec4 hero_count;      // x: lights with real shadows; y: brightness of the sky map (0: none)
     vec4 ground_grid;     // xy: world origin of the weather grid, zw: 1 / its size (zw 0: no grid)
     vec4 ground_params;   // x: wetness everywhere (< 0: read the grid), y: snow cover everywhere (< 0: the grid), z: rain now
     uvec4 ground_flags;   // x: wet quality 0..2, y: 1 puddles, 2 detailed rain, z: snow on the ground, w: slush
@@ -80,12 +80,17 @@ float material_occlusion = 1.0;
 // ground already reflects the scene here (a material's own reflection must not repeat it).
 vec3 surface_irradiance = vec3(0.0);
 bool surface_wet_mirror = false;
+// The dry ground's brightness (set by ground_weather), for wet_reflectance.
+float surface_grain = 0.1;
 float surface_hot = 0.0;
 float snow_layer = 0.0;
 float photo_sun = 0.0;
-// OE_PLAIN (tools/compile_shaders.py) builds the variant used while nothing needs ray tracing, material
-// maps or the photographic style: those paths are compiled out, a uniform branch is not enough.
-#ifdef OE_PLAIN
+// OE_PLAIN (tools/compile_shaders.py) builds the variants used while nothing needs ray tracing or
+// material maps: those paths are compiled out, a uniform branch is not enough. With OE_PHOTO it is the
+// photographic style, without it the classic one.
+#if defined(OE_PHOTO)
+bool photographic() { return true; }
+#elif defined(OE_PLAIN)
 bool photographic() { return false; }
 #else
 bool photographic() { return fog_range.z > 0.5; }
@@ -469,15 +474,18 @@ vec3 cluster_lighting(Surface s, float wet, float puddle, out vec3 retro, out ve
 
 // Light from the sky arriving from direction `dir` (unit length, pointing away from
 // the surface): a gradient from the horizon (the fog color) to a deeper zenith.
-// The hook for a time-of-day sky (the maps' time-gradient textures) later.
+// SKY_MAP is the binding of the sky's map (sky_map.frag); a rough surface sees it blurred.
+#ifdef SKY_MAP
+layout(set = 2, binding = SKY_MAP) uniform sampler2D sky_map;
+#endif
+vec3 sky_radiance(vec3 dir, float roughness) {
+#ifdef SKY_MAP
+    if (hero_count.y > 0.0) return sky_mirror(sky_map, dir, roughness) * hero_count.y;
+#endif
+    return sky_gradient(dir, fog_color.rgb, fog_color.w);
+}
 vec3 sky_radiance(vec3 dir) {
-    float up = clamp(dir.z, 0.0, 1.0);
-    // Under rain clouds the sky is grey from horizon to zenith: no blue zenith in the puddles.
-    float grey = dot(fog_color.rgb, vec3(0.3, 0.59, 0.11));
-    vec3 base = mix(fog_color.rgb, vec3(grey), fog_color.w);
-    vec3 horizon = base * 1.2;
-    vec3 zenith = base * mix(vec3(0.5, 0.68, 1.0), vec3(0.8), fog_color.w);
-    return mix(horizon, zenith, sqrt(up));
+    return sky_radiance(dir, 0.0);
 }
 
 #ifdef GROUND_MAP
@@ -486,15 +494,18 @@ layout(set = 2, binding = GROUND_MAP + 1) uniform sampler2D slush_map;   // r: w
 layout(set = 2, binding = GROUND_MAP + 2) uniform sampler2D water_mask;  // r: 1 on the map's water
 // Tiling noise and rain rings made on the CPU (render/weather_textures.hpp); one fetch each replaces
 // what used to be five value noises and two procedural ripple layers.
-layout(set = 2, binding = GROUND_MAP + 3) uniform sampler2D weather_noise;
-layout(set = 2, binding = GROUND_MAP + 4) uniform sampler2D ripple_atlas;
+layout(set = 2, binding = GROUND_MAP + 3) uniform sampler2DArray weather_maps;
+// Layer 0: the noise, twice a side; 1: the rings.
+vec4 weather_noise_uv(vec2 uv) {
+    return textureLod(weather_maps, vec3(uv * 0.5, 0.0), 0.0);
+}
 #endif
 
 // The weather noise at a world position (xy; repeats every 2560 units = kWeatherNoisePeriod):
 // r patchy drying (~100 units), g puddle shape (233 + 50), b snow edge (40 + 25), a lamp image width.
 vec4 weather_noise_at(vec2 p) {
 #ifdef GROUND_MAP
-    return textureLod(weather_noise, p * (1.0 / 2560.0), 0.0);
+    return weather_noise_uv(p * (1.0 / 2560.0));
 #else
     return vec4(0.5);
 #endif
@@ -548,7 +559,7 @@ vec2 ripple_slope(vec3 at, float t, float rain, int layers) {
                                   vec4(0.71, 0.13, 1.05, 1.8), vec4(0.19, 0.83, 1.3, 1.6)); // offset, scale, speed
     for (int i = 0; i < layers; ++i) {
         vec4 k = kLayer[i];
-        vec4 r = textureLod(ripple_atlas, p / (160.0 * k.z) + k.xy, 0.0);
+        vec4 r = textureLod(weather_maps, vec3(p / (160.0 * k.z) + k.xy, 1.0), 0.0);
         float clock = r.a + t * k.w;
         float phase = fract(clock);
         float hit = step(fract(r.a * 7.31 + floor(clock) * 0.61803), chance);
@@ -653,9 +664,11 @@ void ground_weather(inout Surface s, out float wet, out float puddle, out float 
             mirror_normal = normalize(s.normal - vec3(slope, 0.0) * film);
             surface_ripple = detailed ? mirror_normal.xy - s.normal.xy : vec2(0.0);
         }
+        surface_grain = luma;
         s.albedo *= 1.0 - 0.3 * wet - (detailed ? 0.4 : 0.25) * puddle;
-        // The sky shows in wet grey ground; coloured ground (grass) only darkens, a little shine.
-        shine = wet * mix(0.25, 1.0, grey);
+        // The sky shows in wet grey ground; coloured ground (grass) only darkens, a little shine, and
+        // leaves lying flat hardly that: they would look like scraps of glass.
+        shine = wet * mix(surface_puddles > 0.5 ? 0.15 : 0.03, 1.0, surface_puddles > 0.5 ? grey : 0.0);
     }
     snow_layer = snow;
     if (snow > 0.0) {
@@ -678,21 +691,53 @@ void ground_weather(inout Surface s, out float wet, out float puddle, out float 
     }
 }
 
-// Sky mirrored in wet ground: weak on a wet road (rough), a mirror in a puddle; stronger at grazing
-// angles (Fresnel). The lamps' mirror images are the streaks of cluster_lighting. Screen-space
-// reflections replace the sky later (docs/graphics-plan.md stage 5).
-vec3 wet_gloss(Surface s, float wet, float puddle, vec3 mirror_normal) {
+float stored(float x) {
+    return floor(x * 255.0 + 0.5) / 255.0;
+}
+
+// Reflectance and roughness of wet ground. Water mirrors 2 % seen from above and all of it at a grazing
+// angle; a puddle has more here, or the usual high camera would hardly show it. The film on a road is
+// torn by the stones: a wide, weak shine, strongest where the texture is dark (the pits hold the water).
+// Both are rounded as the reflection target stores them: the composite must take back what was added here.
+float wet_reflectance(float shine, float puddle, float grain) {
+    return stored(shine * mix(0.04 * mix(1.5, 0.5, smoothstep(0.01, 0.16, grain)), 0.11, puddle));
+}
+
+// What hardly shines counts as rough: it has no glare at grazing angles either.
+float wet_roughness(float shine, float puddle) {
+    float rough = material_roughness < 0.0 ? 0.55 : material_roughness;
+    return stored(1.0 - shine * (1.0 - mix(rough, min(rough, 0.12), puddle)));
+}
+
+// Small waves the wind draws on standing water: the tilt of its normal. No puddle is a flat mirror.
+vec2 puddle_waves(vec2 p, float t) {
+#ifdef GROUND_MAP
+    float seen = 1.0 - smoothstep(1500.0, 5000.0, distance(eye.xyz.xy, p));
+    if (seen <= 0.0) return vec2(0.0);
+    vec2 a = weather_noise_uv(p / 310.0 + vec2(0.021, 0.013) * t).ba;
+    vec2 b = weather_noise_uv(p.yx / 190.0 - vec2(0.017, 0.026) * t).ab;
+    return (a + b - 1.0) * (seen * (0.03 + 0.04 * ground_params.z));
+#else
+    return vec2(0.0);
+#endif
+}
+
+// Sky mirrored in wet ground. The lamps' mirror images are the streaks of cluster_lighting; what else
+// stands around comes from the reflection pass, which takes this sky back where it finds something.
+// `share` is how much of what is there shows.
+vec3 wet_gloss(Surface s, float shine, float puddle, vec3 mirror_normal, out float share) {
     vec3 v = normalize(eye.xyz - s.position);
-    float n_dot_v = clamp(dot(mirror_normal, v), 0.0, 1.0);
-    float inv = 1.0 - n_dot_v;
-    float inv2 = inv * inv;
-    float fresnel = inv2 * inv2 * inv;
-    float still = (ground_flags.y & 2u) != 0u ? 0.32 : 0.2;
-    float f = mix(0.02 + 0.3 * fresnel, still + 0.65 * fresnel, puddle);
+    bool detailed = (ground_flags.y & 2u) != 0u;
+    vec3 n = mirror_normal;
+    if (detailed && puddle > 0.05) {
+        n = normalize(n + vec3(puddle_waves(s.position.xy, fire_params.y) * puddle, 0.0));
+    }
+    float rough = wet_roughness(shine, puddle);
+    share = water_fresnel(wet_reflectance(shine, puddle, surface_grain), rough, dot(n, v));
     // An overcast sky is one grey, so a tilted bit of water would show nothing: what draws the rings is
     // that the side leaning away mirrors more and the brighter sky low down, the other side less.
-    float lean = (ground_flags.y & 2u) != 0u ? dot(mirror_normal.xy - s.normal.xy, -v.xy) : 0.0;
-    return sky_radiance(reflect(-v, mirror_normal)) * (f * wet * clamp(1.0 + 13.0 * lean, 0.15, 4.0));
+    float lean = detailed ? dot(mirror_normal.xy - s.normal.xy, -v.xy) : 0.0;
+    return sky_radiance(reflect(-v, n), rough) * (share * clamp(1.0 + 30.0 * lean, 0.1, 7.0));
 }
 
 // Light leaving the surface towards the eye.
@@ -711,10 +756,9 @@ vec3 evaluate_lighting(Surface s) {
     if ((reflect_flags.x & 1u) != 0u && shine > 0.0) {
         // Wet asphalt reflects weakly and roughly, a puddle strongly and sharply; wet grass hardly at
         // all (shine is low there). Dry ground reflects nothing.
-        surface_reflectance = shine * mix(0.05, 0.14, puddle);
-        float rough = material_roughness < 0.0 ? 0.55 : material_roughness;
-        surface_roughness = mix(rough, 0.04, puddle);
-        if (material_roughness >= 0.0) surface_streak *= 0.5 + rough;
+        surface_reflectance = wet_reflectance(shine, puddle, surface_grain);
+        surface_roughness = wet_roughness(shine, puddle);
+        if (material_roughness >= 0.0) surface_streak *= 0.5 + material_roughness;
         surface_mirror = mirror_normal;
         surface_wet_mirror = true;
     }
@@ -763,8 +807,9 @@ vec3 evaluate_lighting(Surface s) {
         }
     }
     surface_irradiance = irradiance + ray_indirect;
-    vec3 gloss = shine > 0.0 ? wet_gloss(s, shine, puddle, mirror_normal) : vec3(0.0);
-    gloss = mix(gloss, ray_image * shine * mix(0.16, 0.48, puddle), ray_mirror);
+    float share = 0.0;
+    vec3 gloss = shine > 0.0 ? wet_gloss(s, shine, puddle, mirror_normal, share) : vec3(0.0);
+    gloss = mix(gloss, ray_image * share, ray_mirror);
     return s.albedo * surface_irradiance + shine_back(s, retro) + streak * (0.35 * streaks + 0.65 * puddle) +
            gloss;
 }

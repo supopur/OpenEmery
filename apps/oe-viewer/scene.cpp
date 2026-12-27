@@ -160,6 +160,7 @@ void load_daylight(AssetLoader& loader, const std::string& name, Scene& scene) {
     }
     scene.time_gradient = texture->image ? *texture->image : render::decode_texture(*texture->texture);
     scene.day_cycle = render::day_cycle(*scene.time_gradient);
+    scene.sun_cycle = render::sun_cycle(*scene.time_gradient);
 }
 
 // Model and lineup views with --time-of-day: the base game's common gradient.

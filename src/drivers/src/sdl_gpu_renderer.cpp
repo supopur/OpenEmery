@@ -39,6 +39,7 @@
 #include "gpu_lamps.hpp"
 #include "gpu_lights.hpp"
 #include "gpu_precip.hpp"
+#include "gpu_sky.hpp"
 #include "gpu_smaa.hpp"
 #include "gpu_ssr.hpp"
 #include "gpu_upscale.hpp"
@@ -374,21 +375,24 @@ struct ShadowTextures {
     std::uint32_t resolution = 0, dynamic_resolution = 0, levels = 0;
 };
 
-constexpr int kDrySurfaces = 2;
+// Which build of the surface shaders draws (shaders/lighting.glsl OE_PLAIN, OE_PHOTO): plain, everything
+// (ray tracing, material maps, a mod's shaders), or plain in the photographic style.
+constexpr int kPlainSurfaces = 0, kFullSurfaces = 1, kPhotoSurfaces = 2, kSurfaceSets = 3;
 
 // Everything that draws into the multisampled scene, except the object lights.
 struct ScenePipelines {
-    // The surface pipelines come twice: [0] plain, [1] with ray tracing, material maps and the photographic
-    // style (shaders/lighting.glsl OE_PLAIN), made when a frame first needs them.
-    SDL_GPUGraphicsPipeline* pipelines[2][kBucketCount] = {};
+    // By set of surface shaders; all but the plain ones are made when a frame first needs them.
+    SDL_GPUGraphicsPipeline* pipelines[kSurfaceSets][kBucketCount] = {};
     SDL_GPUGraphicsPipeline* prepass_pipelines[kBucketCount] = {}; // depth only; the alpha-tested discard
-    // Static, skinned opaque: depth equal, no write. [kDrySurfaces]: plain, without weather (OE_DRY).
-    SDL_GPUGraphicsPipeline* after_prepass_pipelines[3][2] = {};
-    SDL_GPUGraphicsPipeline* overlay_pipeline[2] = {};
-    SDL_GPUGraphicsPipeline* detail_pipeline[2] = {};
-    SDL_GPUGraphicsPipeline* water_pipeline[2] = {};
+    // Static, skinned opaque: depth equal, no write. `dry`: without weather (OE_DRY), not in the full set.
+    SDL_GPUGraphicsPipeline* after_prepass_pipelines[kSurfaceSets][2] = {};
+    SDL_GPUGraphicsPipeline* dry_pipelines[kSurfaceSets][2] = {};
+    SDL_GPUGraphicsPipeline* overlay_pipeline[kSurfaceSets] = {};
+    SDL_GPUGraphicsPipeline* detail_pipeline[kSurfaceSets] = {};
+    SDL_GPUGraphicsPipeline* water_pipeline[kSurfaceSets] = {};
     // The target highlight (D-131): static, skinned; blended over the scene's own surfaces.
     SDL_GPUGraphicsPipeline* highlight_pipelines[2] = {};
+    SDL_GPUGraphicsPipeline* sky_pipeline = nullptr; // where nothing was drawn
     void release(SDL_GPUDevice* device);
 };
 
@@ -403,8 +407,13 @@ void ScenePipelines::release(SDL_GPUDevice* device) {
         for (auto& p : set) drop(p);
     }
     for (auto& p : prepass_pipelines) drop(p);
+    drop(sky_pipeline);
     for (auto& set : after_prepass_pipelines) {
         for (auto& p : set) drop(p);
+    }
+    for (auto& set : dry_pipelines) {
+        for (auto& p : set)
+            drop(p);
     }
     for (auto& p : highlight_pipelines) drop(p);
     for (auto& p : overlay_pipeline) drop(p);
@@ -522,9 +531,9 @@ class SdlGpuRenderer final : public Renderer {
 
   private:
     SDL_GPUShader* make_shader(const shaders::ShaderCode& code, SDL_GPUShaderStage stage);
-    // surfaces 0: every pipeline, with the plain surface shaders; 1: the surface pipelines with the full ones.
-    Result<void> create_pipelines(int surfaces = 0);
-    bool wants_full_surfaces(const render::FrameParams& frame) const;
+    // kPlainSurfaces: every pipeline; the other sets: the surface pipelines only.
+    Result<void> create_pipelines(int surfaces = kPlainSurfaces);
+    int surfaces_for(const render::FrameParams& frame) const;
     Result<void> create_shadow_pipelines();
     // Makes the mesh, shadow, tone-mapping and interface pipelines again, with the current mod shaders.
     Result<void> rebuild_core_pipelines();
@@ -645,6 +654,8 @@ class SdlGpuRenderer final : public Renderer {
     GpuUpscale gpu_upscale_;
     float render_scale_ = 1;
     GpuSsr gpu_ssr_;
+    GpuSky gpu_sky_;
+    bool sky_ready_ = false; // this frame has a sky map
     bool fog_this_frame_ = false;
     float bloom_strength_ = 0;
     void record_lamp_heights(SDL_GPUCommandBuffer* cmd);
@@ -665,17 +676,17 @@ class SdlGpuRenderer final : public Renderer {
     };
     GroundTexture ground_grid_, slush_, water_mask_; // water_mask_: r 255 on water
     // The tiling noise and the rain-ring flipbook (render/weather_textures.hpp), made once.
-    SDL_GPUTexture* weather_noise_ = nullptr;
-    SDL_GPUTexture* ripple_atlas_ = nullptr;
+    SDL_GPUTexture* weather_maps_ = nullptr;
     bool weather_textures_tried_ = false;
     SDL_GPUSampler* weather_wrap_ = nullptr; // bilinear, repeating, no mips
     SDL_GPUTexture* make_static_texture(SDL_GPUCommandBuffer* cmd, const std::vector<std::uint8_t>& rgba,
-                                        std::uint32_t size);
+                                        std::uint32_t size, std::uint32_t layers);
     bool ground_any_wet_ = false, ground_any_snow_ = false, slush_any_ = false;
     void upload_ground_texture(SDL_GPUCommandBuffer* cmd, GroundTexture& t, std::uint32_t width,
                                std::uint32_t height, const std::uint8_t* r, const std::uint8_t* g,
                                bool& any_r, bool& any_g);
     void upload_ground(SDL_GPUCommandBuffer* cmd, const render::GroundWeatherFrame& ground);
+    SDL_GPUTextureSamplerBinding sky_binding() const;
     WaterUniforms water_{};
     SDL_GPUSampler* clamp_linear_ = nullptr;
     std::vector<DrawItem> glass_items_;
@@ -839,6 +850,7 @@ SdlGpuRenderer::~SdlGpuRenderer() {
         gpu_upscale_.release();
         gpu_smaa_.release();
         gpu_ssr_.release();
+        gpu_sky_.release();
         if (ray_buffer_) SDL_ReleaseGPUBuffer(device_, ray_buffer_);
         if (ray_dummy_) SDL_ReleaseGPUBuffer(device_, ray_dummy_);
         if (shadow_dummy_) {
@@ -879,7 +891,7 @@ SdlGpuRenderer::~SdlGpuRenderer() {
             }
         }
         for (auto* t : {wave_map_, terrain_heights_, particle_textures_, ui_picture_, ground_grid_.texture,
-                        slush_.texture, water_mask_.texture, weather_noise_, ripple_atlas_}) {
+                        slush_.texture, water_mask_.texture, weather_maps_}) {
             if (t) {
                 SDL_ReleaseGPUTexture(device_, t);
             }
@@ -1061,6 +1073,10 @@ Result<void> SdlGpuRenderer::init(const RendererConfig& config) {
         SDL_Log("Reflections are off: %s", r.error().message.c_str());
         gpu_ssr_.release();
     }
+    if (!gpu_sky_.create(device_, weather_wrap_)) {
+        SDL_Log("The sky is off: %s", SDL_GetError());
+        gpu_sky_.release();
+    }
     SDL_GPUTextureCreateInfo di{};
     di.type = SDL_GPU_TEXTURETYPE_2D_ARRAY;
     di.format = kShadowDynamicFormat;
@@ -1224,15 +1240,20 @@ SDL_GPUShader* SdlGpuRenderer::make_shader(const shaders::ShaderCode& code, SDL_
     return drivers::make_shader(device_, code, stage);
 }
 
-bool SdlGpuRenderer::wants_full_surfaces(const render::FrameParams& frame) const {
+int SdlGpuRenderer::surfaces_for(const render::FrameParams& frame) const {
     // A mod's shaders replace the full stages only.
-    return !mods_.set.stages.empty() || material_maps_used_ || frame.photographic || frame.ray_debug != 0 ||
-           (frame.ray_ao && ray_side_ != 0) ||
-           (frame.ray_texture < textures_.size() && textures_[frame.ray_texture]);
+    const bool full = !mods_.set.stages.empty() || material_maps_used_ || frame.ray_debug != 0 ||
+                      (frame.ray_ao && ray_side_ != 0) ||
+                      (frame.ray_texture < textures_.size() && textures_[frame.ray_texture]);
+    return full ? kFullSurfaces : frame.photographic ? kPhotoSurfaces : kPlainSurfaces;
 }
 
 Result<void> SdlGpuRenderer::create_pipelines(int surfaces) {
-    const bool full = surfaces != 0;
+    const bool full = surfaces == kFullSurfaces, base = surfaces == kPlainSurfaces;
+    const auto surface_shader = [&](const shaders::ShaderCode& all, const shaders::ShaderCode& plain,
+                                    const shaders::ShaderCode& photo) {
+        return make_shader(full ? all : base ? plain : photo, SDL_GPU_SHADERSTAGE_FRAGMENT);
+    };
     const SDL_GPUShaderFormat formats = SDL_GetGPUShaderFormats(device_);
     if (!(formats & (SDL_GPU_SHADERFORMAT_MSL | SDL_GPU_SHADERFORMAT_SPIRV))) {
         return make_error("the GPU backend takes neither SPIR-V nor MSL shaders");
@@ -1240,21 +1261,23 @@ Result<void> SdlGpuRenderer::create_pipelines(int surfaces) {
     SDL_GPUShader* mesh_vs = make_shader(shaders::kMeshVert, SDL_GPU_SHADERSTAGE_VERTEX);
     SDL_GPUShader* skinned_vs = make_shader(shaders::kSkinnedVert, SDL_GPU_SHADERSTAGE_VERTEX);
     SDL_GPUShader* opaque_fs =
-        make_shader(full ? shaders::kMeshFrag : shaders::kMeshPlainFrag, SDL_GPU_SHADERSTAGE_FRAGMENT);
-    SDL_GPUShader* dry_fs = full ? nullptr : make_shader(shaders::kMeshDryFrag, SDL_GPU_SHADERSTAGE_FRAGMENT);
+        surface_shader(shaders::kMeshFrag, shaders::kMeshPlainFrag, shaders::kMeshPhotoFrag);
+    SDL_GPUShader* dry_fs =
+        full ? nullptr
+             : surface_shader(shaders::kMeshFrag, shaders::kMeshDryFrag, shaders::kMeshPhotoDryFrag);
     SDL_GPUShader* alpha_fs =
-        make_shader(full ? shaders::kMeshAlphaFrag : shaders::kMeshAlphaPlainFrag, SDL_GPU_SHADERSTAGE_FRAGMENT);
+        surface_shader(shaders::kMeshAlphaFrag, shaders::kMeshAlphaPlainFrag, shaders::kMeshAlphaPhotoFrag);
     SDL_GPUShader* overlay_vs = make_shader(shaders::kOverlayVert, SDL_GPU_SHADERSTAGE_VERTEX);
-    SDL_GPUShader* overlay_fs =
-        make_shader(full ? shaders::kMeshOverlayFrag : shaders::kMeshOverlayPlainFrag, SDL_GPU_SHADERSTAGE_FRAGMENT);
+    SDL_GPUShader* overlay_fs = surface_shader(shaders::kMeshOverlayFrag, shaders::kMeshOverlayPlainFrag,
+                                               shaders::kMeshOverlayPhotoFrag);
     SDL_GPUShader* water_fs =
-        make_shader(full ? shaders::kWaterFrag : shaders::kWaterPlainFrag, SDL_GPU_SHADERSTAGE_FRAGMENT);
+        surface_shader(shaders::kWaterFrag, shaders::kWaterPlainFrag, shaders::kWaterPhotoFrag);
     SDL_GPUShader* detail_fs =
-        make_shader(full ? shaders::kDetailFrag : shaders::kDetailPlainFrag, SDL_GPU_SHADERSTAGE_FRAGMENT);
+        surface_shader(shaders::kDetailFrag, shaders::kDetailPlainFrag, shaders::kDetailPhotoFrag);
     SDL_GPUShader* depth_fs = make_shader(shaders::kDepthOnlyFrag, SDL_GPU_SHADERSTAGE_FRAGMENT);
     SDL_GPUShader* depth_alpha_fs = make_shader(shaders::kPrepassAlphaFrag, SDL_GPU_SHADERSTAGE_FRAGMENT);
     SDL_GPUShader* highlight_fs = make_shader(shaders::kTargetHighlightFrag, SDL_GPU_SHADERSTAGE_FRAGMENT);
-    if (!full && !fullscreen_vs_) {
+    if (base && !fullscreen_vs_) {
         fullscreen_vs_ = make_shader(shaders::kFullscreenVert, SDL_GPU_SHADERSTAGE_VERTEX);
         tonemap_fs_ = make_shader(shaders::kTonemapFrag, SDL_GPU_SHADERSTAGE_FRAGMENT);
         ui_vs_ = make_shader(shaders::kUiVert, SDL_GPU_SHADERSTAGE_VERTEX);
@@ -1389,7 +1412,7 @@ Result<void> SdlGpuRenderer::create_pipelines(int surfaces) {
         pi.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_GREATER_OR_EQUAL;
         pi.depth_stencil_state.enable_depth_write = true;
         for (int bucket : {kStaticOpaque + k, kStaticAlpha + k}) {
-            if (!full) {
+            if (base) {
                 pi.fragment_shader = bucket >= kStaticAlpha ? depth_alpha_fs : depth_fs;
                 scene_.prepass_pipelines[bucket] = create_graphics_pipeline(device_, &pi);
             }
@@ -1408,8 +1431,8 @@ Result<void> SdlGpuRenderer::create_pipelines(int surfaces) {
         }
         if (!full) {
             pi.fragment_shader = dry_fs;
-            scene_.after_prepass_pipelines[kDrySurfaces][k] = create_graphics_pipeline(device_, &pi);
-            if (!scene_.after_prepass_pipelines[kDrySurfaces][k]) {
+            scene_.dry_pipelines[surfaces][k] = create_graphics_pipeline(device_, &pi);
+            if (!scene_.dry_pipelines[surfaces][k]) {
                 return failed();
             }
         }
@@ -1458,7 +1481,7 @@ Result<void> SdlGpuRenderer::create_pipelines(int surfaces) {
     const SDL_GPUColorTargetDescription highlight_targets[3] = {premultiplied, dist_masked, reflect_masked};
     pi.target_info.color_target_descriptions = highlight_targets;
     pi.fragment_shader = highlight_fs;
-    for (int k = 0; k < 2 && !full; ++k) {
+    for (int k = 0; k < 2 && base; ++k) {
         const bool skinned = k == 1;
         pi.vertex_shader = skinned ? skinned_vs : mesh_vs;
         pi.vertex_input_state.vertex_buffer_descriptions = skinned ? skinned_buffers : buffers;
@@ -1470,10 +1493,25 @@ Result<void> SdlGpuRenderer::create_pipelines(int surfaces) {
             return failed();
         }
     }
+    if (base) {
+        SDL_GPUShader* sky_fs = make_shader(shaders::kSkyFrag, SDL_GPU_SHADERSTAGE_FRAGMENT);
+        const SDL_GPUColorTargetDescription sky_targets[3] = {color, dist_masked, reflect_masked};
+        pi.target_info.color_target_descriptions = sky_targets;
+        pi.vertex_shader = fullscreen_vs_;
+        pi.fragment_shader = sky_fs;
+        pi.vertex_input_state = {};
+        scene_.sky_pipeline = sky_fs ? create_graphics_pipeline(device_, &pi) : nullptr;
+        if (sky_fs) {
+            SDL_ReleaseGPUShader(device_, sky_fs);
+        }
+        if (!scene_.sky_pipeline) {
+            return failed();
+        }
+    }
     release();
     // With mod shaders the full set is drawn from the first frame: make it now, so that a refusal shows.
-    if (!full && !mods_.set.stages.empty()) {
-        return create_pipelines(1);
+    if (base && !mods_.set.stages.empty()) {
+        return create_pipelines(kFullSurfaces);
     }
     return {};
 }
@@ -1803,8 +1841,11 @@ Result<void> SdlGpuRenderer::set_msaa_samples(std::uint32_t requested) {
     std::array<SampleTargets, 2 + kViews> replacements{};
     auto build = [&]() -> Result<void> {
         if (auto r = create_pipelines(); !r) return r;
-        if (old.water_pipeline[1] && !scene_.water_pipeline[1]) {
-            if (auto r = create_pipelines(1); !r) return r;
+        for (int set = kFullSurfaces; set < kSurfaceSets; ++set) {
+            if (old.water_pipeline[set] && !scene_.water_pipeline[set]) {
+                if (auto r = create_pipelines(set); !r)
+                    return r;
+            }
         }
         for (std::size_t i = 0; i < targets.size(); ++i) {
             const auto& t = *targets[i];
@@ -3117,17 +3158,18 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
     upload_stream_textures(cmd);
     update_detail_sampler();
     // The full surface shaders cost GPU time even with their features off, so they are used only when needed.
-    int surfaces = wants_full_surfaces(frame) ? 1 : 0;
-    if (surfaces == 1 && !scene_.water_pipeline[1]) {
-        if (auto r = create_pipelines(1); !r) {
-            // A lazy full-surface build owns only index 1. Release partial results
+    const int surfaces = surfaces_for(frame);
+    if (!scene_.water_pipeline[surfaces]) {
+        if (auto r = create_pipelines(surfaces); !r) {
+            // A lazy build owns only its own set. Release partial results
             // before retrying, preserving the shared depth and highlight passes.
             ScenePipelines partial;
-            std::swap(partial.pipelines[1], scene_.pipelines[1]);
-            std::swap(partial.after_prepass_pipelines[1], scene_.after_prepass_pipelines[1]);
-            std::swap(partial.overlay_pipeline[1], scene_.overlay_pipeline[1]);
-            std::swap(partial.detail_pipeline[1], scene_.detail_pipeline[1]);
-            std::swap(partial.water_pipeline[1], scene_.water_pipeline[1]);
+            std::swap(partial.pipelines[surfaces], scene_.pipelines[surfaces]);
+            std::swap(partial.after_prepass_pipelines[surfaces], scene_.after_prepass_pipelines[surfaces]);
+            std::swap(partial.dry_pipelines[surfaces], scene_.dry_pipelines[surfaces]);
+            std::swap(partial.overlay_pipeline[surfaces], scene_.overlay_pipeline[surfaces]);
+            std::swap(partial.detail_pipeline[surfaces], scene_.detail_pipeline[surfaces]);
+            std::swap(partial.water_pipeline[surfaces], scene_.water_pipeline[surfaces]);
             partial.release(device_);
             return r;
         }
@@ -3172,6 +3214,12 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
         return r;
     }
     upload_ground(cmd, frame.ground);
+    const auto sky_image = [&](std::uint32_t texture) {
+        return texture < textures_.size() ? textures_[texture] : nullptr;
+    };
+    SDL_GPUTexture* const sky_images[2] = {sky_image(frame.sky.image_from), sky_image(frame.sky.image_to)};
+    sky_ready_ = gpu_sky_.update(cmd, frame.sky, sky_images, textures_[black_]);
+    stats_.sky_bytes = gpu_sky_.memory();
     const render::ParticleFrame* particles =
         frame.particles && frame.particles->particles > 0 && particle_pipeline_ ? frame.particles : nullptr;
     stats_.particle_draws = 0;
@@ -3432,6 +3480,7 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
     reflection_texture_ = frame.reflection_texture;
     burn_texture_ = frame.burn_texture;
     lu.reflect_flags[0] = frame.ssr.enabled ? frame.ssr.surfaces : 0u; // which surfaces write a reflectance
+    lu.hero_count[1] = sky_ready_ ? frame.sky.strength * frame.sky.reflection : 0.0f;
     if (const render::HeroFrame* h = frame.hero) {
         lu.hero_count[0] = static_cast<float>(h->count);
         std::copy(h->lights.begin(), h->lights.begin() + h->count, lu.hero);
@@ -3530,10 +3579,11 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
     // shader), which the pre-pass cannot know: alpha-tested surfaces are then tested and shaded at once.
     const bool prepass = depth_prepass_;
     const bool dry =
-        surfaces == 0 && lu.ground_flags[0] == 0 && lu.ground_flags[2] == 0 && frame.ground.rain <= 0 &&
+        surfaces != kFullSurfaces && lu.ground_flags[0] == 0 && lu.ground_flags[2] == 0 &&
+        frame.ground.rain <= 0 &&
         std::none_of(list.instances.begin(), list.instances.end(), [](const auto& i) { return i.snow > 0; });
     const auto in_prepass = [&](int bucket) {
-        return prepass && (surfaces == 0 || (bucket != kStaticAlpha && bucket != kSkinnedAlpha));
+        return prepass && (surfaces != kFullSurfaces || (bucket != kStaticAlpha && bucket != kSkinnedAlpha));
     };
     if (prepass) {
         for (int bucket : {kStaticOpaque, kSkinnedOpaque, kStaticAlpha, kSkinnedAlpha}) {
@@ -3566,15 +3616,26 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
         const bool skinned = bucket == kSkinnedOpaque || bucket == kSkinnedAlpha;
         const bool tested = bucket == kStaticAlpha || bucket == kSkinnedAlpha;
         SDL_BindGPUGraphicsPipeline(
-            pass, in_prepass(bucket)
-                      ? scene_.after_prepass_pipelines[dry ? kDrySurfaces : surfaces][skinned ? 1 : 0]
-                      : scene_.pipelines[surfaces][bucket]);
+            pass, in_prepass(bucket) ? (dry ? scene_.dry_pipelines
+                                            : scene_.after_prepass_pipelines)[surfaces][skinned ? 1 : 0]
+                                     : scene_.pipelines[surfaces][bucket]);
         push_frame();
         bind_shadow_maps(pass, shadows);
         if (skinned) {
             SDL_BindGPUVertexStorageBuffers(pass, 0, &bones_, 1);
         }
         draw_items(pass, cmd, items, true, !tested ? 0 : in_prepass(bucket) ? kMatteCutoff : kAlphaCutoff);
+    }
+
+    // The sky, on the pixels that are still empty. An orthographic camera sees none.
+    if (sky_ready_ && frame.projection.m[3][3] == 0) {
+        SDL_BindGPUGraphicsPipeline(pass, scene_.sky_pipeline);
+        const SDL_GPUTextureSamplerBinding map{gpu_sky_.map(), gpu_sky_.sampler()};
+        SDL_BindGPUFragmentSamplers(pass, 0, &map, 1);
+        const SkyUniforms sky = GpuSky::uniforms(frame.sky);
+        SDL_PushGPUFragmentUniformData(cmd, 0, &sky, sizeof(sky));
+        SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+        ++stats_.draws;
     }
 
     // Detail polygons, multiplied onto the surfaces; then overlays, layer by layer.
@@ -3622,6 +3683,8 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
         auto* atlas = ray_texture_ < textures_.size() ? textures_[ray_texture_] : nullptr;
         const SDL_GPUTextureSamplerBinding traced{atlas ? atlas : textures_[black_], clamp_linear_};
         SDL_BindGPUFragmentSamplers(pass, 6, &traced, 1);
+        const SDL_GPUTextureSamplerBinding mirrored = sky_binding();
+        SDL_BindGPUFragmentSamplers(pass, 9, &mirrored, 1);
         const std::uint32_t before = stats_.draws;
         draw_items(pass, cmd, water_items_, true, 0, -1, MapBindings::Water);
         stats_.water_draws = stats_.draws - before;
@@ -3682,7 +3745,10 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
     }
     // Reflections of the lit scene (fire and smoke included), added before the fog and the bloom.
     const bool reflections =
-        gpu_ssr_.run(cmd, {target.hdr, target.dist, target.reflect, target.width, target.height}, frame);
+        gpu_ssr_.run(cmd,
+                     {target.hdr, target.dist, target.reflect, target.width, target.height,
+                      sky_ready_ ? gpu_sky_.map() : nullptr, gpu_sky_.sampler(), lu.hero_count[1]},
+                     frame);
     stats_.ssr_bytes = reflections ? gpu_ssr_.memory() : 0;
     fog_this_frame_ = false;
     const bool beams = beacon_beams && lu.cluster_grid[3] != 0;
@@ -3829,16 +3895,17 @@ void SdlGpuRenderer::upload_ground_texture(SDL_GPUCommandBuffer* cmd, GroundText
     }
 }
 
-// A square RGBA8 texture that is filled once and never changes.
+// An array of square RGBA8 textures that is filled once and never changes.
 SDL_GPUTexture* SdlGpuRenderer::make_static_texture(SDL_GPUCommandBuffer* cmd,
-                                                    const std::vector<std::uint8_t>& rgba, std::uint32_t size) {
+                                                    const std::vector<std::uint8_t>& rgba, std::uint32_t size,
+                                                    std::uint32_t layers) {
     SDL_GPUTextureCreateInfo ci{};
-    ci.type = SDL_GPU_TEXTURETYPE_2D;
+    ci.type = SDL_GPU_TEXTURETYPE_2D_ARRAY;
     ci.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
     ci.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
     ci.width = size;
     ci.height = size;
-    ci.layer_count_or_depth = 1;
+    ci.layer_count_or_depth = layers;
     ci.num_levels = 1;
     SDL_GPUTexture* tex = SDL_CreateGPUTexture(device_, &ci);
     SDL_GPUTransferBufferCreateInfo ti{};
@@ -3858,14 +3925,18 @@ SDL_GPUTexture* SdlGpuRenderer::make_static_texture(SDL_GPUCommandBuffer* cmd,
     std::memcpy(p, rgba.data(), rgba.size());
     SDL_UnmapGPUTransferBuffer(device_, tb);
     SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
-    SDL_GPUTextureTransferInfo src{};
-    src.transfer_buffer = tb;
-    SDL_GPUTextureRegion dst{};
-    dst.texture = tex;
-    dst.w = size;
-    dst.h = size;
-    dst.d = 1;
-    SDL_UploadToGPUTexture(copy, &src, &dst, false);
+    for (std::uint32_t layer = 0; layer < layers; ++layer) {
+        SDL_GPUTextureTransferInfo src{};
+        src.transfer_buffer = tb;
+        src.offset = layer * size * size * 4;
+        SDL_GPUTextureRegion dst{};
+        dst.texture = tex;
+        dst.layer = layer;
+        dst.w = size;
+        dst.h = size;
+        dst.d = 1;
+        SDL_UploadToGPUTexture(copy, &src, &dst, false);
+    }
     SDL_EndGPUCopyPass(copy);
     SDL_ReleaseGPUTransferBuffer(device_, tb);
     return tex;
@@ -3874,8 +3945,21 @@ SDL_GPUTexture* SdlGpuRenderer::make_static_texture(SDL_GPUCommandBuffer* cmd,
 void SdlGpuRenderer::upload_ground(SDL_GPUCommandBuffer* cmd, const render::GroundWeatherFrame& ground) {
     if (!weather_textures_tried_) {
         weather_textures_tried_ = true;
-        weather_noise_ = make_static_texture(cmd, render::make_weather_noise(), render::kWeatherNoiseSize);
-        ripple_atlas_ = make_static_texture(cmd, render::make_ripple_rings(), render::kRippleTextureSize);
+        // One array, for the surface shaders have no texture slot to spare: the noise, twice a side to
+        // fill the rings' size, then the rings.
+        constexpr std::uint32_t kSide = render::kRippleTextureSize, kNoise = render::kWeatherNoiseSize;
+        static_assert(kSide == 2 * kNoise);
+        const std::vector<std::uint8_t> noise = render::make_weather_noise(),
+                                        rings = render::make_ripple_rings();
+        std::vector<std::uint8_t> both(std::size_t{kSide} * kSide * 8);
+        for (std::size_t y = 0; y < kSide; ++y) {
+            for (std::size_t half = 0; half < 2; ++half) {
+                std::copy_n(noise.begin() + static_cast<std::ptrdiff_t>(y % kNoise * kNoise * 4), kNoise * 4,
+                            both.begin() + static_cast<std::ptrdiff_t>((y * kSide + half * kNoise) * 4));
+            }
+        }
+        std::copy(rings.begin(), rings.end(), both.begin() + static_cast<std::ptrdiff_t>(both.size() / 2));
+        weather_maps_ = make_static_texture(cmd, both, kSide, 2);
     }
     const bool grid = ground.wet && ground.width > 0 && ground.height > 0;
     upload_ground_texture(cmd, ground_grid_, grid ? ground.width : 0, grid ? ground.height : 0,
@@ -3897,6 +3981,11 @@ void SdlGpuRenderer::upload_ground(SDL_GPUCommandBuffer* cmd, const render::Grou
     }
 }
 
+SDL_GPUTextureSamplerBinding SdlGpuRenderer::sky_binding() const {
+    return sky_ready_ ? SDL_GPUTextureSamplerBinding{gpu_sky_.map(), gpu_sky_.sampler()}
+                      : SDL_GPUTextureSamplerBinding{textures_[black_], clamp_linear_};
+}
+
 void SdlGpuRenderer::bind_shadow_maps(SDL_GPURenderPass* pass, const render::ShadowFrame* shadows) {
     if (shadows) {
         const SDL_GPUTextureSamplerBinding maps[3] = {{shadow_.cache[shadows->current_set & 1], shadow_wrap_},
@@ -3912,12 +4001,12 @@ void SdlGpuRenderer::bind_shadow_maps(SDL_GPURenderPass* pass, const render::Sha
     const SDL_GPUTextureSamplerBinding atlases[2] = {{hero_atlas_, shadow_clamp_},
                                                      {vehicle_atlas_, shadow_clamp_}};
     SDL_BindGPUFragmentSamplers(pass, 6, atlases, 2);
-    if (ground_grid_.texture && slush_.texture && water_mask_.texture && weather_noise_ && ripple_atlas_) {
+    if (ground_grid_.texture && slush_.texture && water_mask_.texture && weather_maps_) {
         const SDL_GPUTextureSamplerBinding ground[5] = {{ground_grid_.texture, clamp_linear_},
                                                         {slush_.texture, clamp_linear_},
                                                         {water_mask_.texture, clamp_linear_},
-                                                        {weather_noise_, weather_wrap_},
-                                                        {ripple_atlas_, weather_wrap_}};
+                                                        {weather_maps_, weather_wrap_},
+                                                        sky_binding()};
         SDL_BindGPUFragmentSamplers(pass, 8, ground, 5);
     }
     // Burn damage; the material's surface map (slot 14) is bound per draw.

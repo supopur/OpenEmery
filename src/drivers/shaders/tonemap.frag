@@ -85,17 +85,24 @@ float contact_visibility(vec2 uv) {
     return 1.0 - AO_STRENGTH * occlusion * (1.0 - smoothstep(AO_FADE_NEAR, AO_FADE_FAR, depth));
 }
 
+// A camera's response: middle grey (0.18) a little lifted, a soft toe, and a long shoulder that
+// reaches white at CAMERA_WHITE. Each channel bends by itself, so bright light fades towards white as
+// on film; part of the hue is kept, for the coloured lamps of vehicles.
+#define CAMERA_CONTRAST 1.18
+#define CAMERA_WHITE 6.0
+#define CAMERA_GREY 0.20 // what middle grey becomes
 vec3 photographic_curve(vec3 c) {
-    // Smooth display shoulder with a soft black toe. Keep saturated
-    // emergency lamps coloured as they cross the display white point.
+    const float white = pow(CAMERA_WHITE, CAMERA_CONTRAST);
+    const float grey = pow(0.18, CAMERA_CONTRAST);
+    // Solved for camera(0.18) = CAMERA_GREY.
+    const float bend = grey * white * (1.0 - CAMERA_GREY) / (CAMERA_GREY * white - grey);
     c = max(c, vec3(0.0));
-    float y = dot(c, vec3(0.2126, 0.7152, 0.0722));
-    c = mix(vec3(y), c, 0.94);
-    vec3 x = c * (1.23 - 0.23 * smoothstep(0.0, 0.09, y) + 0.23 * smoothstep(0.09, 0.30, y));
-    vec3 film = x * (1.58 * x + 0.52) / (x * (1.58 * x + 0.77) + 0.56);
-    float peak = max(x.r, max(x.g, x.b));
-    vec3 saturated = x * (max(film.r, max(film.g, film.b)) / max(peak, 0.0001));
-    return mix(film, saturated, 0.48 * smoothstep(0.65, 2.8, peak));
+    c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 0.92);
+    vec3 x = pow(c, vec3(CAMERA_CONTRAST));
+    vec3 film = x / (x + bend) * ((white + bend) / white);
+    float peak = max(c.r, max(c.g, c.b));
+    vec3 hue = c * (max(film.r, max(film.g, film.b)) / max(peak, 0.0001));
+    return clamp(mix(film, hue, 0.25 + 0.30 * smoothstep(1.0, 4.0, peak)), 0.0, 1.0);
 }
 
 void main() {

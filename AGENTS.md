@@ -131,7 +131,7 @@ command lists (prototypes holding it make the run refuse; scripts and strings on
 Self-test: `python3 -I tests/tools/test_rename_commands.py`.
 | [docs/formats/](docs/formats/README.md) | One file per original file format, and our own mod shader pack ([oes.md](docs/formats/oes.md)) |
 | [docs/modding/graphics.md](docs/modding/graphics.md), [docs/modding/materials.md](docs/modding/materials.md) | What modders can change about the picture: their own shaders (D-155) and material maps |
-| [docs/modding/look.md](docs/modding/look.md) | Light and colour per mod and map (`look.toml`): format, every setting, live editing |
+| [docs/modding/look.md](docs/modding/look.md) | Light, colour and sky per mod and map (`look.toml`): format, every setting, sky pictures, live editing |
 | `examples/` | Small example mods (CC0 or our own content only) |
 | [docs/modding/ground-texture.md](docs/modding/ground-texture.md) | A sharper map floor: `oe-tool floor-import`, the native floor folder beside a legacy `.eft` (D-127) |
 | `tools/` | Research scripts (Python) used to study formats |
@@ -253,6 +253,7 @@ window, let the viewer write a screenshot and open the PNG:
 ```bash
 ./build/dev/apps/oe-viewer/oe-viewer --screenshot out.png "reference/game/911 - First Responders" "mod:Maps/m05.e4m"
 ```
+`--style classic|photographic` and `--colour photoreal|cinematic|film|warm|cold|vivid` pick the look (docs/modding/look.md "Presets"); `--sky off|low|medium|high` the sky (docs/presentation.md "Sky").
 `--graphics low|medium|high|ultra|saved` picks the graphics tier and the single-field flags change one
 field of it (docs/presentation.md "Graphics settings"); `--render-scale 0.5..1` draws the scene smaller and enlarges it. Measure with `--benchmark <seconds>` (`--pipelined`: the processor prepares the next frame while the GPU draws, as in a window; Release build, a map, vsync off: frame times,
 1% low, CPU time, draw calls, triangles, heap allocations per frame), and check that

@@ -1,0 +1,13 @@
+# The standard sky (CC0): what clouds, sun and stars become in the weather. It lies under every look in
+# both scene styles; a mod's OpenEmery/look.toml and a map's <map>.look.toml change it setting by
+# setting. The clear sky is the settings' defaults. docs/modding/look.md "[sky]" explains each.
+version = 1
+
+[rain]
+sky = { cloud_cover = 0.97, cloud_density = 1.6, cloud_detail = 0.35, cirrus = 0.0, haze = 3.0, stars = 0.0, brightness = 0.9 }
+
+[storm]
+sky = { cloud_cover = 1.0, cloud_density = 3.0, cloud_detail = 0.6, cirrus = 0.0, haze = 3.5, stars = 0.0, brightness = 0.7, cloud_shade = [0.72, 0.78, 0.88] }
+
+[snow]
+sky = { cloud_cover = 1.0, cloud_density = 1.0, cloud_detail = 0.15, cirrus = 0.0, haze = 4.0, stars = 0.0, brightness = 1.1 }

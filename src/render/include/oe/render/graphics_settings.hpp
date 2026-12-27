@@ -11,8 +11,9 @@
 #include "oe/render/combat.hpp"
 #include "oe/render/fire.hpp"
 #include "oe/render/mesh_lod.hpp"
-#include "oe/render/shadows.hpp"
 #include "oe/render/ray_ao.hpp"
+#include "oe/render/shadows.hpp"
+#include "oe/render/sky.hpp"
 #include "oe/render/smaa.hpp"
 #include "oe/render/ssr.hpp"
 #include "oe/render/water.hpp"
@@ -103,8 +104,8 @@ struct PrecipitationSettings {
     float density = 1.0f;     // share of the full particle count, 0..1
     std::uint32_t max_particles = 49152; // flakes per 65536 m^3 at full snow (65536 = 1 a m^3; heavy snow at Ultra)
     bool splashes = true;     // rain splashes on the ground and roofs
-    // High and Ultra (D-159): thin streaks of drops of every size lit by all lamps, crowns and spray where
-    // they hit, rings and run-off on what they wet, and the grey veil of the rain over the distance.
+    // High and Ultra (D-159): thin streaks of drops of every size lit by all lamps, rings and run-off on
+    // what they wet, and the grey veil of the rain over the distance. It draws no splashes.
     bool detailed_rain = true;
     // Far rain and snow: a full-screen pass of world-fixed streaks in this many depth bands (18 m to
     // about 300 m from the eye), so it falls over the whole view, not only around the focus. 0 off.
@@ -138,6 +139,11 @@ struct ReflectionSettings {
     bool car_paint = true;             // glossy vehicle materials
 };
 
+// The sky (render/sky.hpp): the size of its map and the samples through its clouds. Off: a plain gradient.
+struct SkySettings {
+    SkyQuality quality = SkyQuality::Medium;
+};
+
 // The target highlight (D-131, render/target_highlight.hpp): while a command that wants a target is
 // picked, what it could be used on pulses blue. An interface aid, the same at every tier.
 struct TargetHighlightSettings {
@@ -147,9 +153,16 @@ struct TargetHighlightSettings {
 
 enum class SceneStyle : std::uint8_t { Classic, Photographic };
 
+// Colour presets a player lays over any mod (docs/modding/look.md "Presets"). The names are the files
+// of data/engine/OpenEmery/Looks; Off shows the picture as the mod and the scene style have it.
+enum class LookPreset : std::uint8_t { Off, Photoreal, Cinematic, Film, Warm, Cold, Vivid };
+inline constexpr const char* kLookPresetNames[] = {"off",  "photoreal", "cinematic", "film",
+                                                   "warm", "cold",      "vivid"};
+
 struct GraphicsSettings {
     SceneStyle style = SceneStyle::Classic;
     bool mod_shaders = false;
+    LookPreset look_preset = LookPreset::Off;
     bool looks = true; // light and colour from look.toml files (docs/modding/look.md)
     GraphicsTier tier = GraphicsTier::High; // the last tier applied; fields may differ (Custom)
     MeshLodThresholds mesh_detail;
@@ -164,6 +177,7 @@ struct GraphicsSettings {
     GroundWeatherSettings ground_weather;
     StormSettings storm;
     ReflectionSettings reflections;
+    SkySettings sky;
     RaySettings rays;
     bool vehicle_mesh_picking = true; // off uses only the vehicle bounding box
     TargetHighlightSettings target_highlight;
@@ -195,11 +209,17 @@ struct GraphicsField {
 
 // The heading of a group of fields in settings menus; a group not named here shows its key.
 constexpr const char* graphics_group_title(const char* group) {
-    constexpr const char* kTitles[][2] = {{"resolution", "Resolution"}, {"anti_aliasing", "Edges"},
-                                          {"appearance", "Appearance"}, {"ray_tracing", "Ray tracing"},
-                                          {"shadows", "Shadows"},       {"lights", "Lights"},
-                                          {"water", "Water"},           {"fire", "Fire"},
-                                          {"picking", "Picking"},       {"night_windows", "Night windows"}};
+    constexpr const char* kTitles[][2] = {{"resolution", "Resolution"},
+                                          {"anti_aliasing", "Edges"},
+                                          {"appearance", "Appearance"},
+                                          {"ray_tracing", "Ray tracing"},
+                                          {"shadows", "Shadows"},
+                                          {"lights", "Lights"},
+                                          {"water", "Water"},
+                                          {"fire", "Fire"},
+                                          {"sky", "Sky"},
+                                          {"picking", "Picking"},
+                                          {"night_windows", "Night windows"}};
     for (const auto& t : kTitles) {
         if (std::string_view(t[0]) == group) return t[1];
     }
@@ -208,10 +228,22 @@ constexpr const char* graphics_group_title(const char* group) {
 
 // How menus show a choice's value: the names of `visit_graphics_fields` are the keys of saved files.
 constexpr const char* graphics_choice_title(const char* name) {
-    constexpr const char* kTitles[][2] = {
-        {"off", "Off"},       {"low", "Low"},         {"medium", "Medium"}, {"high", "High"}, {"all", "All"},
-        {"sidecar", "Sidecar"}, {"classic", "Classic"}, {"photographic", "Photographic"},
-        {"cpu", "CPU"},       {"gpu", "GPU"}};
+    constexpr const char* kTitles[][2] = {{"off", "Off"},
+                                          {"low", "Low"},
+                                          {"medium", "Medium"},
+                                          {"high", "High"},
+                                          {"all", "All"},
+                                          {"sidecar", "Sidecar"},
+                                          {"classic", "Classic"},
+                                          {"photographic", "Photographic"},
+                                          {"photoreal", "Photorealistic"},
+                                          {"cinematic", "Cinematic"},
+                                          {"film", "Film"},
+                                          {"warm", "Warm"},
+                                          {"cold", "Cold"},
+                                          {"vivid", "Vivid"},
+                                          {"cpu", "CPU"},
+                                          {"gpu", "GPU"}};
     for (const auto& t : kTitles) {
         if (std::string_view(t[0]) == name) return t[1];
     }
@@ -236,6 +268,9 @@ template <class S, class V> void visit_graphics_fields(S& s, V&& v) {
     v.choice({"appearance", "style", "Scene style",
               "Built-in lighting. Mod shaders can replace it when enabled."},
              s.style, std::span<const char* const>(kStyles));
+    v.choice({"appearance", "colour_preset", "Colour preset",
+              "Colours and light over any mod. Photorealistic calms the loud colours of old mods."},
+             s.look_preset, std::span<const char* const>(kLookPresetNames));
     v.flag({"appearance", "mod_shaders", "Allow mod shaders",
             "Run GPU code from mods. Each mod is also trusted on its own."}, s.mod_shaders);
     v.flag({"appearance", "looks", "Light and colour",
@@ -303,6 +338,10 @@ template <class S, class V> void visit_graphics_fields(S& s, V&& v) {
             "Lamps streak on wet ground. The wetness is weather (--wet)."},
            s.lights.wet_roads);
 
+    static constexpr const char* kSkies[] = {"off", "low", "medium", "high"};
+    v.choice({"sky", "quality", "Sky",
+              "Sun, moon, stars and clouds, behind the scene and in reflections (--sky)."},
+             s.sky.quality, std::span<const char* const>(kSkies));
     v.choice({"water", "quality", "Water", "--water"}, s.water.quality, levels);
 
     v.choice({"fire", "quality", "Fire effects", "Fire, smoke and explosions (--fire)."}, s.fire.quality,
@@ -334,11 +373,11 @@ template <class S, class V> void visit_graphics_fields(S& s, V&& v) {
            s.precipitation.density, 0.0f, 1.0f);
     v.whole({"precipitation", "max_particles", "Max drops", "Flakes per 65536 cubic metres at full snow (65536: one a cubic metre)."},
             s.precipitation.max_particles, 1024u, 262144u);
-    v.flag({"precipitation", "splashes", "Splashes", "Rain splashes on the ground and roofs."},
+    v.flag({"precipitation", "splashes", "Splashes",
+            "Rain splashes on the ground and roofs (not with detailed rain)."},
            s.precipitation.splashes);
     v.flag({"precipitation", "detailed_rain", "Detailed rain",
-            "Fine streaks lit by every lamp, splash crowns with spray, rings on wet ground, drifting veils "
-            "of rain."},
+            "Fine streaks lit by every lamp, rings on wet ground, drifting veils of rain."},
            s.precipitation.detailed_rain);
     v.whole({"precipitation", "far_layers", "Far layers",
              "Depth bands of distant rain and snow over the whole view (one cheap full-screen pass); 0 off."},

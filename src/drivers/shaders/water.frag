@@ -18,7 +18,8 @@
 layout(set = 2, binding = 6) uniform sampler2D traced_light;
 layout(set = 2, binding = 7) uniform sampler2D surface_map;
 layout(set = 2, binding = 8) uniform sampler2D response_map;
-#define CLUSTER_STORAGE 9
+#define SKY_MAP 9
+#define CLUSTER_STORAGE 10
 #include "ssr_normal.glsl"
 #include "lighting.glsl"
 
@@ -125,7 +126,7 @@ void main() {
     float fresnel = schlick(f0, n_dot_v);
     vec3 r = reflect(-to_eye, waves);
     r.z = abs(r.z);
-    vec3 sky = mix(sky_radiance(r), ray_image, ray_mirror);
+    vec3 sky = mix(sky_radiance(r, rough), ray_image, ray_mirror);
 
     vec3 rgb = (1.0 - fresnel) * inscatter + fresnel * sky + min(specular, vec3(60.0));
     float alpha = (1.0 - fresnel) * body_alpha + fresnel;

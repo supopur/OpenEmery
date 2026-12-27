@@ -100,7 +100,9 @@ TEST_CASE("graphics settings are Custom when a field differs from the tier") {
         // What no preset chooses is kept by one and does not make it custom.
         g.rays.mode = RayMode::Cpu;
         g.style = SceneStyle::Photographic;
+        g.look_preset = LookPreset::Film;
         CHECK_FALSE(g.is_custom());
+        CHECK(g.with_tier(GraphicsTier::Low).look_preset == LookPreset::Film);
         CHECK(g.with_tier(GraphicsTier::Low).rays == g.rays);
         CHECK(g.with_tier(GraphicsTier::Low).style == g.style);
         g = GraphicsSettings::for_tier(tier);
@@ -113,6 +115,7 @@ TEST_CASE("graphics settings are Custom when a field differs from the tier") {
 TEST_CASE("graphics settings survive a TOML round trip, byte for byte") {
     GraphicsSettings custom = GraphicsSettings::for_tier(GraphicsTier::Medium);
     custom.style = SceneStyle::Photographic;
+    custom.look_preset = LookPreset::Photoreal;
     custom.mod_shaders = true;
     custom.rays = {RayMode::Gpu, RayQuality::High, false, true, false, false, false};
     custom.lights.bloom = 1.25f;
@@ -137,6 +140,7 @@ TEST_CASE("graphics settings survive a TOML round trip, byte for byte") {
     const GraphicsSettingsFile back = read_ok(write_graphics_settings(custom));
     CHECK(back.settings.tier == GraphicsTier::Medium);
     CHECK(back.settings.style == custom.style);
+    CHECK(back.settings.look_preset == custom.look_preset);
     CHECK(back.settings.mod_shaders);
     CHECK(back.settings.rays == custom.rays);
     CHECK(back.settings.lights.bloom == 1.25f);

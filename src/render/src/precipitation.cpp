@@ -5,7 +5,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <iterator>
 
 namespace oe::render {
 
@@ -246,28 +245,11 @@ PrecipFrame build_precip_frame(const PrecipitationSettings& settings, const Prec
     }
     out.rain_instances = rain_first;
     out.snow_instances = snow_first;
-    if (settings.splashes && out.rain_instances > 0 && !out.orthographic) {
+    // Detailed rain has none: its drops show in the rings on wet ground (lighting.glsl).
+    if (settings.splashes && out.rain_instances > 0 && !out.detailed && !out.orthographic) {
         out.splash_cell = kSplashCellMetres * kM;
         out.splash_chance = kSplashChance * rain * std::min(settings.density, 1.0f);
-        out.splash_side = kSplashCellsPerSide;
-        std::uint32_t slots = kSplashSlots;
-        if (out.detailed) {
-            std::size_t step = 0;
-            while (step < std::size(kDetailedSplashCellReach) &&
-                   length(frame.eye - focus) > kDetailedSplashCellReach[step] * kM) {
-                ++step;
-            }
-            out.splash_cell = kDetailedSplashCellMetres[step] * kM;
-            out.splash_side = kDetailedSplashCellsPerSide;
-            out.splash_seconds = kDetailedSplashSeconds;
-            out.splash_size = kDetailedSplashSize;
-            out.splash_alpha = 1.0f;
-            slots =
-                std::clamp(static_cast<std::uint32_t>(static_cast<float>(kDetailedSplashSlots) *
-                                                      static_cast<float>(settings.max_particles) / 49152.0f),
-                           4u, 40u);
-        }
-        out.splash_instances = out.splash_side * out.splash_side * slots;
+        out.splash_instances = kSplashCellsPerSide * kSplashCellsPerSide * kSplashSlots;
     }
 
     // Light: the sun and the sky as the frame has them (as FireEffects::set_sky), then the nearest

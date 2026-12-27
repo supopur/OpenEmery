@@ -3,6 +3,47 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-162 — 2026-12-27 — A computed sky in a small map, open to mods in `look.toml`
+
+The background was one colour. The sky is now computed (air, sun, moon, stars, marched clouds) into a map
+that is renewed a strip per frame, shown behind the scene and mirrored by wet ground, water, glass and paint
+([presentation.md](presentation.md) "Sky"). Mods, maps, weather and scripts set it through a `[sky]` group of
+`look.toml` ([modding/look.md](modding/look.md)) and can bring panoramas. Its brightness and hours follow
+the map's time gradient, so old mods need nothing. It costs about 0.3 ms on High on a GTX 1070.
+
+- **By default the classic style keeps its light** (`sky.light` 0); the photographic one takes 0.6 of the
+  sky's colour.
+- **Shadows do not follow the sun:** the shadow cache is static (D-016), so the sun keeps the map's azimuth.
+- **Rejected:** shipping HDRIs as the standard sky (one hour and weather each, 6 MB a piece, horizons with
+  foreign buildings; they stay possible for mods); marching clouds per screen pixel (many times the cost, and
+  reflections would need it again); a cube map (six passes, half of it under the ground); `.exr` (a new
+  dependency for what `.hdr` does).
+- The mod shader interface is version 4: the surface shaders have a sky map at sampler 12, water at 9.
+
+## D-161 — 2026-12-27 — A camera-like photographic look and colour presets for players
+
+**Decision.** The photographic style gets a new display curve and a brighter engine look with filled
+shadows, less haze and less sharpening. Three new look settings do what old mods need: `light.natural`
+(less colour cast in the map's time-of-day light), `grade.calm` and `grade.foliage`. Players choose a
+colour preset over any mod ([modding/look.md](modding/look.md#presets)); it is a look file, off by default,
+and wins over the mod's files, since the player chose it. The style also gets surface shaders of its own
+without ray tracing and material maps: 41 to 97 fps at High on a GTX 1070
+([performance.md](performance.md) "Scene style and colour presets").
+
+**Rejected.** Presets as lookup-table images: they cannot change sun, sky or exposure, which is most of the
+difference, and nobody can review them. The three settings cost a few instructions in the tone pass
+instead. Presets under the mod's files: on a mod with its own look, choosing one would seem to do nothing.
+
+## D-160 — 2026-12-27 — Wet ground is not a mirror, and detailed rain has no splash crowns
+
+**Decision.** Wet roads and puddles reflect less and more roughly: lower reflectance, a Fresnel term that
+roughness dampens, images smeared along the line of sight, small waves on puddles
+([presentation.md](presentation.md) "Reflections"). With detailed rain the splash crowns of D-159 are gone:
+the rings alone show the drops, and the two did not blend. The simple look keeps its splashes.
+
+**Rejected.** Crowns only at High: the same clash there. More trace samples in place of the smear: the
+trace is the expensive pass, the smear is seven reads on wet pixels only.
+
 ## D-159 — 2026-12-27 — Detailed rain on High and Ultra
 
 **Decision.** Low and Medium keep the cheap rain. High and Ultra get a second look

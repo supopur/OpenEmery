@@ -1,0 +1,33 @@
+# OpenEmery colour preset "film" (CC0): faded blacks, soft colours and fine grain of an old photo
+# Players pick it in the graphics settings; it lies over the mod's and map's look files, in both scene
+# styles. docs/modding/look.md "Presets".
+version = 1
+
+[tone]
+curve = "photographic"
+white_point = 1.03
+[exposure]
+auto = 0.7
+key = 1.25
+max = 1.2
+[light]
+sky_strength = 1.35
+natural = 0.4
+[grade]
+calm = 0.5
+foliage = 0.7
+saturation = 0.84
+contrast = 0.97
+lift = [0.035, 0.032, 0.04]
+shadow_tint = [0.98, 1.0, 1.03]
+highlight_tint = [1.05, 1.0, 0.9]
+[lens]
+vignette = 0.2
+grain = 0.035
+
+[rain]
+exposure = { bias = -0.55 }
+[storm]
+exposure = { bias = -0.8 }
+[snow]
+exposure = { bias = -0.7 }
