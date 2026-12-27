@@ -447,8 +447,8 @@ bool Simulation::apply_mission(const CommandMessage& msg) {
                     mission_.restore_height_limits = true;
                     mission_.saved_min_z = camera_min_z_;
                     mission_.saved_max_z = camera_max_z_;
-                    camera_min_z_ = 100;
-                    camera_max_z_ = 100000;
+                    camera_min_z_ = 100.0f;
+                    camera_max_z_ = 100000.0f;
                 }
             }
             mission_.status.cutscene = scene->running;

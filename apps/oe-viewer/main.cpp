@@ -218,7 +218,8 @@ options:
   --fire-test-event <kind> with --fire-test: trigger an event (explosion, flareup, arc)
   --options                the options menu with the mods' settings (oeconfig.toml) first;
                            OK saves them for this user, then loading goes on
-  --lan-host               host a four-player LAN game (implies --sim)
+)"
+R"(  --lan-host               host a four-player LAN game (implies --sim)
   --port <1..65535>        host TCP port (default 42140)
   --no-discovery           host for direct IP only, skip LAN advertisement
   --ban-ip <address>       block an IP on the host (repeatable)

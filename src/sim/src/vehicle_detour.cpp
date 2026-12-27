@@ -640,7 +640,7 @@ bool Simulation::search_recovery(Mover& m, PathPlan* plan, const PlanView& view,
     // preference for its initial route and the full footprint checks in both searches.
     const bool bypass = view.player_unit && !m.chasing;
     const float ground_cost = bypass ? 1.25f : kOffRoadCost;
-    request.kerb_cost = bypass ? 100 : 600;
+    request.kerb_cost = bypass ? 100.0f : 600.0f;
     request.sweep = [&](Vec3 a, float ha, Vec3 b, float hb) { return step_free(m, a, ha, b, hb, view); };
     request.ground = [&](Vec3 position, float heading, bool& on_road) {
         if (!pose_free(m, position, heading, view)) {

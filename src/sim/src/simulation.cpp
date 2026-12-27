@@ -2830,7 +2830,8 @@ void Simulation::apply(const CommandMessage& msg) {
                         }
                     }
                 }
-            } else if constexpr (std::is_same_v<T, cmd::SetChildEnabled>) {
+            }
+            if constexpr (std::is_same_v<T, cmd::SetChildEnabled>) {
                 if (check(c.object)) {
                     const model::UnitPrototype* u = unit(c.object);
                     const std::string key = lower_ascii(c.child);
@@ -6892,7 +6893,7 @@ void Simulation::cross_house(Mover& m, Action& a) {
         const auto it = doors.find(d->id);
         const bool locked = it != doors.end() && it->second.second;
         if (locked && entering) return fail(); // from inside, a locked door still lets people out
-        const float gap = entering ? 60 : -60;
+        const float gap = entering ? 60.0f : -60.0f;
         const auto start = house_door_point(house, d->id, gap);
         const auto end = house_door_point(house, d->id, -gap);
         if (!start || !end) return entering ? fail() : leave_at_once();

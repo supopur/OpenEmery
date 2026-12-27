@@ -640,8 +640,12 @@ template <class IO> void object(IO& io, MapObject& o) {
         }
         io.lstr16(o.path);
         // Older native imports stored the empty middle string as six opaque bytes.
-        if (!IO::kReading && o.extra.find("vehicle_str2") == nullptr) {
-            x_bytes(io, o.extra, "vehicle_b", 6);
+        if constexpr (!IO::kReading) {
+            if (o.extra.find("vehicle_str2") == nullptr) {
+                x_bytes(io, o.extra, "vehicle_b", 6);
+            } else {
+                x_lstr16(io, o.extra, "vehicle_str2");
+            }
         } else {
             x_lstr16(io, o.extra, "vehicle_str2");
         }
@@ -1048,9 +1052,14 @@ template <class IO> void map_layout(IO& io, Map& m) {
         optional_polygon(io, e.area);
         if (vover < 0x104) {
             x_bytes(io, e.extra, "tail", 2);
-        } else if (!IO::kReading && e.extra.find("tail")) {
-            // Older native imports kept the prefix and empty string together.
-            x_bytes(io, e.extra, "tail", 8);
+        } else if constexpr (!IO::kReading) {
+            if (e.extra.find("tail")) {
+                // Older native imports kept the prefix and empty string together.
+                x_bytes(io, e.extra, "tail", 8);
+            } else {
+                x_bytes(io, e.extra, "tail_prefix", 3);
+                x_lstr8(io, e.extra, "tail_name");
+            }
         } else {
             x_bytes(io, e.extra, "tail_prefix", 3);
             x_lstr8(io, e.extra, "tail_name");

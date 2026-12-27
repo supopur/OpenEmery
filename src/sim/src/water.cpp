@@ -675,7 +675,7 @@ bool Simulation::supply_attack(Mover& m, Action& a, bool walking) {
     Nozzle nozzle{stream.rating, nominal_bar, 0, hand};
     if (hand) {
         const float distance = distance_xy(at, point) * scale;
-        nozzle.spread = distance < throw_metres(HoseSize::C, nominal_bar, 30) ? 30 : 0;
+        nozzle.spread = distance < throw_metres(HoseSize::C, nominal_bar, 30) ? 30.0f : 0.0f;
         const float ratio = distance / throw_metres(HoseSize::C, nominal_bar, nozzle.spread);
         nozzle.bar = std::clamp(nominal_bar * ratio * ratio * 1.25f, 2.f, nominal_bar);
         nozzle.litres_per_minute *= std::sqrt(nozzle.bar / nominal_bar);
