@@ -37,6 +37,12 @@ constexpr double kHeightScale = 16.0;
 constexpr float kTerrainSpacing = 64.0f;
 constexpr std::uint32_t kMaxTerrainSide = 4096;
 constexpr std::size_t kCellGridSize = 256 * 256;
+// Maps expanded by E4M+, twice as long on each side (docs/formats/e4m.md "E4M+ expanded maps"). The
+// file has no mark for it besides these sizes.
+constexpr std::uint32_t kExpandedTerrainSide = 1025;
+constexpr std::size_t kExpandedCellGridSize = 512 * 512;
+constexpr std::uint32_t kExpandedFloorSide = 32; // tiles, and chunks, along each side
+constexpr std::size_t kEftTableSize = 256;       // in both sizes
 
 constexpr std::uint32_t kEftTileSide = 512;
 constexpr std::size_t kEftTileBytes = std::size_t{kEftTileSide / 4} * (kEftTileSide / 4) * 8;
@@ -1265,7 +1271,9 @@ template <class IO> void map_layout(IO& io, Map& m) {
     section(io, m, MapEntityKind::Decal, [&](MapEntity& e) { decal(io, e); });
 
     x_bytes(io, m.extra, "environment", 125);
-    io.bytes(m.cell_grid, kCellGridSize);
+    const bool expanded =
+        m.terrain.width == kExpandedTerrainSide && m.terrain.height == kExpandedTerrainSide;
+    io.bytes(m.cell_grid, expanded ? kExpandedCellGridSize : kCellGridSize);
     x_nodes(io, m.extra, "post_grid", 6, [&](PropertyNode& p) {
         x_lstr8(io, p, "name");
         const std::uint8_t flag = x_u8(io, p, "flag");
@@ -1369,6 +1377,15 @@ Result<model::TerrainTexture> read_eft(ByteView data) {
         }
         entry = *v;
     }
+    // An E4M+ floor has a tile for each of its 1,024 chunks, more than the table can name: the tiles
+    // lie row by row, first row at +Y (likely; no converted map with content has been checked).
+    if (t.tiles_x == kExpandedFloorSide && t.tiles_y == kExpandedFloorSide) {
+        t.chunks = {kExpandedFloorSide, kExpandedFloorSide};
+        t.chunk_tiles.resize(t.chunks.count());
+        for (std::size_t i = 0; i < t.chunk_tiles.size(); ++i) {
+            t.chunk_tiles[i] = static_cast<std::int32_t>(i);
+        }
+    }
     const std::size_t n_tiles = std::size_t{t.tiles_x} * t.tiles_y;
     if (r.remaining() != n_tiles * kEftTileBytes) {
         return make_error("floor texture has " + std::to_string(r.remaining()) + " tile bytes, expected " +
@@ -1386,8 +1403,21 @@ Result<Bytes> write_eft(const model::TerrainTexture& t) {
     if (t.tiles.size() != std::size_t{t.tiles_x} * t.tiles_y) {
         return make_error("floor texture needs tiles_x * tiles_y tiles");
     }
+    if (t.chunk_tiles.size() != t.chunks.count()) {
+        return make_error("floor texture needs one table entry for each chunk");
+    }
+    if (t.chunks != model::GridSize{16, 16}) {
+        const model::GridSize expanded{kExpandedFloorSide, kExpandedFloorSide};
+        bool in_order = t.chunks == expanded && t.tiles_x == expanded.x && t.tiles_y == expanded.y;
+        for (std::size_t i = 0; in_order && i < t.chunk_tiles.size(); ++i) {
+            in_order = t.chunk_tiles[i] == static_cast<std::int32_t>(i);
+        }
+        if (!in_order) {
+            return make_error("floor texture holds 16 x 16 chunks, or 32 x 32 with their tiles in order");
+        }
+    }
     Bytes out;
-    out.reserve(16 + 1024 + t.tiles.size() * kEftTileBytes);
+    out.reserve(16 + kEftTableSize * 4 + t.tiles.size() * kEftTileBytes);
     auto u32 = [&](std::uint32_t v) {
         for (int i = 0; i < 4; ++i) {
             out.push_back(static_cast<std::uint8_t>(v >> (8 * i)));
@@ -1397,8 +1427,8 @@ Result<Bytes> write_eft(const model::TerrainTexture& t) {
     u32(0x101);
     u32(t.tiles_x);
     u32(t.tiles_y);
-    for (const std::int32_t entry : t.chunk_tiles) {
-        u32(static_cast<std::uint32_t>(entry));
+    for (std::size_t i = 0; i < kEftTableSize; ++i) {
+        u32(static_cast<std::uint32_t>(t.chunk_tiles[i]));
     }
     for (const auto& tile : t.tiles) {
         if (tile.format != model::PixelFormat::Bc1 || tile.width != kEftTileSide || tile.height != kEftTileSide ||

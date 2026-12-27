@@ -132,6 +132,7 @@ Self-test: `python3 -I tests/tools/test_rename_commands.py`.
 | [docs/formats/](docs/formats/README.md) | One file per original file format, and our own mod shader pack ([oes.md](docs/formats/oes.md)) |
 | [docs/modding/graphics.md](docs/modding/graphics.md), [docs/modding/materials.md](docs/modding/materials.md) | What modders can change about the picture: their own shaders (D-155) and material maps |
 | [docs/modding/look.md](docs/modding/look.md) | Light, colour and sky per mod and map (`look.toml`): format, every setting, sky pictures, live editing |
+| [docs/modding/mod-analysis.md](docs/modding/mod-analysis.md) | A task to hand to a mod developer's own AI agent: analyse a legacy mod and list, without verdicts, what the native `OE*` API could improve, plus a second file with suggestions for OpenEmery's maintainer. Standalone, for people without this repository: sections 9 and 10 are dated copies of `api/openemery/` and the modding docs, so update them when the API changes |
 | [docs/modding/packaging.md](docs/modding/packaging.md) | Baking a mod into a `.oemod`, exporting it without unused files, the report and the keep list |
 | `examples/` | Small example mods (CC0 or our own content only) |
 | [docs/modding/ground-texture.md](docs/modding/ground-texture.md) | A sharper map floor: `oe-tool floor-import`, the native floor folder beside a legacy `.eft` (D-127) |
@@ -277,7 +278,7 @@ shows the roads, numpad 5 ignites under the cursor, F6 toggles the fire overlay,
 blue lights, headlights and blinkers of the selection (`--lights blue,head,...` shows them in
 any view; `--lights search` lights the squad helicopter's searchlight, `--light-shadows off` drops
 the real shadows of searchlights and near lamps, `--wet 1`, `--fog 1` and `--bloom 0` switch rain,
-fog light and bloom, `--distance-fog off` drops the map's distance fog, `--snow-cover 1` whitens up-facing ground, roads and roofs (docs/presentation.md "Weather on surfaces");
+fog light and bloom, `--distance-fog off` drops the map's distance fog, `--model-budget <MB>` limits the memory for a map's models (docs/presentation.md "Model streaming"), `--snow-cover 1` whitens up-facing ground, roads and roofs (docs/presentation.md "Weather on surfaces");
 `--rain 0.8`, `--snow 0.6`, `--wind 8,30`, `--splashes off` and `--rain-look simple|detailed` (detailed: High and Ultra, D-159) make rain and snow fall, docs/presentation.md "Weather"; the lights start in the enhanced look,
 `--lights legacy` or F11 (F4 outside simulation) shows the original's;
 `--lineup --lights blue "<game>" "<mod>" "<prototype folder>,..."` shows every vehicle

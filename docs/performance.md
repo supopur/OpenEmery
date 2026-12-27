@@ -902,9 +902,31 @@ Culling the usual map fell from 0.409 to 0.209 ms a frame with the instance grid
 ready for a full 8x map**: a tick costs about 7 times as much with 8 times the objects and traffic.
 
 **Zoomed out until the whole 8x map is in view** (2560 × 1600, High, MSAA 4, `--pipelined`, M4 laptop):
-41 fps before the ground levels, picture cards and crowd limits of D-167, 67 to 82 fps after, with 1.2 to
+41 fps before the ground levels, picture cards and crowd limits of D-167, 61 to 83 fps after (by view), with 1.2 to
 1.4 instead of 3.3 million triangles. The distance fog makes no difference (`--distance-fog off`): what it hides
 is drawn all the same. Measure with `--pipelined`: without it the GPU idles between frames and lowers its clock.
+
+**Larger still** (2026-12-27, same laptop, `--pipelined`, camera 1200 m up): 16 copies of BFERF, 293,000 instances, load in
+6.9 s and draw at 95 fps. Bare ground of 8.5 × 12.3 km (208 × 300 chunks, a sample every 5.12 m) with 800 m mountains loads
+in 1.7 to 2.2 s; flat, it draws at 280 fps. All 16 copies use the same models: a world with models of its own everywhere needs streaming, below.
+
+**Model streaming** (D-170, 2026-12-27, same laptop with 16 GB, 1920 × 1200, High, `--benchmark 10 --offscreen --pipelined`).
+8 copies of BFERF, each with its own prototypes, models and textures (9592 prototypes; `oe-tool map-tile ... --own-models <mod folder>`).
+The camera crosses the whole map in 10 s, roughly 330 m/s:
+
+| | All loaded at the start | Streamed, 4 GB budget |
+|---|---|---|
+| Load | 17.8 s | 9.3 s |
+| Peak memory (footprint) | 16.3 GB | 12.2 GB |
+| Frame time, first and second pass | 7.1 and 6.5 ms | 7.5 and 7.6 ms |
+| 1% low, first and second pass | 13 and 26 fps | 32 and 29 fps |
+| Slowest frame | 348 ms | 67 ms |
+
+The first column was measured with 12 s passes. About 7 GB of the peak are there on the usual BFERF map too (render targets, shadow
+caches, streamed textures). The slowest frames are at the view with 5000 draw calls and mostly wait for the GPU; streaming itself took at
+most 8 to 10 ms in a frame, once 49 ms, and one of about ten flights had a single frame of 449 ms that did not come
+back when measured. The usual BFERF map needs 1.3 GB of the budget and is unchanged: 3.2 to 3.4 s against 3.4 to 3.8 s to load, the same frame
+times, the same picture.
 
 **Editor**, 1470 × 956, `--benchmark 3`, which measures the view as opened and then the whole map:
 

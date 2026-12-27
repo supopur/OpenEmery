@@ -137,6 +137,23 @@ void InstanceSet::enter_cell(Id id) {
     cell.entries.push_back({s, id, flags_[id]});
 }
 
+void InstanceSet::park(Id id) {
+    if (id < mesh_.size() && cell_[id] != kNoCell) {
+        note_static_change(id); // its shadow goes
+        leave_cell(id);
+        cell_[id] = kNoCell;
+    }
+}
+
+void InstanceSet::unpark(Id id, std::uint32_t mesh) {
+    if (id < mesh_.size() && cell_[id] == kNoCell) {
+        mesh_[id] = mesh;
+        mesh_end_ = std::max(mesh_end_, mesh + 1);
+        enter_cell(id);
+        note_static_change(id);
+    }
+}
+
 void InstanceSet::leave_cell(Id id) {
     auto& entries = cells_[cell_[id]].entries;
     entries[place_[id]] = entries.back();
@@ -145,15 +162,25 @@ void InstanceSet::leave_cell(Id id) {
 }
 
 void InstanceSet::note_static_change(Id id) {
-    if ((flags_[id] & (kDynamic | kCastsShadow)) != kCastsShadow || static_changes_overflow_) {
+    bool& overflow = changes_can_wait_ ? waiting_changes_overflow_ : static_changes_overflow_;
+    std::vector<Vec4>& changes = changes_can_wait_ ? waiting_changes_ : static_changes_;
+    if ((flags_[id] & (kDynamic | kCastsShadow)) != kCastsShadow || overflow || cell_[id] == kNoCell) {
         return;
     }
-    if (static_changes_.size() >= kMaxStaticChanges) {
-        static_changes_overflow_ = true;
-        static_changes_.clear();
+    if (changes.size() >= kMaxStaticChanges) {
+        overflow = true;
+        changes.clear();
         return;
     }
-    static_changes_.push_back(sphere_[id]);
+    changes.push_back(sphere_[id]);
+}
+
+bool InstanceSet::take_waiting_changes(std::vector<Vec4>& out) {
+    const bool ok = !waiting_changes_overflow_;
+    out.insert(out.end(), waiting_changes_.begin(), waiting_changes_.end());
+    waiting_changes_.clear();
+    waiting_changes_overflow_ = false;
+    return ok;
 }
 
 bool InstanceSet::take_static_changes(std::vector<Vec4>& out) {
@@ -171,6 +198,10 @@ void InstanceSet::set_transform(Id id, const Mat4& transform) {
     note_static_change(id); // the old place
     set_rows(gpu_[id], transform);
     const Vec4 s = world_sphere(transform, local_sphere_[id]);
+    if (cell_[id] == kNoCell) {
+        sphere_[id] = s;
+        return;
+    }
     const bool dynamic = (flags_[id] & kDynamic) != 0;
     const bool same = square_of(s, dynamic) == square_of(sphere_[id], dynamic);
     sphere_[id] = s;
@@ -196,7 +227,7 @@ Vec4 InstanceSet::sphere(Id id) const {
 }
 
 std::optional<InstanceSet::Drawable> InstanceSet::drawable(Id id) const {
-    if (id >= mesh_.size() || (flags_[id] & kHidden) != 0) {
+    if (id >= mesh_.size() || (flags_[id] & kHidden) != 0 || cell_[id] == kNoCell) {
         return std::nullopt;
     }
     return Drawable{mesh_[id], gpu_[id], sphere_[id]};
@@ -322,7 +353,7 @@ void InstanceSet::set_casts_shadow(Id id, bool casts_shadow) {
         flags_[id] |= kCastsShadow; // recorded as a caster, so that its shadow goes away or appears
         note_static_change(id);
         flags_[id] = static_cast<std::uint8_t>(casts_shadow ? flags_[id] : flags_[id] & ~kCastsShadow);
-        entry(id).flags = flags_[id];
+        show_flags(id);
     }
 }
 
@@ -333,9 +364,14 @@ void InstanceSet::set_mobility(Id id, Mobility mobility) {
     const bool dynamic = mobility == Mobility::Dynamic;
     if (((flags_[id] & kDynamic) != 0) != dynamic) {
         note_static_change(id); // leaving the cache
-        leave_cell(id);
+        const bool stands = cell_[id] != kNoCell;
+        if (stands) {
+            leave_cell(id);
+        }
         flags_[id] ^= kDynamic;
-        enter_cell(id);
+        if (stands) {
+            enter_cell(id);
+        }
         dynamic_count_ += dynamic ? 1 : std::size_t(-1);
         note_static_change(id); // or entering it
     }
@@ -347,7 +383,7 @@ void InstanceSet::set_visible(Id id, bool visible) {
     }
     if (((flags_[id] & kHidden) == 0) != visible) {
         flags_[id] ^= kHidden;
-        entry(id).flags = flags_[id];
+        show_flags(id);
         note_static_change(id); // its shadow goes or comes
     }
 }

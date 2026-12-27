@@ -117,7 +117,8 @@ void draw_panel(State& s, DebugContext& ctx) {
         }
     }
     if (s.scenery) {
-        for (const auto& object : ctx.stream->static_objects()) {
+        for (std::size_t i = 0; i < ctx.stream->static_count(); ++i) {
+            const auto object = ctx.stream->static_object(i);
             const Vec3 position{object.world.m[0][3], object.world.m[1][3], object.world.m[2][3]};
             if (!object.prototype || !near(position)) {
                 continue;

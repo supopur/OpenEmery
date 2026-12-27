@@ -3,6 +3,23 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-170 — 2026-12-27 — A map's models have a memory budget; what matters least from the camera is dropped
+
+`MapStream` keeps the prototypes that look largest from the camera (size over distance), as many as
+`--model-budget` holds (default a quarter of the computer's memory, at least 2 GB), and loads and drops the others as the
+camera moves ([presentation.md](presentation.md) "Model streaming"). A map that fits, which is every mod we have, loads completely and
+draws the same picture as before. With the simulation or in the editor, vehicles, persons, named and burnable objects always stay.
+**Rejected:** a fixed ring around the camera (a tower far away matters more than a bin nearby, and no radius fits both a
+village and a city); dropping instances instead of parking them (everything that holds an instance id would have to follow).
+Mesh memory in the renderer can now be given back: a range allocator per shared buffer, used again four frames later.
+
+## D-168 — 2026-12-27 — Map heights take a coarser step when the original's range is too small
+
+The original's 16-bit code (`height_scale` 16) ends at 41 m. The writer now takes the finest of five scales that
+holds all of a map's heights, up to 1065 m ([formats/native-map.md](formats/native-map.md)). Maps in the usual range are
+written as before. **Rejected:** 32-bit heights (larger files, not needed for 2 cm steps); a scale chosen by the map maker
+(one more thing to get wrong). Older versions of the engine refuse a tall map with an error.
+
 ## D-167 — 2026-12-27 — Far views draw pictures of objects, coarser ground and less detail in crowds
 
 An 8x map seen as a whole held more triangles than the screen has pixels. Ground, paving and decals now

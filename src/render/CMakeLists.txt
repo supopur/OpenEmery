@@ -19,6 +19,8 @@ add_library(oe_render
   src/instances.cpp
   src/shadows.cpp
   src/texture_decode.cpp
+  src/model_streaming.cpp
+  src/range_allocator.cpp
   src/texture_streaming.cpp
   src/water.cpp
   src/overlays.cpp

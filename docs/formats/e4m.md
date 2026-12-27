@@ -445,6 +445,33 @@ of the map is not that rectangle: base `freeplay` holds the floats 369, 120, 369
 
 ---
 
+## E4M+ expanded maps (4 × area)
+
+E4M+ (EM4Resource's third-party launcher, v3.7) makes the original game load maps twice as long on
+each side. It builds patched local copies of the game's program files and patches memory; only the
+data layout matters to us. Facts below come from the launcher's shipped template files and the text it
+shows. Nothing was decompiled or run. **No converted map with content has been checked.**
+
+| What | Original | E4M+ | Confidence |
+|---|---|---|---|
+| Heightmap | 513 × 513 | 1025 × 1025, same 64-unit spacing, ±32,768 units | **confirmed** (template `default.e4m`, `empty.v3d`) |
+| Area grid ("SceneGrid") | 256 × 256 | 512 × 512 | **likely** (converter text; the template has no grid) |
+| `.eft` tiles | up to 16 × 16 | 32 × 32 (16,384² floor) | **confirmed** (template `default.eft`) |
+| `.eft` chunk table | 256 entries | still 256 entries, although there are 1,024 chunks and tiles | **confirmed** (file size) |
+| Tile order | by the table | row-major, first row at +Y, table not used | **unknown** (the template's tiles are all equal) |
+
+- The converter says it keeps objects and other metadata byte for byte, with the old map centred in
+  the new one. No new `.e4m` version is known: the size is the only mark of an expanded map.
+- E4M+ also raises the game's object limit to 32,767 and offers a launch option that reverses the
+  side of the road ("EU Roads"). Neither is stored in the map files read here.
+
+**OpenEmery** reads and writes both sizes (`codec/legacy/e4m.cpp`): a 1025 x 1025 terrain has a
+512 x 512 area grid, and a floor of 32 x 32 tiles is laid on 32 x 32 chunks row by row. Its 256 table
+entries are ignored on reading and written as 0..255. **The tile order is assumed**, so check it with
+a converted map that has a real floor.
+
+---
+
 ## `Maps/empty.lit` Format (`VLIT`, `1/1` file, `19,529` bytes)
 
 Binary Vision Engine lightmap atlas metadata accompanying `empty.v3d`. All offsets consumed to EOF (`19,529/19,529` bytes).

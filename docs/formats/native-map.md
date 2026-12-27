@@ -34,7 +34,10 @@ object lies in the chunk of its position, a decal in that of its first point. Mo
 within a chunk changes one `chunk.toml`; across chunks, two.
 
 `height.png` holds only the samples whose position is in the chunk (row 0 = lowest Y).
-A sample is `z = (value - 32512) / 16`. A height that this cannot hold exactly is an error.
+A sample is `z = (value - height_zero) / height_scale`, both in `map.toml` (`[terrain]`). Heights from -2032 to
+2063 units use 32512 and 16, as the original's maps do, and one that this cannot hold exactly is an error.
+A taller map uses the finest of 8, 4, 2 or 1 steps a unit that holds it, with a zero of 32512 or 12288, and
+its heights are rounded to those steps (at most 1 cm off). The limits are -12288 and 53247 units (-245 to 1065 m).
 Sculpting, grading and heightmap import quantize edits to this range before recording undo.
 Paint and road paving use existing detail polygons. Their extra integer `oe_follow_ground = 1`
 tells the editor to drape the mesh again after a terrain edit. Other detail polygons keep

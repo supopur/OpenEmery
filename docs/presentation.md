@@ -2085,6 +2085,32 @@ Later:
 - Music by intensity from `soundtracks.xml` (`SetMusicLevel`, crossfades).
 - `PlaySample3D(int, …)` and `PlaySample3DAndReplace`, `AttachSound` with a file name.
 
+## Model streaming
+
+For maps with more models than memory (D-170). `render::ModelStreaming` decides without loading anything; `MapStream`
+does the work, `pump()` once a frame.
+
+- A *group* is a prototype with all its places on the map. Its importance is the largest (radius / distance)² of its
+  places, looked at 16,384 places a frame. The most important missing groups load first, 256 at a time while the map
+  loads and 16 in flight. Over the budget the least important one goes, but only for one that looks
+  1.5 times larger (in area), so a camera on a border does not load the same things again and again.
+- The budget counts vertices, indices, levels of detail, cards and the small texture levels, on the CPU and the GPU. Large
+  texture levels have their own budget ("Texture streaming").
+- A dropped object's instances are *parked* (`InstanceSet::park`): the id and all that was set on it stay, but no cell holds
+  it. `GpuAssets::acquire` and `release` count uses, so a model or texture that two prototypes share goes with
+  the last one. Uploads stop after 2 ms a frame; one model is never split.
+- Never dropped: skinned and animated models and broken prototypes; with `ViewOptions::simulated` also vehicles, persons,
+  named objects, open houses and what fire can char. The editor keeps everything. These can exceed the budget.
+- What the simulation does to scenery that is not loaded (moved, children switched) is applied when it arrives.
+- Shadows: changes by streaming let the cached tiles be shown until they are drawn again, two a frame, oldest first
+  (`SunShadows::outdate`). Drawing them at once cost up to 16 tiles in every frame of a flight.
+- Lamps and lit windows of a dropped house stay on, so lights show from further away than the houses. With a very small budget
+  windows can be seen without their house. New houses get theirs in batches; a loader thread looks for them.
+- What is not loaded shows nothing yet.
+
+Check it with `--model-budget 700`, and with `--detour 6 --screenshot`, which visits six places first so that the models
+in the picture were dropped and loaded again. `--benchmark` prints what was loaded and dropped.
+
 ## Texture streaming
 
 A texture of a mesh takes graphics memory by how large it is on the screen, not by how large its

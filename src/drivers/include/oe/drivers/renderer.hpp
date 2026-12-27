@@ -238,9 +238,9 @@ class Renderer {
     // Replaces the vertices of a dynamic, unskinned mesh (same count as at creation).
     virtual void update_vertices(std::uint32_t mesh, std::span<const render::Vertex> vertices) = 0;
 
-    // Frees a texture, or a mesh created with `dynamic` (other meshes share buffers and stay until
-    // the renderer goes). The handle is not used again. For what is made and thrown away at run
-    // time, such as the editor's thumbnails.
+    // Frees a texture or a mesh, at any time: for what is made and thrown away at run time, such as the
+    // editor's thumbnails and the models of a streamed map. No later frame may draw it: the handle of a
+    // mesh is given to another one some frames later.
     virtual void destroy_texture(std::uint32_t texture) { (void)texture; }
     // A texture whose pixels change while it is shown (a video, such as the supervisor window's clips):
     // RGBA8, one level, sampled as it is stored (as the interface's pictures are). Freed with

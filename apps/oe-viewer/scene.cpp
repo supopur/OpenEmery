@@ -192,13 +192,13 @@ void Scene::ray_register(std::uint32_t mesh, render::RenderMesh&& posed, const C
 
 std::optional<render::InstanceSet::Id> Scene::place(GpuAssets& gpu, const Prototype& p, const Mat4& world,
                                                     bool dynamic, std::vector<Part>* parts,
-                                                    const std::vector<bool>* hidden) {
+                                                    const std::vector<bool>* hidden, bool acquired) {
     std::optional<render::InstanceSet::Id> first;
     const std::size_t first_part = parts ? parts->size() : 0;
     const bool vehicle = p.vehicle;
     for (std::size_t index = 0; index < p.parts.size(); ++index) {
         const PrototypePart& part = p.parts[index];
-        const GpuModel& g = gpu.model(*part.model);
+        const GpuModel& g = acquired ? gpu.held(*part.model) : gpu.model(*part.model);
         if (!g.placeholder) ray_register(g.mesh, part.model);
         const auto mobility = dynamic || p.movable || part.model->skinned ? render::Mobility::Dynamic
                                                                           : render::Mobility::Static;
@@ -1091,8 +1091,7 @@ Result<void> MapStream::start(AssetLoader& loader, GpuAssets& gpu, drivers::Rend
     scene.shadow_bounds.max.z += 10000;
 
     // Objects, and their prototypes requested nearest first.
-    std::vector<std::pair<float, std::string>> order; // distance, key
-    std::unordered_map<std::string, std::string> path_of_key;
+    simulated_ = view.simulated;
     objects_.reserve(map->objects.size());
     for (const auto& obj : map->objects) {
         const auto index = static_cast<std::uint32_t>(objects_.size());
@@ -1100,7 +1099,7 @@ Result<void> MapStream::start(AssetLoader& loader, GpuAssets& gpu, drivers::Rend
             obj.kind == model::MapObjectKind::Vehicle || obj.kind == model::MapObjectKind::Person;
         const bool named = !obj.name.empty() && vfs::fold_case(obj.name) != "unnamed";
         objects_.push_back({obj.rotation, obj.position, obj.bounds, obj.id, mover,
-                            mover || named || obj.kind == model::MapObjectKind::OpenHouse,
+                            simulated_ && (mover || named || obj.kind == model::MapObjectKind::OpenHouse),
                             obj.kind == model::MapObjectKind::Person,
                             obj.kind == model::MapObjectKind::OpenHouse, obj.children, {}});
         if (objects_.back().open_house) {
@@ -1109,31 +1108,21 @@ Result<void> MapStream::start(AssetLoader& loader, GpuAssets& gpu, drivers::Rend
                     objects_.back().separate_controls.push_back(marker.get_int("id").value_or(-1));
             }
         }
-        const std::string key = asset_key(obj.prototype);
-        auto& list = waiting_[key];
-        if (list.empty()) {
-            path_of_key.emplace(key, obj.prototype);
-            order.emplace_back(1e30f, key);
+        const auto [group, fresh] = group_of_.try_emplace(asset_key(obj.prototype), 0);
+        if (fresh) {
+            group->second = streaming_.add();
+            sources_.emplace_back().path = obj.prototype;
         }
-        list.push_back(index);
+        sources_[group->second].objects.push_back(index);
+        objects_[index].group = group->second;
+        extent_ = merge(extent_, obj.bounds);
+        constexpr float kLeastRadius = 50; // half of a car: maps without stored bounds
+        streaming_.add_place(group->second, obj.position,
+                             std::max(render::length(obj.bounds.max - obj.bounds.min) * 0.5f, kLeastRadius));
     }
-    std::unordered_map<std::string, float> nearest;
-    for (const auto& [key, list] : waiting_) {
-        float best = 1e30f;
-        for (const auto i : list) {
-            const Vec3 d = objects_[i].position - scene.camera.pivot;
-            best = std::min(best, d.x * d.x + d.y * d.y);
-        }
-        nearest[key] = best;
-    }
-    for (auto& [dist, key] : order) {
-        dist = nearest[key];
-    }
-    std::stable_sort(order.begin(), order.end(),
-                     [](const auto& a, const auto& b) { return a.first < b.first; });
-    for (const auto& [dist, key] : order) {
-        loader.request(path_of_key[key]);
-    }
+    placements_.resize(objects_.size());
+    streaming_.budget = view.model_budget;
+    stream(scene, true);
     started_ = true;
     return {};
 }
@@ -1151,12 +1140,46 @@ void MapStream::track(const std::vector<std::uint32_t>& ids) {
     }
 }
 
+void MapStream::keep_groups() {
+    groups_kept_ = true;
+    for (Group group = 0; group < sources_.size(); ++group) {
+        const auto& objects = sources_[group].objects;
+        if (std::any_of(objects.begin(), objects.end(),
+                        [&](std::uint32_t i) { return objects_[i].tracked; })) {
+            streaming_.pin(group);
+        }
+    }
+}
+
+void MapStream::pin_prototype(const std::string& key) {
+    if (const auto it = group_of_.find(key); it != group_of_.end()) {
+        streaming_.pin(it->second);
+    }
+}
+
+void MapStream::stream(Scene& scene, bool whole) {
+    load_.clear();
+    drop_.clear();
+    streaming_.update(scene.camera.eye(), gpu_->bytes(), whole, load_, drop_);
+    for (const Group group : drop_) {
+        drop_group(group, scene);
+    }
+    for (const Group group : load_) {
+        loader_->request(sources_[group].path);
+    }
+}
+
+MapStream::StreamStats MapStream::stream_stats() {
+    return {streaming_.size(),   streaming_.loaded(), streaming_.loads(), streaming_.drops(),
+            gpu_ ? gpu_->bytes() : 0, streaming_.budget,   std::exchange(worst_pump_ms_, 0.0)};
+}
+
 void MapStream::pick_scenery(Vec3 origin, Vec3 direction,
                              std::vector<PickHit>& hits) const {
     constexpr float limit = 1e9f;
     pick_grid_.visit(origin, direction, limit, [&](std::size_t index) {
         const Scenery& s = scenery_[index];
-        if (hidden_.contains(s.id) || !render::ray_box(origin, direction, s.box, limit)) {
+        if (!s.prototype || hidden_.contains(s.id) || !render::ray_box(origin, direction, s.box, limit)) {
             return;
         }
         float nearest = limit;
@@ -1207,30 +1230,50 @@ std::vector<std::pair<std::uint32_t, Aabb>> MapStream::pick_boxes() const {
     return out;
 }
 
-std::vector<MapStream::StaticObject> MapStream::static_objects() const {
-    std::vector<StaticObject> out;
-    out.reserve(scenery_.size());
-    for (const Scenery& s : scenery_) {
-        out.push_back({s.id, s.prototype, s.world, s.open_house});
-    }
-    return out;
+MapStream::StaticObject MapStream::static_object(std::size_t index) const {
+    const Scenery& s = scenery_[index];
+    return {s.id, s.prototype ? sources_[s.group].prototype : nullptr, s.world, s.open_house};
 }
 
 bool MapStream::pump(Scene& scene, double budget_ms) {
     if (!started_) {
         return false;
     }
+    if (!groups_kept_) {
+        keep_groups();
+    }
     const auto t0 = std::chrono::steady_clock::now();
+    const auto spent = [&] {
+        return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    };
+    scene.instances.set_changes_can_wait(settled_);
+    stream(scene, !settled_);
     if (ready_next_ >= ready_.size()) {
         ready_.clear();
         ready_next_ = 0;
         loader_->take_finished(ready_);
     }
     while (ready_next_ < ready_.size()) {
-        const std::shared_ptr<const Prototype> loaded = ready_[ready_next_++];
+        const std::shared_ptr<const Prototype> loaded = ready_[ready_next_];
         const Prototype& p = *loaded;
         const std::string key = asset_key(p.path);
-        if (p.movable) {
+        const auto found = group_of_.find(key);
+        const bool wanted =
+            found != group_of_.end() && streaming_.state(found->second) == render::ModelStreaming::State::Coming;
+        if (wanted && !streaming_.pinned(found->second) &&
+            ((simulated_ && p.movable) || p.status != Prototype::Status::Ok ||
+             std::any_of(p.parts.begin(), p.parts.end(), [](const PrototypePart& part) {
+                 return part.model->skinned || !part.model->mesh.morph_animations.empty();
+             }))) {
+            streaming_.pin(found->second);
+        }
+        const bool droppable = wanted && !streaming_.pinned(found->second);
+        if (droppable && !upload(p, budget_ms, t0)) {
+            break; // goes on with its next model in the next frame
+        }
+        ++ready_next_;
+        uploaded_parts_ = 0;
+        if (p.movable && (simulated_ || spawn_waiting_.contains(key))) {
             movable_[key] = loaded;
         }
         if (auto sw = spawn_waiting_.find(key); sw != spawn_waiting_.end()) {
@@ -1240,97 +1283,230 @@ bool MapStream::pump(Scene& scene, double budget_ms) {
                 place_spawn(id, p, scene);
             }
         }
-        auto it = waiting_.find(key);
-        if (it == waiting_.end()) {
+        if (!wanted) {
             continue;
         }
-        for (const auto index : it->second) {
-            const Object& obj = objects_[index];
-            const Mat4 world = render::affine(obj.rotation, obj.position);
-            PlacedObject* mover = nullptr; // tracked, mover or not
-            if (obj.tracked && p.status != Prototype::Status::NoModel) {
-                mover = &tracked_.emplace_back();
-                placed_index_[obj.id] = tracked_.size() - 1;
-                mover->map_id = obj.id;
-                mover->index = index;
-                mover->mover = obj.mover;
-                mover->world = world;
-                mover->prototype = &p;
+        Source& source = sources_[found->second];
+        if (droppable && !source.lit && (!p.lights.empty() || p.light_setup)) {
+            auto lit = std::make_shared<Prototype>(p);
+            for (PrototypePart& part : lit->parts) {
+                auto shape = std::make_shared<CpuModel>();
+                shape->render.bounds = part.model->render.bounds;
+                part.model = std::move(shape);
             }
-            if (p.status == Prototype::Status::Broken) {
-                // A box where the map says the object is.
-                const GpuModel box = gpu_->placeholder(obj.bounds);
-                const auto id =
-                    scene.instances.add(box.mesh, box.local, box.bounds, 0,
-                                        obj.mover ? render::Mobility::Dynamic : render::Mobility::Static);
-                if (mover) {
-                    mover->parts.push_back({id, render::inverse_rigid(world) * box.local});
-                }
-                ++placeholders_;
-            } else if (p.status == Prototype::Status::Ok) {
-                // Children the map leaves off (KH's closed hydrants: no open lid).
-                std::vector<bool> hidden;
-                const auto kind = obj.person ? model::MapObjectKind::Person : model::MapObjectKind::Object;
-                for (std::size_t i = 0; i < p.parts.size(); ++i) {
-                    const PrototypePart& part = p.parts[i];
-                    // Named controls in open houses get their own placement for picking.
-                    const auto& controls = obj.separate_controls;
-                    const bool separate = std::find(controls.begin(), controls.end(), part.child) != controls.end();
-                    if (part.child >= 0 &&
-                        (separate || !model::child_on_at_start(kind, obj.children,
-                                                              static_cast<std::uint32_t>(part.child),
-                                                              part.child_instantiated, p.squad_member))) {
-                        hidden.resize(p.parts.size(), false);
-                        hidden[i] = true;
-                    }
-                }
-                const auto first = scene.place(*gpu_, p, world, obj.mover, mover ? &mover->parts : nullptr, &hidden);
-                Stationary* fixed = obj.mover ? nullptr : &stationary_[obj.id];
-                if (fixed) {
-                    fixed->world = world;
-                    fixed->prototype = &p;
-                    fixed->first = first;
-                    if (!mover && !p.lights.empty()) fixed->lamp = lit_.size();
-                }
-                if (!mover && !p.lights.empty()) {
-                    lit_.push_back({&p, world});
-                }
-                // The stored rotation is checked against the stored world bounds
-                // both ways round, to report which convention fits (docs/formats/e4m.md).
-                Aabb local = kEmpty;
-                for (const auto& part : p.parts) {
-                    local = merge(local, transform_bounds(part.model->render.bounds, part.transform));
-                }
-                const Aabb shape = transform_bounds(local, world);
-                if (fixed && shape.max.z - shape.min.z > 40.0f) {
-                    fixed->scenery = scenery_.size();
-                    const auto cell = pick_grid_.add(scenery_.size(), shape);
-                    scenery_.push_back({shape, world, &p, obj.id, std::move(hidden), obj.open_house, local, cell});
-                }
-                const float size = render::length(obj.bounds.max - obj.bounds.min);
-                if (size > 1) {
-                    const float tolerance = 2 + size * 0.02f;
-                    const bool rows = box_distance(transform_bounds(local, world), obj.bounds) < tolerance;
-                    const bool columns =
-                        box_distance(
-                            transform_bounds(local, render::affine(transposed(obj.rotation), obj.position)),
-                            obj.bounds) < tolerance;
-                    // Only objects where the two readings differ tell them apart.
-                    checked_ += rows != columns;
-                    fits_rows_ += rows && !columns;
-                    fits_columns_ += columns && !rows;
-                }
-            }
-            ++placed_;
+            source.lit = std::move(lit);
         }
-        waiting_.erase(it);
-        if (budget_ms > 0 &&
-            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count() >
-                budget_ms) {
+        const Prototype* lit = source.lit ? source.lit.get() : loaded.get();
+        const std::uint64_t before = gpu_->bytes();
+        for (const std::uint32_t index : source.objects) {
+            if (source.placed) {
+                return_object(index, p, scene);
+            } else {
+                place_object(index, loaded, scene, droppable ? lit : nullptr);
+                ++placed_;
+            }
+        }
+        source.placed = true;
+        source.prototype = loaded;
+        // As if nothing shared its models: what dropping it frees at most.
+        std::uint64_t bytes = 0;
+        if (droppable) {
+            for (const PrototypePart& part : p.parts) {
+                bytes += GpuAssets::bytes_of(*part.model);
+                for (const auto& texture : part.model->textures) {
+                    bytes += texture && texture->pixels ? 2 * texture->pixels->kept_bytes() : 0;
+                }
+            }
+        } else {
+            bytes = gpu_->bytes() - before;
+        }
+        streaming_.finished(found->second, bytes);
+        if (budget_ms > 0 && spent() > budget_ms) {
             break;
         }
     }
+    if (!settled_ && ready_next_ >= ready_.size() && streaming_.settled()) {
+        settled_ = true;
+        streaming_.in_flight = 16; // few enough that they are still wanted when they arrive
+        loader_->set_streaming(!streaming_.complete());
+    }
+    scene.instances.set_changes_can_wait(false);
+    worst_pump_ms_ = std::max(worst_pump_ms_, spent());
     return done();
+}
+
+bool MapStream::upload(const Prototype& p, double budget_ms, std::chrono::steady_clock::time_point since) {
+    // One use per part, given back in drop_group().
+    while (uploaded_parts_ < p.parts.size()) {
+        if (budget_ms > 0 &&
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - since).count() > budget_ms) {
+            return false;
+        }
+        gpu_->acquire(*p.parts[uploaded_parts_++].model);
+    }
+    return true;
+}
+
+// `lit`: the prototype's lights without its models if it may be dropped (then its models are
+// acquired), else null.
+void MapStream::place_object(std::uint32_t index, const std::shared_ptr<const Prototype>& loaded, Scene& scene,
+                             const Prototype* lit) {
+    const Prototype& p = *loaded;
+    Placement& placement = placements_[index];
+    const Object& obj = objects_[index];
+    const Mat4 world = render::affine(obj.rotation, obj.position);
+    PlacedObject* mover = nullptr; // tracked, mover or not
+    if (obj.tracked && p.status != Prototype::Status::NoModel) {
+        mover = &tracked_.emplace_back();
+        placed_index_[obj.id] = tracked_.size() - 1;
+        mover->map_id = obj.id;
+        mover->index = index;
+        mover->mover = obj.mover;
+        mover->world = world;
+        mover->prototype = &p;
+    }
+    if (p.status == Prototype::Status::Broken) {
+        // A box where the map says the object is.
+        const GpuModel box = gpu_->placeholder(obj.bounds);
+        const auto id =
+            scene.instances.add(box.mesh, box.local, box.bounds, 0,
+                                obj.mover ? render::Mobility::Dynamic : render::Mobility::Static);
+        if (mover) {
+            mover->parts.push_back({id, render::inverse_rigid(world) * box.local});
+        }
+        ++placeholders_;
+    } else if (p.status == Prototype::Status::Ok) {
+        // Children the map leaves off (KH's closed hydrants: no open lid).
+        std::vector<bool> hidden;
+        const auto kind = obj.person ? model::MapObjectKind::Person : model::MapObjectKind::Object;
+        for (std::size_t i = 0; i < p.parts.size(); ++i) {
+            const PrototypePart& part = p.parts[i];
+            // Named controls in open houses get their own placement for picking.
+            const auto& controls = obj.separate_controls;
+            const bool separate = std::find(controls.begin(), controls.end(), part.child) != controls.end();
+            if (part.child >= 0 &&
+                (separate || !model::child_on_at_start(kind, obj.children,
+                                                      static_cast<std::uint32_t>(part.child),
+                                                      part.child_instantiated, p.squad_member))) {
+                hidden.resize(p.parts.size(), false);
+                hidden[i] = true;
+            }
+        }
+        const auto first = scene.place(*gpu_, p, world, obj.mover, mover ? &mover->parts : nullptr, &hidden,
+                                       lit != nullptr);
+        placement.first = first.value_or(0);
+        placement.parts = first ? static_cast<std::uint32_t>(p.parts.size()) : 0;
+        Stationary* fixed = obj.mover ? nullptr : &stationary_[obj.id];
+        if (fixed) {
+            fixed->world = world;
+            fixed->prototype = &p;
+            fixed->first = first;
+            fixed->parts = placement.parts;
+            if (!mover && !p.lights.empty()) fixed->lamp = lit_.size();
+        }
+        if (!mover && !p.lights.empty()) {
+            lit_.push_back({lit ? lit : &p, world, obj.mover});
+        }
+        // The stored rotation is checked against the stored world bounds
+        // both ways round, to report which convention fits (docs/formats/e4m.md).
+        Aabb local = kEmpty;
+        for (const auto& part : p.parts) {
+            local = merge(local, transform_bounds(part.model->render.bounds, part.transform));
+        }
+        const Aabb shape = transform_bounds(local, world);
+        if (fixed && shape.max.z - shape.min.z > 40.0f) {
+            fixed->scenery = scenery_.size();
+            placement.scenery = static_cast<std::uint32_t>(scenery_.size());
+            const auto cell = pick_grid_.add(scenery_.size(), shape);
+            scenery_.push_back({shape, world, &p, obj.id, std::move(hidden), obj.open_house, local, cell, obj.group});
+        }
+        const float size = render::length(obj.bounds.max - obj.bounds.min);
+        if (size > 1) {
+            const float tolerance = 2 + size * 0.02f;
+            const bool rows = box_distance(transform_bounds(local, world), obj.bounds) < tolerance;
+            const bool columns =
+                box_distance(
+                    transform_bounds(local, render::affine(transposed(obj.rotation), obj.position)),
+                    obj.bounds) < tolerance;
+            // Only objects where the two readings differ tell them apart.
+            checked_ += rows != columns;
+            fits_rows_ += rows && !columns;
+            fits_columns_ += columns && !rows;
+        }
+    }
+    if (const auto late = late_.find(obj.id); late != late_.end()) {
+        const Late change = std::move(late->second);
+        late_.erase(late);
+        if (change.world) {
+            move_scenery(scene, obj.id, *change.world);
+        }
+        switch_scenery_children(scene, obj.id, change.on, change.off);
+    }
+}
+
+void MapStream::return_object(std::uint32_t index, const Prototype& p, Scene& scene) {
+    const Placement& placement = placements_[index];
+    const std::uint32_t id = objects_[index].id;
+    if (placement.parts != p.parts.size()) {
+        return; // its file changed meanwhile
+    }
+    if (const auto fixed = stationary_.find(id); fixed != stationary_.end()) {
+        fixed->second.prototype = &p;
+    }
+    if (placement.scenery < scenery_.size()) {
+        scenery_[placement.scenery].prototype = &p;
+    }
+    for (std::uint32_t i = 0; i < placement.parts; ++i) {
+        const GpuModel& g = gpu_->held(*p.parts[i].model);
+        if (!g.placeholder) {
+            scene.ray_register(g.mesh, p.parts[i].model);
+        }
+        scene.instances.unpark(placement.first + i, g.mesh);
+    }
+    if (const auto late = late_.find(id); late != late_.end()) {
+        const Late change = std::move(late->second);
+        late_.erase(late);
+        if (change.world) {
+            move_scenery(scene, id, *change.world);
+        }
+        switch_scenery_children(scene, id, change.on, change.off);
+    }
+}
+
+void MapStream::drop_group(Group group, Scene& scene) {
+    Source& source = sources_[group];
+    const std::shared_ptr<const Prototype> prototype = std::move(source.prototype);
+    if (!prototype) {
+        return;
+    }
+    for (const std::uint32_t index : source.objects) {
+        const Placement& placement = placements_[index];
+        for (std::uint32_t i = 0; i < placement.parts; ++i) {
+            scene.instances.park(placement.first + i);
+        }
+        if (const auto fixed = stationary_.find(objects_[index].id); fixed != stationary_.end()) {
+            fixed->second.prototype = nullptr;
+        }
+        if (placement.scenery < scenery_.size()) {
+            scenery_[placement.scenery].prototype = nullptr;
+        }
+    }
+    GpuAssets::Freed freed;
+    for (const PrototypePart& part : prototype->parts) {
+        gpu_->release(*part.model, freed);
+    }
+    for (const std::uint32_t mesh : freed.meshes) {
+        scene.ray_models.erase(mesh);
+    }
+    for (const CpuTexture* texture : freed.textures) {
+        loader_->forget(*texture);
+    }
+    for (const CpuModel* model : freed.models) {
+        loader_->forget(*model);
+    }
+    loader_->forget(*prototype);
+    // Giving large blocks back to the system takes time: not on this thread.
+    loader_->run([last = prototype] {});
 }
 
 Mat4 Scene::Part::door_pose(const Mat4& rest) const {
@@ -1353,8 +1529,8 @@ std::optional<Vec4> MapStream::object_sphere(const Scene& scene, std::uint32_t i
             include(part.id);
         }
     } else if (const auto it = stationary_.find(id); it != stationary_.end() && it->second.first) {
-        for (std::size_t i = 0; i < it->second.prototype->parts.size(); ++i) {
-            include(*it->second.first + static_cast<render::InstanceSet::Id>(i));
+        for (std::uint32_t i = 0; i < it->second.parts; ++i) {
+            include(*it->second.first + i);
         }
     }
     return all;
@@ -1375,7 +1551,7 @@ void MapStream::pose_object(drivers::Renderer& renderer, Scene& scene, std::uint
             scene.morph_pose(renderer, *gpu_, instance, model, clip, phase, loop);
             return;
         }
-        scene.instances.set_mesh(instance, gpu_->model(model).mesh);
+        scene.instances.set_mesh(instance, gpu_->held(model).mesh);
         scene.release_pose(renderer, instance);
     };
     if (const auto* placed = placed_object(id)) {
@@ -1386,7 +1562,8 @@ void MapStream::pose_object(drivers::Renderer& renderer, Scene& scene, std::uint
             if (render::follows_object_animation(part.model->mesh, !part.attachment.empty(), rotor))
                 pose(part.id, *part.model);
         }
-    } else if (const auto it = stationary_.find(id); it != stationary_.end() && it->second.first) {
+    } else if (const auto it = stationary_.find(id);
+               it != stationary_.end() && it->second.first && it->second.prototype) {
         const auto& fixed = it->second;
         const auto& parts = fixed.prototype->parts;
         for (std::size_t i = 0; i < parts.size(); ++i) {
@@ -1412,6 +1589,21 @@ void MapStream::pose_door(Scene& scene, std::uint32_t id, const std::string& cha
 void MapStream::switch_scenery_children(Scene& scene, std::uint32_t id, std::span<const std::int32_t> on,
                                          std::span<const std::int32_t> off) {
     const auto it = stationary_.find(id);
+    if (!complete() && (it == stationary_.end() || !it->second.prototype)) { // not loaded: later
+        Late& late = late_[id];
+        const auto add = [](std::span<const std::int32_t> from, std::vector<std::int32_t>& to,
+                            std::vector<std::int32_t>& other) {
+            for (const std::int32_t child : from) {
+                std::erase(other, child);
+                if (std::ranges::find(to, child) == to.end()) {
+                    to.push_back(child);
+                }
+            }
+        };
+        add(on, late.on, late.off);
+        add(off, late.off, late.on);
+        return;
+    }
     if (it == stationary_.end() || !it->second.first) return;
     const auto& fixed = it->second;
     const auto& parts = fixed.prototype->parts;
@@ -1436,6 +1628,10 @@ void MapStream::switch_scenery_children(Scene& scene, std::uint32_t id, std::spa
 
 void MapStream::move_scenery(Scene& scene, std::uint32_t id, const Mat4& world) {
     auto it = stationary_.find(id);
+    if (!complete() && (it == stationary_.end() || !it->second.prototype)) {
+        late_[id].world = world;
+        return;
+    }
     if (it == stationary_.end() || it->second.world == world) return;
     Stationary& fixed = it->second;
     fixed.world = world;
@@ -1459,7 +1655,7 @@ void MapStream::move_scenery(Scene& scene, std::uint32_t id, const Mat4& world) 
         // Scene::place adds one contiguous run of instance IDs even for unnamed scenery.
         auto instance = *fixed.first;
         for (const auto& part : fixed.prototype->parts) {
-            scene.instances.set_transform(instance++, world * part.transform * gpu_->model(*part.model).local);
+            scene.instances.set_transform(instance++, world * part.transform * gpu_->held(*part.model).local);
         }
     }
 }
@@ -1475,8 +1671,10 @@ void MapStream::spawn(std::uint32_t id, const std::string& prototype, Scene& sce
         return;
     }
     auto& list = spawn_waiting_[key];
-    if (list.empty() && !waiting_.contains(key)) {
-        loader_->request(prototype); // the map's own requests bring the others
+    const auto group = group_of_.find(key);
+    if (list.empty() &&
+        (group == group_of_.end() || streaming_.state(group->second) != render::ModelStreaming::State::Coming)) {
+        loader_->request(prototype); // what the map asked for brings the others
     }
     list.push_back(id);
 }
@@ -1594,6 +1792,7 @@ std::optional<Scene::Part> MapStream::take_attachment(const std::string& prototy
     }
     auto [it, fresh] = attachment_protos_.try_emplace(key);
     if (fresh) {
+        pin_prototype(key);
         it->second = attachment_prototype(prototype);
     }
     const Prototype* p = it->second.get();
@@ -1638,6 +1837,12 @@ void MapStream::give_back_attachment(const std::string& prototype, Scene::Part p
 void MapStream::finish(Scene& scene) const {
     scene.notes.push_back("placed " + std::to_string(placed_) + " objects (" + std::to_string(placeholders_) +
                           " as placeholder boxes)");
+    if (!streaming_.complete()) {
+        scene.notes.push_back("model streaming: " + std::to_string(streaming_.loaded()) + " of " +
+                              std::to_string(streaming_.size()) + " prototypes loaded, " +
+                              std::to_string(gpu_->bytes() >> 20) + " of " +
+                              std::to_string(streaming_.budget >> 20) + " MB");
+    }
     scene.notes.push_back("rotation check: of " + std::to_string(checked_) +
                           " objects whose stored bounds fit only one reading of the rotation, " +
                           std::to_string(fits_rows_) + " fit it as rows, " + std::to_string(fits_columns_) +

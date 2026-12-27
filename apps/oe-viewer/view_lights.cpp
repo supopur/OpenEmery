@@ -103,12 +103,26 @@ const render::LampFrame* ViewLights::lamps(AssetLoader& loader, const MapStream&
     }
     loader_ = &loader;
     const bool fresh = lamp_stream_ != &stream || window_reach_new_;
-    if (fresh || window_baked_ != window_serial_ || !std::ranges::equal(lamp_hidden_, hidden)) {
+    // A streamed map brings more lamps as the camera flies: now and then they join.
+    constexpr double kLampsJoin = 2;
+    lamp_age_ += dt;
+    const bool grown = lamp_objects_ != stream.lit_objects().size() && lamp_age_ >= kLampsJoin;
+    if (fresh || grown || window_baked_ != window_serial_ || !std::ranges::equal(lamp_hidden_, hidden)) {
+        if (!stream.complete()) {
+            lamp_extent_ = stream.extent();
+        }
+        if (grown) {
+            lamp_map_.refresh();
+        }
+        lamp_objects_ = stream.lit_objects().size();
+        lamp_age_ = 0;
         lamp_stream_ = &stream;
         lamp_hidden_.assign(hidden.begin(), hidden.end());
         std::vector<render::SurfaceLightGpu> found;
         for (const auto& object : stream.lit_objects()) {
-            collect_lamps(object.prototype, object.world, found);
+            if (!object.mover) {
+                collect_lamps(object.prototype, object.world, found);
+            }
         }
         for (const auto& object : stream.placed_objects()) {
             if (!object.mover &&
@@ -185,6 +199,12 @@ void ViewLights::bake_lamps(const std::vector<render::SurfaceLightGpu>& found, r
             reach.min.y = std::min(reach.min.y, window_reach_.min.y);
             reach.max.x = std::max(reach.max.x, window_reach_.max.x);
             reach.max.y = std::max(reach.max.y, window_reach_.max.y);
+        }
+        if (lamp_extent_.min.x < lamp_extent_.max.x) {
+            reach.min = {std::min(reach.min.x, lamp_extent_.min.x), std::min(reach.min.y, lamp_extent_.min.y),
+                         std::min(reach.min.z, lamp_extent_.min.z)};
+            reach.max = {std::max(reach.max.x, lamp_extent_.max.x), std::max(reach.max.y, lamp_extent_.max.y),
+                         std::max(reach.max.z, lamp_extent_.max.z)};
         }
         lamp_map_.reset(reach); // empty without lamps
     }

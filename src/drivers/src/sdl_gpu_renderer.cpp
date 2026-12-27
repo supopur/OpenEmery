@@ -55,6 +55,7 @@
 #include "oe/render/mesh_order.hpp"
 #include "oe/render/precipitation.hpp"
 #include "oe/render/target_highlight.hpp"
+#include "oe/render/range_allocator.hpp"
 #include "oe/render/texture_streaming.hpp"
 #include "oe/render/ui.hpp"
 #include "oe/render/weather_textures.hpp"
@@ -69,6 +70,7 @@
 #include <cstddef>
 #include <cstring>
 #include <cstdio>
+#include <deque>
 #include <memory>
 #include <mutex>
 #include <utility>
@@ -295,8 +297,8 @@ struct Target : SampleTargets {
 struct Block {
     SDL_GPUBuffer* vertices = nullptr;
     SDL_GPUBuffer* indices = nullptr;
-    std::uint32_t vertex_capacity = 0, vertex_used = 0; // bytes
-    std::uint32_t index_capacity = 0, index_used = 0;   // bytes
+    render::RangeAllocator vertex_room; // in vertices
+    render::RangeAllocator index_room;  // in indices
     bool skinned = false;
     bool dedicated = false; // one mesh only (dynamic or oversized)
 };
@@ -306,6 +308,7 @@ struct GpuMesh {
     std::uint32_t first_vertex = 0; // in vertices of the block's layout
     std::uint32_t vertex_count = 0;
     std::uint32_t first_index = 0;
+    std::uint32_t vertices_taken = 0, indices_taken = 0; // of the block, levels of detail included
     bool skinned = false;
     bool dynamic = false;
     // All submeshes opaque and contiguous: shadow passes draw the mesh in one call.
@@ -333,6 +336,14 @@ struct GpuMesh {
     Vec3 center{};
     float radius = 0;
     std::vector<float> texture_size;
+};
+
+// A destroyed mesh of a shared block. Its room and its handle are used again once no frame on its way
+// can still read them.
+struct RetiredMesh {
+    std::uint32_t mesh = 0, block = 0;
+    std::uint32_t first_vertex = 0, vertices = 0, first_index = 0, indices = 0;
+    std::uint64_t frame = 0;
 };
 
 // A texture of which only some levels are on the GPU (create_streamed_texture).
@@ -764,6 +775,11 @@ class SdlGpuRenderer final : public Renderer {
     void release_stream_texture(std::uint32_t handle);
     std::vector<Block> blocks_;
     std::vector<GpuMesh> meshes_;
+    std::deque<RetiredMesh> retired_;
+    std::vector<std::uint32_t> free_meshes_, free_blocks_; // handles to use again
+    std::uint64_t mesh_frame_ = 0;
+    void reuse_retired();
+    std::uint32_t keep_mesh(GpuMesh&& mesh);
 
     // Loading-time uploads.
     SDL_GPUCommandBuffer* upload_cmd_ = nullptr;
@@ -2612,17 +2628,54 @@ void SdlGpuRenderer::upload_stream_textures(SDL_GPUCommandBuffer* cmd) {
 }
 
 void SdlGpuRenderer::destroy_mesh(std::uint32_t mesh) {
-    if (mesh >= meshes_.size() || meshes_[mesh].block >= blocks_.size() || meshes_[mesh].submeshes.empty() ||
-        !blocks_[meshes_[mesh].block].dedicated || !flush_uploads()) {
+    if (mesh >= meshes_.size() || meshes_[mesh].block >= blocks_.size() || meshes_[mesh].submeshes.empty()) {
         return;
     }
-    Block& b = blocks_[meshes_[mesh].block];
-    SDL_ReleaseGPUBuffer(device_, b.vertices);
-    SDL_ReleaseGPUBuffer(device_, b.indices);
-    b.vertices = nullptr;
-    b.indices = nullptr;
-    b.vertex_capacity = b.index_capacity = b.vertex_used = b.index_used = 0;
+    const GpuMesh& m = meshes_[mesh];
+    if (blocks_[m.block].dedicated && !flush_uploads()) {
+        return;
+    }
+    retired_.push_back({mesh, m.block, m.first_vertex, m.vertices_taken, m.first_index, m.indices_taken,
+                        mesh_frame_});
+    if (Block& b = blocks_[m.block]; b.dedicated) {
+        SDL_ReleaseGPUBuffer(device_, b.vertices); // SDL keeps them while frames use them
+        SDL_ReleaseGPUBuffer(device_, b.indices);
+        b.vertices = nullptr;
+        b.indices = nullptr;
+    }
     meshes_[mesh] = GpuMesh{}; // nothing to draw
+}
+
+void SdlGpuRenderer::reuse_retired() {
+    constexpr std::uint64_t kFramesInFlight = 4; // more than SDL lets wait
+    while (!retired_.empty() && retired_.front().frame + kFramesInFlight <= mesh_frame_) {
+        const RetiredMesh r = retired_.front();
+        retired_.pop_front();
+        free_meshes_.push_back(r.mesh);
+        Block& b = blocks_[r.block];
+        if (!b.dedicated) {
+            b.vertex_room.give_back(r.first_vertex, r.vertices);
+            b.index_room.give_back(r.first_index, r.indices);
+            if (b.vertex_room.used() > 0 || b.index_room.used() > 0 || !flush_uploads()) {
+                continue;
+            }
+            SDL_ReleaseGPUBuffer(device_, b.vertices);
+            SDL_ReleaseGPUBuffer(device_, b.indices);
+        }
+        b = Block{};
+        free_blocks_.push_back(r.block);
+    }
+}
+
+std::uint32_t SdlGpuRenderer::keep_mesh(GpuMesh&& mesh) {
+    if (!free_meshes_.empty()) {
+        const std::uint32_t handle = free_meshes_.back();
+        free_meshes_.pop_back();
+        meshes_[handle] = std::move(mesh);
+        return handle;
+    }
+    meshes_.push_back(std::move(mesh));
+    return static_cast<std::uint32_t>(meshes_.size() - 1);
 }
 
 void SdlGpuRenderer::release_scene() {
@@ -2658,6 +2711,9 @@ void SdlGpuRenderer::release_scene() {
     }
     blocks_.clear();
     meshes_.clear();
+    retired_.clear();
+    free_meshes_.clear();
+    free_blocks_.clear();
     bone_rows_.clear();
     bones_dirty_begin_ = bones_dirty_end_ = 0;
     render::HeightTexture flat;
@@ -2808,8 +2864,9 @@ Result<std::uint32_t> SdlGpuRenderer::allocate_block(bool skinned, std::uint32_t
     Block b;
     b.skinned = skinned;
     b.dedicated = dedicated;
-    b.vertex_capacity = vertex_bytes;
-    b.index_capacity = index_bytes;
+    const std::uint32_t stride = skinned ? sizeof(render::SkinnedVertex) : sizeof(render::Vertex);
+    b.vertex_room = render::RangeAllocator(vertex_bytes / stride);
+    b.index_room = render::RangeAllocator(index_bytes / static_cast<std::uint32_t>(sizeof(std::uint32_t)));
     SDL_GPUBufferCreateInfo bi{};
     bi.usage = SDL_GPU_BUFFERUSAGE_VERTEX;
     bi.size = vertex_bytes;
@@ -2822,7 +2879,13 @@ Result<std::uint32_t> SdlGpuRenderer::allocate_block(bool skinned, std::uint32_t
         SDL_ReleaseGPUBuffer(device_, b.indices);
         return make_error(sdl_error("SDL_CreateGPUBuffer"));
     }
-    blocks_.push_back(b);
+    if (!free_blocks_.empty()) {
+        const std::uint32_t at = free_blocks_.back();
+        free_blocks_.pop_back();
+        blocks_[at] = std::move(b);
+        return at;
+    }
+    blocks_.push_back(std::move(b));
     return static_cast<std::uint32_t>(blocks_.size() - 1);
 }
 
@@ -2884,8 +2947,7 @@ Result<std::uint32_t> SdlGpuRenderer::create_mesh(const render::RenderMesh& give
     auto ibytes = static_cast<std::uint32_t>(ibytes64);
     if (vbytes == 0 || ibytes == 0) {
         g.submeshes.clear();
-        meshes_.push_back(std::move(g));
-        return static_cast<std::uint32_t>(meshes_.size() - 1);
+        return keep_mesh(std::move(g));
     }
     for (const auto& sm : g.submeshes) {
         if (std::uint64_t{sm.first_index} + sm.index_count > mesh.indices.size()) {
@@ -2926,20 +2988,35 @@ Result<std::uint32_t> SdlGpuRenderer::create_mesh(const render::RenderMesh& give
     }
     const std::uint32_t block_vertex = skinned ? kSkinnedBlockVertexBytes : kStaticBlockVertexBytes;
     const std::uint32_t block_index = skinned ? kSkinnedBlockIndexBytes : kStaticBlockIndexBytes;
+    const std::uint32_t vertices = vbytes / stride;
+    const auto indices = ibytes / static_cast<std::uint32_t>(sizeof(std::uint32_t));
     std::uint32_t block = 0xffffffff;
+    const auto take = [&](std::size_t at) {
+        Block& b = blocks_[at];
+        const auto vertex = b.vertex_room.take(vertices);
+        if (!vertex) {
+            return false;
+        }
+        const auto index = b.index_room.take(indices);
+        if (!index) {
+            b.vertex_room.give_back(*vertex, vertices);
+            return false;
+        }
+        block = static_cast<std::uint32_t>(at);
+        g.first_vertex = *vertex;
+        g.first_index = *index;
+        return true;
+    };
     if (g.dynamic || vbytes > block_vertex / 2 || ibytes > block_index / 2) {
         auto b = allocate_block(skinned, vbytes, ibytes, true);
         if (!b) {
             return b.error();
         }
-        block = *b;
+        static_cast<void>(take(*b)); // it is as large as the mesh
     } else {
         // The newest block of this kind with room; vertex offsets are in whole vertices.
         for (std::size_t i = blocks_.size(); i-- > 0;) {
-            const Block& b = blocks_[i];
-            if (b.skinned == skinned && !b.dedicated && b.vertex_used + vbytes <= b.vertex_capacity &&
-                b.index_used + ibytes <= b.index_capacity) {
-                block = static_cast<std::uint32_t>(i);
+            if (blocks_[i].vertices && blocks_[i].skinned == skinned && !blocks_[i].dedicated && take(i)) {
                 break;
             }
         }
@@ -2948,36 +3025,36 @@ Result<std::uint32_t> SdlGpuRenderer::create_mesh(const render::RenderMesh& give
             if (!b) {
                 return b.error();
             }
-            block = *b;
+            static_cast<void>(take(*b));
         }
     }
-    Block& b = blocks_[block];
+    const Block& b = blocks_[block];
     g.block = block;
-    g.first_vertex = b.vertex_used / stride;
-    g.first_index = b.index_used / sizeof(std::uint32_t);
+    g.vertices_taken = vertices;
+    g.indices_taken = indices;
+    const std::uint32_t vertex_at = g.first_vertex * stride;
+    const std::uint32_t index_at = g.first_index * static_cast<std::uint32_t>(sizeof(std::uint32_t));
     if (skinned) {
-        upload_buffer(b.vertices, b.vertex_used, mesh.skinned_vertices.data(), vbytes, false);
+        upload_buffer(b.vertices, vertex_at, mesh.skinned_vertices.data(), vbytes, false);
     } else {
         const auto own = static_cast<std::uint32_t>(vbytes64);
-        upload_buffer(b.vertices, b.vertex_used, mesh.vertices.data(), own, false);
+        upload_buffer(b.vertices, vertex_at, mesh.vertices.data(), own, false);
         if (vbytes > own) {
-            upload_buffer(b.vertices, b.vertex_used + own, extra.vertices.data(), vbytes - own, false);
+            upload_buffer(b.vertices, vertex_at + own, extra.vertices.data(), vbytes - own, false);
         }
     }
-    upload_buffer(b.indices, b.index_used, mesh.indices.data(), static_cast<std::uint32_t>(ibytes64), false);
+    upload_buffer(b.indices, index_at, mesh.indices.data(), static_cast<std::uint32_t>(ibytes64), false);
     if (!extra.indices.empty()) {
-        upload_buffer(b.indices, b.index_used + static_cast<std::uint32_t>(ibytes64), extra.indices.data(),
+        upload_buffer(b.indices, index_at + static_cast<std::uint32_t>(ibytes64), extra.indices.data(),
                       ibytes - static_cast<std::uint32_t>(ibytes64), false);
     }
-    b.vertex_used += vbytes;
-    b.index_used += ibytes;
-    meshes_.push_back(std::move(g));
+    const std::uint32_t handle = keep_mesh(std::move(g));
     if (pending_upload_bytes_ > kFlushBytes) {
         if (auto r = flush_uploads(); !r) {
             return r.error();
         }
     }
-    return static_cast<std::uint32_t>(meshes_.size() - 1);
+    return handle;
 }
 
 void SdlGpuRenderer::update_vertices(std::uint32_t mesh, std::span<const render::Vertex> vertices) {
@@ -3266,6 +3343,8 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
         frame.targets && !frame.targets->empty() && scene_.highlight_pipelines[0] && scene_.highlight_pipelines[1]
             ? frame.targets
             : nullptr;
+    ++mesh_frame_;
+    reuse_retired();
     // The detail of every instance, before their upload. Depth, colour and the highlight agree on it:
     // it depends on the instance alone.
     for (auto& m : meshes_) {

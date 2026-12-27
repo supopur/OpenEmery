@@ -4,6 +4,7 @@
 #include "oe/render/math.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -235,6 +236,7 @@ void SunShadows::start_set(std::uint32_t set, Vec3 sun) {
         l.placed = false;
         l.held.fill(kNoTile);
         l.rendered.fill(0);
+        l.outdated = 0;
     }
 }
 
@@ -279,21 +281,29 @@ Vec3 SunShadows::to_light(std::uint32_t set, Vec3 p) const {
     return {dot(s.basis.right, p), dot(s.basis.up, p), dot(s.basis.forward, p)};
 }
 
-void SunShadows::invalidate_in(Set& s, const Vec4& sphere) {
+void SunShadows::invalidate_in(Set& s, const Vec4& sphere, bool keep_showing) {
     const Vec3 c{sphere.x, sphere.y, sphere.z};
     const float lx = dot(s.basis.right, c), ly = dot(s.basis.up, c), r = sphere.w;
     for (std::uint32_t k = 0; k < config_.levels; ++k) {
+        if (r < config_.texel(k) * config_.min_caster_texels) {
+            continue; // too small to be drawn in this level (schedule())
+        }
         const float ts = config_.tile_size(k);
         const std::int32_t x0 = floor_div((lx - r) / ts), x1 = floor_div((lx + r) / ts);
         const std::int32_t y0 = floor_div((ly - r) / ts), y1 = floor_div((ly + r) / ts);
-        for (auto& key : s.levels[k].held) {
+        for (std::size_t tile = 0; tile < s.levels[k].held.size(); ++tile) {
+            TileKey& key = s.levels[k].held[tile];
             if (key == kNoTile) {
                 continue;
             }
             std::int32_t wx = 0, wy = 0;
             tile_of_key(key, wx, wy);
             if (wx >= x0 && wx <= x1 && wy >= y0 && wy <= y1) {
-                key = kNoTile;
+                if (keep_showing) {
+                    s.levels[k].outdated |= std::uint64_t{1} << tile;
+                } else {
+                    key = kNoTile;
+                }
             }
         }
     }
@@ -302,8 +312,52 @@ void SunShadows::invalidate_in(Set& s, const Vec4& sphere) {
 void SunShadows::invalidate(const Vec4& sphere) {
     for (auto& s : sets_) {
         if (s.live) {
-            invalidate_in(s, sphere);
+            invalidate_in(s, sphere, false);
         }
+    }
+}
+
+void SunShadows::outdate(const Vec4& sphere) {
+    for (auto& s : sets_) {
+        if (s.live) {
+            invalidate_in(s, sphere, true);
+        }
+    }
+}
+
+void SunShadows::outdate_all() {
+    for (auto& s : sets_) {
+        for (auto& l : s.levels) {
+            l.outdated = ~std::uint64_t{0};
+        }
+    }
+}
+
+void SunShadows::renew_outdated(Set& s, std::uint32_t budget) {
+    constexpr std::uint32_t kPerFrame = 2;
+    std::array<std::uint8_t, 64> dirty{};
+    std::uint32_t missing = 0;
+    for (std::uint32_t k = first_level_; k < config_.levels; ++k) {
+        missing += dirty_tiles(s, k, dirty);
+    }
+    for (std::uint32_t n = 0; n < kPerFrame && missing + n < budget; ++n) {
+        Level* level = nullptr;
+        std::size_t oldest = 0;
+        for (std::uint32_t k = first_level_; k < config_.levels; ++k) {
+            Level& l = s.levels[k];
+            for (std::uint64_t left = l.outdated; left != 0; left &= left - 1) {
+                const auto tile = static_cast<std::size_t>(std::countr_zero(left));
+                if (l.held[tile] != kNoTile && (!level || l.rendered[tile] < level->rendered[oldest])) {
+                    level = &l;
+                    oldest = tile;
+                }
+            }
+        }
+        if (!level) {
+            return;
+        }
+        level->held[oldest] = kNoTile; // schedule() draws it in this frame
+        level->outdated &= ~(std::uint64_t{1} << oldest);
     }
 }
 
@@ -408,6 +462,7 @@ std::uint32_t SunShadows::schedule(std::uint32_t set, std::uint32_t budget, Inst
                             static_cast<std::size_t>(wrap(l.window.y + y, t) * t + wrap(l.window.x + x, t));
                         l.held[texture_tile] = tile_key(l.window.x + x, l.window.y + y);
                         l.rendered[texture_tile] = frame_;
+                        l.outdated &= ~(std::uint64_t{1} << texture_tile);
                     }
                 }
                 used += static_cast<std::uint32_t>(w * h);
@@ -461,6 +516,14 @@ void SunShadows::prepare(const ShadowView& view, InstanceSet& instances, ShadowF
             invalidate(c);
         }
     }
+    changes_.clear();
+    if (!instances.take_waiting_changes(changes_)) {
+        outdate_all();
+    } else {
+        for (const Vec4& c : changes_) {
+            outdate(c);
+        }
+    }
 
     // Sun: start the cache, cross-fade, or bake a new direction into the other set.
     const std::uint32_t other = current_ ^ 1;
@@ -495,6 +558,7 @@ void SunShadows::prepare(const ShadowView& view, InstanceSet& instances, ShadowF
     if (rebaking_) {
         place_windows(sets_[other], view.focus);
     }
+    renew_outdated(sets_[current_], config_.tile_budget);
     const std::uint32_t used = schedule(current_, config_.tile_budget, instances, out);
     if (rebaking_) {
         const std::uint32_t budget = std::max(config_.tile_budget - std::min(used, config_.tile_budget),

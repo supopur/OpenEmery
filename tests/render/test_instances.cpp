@@ -434,3 +434,43 @@ TEST_CASE("culling a wide, crowded set finds exactly what testing every instance
     }
     check();
 }
+
+TEST_CASE("a parked instance is nowhere until it is back, with everything set on it") {
+    render::InstanceSet set;
+    const Aabb box{{-10, -10, -10}, {10, 10, 10}};
+    const auto a = set.add(1, render::translation({0, 0, 0}), box);
+    const auto b = set.add(2, render::translation({100, 0, 0}), box);
+    std::vector<Vec4> changes;
+    CHECK(set.take_static_changes(changes));
+    changes.clear();
+    const auto seen = [&] {
+        std::vector<std::uint32_t> meshes;
+        set.for_each({}, [&](std::uint32_t mesh, const render::GpuInstance&, const Vec4&) { meshes.push_back(mesh); });
+        return meshes;
+    };
+    set.park(b);
+    set.park(b);
+    CHECK(set.parked(b));
+    CHECK(set.take_static_changes(changes));
+    CHECK(changes.size() == 1); // its shadow goes
+    changes.clear();
+    CHECK(seen() == std::vector<std::uint32_t>{1});
+    CHECK_FALSE(set.drawable(b));
+    CHECK_FALSE(set.pick({100, -100, 0}, {0, 1, 0}, 1000));
+    set.set_transform(b, render::translation({5000, 0, 0}));
+    set.set_burn(b, 0.5f);
+    set.set_mobility(b, render::Mobility::Dynamic);
+    set.set_visible(b, false);
+    set.set_visible(b, true);
+    set.set_casts_shadow(b, false);
+    CHECK(set.take_static_changes(changes));
+    CHECK(changes.empty());
+    set.unpark(b, 7);
+    CHECK_FALSE(set.parked(b));
+    CHECK(seen() == std::vector<std::uint32_t>{1, 7});
+    REQUIRE(set.drawable(b));
+    CHECK(set.drawable(b)->gpu.burn == doctest::Approx(0.5f));
+    CHECK(set.sphere(b).x == doctest::Approx(5000));
+    CHECK(set.size() == 2);
+    CHECK(set.sphere(a).x == doctest::Approx(0));
+}

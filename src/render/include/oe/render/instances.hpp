@@ -138,6 +138,12 @@ class InstanceSet {
     void set_mobility(Id id, Mobility mobility);
     // A hidden instance is not drawn, casts nothing and is not picked (the editor's layers).
     void set_visible(Id id, bool visible);
+    // A parked instance keeps its id and everything set on it, but is in no cell: nothing draws, picks or
+    // finds it and it costs a frame nothing (its model is not loaded, docs/presentation.md "Model streaming").
+    void park(Id id);
+    // Back where it was, with this mesh of the same shape as before.
+    void unpark(Id id, std::uint32_t mesh);
+    bool parked(Id id) const { return id < mesh_.size() && cell_[id] == kNoCell; }
     // How burned the instance looks: `burn` 0 (untouched) .. 1 (charred all over),
     // `heat` 0 .. 1 (burning now: melts snow; a cold burnt surface collects it). Values are clamped.
     void set_burn_stage(Id id, std::uint8_t stage);
@@ -200,6 +206,10 @@ class InstanceSet {
     // new place both, appended to `out`. Returns false if more changed than is worth
     // listing (then everything should be treated as changed); the list is reset either way.
     bool take_static_changes(std::vector<Vec4>& out);
+    // While on, static changes go to a list of their own: shadows may follow them a moment later (models
+    // of a streamed map that come and go).
+    void set_changes_can_wait(bool on) { changes_can_wait_ = on; }
+    bool take_waiting_changes(std::vector<Vec4>& out);
     // Room for this many instances, so that adding one does not move them all.
     void reserve(std::size_t count);
 
@@ -207,6 +217,7 @@ class InstanceSet {
     static constexpr std::uint8_t kDynamic = 1;
     static constexpr std::uint8_t kCastsShadow = 2;
     static constexpr std::uint8_t kHidden = 4;
+    static constexpr std::uint32_t kNoCell = 0xffffffffu; // parked
 
     // What culling reads of an instance, stored together with its neighbours.
     struct Entry {
@@ -234,7 +245,12 @@ class InstanceSet {
 
     void enter_cell(Id id);
     void leave_cell(Id id);
-    Entry& entry(Id id) { return cells_[cell_[id]].entries[place_[id]]; }
+    // Copies the flags of `id` to where culling reads them.
+    void show_flags(Id id) {
+        if (cell_[id] != kNoCell) {
+            cells_[cell_[id]].entries[place_[id]].flags = flags_[id];
+        }
+    }
     void note_static_change(Id id);
     // Sorts `found` by mesh, keeping the order within a mesh.
     void group_by_mesh(std::vector<Id>& found) const;
@@ -252,6 +268,8 @@ class InstanceSet {
     std::uint32_t mesh_end_ = 0; // above every mesh handle seen
     std::vector<Vec4> static_changes_;
     bool static_changes_overflow_ = false;
+    std::vector<Vec4> waiting_changes_;
+    bool waiting_changes_overflow_ = false, changes_can_wait_ = false;
 };
 
 GpuInstance make_gpu_instance(const Mat4& transform, std::uint32_t bone_base = 0);

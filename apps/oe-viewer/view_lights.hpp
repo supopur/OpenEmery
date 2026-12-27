@@ -116,6 +116,9 @@ class ViewLights {
     render::LampMap lamp_map_;
     const void* lamp_stream_ = nullptr; // whose lamps are in it (a stream, or another list)
     std::uint64_t lamp_revision_ = 0;
+    Aabb lamp_extent_{{1e30f, 1e30f, 1e30f}, {-1e30f, -1e30f, -1e30f}}; // what a streamed map may still bring
+    std::size_t lamp_objects_ = 0; // lit objects the lamps were collected from
+    double lamp_age_ = 0;          // seconds since then
     const render::LampFrame* lamp_frame_ = nullptr;
     render::HeroLights heroes_;
     render::EmergencyShadows emergency_;

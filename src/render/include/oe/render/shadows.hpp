@@ -185,6 +185,9 @@ class SunShadows {
     // A static caster changed inside this world sphere (x, y, z, radius).
     void invalidate(const Vec4& sphere);
     void invalidate_all();
+    // The same, but what the tiles hold is still shown until their turn comes, a few per frame.
+    void outdate(const Vec4& sphere);
+    void outdate_all();
 
     // Advances the cache for this frame and fills `out`: rectangles to render with
     // their casters (culled from `instances`, whose static changes are taken and
@@ -215,6 +218,7 @@ class SunShadows {
         bool placed = false;
         std::array<TileKey, kMaxShadowTiles * kMaxShadowTiles> held{}; // world tile in each texture tile
         std::array<std::uint32_t, kMaxShadowTiles * kMaxShadowTiles> rendered{}; // frame number
+        std::uint64_t outdated = 0; // texture tiles shown although their casters changed
     };
     struct Set {
         bool live = false;
@@ -226,7 +230,9 @@ class SunShadows {
 
     void start_set(std::uint32_t set, Vec3 sun);
     void place_windows(Set& s, Vec3 focus);
-    void invalidate_in(Set& s, const Vec4& sphere);
+    void invalidate_in(Set& s, const Vec4& sphere, bool keep_showing);
+    // Lets the oldest outdated tiles of a set be drawn again, within what the budget leaves.
+    void renew_outdated(Set& s, std::uint32_t budget);
     std::uint32_t dirty_tiles(const Set& s, std::uint32_t level, std::array<std::uint8_t, 64>& dirty) const;
     // Renders dirty tiles of `set` within `budget` tiles; returns the tiles used.
     std::uint32_t schedule(std::uint32_t set, std::uint32_t budget, InstanceSet& instances, ShadowFrame& out);

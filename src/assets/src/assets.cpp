@@ -359,6 +359,26 @@ template <typename T> void AssetLoader::Cache<T>::erase(const std::string& key) 
     slots_.erase(key);
 }
 
+template <typename T> void AssetLoader::Cache<T>::erase(const std::string& key, const T* only) {
+    std::shared_ptr<Slot<T>> last; // goes after the lock
+    std::lock_guard lock(mutex_);
+    if (const auto it = slots_.find(key);
+        it != slots_.end() && it->second->ready.load(std::memory_order_acquire) == only) {
+        last = std::move(it->second);
+        slots_.erase(it);
+    }
+}
+
+void AssetLoader::forget(const Prototype& prototype) { prototypes_.erase(asset_key(prototype.path), &prototype); }
+
+void AssetLoader::forget(const CpuModel& model) {
+    const std::string key = asset_key(model.path);
+    models_.erase(key, &model);
+    models_.erase(key + "|reflective", &model);
+}
+
+void AssetLoader::forget(const CpuTexture& texture) { textures_.erase(asset_key(texture.path), &texture); }
+
 void AssetLoader::invalidate_model(const std::string& path) {
     const std::string key = asset_key(path);
     models_.erase(key);
@@ -443,8 +463,24 @@ void AssetLoader::tidy() {
 void AssetLoader::limit_large() {
     // What was asked for first is nearest to the camera, so the latest go. Somebody using one holds it.
     constexpr std::size_t kLimit = std::size_t{1536} << 20;
+    constexpr std::size_t kStreamingLimit = std::size_t{256} << 20;
     std::vector<std::weak_ptr<TexturePixels>> drop;
-    {
+    if (streaming_.load()) {
+        const std::scoped_lock lock(large_mutex_);
+        if (large_bytes_ <= kStreamingLimit) {
+            return;
+        }
+        // The older half: by now the GPU has taken what it needed of them.
+        const auto half = large_.begin() + static_cast<std::ptrdiff_t>((large_.size() + 1) / 2);
+        drop.assign(std::make_move_iterator(large_.begin()), std::make_move_iterator(half));
+        large_.erase(large_.begin(), half);
+        large_bytes_ = 0;
+        for (const auto& texture : large_) {
+            if (const auto pixels = texture.lock()) {
+                large_bytes_ += pixels->bytes();
+            }
+        }
+    } else {
         const std::scoped_lock lock(large_mutex_);
         while (large_bytes_ > kLimit && !large_.empty()) {
             if (const auto pixels = large_.back().lock()) {
@@ -680,8 +716,7 @@ std::shared_ptr<const MaterialImages> AssetLoader::load_material_images(const st
 
 std::shared_ptr<const CpuTexture> AssetLoader::texture(const std::string& path) {
     auto slot = textures_.slot(asset_key(path));
-    std::call_once(slot->once, [&] { slot->value = load_texture(path); });
-    return slot->value;
+    return slot->get([&] { return load_texture(path); });
 }
 
 std::shared_ptr<const CpuTexture> AssetLoader::load_texture(const std::string& path) {
@@ -864,8 +899,7 @@ bool use_baked_mesh(const vfs::Vfs& files, std::string_view source, std::string_
 
 std::shared_ptr<const CpuModel> AssetLoader::model(const std::string& path, bool reflective) {
     auto slot = models_.slot(asset_key(path) + (reflective ? "|reflective" : ""));
-    std::call_once(slot->once, [&] { slot->value = load_model(path, reflective); });
-    return slot->value;
+    return slot->get([&] { return load_model(path, reflective); });
 }
 
 std::shared_ptr<const CpuModel> AssetLoader::load_model(const std::string& path, bool reflective) {
@@ -1259,8 +1293,7 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
 
 std::shared_ptr<const Prototype> AssetLoader::prototype(const std::string& path) {
     auto slot = prototypes_.slot(asset_key(path));
-    std::call_once(slot->once, [&] { slot->value = load_prototype(path); });
-    return slot->value;
+    return slot->get([&] { return load_prototype(path); });
 }
 
 std::shared_ptr<const Prototype> AssetLoader::load_prototype(const std::string& path) {
@@ -1363,25 +1396,33 @@ GpuModel GpuAssets::placeholder(const Aabb& bounds) const {
     return g;
 }
 
+GpuAssets::TextureEntry& GpuAssets::entry(const CpuTexture& t) {
+    const auto [it, fresh] = textures_.try_emplace(&t);
+    TextureEntry& e = it->second;
+    if (fresh) {
+        e.handle = checker_;
+        if (t.ok()) {
+            auto h = t.pixels ? renderer_.create_streamed_texture(t.pixels) : renderer_.create_texture(*t.image);
+            if (h) {
+                e.handle = *h;
+            } else {
+                loader_.warn(t.path + ": " + h.error().message);
+            }
+            // Its small levels, here and on the GPU. The large ones have a budget of their own there.
+            e.bytes = 2 * (t.pixels ? t.pixels->kept_bytes() : t.image->rgba.size());
+        }
+        bytes_ += e.bytes;
+    }
+    return e;
+}
+
 std::uint32_t GpuAssets::texture(const CpuTexture* t) {
     if (!t) {
         return render::kNoTexture;
     }
-    if (auto it = textures_.find(t); it != textures_.end()) {
-        return it->second;
-    }
-    std::uint32_t handle = checker_;
-    if (t->ok()) {
-        auto h = t->pixels ? renderer_.create_streamed_texture(t->pixels)
-                            : renderer_.create_texture(*t->image);
-        if (h) {
-            handle = *h;
-        } else {
-            loader_.warn(t->path + ": " + h.error().message);
-        }
-    }
-    textures_.emplace(t, handle);
-    return handle;
+    TextureEntry& e = entry(*t);
+    e.stays = true;
+    return e.handle;
 }
 
 render::MaterialMaps GpuAssets::material_maps(const std::string& path) {
@@ -1409,12 +1450,21 @@ render::MaterialMaps GpuAssets::material_maps(const std::string& path) {
     return maps;
 }
 
-void GpuAssets::bind_materials(render::RenderMesh& mesh, const CpuModel& model) {
+void GpuAssets::bind_materials(render::RenderMesh& mesh, const CpuModel& model) { bind(mesh, model, nullptr); }
+
+void GpuAssets::bind(render::RenderMesh& mesh, const CpuModel& model, std::vector<const CpuTexture*>* counted) {
     for (std::size_t i = 0; i < mesh.materials.size(); ++i) {
         auto& m = mesh.materials[i];
         if (i < model.textures.size()) {
             const auto* t = model.textures[i].get();
-            m.texture = texture(t);
+            if (t && counted) {
+                TextureEntry& e = entry(*t);
+                ++e.uses;
+                counted->push_back(t);
+                m.texture = e.handle;
+            } else {
+                m.texture = texture(t);
+            }
             if (t) m.maps = material_maps(t->path);
         }
         if (!model.path.empty()) {
@@ -1425,26 +1475,41 @@ void GpuAssets::bind_materials(render::RenderMesh& mesh, const CpuModel& model) 
     }
 }
 
-const GpuModel& GpuAssets::model(const CpuModel& m) {
-    if (auto it = models_.find(&m); it != models_.end()) {
+std::uint64_t GpuAssets::bytes_of(const CpuModel& m) {
+    const render::RenderMesh& r = m.render;
+    std::uint64_t mesh = r.vertices.size() * sizeof(render::Vertex) + r.indices.size() * sizeof(std::uint32_t);
+    if (r.lods) {
+        mesh += r.lods->extra.vertices.size() * sizeof(render::Vertex) +
+                r.lods->extra.indices.size() * sizeof(std::uint32_t);
+    }
+    return 2 * mesh + r.skinned_vertices.size() * 2 * sizeof(render::SkinnedVertex) +
+           m.mesh.vertices.size() * sizeof(model::MeshVertex) + m.mesh.triangles.size() * sizeof(model::MeshTriangle) +
+           m.mesh.vertex_colors.size() * sizeof(std::uint32_t) + (m.cards ? 2 * m.cards->data.size() : 0);
+}
+
+GpuAssets::ModelEntry& GpuAssets::entry(const CpuModel& m) {
+    if (const auto it = models_.find(&m); it != models_.end()) {
         return it->second;
     }
+    ModelEntry e;
     render::RenderMesh mesh = m.render; // materials get renderer texture handles
-    bind_materials(mesh, m);
+    bind(mesh, m, &e.textures);
     if (m.cards) {
         auto picture = renderer_.create_texture(*m.cards);
         if (!picture) { // no block compression here
             picture = renderer_.create_texture(render::decode_texture(*m.cards));
         }
         if (picture) { // without its material the renderer leaves the cards out
+            e.cards = *picture;
             mesh.materials.push_back(render::card_material(*picture));
         }
     }
-    GpuModel g;
+    GpuModel& g = e.gpu;
     g.bounds = m.render.bounds;
     if (auto h = renderer_.create_mesh(mesh)) {
         g.mesh = *h;
         if (m.skinned) {
+            e.stays = true; // bone palettes are never given back
             const auto bones = static_cast<std::uint32_t>(m.mesh.bones.size());
             if (auto base = renderer_.allocate_bones(bones)) {
                 g.bone_base = *base;
@@ -1458,7 +1523,56 @@ const GpuModel& GpuAssets::model(const CpuModel& m) {
         g = placeholder(m.render.bounds);
         ++placeholders;
     }
-    return models_.emplace(&m, g).first->second;
+    e.bytes = bytes_of(m);
+    bytes_ += e.bytes;
+    return models_.emplace(&m, std::move(e)).first->second;
+}
+
+const GpuModel& GpuAssets::model(const CpuModel& m) {
+    ModelEntry& e = entry(m);
+    e.stays = true;
+    return e.gpu;
+}
+
+const GpuModel& GpuAssets::acquire(const CpuModel& m) {
+    ModelEntry& e = entry(m);
+    ++e.uses;
+    return e.gpu;
+}
+
+const GpuModel& GpuAssets::held(const CpuModel& m) {
+    const auto it = models_.find(&m);
+    return it != models_.end() ? it->second.gpu : model(m);
+}
+
+void GpuAssets::release(const CpuModel& m, Freed& freed) {
+    const auto it = models_.find(&m);
+    if (it == models_.end() || it->second.uses == 0 || --it->second.uses > 0 || it->second.stays) {
+        return;
+    }
+    const ModelEntry& e = it->second;
+    if (!e.gpu.placeholder) {
+        renderer_.destroy_mesh(e.gpu.mesh);
+        freed.meshes.push_back(e.gpu.mesh);
+    }
+    if (e.cards != render::kNoTexture) {
+        renderer_.destroy_texture(e.cards);
+    }
+    for (const CpuTexture* t : e.textures) {
+        const auto at = textures_.find(t);
+        if (at == textures_.end() || --at->second.uses > 0 || at->second.stays) {
+            continue;
+        }
+        if (at->second.handle != checker_) {
+            renderer_.destroy_texture(at->second.handle);
+        }
+        bytes_ -= at->second.bytes;
+        freed.textures.push_back(t);
+        textures_.erase(at);
+    }
+    bytes_ -= e.bytes;
+    freed.models.push_back(&m);
+    models_.erase(it);
 }
 
 } // namespace oe::assets

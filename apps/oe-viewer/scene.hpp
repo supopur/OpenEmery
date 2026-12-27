@@ -16,6 +16,7 @@
 #include "oe/render/frame.hpp"
 #include "oe/render/water_mask.hpp"
 #include "oe/render/instances.hpp"
+#include "oe/render/model_streaming.hpp"
 #include "oe/render/pick_grid.hpp"
 #include "oe/render/shadows.hpp"
 #include "oe/render/ray_lighting.hpp"
@@ -47,6 +48,12 @@ struct ViewOptions {
     bool editable_surfaces = false; // the editor uploads and replaces its own surface meshes
     bool daylight = true; // maps: light by their time gradient (--time-of-day off: a plain sun)
     std::optional<double> time_of_day; // seconds after midnight, instead of the map's
+    // Memory for the models of a map and the small levels of their textures. What does not fit is
+    // loaded and dropped as the camera moves (MapStream).
+    std::uint64_t model_budget = std::uint64_t{4} << 30;
+    // The map's simulation will run (or the editor has it): vehicles, persons and named objects can be
+    // moved, charred and clicked, so their instances are kept in placed_objects() and never dropped.
+    bool simulated = false;
 };
 
 class Scene {
@@ -145,7 +152,8 @@ class Scene {
     // the map leaves off, model::child_on_at_start).
     std::optional<render::InstanceSet::Id> place(GpuAssets& gpu, const Prototype& p, const Mat4& world,
                                                  bool dynamic = false, std::vector<Part>* parts = nullptr,
-                                                 const std::vector<bool>* hidden = nullptr);
+                                                 const std::vector<bool>* hidden = nullptr,
+                                                 bool acquired = false); // the caller holds its models
 
     // Animates the instance `instance` of `model`: skeletal clips from its
     // animation sets on a bone palette of its own, or its morph animations on a
@@ -228,6 +236,12 @@ Result<LightStress> add_light_stress(AssetLoader& loader, GpuAssets& gpu, std::s
 
 // A map. start() builds the terrain and asks the loader for every prototype,
 // nearest to the starting view first; pump() places what has finished loading.
+//
+// If the models do not all fit ViewOptions::model_budget, those that matter most from where the camera
+// is are kept (render/model_streaming.hpp) and pump() goes on loading and dropping them. Skinned and
+// animated models always stay, and with ViewOptions::simulated all tracked objects: vehicles, persons,
+// named ones, what fire can char, everything in the editor. A dropped object keeps its instances (parked)
+// with all that was set on them.
 class MapStream {
   public:
     Result<void> start(AssetLoader& loader, GpuAssets& gpu, drivers::Renderer& renderer,
@@ -241,7 +255,18 @@ class MapStream {
     // Places prototypes that have finished loading, until `budget_ms` has passed
     // (0: no limit). Returns true once every object is placed.
     bool pump(Scene& scene, double budget_ms);
-    bool done() const { return started_ && waiting_.empty(); }
+    // Everything that fits is placed. Stays true while a map that does not fit goes on streaming.
+    bool done() const { return started_ && settled_; }
+    // Nothing is on its way and nothing better fits where the camera was at the last pump().
+    bool settled() const { return ready_next_ >= ready_.size() && streaming_.settled(); }
+    // Every object is placed and none will be dropped.
+    bool complete() const { return done() && streaming_.complete(); }
+    struct StreamStats {
+        std::size_t groups = 0, loaded = 0; // prototypes
+        std::uint64_t loads = 0, drops = 0, bytes = 0, budget = 0;
+        double worst_pump_ms = 0; // since the last call
+    };
+    StreamStats stream_stats();
     std::size_t objects() const { return objects_.size(); }
     std::size_t objects_placed() const { return placed_; }
     // Adds the placement summary to the scene's notes.
@@ -300,17 +325,22 @@ class MapStream {
     struct LitObject {
         const Prototype* prototype = nullptr; // kept alive by the loader
         Mat4 world;
+        bool mover = false; // a parked vehicle, on a map without simulation
     };
+    // An object stays here when its models are dropped: its light shows from further than itself.
     const std::vector<LitObject>& lit_objects() const { return lit_; }
-    // Placed map objects that stand still and rise above the ground (buildings, scenery), once the
-    // map is placed: what is made from all of them at once (the night windows).
+    // Everything that stands or will stand on the map, by the bounds stored in it.
+    const Aabb& extent() const { return extent_; }
+    // Placed map objects that stand still and rise above the ground (buildings, scenery), for what is
+    // made from them (the night windows). Their number only grows, while a map streams.
     struct StaticObject {
         std::uint32_t id = 0; // MapObject::id
-        const Prototype* prototype = nullptr; // kept alive by the loader
+        std::shared_ptr<const Prototype> prototype; // null while its models are dropped
         Mat4 world;
         bool open_house = false;
     };
-    std::vector<StaticObject> static_objects() const;
+    std::size_t static_count() const { return scenery_.size(); }
+    StaticObject static_object(std::size_t index) const;
     // Also keeps the instances of these map objects (ids), like named ones, so that the
     // simulation view can char them (before pump() places them).
     void track(const std::vector<std::uint32_t>& ids);
@@ -343,22 +373,34 @@ class MapStream {
         bool open_house = false;
         std::vector<std::uint32_t> children; // MapObject::children
         std::vector<std::int32_t> separate_controls;
+        render::ModelStreaming::Id group = 0;
     };
     void place_spawn(std::uint32_t id, const Prototype& p, Scene& scene);
+    using Group = render::ModelStreaming::Id; // the objects of one prototype
+    void keep_groups();                       // pins those that are never dropped
+    void stream(Scene& scene, bool whole);    // asks for and drops what the camera's place calls for
+    bool upload(const Prototype& p, double budget_ms, std::chrono::steady_clock::time_point since);
+    void place_object(std::uint32_t index, const std::shared_ptr<const Prototype>& loaded, Scene& scene,
+                      const Prototype* lit);
+    void return_object(std::uint32_t index, const Prototype& p, Scene& scene);
+    void drop_group(Group group, Scene& scene);
+    void pin_prototype(const std::string& key);
     struct Scenery {
         Aabb box; // around the shape, world space
         Mat4 world;
-        const Prototype* prototype = nullptr; // kept alive by the loader
+        const Prototype* prototype = nullptr; // kept alive by the loader; null while dropped
         std::uint32_t id = 0;
         std::vector<bool> hidden_parts; // per prototype part: not drawn, not picked; empty: none
         bool open_house = false; // its physics box covers only the floor: pick its triangles
         Aabb local{};
         std::size_t cell = 0;
+        Group group = 0;
     };
     struct Stationary {
         Mat4 world;
-        const Prototype* prototype = nullptr;
+        const Prototype* prototype = nullptr; // null while dropped
         std::optional<render::InstanceSet::Id> first;
+        std::uint32_t parts = 0; // instances from `first` on
         std::optional<std::size_t> scenery, lamp;
     };
     std::unordered_map<std::uint32_t, Stationary> stationary_;
@@ -382,7 +424,34 @@ class MapStream {
     std::unordered_set<std::string> burnt_requested_; // burnt model paths asked of the loader
     bool started_ = false;
     std::vector<Object> objects_;
-    std::unordered_map<std::string, std::vector<std::uint32_t>> waiting_; // prototype key -> objects
+    struct Source {
+        std::string path;
+        std::vector<std::uint32_t> objects;         // indices into objects_
+        std::shared_ptr<const Prototype> prototype; // while loaded
+        std::shared_ptr<const Prototype> lit;       // for lit_: its lights and the models' bounds alone
+        bool placed = false;                        // before: its objects have their instances
+    };
+    // What each object got when it was first placed, by index: to park and to return it.
+    struct Placement {
+        render::InstanceSet::Id first = 0;
+        std::uint32_t parts = 0;
+        std::uint32_t scenery = 0xffffffffu;
+    };
+    std::vector<Source> sources_; // by group
+    std::vector<Placement> placements_;
+    std::unordered_map<std::string, Group> group_of_; // prototype key
+    render::ModelStreaming streaming_;
+    std::vector<Group> load_, drop_;
+    Aabb extent_{{1e30f, 1e30f, 1e30f}, {-1e30f, -1e30f, -1e30f}};
+    std::size_t uploaded_parts_ = 0; // of the prototype at ready_next_
+    bool settled_ = false, groups_kept_ = false, simulated_ = false;
+    double worst_pump_ms_ = 0;
+    // What the simulation did to objects while they were not loaded.
+    struct Late {
+        std::optional<Mat4> world;
+        std::vector<std::int32_t> on, off;
+    };
+    std::unordered_map<std::uint32_t, Late> late_;
     std::vector<std::shared_ptr<const Prototype>> ready_;
     std::size_t ready_next_ = 0;
     std::size_t placed_ = 0, placeholders_ = 0;

@@ -139,6 +139,10 @@ options:
                            simulation's storm is used): darker sky, lightning flashes (graphics
                            storm.flashes), thunder with --audio; --storm-flash holds one flash
   --fog <amount>           the better look in fog: halos and cones of light (1: a light mist)
+  --model-budget <MB>      memory for a map's models; on a map that needs more, they load and go as the
+                           camera moves (default: a quarter of the computer's memory, at least 2048)
+  --detour <n>             with --screenshot of a map: first look at n places all over it, so that the
+                           models seen were dropped and loaded again (checks --model-budget)
   --distance-fog on|off    the haze that hides the far end of a map (default on)
   --rain <0..1>            falling rain with splashes, this heavy (with --sim: instead of the simulation's
                            weather; the rest of the weather stays the simulation's)
@@ -669,11 +673,11 @@ void print_pass(const char* name, const std::vector<FrameRecord>& all, int pass,
     const std::size_t k = std::min<std::size_t>(6, n);
     std::partial_sort(slow.begin(), slow.begin() + static_cast<std::ptrdiff_t>(k), slow.end(),
                       [&](auto a, auto b) { return r[a].ms > r[b].ms; });
-    std::printf("  slowest frames [ms, of which swapchain wait, path position, draws, triangles]:");
+    std::printf("  slowest frames [ms, of which swapchain wait, scene update, draw recording, path position, draws, triangles]:");
     for (std::size_t i = 0; i < k; ++i) {
         const auto& f = r[slow[i]];
-        std::printf(" [%.1f %.1f %.3f %u %.2fM]", f.ms, f.acquire_ms, static_cast<double>(f.t) - pass,
-                    f.draws, static_cast<double>(f.triangles) / 1e6);
+        std::printf(" [%.1f %.1f %.1f %.1f %.3f %u %.2fM]", f.ms, f.acquire_ms, f.update_ms, f.record_ms,
+                    static_cast<double>(f.t) - pass, f.draws, static_cast<double>(f.triangles) / 1e6);
     }
     std::printf("\n");
 }
@@ -745,6 +749,8 @@ struct Options {
     std::uint32_t width = 1280, height = 720;
     bool list_clips = false;
     double benchmark_s = 0;
+    bool model_budget_given = false;
+    int detour = 0;
     bool vsync = true;
     bool force_vsync = false;
     bool check_prototypes = false;
@@ -963,6 +969,16 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
                 (a == "--wet" ? opt.extras.wet : opt.extras.fog) = amount;
             }
             opt.wet_given |= a == "--wet";
+        } else if (a == "--model-budget") {
+            const double mb = std::atof(next().c_str());
+            if (!(mb >= 1)) {
+                std::fprintf(stderr, "--model-budget takes megabytes\n");
+                return 2;
+            }
+            opt.view.model_budget = static_cast<std::uint64_t>(mb * (1 << 20));
+            opt.model_budget_given = true;
+        } else if (a == "--detour") {
+            opt.detour = std::atoi(next().c_str());
         } else if (a == "--distance-fog") {
             const std::string v = next();
             if (v != "on" && v != "off") {
@@ -1596,6 +1612,10 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
         scene.look.set_extra_file(std::filesystem::path(
             std::u8string(opt.look_file.begin(), opt.look_file.end())));
     }
+    if (const auto memory = oe::drivers::system_memory_bytes(); memory > 0 && !opt.model_budget_given) {
+        opt.view.model_budget = std::max<std::uint64_t>(memory / 4, std::uint64_t{2} << 30);
+    }
+    opt.view.simulated = opt.sim;
     oe::viewer::MapStream stream;
     std::vector<oe::viewer::LineupItem> lineup;
     oe::Result<void> loaded;
@@ -1756,7 +1776,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
         const auto map_base = switches.object + 1;
         switches.object = map_base + static_cast<std::uint32_t>(stream.objects());
         for (const auto& object : stream.lit_objects()) {
-            model_lights.add(*object.prototype, object.world, switches, true);
+            model_lights.add(*object.prototype, object.world, switches, !object.mover);
             ++switches.object;
         }
         for (const auto& object : stream.placed_objects()) {
@@ -1955,14 +1975,14 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
     // The better look's lit house windows: found once the map is placed, scheduled by the time of day.
     // Call before the frame is culled and the lamp map prepared. `budget_ms` 0: all at once.
     oe::viewer::NightWindows night_windows;
-    auto update_night_windows = [&](double budget_ms) {
+    auto update_night_windows = [&](bool at_once) {
         if (!is_map || opt.lights_off || model_lights.parts == 0) {
             return;
         }
         oe::viewer::ViewLights& lit = opt.sim ? sim_view.view_lights() : model_lights;
         night_windows.update(loader, gpu, scene, stream, path, graphics.night_windows,
                              opt.sim ? &sim_view.burnt_objects() : nullptr, lit.enhanced ? &lit : nullptr,
-                             budget_ms);
+                             at_once);
     };
     oe::viewer::FireDemo fire;
     // With --sim the effects show the simulation's fire (sim_view.fire_frame()), not the stand-in logic.
@@ -2081,6 +2101,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
         }
         print_load_summary(path, gpu.backend(), ms_since(load_start) / 1000, loader, assets, scene);
         load_reported = true;
+        static_cast<void>(stream.stream_stats()); // the longest pump counts from here
         fire.start_demo(scene);
     };
     // What reflective clothing and signs reflect (AlphaReflection).
@@ -2116,6 +2137,28 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
 
     if (!opt.screenshot.empty()) {
         load_all();
+        if (is_map && opt.detour > 0) {
+            const auto settle = [&] {
+                // The first pump sees that the camera moved.
+                for (stream.pump(scene, 0); !stream.settled(); stream.pump(scene, 0)) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+                }
+            };
+            const auto home = scene.camera;
+            const auto& b = scene.world_bounds;
+            for (int i = 0; i < opt.detour; ++i) {
+                const float t = (static_cast<float>(i) + 0.5f) / static_cast<float>(opt.detour);
+                scene.camera.pivot = {b.min.x + (b.max.x - b.min.x) * t,
+                                      b.min.y + (b.max.y - b.min.y) * (i % 2 ? 0.8f : 0.2f), home.pivot.z};
+                settle();
+            }
+            scene.camera = home;
+            settle();
+            const auto s = stream.stream_stats();
+            std::fprintf(stderr, "detour: %llu prototypes loaded and %llu dropped, %.0f of %.0f MB\n",
+                         static_cast<unsigned long long>(s.loads), static_cast<unsigned long long>(s.drops),
+                         static_cast<double>(s.bytes) / (1 << 20), static_cast<double>(s.budget) / (1 << 20));
+        }
         double shot_clock = 20; // the fire effects' clock while the screenshot is prepared
         oe::drivers::InputFrame no_input;
         no_input.mouse_x = opt.pointer_x;
@@ -2173,7 +2216,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             }
         }
         hud.frame(no_input, sim_view, scene, opt.width, opt.height, 0);
-        update_night_windows(0);
+        update_night_windows(true);
         scene.update(gpu, opt.view.time_ms);
         const float aspect = static_cast<float>(opt.width) / static_cast<float>(opt.height);
         // Fire: let the stand-in logic run a while (fires develop, char), then draw at
@@ -2600,9 +2643,6 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
                 }
             }
         } else {
-            if (is_map && !load_reported && stream.pump(scene, 4)) {
-                report_load();
-            }
             if (!sim_view.running() && in.was_pressed(oe::drivers::Key::Space)) {
                 paused = !paused;
             }
@@ -2619,6 +2659,9 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             // The keys O (shadows) and H (water) change the scene: the settings follow them.
             graphics.shadows.sun = scene.shadows.quality();
             graphics.water.quality = scene.water;
+        }
+        if (is_map && stream.pump(scene, load_reported ? 2 : 4) && !load_reported) {
+            report_load();
         }
         scene.advance_sun(dt);
         if (audio) {
@@ -2648,7 +2691,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
         }
         const auto update_start = Clock::now();
         const std::uint64_t allocations_before = t_allocations;
-        update_night_windows(benchmark ? 0 : 4);
+        update_night_windows(benchmark);
         scene.update(gpu, time_ms);
         const double fire_clock = std::chrono::duration<double>(now - start_time).count() + 20;
         if (sim_fire) {
@@ -2888,6 +2931,14 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
         std::printf("lights on the GPU: %.2f MB\n", gpu.stats().light_bytes / 1e6);
         print_pass("first pass", records, 0, opt.light_stress > 0);
         print_pass("second pass (steady state)", records, 1, opt.light_stress > 0);
+        if (is_map) {
+            const auto s = stream.stream_stats();
+            std::printf("models: %zu of %zu prototypes in memory, %.0f of %.0f MB; %llu loaded and %llu dropped "
+                        "since the start, at most %.1f ms in a frame\n",
+                        s.loaded, s.groups, static_cast<double>(s.bytes) / (1 << 20),
+                        static_cast<double>(s.budget) / (1 << 20), static_cast<unsigned long long>(s.loads),
+                        static_cast<unsigned long long>(s.drops), s.worst_pump_ms);
+        }
         if (opt.hose_stress > 0) {
             std::fprintf(stderr, "%s\n", sim_view.hoses().summary().c_str());
         }

@@ -28,9 +28,6 @@ using model::MapPolygon;
 using model::Mesh;
 using model::PropertyNode;
 
-// Heights are kept in 16 bits as the original's maps have them: z = (sample - zero) / scale.
-constexpr std::int64_t kHeightZero = 32512;
-constexpr std::int64_t kHeightScale = 16;
 constexpr std::uint32_t kMaxTerrainSide = 4097;
 constexpr std::uint32_t kMaxFloorChunks = 128; // along each side
 constexpr std::size_t kMaxFloorTiles = 4096;
@@ -1051,6 +1048,30 @@ bool terrain_size_ok(std::uint32_t width, std::uint32_t height, float spacing, V
 
 } // namespace
 
+std::optional<HeightCode> height_code(std::span<const float> heights) {
+    float low = 0, high = 0;
+    for (const float h : heights) {
+        if (!std::isfinite(h)) {
+            return std::nullopt;
+        }
+        low = std::min(low, h);
+        high = std::max(high, h);
+    }
+    for (const std::int64_t scale : {16, 8, 4, 2, 1}) {
+        // The low zero is for mountains, which go further up than the sea goes down.
+        for (const std::int64_t zero : {std::int64_t{32512}, std::int64_t{12288}}) {
+            if (scale == 16 && zero != 32512) {
+                continue; // the original's code or a coarser one
+            }
+            const auto s = static_cast<float>(scale), z = static_cast<float>(zero);
+            if (low * s + z >= 0 && high * s + z <= 65535) {
+                return HeightCode{zero, scale};
+            }
+        }
+    }
+    return std::nullopt;
+}
+
 bool is_map_file(std::string_view path) {
     if (path == kMapFile || path == "cells.png" || path == "minimap.png" || path == "floor/floor.toml") {
         return true;
@@ -1183,13 +1204,17 @@ Result<FileSet> write_map(const NativeMap& native) {
     if (!native.picture.empty()) {
         out["minimap.png"] = native.picture;
     }
+    const auto code = height_code(t.heights);
+    if (!code) {
+        return make_error("a terrain height is out of range (-12288 to 53247 units)");
+    }
     Table terrain;
     put(terrain, "width", Value(static_cast<std::int64_t>(t.width)));
     put(terrain, "height", Value(static_cast<std::int64_t>(t.height)));
     put(terrain, "spacing", number(t.spacing));
     put(terrain, "origin", value_of(t.origin));
-    put(terrain, "height_zero", Value(kHeightZero));
-    put(terrain, "height_scale", Value(kHeightScale));
+    put(terrain, "height_zero", Value(code->zero));
+    put(terrain, "height_scale", Value(code->scale));
     put(head, "terrain", Value(std::move(terrain)));
     put_extra(head, "extra", map.extra);
     if (!map.boundaries.empty()) {
@@ -1336,6 +1361,7 @@ Result<FileSet> write_map(const NativeMap& native) {
     }
 
     // Heights: a picture for each chunk, of the samples it owns.
+    const auto zero = static_cast<float>(code->zero), scale = static_cast<float>(code->scale);
     const auto columns = owned(t.origin.x, t.spacing, t.width);
     const auto rows = owned(t.origin.y, t.spacing, t.height);
     for (const auto& [cy, row] : rows) {
@@ -1345,9 +1371,14 @@ Result<FileSet> write_map(const NativeMap& native) {
             for (std::uint32_t y = row.first; y < row.first + row.second; ++y) {
                 for (std::uint32_t x = column.first; x < column.first + column.second; ++x) {
                     const float z = t.heights[std::size_t{y} * t.width + x];
-                    const float sample = z * kHeightScale + kHeightZero;
+                    float sample = z * scale + zero;
+                    if (code->scale != 16) { // a tall map's heights are brought to its coarser steps
+                        sample = std::round(sample);
+                        picture.samples.push_back(static_cast<std::uint16_t>(std::clamp(sample, 0.0f, 65535.0f)));
+                        continue;
+                    }
                     if (!(sample >= 0 && sample <= 65535) || sample != std::floor(sample) ||
-                        std::bit_cast<std::uint32_t>((sample - kHeightZero) / kHeightScale) !=
+                        std::bit_cast<std::uint32_t>((sample - zero) / scale) !=
                             std::bit_cast<std::uint32_t>(z)) {
                         return make_error("a terrain height that 16 bits cannot hold");
                     }
@@ -1382,6 +1413,7 @@ Result<FileSet> write_map(const NativeMap& native) {
 
 Result<NativeMap> read_map(const FileSet& files) {
     Problem problem;
+    HeightCode code;
     NativeMap native;
     model::Map& map = native.map;
     const auto fail = [&] { return make_error(problem.text); };
@@ -1423,9 +1455,10 @@ Result<NativeMap> read_map(const FileSet& files) {
             h.height = static_cast<std::uint32_t>(terrain.integer("height", 2, kMaxTerrainSide));
             h.spacing = terrain.real("spacing");
             h.origin = terrain.vec2("origin");
-            if (terrain.integer("height_zero", 0, 65535, kHeightZero) != kHeightZero ||
-                terrain.integer("height_scale", 1, 65535, kHeightScale) != kHeightScale) {
-                terrain.wrong("height_scale", "16, with a zero of 32512");
+            code.zero = terrain.integer("height_zero", 0, 65535, code.zero);
+            code.scale = terrain.integer("height_scale", 1, 16, code.scale);
+            if (!std::has_single_bit(static_cast<std::uint64_t>(code.scale))) {
+                terrain.wrong("height_scale", "1, 2, 4, 8 or 16");
             }
             terrain.done();
         } else {
@@ -1518,6 +1551,7 @@ Result<NativeMap> read_map(const FileSet& files) {
     }
 
     t.heights.assign(std::size_t{t.width} * t.height, 0);
+    const auto zero = static_cast<float>(code.zero), scale = static_cast<float>(code.scale);
     const auto columns = owned(t.origin.x, t.spacing, t.width);
     const auto rows = owned(t.origin.y, t.spacing, t.height);
     using Span = std::remove_cvref_t<decltype(*rows.begin())>;
@@ -1547,7 +1581,7 @@ Result<NativeMap> read_map(const FileSet& files) {
             for (std::uint32_t x = 0; x < column.second; ++x) {
                 const auto sample = picture->samples[std::size_t{y} * column.second + x];
                 t.heights[std::size_t{row.first + y} * t.width + column.first + x] =
-                    (static_cast<float>(sample) - kHeightZero) / kHeightScale;
+                    (static_cast<float>(sample) - zero) / scale;
             }
         }
     }, 4);

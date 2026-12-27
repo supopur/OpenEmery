@@ -291,6 +291,7 @@ Result<void> MapView::save_as(const std::string& path, const std::filesystem::pa
 Result<void> MapView::show_map(const std::string& path) {
     auto stream = std::make_unique<viewer::MapStream>();
     viewer::ViewOptions options;
+    options.simulated = true;
     options.shadows = graphics_.shadows.sun;
     options.water = graphics_.water.quality;
     options.editable_surfaces = true;

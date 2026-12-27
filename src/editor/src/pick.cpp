@@ -1,5 +1,6 @@
 #include "oe/editor/pick.hpp"
 
+#include "oe/editor/landscape.hpp"
 #include "oe/render/math.hpp"
 #include "oe/render/terrain.hpp"
 
@@ -310,11 +311,11 @@ std::optional<Vec3> ray_terrain(const model::Heightfield& terrain, const Ray& ra
     };
     clip(ray.origin.x, ray.direction.x, terrain.origin.x, terrain.width);
     clip(ray.origin.y, ray.direction.y, terrain.origin.y, terrain.height);
-    if (ray.direction.z < -1e-3f) { // heights are 16 bits, sixteenths of a unit: never below this
-        reach = std::min(reach, (ray.origin.z + 2100) / -ray.direction.z);
-        from = std::max(from, (ray.origin.z - 2100) / -ray.direction.z);
+    if (ray.direction.z < -1e-3f) { // no ground is lower or higher than a map can hold
+        reach = std::min(reach, (ray.origin.z - kMinHeight + 64) / -ray.direction.z);
+        from = std::max(from, (ray.origin.z - kMaxHeight - 64) / -ray.direction.z);
     } else if (ray.direction.z > 1e-3f) {
-        reach = std::min(reach, (2100 - ray.origin.z) / ray.direction.z);
+        reach = std::min(reach, (kMaxHeight + 64 - ray.origin.z) / ray.direction.z);
     }
     if (!(reach > from) || reach - from > 1e6f) {
         reach = std::min(reach, from + 1e6f);

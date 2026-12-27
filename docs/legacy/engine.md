@@ -164,6 +164,8 @@ extension repo). **Open:** where the engine looks for `.lib` files and when it l
   **non-static** member functions through the class name, without an object:
   `KHHelper::Init(ident)`. Standard C++ rejects this; CINT accepts it. This is
   why legacy scripts must run on CINT and not on a standards-conforming compiler.
+- **Confirmed by the maintainer** (2026-12-27): the original accepts `#ifdef OPENEMERY ... #else ... #endif` in a
+  script and runs the `#else` part. None of the surveyed original mods uses it.
 - File-scope global variables (`int x, y; Vector pos; Vehicle SyncVehicle;`)
   and C library calls (`snprintf`) are used. Unqualified variable lookups that miss
   the script's own scope and global scope fall back to other top-level script

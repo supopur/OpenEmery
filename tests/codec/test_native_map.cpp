@@ -9,6 +9,7 @@
 #include <doctest/doctest.h>
 
 #include <bit>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <limits>
@@ -243,6 +244,33 @@ TEST_CASE("native map: early conversions keep vehicle flags and the trapped pers
     CHECK(restored.linked_object == "driver");
     CHECK_FALSE(restored.extra.find("flags"));
     CHECK_FALSE(restored.extra.find("linked_object"));
+}
+
+TEST_CASE("native map: heights keep the original's code, and mountains take a coarser one") {
+    using codec::native::HeightCode;
+    using codec::native::height_code;
+    CHECK(height_code(std::vector<float>{-2032, 2063.9375f}) == HeightCode{});
+    CHECK(height_code(std::vector<float>{0, 4000}) == HeightCode{32512, 8});
+    CHECK(height_code(std::vector<float>{0, 6000}) == HeightCode{12288, 8});
+    CHECK(height_code(std::vector<float>{-12000, 41000}) == HeightCode{12288, 1});
+    CHECK_FALSE(height_code(std::vector<float>{0, 60000}));
+    CHECK_FALSE(height_code(std::vector<float>{0, std::nanf("")}));
+
+    NativeMap native = full_map();
+    native.map.terrain.heights[5] = 40300.5f; // 806 m
+    native.map.terrain.heights[6] = -10000;
+    const auto files = write_map(native);
+    REQUIRE(files);
+    const auto back = codec::native::read_map(*files);
+    REQUIRE(back);
+    for (std::size_t i = 0; i < native.map.terrain.heights.size(); ++i) {
+        REQUIRE(std::abs(back->map.terrain.heights[i] - native.map.terrain.heights[i]) <= 0.5f);
+    }
+    const auto again = write_map(*back); // settled after one round
+    REQUIRE(again);
+    CHECK(*again == *files);
+    native.map.terrain.heights[5] = 60000;
+    CHECK_FALSE(write_map(native));
 }
 
 TEST_CASE("native map: moving an object changes one chunk file, or two across chunks") {

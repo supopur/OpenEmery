@@ -176,6 +176,26 @@ TEST_CASE("e4m: a nonempty label after the three pair lists keeps the grid align
     CHECK(*saved == *bytes);
 }
 
+TEST_CASE("e4m: an E4M+ expanded map has a 512 x 512 area grid") {
+    Map map = minimal_map();
+    map.terrain = {1025, 1025, 64, {-32768, -32768}, std::vector<float>(1025 * 1025, -782)};
+    map.cell_grid.assign(512 * 512, 0);
+    map.cell_grid.back() = 17;
+    const auto bytes = write_e4m(map);
+    REQUIRE(bytes);
+    const auto decoded = read_e4m(*bytes);
+    REQUIRE(decoded);
+    CHECK(decoded->terrain.origin.x == -32768);
+    CHECK(decoded->cell_grid == map.cell_grid);
+    CHECK(model::cell_grid_size(*decoded) == model::GridSize{512, 512});
+    const auto saved = write_e4m(*decoded);
+    REQUIRE(saved);
+    CHECK(*saved == *bytes);
+
+    map.cell_grid.assign(256 * 256, 0); // the usual size does not fit this terrain
+    CHECK_FALSE(write_e4m(map).ok());
+}
+
 TEST_CASE("e4m: mission conditions in the map trailer") {
     Map map = minimal_map();
     set_hex(map.extra, "trailer_prefix", 4);
@@ -541,6 +561,30 @@ TEST_CASE("eft: layout and round trip") {
     Bytes short_file(bytes->begin(), bytes->end() - 8);
     CHECK_FALSE(read_eft(short_file).ok());
     t.tiles[1].width = 256;
+    CHECK_FALSE(write_eft(t).ok());
+}
+
+TEST_CASE("eft: an E4M+ floor of 32 x 32 tiles in row order") {
+    model::TerrainTexture t;
+    t.tiles_x = t.tiles_y = 32;
+    t.chunks = {32, 32};
+    t.chunk_tiles.resize(1024);
+    for (std::size_t i = 0; i < 1024; ++i) {
+        t.chunk_tiles[i] = static_cast<std::int32_t>(i);
+        t.tiles.push_back({model::PixelFormat::Bc1, 512, 512,
+                           Bytes(131072, static_cast<std::uint8_t>(i / 32))});
+    }
+    const auto bytes = write_eft(t);
+    REQUIRE(bytes);
+    CHECK(bytes->size() == 1040 + std::size_t{1024} * 131072); // the table stays 256 entries
+    CHECK(u32_at(*bytes, 16 + 255 * 4) == 255);
+    const auto back = read_eft(*bytes);
+    REQUIRE(back);
+    CHECK(back->chunks == model::GridSize{32, 32});
+    CHECK(back->chunk_tiles == t.chunk_tiles);
+    CHECK((back->tiles == t.tiles));
+
+    std::swap(t.chunk_tiles[0], t.chunk_tiles[1]); // the table cannot say this
     CHECK_FALSE(write_eft(t).ok());
 }
 

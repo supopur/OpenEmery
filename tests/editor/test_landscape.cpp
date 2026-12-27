@@ -64,11 +64,11 @@ TEST_CASE("Landscape masks, saturation, smoothing and deterministic noise") {
     REQUIRE(smooth.changes().size() == 1);
     CHECK(smooth.changes().front().after == 25);
     b.mode = Sculpt::Raise;
-    b.amount = 3000;
+    b.amount = 60000;
     Stroke raise;
     raise.sweep(field, {}, {}, b);
     REQUIRE(raise.changes().size() == 1);
-    CHECK(raise.changes()[0].after == 2063.9375f);
+    CHECK(raise.changes()[0].after == kMaxHeight);
     b.minimum = -100;
     b.mode = Sculpt::Noise;
     b.amount = 10;

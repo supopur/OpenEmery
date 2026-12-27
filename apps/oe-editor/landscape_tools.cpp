@@ -17,8 +17,8 @@ using K = model::MapEntityKind;
 using editor::kUnitsPerMetre;
 using editor::Sculpt;
 constexpr auto kClamp = ImGuiSliderFlags_AlwaysClamp;
-constexpr float kMinHeightMetres = editor::kMinHeight / kUnitsPerMetre;
-constexpr float kMaxHeightMetres = editor::kMaxHeight / kUnitsPerMetre;
+constexpr float kMinHeightMetres = editor::kMinUsualHeight / kUnitsPerMetre;
+constexpr float kMaxHeightMetres = editor::kMaxUsualHeight / kUnitsPerMetre;
 constexpr float kStopLineDepth = 20;   // along the street, world units
 constexpr float kMastSetback = 35;     // of a signal mast beyond the kerb, world units
 constexpr float kSteepGrade = 12;      // percent; steeper streets get a note
@@ -47,9 +47,14 @@ bool names_asset(std::string_view value, const editor::Asset& asset) {
     return value.starts_with(kBase) && value.substr(kBase.size()) == asset.path;
 }
 
-void distance_slider(const char* label, float& value, float lo, float hi) {
+void distance_slider(const char* label, float& value, float lo, float hi, ImGuiSliderFlags flags = kClamp) {
     float metres = value / kUnitsPerMetre;
-    if (ImGui::SliderFloat(prop(label), &metres, lo, hi, "%.2f m", kClamp)) value = metres * kUnitsPerMetre;
+    if (ImGui::SliderFloat(prop(label), &metres, lo, hi, "%.2f m", flags)) value = metres * kUnitsPerMetre;
+}
+// Slides over the usual heights; mountains are typed (double-click).
+void height_slider(const char* label, float& value) {
+    distance_slider(label, value, kMinHeightMetres, kMaxHeightMetres, ImGuiSliderFlags_None);
+    value = std::clamp(value, editor::kMinHeight, editor::kMaxHeight);
 }
 
 void picker(const editor::AssetIndex* assets, bool height, std::string& value, char (&filter)[96]) {
@@ -136,7 +141,7 @@ bool MapTools::terrain_panel(const editor::AssetIndex* assets) {
         ImGui::SliderFloat(prop("Hardness"), &brush_.hardness, 0, 1, "%.2f", kClamp);
         ImGui::SliderFloat(prop("Strength"), &brush_.opacity, 0.01f, 1, "%.2f", kClamp);
         if (brush_.mode == Sculpt::Level) {
-            distance_slider("Target", brush_.level, kMinHeightMetres, kMaxHeightMetres);
+            height_slider("Target", brush_.level);
         } else if (brush_.mode != Sculpt::Smooth) {
             distance_slider("Step", brush_.amount, 0.01f, 10);
         }
@@ -144,8 +149,8 @@ bool MapTools::terrain_panel(const editor::AssetIndex* assets) {
         const bool mask = section("Limits", false);
         tip("Only ground within these elevations and slopes changes");
         if (mask) {
-            distance_slider("From", brush_.minimum, kMinHeightMetres, brush_.maximum / kUnitsPerMetre);
-            distance_slider("To", brush_.maximum, brush_.minimum / kUnitsPerMetre, kMaxHeightMetres);
+            height_slider("From", brush_.minimum);
+            height_slider("To", brush_.maximum);
             ImGui::SliderFloat(prop("Max slope"), &brush_.max_slope, 0, 90, "%.1f deg", kClamp);
             if (wide_button("Reset limits")) {
                 const editor::Brush fresh;
@@ -158,8 +163,8 @@ bool MapTools::terrain_panel(const editor::AssetIndex* assets) {
     }
     if (section("Import heightmap", false)) {
         picker(assets, true, png_, png_filter_);
-        ImGui::SliderFloat(prop("Black"), &low_, kMinHeightMetres, kMaxHeightMetres, "%.2f m", kClamp);
-        ImGui::SliderFloat(prop("White"), &high_, kMinHeightMetres, kMaxHeightMetres, "%.2f m", kClamp);
+        ImGui::SliderFloat(prop("Black"), &low_, kMinHeightMetres, kMaxHeightMetres, "%.2f m");
+        ImGui::SliderFloat(prop("White"), &high_, kMinHeightMetres, kMaxHeightMetres, "%.2f m");
         ImGui::Checkbox(prop("Top row is north"), &flip_);
         ImGui::BeginDisabled(png_.empty());
         if (wide_button("Replace heights")) {

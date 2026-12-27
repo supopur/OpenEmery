@@ -3,6 +3,7 @@
 #include "oe/editor/map_edit.hpp"
 #include "oe/editor/transform.hpp"
 #include "oe/codec/image/image.hpp"
+#include "oe/codec/native/map.hpp"
 
 #include <functional>
 #include <map>
@@ -11,8 +12,10 @@
 
 namespace oe::editor {
 
-// Terrain samples are 16-bit: heights in world units, a sixteenth of a unit apart (docs/formats/e4m.md).
-inline constexpr float kMinHeight = -2032, kMaxHeight = 2063.9375f;
+// What a native map can hold (codec/native/map.hpp), and what a legacy one can: up to there heights are
+// saved a sixteenth of a unit apart, on taller maps up to one unit.
+inline constexpr float kMinHeight = codec::native::kMinMapHeight, kMaxHeight = codec::native::kMaxMapHeight;
+inline constexpr float kMinUsualHeight = -2032, kMaxUsualHeight = 2063.9375f;
 inline constexpr float kHeightStepsPerUnit = 16;
 
 // Brush radii the interface offers, in world units, and the step of the [ and ] keys.

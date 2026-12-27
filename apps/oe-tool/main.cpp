@@ -298,10 +298,12 @@ Usage:
                                                         report what would not be kept
             (all three: --report <file[.toml]>; docs/modding/packaging.md)
   oe-tool map-import --base <dir> [--mod <dir>]... --out <folder> <map.e4m>
-  oe-tool map-tile --base <dir> [--mod <dir>]... --out <folder> <map.e4m> <nx> <ny>
                                                         save a legacy map as a native map folder
                                                         (docs/formats/native-map.md) and check that it
                                                         reads back the same
+  oe-tool map-tile --base <dir> [--mod <dir>]... --out <folder> [--own-models <mod dir>] <map.e4m> <nx> <ny>
+                                                        copies of a map side by side, to measure large
+                                                        maps; --own-models: each with models of its own
   oe-tool material-pack --out <base> <normal or strength> <height> <roughness> <metallic> <ao> <emission> <f0>
   oe-tool floor-import [--mip-filter linear|srgb] [--no-mips] [--fast] [--threads <n>] --out <folder> <image>
                                                         cut a ground picture (PNG, JPEG, TGA, BMP; square, north up,
@@ -342,6 +344,7 @@ struct Options {
     bool list = false;       // e4mod-extract: list entries without writing
     bool no_subdir = false;  // e4mod-extract: extract directly into --out
     unsigned threads = 0;    // floor-import: 0 is one for each core
+    std::string own_models;  // map-tile: the mod folder for each copy's own models
 };
 
 bool parse_options(int argc, char** argv, int first, Options& opt) {
@@ -368,6 +371,8 @@ bool parse_options(int argc, char** argv, int first, Options& opt) {
             opt.no_mips = true;
         } else if (a == "--fast") {
             opt.fast = true;
+        } else if (a == "--own-models" && i + 1 < argc) {
+            opt.own_models = argv[++i];
         } else if (a == "--list") {
             opt.list = true;
         } else if (a == "--no-subdir") {
@@ -976,7 +981,7 @@ int main(int argc, char** argv) {
         oe::vfs::Vfs vfs;
         return build_vfs(opt, vfs) ? oe::tool::map_tile(vfs, opt.positional[0], opt.out,
                                                         static_cast<std::uint32_t>(count(1)),
-                                                        static_cast<std::uint32_t>(count(2)), true)
+                                                        static_cast<std::uint32_t>(count(2)), true, opt.own_models)
                                    : 2;
     }
     if (cmd == "map-import") {

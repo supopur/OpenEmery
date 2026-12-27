@@ -6,6 +6,7 @@
 #include "map_tile.hpp"
 
 #include "oe/codec/legacy/e4m.hpp"
+#include "oe/codec/legacy/e4p.hpp"
 #include "oe/codec/native/map.hpp"
 #include "oe/editor/map_document.hpp"
 #include "oe/editor/map_files.hpp"
@@ -17,6 +18,9 @@
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
+#include <map>
+#include <set>
 
 namespace oe::tool {
 namespace {
@@ -146,6 +150,116 @@ model::Map tile_map(const model::Map& source, std::uint32_t nx, std::uint32_t ny
     return out;
 }
 
+namespace {
+
+std::filesystem::path utf8_path(const std::string& s) { return std::u8string(s.begin(), s.end()); }
+
+// "Dir/name.ext" with the copy's mark on the name, or on the folder.
+std::string marked(const std::string& path, const std::string& mark, bool folder) {
+    const auto slash = path.find_last_of('/');
+    if (folder) {
+        return slash == std::string::npos ? path : path.substr(0, slash) + mark + path.substr(slash);
+    }
+    const auto dot = path.find_last_of('.');
+    return dot == std::string::npos || (slash != std::string::npos && dot < slash)
+               ? path + mark
+               : path.substr(0, dot) + mark + path.substr(dot);
+}
+
+// Gives the objects of every copy but the first their own prototypes, written into the mod folder `root`.
+// Child prototypes stay shared. Returns an error text, empty if all went well.
+std::string own_models(const vfs::Vfs& vfs, model::Map& map, std::size_t per_copy, std::uint32_t copies,
+                       const std::string& root) {
+    const auto write = [&](const std::string& path, const Bytes& data) {
+        const auto file = utf8_path(root) / utf8_path(path);
+        std::error_code ec;
+        std::filesystem::create_directories(file.parent_path(), ec);
+        std::ofstream out(file, std::ios::binary);
+        out.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
+        return static_cast<bool>(out);
+    };
+    std::map<std::string, std::vector<std::string>> files_in; // folded folder -> its files
+    for (const std::string& f : vfs.list()) {
+        files_in[vfs::fold_case(f.substr(0, f.find_last_of('/')))].push_back(f);
+    }
+    const auto plain = [](const std::string& path) {
+        std::string p = vfs::normalize(path);
+        const auto device = p.find(':');
+        return device == std::string::npos ? p : p.substr(device + 1);
+    };
+    std::map<std::string, std::string> folders; // folded -> as written
+    std::map<std::string, bool> done;           // prototype path -> has a copy of its own
+    for (std::size_t i = 0; i < per_copy; ++i) {
+        const std::string& path = map.objects[i].prototype;
+        const auto [known, fresh] = done.try_emplace(path, false);
+        if (!fresh) {
+            continue;
+        }
+        const auto data = vfs.read(path);
+        auto document = data ? codec::legacy::read_e4p(*data) : Result<model::PropertyDocument>(make_error("missing"));
+        if (!document) {
+            continue; // stays as it is, in every copy
+        }
+        const auto original = *document;
+        bool written = true;
+        for (std::uint32_t copy = 1; copy < copies && written; ++copy) {
+            const std::string mark = "__t" + std::to_string(copy);
+            *document = original;
+            document->path = marked(document->path, mark, false);
+            for (model::PropertyNode& top : document->root.children) {
+                for (const char* key : {"ModelName", "HalfBurnedModelName", "FullBurnedModelName"}) {
+                    const std::string model = top.get_string(key).value_or("");
+                    if (model.empty() || !vfs.exists(model)) {
+                        continue;
+                    }
+                    const std::string file = plain(model);
+                    const std::string folder = file.substr(0, file.find_last_of('/'));
+                    folders.emplace(vfs::fold_case(folder), folder);
+                    top.set(key, "mod:" + marked(file, mark, true));
+                }
+            }
+            const auto bytes = codec::legacy::write_e4p_binary(*document);
+            written = bytes && write(marked(plain(path), mark, false), *bytes);
+        }
+        known->second = written;
+    }
+    for (std::size_t i = per_copy; i < map.objects.size() && i < per_copy * copies; ++i) {
+        std::string& path = map.objects[i].prototype;
+        if (const auto it = done.find(path); it != done.end() && it->second) {
+            path = marked(path, "__t" + std::to_string(i / per_copy), false);
+        }
+    }
+    for (const auto& [key, folder] : folders) {
+        for (const std::string& file : files_in[key]) {
+            const auto data = vfs.read(file);
+            if (!data) {
+                continue;
+            }
+            const std::string name = file.substr(file.find_last_of('/'));
+            const auto first = utf8_path(root) / utf8_path(folder + "__t1" + name);
+            if (!write(folder + "__t1" + name, *data)) {
+                return "cannot write " + folder + "__t1" + name;
+            }
+            for (std::uint32_t copy = 2; copy < copies; ++copy) {
+                const std::string to = folder + "__t" + std::to_string(copy) + name;
+                const auto at = utf8_path(root) / utf8_path(to);
+                std::error_code ec;
+                std::filesystem::create_directories(at.parent_path(), ec);
+                std::filesystem::create_hard_link(first, at, ec);
+                if (ec && !write(to, *data)) {
+                    return "cannot write " + to;
+                }
+            }
+        }
+    }
+    std::printf("%zu prototypes and %zu model folders for each of %u copies\n",
+                static_cast<std::size_t>(std::count_if(done.begin(), done.end(), [](auto& d) { return d.second; })),
+                folders.size(), copies - 1);
+    return {};
+}
+
+} // namespace
+
 model::TerrainTexture tile_floor(const model::TerrainTexture& source, std::uint32_t nx, std::uint32_t ny) {
     model::TerrainTexture out;
     out.tiles_x = source.tiles_x;
@@ -163,7 +277,7 @@ model::TerrainTexture tile_floor(const model::TerrainTexture& source, std::uint3
 }
 
 int map_tile(const vfs::Vfs& vfs, const std::string& map, const std::string& out, std::uint32_t nx,
-             std::uint32_t ny, bool own_tiles) {
+             std::uint32_t ny, bool own_tiles, const std::string& models) {
     const auto fail = [](const std::string& why) {
         std::fprintf(stderr, "%s\n", why.c_str());
         return 1;
@@ -200,7 +314,13 @@ int map_tile(const vfs::Vfs& vfs, const std::string& map, const std::string& out
         }
     }
     editor::MapDocument document;
-    document.set_map(tile_map(*source, nx, ny));
+    model::Map tiled = tile_map(*source, nx, ny);
+    if (!models.empty() && nx * ny > 1) {
+        if (const auto why = own_models(vfs, tiled, source->objects.size(), nx * ny, models); !why.empty()) {
+            return fail(why);
+        }
+    }
+    document.set_map(std::move(tiled));
     document.set_floor(std::move(floor));
     const auto files = codec::native::write_map(document.native());
     if (!files) {

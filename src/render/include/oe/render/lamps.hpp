@@ -60,6 +60,8 @@ class LampMap {
     void set_lamps(std::vector<LampGpu> lamps);
     // The static scene changed: heights and light again.
     void invalidate();
+    // The scene changed here and there: works everything out again, chunk by chunk in place.
+    void refresh() { next_height_ = next_light_ = 0; }
 
     // The work of this frame: a few chunks of heights first, then of light. `all`: everything at
     // once (screenshots). Null without a map.

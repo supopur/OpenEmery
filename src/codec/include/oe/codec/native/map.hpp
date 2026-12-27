@@ -25,6 +25,8 @@ namespace oe::codec::native {
 inline constexpr std::int64_t kMapSchema = 1;
 // A chunk is a square of this side; what lies in it is in its folder. In game units.
 inline constexpr float kMapChunkSize = 2048;
+// The heights a map can have, in units (-245 m to 1065 m).
+inline constexpr float kMinMapHeight = -12288, kMaxMapHeight = 53247;
 inline constexpr const char* kMapFile = "map.toml";
 
 using FileSet = std::map<std::string, Bytes, std::less<>>; // '/' between folders
@@ -50,6 +52,15 @@ struct NativeMap {
     std::map<std::uint64_t, Table> unknown;       // of an object or entity, by its id
     std::map<std::string, Table> unknown_of_file; // at the top of a file, by its path
 };
+
+// Heights are kept in 16 bits: z = (sample - zero) / scale. The original's maps have 32512 and 16.
+struct HeightCode {
+    std::int64_t zero = 32512, scale = 16;
+    bool operator==(const HeightCode&) const = default;
+};
+// The finest code that holds all these heights: the original's for up to 2032 units down and 2063 up, else
+// one of 8, 4, 2 or 1 steps a unit. None if they are out of range or not numbers.
+std::optional<HeightCode> height_code(std::span<const float> heights);
 
 // Whether `path` in a map folder is a file of the map: what a save may replace or remove. Anything
 // else in the folder is left alone.

@@ -88,6 +88,10 @@ class TexturePixels final : public render::TextureSource, public std::enable_sha
     bool droppable() const { return link_ != nullptr && small_->mip_levels != shape_.mip_levels && !mapped_; }
     void drop();
     std::size_t bytes() const { return static_cast<std::size_t>(render::texture_bytes_from(shape_, 0)); }
+    // What stays in memory after drop().
+    std::size_t kept_bytes() const {
+        return droppable() ? static_cast<std::size_t>(render::texture_bytes_from(*small_, 0)) : mapped_ ? 0 : bytes();
+    }
 
   private:
     void read(); // a worker's job
@@ -247,6 +251,14 @@ class AssetLoader {
     // Drops cached entries so a live reimport in oe-editor reloads from disk.
     void invalidate_model(const std::string& path);
     void invalidate_prototype(const std::string& path);
+    // Lets go of exactly this object if the cache still holds it: asked for again, its file is read again.
+    // For streamed maps; whoever else has it keeps it.
+    void forget(const Prototype& prototype);
+    void forget(const CpuModel& model);
+    void forget(const CpuTexture& texture);
+    // The map is loaded and from now on models come and go: the large levels of textures are dropped as
+    // they pile up, oldest first, not only once loading ends (tidy() would wait for that forever).
+    void set_streaming(bool on) { streaming_.store(on); }
 
     std::optional<Bytes> read(const std::string& path) const;
     // The floor of a legacy map, by the path of its `.eft`: the native floor folder beside it
@@ -266,11 +278,20 @@ class AssetLoader {
     template <typename T> struct Slot {
         std::once_flag once;
         std::shared_ptr<const T> value;
+        std::atomic<const T*> ready{nullptr}; // `value`, readable while another thread may still load it
+        template <typename Load> const std::shared_ptr<const T>& get(Load&& load) {
+            std::call_once(once, [&] {
+                value = load();
+                ready.store(value.get(), std::memory_order_release);
+            });
+            return value;
+        }
     };
     template <typename T> class Cache {
       public:
         std::shared_ptr<Slot<T>> slot(const std::string& key);
         void erase(const std::string& key);
+        void erase(const std::string& key, const T* only); // if that is what it holds
 
       private:
         std::mutex mutex_;
@@ -322,6 +343,7 @@ class AssetLoader {
     std::vector<std::weak_ptr<TexturePixels>> large_; // loaded and not dropped yet
     std::size_t large_bytes_ = 0;
     std::size_t large_seen_ = 0;
+    std::atomic<bool> streaming_{false};
     unsigned quiet_frames_ = 0;
     std::vector<std::shared_ptr<const Prototype>> finished_;
     std::atomic<std::size_t> outstanding_{0};
@@ -342,12 +364,27 @@ class GpuAssets {
   public:
     GpuAssets(drivers::Renderer& renderer, AssetLoader& loader);
 
-    // Uploads on first use. Never fails: problems give a placeholder.
+    // Uploads on first use, and it stays. Never fails: problems give a placeholder.
     const GpuModel& model(const CpuModel& m);
     std::uint32_t texture(const CpuTexture* t); // kNoTexture for null, the checker if missing
 
+    // Counted use, for streamed maps: a model that was only acquired, and its textures, leave the GPU
+    // with the last release. model() and texture() make theirs stay for good.
+    struct Freed {
+        std::vector<std::uint32_t> meshes;
+        std::vector<const CpuModel*> models; // no longer known here: the caller may let go of them
+        std::vector<const CpuTexture*> textures;
+    };
+    const GpuModel& acquire(const CpuModel& m);
+    void release(const CpuModel& m, Freed& freed);
+    // One that is there (acquired or not), without a use of its own.
+    const GpuModel& held(const CpuModel& m);
+    // Memory of the models here and of the small levels of their textures, on the CPU and the GPU.
+    std::uint64_t bytes() const { return bytes_; }
+    static std::uint64_t bytes_of(const CpuModel& m); // without textures
+
     render::MaterialMaps material_maps(const std::string& path);
-    void bind_materials(render::RenderMesh& mesh, const CpuModel& model);
+    void bind_materials(render::RenderMesh& mesh, const CpuModel& model); // its textures stay
 
     std::uint32_t checker_texture() const { return checker_; }
     // A box in place of something that cannot be drawn, fitted to `bounds`.
@@ -357,8 +394,27 @@ class GpuAssets {
   private:
     drivers::Renderer& renderer_;
     AssetLoader& loader_;
-    std::unordered_map<const CpuModel*, GpuModel> models_;
-    std::unordered_map<const CpuTexture*, std::uint32_t> textures_;
+    struct ModelEntry {
+        GpuModel gpu;
+        std::vector<const CpuTexture*> textures; // one use of each
+        std::uint32_t cards = render::kNoTexture;
+        std::uint32_t uses = 0;
+        bool stays = false;
+        std::uint64_t bytes = 0;
+    };
+    struct TextureEntry {
+        std::uint32_t handle = 0;
+        std::uint32_t uses = 0;
+        bool stays = false;
+        std::uint64_t bytes = 0;
+    };
+    ModelEntry& entry(const CpuModel& m);
+    TextureEntry& entry(const CpuTexture& t);
+    void bind(render::RenderMesh& mesh, const CpuModel& model, std::vector<const CpuTexture*>* counted);
+
+    std::unordered_map<const CpuModel*, ModelEntry> models_;
+    std::unordered_map<const CpuTexture*, TextureEntry> textures_;
+    std::uint64_t bytes_ = 0;
     std::unordered_map<std::string, render::MaterialMaps> maps_;
     std::uint32_t checker_ = render::kNoTexture;
     std::uint32_t box_ = 0;
