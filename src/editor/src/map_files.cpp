@@ -138,13 +138,16 @@ bool is_native_map(std::string_view path) {
     return path.size() > kName.size() && vfs::fold_case(path.substr(path.size() - kName.size())) == kName;
 }
 
-codec::native::NativeMap flat_native_map() {
+codec::native::NativeMap flat_native_map(int scale) {
+    const std::uint32_t clamped = static_cast<std::uint32_t>(std::clamp(scale, 1, 8));
+    const std::uint32_t side = 512 * clamped + 1;
+    const float half = 16384.0f * static_cast<float>(clamped);
     codec::native::NativeMap native;
     model::Heightfield& t = native.map.terrain;
-    t.width = t.height = 513;
+    t.width = t.height = side;
     t.spacing = 64;
-    t.origin = {-16384, -16384};
-    t.heights.assign(std::size_t{t.width} * t.height, 0.0f);
+    t.origin = {-half, -half};
+    t.heights.assign(std::size_t{side} * side, 0.0f);
     native.map.start_time = 12 * 3600;
     return native;
 }

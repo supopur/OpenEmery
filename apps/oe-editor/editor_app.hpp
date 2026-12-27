@@ -208,8 +208,11 @@ class EditorApp {
     void ask_before(std::function<void()> then);
     void mod_menu();
     void show_dialog(bool create);
+    void show_new_map_dialog();
     void mod_dialog();
+    void new_map_dialog();
     std::string create_mod();
+    std::string create_map();
     void outliner_panel();
     void inspector_content();
     void history_content();
@@ -316,9 +319,6 @@ class EditorApp {
     std::array<char, 512> entity_text_{}; // a text field of an area being typed into
     editor::ElementId text_target_;
     int text_field_ = 0; // 0: none is being typed into
-    void start_card(ImVec2 from, ImVec2 size);
-    std::vector<std::string> start_maps_;
-    int start_maps_age_ = 0;
     PackageDialog package_;
     std::size_t said_ = 0; // lines of the log shown over the picture so far, and since when
     double said_at_ = 0;
@@ -349,13 +349,15 @@ class EditorApp {
     bool remember_ = false, camera_pending_ = false;
     double camera_kept_ = 0; // when the session was last copied into the preferences
 
-    enum class Dialog : std::uint8_t { None, NewMod, OpenMod };
+    enum class Dialog : std::uint8_t { None, NewMod, OpenMod, NewMap };
     Dialog dialog_ = Dialog::None;
     std::array<char, 1024> folder_edit_{};
     std::array<char, 65> id_edit_{};
     std::array<char, 128> mod_name_edit_{}, author_edit_{};
     std::array<char, 32> version_edit_{};
     std::array<char, 512> info_edit_{};
+    std::array<char, 64> new_map_name_{};
+    int new_map_scale_ = 0; // index into {1, 2, 4, 8}
     std::string dialog_error_;
     std::string scripted_folder_;
     std::string title_;

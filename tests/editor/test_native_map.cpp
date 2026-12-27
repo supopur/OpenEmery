@@ -292,3 +292,19 @@ TEST_CASE("editor renaming an asset updates the native maps") {
     CHECK(read->map.objects[2].prototype == "mod:Prototypes/Objects/oak.e4p");
     fs::remove_all(mod);
 }
+
+TEST_CASE("flat_native_map supports 1x through 8x map scales") {
+    const auto map1 = editor::flat_native_map(1);
+    CHECK(map1.map.terrain.width == 513);
+    CHECK(map1.map.terrain.height == 513);
+    CHECK(map1.map.terrain.spacing == 64);
+    CHECK(map1.map.terrain.origin.x == doctest::Approx(-16384.0f));
+    CHECK(map1.map.terrain.origin.y == doctest::Approx(-16384.0f));
+
+    const auto map8 = editor::flat_native_map(8);
+    CHECK(map8.map.terrain.width == 4097);
+    CHECK(map8.map.terrain.height == 4097);
+    CHECK(map8.map.terrain.spacing == 64);
+    CHECK(map8.map.terrain.origin.x == doctest::Approx(-131072.0f));
+    CHECK(map8.map.terrain.origin.y == doctest::Approx(-131072.0f));
+}

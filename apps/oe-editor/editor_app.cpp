@@ -788,6 +788,7 @@ void EditorApp::frame(double time, float dt) {
         ImGui::SetWindowFocus(window_name("Asset browser").c_str());
     }
     mod_dialog();
+    new_map_dialog();
     if (const auto wanted = browser_.take_new()) {
         new_prototype(*wanted);
     }
@@ -1478,12 +1479,6 @@ void EditorApp::viewport_panel(double time, float dt) {
         picture_extent_ = extent;
         const bool frame =
             nav_.controls(scene.camera, controls_, viewport_world(), from, picture_size, !view_->document());
-        if (view_path_.empty() && !lights_) {
-            draw->ChannelsSetCurrent(1);
-            const ImVec2 back = ImGui::GetCursorScreenPos();
-            start_card(from, picture_size);
-            ImGui::SetCursorScreenPos(back);
-        }
         draw->ChannelsSetCurrent(0);
         // The tool column, on the picture's left; submitted first, so that it gets the pointer.
         if (map ? tools_ != nullptr : lights_ && lights_->vehicle()) {
@@ -1784,80 +1779,14 @@ void EditorApp::mod_menu() {
     ui_mark("menu.close_mod");
 }
 
-// With nothing open: what to open.
-void EditorApp::start_card(ImVec2 from, ImVec2 size) {
-    const float em = ImGui::GetFontSize();
-    const float width = std::min(26 * em, size.x - 12 * em);
-    if (width < 12 * em || size.y < 14 * em) {
-        return;
-    }
-    ImGui::SetCursorScreenPos(ImVec2(std::floor(from.x + (size.x - width) / 2), std::floor(from.y + size.y * 0.14f)));
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(32, 33, 36, 245));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(em, em));
-    if (ImGui::BeginChild("start", ImVec2(width, 0),
-                          ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_Borders | ImGuiChildFlags_AlwaysUseWindowPadding)) {
-        const bool listed = assets_listed();
-        if (listed) {
-            if (start_maps_age_-- <= 0) { // reads folders: not every frame
-                start_maps_ = map_paths();
-                start_maps_age_ = 120;
-            }
-            ImGui::TextUnformatted("Open a map");
-            constexpr float kRows = 8;
-            const float rows = std::clamp(static_cast<float>(start_maps_.size()), 1.0f, kRows);
-            if (ImGui::BeginListBox("##maps", ImVec2(-FLT_MIN, rows * ImGui::GetTextLineHeightWithSpacing() +
-                                                                   2 * ImGui::GetStyle().FramePadding.y))) {
-                std::string chosen;
-                for (const std::string& path : start_maps_) {
-                    if (ImGui::Selectable(path.c_str())) {
-                        chosen = path;
-                    }
-                }
-                ImGui::EndListBox();
-                if (!chosen.empty()) {
-                    open_map(chosen);
-                }
-            }
-            tip("The mod's own maps come first");
-        } else if (workspace_ && !workspace_->roots.empty()) {
-            ImGui::TextDisabled("Reading the files...");
-        } else if (!preferences_.recent_mods.empty()) {
-            ImGui::TextUnformatted("Open a mod");
-            const std::vector<std::string> recent = preferences_.recent_mods; // opening reorders it
-            for (const std::string& folder : recent) {
-                const auto slash = folder.find_last_of("/\\");
-                const std::string name = slash == std::string::npos ? folder : folder.substr(slash + 1);
-                if (ImGui::Selectable((name + "##" + folder).c_str())) {
-                    if (const std::string error = open_mod(to_path(folder)); !error.empty()) {
-                        log_.add(folder + ": " + error);
-                    }
-                }
-                tip(folder.c_str());
-            }
-        }
-        ImGui::Spacing();
-        switch (button_row({{"Open mod...", "A mod's folder, old or new", "start.open_mod"},
-                            {"New mod...", "An empty mod", "start.new_mod"},
-                            {"New prototype", "A vehicle, object, person or house", "start.new_prototype", listed}})) {
-        case 0:
-            show_dialog(false);
-            break;
-        case 1:
-            show_dialog(true);
-            break;
-        case 2:
-            run(Action::NewPrototype);
-            break;
-        default:
-            break;
-        }
-    }
-    ImGui::EndChild();
-    ImGui::PopStyleVar();
-    ImGui::PopStyleColor();
-}
-
 void EditorApp::map_menu() {
+    const auto* project = workspace_ ? workspace_->project.get() : nullptr;
+    const bool writable = project && !project->read_only();
+    if (ImGui::MenuItem("New map...", nullptr, false, writable)) {
+        ask_before([this] { show_new_map_dialog(); });
+    }
+    ui_mark("menu.new_map");
+    tip("Create a new empty map in the open mod");
     const bool listed = workspace_ && workspace_->index;
     const bool open = ImGui::BeginMenu("Open map", listed);
     ui_mark("menu.open_map");
@@ -1924,8 +1853,46 @@ std::string EditorApp::create_mod() {
     return open_mod((*project)->folder(), "Maps/first/map.toml");
 }
 
+void EditorApp::show_new_map_dialog() {
+    dialog_ = Dialog::NewMap;
+    dialog_error_.clear();
+    if (!new_map_name_[0]) {
+        std::snprintf(new_map_name_.data(), new_map_name_.size(), "new_map");
+    }
+}
+
+std::string EditorApp::create_map() {
+    const auto* project = workspace_ ? workspace_->project.get() : nullptr;
+    if (!project || project->read_only()) {
+        return "Open a writable mod first.";
+    }
+    const std::string name = new_map_name_.data();
+    const std::filesystem::path target = editor::file_in_folder(project->folder(), "Maps/" + name + "/map.toml");
+    if (name.empty() || target.empty()) {
+        return "Enter a valid map folder name.";
+    }
+    std::error_code error;
+    if (std::filesystem::exists(target.parent_path(), error) &&
+        !std::filesystem::is_empty(target.parent_path(), error)) {
+        return "Maps/" + name + "/ already exists.";
+    }
+    static constexpr int kScales[] = {1, 2, 4, 8};
+    const int scale = kScales[std::clamp(new_map_scale_, 0, 3)];
+    const auto files = codec::native::write_map(editor::flat_native_map(scale));
+    if (!files) {
+        return files.error().message;
+    }
+    const auto saved = editor::save_map_folder(target.parent_path(), *files);
+    if (!saved) {
+        return saved.error().message;
+    }
+    workspace_->rescan();
+    open_map("Maps/" + name + "/map.toml");
+    return {};
+}
+
 void EditorApp::mod_dialog() {
-    if (dialog_ == Dialog::None) {
+    if (dialog_ != Dialog::NewMod && dialog_ != Dialog::OpenMod) {
         return;
     }
     const bool create = dialog_ == Dialog::NewMod;
@@ -1968,6 +1935,50 @@ void EditorApp::mod_dialog() {
     const int pressed = dialog_footer(create ? "Create" : "Open", folder_edit_[0] != '\0');
     if (pressed > 0) {
         dialog_error_ = create ? create_mod() : open_mod(to_path(folder_edit_.data()));
+        close = dialog_error_.empty();
+    }
+    if (pressed < 0) {
+        close = true;
+    }
+    if (close) {
+        dialog_ = Dialog::None;
+        ImGui::CloseCurrentPopup();
+    }
+    ImGui::EndPopup();
+}
+
+void EditorApp::new_map_dialog() {
+    if (dialog_ != Dialog::NewMap) {
+        return;
+    }
+    constexpr const char* kTitle = "New map";
+    if (!ImGui::IsPopupOpen(kTitle)) {
+        ImGui::OpenPopup(kTitle);
+    }
+    const float em = ImGui::GetFontSize();
+    ImGui::SetNextWindowSize(ImVec2(30 * em, 0));
+    if (!ImGui::BeginPopupModal(kTitle, nullptr, ImGuiWindowFlags_NoResize)) {
+        return;
+    }
+    ImGui::InputText(prop("Name"), new_map_name_.data(), new_map_name_.size());
+    ui_mark("dialog.map_name");
+    tip("Folder name under Maps/");
+    ImGui::Combo(prop("Size"), &new_map_scale_,
+                 "1x (32768 x 32768, 16x16 chunks)\0"
+                 "2x (65536 x 65536, 32x32 chunks)\0"
+                 "4x (131072 x 131072, 64x64 chunks)\0"
+                 "8x (262144 x 262144, 128x128 chunks)\0");
+    ui_mark("dialog.map_size");
+    if (new_map_name_[0]) {
+        ImGui::Text("Maps/%s/map.toml", new_map_name_.data());
+    }
+    if (!dialog_error_.empty()) {
+        warning(dialog_error_.c_str());
+    }
+    bool close = false;
+    const int pressed = dialog_footer("Create", new_map_name_[0] != '\0');
+    if (pressed > 0) {
+        dialog_error_ = create_map();
         close = dialog_error_.empty();
     }
     if (pressed < 0) {

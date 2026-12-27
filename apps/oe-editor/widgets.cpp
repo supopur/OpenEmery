@@ -525,8 +525,8 @@ void apply_theme(float s) {
     };
     const ImVec4 accent{0.20f, 0.47f, 0.84f, 1}, accent_dim{0.20f, 0.47f, 0.84f, 0.55f};
     ImVec4* c = style.Colors;
-    c[ImGuiCol_Text] = grey(222);
-    c[ImGuiCol_TextDisabled] = grey(140);
+    c[ImGuiCol_Text] = ImVec4(1, 1, 1, 1);
+    c[ImGuiCol_TextDisabled] = ImVec4(1, 1, 1, 1);
     c[ImGuiCol_WindowBg] = grey(34);
     c[ImGuiCol_ChildBg] = grey(34, 0);
     c[ImGuiCol_PopupBg] = grey(28, 0.98f);

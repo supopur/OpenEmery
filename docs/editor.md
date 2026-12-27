@@ -79,11 +79,10 @@ run still needs a GPU and a desktop session (the window exists, it is only not s
 - **Outliner:** what is on the open map or in the prototype; an eye and a lock instead of ticks.
 - **Properties:** one panel with a column of tabs: **Selection** (it comes to the front when
   something is selected), **Map** (map properties, only in Map mode) and **History** (every step,
-  oldest first; "(saved)" marks what is on disk, undone steps are grey, a click goes there).
+  oldest first; "(saved)" marks what is on disk, a click goes there).
 - **Asset browser:** below. **Log:** what the editor loaded and what went wrong (also on stderr).
 
-**Start card.** With nothing open, the viewport lists the maps of the mod and the game, or the recent mods if
-no files are mounted. What a tool wants next is written at the top of the picture, what just happened at the bottom.
+**Viewport prompts.** What a tool wants next is written at the top of the picture, what just happened at the bottom. With nothing open, maps are opened from **File > Open map** (or the asset browser).
 
 **What is remembered** (`preferences.ini`): the mod, map and prototype that were open, the camera of
 the last 16 views, the tool, snap, grid and their steps, and the asset browser's mode, folder and
@@ -98,6 +97,10 @@ Quitting (menu, Ctrl+Q or the window's close button) with unsaved changes asks t
 them or cancel.
 
 ## Maps
+
+**File > New map...** creates a new empty native map (`Maps/<name>/map.toml`) in the open writable mod,
+with a size selector from 1× (`32768 × 32768`, 16 × 16 chunks) up to 8× (`262144 × 262144`,
+128 × 128 chunks).
 
 **File > Open map** lists every map of the mod (first) and the game; a double-click on a map in the
 asset browser or its **Open map** button does the same. A legacy map is read into memory

@@ -420,7 +420,7 @@ void AssetBrowser::folder_cell(std::uint32_t folder, float picture, float pad) {
     const std::string number = std::to_string(f.total);
     const ImVec2 size = ImGui::CalcTextSize(number.c_str());
     draw->AddText(ImVec2(a0.x + (picture - size.x) / 2, a0.y + picture * 0.55f - size.y / 2),
-                  IM_COL32(0, 0, 0, 210), number.c_str());
+                  IM_COL32_BLACK, number.c_str());
     centred_text(a0.x, a1.y, a1.x, f.name.c_str());
     ImGui::SetItemTooltip("%s\n%zu files", f.path.c_str(), f.total);
 }

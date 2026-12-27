@@ -150,7 +150,7 @@ void ViewNav::draw(ImDrawList& draw, const render::Camera& camera) const {
             draw.AddCircleFilled(d.at, dot_, axis_color(d.axis, alpha));
             const char* name = d.axis.x != 0 ? "X" : d.axis.y != 0 ? "Y" : "Z";
             const ImVec2 text = ImGui::CalcTextSize(name);
-            draw.AddText(ImVec2(d.at.x - text.x / 2, d.at.y - text.y / 2), IM_COL32(20, 20, 20, 255), name);
+            draw.AddText(ImVec2(d.at.x - text.x / 2, d.at.y - text.y / 2), IM_COL32_BLACK, name);
         } else {
             draw.AddCircleFilled(d.at, dot_ * 0.85f, axis_color(d.axis, alpha / 3));
             draw.AddCircle(d.at, dot_ * 0.85f, axis_color(d.axis, alpha), 0, 1.5f);

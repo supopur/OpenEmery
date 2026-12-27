@@ -1106,11 +1106,12 @@ render::FrameParams MapView::frame_params(const Environment& environment, float 
     scene_.look.apply(p, {scene_.day_seconds, rain}, p.photographic, graphics_.looks,
                       render::kLookPresetNames[static_cast<std::size_t>(graphics_.look_preset)],
                       graphics_.sky.quality, scene_.sun_cycle);
+    // No distance fog in the editor: keep the whole map clear at any zoom distance.
+    p.fog_start = 1e30f;
+    p.fog_end = 2e30f;
     if (scene_.camera.orthographic) {
-        // Fog is measured from the eye, which the long lens puts far behind everything.
+        // Light fog is measured from the eye, which the long lens puts far behind everything.
         p.fog = 0;
-        p.fog_start = 1e30f;
-        p.fog_end = 2e30f;
     }
     if (!document_ || !environment.lights) {
         return p;
