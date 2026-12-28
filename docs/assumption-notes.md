@@ -253,7 +253,7 @@ call in execute_command.cpp and distinguish the position flag in units.cpp.
 
 ### src/api/object_animation.cpp
 
-- [source](../src/script/src/api/object_animation.cpp) `GameObject::HasAnimation` — likely: an object has the animations its prototype lists in `<animations>`; the clips of a person come from the shared person animation set and are not checked here.
+- [source](../src/script/src/api/object_animation.cpp) `GameObject::HasAnimation` — likely: an object has the animations its prototype lists in `<animations>`; a person also has every clip of the shared person animation set (`adult_anim.vmo`, a mod's own when it ships one).
 - [source](../src/script/src/api/object_animation.cpp) `GameObject::SetAnimationTime` — likely: the second flag says whether the animation goes on playing from that time.
 - [source](../src/script/src/api/object_animation.cpp) `GameObject::PushActionInterruptAnim` — **likely** plays a temporary clip for the supplied seconds or, for a known shared person clip, one pass when no positive time is supplied. The previous setting survives. The last flag is unknown and ignored. See [person animations](legacy/animations.md).
 - [source](../src/script/src/api/object_animation.cpp) `Vehicle::PlayAnimOpenDoor` — likely: the third argument is the person using the door; the time is in seconds.

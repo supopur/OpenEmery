@@ -8387,6 +8387,10 @@ void set_bit(PoseState& pose, PoseBit bit) {
 }
 } // namespace
 
+bool Simulation::has_person_clip(std::string_view name) const {
+    return setup_.person_actions.clip_seconds.contains(lower_ascii(std::string(name)));
+}
+
 std::uint32_t Simulation::action_clip(const Mover& m) {
     if (m.actions.empty() || !m.actions.front().started) return 0;
     const auto& a = m.actions.front();

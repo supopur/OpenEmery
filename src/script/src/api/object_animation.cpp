@@ -95,15 +95,18 @@ std::string door_key(DoorActionType type) {
 
 // --- GameObject: animation ----------------------------------------------------------
 
-// **likely**: an object has the animations its prototype lists in `<animations>`; the
-// clips of a person come from the shared person animation set and are not checked here.
+// **likely**: an object has the animations its prototype lists in `<animations>`; a person
+// also has every clip of the shared person animation set (a mod adds its own there).
 bool GameObject::HasAnimation(const char* name) {
     const Bound b = bind(*this);
-    if (!b || !b.unit || !name) {
+    if (!b || !name) {
         return false;
     }
-    return std::any_of(b.unit->animations.begin(), b.unit->animations.end(),
-                       [&](const std::string& a) { return bridge::equal_ci(a, name); });
+    if (b.unit && std::any_of(b.unit->animations.begin(), b.unit->animations.end(),
+                              [&](const std::string& a) { return bridge::equal_ci(a, name); })) {
+        return true;
+    }
+    return b.sim->world().kind(b.sim->world().slot(b.id)) == sim::ObjectKind::Person && b.sim->has_person_clip(name);
 }
 
 void GameObject::SetAnimation(const char* name) {

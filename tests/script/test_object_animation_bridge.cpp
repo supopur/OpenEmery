@@ -264,3 +264,27 @@ int CheckHouseAndHide()
     spawn(sim, ObjectKind::OpenHouse, "house.e4p", "house1", {200, 0, 0});
     CHECK(call_int(*host, *sid, "CheckHouseAndHide") == 1);
 }
+
+TEST_CASE("script: a person has the clips of the shared person animation set") {
+    SimSetup setup = anim_setup();
+    setup.person_actions.clip_seconds["slide"] = 1.0f;
+    Simulation sim(setup);
+    spawn(sim, ObjectKind::Person, "", "ff", {});
+    spawn(sim, ObjectKind::Vehicle, "plane.e4p", "plane", {1000, 0, 0});
+    vfs::Vfs fs;
+    auto host = LegacyScriptHost::create(fs);
+    REQUIRE(host);
+    (*host)->set_simulation(&sim);
+    const auto sid = (*host)->load_source("shared_clips.script", R"(
+int Check() {
+    GameObjectList ff = Game::GetGameObjects("ff");
+    GameObjectList plane = Game::GetGameObjects("plane");
+    if (!ff.GetObject(0)->HasAnimation("Slide")) return -1;
+    if (ff.GetObject(0)->HasAnimation("bark")) return -2;
+    if (plane.GetObject(0)->HasAnimation("slide")) return -3;
+    return 1;
+}
+)");
+    REQUIRE(sid);
+    CHECK(call_int(**host, *sid, "Check") == 1);
+}

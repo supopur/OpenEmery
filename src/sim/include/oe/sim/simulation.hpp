@@ -1013,6 +1013,8 @@ class Simulation {
                                                  std::size_t preferred = 0, std::size_t ring_size = 0) const;
     // Name of an animation index (Mover::animation); "" for 0 and unknown indices.
     const std::string& animation_name(std::uint32_t index) const;
+    // Whether the shared person animation set (adult_anim.vmo) has a clip of this name.
+    bool has_person_clip(std::string_view name) const;
     // A temporary clip supplied by the running action, or zero when it has none.
     static std::uint32_t action_clip(const Mover& m);
     // Flying height above the ground.
