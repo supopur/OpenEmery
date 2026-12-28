@@ -6,6 +6,7 @@ add_library(oe_script
   src/legacy_preprocess.cpp
   src/cint_support.cpp
   src/api/bridge.cpp
+  src/api/oe_core.cpp
   src/api/oe_unit.cpp
   src/api/command_box.cpp
   src/api/object_animation.cpp
@@ -24,12 +25,15 @@ add_library(oe_script
   src/api/objects.cpp
   src/api/object_queries.cpp
   src/api/oe_fire.cpp
+  src/api/oe_rules.cpp
   src/api/script_objects.cpp
   src/api/strings.cpp
   src/api/system.cpp
   src/api/tags.cpp
   src/api/timer.cpp
   src/api/event.cpp
+  src/api/oe_hook.cpp
+  src/api/oe_players.cpp
   src/api/ui.cpp
   src/api/game_dialog.cpp
   src/script_report.cpp
@@ -41,11 +45,18 @@ add_library(oe_script
   src/api/vehicle_lights.cpp
   src/api/oe_lights.cpp
   src/api/oe_weather.cpp
+  src/api/oe_action.cpp
   src/api/oe_scene.cpp
   src/api/oe_physics.cpp
+  src/api/oe_vehicle.cpp
+  src/api/oe_traffic.cpp
+  src/api/oe_economy.cpp
+  src/api/oe_profile.cpp
   src/api/oe_damage.cpp
+  src/api/oe_effect.cpp
   src/api/oe_trapped.cpp
   src/api/oe_look.cpp
+  src/api/oe_map.cpp
   src/api/persons.cpp
   src/api/arrest.cpp
   src/api/person_state.cpp

@@ -201,7 +201,37 @@
           {"type": "float", "default": "-1.0f"}
         ]},
         {"name": "IsVisible", "returns": "bool", "params": [{"type": "int", "default": null}]},
-        {"name": "IsEnabled", "returns": "bool", "params": [{"type": "int", "default": null}]}
+        {"name": "IsEnabled", "returns": "bool", "params": [{"type": "int", "default": null}]},
+        {"name": "TextInput", "returns": "int", "params": [
+          {"type": "int", "default": null},
+          {"type": "const char*", "default": "\"\""},
+          {"type": "const char*", "default": "\"\""},
+          {"type": "int", "default": "64"}
+        ]},
+        {"name": "MapMarker", "returns": "int", "params": [
+          {"type": "const Vector&", "default": null},
+          {"type": "const char*", "default": "\"\""},
+          {"type": "const char*", "default": "\"\""},
+          {"type": "int", "default": "0"}
+        ]},
+        {"name": "MapMarkerOn", "returns": "int", "params": [
+          {"type": "GameObject*", "default": null},
+          {"type": "const char*", "default": "\"\""},
+          {"type": "const char*", "default": "\"\""},
+          {"type": "int", "default": "0"}
+        ]},
+        {"name": "SetColor", "returns": "bool", "params": [
+          {"type": "int", "default": null},
+          {"type": "float", "default": null},
+          {"type": "float", "default": null},
+          {"type": "float", "default": null}
+        ]},
+        {"name": "GetColor", "returns": "Vector", "params": [{"type": "int", "default": null}]},
+        {"name": "SetPosition", "returns": "bool", "params": [
+          {"type": "int", "default": null},
+          {"type": "const Vector&", "default": null}
+        ]},
+        {"name": "GetPosition", "returns": "Vector", "params": [{"type": "int", "default": null}]}
       ]
     }
   ]

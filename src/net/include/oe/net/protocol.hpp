@@ -62,7 +62,9 @@ namespace oe::net {
 // 64: scripts can invert a player's mouse wheel (cmd::InvertWheel, ScriptCamera::inverted_wheel).
 // 65: vehicle bodies, dents, debris and joint scenes (cmd::LaunchVehicle, Snapshot::vehicle_dents,
 //     vehicle_parts, scene_actors).
-inline constexpr std::uint32_t kProtocolVersion = 66;
+// 67: more control for mods: command numbers are 16 bits, Snapshot::effects, units out of service
+//     in the fleet, the action of a mod (OEAction), and the interface parts of OEUI and OEInput.
+inline constexpr std::uint32_t kProtocolVersion = 67;
 inline constexpr std::uint8_t kMaxLobbySeats = 16;
 
 // One team per frozen seat. Zero is private, including between two zeroes.

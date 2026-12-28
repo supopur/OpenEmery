@@ -627,6 +627,32 @@ void SimFire::update(const sim::Snapshot& latest, MapStream& stream, Scene& scen
     }
 }
 
+void SimFire::add_placed(const sim::Snapshot& previous, const sim::Snapshot& latest, float alpha,
+                         const GameLink& link) {
+    frame_.placed.clear();
+    for (const sim::ScriptEffect& e : latest.effects) {
+        Vec3 at = e.position;
+        if (e.object) {
+            Vec3 position;
+            Mat3 rotation;
+            if (const sim::ObjectState* b = latest.find(e.object)) {
+                position = b->position;
+                rotation = b->rotation;
+                if (const sim::ObjectState* a = previous.find(e.object); a && !(a->flags & sim::kHidden)) {
+                    sim::interpolate(*a, *b, alpha, position, rotation);
+                }
+            } else if (const net::WorldObject* o = link.client().object(e.object)) {
+                position = o->position;
+                rotation = o->rotation;
+            } else {
+                continue;
+            }
+            at = render::transform_point(render::affine(rotation, position), e.position);
+        }
+        frame_.placed.push_back({e.id, e.kind, at, e.color, e.tinted, e.size, e.strength});
+    }
+}
+
 std::string SimFire::status() const {
     if (fires_ == 0 && jets_ == 0 && charred_ == 0) {
         return {};

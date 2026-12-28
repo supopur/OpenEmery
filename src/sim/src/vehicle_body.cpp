@@ -907,7 +907,8 @@ void Simulation::take_vehicle_impacts() {
 
 bool Simulation::apply_vehicle(const CommandMessage& msg) {
     using VehicleCommands =
-        CommandSet<cmd::SetVehicleBody, cmd::LaunchVehicle, cmd::SetVehicleGrip, cmd::ReleaseVehicleBody,
+        CommandSet<cmd::SetVehicleBody, cmd::LaunchVehicle, cmd::SetVehicleGrip, cmd::SetVehicleHandling,
+                   cmd::ReleaseVehicleBody,
                    cmd::DentVehicle, cmd::RepairVehicle, cmd::ThrowDebris, cmd::FreeEnclosedPerson>;
     return VehicleCommands::visit(
         [&](const auto& c) {
@@ -924,6 +925,8 @@ bool Simulation::apply_vehicle(const CommandMessage& msg) {
                     why = launch_vehicle(c);
                 } else if constexpr (std::is_same_v<T, cmd::SetVehicleGrip>) {
                     why = set_vehicle_grip(c);
+                } else if constexpr (std::is_same_v<T, cmd::SetVehicleHandling>) {
+                    why = set_vehicle_handling(c);
                 } else if constexpr (std::is_same_v<T, cmd::ReleaseVehicleBody>) {
                     why = vehicle_refusal(c.object, true);
                     if (!why && !has_vehicle_body(c.object)) {
@@ -944,7 +947,7 @@ bool Simulation::apply_vehicle(const CommandMessage& msg) {
                 if (why) {
                     rejection_ = why;
                     events_.push_back(event::CommandRejected{
-                        msg.issuer, static_cast<std::uint8_t>(msg.command.index()), why});
+                        msg.issuer, static_cast<std::uint16_t>(msg.command.index()), why});
                 }
                 return true;
             }

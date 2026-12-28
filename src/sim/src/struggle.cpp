@@ -45,8 +45,9 @@ bool Simulation::apply_arrest(const CommandMessage& msg) {
         return false;
     }
     auto reject = [&](std::string why) {
+        rejection_ = why;
         events_.push_back(
-            event::CommandRejected{msg.issuer, static_cast<std::uint8_t>(msg.command.index()), std::move(why)});
+            event::CommandRejected{msg.issuer, static_cast<std::uint16_t>(msg.command.index()), std::move(why)});
     };
     PersonState* p = persons_.find(c->person);
     if (msg.issuer != kSystemPlayer) {
@@ -336,7 +337,11 @@ void Simulation::arrest_step(Mover& m, Action& a) {
             finish_action(m, true);
             return;
         }
-        const ArrestOutcome outcome = roll_resistance(*t, a);
+        ArrestOutcome outcome = roll_resistance(*t, a);
+        // A suspect who would fight attacks of its own accord.
+        if (outcome == ArrestOutcome::Fight && !hook_allows_attack(a.other, m.id, HookAttack::Fists)) {
+            outcome = ArrestOutcome::Comply;
+        }
         face(m, tp);
         if (outcome != ArrestOutcome::Comply) {
             ++a.rounds;
@@ -413,6 +418,10 @@ void Simulation::arrest_step(Mover& m, Action& a) {
         goal.z = held_z(*this, m, pos, goal.x, goal.y);
         world_.set_position(ts, tp + (goal - tp) * k);
         if (a.timer > 0) {
+            return;
+        }
+        if (!hook_allows_arrest(a.other, m.id)) {
+            arrest_failed(m, a.other, ArrestFail::Refused);
             return;
         }
         take_hold();
@@ -493,7 +502,9 @@ void Simulation::fist_step(Mover& m, Action& a) {
         a.timer -= dt_;
         return;
     }
+    persons_.damage_source() = {true, m.id, static_cast<std::uint8_t>(DamageCause::Fists), 0, false, tp};
     persons_.hurt(a.other, InjuryReason::Unknown, r.fist_power, person_events_);
+    persons_.damage_source() = {};
     events_.push_back(event::FistHit{m.id, a.other});
     a.timer = r.fist_interval;
     const bool to_the_end = a.mode == 1;
@@ -530,7 +541,8 @@ void Simulation::fist_landed(Mover& attacker, ObjectId victim, bool /*to_the_end
         return;
     }
     const Vec3 at = world_.position(attacker.slot);
-    if (r.fight_back && (v->role == PersonRole::Gangster || v->role == PersonRole::Squad)) {
+    if (r.fight_back && (v->role == PersonRole::Gangster || v->role == PersonRole::Squad) &&
+        hook_allows_attack(victim, attacker.id, HookAttack::Fists)) {
         Action back;
         back.type = Action::Type::FistFight;
         back.other = attacker.id;

@@ -198,6 +198,7 @@ void NavGrid::install_bridge(Vec3 a, Vec3 b, float half) {
     if (empty() || !(half > 0 && half < 1e6f) ||
         !(std::abs(a.x) <= 2e6f && std::abs(a.y) <= 2e6f && std::abs(a.z) <= 2e6f &&
           std::abs(b.x) <= 2e6f && std::abs(b.y) <= 2e6f && std::abs(b.z) <= 2e6f)) return;
+    const Lifted lifted(*this);
     const float x0 = std::min(a.x, b.x) - half, x1 = std::max(a.x, b.x) + half;
     const float y0 = std::min(a.y, b.y) - half, y1 = std::max(a.y, b.y) + half;
     const auto c0 = static_cast<std::int64_t>(std::floor((x0 - origin_.x) / cell_));
@@ -290,6 +291,7 @@ std::size_t NavGrid::add_obstacle(Vec3 centre, float half_length, float half_wid
         class_mask_.push_back(mask);
     }
     std::size_t marked = 0;
+    const Lifted lifted(*this);
     for_cells_in(centre, half_length, half_width, heading, [&](std::uint32_t cell) {
         if (types_[cell] == kLand) {
             types_[cell] = obstacle_type_;
@@ -303,6 +305,7 @@ std::size_t NavGrid::add_obstacle(Vec3 centre, float half_length, float half_wid
 }
 
 void NavGrid::remove_obstacle(Vec3 centre, float half_length, float half_width, float heading) {
+    const Lifted lifted(*this);
     for_cells_in(centre, half_length, half_width, heading, [&](std::uint32_t cell) {
         if (built_[cell] > 0 && --built_[cell] == 0 && types_[cell] == obstacle_type_) {
             types_[cell] = kLand;
@@ -354,32 +357,80 @@ bool NavGrid::rail_gate_blocks(MoverClass c, Vec3 point) const {
     return cell && rail_gates_[*cell] != 0;
 }
 
-bool NavGrid::set_area_terrain(std::span<const Vec3> polygon, std::string_view type) {
-    std::size_t index = 4; // the given types follow the built-in ones
+std::optional<std::size_t> NavGrid::type_index(std::string_view type) const {
     const auto same = [&](const model::TerrainType& t) {
         return std::equal(t.name.begin(), t.name.end(), type.begin(), type.end(), [](char x, char y) {
             const auto fold = [](char ch) { return ch >= 'A' && ch <= 'Z' ? static_cast<char>(ch - 'A' + 'a') : ch; };
             return fold(x) == fold(y);
         });
     };
+    std::size_t index = 4; // the given types follow the built-in ones
     while (index < table_.size() && !same(table_[index])) {
         ++index;
     }
-    if (index >= table_.size() || types_.empty() || polygon.size() < 3) {
+    return index < table_.size() ? std::optional{index} : std::nullopt;
+}
+
+void NavGrid::paint(std::size_t cell, std::size_t index) {
+    const bool open = restricts_nobody(table_[index]);
+    std::uint8_t t = static_cast<std::uint8_t>(index);
+    if (open) {
+        t = street_[cell] && ground_[cell] != kOutside ? kRoad
+            : built_[cell] && ground_[cell] == kLand   ? obstacle_type_
+                                                       : ground_[cell];
+    }
+    types_[cell] = t;
+    closed_[cell] = !open && table_[index].speed_of(MoverClass::Traffic) <= 0;
+}
+
+bool NavGrid::set_area_terrain(std::span<const Vec3> polygon, std::string_view type) {
+    const auto index = type_index(type);
+    if (!index || types_.empty() || polygon.size() < 3) {
         return false;
     }
-    const bool open = restricts_nobody(table_[index]);
-    for_area_cells(polygon, [&](std::size_t cell) {
-        std::uint8_t t = static_cast<std::uint8_t>(index);
-        if (open) {
-            t = street_[cell] && ground_[cell] != kOutside ? kRoad
-                : built_[cell] && ground_[cell] == kLand   ? obstacle_type_
-                                                           : ground_[cell];
-        }
-        types_[cell] = t;
-        closed_[cell] = !open && table_[index].speed_of(MoverClass::Traffic) <= 0;
-    });
+    const Lifted lifted(*this);
+    for_area_cells(polygon, [&](std::size_t cell) { paint(cell, *index); });
     return true;
+}
+
+bool NavGrid::set_layer(std::uint32_t key, std::span<const Vec3> polygon, std::string_view type) {
+    const auto index = type_index(type);
+    if (!index || types_.empty() || polygon.size() < 3) {
+        return false;
+    }
+    const Lifted lifted(*this);
+    std::erase_if(layers_, [key](const Layer& l) { return l.key == key; });
+    layers_.push_back({key, static_cast<std::uint8_t>(*index), {polygon.begin(), polygon.end()}});
+    return true;
+}
+
+void NavGrid::remove_layer(std::uint32_t key) {
+    const Lifted lifted(*this);
+    std::erase_if(layers_, [key](const Layer& l) { return l.key == key; });
+}
+
+void NavGrid::lift() {
+    for (const Covered& c : under_) {
+        types_[c.cell] = c.type;
+        closed_[c.cell] = c.closed;
+    }
+    under_.clear();
+}
+
+void NavGrid::lay() {
+    if (layers_.empty()) {
+        return;
+    }
+    std::vector<bool> saved(types_.size(), false);
+    for (const Layer& layer : layers_) {
+        for_area_cells(layer.polygon, [&](std::size_t cell) {
+            if (!saved[cell]) {
+                saved[cell] = true;
+                under_.push_back({static_cast<std::uint32_t>(cell), types_[cell], closed_[cell]});
+            }
+            paint(cell, layer.type);
+        });
+    }
 }
 
 bool NavGrid::shut_to_traffic(float x, float y) const {

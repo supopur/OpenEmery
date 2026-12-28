@@ -466,6 +466,21 @@ class SdlGpuRenderer final : public Renderer {
             show ? SDL_ShowCursor() : SDL_HideCursor();
         }
     }
+    void set_text_input(bool on) override {
+        if (!window_) {
+            return;
+        }
+        if (on) {
+            // Asked again each frame: the debug HUD may have turned it off.
+            if (!SDL_TextInputActive(window_)) {
+                SDL_StartTextInput(window_);
+            }
+            text_input_ = true;
+        } else if (text_input_) {
+            SDL_StopTextInput(window_);
+            text_input_ = false;
+        }
+    }
     void drawable_size(std::uint32_t& width, std::uint32_t& height) const override;
 
     Result<std::uint32_t> create_texture(const model::Texture& texture, bool srgb) override;
@@ -836,6 +851,7 @@ class SdlGpuRenderer final : public Renderer {
     bool debug_ui_visible_ = true; // editor always accepts input
     bool debug_ui_frame_begun_ = false;
     bool debug_ui_drawn_ = false; // the last frame drew ImGui: only then may it take the input
+    bool text_input_ = false;     // set_text_input(true) is in force
     std::string debug_ui_ini_path_;
     Target view_targets_[kViews];
     std::vector<SDL_GPUTexture*> ui_images_;
@@ -2046,7 +2062,35 @@ void SdlGpuRenderer::poll_input(InputFrame& input) {
                 }
             }
             break;
+        case SDL_EVENT_TEXT_INPUT:
+            if (text_input_ && e.text.text) {
+                input.typed.push_back({model::TextInputEvent::Kind::Text, e.text.text});
+            }
+            break;
         case SDL_EVENT_KEY_DOWN:
+            if (text_input_) {
+                using Kind = model::TextInputEvent::Kind;
+                std::optional<Kind> edit;
+                switch (e.key.scancode) {
+                case SDL_SCANCODE_BACKSPACE: edit = Kind::Backspace; break; // "delete" on a Mac
+                case SDL_SCANCODE_DELETE: edit = Kind::Delete; break;
+                case SDL_SCANCODE_LEFT: edit = Kind::Left; break;
+                case SDL_SCANCODE_RIGHT: edit = Kind::Right; break;
+                case SDL_SCANCODE_HOME: edit = Kind::Home; break;
+                case SDL_SCANCODE_END: edit = Kind::End; break;
+                case SDL_SCANCODE_RETURN:
+                case SDL_SCANCODE_KP_ENTER:
+                    if (!e.key.repeat) edit = Kind::Commit;
+                    break;
+                case SDL_SCANCODE_ESCAPE:
+                    if (!e.key.repeat) edit = Kind::Cancel;
+                    break;
+                default: break;
+                }
+                if (edit) {
+                    input.typed.push_back({*edit});
+                }
+            }
             if (!e.key.repeat) {
                 for (std::size_t k = 0; k < std::size(kScancodes); ++k) {
                     if (e.key.scancode == kScancodes[k]) {
@@ -2094,6 +2138,7 @@ void SdlGpuRenderer::poll_input(InputFrame& input) {
             input.left_pressed = input.right_pressed = false;
         }
         if (input.debug_ui_keyboard) {
+            input.typed.clear();
             const auto f12 = static_cast<std::size_t>(Key::F12);
             const auto grave = static_cast<std::size_t>(Key::Grave);
             const bool f12_pressed = input.pressed[f12];

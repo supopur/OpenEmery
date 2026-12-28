@@ -60,8 +60,31 @@ struct WidgetInput {
     std::int32_t value = 0; // the selected row, or a checkbox's new state
     PlayerId player;
     std::string text; // the element's (a list: the row's) text
-    bool changed = false; // a list or checkbox changed (else a button click)
+    bool changed = false; // a list, checkbox or text field changed (else a button click)
+    std::string action{}; // not empty: a bound key was pressed (OEInput); no element
 };
+
+enum class KeyBindStatus : std::uint8_t {
+    Ok,
+    BadAction,  // empty, too long or with control characters
+    BadLabel,
+    BadKey,     // not a key name
+    Reserved,   // the engine uses it
+    KeyTaken,   // by another action
+    TooMany,    // model::kMaxKeyBindings
+    TooLong,    // the callback's name
+};
+const char* key_bind_status_text(KeyBindStatus status);
+
+// One binding as the sim keeps it.
+struct ScriptKeyBinding {
+    model::KeyBinding shown;
+    std::uint32_t script = 0; // who bound it, and whose callback
+    std::string callback;
+};
+
+// The most presses of bound keys a player's client is heard for in one window of ticks.
+inline constexpr std::uint32_t kKeyPressesPerWindow = 10;
 
 class ScriptUiTable {
   public:
@@ -100,9 +123,22 @@ class ScriptUiTable {
     // Whether `player` sees the element and it, and every element around it, is visible and
     // (for input) enabled.
     bool usable(std::uint32_t id, PlayerId player) const;
-    // A player's click, tick or row: checks it, changes the element and says what happened.
-    // False if it was not allowed or changed nothing.
-    bool input(std::uint32_t id, model::UiInputKind kind, std::int32_t value, PlayerId player, WidgetInput& out);
+    // A player's click, tick, row or typed line: checks it, changes the element and says what
+    // happened. False if it was not allowed or changed nothing.
+    bool input(std::uint32_t id, model::UiInputKind kind, std::int32_t value, PlayerId player, WidgetInput& out,
+               std::string_view typed = {});
+
+    // Keys bound to actions (OEInput, key_bindings.cpp). Binding an action again replaces it.
+    KeyBindStatus check_binding(std::string_view action, std::string_view key, std::string_view label,
+                                std::string_view callback) const;
+    bool bind(std::uint32_t script, std::string_view action, std::string_view key, std::string_view label,
+              std::string_view callback);
+    bool unbind(std::string_view action);
+    const ScriptKeyBinding* find_key(std::string_view action) const;
+    // A player pressed the key of `action`: false if it is not bound or the player presses too
+    // often (more than kKeyPressesPerWindow in `window` ticks).
+    bool press(std::string_view action, PlayerId player, std::uint32_t window, WidgetInput& out);
+    void count_tick() { ++ticks_; } // every tick, paused or not
 
     // Whether a visible panel `player` sees asks for the game to stand still.
     bool wants_pause(PlayerId player) const;
@@ -125,6 +161,13 @@ class ScriptUiTable {
         std::shared_ptr<const model::ScriptUiView> view;
     };
     mutable std::unordered_map<std::uint32_t, Cached> views_;
+    std::vector<ScriptKeyBinding> keys_; // in the order they were bound
+    struct Presses {
+        std::uint64_t since = 0;
+        std::uint32_t count = 0;
+    };
+    std::unordered_map<std::uint32_t, Presses> presses_; // by player
+    std::uint64_t ticks_ = 0;
 };
 
 } // namespace oe::sim

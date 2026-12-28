@@ -157,7 +157,32 @@ void Simulation::add_virtual_area(std::string name, std::vector<Vec3> polygon, s
 }
 
 bool Simulation::is_virtual_object_named(std::size_t index, std::string_view name) const {
-    return index < virtual_areas_.size() && same_name(virtual_areas_[index].name, name);
+    return virtual_object_alive(index) && same_name(virtual_areas_[index].name, name);
+}
+
+bool Simulation::virtual_object_alive(std::size_t index) const {
+    return index < virtual_areas_.size() && !virtual_areas_[index].removed;
+}
+
+std::string_view Simulation::virtual_object_terrain(std::size_t index) const {
+    return index < virtual_areas_.size() ? std::string_view(virtual_areas_[index].terrain) : std::string_view{};
+}
+
+bool Simulation::spawn_point_alive(std::size_t index) const {
+    return index < spawn_points_.size() && !spawn_points_[index].removed;
+}
+
+void Simulation::remove_virtual_area(std::uint32_t index) {
+    VirtualArea& area = virtual_areas_[index];
+    const auto [first, last] = virtual_area_names_.equal_range(name_hash(area.name));
+    for (auto it = first; it != last; ++it) {
+        if (it->second == index) {
+            virtual_area_names_.erase(it);
+            break;
+        }
+    }
+    area = {};
+    area.made = area.removed = true;
 }
 
 bool Simulation::touches_area(std::uint32_t slot, std::size_t index) const {

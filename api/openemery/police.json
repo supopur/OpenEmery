@@ -7,7 +7,7 @@
       "functions": [
         {
           "name": "Escape",
-          "returns": "void",
+          "returns": "bool",
           "params": [
             {
               "type": "GameObject*",
@@ -21,7 +21,7 @@
         },
         {
           "name": "SetVest",
-          "returns": "void",
+          "returns": "bool",
           "params": [
             {
               "type": "Person*",
@@ -45,7 +45,7 @@
         },
         {
           "name": "SetLongGun",
-          "returns": "void",
+          "returns": "bool",
           "params": [
             {"type": "Person*", "default": null},
             {"type": "int", "default": null}
@@ -60,7 +60,7 @@
         },
         {
           "name": "SetBleeding",
-          "returns": "void",
+          "returns": "bool",
           "params": [
             {
               "type": "Person*",
@@ -84,7 +84,7 @@
         },
         {
           "name": "SetArrestResistance",
-          "returns": "void",
+          "returns": "bool",
           "params": [
             {"type": "GameObject*", "default": null},
             {"type": "float", "default": null},
@@ -100,7 +100,7 @@
         },
         {
           "name": "SetArrestOutcome",
-          "returns": "void",
+          "returns": "bool",
           "params": [
             {"type": "GameObject*", "default": null},
             {"type": "int", "default": null}
@@ -122,7 +122,7 @@
         },
         {
           "name": "GiveUp",
-          "returns": "void",
+          "returns": "bool",
           "params": [
             {"type": "GameObject*", "default": null},
             {"type": "float", "default": "10.0f"}
@@ -179,7 +179,8 @@
             ["ARRESTFAIL_INVALID", 1],
             ["ARRESTFAIL_ESCAPED", 2],
             ["ARRESTFAIL_OFFICERDOWN", 3],
-            ["ARRESTFAIL_SHOVED", 4]
+            ["ARRESTFAIL_SHOVED", 4],
+            ["ARRESTFAIL_REFUSED", 5]
           ]
         },
         {

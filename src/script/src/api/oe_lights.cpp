@@ -29,10 +29,9 @@ std::string name_of(const char* name) {
     return std::string(v.substr(0, model::kMaxLightName));
 }
 
-void beacon(const GameObject* obj, sim::BeaconOp op, const char* name, float a = 0, float b = 0) {
-    if (const sim::ObjectId id = object_id(obj)) {
-        bridge::execute(sim::cmd::SetBeacon{id, name_of(name), op, a, b});
-    }
+bool beacon(const GameObject* obj, sim::BeaconOp op, const char* name, float a = 0, float b = 0) {
+    const sim::ObjectId id = object_id(obj);
+    return id && bridge::try_execute(sim::cmd::SetBeacon{id, name_of(name), op, a, b});
 }
 
 // What a script set for this beacon, or else for all of them, that has `flag`.
@@ -59,19 +58,20 @@ const model::BeaconControl* beacon_control(const GameObject* obj, const char* na
 
 namespace OELights {
 
-void SetResponse(GameObject* obj, bool blue, bool siren) {
-    if (const sim::ObjectId id = object_id(obj)) {
-        const auto mode = !blue ? sim::Response::None
-                                : (siren ? sim::Response::LightsAndSiren : sim::Response::Lights);
-        bridge::execute(sim::cmd::SetResponse{id, mode});
+bool SetResponse(GameObject* obj, bool blue, bool siren) {
+    const sim::ObjectId id = object_id(obj);
+    if (!id) {
+        return false;
     }
+    const auto mode = !blue ? sim::Response::None
+                            : (siren ? sim::Response::LightsAndSiren : sim::Response::Lights);
+    return bridge::try_execute(sim::cmd::SetResponse{id, mode});
 }
 
-void SetGroup(GameObject* obj, const char* group, bool on) {
+bool SetGroup(GameObject* obj, const char* group, bool on) {
     const std::string name = name_of(group);
-    if (const sim::ObjectId id = object_id(obj); id && !name.empty()) {
-        bridge::execute(sim::cmd::SetLightGroup{id, name, on});
-    }
+    const sim::ObjectId id = object_id(obj);
+    return id && !name.empty() && bridge::try_execute(sim::cmd::SetLightGroup{id, name, on});
 }
 
 bool HasGroup(GameObject* obj, const char* group) {
@@ -89,36 +89,34 @@ bool IsGroupOn(GameObject* obj, const char* group) {
     return std::binary_search(on.begin(), on.end(), name_of(group));
 }
 
-void AllOff(GameObject* obj) {
-    if (const sim::ObjectId id = object_id(obj)) {
-        bridge::execute(sim::cmd::SetLightGroup{id, {}, false});
-    }
+bool AllOff(GameObject* obj) {
+    const sim::ObjectId id = object_id(obj);
+    return id && bridge::try_execute(sim::cmd::SetLightGroup{id, {}, false});
 }
 
-void SetBeaconSweep(GameObject* obj, float min_degrees, float max_degrees, const char* name) {
-    beacon(obj, sim::BeaconOp::Sweep, name, min_degrees, max_degrees);
+bool SetBeaconSweep(GameObject* obj, float min_degrees, float max_degrees, const char* name) {
+    return beacon(obj, sim::BeaconOp::Sweep, name, min_degrees, max_degrees);
 }
 
-void SetBeaconSpeed(GameObject* obj, float rpm, const char* name) {
-    beacon(obj, sim::BeaconOp::Speed, name, rpm);
+bool SetBeaconSpeed(GameObject* obj, float rpm, const char* name) {
+    return beacon(obj, sim::BeaconOp::Speed, name, rpm);
 }
 
-void SetBeaconAngle(GameObject* obj, float degrees, const char* name) {
-    beacon(obj, sim::BeaconOp::Angle, name, degrees);
+bool SetBeaconAngle(GameObject* obj, float degrees, const char* name) {
+    return beacon(obj, sim::BeaconOp::Angle, name, degrees);
 }
 
-void FreezeBeacon(GameObject* obj, bool frozen, const char* name) {
-    beacon(obj, frozen ? sim::BeaconOp::Freeze : sim::BeaconOp::Unfreeze, name);
+bool FreezeBeacon(GameObject* obj, bool frozen, const char* name) {
+    return beacon(obj, frozen ? sim::BeaconOp::Freeze : sim::BeaconOp::Unfreeze, name);
 }
 
-void ResetBeacon(GameObject* obj, const char* name) {
-    beacon(obj, sim::BeaconOp::Reset, name);
+bool ResetBeacon(GameObject* obj, const char* name) {
+    return beacon(obj, sim::BeaconOp::Reset, name);
 }
 
-void SetSync(GameObject* obj, bool sync) {
-    if (const sim::ObjectId id = object_id(obj)) {
-        bridge::execute(sim::cmd::SetLightSync{id, sync});
-    }
+bool SetSync(GameObject* obj, bool sync) {
+    const sim::ObjectId id = object_id(obj);
+    return id && bridge::try_execute(sim::cmd::SetLightSync{id, sync});
 }
 
 // `name` as SetBeacon* takes it; NULL or "": any beacon at all.

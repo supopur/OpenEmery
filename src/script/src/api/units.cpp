@@ -588,6 +588,7 @@ bool Vehicle::IsParking() const {
 }
 
 void Vehicle::SetParking(bool on) {
+    if (bridge::refused_in_hook("Vehicle::SetParking")) return;
     if (const sim::ObjectId id = bridge::as_object(*this)) {
         bridge::parking()[id.value] = on;
     }
@@ -611,6 +612,7 @@ bool GameObject::IsCurrentAction(const char* name) const {
     // EActionFindPath (**likely**): walking or driving to a point, which scripts also test
     // as EActionMove.
     return bridge::equal_ci(sim::action_class_name(a), name) ||
+           (a.custom && bridge::equal_ci(a.custom->name, name)) ||
            (a.type == sim::Action::Type::Move && bridge::equal_ci(name, "EActionFindPath"));
 }
 

@@ -59,6 +59,9 @@ class SimFire {
     void apply_damage(const sim::Snapshot& latest, MapStream& stream, Scene& scene);
     void update(const sim::Snapshot& latest, MapStream& stream, Scene& scene,
                 const std::unordered_map<std::uint32_t, Vec3>& hands);
+    // After update(): the effects scripts placed (OEEffect), put into the frame where their objects are
+    // drawn, between `previous` and `latest` by `alpha`.
+    void add_placed(const sim::Snapshot& previous, const sim::Snapshot& latest, float alpha, const GameLink& link);
     const model::FireFrame& frame() const { return frame_; }
     // The map ids of the objects fire has touched (they show char). Their windows follow the fire
     // (the glow of FireVent), not the night schedule (render/night_windows.hpp).

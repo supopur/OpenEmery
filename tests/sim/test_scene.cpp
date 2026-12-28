@@ -9,6 +9,7 @@
 #include <cmath>
 #include <functional>
 #include <string>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -361,4 +362,69 @@ TEST_CASE("sim scene: without scenes nothing is told and nobody joins") {
     CHECK(r.idle(r.a));
     CHECK(r.snapshot().vehicle_parts.empty());
     CHECK(r.snapshot().scene_actors.empty());
+}
+
+namespace {
+
+// Two with shears kneel by whatever it is for a second.
+model::SceneDef tend(model::SceneOn on) {
+    model::SceneDef def;
+    def.name = "tend";
+    def.on = on;
+    def.roles = {{"one", model::kEquipShears, {0, 80, 0}, false}, {"two", model::kEquipShears, {0, -80, 0}, false}};
+    model::ScenePhase phase;
+    phase.name = "work";
+    phase.seconds = 1;
+    phase.clips = {"treatinjured1", "treatinjured1"};
+    def.phases = {phase};
+    return def;
+}
+
+} // namespace
+
+TEST_CASE("sim scene: two work on a patient, an object or a house") {
+    for (const auto [on, kind] : {std::pair{model::SceneOn::Person, ObjectKind::Person},
+                                  std::pair{model::SceneOn::Object, ObjectKind::Object},
+                                  std::pair{model::SceneOn::House, ObjectKind::House}}) {
+        CAPTURE(static_cast<int>(on));
+        Rescue r;
+        r.sim.set_scenes({tend(on)});
+        const ObjectId thing = r.sim.world().next_id();
+        r.sim.execute(cmd::Spawn{kind, "thing.e4p", "", {600, 0, 0}, 0, kNoPlayer});
+        r.tick();
+        CHECK(r.sim.scene_refusal("tend", r.car, r.a) != nullptr); // a vehicle is none of these
+        r.join(r.a, thing, "tend");
+        r.join(r.b, thing, "tend");
+        REQUIRE(r.until([&] { return r.sim.scene_done(thing, "tend"); }));
+        CHECK(r.heard_event("SceneDone", "tend"));
+        CHECK(r.idle(r.a));
+        CHECK(r.snapshot().vehicle_parts.empty());
+    }
+}
+
+TEST_CASE("sim scene: a patient who is carried off or dies ends the scene") {
+    for (const bool dies : {false, true}) {
+        CAPTURE(dies);
+        Rescue r;
+        r.sim.set_scenes({tend(model::SceneOn::Person)});
+        const ObjectId patient = r.spawn_person({600, 0, 0}, 0);
+        r.tick();
+        r.join(r.a, patient, "tend");
+        r.join(r.b, patient, "tend");
+        REQUIRE(r.sim.scene_run(patient));
+        if (dies) {
+            r.sim.execute(cmd::KillPerson{patient});
+        } else {
+            r.sim.execute(cmd::MoveTo{patient, {1600, 900, 0}});
+        }
+        REQUIRE(r.until([&] { return r.sim.scene_run(patient) == nullptr; }));
+        CHECK(r.heard_event("SceneCancelled", "tend"));
+        CHECK_FALSE(r.sim.scene_done(patient, "tend"));
+    }
+}
+
+TEST_CASE("sim scene: nobody is their own patient") {
+    Rescue r;
+    r.sim.set_scenes({tend(model::SceneOn::Person)});
+    CHECK(r.refused(r.a, r.a, "tend"));
 }

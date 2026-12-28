@@ -1,0 +1,21 @@
+{
+  "note": "OpenEmery extensions to the script API: values a mod keeps between games (docs/modding/openemery-api.md, docs/sim.md \"Economy and profile\"). Scripts that also run in the original guard calls with #ifdef OPENEMERY.",
+  "scopes": [
+    {
+      "kind": "namespace",
+      "name": "OEProfile",
+      "functions": [
+        {"name": "Has", "returns": "bool", "params": [{"type": "const char*", "default": null}]},
+        {"name": "Remove", "returns": "bool", "params": [{"type": "const char*", "default": null}]},
+        {"name": "SetInt", "returns": "bool", "params": [{"type": "const char*", "default": null}, {"type": "int", "default": null}]},
+        {"name": "GetInt", "returns": "int", "params": [{"type": "const char*", "default": null}, {"type": "int", "default": "0"}]},
+        {"name": "SetFloat", "returns": "bool", "params": [{"type": "const char*", "default": null}, {"type": "float", "default": null}]},
+        {"name": "GetFloat", "returns": "float", "params": [{"type": "const char*", "default": null}, {"type": "float", "default": "0.0f"}]},
+        {"name": "SetBool", "returns": "bool", "params": [{"type": "const char*", "default": null}, {"type": "bool", "default": null}]},
+        {"name": "GetBool", "returns": "bool", "params": [{"type": "const char*", "default": null}, {"type": "bool", "default": "false"}]},
+        {"name": "SetString", "returns": "bool", "params": [{"type": "const char*", "default": null}, {"type": "const char*", "default": null}]},
+        {"name": "GetString", "returns": "const char*", "params": [{"type": "const char*", "default": null}, {"type": "const char*", "default": "\"\""}]}
+      ]
+    }
+  ]
+}

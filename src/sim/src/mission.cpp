@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
+#include <limits>
 #include <string_view>
 #include <utility>
 #include <variant>
@@ -193,6 +195,7 @@ std::string_view action_class_name(const Action& action) {
     case T::RotateTarget: return "EActionRotateTarget";
     case T::ContaminationByObject: return "EActionContaminationByObject";
     case T::Scene: return "EActionScene";
+    case T::Custom: return "EActionCustom";
     case T::TurnTo: return "EActionTurnTo";
     case T::OperatePump: return "EActionOperatePump";
     case T::CoupleHose: return "EActionCoupleHose";
@@ -288,6 +291,8 @@ void Simulation::continue_mission_from(Simulation& previous) {
     mission_.pickable_animals = 0;
     script_presentation_ = std::move(previous.script_presentation_);
     world_.script_ui() = std::move(previous.world_.script_ui());
+    // What scripts keep between games, and the units they took out of service (economy.cpp).
+    continue_economy_from(previous);
 }
 
 bool Simulation::apply_mission(const CommandMessage& msg) {
@@ -306,7 +311,7 @@ bool Simulation::apply_mission(const CommandMessage& msg) {
     }
     const auto reject = [&](std::string why) {
         rejection_ = why;
-        events_.push_back(event::CommandRejected{msg.issuer, static_cast<std::uint8_t>(msg.command.index()),
+        events_.push_back(event::CommandRejected{msg.issuer, static_cast<std::uint16_t>(msg.command.index()),
                                                  std::move(why)});
     };
     if (msg.issuer != kSystemPlayer) {
@@ -879,7 +884,8 @@ MissionScoring Simulation::compute_mission_scoring(float rating_multiplier) cons
     const float r_vehicles = rate(table.burnt_vehicles, mission_counter("Burnt Vehicles"));
     const float r_objects = rate(table.burnt_objects, mission_counter("Burnt Objects"));
     const float r_minutes = rate(table.minutes, mission_time() / 60.0);
-    const std::int32_t spent = std::max<std::int32_t>(0, setup_.money - money_);
+    const auto spent = static_cast<std::int32_t>(std::clamp<std::int64_t>(
+        std::int64_t{setup_.money} - money_, 0, std::numeric_limits<std::int32_t>::max()));
     const float r_budget = rate(table.budget, spent);
 
     out.person_result = (r_injuries + r_deaths) * 0.5f;

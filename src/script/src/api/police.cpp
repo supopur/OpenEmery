@@ -232,24 +232,23 @@ bool Person::GetDisableGangsterSymbol() {
 namespace oe::legacy_api::OEPolice {
 
 // Appended, so a script can have the car wait first.
-void Escape(GameObject* car, float seconds) {
+bool Escape(GameObject* car, float seconds) {
     if (!bridge::valid_ptr(car) || !std::isfinite(seconds) || seconds < 0.0f) {
-        return;
+        return false;
     }
-    if (const sim::ObjectId id = bridge::as_object(*car)) {
-        bridge::execute(sim::cmd::Escape{id, seconds, sim::ActionInsert::Append});
-    }
+    const sim::ObjectId id = bridge::as_object(*car);
+    return id && bridge::try_execute(sim::cmd::Escape{id, seconds, sim::ActionInsert::Append});
 }
 
 // A ballistic vest: the share (0..1) of a torso hit's damage it stops; 0 takes it off
 // (docs/sim.md "Violence").
-void SetVest(Person* person, float protection) {
+bool SetVest(Person* person, float protection) {
     if (!bridge::valid_ptr(person) || !std::isfinite(protection)) {
-        return;
+        return false;
     }
-    if (const sim::ObjectId id = bridge::as_object(*person); id && person_of(*person)) {
-        bridge::execute(sim::cmd::SetPersonValue{id, sim::PersonValue::Vest, std::clamp(protection, 0.0f, 1.0f)});
-    }
+    const sim::ObjectId id = bridge::as_object(*person);
+    return id && person_of(*person) &&
+           bridge::try_execute(sim::cmd::SetPersonValue{id, sim::PersonValue::Vest, std::clamp(protection, 0.0f, 1.0f)});
 }
 
 float GetVest(Person* person) {
@@ -260,14 +259,14 @@ float GetVest(Person* person) {
 // Which long gun the person's EQUIP_RIFLE is: OEPolice::LONGGUN_RIFLE (a marksman's rifle, the
 // default, aimed kneeling), LONGGUN_SMG (a submachine gun) or LONGGUN_CARBINE (a light assault rifle
 // such as the G36; shoots as the rifle). The light ones aim standing. Not the model.
-void SetLongGun(Person* person, int kind) {
+bool SetLongGun(Person* person, int kind) {
     if (!bridge::valid_ptr(person)) {
-        return;
+        return false;
     }
-    if (const sim::ObjectId id = bridge::as_object(*person); id && person_of(*person)) {
-        const float value = static_cast<float>(std::clamp(kind, 0, 2));
-        bridge::execute(sim::cmd::SetPersonValue{id, sim::PersonValue::LongGun, value});
-    }
+    const sim::ObjectId id = bridge::as_object(*person);
+    const float value = static_cast<float>(std::clamp(kind, 0, 2));
+    return id && person_of(*person) &&
+           bridge::try_execute(sim::cmd::SetPersonValue{id, sim::PersonValue::LongGun, value});
 }
 
 int GetLongGun(Person* person) {
@@ -276,13 +275,13 @@ int GetLongGun(Person* person) {
 }
 
 // Health per second the person loses to a gunshot wound (life while injured); 0 stops it.
-void SetBleeding(Person* person, float per_second) {
+bool SetBleeding(Person* person, float per_second) {
     if (!bridge::valid_ptr(person) || !std::isfinite(per_second)) {
-        return;
+        return false;
     }
-    if (const sim::ObjectId id = bridge::as_object(*person); id && person_of(*person)) {
-        bridge::execute(sim::cmd::SetPersonValue{id, sim::PersonValue::Bleeding, std::max(0.0f, per_second)});
-    }
+    const sim::ObjectId id = bridge::as_object(*person);
+    return id && person_of(*person) &&
+           bridge::try_execute(sim::cmd::SetPersonValue{id, sim::PersonValue::Bleeding, std::max(0.0f, per_second)});
 }
 
 float GetBleeding(Person* person) {
@@ -305,21 +304,22 @@ const sim::PersonState* person_state(GameObject* person) {
     return id ? bridge::simulation()->persons().find(id) : nullptr;
 }
 
-void set_arrest(GameObject* person, sim::ArrestValue what, float value) {
-    if (const sim::ObjectId id = person_id(person)) {
-        bridge::execute(sim::cmd::SetArrestValue{id, what, value});
-    }
+bool set_arrest(GameObject* person, sim::ArrestValue what, float value) {
+    const sim::ObjectId id = person_id(person);
+    return id && bridge::try_execute(sim::cmd::SetArrestValue{id, what, value});
 }
 
 } // namespace
 
 // `modes`: RESIST_* bits it picks from when it resists (0 or RESIST_ANY: any).
-void SetArrestResistance(GameObject* person, float chance, int modes) {
+bool SetArrestResistance(GameObject* person, float chance, int modes) {
     if (!std::isfinite(chance)) {
-        return;
+        return false;
     }
-    set_arrest(person, sim::ArrestValue::ResistChance, chance);
-    set_arrest(person, sim::ArrestValue::ResistModes, static_cast<float>(modes & sim::kResistAny));
+    const bool chance_set = set_arrest(person, sim::ArrestValue::ResistChance, chance);
+    const bool modes_set =
+        set_arrest(person, sim::ArrestValue::ResistModes, static_cast<float>(modes & sim::kResistAny));
+    return chance_set && modes_set;
 }
 
 float GetArrestResistance(GameObject* person) {
@@ -328,8 +328,8 @@ float GetArrestResistance(GameObject* person) {
 }
 
 // ARREST_*: what it does at its next arrest, whatever its chance says (ARREST_ROLL: the chance again).
-void SetArrestOutcome(GameObject* person, int outcome) {
-    set_arrest(person, sim::ArrestValue::NextOutcome, static_cast<float>(outcome));
+bool SetArrestOutcome(GameObject* person, int outcome) {
+    return set_arrest(person, sim::ArrestValue::NextOutcome, static_cast<float>(outcome));
 }
 
 // An officer is walking up to arrest it or taking hold of it (not yet leading it).
@@ -345,8 +345,12 @@ GameObject* GetArrestingOfficer(GameObject* person) {
 }
 
 // Hands up for `seconds`: it drops what it does and is arrested without resisting; 0 ends it.
-void GiveUp(GameObject* person, float seconds) {
-    set_arrest(person, sim::ArrestValue::GiveUp, std::max(0.0f, seconds));
+bool GiveUp(GameObject* person, float seconds) {
+    const sim::PersonState* p = person_state(person);
+    if (!p || (seconds > 0 && p->injured)) { // the injured cannot put their hands up
+        return false;
+    }
+    return set_arrest(person, sim::ArrestValue::GiveUp, std::max(0.0f, seconds));
 }
 
 bool HasGivenUp(GameObject* person) {

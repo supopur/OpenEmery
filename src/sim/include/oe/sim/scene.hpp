@@ -1,6 +1,8 @@
 #pragma once
 // Joint scenes in the simulation (model::SceneDef; docs/sim.md "Joint scenes"): the state of a
-// running scene and what clients are told. All times are simulation seconds.
+// running scene and what clients are told. All times are simulation seconds. `vehicle` in the
+// names below is whatever the scene works on (model::SceneDef::on): a vehicle, person, object or
+// house. Parts are taken off vehicles only.
 //
 // The rest of the interface, in commands.hpp and simulation.hpp:
 //   cmd::JoinScene { ObjectId object; std::string scene; ObjectId vehicle; }  (object: the person)
@@ -14,7 +16,7 @@
 //   bool Simulation::scene_done(ObjectId vehicle, std::string_view scene) const
 //   const VehicleParts* Simulation::removed_parts(ObjectId vehicle) const
 //   Snapshot::vehicle_parts, Snapshot::scene_actors (both sorted by id)
-//   OEEvent names, object the vehicle: "ScenePhase", "SceneEvent", "SceneDone", "SceneCancelled"
+//   OEEvent names, object the one worked on: "ScenePhase", "SceneEvent", "SceneDone", "SceneCancelled"
 
 #include "oe/core/math.hpp"
 #include "oe/model/scene.hpp"

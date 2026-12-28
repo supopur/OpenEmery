@@ -1,0 +1,29 @@
+{
+  "note": "OpenEmery extensions to the script API: how one vehicle drives and what it is doing on the road (docs/modding/openemery-api.md, docs/sim.md). Scripts that also run in the original guard calls with #ifdef OPENEMERY.",
+  "scopes": [
+    {
+      "kind": "namespace",
+      "name": "OEVehicle",
+      "functions": [
+        {"name": "SetAcceleration", "returns": "bool", "params": [{"type": "GameObject*", "default": null}, {"type": "float", "default": null}]},
+        {"name": "GetAcceleration", "returns": "float", "params": [{"type": "GameObject*", "default": null}]},
+        {"name": "SetBraking", "returns": "bool", "params": [{"type": "GameObject*", "default": null}, {"type": "float", "default": null}]},
+        {"name": "GetBraking", "returns": "float", "params": [{"type": "GameObject*", "default": null}]},
+        {"name": "SetTurningRadius", "returns": "bool", "params": [{"type": "GameObject*", "default": null}, {"type": "float", "default": null}]},
+        {"name": "GetTurningRadius", "returns": "float", "params": [{"type": "GameObject*", "default": null}]},
+        {"name": "SetCornerGrip", "returns": "bool", "params": [{"type": "GameObject*", "default": null}, {"type": "float", "default": null}]},
+        {"name": "GetCornerGrip", "returns": "float", "params": [{"type": "GameObject*", "default": null}]},
+        {"name": "SetResponseApproach", "returns": "bool", "params": [{"type": "GameObject*", "default": null}, {"type": "float", "default": null}]},
+        {"name": "GetResponseApproach", "returns": "float", "params": [{"type": "GameObject*", "default": null}]},
+        {"name": "SetResponseYield", "returns": "bool", "params": [{"type": "GameObject*", "default": null}, {"type": "bool", "default": null}]},
+        {"name": "GetResponseYield", "returns": "bool", "params": [{"type": "GameObject*", "default": null}]},
+        {"name": "ResetHandling", "returns": "bool", "params": [{"type": "GameObject*", "default": null}]},
+        {"name": "GetSpeed", "returns": "float", "params": [{"type": "GameObject*", "default": null}]},
+        {"name": "GetResponse", "returns": "int", "params": [{"type": "GameObject*", "default": null}]},
+        {"name": "IsBlocked", "returns": "bool", "params": [{"type": "GameObject*", "default": null}]},
+        {"name": "GetBlocker", "returns": "GameObject*", "params": [{"type": "GameObject*", "default": null}]},
+        {"name": "GetDestination", "returns": "Vector", "params": [{"type": "GameObject*", "default": null}]}
+      ]
+    }
+  ]
+}

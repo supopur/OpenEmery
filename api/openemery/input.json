@@ -1,0 +1,20 @@
+{
+  "note": "OpenEmery extensions to the script API: keys scripts bind to actions (docs/modding/openemery-api.md, docs/sim.md \"Script interface\"). Scripts that also run in the original guard calls with #ifdef OPENEMERY.",
+  "scopes": [
+    {
+      "kind": "namespace",
+      "name": "OEInput",
+      "functions": [
+        {"name": "Bind", "returns": "bool", "params": [
+          {"type": "const char*", "default": null},
+          {"type": "const char*", "default": null},
+          {"type": "const char*", "default": "\"\""},
+          {"type": "const char*", "default": "\"\""}
+        ]},
+        {"name": "Unbind", "returns": "bool", "params": [{"type": "const char*", "default": null}]},
+        {"name": "IsBound", "returns": "bool", "params": [{"type": "const char*", "default": null}]},
+        {"name": "GetKey", "returns": "const char*", "params": [{"type": "const char*", "default": null}]}
+      ]
+    }
+  ]
+}

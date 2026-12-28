@@ -13,7 +13,7 @@ bool Simulation::apply_look(const CommandMessage& msg) {
         return false;
     }
     const auto reject = [&](const char* why) {
-        events_.push_back(event::CommandRejected{msg.issuer, static_cast<std::uint8_t>(msg.command.index()), why});
+        events_.push_back(event::CommandRejected{msg.issuer, static_cast<std::uint16_t>(msg.command.index()), why});
     };
     if (msg.issuer != kSystemPlayer) { // the game and its scripts only, never a client
         reject("only the game may do this");

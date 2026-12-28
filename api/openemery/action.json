@@ -1,0 +1,41 @@
+{
+  "note": "OpenEmery extensions to the script API: a mod's own actions and reading a unit's queue (docs/modding/openemery-api.md, docs/sim.md \"Actions of mods\"). Scripts that also run in the original guard calls with #ifdef OPENEMERY.",
+  "scopes": [
+    {
+      "kind": "namespace",
+      "name": "OEAction",
+      "enums": [
+        {
+          "name": "ActionState",
+          "values": [
+            ["STARTED", 0],
+            ["FINISHED", 1],
+            ["CANCELLED", 2]
+          ]
+        }
+      ],
+      "functions": [
+        {"name": "Push", "returns": "bool", "params": [
+          {"type": "GameObject*", "default": null},
+          {"type": "const char*", "default": null},
+          {"type": "Actor*", "default": "NULL"},
+          {"type": "float", "default": "0.0f"},
+          {"type": "const char*", "default": "\"\""},
+          {"type": "float", "default": "0.0f"},
+          {"type": "const char*", "default": "\"\""},
+          {"type": "int", "default": "0"},
+          {"type": "ActionInsertMode", "default": "ACTION_NEWLIST"}
+        ]},
+        {"name": "Finish", "returns": "bool", "params": [{"type": "GameObject*", "default": null}]},
+        {"name": "Current", "returns": "const char*", "params": [{"type": "GameObject*", "default": null}]},
+        {"name": "GetProgress", "returns": "float", "params": [{"type": "GameObject*", "default": null}]},
+        {"name": "GetTarget", "returns": "GameObject*", "params": [{"type": "GameObject*", "default": null}]},
+        {"name": "Count", "returns": "int", "params": [{"type": "GameObject*", "default": null}]},
+        {"name": "NameAt", "returns": "const char*", "params": [
+          {"type": "GameObject*", "default": null},
+          {"type": "int", "default": null}
+        ]}
+      ]
+    }
+  ]
+}

@@ -240,6 +240,7 @@ void Camera::StartCamShake(float seconds, float strength, bool) {
 namespace OECamera {
 
 void SetTargetPlayer(int player) {
+    if (bridge::refused_in_hook("OECamera::SetTargetPlayer")) return;
     if (sim::Simulation* s = bridge::simulation(); s && player > 0 && player <= static_cast<int>(sim::kMaxPlayerId)) {
         s->set_camera_target(sim::PlayerId{static_cast<std::uint32_t>(player)});
     }
@@ -251,6 +252,7 @@ int GetTargetPlayer() {
 }
 
 void ClearTargetPlayer() {
+    if (bridge::refused_in_hook("OECamera::ClearTargetPlayer")) return;
     if (sim::Simulation* s = bridge::simulation()) {
         s->set_camera_target(sim::kNoPlayer);
     }

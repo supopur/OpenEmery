@@ -899,6 +899,7 @@ void Hud::show(const HudData& data) {
         if (radar_square_ >= 0)
             radar.node(radar_square_).image_rotation = data.camera_yaw - std::numbers::pi_v<float> / 2;
         symbols_.assign(data.symbols.begin(), data.symbols.end());
+        markers_.assign(data.markers.begin(), data.markers.end());
         const Panel::Hit hover = hover_part_ == Part::Radar ? radar.hover() : Panel::Hit{};
         for (std::size_t l = 0; l < ids_.layer.size(); ++l) {
             const int b = ids_.layer[l];
@@ -947,6 +948,31 @@ void Hud::show(const HudData& data) {
         s.panel.set_visible(s.open, collapsed_[p]);
         s.panel.set_visible(s.close, !collapsed_[p] || static_cast<Part>(p) == Part::VehicleBrowser);
     }
+}
+
+UiRect Hud::marker_rect(std::size_t i) const {
+    const Slot& s = slot(Part::Radar);
+    if (s.panel.empty() || !s.shown || radar_map_ < 0 || i >= markers_.size()) {
+        return {};
+    }
+    const HudData::Marker& m = markers_[i];
+    const UiRect map = s.panel.rect(radar_map_);
+    const float ww = std::max(world_[2] - world_[0], 1e-3f), wh = std::max(world_[3] - world_[1], 1e-3f);
+    const float fx = (m.x - world_[0]) / ww, fy = (world_[3] - m.y) / wh;
+    if (!(fx >= 0 && fx <= 1 && fy >= 0 && fy <= 1)) {
+        return {};
+    }
+    const float cx = s.at.sx(map.x0) + fx * map.width() * s.at.scale;
+    const float cy = s.at.sy(map.y0) + fy * map.height() * s.at.scale;
+    float w = 8, h = 8;
+    if (!m.icon.empty()) {
+        if (const UiImage* img = resources_->image(m.icon); img && img->width > 0 && img->height > 0) {
+            w = std::min(static_cast<float>(img->width), 16.0f);
+            h = std::min(static_cast<float>(img->height), 16.0f);
+        }
+    }
+    const float hw = w * 0.5f * s.at.scale, hh = h * 0.5f * s.at.scale;
+    return {cx - hw, cy - hh, cx + hw, cy + hh};
 }
 
 std::pair<float, float> Hud::minimap_to_world(float sx, float sy) const {
@@ -1182,6 +1208,15 @@ HudEvents Hud::update(const HudInput& input, const HudData& data, float width, f
         }
         tooltip_ = &command_tip_;
     }
+    if (hover_part == Part::Radar) { // a marker names itself; the last one is on top
+        for (std::size_t i = markers_.size(); i-- > 0;) {
+            if (!markers_[i].tooltip.empty() && marker_rect(i).contains(input.mouse_x, input.mouse_y)) {
+                marker_tip_ = markers_[i].tooltip;
+                tooltip_ = &marker_tip_;
+                break;
+            }
+        }
+    }
     real_time_ = data.real_time;
     // The debug overlay's lines (docs/legacy/ui.md "Screen layout": `092100`, `092142`).
     debug_shown_ = data.debug.has_value();
@@ -1246,6 +1281,25 @@ void Hud::draw(render::UiDrawList& list, double time) const {
                 list.quad({cx - hw, cy - hh, cx + hw, cy + hh},
                           {0, 0, iw / static_cast<float>(img->width), ih / static_cast<float>(img->height)},
                           img->texture, color, clip);
+            }
+            for (std::size_t i = 0; i < markers_.size(); ++i) {
+                const HudData::Marker& m = markers_[i];
+                const UiRect r = marker_rect(i);
+                if (r.empty()) {
+                    continue;
+                }
+                const UiImage* img = m.icon.empty() ? nullptr : resources_->image(m.icon);
+                if (img) {
+                    list.quad(r, {0, 0, 1, 1}, img->texture, m.color != 0 ? m.color : 0xffffffffu, clip);
+                    continue;
+                }
+                // A round-looking dot: a dark rim behind two crossed bars.
+                const std::uint32_t color = m.color != 0 ? m.color : 0xff30d8ffu;
+                const float e = r.width() / 6.0f;
+                list.quad({r.x0 + e, r.y0, r.x1 - e, r.y1}, {0, 0, 1, 1}, 0, 0xc0000000u, clip);
+                list.quad({r.x0, r.y0 + e, r.x1, r.y1 - e}, {0, 0, 1, 1}, 0, 0xc0000000u, clip);
+                list.quad({r.x0 + 2 * e, r.y0 + e, r.x1 - 2 * e, r.y1 - e}, {0, 0, 1, 1}, 0, color, clip);
+                list.quad({r.x0 + e, r.y0 + 2 * e, r.x1 - e, r.y1 - 2 * e}, {0, 0, 1, 1}, 0, color, clip);
             }
         }
     }

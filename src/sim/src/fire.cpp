@@ -595,6 +595,10 @@ void FireSystem::start_burning(std::uint32_t i, std::vector<FireEvent>& events, 
     if (start_fuel_[i] <= 0.0f || fuel_[i] <= (original_point(i) ? 0.0f : params_.burnt_out_fuel_fraction * start_fuel_[i])) {
         return;
     }
+    // An object that burns already is not "about to catch fire".
+    if (ignite_gate_ && owners_[i] && !is_burning(owners_[i]) && !ignite_gate_(owners_[i])) {
+        return;
+    }
     const float frac = start_fraction > 0.0f ? std::clamp(start_fraction, params_.start_q_fraction, 2.0f)
                                              : original_point(i) ? 0.0f : params_.start_q_fraction;
     flags_[i] |= kBurning;
@@ -663,6 +667,43 @@ void FireSystem::burn_out(std::uint32_t i, std::vector<FireEvent>& events) {
     }
 }
 
+void FireSystem::stand_up(ObjectId person) {
+    ObjectFire* o = object(person);
+    if (!o || o->kind != ObjectKind::Person) {
+        return;
+    }
+    o->injured = false;
+    o->life = std::max(o->life, o->max_life * 0.05f);
+    o->heat_dose = std::min(o->heat_dose, 0.9f * params_.person_heat_burn_dose);
+    o->smoke_fed = std::min(o->smoke_fed, 0.9f * params_.person_smoke_collapse_fed);
+    touch(*o);
+}
+
+DamageSource FireSystem::harm(ObjectId person) const {
+    DamageSource s;
+    if (const ObjectFire* o = object(person)) {
+        s.cause = o->harm_cause;
+        s.attacker = o->harm_by;
+        s.point = o->harm_point;
+    }
+    s.continuous = s.cause != static_cast<std::uint8_t>(DamageCause::Blast);
+    return s;
+}
+
+void FireSystem::harmed(ObjectFire& o, DamageCause cause, ObjectId by, Vec3 point) {
+    o.harm_cause = static_cast<std::uint8_t>(cause);
+    o.harm_by = by;
+    o.harm_point = point;
+}
+
+void FireSystem::note_energy(const ObjectFire& o, float before, DamageCause cause, ObjectId by, Vec3 point,
+                             bool continuous, std::vector<FireEvent>& events) const {
+    const float lost = before - o.energy;
+    if (report_ && lost > 0.0f) {
+        events.push_back(event::DamageDone{o.id, by, lost, static_cast<std::uint8_t>(cause), 0, continuous, point});
+    }
+}
+
 void FireSystem::trigger_bleve(std::uint32_t i, std::vector<FireEvent>& events) {
     const Material& m = materials_[material_[i]];
     const float mass = std::max(1.0f, params_.bleve_default_mass_kg);
@@ -682,8 +723,10 @@ void FireSystem::trigger_bleve(std::uint32_t i, std::vector<FireEvent>& events) 
         if (ObjectFire* o = object(src)) {
             o->exploded = true;
             if (o->kind == ObjectKind::Vehicle && !o->destroyed) {
+                const float before = o->energy;
                 o->energy = 0.0f;
                 o->destroyed = true;
+                note_energy(*o, before, DamageCause::Blast, {}, at, false, events);
                 events.push_back(event::Destroyed{src});
             }
             touch(*o);
@@ -893,7 +936,10 @@ float FireSystem::extinguish(ObjectId object_id, FireId fire, Agent agent, float
                         shocked_once = true;
                         events.push_back(event::FlaredUp{ids_[i], owners_[i]});
                         if (ObjectFire* op = object(by); op && op->ignore_energy <= 0 && !op->injured) {
-                            op->life = std::max(0.0f, op->life - params_.shock_damage_per_litre * amount);
+                            const float hurt = params_.shock_damage_per_litre * amount;
+                            op->life = std::max(
+                                0.0f, op->life - gated(by, DamageCause::Shock, owners_[i], {}, hurt, true, 0));
+                            harmed(*op, DamageCause::Shock, owners_[i]);
                             if (op->life <= 0.0f) {
                                 op->injured = true;
                                 events.push_back(event::Injured{by, InjuryCause::Shock});
@@ -914,7 +960,15 @@ float FireSystem::extinguish(ObjectId object_id, FireId fire, Agent agent, float
                     }
                     if (mat_heatres < params_.mask_heatres) {
                         const float prev = op->smoke_fed;
-                        op->smoke_fed += params_.co2_indoor_fed_per_kg * amount;
+                        float fed = params_.co2_indoor_fed_per_kg * amount;
+                        if (damage_gate_) {
+                            const float per_fed =
+                                op->max_life / std::max(params_.person_smoke_collapse_fed, 0.01f);
+                            fed = gated(by, DamageCause::Smoke, {}, {}, fed * per_fed, true, 0) /
+                                  std::max(per_fed, 1e-6f);
+                        }
+                        op->smoke_fed += fed;
+                        harmed(*op, DamageCause::Smoke);
                         if (prev < params_.person_smoke_cough_fed && op->smoke_fed >= params_.person_smoke_cough_fed &&
                             !op->smoke_endangered) {
                             op->smoke_endangered = true;
@@ -1092,8 +1146,10 @@ void FireSystem::explode_object(const World& world, ObjectId object_id, float fo
     if (o) {
         o->exploded = true;
         if (o->kind == ObjectKind::Vehicle && !o->destroyed) {
+            const float before = o->energy;
             o->energy = 0.0f;
             o->destroyed = true;
+            note_energy(*o, before, DamageCause::Blast, {}, world.position(slot), false, events);
             events.push_back(event::Destroyed{o->id});
         }
         touch(*o);
@@ -1132,10 +1188,16 @@ void FireSystem::explode_at(Vec3 at, float force, float radius, ObjectId source,
         }
         if ((flags_[i] & kOwnFire) && owners_[i] != source) {
             if (ObjectFire* o = object(owners_[i]); o && o->ignore_energy <= 0) {
-                const float dmg = force * params_.explosion_damage * falloff;
+                float dmg = force * params_.explosion_damage * falloff;
+                if ((o->kind == ObjectKind::Vehicle && !o->destroyed) ||
+                    (o->kind == ObjectKind::Person && !o->injured)) {
+                    dmg = gated(o->id, DamageCause::Blast, source, at, dmg, false, 0);
+                }
                 if (o->kind == ObjectKind::Vehicle && !o->destroyed) {
+                    const float before = o->energy;
                     o->energy = std::max(0.0f, o->energy - dmg);
                     o->damaged = true;
+                    note_energy(*o, before, DamageCause::Blast, source, at, false, events);
                     if (o->energy <= 0.0f) {
                         o->destroyed = true;
                         events.push_back(event::Destroyed{o->id});
@@ -1143,6 +1205,7 @@ void FireSystem::explode_at(Vec3 at, float force, float radius, ObjectId source,
                     touch(*o);
                 } else if (o->kind == ObjectKind::Person && !o->injured) {
                     o->life = std::max(0.0f, o->life - dmg);
+                    harmed(*o, DamageCause::Blast, source, at);
                     if (o->life <= 0.0f) {
                         o->injured = true;
                         events.push_back(event::Injured{o->id, InjuryCause::Blast});
@@ -1160,11 +1223,28 @@ bool FireSystem::damage_energy(ObjectId object_id, float amount, std::vector<Fir
     if (!o || o->max_energy <= 0.0f) {
         return false;
     }
+    const auto note = [&](float lost) {
+        if (report_ && (lost > 0.0f || source_.hit)) {
+            events.push_back(event::DamageDone{object_id, source_.attacker, std::max(lost, 0.0f), source_.cause,
+                                               source_.zone, false, source_.point});
+        }
+    };
     if (!std::isfinite(amount) || amount <= 0.0f || o->ignore_energy > 0 || o->destroyed) {
+        note(0.0f);
         return true;
     }
+    if (damage_gate_) {
+        amount = gated(object_id, static_cast<DamageCause>(source_.cause), source_.attacker, source_.point,
+                       amount, false, 0);
+        if (!(amount > 0)) {
+            note(0.0f);
+            return true;
+        }
+    }
+    const float before = o->energy;
     o->energy = std::max(0.0f, o->energy - amount);
     o->damaged = true;
+    note(before - o->energy);
     if (o->energy <= 0.0f && o->kind == ObjectKind::Vehicle) {
         o->destroyed = true;
         events.push_back(event::Destroyed{o->id});
@@ -1210,6 +1290,7 @@ void FireSystem::receive_person_energy(ObjectId person, bool is_water, float amo
         return;
     }
     o->heat_dose += amount;
+    harmed(*o, DamageCause::Fire);
     float heatres = 0.0f;
     if (o->own) {
         if (const std::uint32_t oi = index_of(o->own); oi != kNone) {
@@ -1243,8 +1324,10 @@ bool FireSystem::set_value(const World& world, ObjectId object_id, FireId fire, 
     case FireValue::DestroyVehicle:
         if (!o || o->kind != ObjectKind::Vehicle) return false;
         if (!o->destroyed) {
+            const float before = o->energy;
             o->energy = 0;
             o->destroyed = true;
+            note_energy(*o, before, DamageCause::Unknown, {}, {}, false, events);
             events.push_back(event::Destroyed{o->id});
             touch(*o);
         }
@@ -1265,6 +1348,7 @@ bool FireSystem::set_value(const World& world, ObjectId object_id, FireId fire, 
     case FireValue::Life:
         if (o) {
             o->life = std::clamp(value, 0.0f, o->max_life);
+            harmed(*o, DamageCause::Unknown);
             if (o->life > 0.0f) {
                 o->injured = false;
                 o->heat_dose = 0.0f;
@@ -2065,8 +2149,12 @@ void FireSystem::update(const World& world, float dt, std::vector<FireEvent>& ev
                 visit_fires(o->id, [&](std::uint32_t fi) { total_start += start_fuel_[fi]; });
                 if (total_start > 0.0f) {
                     const float burnt_df = prev_fuel - fuel_[i];
-                    o->energy = std::max(0.0f, o->energy - o->max_energy * (burnt_df / total_start));
+                    const float before = o->energy;
+                    float lost = o->max_energy * (burnt_df / total_start);
+                    if (lost > 0) lost = gated(o->id, DamageCause::Fire, {}, {}, lost, true, fdt);
+                    o->energy = std::max(0.0f, o->energy - lost);
                     o->damaged = true;
+                    note_energy(*o, before, DamageCause::Fire, {}, {}, true, events);
                     touch(*o);
                 }
             }
@@ -2300,7 +2388,14 @@ void FireSystem::update_objects(const World& world, float dt, std::vector<FireEv
         // SFPE thermal dose: (q - threshold)^(4/3) * dt.
         const float burn_dose = std::max(params_.person_heat_burn_dose, heatres);
         if (flux > params_.person_heat_dose_threshold) {
-            o.heat_dose += std::pow(flux - params_.person_heat_dose_threshold, 4.0f / 3.0f) * dt;
+            float dose = std::pow(flux - params_.person_heat_dose_threshold, 4.0f / 3.0f) * dt;
+            if (damage_gate_) { // the hook sees it as the life it costs
+                const float per_dose = o.max_life / std::max(burn_dose, 0.01f);
+                dose = gated(o.id, DamageCause::Fire, {}, {}, dose * per_dose, true, dt) /
+                       std::max(per_dose, 1e-6f);
+            }
+            o.heat_dose += dose;
+            harmed(o, DamageCause::Fire);
             if (o.heat_dose >= burn_dose * params_.person_heat_flee_fraction && !o.heat_endangered) {
                 o.heat_endangered = true;
                 events.push_back(event::Endangered{o.id, InjuryCause::Heat});
@@ -2319,7 +2414,14 @@ void FireSystem::update_objects(const World& world, float dt, std::vector<FireEv
         // ISO 13571 smoke FED (breathing mask heatres >= mask_heatres eliminates smoke intake).
         const bool masked = heatres >= params_.mask_heatres;
         if (!masked && k_tox > 0.0f) {
-            o.smoke_fed += (params_.person_smoke_fed_per_min / 60.0f) * k_tox * dt;
+            float fed = (params_.person_smoke_fed_per_min / 60.0f) * k_tox * dt;
+            if (damage_gate_) {
+                const float per_fed = o.max_life / std::max(params_.person_smoke_collapse_fed, 0.01f);
+                fed = gated(o.id, DamageCause::Smoke, {}, {}, fed * per_fed, true, dt) /
+                      std::max(per_fed, 1e-6f);
+            }
+            o.smoke_fed += fed;
+            harmed(o, DamageCause::Smoke);
             if (o.smoke_fed >= params_.person_smoke_cough_fed && !o.smoke_endangered) {
                 o.smoke_endangered = true;
                 events.push_back(event::Endangered{o.id, InjuryCause::Smoke});

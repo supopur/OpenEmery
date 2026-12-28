@@ -30,13 +30,23 @@ inline constexpr std::size_t kMaxDataKeyLength = 128;   // bytes
 inline constexpr std::size_t kMaxDataKeyNames = 4096;   // different key names in a world
 inline constexpr std::size_t kMaxDataString = 4096;     // bytes of a string value (commands' limit)
 inline constexpr std::size_t kMaxDataValues = 100000;   // values in a world
+// Values kept between games (OEProfile): per mod, and how many mods.
+inline constexpr std::size_t kMaxDataProfileKeys = 512;
+inline constexpr std::size_t kMaxProfileString = 1024; // bytes, valid UTF-8
+inline constexpr std::size_t kMaxProfileMods = 64;
+inline constexpr std::size_t kMaxProfileModId = 64; // bytes
+
+// A mod's name made safe for a file name: ASCII letters lowered, anything but a-z, 0-9, '_', '-'
+// and non-ASCII characters replaced by '_' (no separators, no dots), at most kMaxProfileModId
+// bytes; a name Windows reserves ("con", "lpt1"...) gets a '_' in front; "mod" for an empty one.
+std::string profile_mod_id(std::string_view name);
 
 // What a value belongs to. The order is part of the encoded form: only append.
 enum class DataScope : std::uint8_t {
     Object = 0,  // id: the ObjectId
     Global = 1,  // id: 0; one per game
     Player = 2,  // id: the PlayerId, 1..kMaxPlayerId
-    Profile = 3, // reserved for data kept between games (needs saves): every write is refused
+    Profile = 3, // id: 1-based mod of Simulation::profile_owner; kept between games, never replicated
     Area = 4,    // id: 1-based virtual object index in this map
 };
 inline constexpr std::uint8_t kDataScopeCount = 5;
@@ -49,6 +59,7 @@ struct DataOwner {
     static DataOwner global() { return {DataScope::Global, 0}; }
     static DataOwner player(PlayerId id) { return {DataScope::Player, id.value}; }
     static DataOwner area(std::uint32_t id) { return {DataScope::Area, id}; }
+    static DataOwner profile(std::uint32_t mod) { return {DataScope::Profile, mod}; }
     // Whether values can be written to it (an object's existence is checked apart).
     bool valid() const;
     auto operator<=>(const DataOwner&) const = default;
@@ -163,6 +174,8 @@ class DataStore {
 
     // Reads. All false or null for a missing key or a value of another type.
     bool has(DataOwner owner, std::string_view key) const { return find(owner, key) != nullptr; }
+    // The value whatever its type; false if there is none.
+    bool get(DataOwner owner, std::string_view key, DataValue& out) const;
     // The type of the value, or -1 if there is none.
     int type_of(DataOwner owner, std::string_view key) const;
     bool get_int(DataOwner owner, std::string_view key, std::int32_t& out) const;

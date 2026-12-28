@@ -96,6 +96,20 @@ struct AgentStream {
     bool extinguisher = false;
 };
 
+// Effects a script placed in the world (OEEffect, docs/sim.md "Script effects"): looks only, they
+// never burn, hurt or light anything on fire. Light is a point light, the others particles.
+enum class PlacedKind : std::uint8_t { Light, Smoke, Steam, Dust, Sparks, Flames };
+
+struct PlacedEffect {
+    std::uint32_t id = 0; // stable while it lasts
+    PlacedKind kind = PlacedKind::Smoke;
+    Vec3 position;
+    Vec3 color;          // 0 .. 1: a light's colour, or the particles' when `tinted`
+    bool tinted = false; // particles: use `color` instead of the kind's own look
+    float size = 50;     // world units: the particles' radius, a light's range
+    float strength = 1;  // particles 0 .. 1; a light 0 .. 10
+};
+
 // Everything for one frame. Emitters and streams describe the current state;
 // events are those that happened since the previous frame.
 struct FireFrame {
@@ -107,6 +121,7 @@ struct FireFrame {
         Vec3 position;
     };
     std::vector<Scan> scans;
+    std::vector<PlacedEffect> placed; // OEEffect, those to draw
     double simulation_time = -1; // snapshot clock for rotor dust, negative for standalone views
 
     void clear() {
@@ -114,6 +129,7 @@ struct FireFrame {
         streams.clear();
         events.clear();
         scans.clear();
+        placed.clear();
         simulation_time = -1;
     }
 };

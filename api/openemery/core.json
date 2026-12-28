@@ -1,0 +1,15 @@
+{
+  "note": "OpenEmery extensions to the script API: what this build of the engine has (docs/modding/openemery-api.md \"OE\"). Scripts that also run in the original guard calls with #ifdef OPENEMERY.",
+  "scopes": [
+    {
+      "kind": "namespace",
+      "name": "OE",
+      "functions": [
+        {"name": "HasFeature", "returns": "bool", "params": [
+          {"type": "const char*", "default": null}
+        ]},
+        {"name": "ApiVersion", "returns": "int", "params": []}
+      ]
+    }
+  ]
+}

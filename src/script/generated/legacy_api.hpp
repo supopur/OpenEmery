@@ -87,8 +87,14 @@ enum SDialogEventId { SDE_CLICKED = 1 };
 namespace Process {
 enum ProcessPriority { PRIORITY_REALTIME = 4 };
 }
+namespace OEAction {
+enum ActionState { STARTED = 0, FINISHED = 1, CANCELLED = 2 };
+}
 namespace OECallout {
 enum Urgency { AUTOMATIC = -1, HANDLED = 0, ACTIVE = 1, ESCALATING = 2 };
+}
+namespace OEEffect {
+enum EffectKind { SMOKE = 1, STEAM = 2, DUST = 3, SPARKS = 4, FLAMES = 5 };
 }
 namespace OEFire {
 enum FireClass { FIRECLASS_SOLID = 0, FIRECLASS_LIQUID = 1, FIRECLASS_GAS = 2, FIRECLASS_METAL = 3, FIRECLASS_ELECTRICAL = 4, FIRECLASS_COOKING_OIL = 5 };
@@ -98,12 +104,17 @@ namespace OEPolice {
 enum LongGun { LONGGUN_RIFLE = 0, LONGGUN_SMG = 1, LONGGUN_CARBINE = 2 };
 enum ArrestResist { RESIST_SHOVE = 1, RESIST_FIGHT = 2, RESIST_FLEE = 4, RESIST_ANY = 7 };
 enum ArrestOutcome { ARREST_ROLL = 0, ARREST_COMPLY = 1, ARREST_SHOVE = 2, ARREST_FIGHT = 3, ARREST_FLEE = 4 };
-enum ArrestFail { ARRESTFAIL_INVALID = 1, ARRESTFAIL_ESCAPED = 2, ARRESTFAIL_OFFICERDOWN = 3, ARRESTFAIL_SHOVED = 4 };
+enum ArrestFail { ARRESTFAIL_INVALID = 1, ARRESTFAIL_ESCAPED = 2, ARRESTFAIL_OFFICERDOWN = 3, ARRESTFAIL_SHOVED = 4, ARRESTFAIL_REFUSED = 5 };
 enum Struggle { STRUGGLE_NONE = 0, STRUGGLE_ARRESTING = 1, STRUGGLE_BEINGARRESTED = 2, STRUGGLE_LEADING = 3, STRUGGLE_LED = 4, STRUGGLE_SHOVING = 5, STRUGGLE_SHOVED = 6, STRUGGLE_FISTSTRIKE = 7, STRUGGLE_FISTGUARD = 8, STRUGGLE_FISTHIT = 9, STRUGGLE_GAVEUP = 10 };
 enum RiotKind { RIOT_FISTS = 0, RIOT_STONES = 1, RIOT_MOLOTOVS = 2, RIOT_GUN = 3 };
 }
 namespace OEQuery {
 enum Kind { PERSONS = 1, VEHICLES = 2, HOUSES = 4, OBJECTS = 8, ALL = 15, HIDDEN = 16 };
+}
+namespace OETraffic {
+enum RoadUser { TRAFFIC = 1, UNITS = 2, ALL = 3 };
+enum SignalMode { NORMAL = 0, ALL_RED = 1, OFF = 2 };
+enum SignalStep { GREEN = 0, YELLOW = 1, RED = 2 };
 }
 namespace OEUI {
 enum Anchor { TOP_LEFT = 0, TOP = 1, TOP_RIGHT = 2, LEFT = 3, CENTER = 4, RIGHT = 5, BOTTOM_LEFT = 6, BOTTOM = 7, BOTTOM_RIGHT = 8, FULLSCREEN = 9, COMMAND_BAR = 10, INFO_BAR = 11 };
@@ -1683,11 +1694,21 @@ void Kill();
 void Boost(int, Process::ProcessPriority);
 }
 
+namespace OEAction {
+bool Push(GameObject*, const char*, Actor* = nullptr, float = 0.0f, const char* = "", float = 0.0f, const char* = "", int = 0, ActionInsertMode = ACTION_NEWLIST);
+bool Finish(GameObject*);
+const char* Current(GameObject*);
+float GetProgress(GameObject*);
+GameObject* GetTarget(GameObject*);
+int Count(GameObject*);
+const char* NameAt(GameObject*, int);
+}
+
 namespace OEAerial {
-void Order(GameObject*, const char*);
-void Aim(GameObject*, const Vector&, Actor*);
-void Monitor(GameObject*, Actor*);
-void Feed(GameObject*, GameObject*);
+bool Order(GameObject*, const char*);
+bool Aim(GameObject*, const Vector&, Actor*);
+bool Monitor(GameObject*, Actor*);
+bool Feed(GameObject*, GameObject*);
 const char* Status(GameObject*);
 bool Active(GameObject*);
 bool Ready(GameObject*);
@@ -1697,7 +1718,7 @@ bool Firing(GameObject*);
 bool HasJib(GameObject*);
 Vector Basket(GameObject*);
 float Lift(GameObject*);
-void Operate(GameObject*, GameObject*);
+bool Operate(GameObject*, GameObject*);
 bool Staffed(GameObject*);
 Vector Station(GameObject*, bool);
 }
@@ -1767,6 +1788,11 @@ bool RowBool(const char*, int, const char*, bool);
 const char* RowString(const char*, int, const char*, const char*);
 }
 
+namespace OE {
+bool HasFeature(const char*);
+int ApiVersion();
+}
+
 namespace OEDamage {
 bool Dent(GameObject*, const Vector&, const Vector&, float);
 int GetDentCount(GameObject*);
@@ -1778,58 +1804,95 @@ bool ThrowDebris(GameObject*, const Vector&, const Vector&, float);
 
 namespace OEData {
 bool Has(GameObject*, const char*);
-void Remove(GameObject*, const char*);
-void SetInt(GameObject*, const char*, int);
+bool Remove(GameObject*, const char*);
+bool SetInt(GameObject*, const char*, int);
 int GetInt(GameObject*, const char*, int = 0);
-void SetFloat(GameObject*, const char*, float);
+bool SetFloat(GameObject*, const char*, float);
 float GetFloat(GameObject*, const char*, float = 0.0f);
-void SetBool(GameObject*, const char*, bool);
+bool SetBool(GameObject*, const char*, bool);
 bool GetBool(GameObject*, const char*, bool = false);
-void SetString(GameObject*, const char*, const char*);
+bool SetString(GameObject*, const char*, const char*);
 const char* GetString(GameObject*, const char*, const char* = "");
-void SetVector(GameObject*, const char*, const Vector&);
+bool SetVector(GameObject*, const char*, const Vector&);
 Vector GetVector(GameObject*, const char*);
-void SetObject(GameObject*, const char*, GameObject*);
+bool SetObject(GameObject*, const char*, GameObject*);
 GameObject* GetObject(GameObject*, const char*);
 int AddInt(GameObject*, const char*, int);
 int GetKeys(GameObject*, const char* = "");
 const char* GetKey(GameObject*, const char*, int);
-void SetPrivate(const char*);
+bool SetPrivate(const char*);
 int GetLocalPlayer();
 bool HasGlobalKey(const char*);
-void RemoveGlobalKey(const char*);
-void SetGlobalInt(const char*, int);
+bool RemoveGlobalKey(const char*);
+bool SetGlobalInt(const char*, int);
 int GetGlobalInt(const char*, int = 0);
-void SetGlobalFloat(const char*, float);
+bool SetGlobalFloat(const char*, float);
 float GetGlobalFloat(const char*, float = 0.0f);
-void SetGlobalBool(const char*, bool);
+bool SetGlobalBool(const char*, bool);
 bool GetGlobalBool(const char*, bool = false);
-void SetGlobalString(const char*, const char*);
+bool SetGlobalString(const char*, const char*);
 const char* GetGlobalString(const char*, const char* = "");
-void SetGlobalVector(const char*, const Vector&);
+bool SetGlobalVector(const char*, const Vector&);
 Vector GetGlobalVector(const char*);
-void SetGlobalObject(const char*, GameObject*);
+bool SetGlobalObject(const char*, GameObject*);
 GameObject* GetGlobalObject(const char*);
 int AddGlobalInt(const char*, int);
 int GetGlobalKeys(const char* = "");
 const char* GetGlobalKey(const char*, int);
 bool HasPlayerKey(int, const char*);
-void RemovePlayerKey(int, const char*);
-void SetPlayerInt(int, const char*, int);
+bool RemovePlayerKey(int, const char*);
+bool SetPlayerInt(int, const char*, int);
 int GetPlayerInt(int, const char*, int = 0);
-void SetPlayerFloat(int, const char*, float);
+bool SetPlayerFloat(int, const char*, float);
 float GetPlayerFloat(int, const char*, float = 0.0f);
-void SetPlayerBool(int, const char*, bool);
+bool SetPlayerBool(int, const char*, bool);
 bool GetPlayerBool(int, const char*, bool = false);
-void SetPlayerString(int, const char*, const char*);
+bool SetPlayerString(int, const char*, const char*);
 const char* GetPlayerString(int, const char*, const char* = "");
-void SetPlayerVector(int, const char*, const Vector&);
+bool SetPlayerVector(int, const char*, const Vector&);
 Vector GetPlayerVector(int, const char*);
-void SetPlayerObject(int, const char*, GameObject*);
+bool SetPlayerObject(int, const char*, GameObject*);
 GameObject* GetPlayerObject(int, const char*);
 int AddPlayerInt(int, const char*, int);
 int GetPlayerKeys(int, const char* = "");
 const char* GetPlayerKey(int, const char*, int);
+}
+
+namespace OEEconomy {
+int GetMoney();
+bool AddMoney(int);
+bool Spend(int);
+bool HasFleet();
+int UnitCount();
+const char* UnitId(int);
+int GetOwned(const char*);
+int GetDeployed(const char*);
+int GetPrice(const char*);
+int GetSalePrice(const char*);
+bool Buy(const char*);
+bool Sell(const char*);
+bool SetOwned(const char*, int);
+bool SetPrice(const char*, int, int);
+bool SetUnitAvailable(const char*, bool);
+bool IsUnitAvailable(const char*);
+bool EndFreeplay();
+bool IsFreeplayOver();
+}
+
+namespace OEEffect {
+int Play(int, const Vector&, float = 0.0f, float = 50.0f, float = 1.0f);
+int Attach(int, GameObject*, const Vector&, float = 0.0f, float = 50.0f, float = 1.0f);
+int Light(const Vector&, float, float, float, float, float = 0.0f);
+int AttachLight(GameObject*, const Vector&, float, float, float, float, float = 0.0f);
+bool SetPosition(int, const Vector&);
+bool SetStrength(int, float);
+bool SetColor(int, float, float, float);
+bool Stop(int);
+void StopAll(GameObject*);
+bool IsPlaying(int);
+Vector GetPosition(int);
+float GetStrength(int);
+Vector GetColor(int);
 }
 
 namespace OEEvent {
@@ -1860,18 +1923,38 @@ OEFire::FireClass GetFireClass(Actor*);
 bool IsLive(Actor*);
 }
 
+namespace OEHook {
+bool Set(const char*, const char*);
+bool Clear(const char*, const char*);
+bool Has(const char*);
+float Amount();
+int Kind();
+const char* Text();
+Vector Point();
+int Player();
+void Deny();
+void SetAmount(float);
+}
+
+namespace OEInput {
+bool Bind(const char*, const char*, const char* = "", const char* = "");
+bool Unbind(const char*);
+bool IsBound(const char*);
+const char* GetKey(const char*);
+}
+
 namespace OELights {
-void SetResponse(GameObject*, bool, bool);
-void SetGroup(GameObject*, const char*, bool = true);
+bool SetResponse(GameObject*, bool, bool);
+bool SetGroup(GameObject*, const char*, bool = true);
 bool HasGroup(GameObject*, const char*);
 bool IsGroupOn(GameObject*, const char*);
-void AllOff(GameObject*);
-void SetBeaconSweep(GameObject*, float, float, const char* = nullptr);
-void SetBeaconSpeed(GameObject*, float, const char* = nullptr);
-void SetBeaconAngle(GameObject*, float, const char* = nullptr);
-void FreezeBeacon(GameObject*, bool = true, const char* = nullptr);
-void ResetBeacon(GameObject*, const char* = nullptr);
-void SetSync(GameObject*, bool);
+bool AllOff(GameObject*);
+bool SetBeaconSweep(GameObject*, float, float, const char* = nullptr);
+bool SetBeaconSpeed(GameObject*, float, const char* = nullptr);
+bool SetBeaconAngle(GameObject*, float, const char* = nullptr);
+bool FreezeBeacon(GameObject*, bool = true, const char* = nullptr);
+bool ResetBeacon(GameObject*, const char* = nullptr);
+bool SetSync(GameObject*, bool);
 bool HasBeacon(GameObject*, const char*);
 int GroupCount(GameObject*);
 const char* GroupName(GameObject*, int);
@@ -1888,6 +1971,33 @@ void ClearAll(float = 0.0f);
 bool IsSet(const char*);
 float Get(const char*);
 Vector GetColor(const char*);
+}
+
+namespace OEMap {
+bool CreateCircle(const char*, const Vector&, float);
+bool CreateBox(const char*, const Vector&, const Vector&);
+bool RemoveArea(const char*);
+bool HasArea(const char*);
+bool SetAreaTerrain(const char*, const char*);
+const char* GetAreaTerrain(const char*);
+bool CreatePath(const char*);
+bool AddPathPoint(const char*, const Vector&);
+bool SetPathLoop(const char*, bool);
+bool RemovePath(const char*);
+bool HasPath(const char*);
+bool IsPathLoop(const char*);
+int GetPathPointCount(const char*);
+bool CreateSpawner(const char*, const char*, float = 10.0f, int = 1);
+bool AddSpawnPrototype(const char*, const char*, float = 1.0f);
+bool SetSpawnerEnabled(const char*, bool);
+bool SetSpawnerInterval(const char*, float);
+bool SetSpawnerLimit(const char*, int);
+bool RemoveSpawner(const char*);
+bool HasSpawner(const char*);
+bool IsSpawnerEnabled(const char*);
+float GetSpawnerInterval(const char*);
+int GetSpawnerLimit(const char*);
+const char* GetSpawnerPath(const char*);
 }
 
 namespace OEMarkers {
@@ -1924,53 +2034,61 @@ float GetGripAlong(GameObject*);
 float GetGripAcross(GameObject*);
 }
 
+namespace OEPlayers {
+int Count();
+int Get(int);
+const char* GetName(int);
+bool IsConnected(int);
+int GetHost();
+}
+
 namespace OEPolice {
-void Escape(GameObject*, float = 30.0f);
-void SetVest(Person*, float);
+bool Escape(GameObject*, float = 30.0f);
+bool SetVest(Person*, float);
 float GetVest(Person*);
-void SetLongGun(Person*, int);
+bool SetLongGun(Person*, int);
 int GetLongGun(Person*);
-void SetBleeding(Person*, float);
+bool SetBleeding(Person*, float);
 float GetBleeding(Person*);
-void SetArrestResistance(GameObject*, float, int = RESIST_ANY);
+bool SetArrestResistance(GameObject*, float, int = RESIST_ANY);
 float GetArrestResistance(GameObject*);
-void SetArrestOutcome(GameObject*, int);
+bool SetArrestOutcome(GameObject*, int);
 bool IsBeingArrested(GameObject*);
 GameObject* GetArrestingOfficer(GameObject*);
-void GiveUp(GameObject*, float = 10.0f);
+bool GiveUp(GameObject*, float = 10.0f);
 bool HasGivenUp(GameObject*);
 int GetStruggle(GameObject*);
 bool IsEscaping(GameObject*);
 int GetArrestOutcome(GameObject*);
-void SetActiveShooter(GameObject*, bool = true, float = 3000.0f, float = -1.0f, bool = false);
+bool SetActiveShooter(GameObject*, bool = true, float = 3000.0f, float = -1.0f, bool = false);
 bool IsActiveShooter(GameObject*);
 int GetShooterState(GameObject*);
 int GetShooterVictims(GameObject*);
-void SetShooterSightAngle(GameObject*, float);
-void MakeRioter(GameObject*, int = RIOT_FISTS);
-void CalmRioter(GameObject*);
+bool SetShooterSightAngle(GameObject*, float);
+bool MakeRioter(GameObject*, int = RIOT_FISTS);
+bool CalmRioter(GameObject*);
 int CreateCrowd(GameObject* = nullptr);
-void RemoveCrowd(int);
+bool RemoveCrowd(int);
 bool IsCrowd(int);
-void JoinCrowd(int, GameObject*);
-void LeaveCrowd(GameObject*);
+bool JoinCrowd(int, GameObject*);
+bool LeaveCrowd(GameObject*);
 int GetCrowd(GameObject*);
-void SetCrowdLeader(int, GameObject*);
+bool SetCrowdLeader(int, GameObject*);
 GameObject* GetCrowdLeader(int);
 int GetCrowdSize(int);
 GameObjectList GetCrowdMembers(int);
 Vector GetCrowdCentre(int);
-void SetCrowdMood(int, float);
-void AddCrowdMood(int, float);
+bool SetCrowdMood(int, float);
+bool AddCrowdMood(int, float);
 float GetCrowdMood(int);
-void SetCrowdMoodRate(int, float);
-void SetCrowdRecruit(int, float, int, int = -1);
-void SetCrowdBrawl(int, bool = true);
-void SetCrowdMolotovChance(int, float);
-void SetCrowdMolotovInterval(int, float);
-void RiotCrowd(int, int = RIOT_FISTS);
-void CalmCrowd(int);
-void DisperseCrowd(int, const Vector&, float = 0.0f);
+bool SetCrowdMoodRate(int, float);
+bool SetCrowdRecruit(int, float, int, int = -1);
+bool SetCrowdBrawl(int, bool = true);
+bool SetCrowdMolotovChance(int, float);
+bool SetCrowdMolotovInterval(int, float);
+bool RiotCrowd(int, int = RIOT_FISTS);
+bool CalmCrowd(int);
+bool DisperseCrowd(int, const Vector&, float = 0.0f);
 bool IsRioter(GameObject*);
 int GetRiotKind(GameObject*);
 bool IsCrowdRioting(int);
@@ -1982,6 +2100,19 @@ int GetCrowdRecruitRiot(int);
 bool IsCrowdBrawl(int);
 float GetCrowdMolotovChance(int);
 float GetCrowdMolotovInterval(int);
+}
+
+namespace OEProfile {
+bool Has(const char*);
+bool Remove(const char*);
+bool SetInt(const char*, int);
+int GetInt(const char*, int = 0);
+bool SetFloat(const char*, float);
+float GetFloat(const char*, float = 0.0f);
+bool SetBool(const char*, bool);
+bool GetBool(const char*, bool = false);
+bool SetString(const char*, const char*);
+const char* GetString(const char*, const char* = "");
 }
 
 namespace OEQuery {
@@ -2003,6 +2134,16 @@ int RoadArmCount(const Vector&);
 float RoadArm(const Vector&, int);
 }
 
+namespace OERules {
+bool Set(const char*, float);
+float Get(const char*);
+bool Has(const char*);
+bool Reset(const char*);
+void ResetAll();
+int Count();
+const char* Name(int);
+}
+
 namespace OEScene {
 bool Has(const char*);
 bool CanJoin(const char*, GameObject*, Person*);
@@ -2015,8 +2156,8 @@ bool HasPartRemoved(GameObject*, const char*);
 }
 
 namespace OETags {
-void Add(GameObject*, const char*);
-void Remove(GameObject*, const char*);
+bool Add(GameObject*, const char*);
+bool Remove(GameObject*, const char*);
 bool Has(GameObject*, const char*);
 GameObjectList Find(const char*);
 GameObject* FindFirst(const char*);
@@ -2035,6 +2176,28 @@ bool IsActive(int);
 float Remaining(int);
 void SetPaused(int, bool);
 bool IsPaused(int);
+}
+
+namespace OETraffic {
+bool SetEnabled(bool);
+bool IsEnabled();
+int CloseRoad(const Vector&, const Vector&, int);
+int CloseRoadsIn(const Vector&, float, int);
+bool OpenRoad(int);
+bool IsRoadClosed(const Vector&);
+int ClosureCount();
+int FindRoute(GameObject*, const Vector&);
+Vector RoutePoint(int);
+float RouteLength();
+int SignalCount();
+Vector SignalPosition(int);
+int NearestSignal(const Vector&, float);
+bool SetSignalPhase(int, int, float);
+bool SetSignalMode(int, int);
+int GetSignalMode(int);
+int GetSignalPhase(int);
+int GetSignalPhaseCount(int);
+int GetSignalStep(int);
 }
 
 namespace OETrapped {
@@ -2088,6 +2251,13 @@ int GetPlayer();
 void ShowSupervisor(const char*, float = -1.0f);
 bool IsVisible(int);
 bool IsEnabled(int);
+int TextInput(int, const char* = "", const char* = "", int = 64);
+int MapMarker(const Vector&, const char* = "", const char* = "", int = 0);
+int MapMarkerOn(GameObject*, const char* = "", const char* = "", int = 0);
+bool SetColor(int, float, float, float);
+Vector GetColor(int);
+bool SetPosition(int, const Vector&);
+Vector GetPosition(int);
 }
 
 namespace OEUnit {
@@ -2102,8 +2272,29 @@ float GetShootPower(Person*);
 float GetShootFrequency(Person*);
 }
 
+namespace OEVehicle {
+bool SetAcceleration(GameObject*, float);
+float GetAcceleration(GameObject*);
+bool SetBraking(GameObject*, float);
+float GetBraking(GameObject*);
+bool SetTurningRadius(GameObject*, float);
+float GetTurningRadius(GameObject*);
+bool SetCornerGrip(GameObject*, float);
+float GetCornerGrip(GameObject*);
+bool SetResponseApproach(GameObject*, float);
+float GetResponseApproach(GameObject*);
+bool SetResponseYield(GameObject*, bool);
+bool GetResponseYield(GameObject*);
+bool ResetHandling(GameObject*);
+float GetSpeed(GameObject*);
+int GetResponse(GameObject*);
+bool IsBlocked(GameObject*);
+GameObject* GetBlocker(GameObject*);
+Vector GetDestination(GameObject*);
+}
+
 namespace OEWater {
-void Configure(GameObject*, float, float, float, float);
+bool Configure(GameObject*, float, float, float, float);
 float Litres(GameObject*);
 float Capacity(GameObject*);
 float Flow(GameObject*);
@@ -2114,24 +2305,24 @@ const char* PortSize(GameObject*, int);
 bool IsOpen(GameObject*, int);
 float PortFlow(GameObject*, int);
 float PortPressure(GameObject*, int);
-void SetValve(GameObject*, int, bool);
-void Operate(GameObject*, GameObject*, int, const char*);
+bool SetValve(GameObject*, int, bool);
+bool Operate(GameObject*, GameObject*, int, const char*);
 bool HasOutlet(GameObject*, GameObject*, const char*);
-void Connect(GameObject*, GameObject*, const char*, float, float, int, float);
+bool Connect(GameObject*, GameObject*, const char*, float, float, int, float);
 bool Connected(GameObject*);
-void Disconnect(GameObject*);
-void SetNozzle(GameObject*, float, float, bool);
-void Refill(GameObject*);
+bool Disconnect(GameObject*);
+bool SetNozzle(GameObject*, float, float, bool);
+bool Refill(GameObject*);
 float NozzlePressure(GameObject*);
 float NozzleSpread(GameObject*);
 bool AutomaticNozzle(GameObject*);
-void Supply(GameObject*, float, float, float, float, int);
-void RunPump(GameObject*, GameObject*, bool, float);
-void SetLevels(GameObject*, float, float);
+bool Supply(GameObject*, float, float, float, float, int);
+bool RunPump(GameObject*, GameObject*, bool, float);
+bool SetLevels(GameObject*, float, float);
 bool Feed(GameObject*, GameObject*, float);
-void Stream(GameObject*, GameObject*, int, float, float, bool);
-void Unlink(GameObject*, GameObject*);
-void RemoveSupply(GameObject*);
+bool Stream(GameObject*, GameObject*, int, float, float, bool);
+bool Unlink(GameObject*, GameObject*);
+bool RemoveSupply(GameObject*);
 float Foam(GameObject*);
 float Intake(GameObject*);
 bool Charged(GameObject*);

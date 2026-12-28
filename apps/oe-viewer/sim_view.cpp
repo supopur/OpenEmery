@@ -3,6 +3,7 @@
 #include "flat_map.hpp"
 #include "session.hpp"
 
+#include "oe/model/key_binding.hpp"
 #include "oe/model/vehicle_type.hpp"
 #include "oe/codec/legacy/controls.hpp"
 #include "oe/codec/legacy/e4m.hpp"
@@ -1222,6 +1223,37 @@ void SimView::sync_spawned(const sim::Snapshot& latest, MapStream& stream, Scene
     shown_spawned_ = latest.spawned;
 }
 
+void SimView::script_keys(drivers::InputFrame& input) {
+    if (!link_) {
+        return;
+    }
+    const auto view = link_->view();
+    if (!view.latest || !view.latest->script_ui || view.latest->script_ui->keys.empty()) {
+        return;
+    }
+    using K = drivers::Key;
+    const std::uint8_t held = static_cast<std::uint8_t>(
+        (input.is_held(K::Ctrl) || input.is_held(K::Cmd) ? model::kChordCtrl : 0) |
+        (input.is_held(K::LAlt) || input.is_held(K::RAlt) ? model::kChordAlt : 0) |
+        (input.is_held(K::Shift) ? model::kChordShift : 0));
+    for (const model::KeyBinding& binding : view.latest->script_ui->keys) {
+        const auto chord = model::parse_key_chord(binding.key);
+        if (!chord || chord->modifiers != held) {
+            continue;
+        }
+        // Without Ctrl or Alt the player's own key map comes first.
+        if (!(held & (model::kChordCtrl | model::kChordAlt)) &&
+            !model::control_does_nothing(bindings_[chord->key])) {
+            continue;
+        }
+        const auto k = static_cast<std::size_t>(chord->key);
+        if (input.pressed[k]) {
+            link_->command(sim::cmd::KeyPress{binding.action});
+        }
+        input.pressed[k] = input.held[k] = false;
+    }
+}
+
 void SimView::shortcuts(const drivers::InputFrame& input, const sim::Snapshot& latest, Scene& scene) {
     using C = model::Control;
     const auto pressed = [&](C c) { return input.controls.was_pressed(c); };
@@ -1940,6 +1972,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     update_cameras(renderer, scene, view);
     update_route_overlay(renderer, scene, latest);
     fire_.update(latest, stream, scene, hose_hands_);
+    fire_.add_placed(previous, latest, view.alpha, *link_);
     combat_.update(latest, *link_, hose_hands_, scene, width, height);
     debris_view_.update(previous, latest, view.alpha < 0.5f ? previous : latest, *link_, stream, scene, renderer,
                         static_cast<float>(anim_dt_ms / 1000));
@@ -2173,8 +2206,12 @@ std::optional<Mat4> SimView::animate_part(drivers::Renderer& renderer, Scene& sc
         in.activity = render::PersonActivity::None;
     } else if (state.animation && snapshot.animation_names && state.animation < snapshot.animation_names->size()) {
         const auto& name = (*snapshot.animation_names)[state.animation];
-        if (pose.bits & sim::kPoseActionClip) in.action_clip = name;
-        else in.scripted = name;
+        if (pose.bits & sim::kPoseActionClip) {
+            in.action_clip = name;
+            in.loop_action = state.action == static_cast<int>(sim::Action::Type::Custom) + 1;
+        } else {
+            in.scripted = name;
+        }
     }
     in.anim_serial = pose.anim_serial;
     const ClipLookup lookup(mc, clip_playback_);

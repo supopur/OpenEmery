@@ -1,5 +1,6 @@
 #include "oe/sim/script_ui.hpp"
 
+#include "oe/model/text_input.hpp"
 #include "oe/sim/simulation.hpp"
 
 #include <algorithm>
@@ -58,7 +59,7 @@ WidgetStatus ScriptUiTable::check(const ScriptWidget& w, std::uint32_t parent) c
     }
     PlayerId player = w.player;
     if (v.kind == model::WidgetKind::Panel || v.kind == model::WidgetKind::WorldLabel ||
-        v.kind == model::WidgetKind::Dialog) {
+        v.kind == model::WidgetKind::Dialog || v.kind == model::WidgetKind::MapMarker) {
         if (parent != 0) {
             return WidgetStatus::BadParent;
         }
@@ -70,7 +71,8 @@ WidgetStatus ScriptUiTable::check(const ScriptWidget& w, std::uint32_t parent) c
                 it != panels_.end() && it->second >= kMaxPanelsPerPlayer) {
                 return WidgetStatus::TooManyPanels;
             }
-        } else if (v.kind == model::WidgetKind::WorldLabel && (!std::isfinite(v.at_x) || !std::isfinite(v.at_y) || !std::isfinite(v.at_z))) {
+        } else if ((v.kind == model::WidgetKind::WorldLabel || v.kind == model::WidgetKind::MapMarker) &&
+                   (!std::isfinite(v.at_x) || !std::isfinite(v.at_y) || !std::isfinite(v.at_z))) {
             return WidgetStatus::BadKind;
         }
     } else {
@@ -183,6 +185,7 @@ std::size_t ScriptUiTable::destroy_player(PlayerId player) {
     if (player == kNoPlayer) {
         return 0;
     }
+    presses_.erase(player.value);
     std::vector<std::uint32_t> ids;
     for (const auto& [id, w] : widgets_) {
         if (w.player == player && w.widget.parent == 0) {
@@ -222,7 +225,7 @@ bool ScriptUiTable::usable(std::uint32_t id, PlayerId player) const {
 }
 
 bool ScriptUiTable::input(std::uint32_t id, model::UiInputKind kind, std::int32_t value, PlayerId player,
-                          WidgetInput& out) {
+                          WidgetInput& out, std::string_view typed) {
     const auto it = widgets_.find(id);
     if (it == widgets_.end() || !usable(id, player)) {
         return false;
@@ -275,6 +278,16 @@ bool ScriptUiTable::input(std::uint32_t id, model::UiInputKind kind, std::int32_
         v.selected = value;
         text = v.items[static_cast<std::size_t>(value)].text;
         break;
+    case model::UiInputKind::Text:
+        if (v.kind != model::WidgetKind::TextInput || v.text == typed ||
+            !model::is_line_text(typed, static_cast<std::size_t>(std::max(v.max_length, 0)), model::kMaxWidgetText)) {
+            return false;
+        }
+        value = 0;
+        changed = true;
+        v.text = std::string(typed);
+        text = v.text;
+        break;
     default:
         return false;
     }
@@ -295,12 +308,15 @@ bool ScriptUiTable::wants_pause(PlayerId player) const {
 
 std::shared_ptr<const model::ScriptUiView> ScriptUiTable::view(PlayerId player) const {
     static const std::shared_ptr<const model::ScriptUiView> kEmpty = std::make_shared<model::ScriptUiView>();
-    if (widgets_.empty()) {
+    if (widgets_.empty() && keys_.empty()) {
         return kEmpty;
     }
     Cached& c = views_[player.value];
     if (c.revision != revision_) {
         auto made = std::make_shared<model::ScriptUiView>();
+        for (const ScriptKeyBinding& k : keys_) {
+            made->keys.push_back(k.shown);
+        }
         for (const auto& [id, w] : widgets_) { // ids ascend, so parents come first
             if (w.player == kNoPlayer || w.player == player) {
                 made->widgets.push_back(w.widget);
@@ -322,6 +338,9 @@ std::shared_ptr<const model::ScriptUiView> ScriptUiTable::view(PlayerId player) 
 // --- Commands ------------------------------------------------------------------------
 
 bool Simulation::apply_script_ui(const CommandMessage& msg) {
+    if (apply_key_bindings(msg)) {
+        return true;
+    }
     const auto* create = msg.command.get_if<cmd::CreateWidget>();
     const auto* set = msg.command.get_if<cmd::SetWidget>();
     const auto* items = msg.command.get_if<cmd::SetWidgetItem>();
@@ -340,13 +359,14 @@ bool Simulation::apply_script_ui(const CommandMessage& msg) {
     if (input) {
         WidgetInput done;
         if (msg.issuer != kSystemPlayer &&
-            ui.input(input->widget, static_cast<model::UiInputKind>(input->kind), input->value, msg.issuer, done)) {
+            ui.input(input->widget, static_cast<model::UiInputKind>(input->kind), input->value, msg.issuer, done,
+                     input->text)) {
             pending_ui_.push_back(std::move(done));
         }
         return true;
     }
     if (msg.issuer != kSystemPlayer) {
-        events_.push_back(event::CommandRejected{msg.issuer, static_cast<std::uint8_t>(msg.command.index()),
+        events_.push_back(event::CommandRejected{msg.issuer, static_cast<std::uint16_t>(msg.command.index()),
                                                  "only the game may do this"});
         return true;
     }
@@ -366,12 +386,19 @@ bool Simulation::apply_script_ui(const CommandMessage& msg) {
         w.widget.width = std::clamp(w.widget.width, 0, model::kMaxWidgetSize);
         w.widget.height = std::clamp(w.widget.height, 0, model::kMaxWidgetSize);
         w.widget.rows = std::clamp(w.widget.rows, 1, 32);
+        w.widget.max_length = std::clamp(w.widget.max_length, 0, model::kMaxTextInputLength);
+        if (w.widget.kind == model::WidgetKind::TextInput &&
+            !model::is_line_text(w.widget.text, static_cast<std::size_t>(w.widget.max_length),
+                                 model::kMaxWidgetText)) {
+            return true;
+        }
         w.toggles = create->toggles;
         const auto finite = [](float f) { return std::isfinite(f) ? std::clamp(f, -1e7f, 1e7f) : 0.0f; };
         w.widget.at_x = finite(w.widget.at_x);
         w.widget.at_y = finite(w.widget.at_y);
         w.widget.at_z = finite(w.widget.at_z);
-        if (w.widget.kind == model::WidgetKind::WorldLabel && w.widget.target != 0) {
+        if ((w.widget.kind == model::WidgetKind::WorldLabel || w.widget.kind == model::WidgetKind::MapMarker) &&
+            w.widget.target != 0) {
             w.object = ObjectId{w.widget.target}; // hangs on it, dies with it
             if (!world_.exists(w.object)) {
                 return true;
@@ -402,6 +429,11 @@ bool Simulation::apply_script_ui(const CommandMessage& msg) {
             const std::int32_t size = std::clamp(i, 0, model::kMaxWidgetSize);
             switch (static_cast<model::WidgetProperty>(set->property)) {
             case model::WidgetProperty::Text:
+                if (w.kind == model::WidgetKind::TextInput &&
+                    !model::is_line_text(set->text, static_cast<std::size_t>(std::max(w.max_length, 0)),
+                                         model::kMaxWidgetText)) {
+                    return false;
+                }
                 w.text = cut(set->text, model::kMaxWidgetText);
                 return true;
             case model::WidgetProperty::Tooltip:
@@ -446,6 +478,26 @@ bool Simulation::apply_script_ui(const CommandMessage& msg) {
                 }
                 w.pause = i != 0;
                 return true;
+            case model::WidgetProperty::Color:
+                if (w.kind != model::WidgetKind::Label && w.kind != model::WidgetKind::Progress &&
+                    w.kind != model::WidgetKind::MapMarker) {
+                    return false;
+                }
+                w.color = static_cast<std::uint32_t>(i) | 0xff000000u;
+                return true;
+            case model::WidgetProperty::PositionX:
+            case model::WidgetProperty::PositionY:
+            case model::WidgetProperty::PositionZ: {
+                if (w.kind != model::WidgetKind::MapMarker || w.target != 0 || !std::isfinite(set->value)) {
+                    return false;
+                }
+                const auto axis = static_cast<model::WidgetProperty>(set->property);
+                float& at = axis == model::WidgetProperty::PositionX   ? w.at_x
+                            : axis == model::WidgetProperty::PositionY ? w.at_y
+                                                                       : w.at_z;
+                at = std::clamp(set->value, -1e7f, 1e7f);
+                return true;
+            }
             }
             return false;
         });
@@ -497,12 +549,17 @@ bool Simulation::apply_script_ui(const CommandMessage& msg) {
 // Callbacks and events of the clicks applied in this tick, after the commands, also while
 // the game is paused.
 void Simulation::run_ui_inputs() {
+    world_.script_ui().count_tick();
     if (pending_ui_.empty()) {
         return;
     }
     const std::vector<WidgetInput> inputs = std::move(pending_ui_);
     pending_ui_.clear();
     for (const WidgetInput& in : inputs) {
+        if (!in.action.empty()) {
+            run_key_action(in);
+            continue;
+        }
         ScriptEvent ev{in.changed ? "UIChanged" : "UIClicked",
                        in.object,
                        {},

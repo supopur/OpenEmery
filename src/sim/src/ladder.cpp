@@ -80,7 +80,7 @@ bool Simulation::apply_ladder(const CommandMessage& msg) {
     }
     auto reject = [&](std::string why) {
         events_.push_back(
-            event::CommandRejected{msg.issuer, static_cast<std::uint8_t>(msg.command.index()), std::move(why)});
+            event::CommandRejected{msg.issuer, static_cast<std::uint16_t>(msg.command.index()), std::move(why)});
     };
     std::string reason;
     if (!allowed(msg.issuer, c->object, reason)) {

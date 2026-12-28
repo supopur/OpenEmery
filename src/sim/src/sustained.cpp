@@ -71,7 +71,7 @@ void Simulation::end_sustained(Mover& m, bool success) {
     const Action done = *m.sustained;
     m.sustained.reset();
     queue_action_call(success ? MissionCall::Kind::PostAction : MissionCall::Kind::AbortAction, m, done);
-    events_.push_back(event::ActionFinished{m.id, done.type, success, 0});
+    events_.push_back(event::ActionFinished{m.id, done.type, success, 0, done.other});
 }
 
 void Simulation::resume_sustained(Mover& m) {

@@ -201,6 +201,9 @@ class SimView {
     std::string status() const;
     // The mod's bindings, with the wheel as scripts left it (System::Execute "invertcontrol").
     model::ControlMap bindings() const { return model::with_inverted_wheel(bindings_, inverted_wheel_); }
+    // The keys scripts bound (OEInput): sends the pressed actions and takes those keys from the
+    // game. Before InputFrame::bind_keys.
+    void script_keys(drivers::InputFrame& input);
     bool running() const { return link_ != nullptr; }
     FireDebug& fire_debug() { return fire_debug_; }
     const FireDebug& fire_debug() const { return fire_debug_; }

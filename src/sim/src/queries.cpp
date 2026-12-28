@@ -272,7 +272,7 @@ float Simulation::driving_distance(ObjectId unit, Vec3 to) {
     }
     const RouteKey key{from.x, from.y, to.x, to.y, mover->params.mover_class,
                        static_cast<bool>(mover->house), mover->heading, mover->speed,
-                       mover->traffic, mover->chasing};
+                       mover->traffic, mover->chasing, road_user(*mover)};
     for (const RouteAnswer& known : route_cache_) {
         if (known.key == key) {
             return known.distance;
@@ -287,6 +287,7 @@ float Simulation::driving_distance(ObjectId unit, Vec3 to) {
     route_probe_.traffic = mover->traffic;
     route_probe_.chasing = mover->chasing;
     route_probe_.route.clear();
+    probe_road_user_ = road_user(*mover);
     float distance = -1;
     if (plan_move(route_probe_, to) && !route_probe_.route.empty()) {
         Vec3 at = from;
@@ -298,6 +299,31 @@ float Simulation::driving_distance(ObjectId unit, Vec3 to) {
     }
     route_cache_.push_back({key, distance});
     return distance;
+}
+
+std::vector<Vec3> Simulation::find_vehicle_route(ObjectId unit, Vec3 to) {
+    std::vector<Vec3> points;
+    const std::uint32_t s = world_.slot(unit);
+    const Mover* mover = s == World::kNoSlot ? nullptr : world_.mover(unit);
+    if (!mover || !mover->vehicle_like() || !std::isfinite(to.x) || !std::isfinite(to.y) || !std::isfinite(to.z)) {
+        return points;
+    }
+    route_probe_.slot = s;
+    route_probe_.params = mover->params;
+    route_probe_.house = mover->house;
+    route_probe_.heading = mover->heading;
+    route_probe_.speed = mover->speed;
+    route_probe_.traffic = mover->traffic;
+    route_probe_.chasing = mover->chasing;
+    route_probe_.route.clear();
+    probe_road_user_ = road_user(*mover);
+    if (plan_move(route_probe_, to)) {
+        points.reserve(route_probe_.route.size());
+        for (const Waypoint& point : route_probe_.route) {
+            points.push_back(point.position);
+        }
+    }
+    return points;
 }
 
 float Simulation::driving_time(ObjectId unit, Vec3 to) {

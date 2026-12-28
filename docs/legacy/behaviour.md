@@ -570,7 +570,7 @@ siren raises the response level further.
 - OpenEmery: blue lights set `Mover::response` to Lights (the siren stays), or to
   `LightsAndSiren` when the host's "Blue Lights Response" option is set to Full (the default
   in `oe-game`, off with `oe-viewer --no-full-response`), off sets None; `SetResponse` sets the
-  blue lights. Within `kResponseRules.siren_off_distance` of the route end a siren drops to
+  blue lights. Within the rule `response.siren_off_distance` of the route end a siren drops to
   Lights and the speed is capped at `approach_speed` of top speed (both **likely** values).
   Faster driving and junction right-of-way rules while responding are not implemented yet;
   traffic yielding, queue overtaking, and junction priority apply to `LightsAndSiren`
@@ -579,7 +579,7 @@ siren raises the response level further.
 Sirens with BFERF and KH (play observation, 2026-12-15, **confirmed**): the sound ends when the
 vehicle arrives or stops moving, the blue lights stay; nothing turns it off on the
 approach. Turning it off and slowing down near the destination is wanted for later (the
-engine's `kResponseRules` above already slows a responding vehicle there). Only the mod's
+engine's `response.*` rules above already slows a responding vehicle there). Only the mod's
 siren is heard, no built-in one beside it. All of this is the mods' own scripts
 ([scripts-bferf.md](scripts-bferf.md) `Sirens.script`).
 

@@ -1,0 +1,29 @@
+{
+  "note": "OpenEmery extensions to the script API: the simulation's rules by name (docs/modding/rules.md). Scripts that also run in the original guard calls with #ifdef OPENEMERY.",
+  "scopes": [
+    {
+      "kind": "namespace",
+      "name": "OERules",
+      "functions": [
+        {"name": "Set", "returns": "bool", "params": [
+          {"type": "const char*", "default": null},
+          {"type": "float", "default": null}
+        ]},
+        {"name": "Get", "returns": "float", "params": [
+          {"type": "const char*", "default": null}
+        ]},
+        {"name": "Has", "returns": "bool", "params": [
+          {"type": "const char*", "default": null}
+        ]},
+        {"name": "Reset", "returns": "bool", "params": [
+          {"type": "const char*", "default": null}
+        ]},
+        {"name": "ResetAll", "returns": "void", "params": []},
+        {"name": "Count", "returns": "int", "params": []},
+        {"name": "Name", "returns": "const char*", "params": [
+          {"type": "int", "default": null}
+        ]}
+      ]
+    }
+  ]
+}

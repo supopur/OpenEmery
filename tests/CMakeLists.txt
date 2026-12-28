@@ -88,6 +88,7 @@ oe_add_tests(codec
     codec/test_native_map.cpp
     codec/test_native_roads.cpp
     codec/test_scene.cpp
+    codec/test_rules_file.cpp
     codec/test_floor_import.cpp
     codec/test_native_prototype.cpp
     codec/test_gltf.cpp
@@ -210,9 +211,20 @@ oe_add_tests(script
     script/test_timers_bridge.cpp
     script/test_weather_bridge.cpp
     script/test_scene_bridge.cpp
+    script/test_action_bridge.cpp
     script/test_physics_api_bridge.cpp
+    script/test_vehicle_bridge.cpp
+    script/test_effect_bridge.cpp
+    script/test_rules_bridge.cpp
+    script/test_api_cleanup_bridge.cpp
+    script/test_traffic_bridge.cpp
+    script/test_map_bridge.cpp
+    script/test_economy_bridge.cpp
     script/test_events_bridge.cpp
+    script/test_hook_bridge.cpp
+    script/test_players_bridge.cpp
     script/test_ui_bridge.cpp
+    script/test_input_bridge.cpp
     script/test_unit_bridge.cpp
     script/test_arrest_bridge.cpp
     script/test_arrest_scripts_game_data.cpp
@@ -272,6 +284,7 @@ oe_add_tests(sim
   LIBS oe::sim oe::roads oe::codec oe::vfs
   SOURCES
     sim/test_commands.cpp
+    sim/test_rules.cpp
     sim/test_road_rules.cpp
     sim/test_script_ui.cpp
     sim/test_callouts.cpp sim/test_mod_config.cpp
@@ -281,14 +294,18 @@ oe_add_tests(sim
     sim/test_timers.cpp
     sim/test_weather.cpp sim/test_look_override.cpp
     sim/test_events.cpp
+    sim/test_hooks.cpp
+    sim/test_damage_events.cpp
     sim/test_freeplay.cpp
     sim/test_freeplay_trains.cpp
     sim/test_fleet.cpp
+    sim/test_economy.cpp
     sim/test_mission.cpp
     sim/test_fire.cpp
     sim/test_fire_game_data.cpp
     sim/test_fire_frame.cpp
     sim/test_navigation.cpp
+    sim/test_runtime_map.cpp
     sim/test_nav_mesh.cpp
     sim/test_simulation.cpp
     sim/test_unit_actions.cpp
@@ -296,6 +313,7 @@ oe_add_tests(sim
     sim/test_police_orders.cpp
     sim/test_pursuit.cpp
     sim/test_local_driving.cpp
+    sim/test_vehicle_handling.cpp
     sim/test_towing.cpp
     sim/test_lod.cpp
     sim/test_equipment.cpp
@@ -310,13 +328,18 @@ oe_add_tests(sim
     sim/test_water_air.cpp
     sim/test_lights.cpp
     sim/test_physics.cpp
+    sim/test_road_closures.cpp
     sim/test_vehicle_body.cpp
     sim/test_vehicle_damage.cpp
+    sim/test_effects.cpp
     sim/test_clear_run.cpp
     sim/test_scene.cpp
+    sim/test_custom_action.cpp
     sim/test_sounds.cpp
     sim/test_sim_game_data.cpp
 )
+# The rules test checks docs/modding/rules.md against the table.
+target_compile_definitions(oe_tests_sim PRIVATE OE_DOCS_DIR="${PROJECT_SOURCE_DIR}/docs")
 
 oe_add_tests(ui
   LIBS oe::ui oe::codec oe::vfs
@@ -375,6 +398,7 @@ oe_add_tests(server
     script/test_mission_disasters_game_data.cpp
     server/test_lan_game.cpp
     server/test_map_source.cpp
+    server/test_profile.cpp
 )
 
 oe_add_tests(editor

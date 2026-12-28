@@ -68,6 +68,9 @@ class HudView {
     bool load_exit_panel(AssetLoader& loader);
     Exit exit_panel(const drivers::InputFrame& input, float width, float height, double time);
 
+    // A text field a script made has the keyboard (as of the last frame()).
+    bool text_focused() const { return text_focused_; }
+    bool options_open() const { return options_open_; }
     // Opens part of the interface by name: "fire", "police", "ambulance", "technical"
     // (vehicle lists) or "messages"; false for an unknown name.
     bool open(const std::string& what);
@@ -113,6 +116,7 @@ class HudView {
     std::unique_ptr<SupervisorView> supervisor_; // the supervisor window (supervisor_view.hpp)
     audio::Engine* audio_ = nullptr;
     std::vector<ui::ScriptUiEvent> script_ui_events_;
+    bool text_focused_ = false;
     // The options menu over the game (F10): locked while a map is loaded.
     std::unique_ptr<ui::OptionsMenu> options_;
     ui::Panel exit_panel_;

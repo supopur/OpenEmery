@@ -1,0 +1,29 @@
+{
+  "note": "OpenEmery extensions to the script API: money, free play's fleet and the end of free play (docs/modding/openemery-api.md, docs/sim.md \"Economy and profile\"). Scripts that also run in the original guard calls with #ifdef OPENEMERY.",
+  "scopes": [
+    {
+      "kind": "namespace",
+      "name": "OEEconomy",
+      "functions": [
+        {"name": "GetMoney", "returns": "int", "params": []},
+        {"name": "AddMoney", "returns": "bool", "params": [{"type": "int", "default": null}]},
+        {"name": "Spend", "returns": "bool", "params": [{"type": "int", "default": null}]},
+        {"name": "HasFleet", "returns": "bool", "params": []},
+        {"name": "UnitCount", "returns": "int", "params": []},
+        {"name": "UnitId", "returns": "const char*", "params": [{"type": "int", "default": null}]},
+        {"name": "GetOwned", "returns": "int", "params": [{"type": "const char*", "default": null}]},
+        {"name": "GetDeployed", "returns": "int", "params": [{"type": "const char*", "default": null}]},
+        {"name": "GetPrice", "returns": "int", "params": [{"type": "const char*", "default": null}]},
+        {"name": "GetSalePrice", "returns": "int", "params": [{"type": "const char*", "default": null}]},
+        {"name": "Buy", "returns": "bool", "params": [{"type": "const char*", "default": null}]},
+        {"name": "Sell", "returns": "bool", "params": [{"type": "const char*", "default": null}]},
+        {"name": "SetOwned", "returns": "bool", "params": [{"type": "const char*", "default": null}, {"type": "int", "default": null}]},
+        {"name": "SetPrice", "returns": "bool", "params": [{"type": "const char*", "default": null}, {"type": "int", "default": null}, {"type": "int", "default": null}]},
+        {"name": "SetUnitAvailable", "returns": "bool", "params": [{"type": "const char*", "default": null}, {"type": "bool", "default": null}]},
+        {"name": "IsUnitAvailable", "returns": "bool", "params": [{"type": "const char*", "default": null}]},
+        {"name": "EndFreeplay", "returns": "bool", "params": []},
+        {"name": "IsFreeplayOver", "returns": "bool", "params": []}
+      ]
+    }
+  ]
+}

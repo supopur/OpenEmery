@@ -12,6 +12,7 @@
 // does it); the anchors below come from the panels' pictures and are documented
 // in docs/formats/ui-xml.md.
 
+#include "oe/model/text_input.hpp"
 #include "oe/model/ui.hpp"
 #include "oe/ui/panel.hpp"
 #include "oe/ui/ticker.hpp"
@@ -20,6 +21,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -127,7 +129,10 @@ struct HudFleet {
     bool active = false; // false: units are sent without owning them, no buy or sell
     int parking = 0, free_spaces = 0;
     std::vector<HudFleetUnit> units;
+    // Units a script took out of service: they can be neither bought nor sent in.
+    std::vector<std::string> unavailable{};
     const HudFleetUnit* find(std::string_view unit) const; // ASCII case ignored
+    bool available(std::string_view unit) const;            // ASCII case ignored
 };
 
 // Seats of a vehicle the info bar shows: the cells of the original's dlg/passengers and dlg/transports.
@@ -200,6 +205,14 @@ struct HudData {
         RadarSymbol kind = RadarSymbol::Fire;
     };
     std::vector<Symbol> symbols;
+    // Markers scripts put on the minimap (OEUI::MapMarker), drawn over the symbols.
+    struct Marker {
+        float x = 0, y = 0;
+        std::string icon;    // a picture path; empty: a dot
+        std::string tooltip; // a text or a string table id
+        std::uint32_t color = 0; // packed RGBA; 0: the usual one (a picture as it is)
+    };
+    std::vector<Marker> markers;
     float camera_x = 0, camera_y = 0;
     float camera_yaw = 0; // clockwise from north, radians
     std::array<bool, 3> camera_slots{}; // saved camera positions
@@ -294,6 +307,8 @@ struct HudInput {
     bool right_released = false;
     bool ctrl = false;
     float wheel = 0; // wheel steps this frame, positive away from the player
+    // What was typed this frame, for a text field a script made (ui::ScriptUi).
+    std::span<const model::TextInputEvent> typed{};
 };
 
 class Hud {
@@ -304,6 +319,8 @@ class Hud {
     // Places the panels for a window size, handles the pointer and shows `data`.
     HudEvents update(const HudInput& input, const HudData& data, float width, float height);
     void draw(render::UiDrawList& list, double time) const;
+    // Where marker `i` of the last update is on the minimap, screen pixels; empty if not shown.
+    render::UiRect marker_rect(std::size_t i) const;
 
     // Whether the pointer is over the interface (or holding a button that was
     // pressed on it): the world must then ignore the mouse.
@@ -564,6 +581,8 @@ class Hud {
     // Minimap.
     const model::UiElement* symbol_styles_[static_cast<std::size_t>(RadarSymbol::Count)] = {};
     std::vector<HudData::Symbol> symbols_;
+    std::vector<HudData::Marker> markers_;
+    std::string marker_tip_;
     float world_[4] = {0, 0, 1, 1};
     int radar_map_ = -1, radar_square_ = -1, radar_display_ = -1;
     std::optional<render::UiRect> radar_map_full_; // the dialog's own map rectangle

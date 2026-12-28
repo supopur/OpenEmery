@@ -44,7 +44,7 @@ call in execute_command.cpp and distinguish the position flag in units.cpp.
 
 ### include/oe/sim/gangsters.hpp
 
-- [source](../src/sim/include/oe/sim/gangsters.hpp) How gangsters, crowds and active shooters behave (SimSetup::gangsters). Distances are world units (1 unit = 1 cm), times seconds. The original's numbers are not known: every value is a choice (docs/legacy/behaviour.md "Gangsters").
+- [source](../src/sim/include/oe/sim/gangsters.hpp) How gangsters, crowds and active shooters behave (SimSetup::gangsters). Distances are world units, times seconds; the values were chosen reading a unit as 1 cm ([open question](assumptions.md#movement-vehicles-and-physics)). The original's numbers are not known: every value is a choice (docs/legacy/behaviour.md "Gangsters").
 - [source](../src/sim/include/oe/sim/gangsters.hpp) A script (SetBehaviour) or the engine (rioters, free play) gave it its behaviour. Only those act by themselves: a gangster nobody set is behaviour 0, ATTACKALL, and the base missions place gangsters that wait for their script (likely; the original's default is not known).
 
 ### include/oe/sim/interface_state.hpp
@@ -67,7 +67,7 @@ call in execute_command.cpp and distinguish the position flag in units.cpp.
 
 ### include/oe/sim/physics.hpp
 
-- [source](../src/sim/include/oe/sim/physics.hpp) Units: the world is in centimetres, Jolt works in metres; the conversion is inside. Everything here is likely where the original's behaviour is unknown (docs/legacy/scripts.md).
+- [source](../src/sim/include/oe/sim/physics.hpp) Units: the physics takes a world unit as 1 cm, Jolt works in metres; the conversion is inside. Everything here is likely where the original's behaviour is unknown (docs/legacy/scripts.md).
 
 ### include/oe/sim/road_graph.hpp
 

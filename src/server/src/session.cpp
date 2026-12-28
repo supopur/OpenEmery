@@ -1,5 +1,6 @@
 #include "session.hpp"
 #include "oe/sim/rotor.hpp"
+#include "oe/sim/rules.hpp"
 #include "oe/script/script_report.hpp"
 
 #include "oe/codec/audio/sound.hpp"
@@ -16,6 +17,7 @@
 #include "oe/codec/legacy/vehicle_sizes.hpp"
 #include "oe/codec/legacy/soundtracks.hpp"
 #include "oe/codec/legacy/xml.hpp"
+#include "oe/codec/native/rules.hpp"
 #include "oe/codec/native/scene.hpp"
 #include "oe/core/parallel.hpp"
 #include "oe/core/text.hpp"
@@ -112,6 +114,44 @@ std::vector<model::SceneDef> load_scenes(const vfs::Vfs& vfs, std::vector<std::s
         warn(warning);
     }
     return std::move(read.scenes);
+}
+
+// The mods' rules (docs/modding/rules.md), written into the setup before the game starts; a later
+// layer wins. An unknown name or a bad value only warns.
+void load_rules(const vfs::Vfs& vfs, sim::SimSetup& setup, std::vector<std::string>& notes) {
+    const std::string name(codec::native::kRulesFile);
+    const auto warn = [&](const std::string& text) {
+        std::fprintf(stderr, "warning: %s\n", text.c_str());
+        notes.push_back("warning: " + text);
+    };
+    const std::vector<vfs::LayerFile> files = vfs.read_layers(name);
+    std::vector<codec::native::RulesLayer> layers;
+    for (const vfs::LayerFile& file : files) {
+        const std::string where = file.folder + "/" + name;
+        if (!file.data) {
+            warn(where + ": " + file.data.error().message);
+            continue;
+        }
+        layers.push_back({where, {reinterpret_cast<const char*>(file.data->data()), file.data->size()}});
+    }
+    const codec::native::RulesFile read = codec::native::read_rules(layers);
+    for (const std::string& warning : read.warnings) {
+        warn(warning);
+    }
+    for (const codec::native::RuleSetting& s : read.settings) {
+        const auto rule = sim::find_rule(s.name);
+        if (!rule) {
+            warn(s.where + ": no rule named '" + s.name + "'");
+            continue;
+        }
+        const auto value = static_cast<float>(s.value);
+        if ((s.boolean && sim::rule_table()[*rule].type != sim::RuleType::Bool) ||
+            !sim::valid_rule_value(*rule, value)) {
+            warn(s.where + ": bad value for '" + s.name + "' (docs/modding/rules.md)");
+            continue;
+        }
+        sim::write_rule(setup, *rule, value);
+    }
 }
 
 const std::vector<std::string>& compat_list(const model::CompatRules& rules, const char* key) {
@@ -1076,6 +1116,7 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
             member = text ? *text : std::string();
         }
     }
+    load_rules(vfs, setup, session->notes);
     session->simulation = std::make_unique<sim::Simulation>(*map, setup);
     sim::Simulation& sim = *session->simulation;
     sim.set_scenes(load_scenes(vfs, session->notes));
@@ -1083,6 +1124,18 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
         session->notes.push_back(text);
         options.log("server: " + text);
     }));
+    // What OEProfile kept from earlier games, before any script runs; and the unit ids, which
+    // OEEconomy::SetUnitAvailable checks.
+    session->profile.load(options.config_dir, sim, [&](const std::string& text) {
+        session->notes.push_back(text);
+        options.log("server: " + text);
+    });
+    std::vector<std::string> unit_ids;
+    unit_ids.reserve(session->catalog.units.size());
+    for (const auto& u : session->catalog.units) {
+        unit_ids.push_back(u.id);
+    }
+    sim.set_unit_ids(std::move(unit_ids));
 
     std::size_t vehicles = 0;
     for (const auto& m : sim.world().movers()) {

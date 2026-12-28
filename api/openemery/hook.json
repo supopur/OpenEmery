@@ -1,0 +1,31 @@
+{
+  "note": "OpenEmery extensions to the script API: hooks, asked before the engine decides something (docs/modding/openemery-api.md \"Hooks\", docs/sim.md \"Hooks\"). Scripts that also run in the original guard calls with #ifdef OPENEMERY.",
+  "scopes": [
+    {
+      "kind": "namespace",
+      "name": "OEHook",
+      "functions": [
+        {"name": "Set", "returns": "bool", "params": [
+          {"type": "const char*", "default": null},
+          {"type": "const char*", "default": null}
+        ]},
+        {"name": "Clear", "returns": "bool", "params": [
+          {"type": "const char*", "default": null},
+          {"type": "const char*", "default": null}
+        ]},
+        {"name": "Has", "returns": "bool", "params": [
+          {"type": "const char*", "default": null}
+        ]},
+        {"name": "Amount", "returns": "float", "params": []},
+        {"name": "Kind", "returns": "int", "params": []},
+        {"name": "Text", "returns": "const char*", "params": []},
+        {"name": "Point", "returns": "Vector", "params": []},
+        {"name": "Player", "returns": "int", "params": []},
+        {"name": "Deny", "returns": "void", "params": []},
+        {"name": "SetAmount", "returns": "void", "params": [
+          {"type": "float", "default": null}
+        ]}
+      ]
+    }
+  ]
+}

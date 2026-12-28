@@ -14,6 +14,7 @@
 #include <bit>
 #include <chrono>
 #include <cmath>
+#include <iterator>
 #include <limits>
 #include <numbers>
 #include <string_view>
@@ -160,7 +161,7 @@ constexpr float kJamTime = 20;           // seconds hardly moving before passing
 constexpr float kPhaseTime = 15;         // seconds before a stuck player vehicle drives through others
 constexpr float kPhaseLeast = 3;         // at least this long, to get moving into what holds it
 constexpr float kPhaseLimit = 30;        // and for how long at most
-constexpr float kGrip = 450;             // sideways acceleration on curves, units/s^2 (ours)
+constexpr float kGrip = kDefaultCornerGrip; // sideways acceleration on curves, units/s^2
 constexpr float kChaseGrip = 900;        // the same in a chase: harder on the tyres
 constexpr float kCreep = 60;             // speed up to something on the lane that may yet be passed
 constexpr float kTrackGain = 2.5f;       // lane following: how hard the front is steered back onto the lane
@@ -246,15 +247,7 @@ Simulation::Simulation(const SimSetup& setup) : setup_(setup), money_(setup.mone
     base_dt_ = dt_;
     rng_ = setup.seed * 6364136223846793005ull + 1442695040888963407ull;
     fire_.build(world_, std::move(setup_.fire));
-    {
-        const CombatRules& c = setup_.combat;
-        WoundRules w;
-        w.bleed_life_factor = c.bleed_life_factor;
-        w.max_bleeding = c.max_bleeding;
-        w.vest_protection = c.vest_protection;
-        w.vest_resistance = c.vest_resistance;
-        persons_.set_rules(w);
-    }
+    apply_rules();
     // Flat ground without a map: the area a standard map has (docs/formats/e4m.md).
     init_weather(-16384.0f, -16384.0f, 16384.0f, 16384.0f, {});
     if (setup_.freeplay_params) {
@@ -584,7 +577,7 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
             std::ranges::any_of(spawners_, [path](const Spawner& sp) { return sp.vehicles && sp.path == path; })) {
             m->traffic = true;
             world_.set_flags(m->slot, world_.flags(m->slot) | kTraffic);
-            traffic_.push_back({id, static_cast<std::uint32_t>(spawners_.size()), {}});
+            traffic_.push_back({id, kNoSpawner, {}});
         }
     }
     build_signals(map);
@@ -1499,16 +1492,22 @@ bool set_beacon(LightState& l, const cmd::SetBeacon& c, double now) {
 } // namespace
 
 void Simulation::apply(const CommandMessage& msg) {
-    if (apply_equipment(msg) || apply_violence(msg) || apply_arrest(msg) || apply_ladder(msg) || apply_water_air(msg) ||
-        apply_physics(msg) || apply_vehicle(msg) || apply_scene(msg) || apply_sounds(msg) || apply_data(msg) || apply_tags(msg) || apply_timers(msg) ||
-        apply_events(msg) || apply_script_ui(msg) || apply_freeplay(msg) || apply_callouts(msg) || apply_weather(msg) || apply_look(msg) ||
+    struct Mute { // what a command changes at once asks no hook (D-184)
+        int& count;
+        explicit Mute(int& n) : count(n) { ++count; }
+        ~Mute() { --count; }
+    } mute{hook_mute_};
+    if (apply_hooks(msg) ||
+        apply_runtime_map(msg) || apply_equipment(msg) || apply_violence(msg) || apply_arrest(msg) || apply_ladder(msg) || apply_water_air(msg) ||
+        apply_physics(msg) || apply_vehicle(msg) || apply_scene(msg) || apply_custom_action(msg) || apply_sounds(msg) || apply_data(msg) || apply_tags(msg) || apply_timers(msg) ||
+        apply_events(msg) || apply_script_ui(msg) || apply_freeplay(msg) || apply_callouts(msg) || apply_weather(msg) || apply_look(msg) || apply_effects(msg) ||
         apply_presentation(msg) || apply_mission(msg) || apply_fleet(msg)) {
         return;
     }
     std::string reason;
     auto reject = [&](std::string why) {
         rejection_ = why;
-        events_.push_back(event::CommandRejected{msg.issuer, static_cast<std::uint8_t>(msg.command.index()),
+        events_.push_back(event::CommandRejected{msg.issuer, static_cast<std::uint16_t>(msg.command.index()),
                                                  std::move(why)});
     };
     auto check = [&](ObjectId id) {
@@ -1545,17 +1544,17 @@ void Simulation::apply(const CommandMessage& msg) {
         [&](const auto& c) {
             using T = std::decay_t<decltype(c)>;
             if constexpr (std::is_same_v<T, cmd::AerialOrder>) {
-                if (system_only()) aerial_order(c);
+                if (system_only() && !aerial_order(c)) rejection_ = "aerial order refused";
             } else if constexpr (std::is_same_v<T, cmd::WaterOrder>) {
                 if (!system_only()) return;
                 if ((c.operation == WaterOperation::Feed || c.operation == WaterOperation::Stream) &&
                     (!may_command(c.player, c.vehicle, &reason) || !may_command(c.player, c.person, &reason))) {
                     rejection_ = "water connection: " + reason;
-                    events_.push_back(event::CommandRejected{c.player, static_cast<std::uint8_t>(msg.command.index()),
+                    events_.push_back(event::CommandRejected{c.player, static_cast<std::uint16_t>(msg.command.index()),
                                                              rejection_});
                     return;
                 }
-                water_order(c);
+                if (!water_order(c)) rejection_ = "water order refused";
             } else if constexpr (std::is_same_v<T, cmd::MoveTo>) {
                 if (!std::isfinite(c.target.x) || !std::isfinite(c.target.y) || !std::isfinite(c.target.z)) {
                     reject("invalid target");
@@ -1571,9 +1570,9 @@ void Simulation::apply(const CommandMessage& msg) {
                 }
             } else if constexpr (std::is_same_v<T, cmd::HurtPerson>) {
                 if (system_only() && check(c.person)) {
+                    persons_.damage_source().hit = true;
                     persons_.hurt(c.person, c.reason, c.amount, person_events_);
-                    world_.events().raise(
-                        {"Damaged", c.person, {}, static_cast<std::int32_t>(c.reason), 0, c.amount, {}, 0});
+                    persons_.damage_source() = {};
                 }
             } else if constexpr (std::is_same_v<T, cmd::InjurePerson>) {
                 if (system_only() && check(c.person)) {
@@ -1801,8 +1800,8 @@ void Simulation::apply(const CommandMessage& msg) {
                 const auto map = c.map_target;
                 if (map.kind != MapKind::None &&
                     (c.target || c.fire || c.has_pos ||
-                     (map.kind == MapKind::Area ? map.index >= num_virtual_objects()
-                                                : map.kind != MapKind::Spawn || map.index >= num_spawn_points()))) {
+                     (map.kind == MapKind::Area ? !virtual_object_alive(map.index)
+                                                : map.kind != MapKind::Spawn || !spawn_point_alive(map.index)))) {
                     reject("invalid map target");
                 } else if (check(c.object)) {
                     world_.ensure_mover(c.object, default_params(world_.kind(world_.slot(c.object))));
@@ -1843,7 +1842,11 @@ void Simulation::apply(const CommandMessage& msg) {
             } else if constexpr (std::is_same_v<T, cmd::SetAreaTerrain>) {
                 wait_for_routes();
                 if (system_only()) {
-                    if (c.area >= virtual_areas_.size() ||
+                    if (c.area < virtual_areas_.size() && virtual_areas_[c.area].made) {
+                        if (virtual_areas_[c.area].removed || !set_made_area_terrain(c.area, c.terrain)) {
+                            reject("no such area or terrain type '" + c.terrain + "'");
+                        }
+                    } else if (c.area >= virtual_areas_.size() ||
                         !grid_.set_area_terrain(virtual_areas_[c.area].polygon, c.terrain)) {
                         reject("no such area or terrain type '" + c.terrain + "'");
                     } else {
@@ -1857,7 +1860,7 @@ void Simulation::apply(const CommandMessage& msg) {
                         // Preserve the sites in both routing representations.
                         if (equal_ci(c.terrain, "Deep Water")) {
                             for (const auto& site : virtual_areas_) {
-                                if (!equal_ci(site.terrain, "Diver")) continue;
+                                if (site.made || !equal_ci(site.terrain, "Diver")) continue;
                                 grid_.set_area_terrain(site.polygon, site.terrain);
                                 if (!nav_mesh_.empty() && !nav_mesh_.set_area_terrain(site.polygon, site.terrain)) {
                                     nav_mesh_ = {};
@@ -1873,6 +1876,22 @@ void Simulation::apply(const CommandMessage& msg) {
             } else if constexpr (std::is_same_v<T, cmd::SetTrafficEnabled>) {
                 if (system_only()) {
                     setup_.traffic = c.enabled;
+                }
+            } else if constexpr (std::is_same_v<T, cmd::CloseRoad>) {
+                if (system_only() && !close_road(c)) {
+                    reject("no road there, or too many closures");
+                }
+            } else if constexpr (std::is_same_v<T, cmd::OpenRoad>) {
+                if (system_only() && !open_road(c.closure)) {
+                    reject("no such road closure");
+                }
+            } else if constexpr (std::is_same_v<T, cmd::SetSignalPhase>) {
+                if (system_only() && !set_signal_phase(c)) {
+                    reject("no such signal or phase, or its lights do not run by themselves");
+                }
+            } else if constexpr (std::is_same_v<T, cmd::SetSignalMode>) {
+                if (system_only() && !set_signal_mode(c)) {
+                    reject("no such signal or mode");
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetHouseState>) {
                 if (system_only() && check(c.object) &&
@@ -1934,12 +1953,11 @@ void Simulation::apply(const CommandMessage& msg) {
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetMoney>) {
                 if (system_only()) {
-                    money_ = c.amount;
+                    set_money(c.amount);
                 }
             } else if constexpr (std::is_same_v<T, cmd::AddMoney>) {
                 if (system_only()) {
-                    money_ = static_cast<std::int32_t>(
-                        std::clamp<std::int64_t>(std::int64_t{money_} + c.amount, INT32_MIN, INT32_MAX));
+                    set_money(std::int64_t{money_} + c.amount);
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetGroup>) {
                 if (c.group < 1 || c.group > kGroupCount) {
@@ -2031,7 +2049,7 @@ void Simulation::apply(const CommandMessage& msg) {
             } else if constexpr (std::is_same_v<T, cmd::SetSpawnPointEnabled>) {
                 if (system_only()) {
                     for (Spawner& sp : spawners_) {
-                        if (equal_ci(sp.name, c.name)) {
+                        if (!sp.removed && equal_ci(sp.name, c.name)) {
                             sp.enabled = c.enabled;
                         }
                     }
@@ -2479,6 +2497,7 @@ void Simulation::apply(const CommandMessage& msg) {
                     world_.set_prototype(s, c.prototype);
                     world_.set_model(s, {});
                     adopt_prototype(c.object, c.prototype);
+                    refresh_handling(c.object);
                     std::erase_if(dents_, [&](const VehicleDents& d) { return d.id == c.object; }); // another body
                     release_vehicle_body(c.object);
                     if (!scene_runs_.empty() || !scene_parts_.empty() || !scenes_done_.empty()) {
@@ -2634,6 +2653,10 @@ void Simulation::apply(const CommandMessage& msg) {
             } else if constexpr (std::is_same_v<T, cmd::SetFireParam>) {
                 if (system_only() && !fire_.set_param(c.name, c.value)) {
                     reject("no fire parameter named '" + c.name + "'");
+                }
+            } else if constexpr (std::is_same_v<T, cmd::SetRule>) {
+                if (system_only() && !set_rule(c.name, c.value)) {
+                    reject("no rule named '" + c.name + "' or a bad value");
                 }
             } else if constexpr (std::is_same_v<T, cmd::ExtinguishAction>) {
                 if (check_mover(c.object)) {
@@ -2985,6 +3008,7 @@ void Simulation::finish_action(Mover& m, bool success) {
 
 void Simulation::remove_finished_action(Mover& m, std::size_t index, bool success) {
     const Action& done = m.actions[index];
+    if (success && done.custom) done.custom->finished = true;
     if (success && freeplay_.car_theft && freeplay_.car_theft->boarding == done.serial)
         freeplay_.car_theft->boarding = 0;
     if (freeplay_.pickpocket && freeplay_.pickpocket->action == done.serial) {
@@ -3072,7 +3096,7 @@ void Simulation::remove_finished_action(Mover& m, std::size_t index, bool succes
     }
     events_.push_back(event::ActionFinished{
         m.id, done.type, success,
-        static_cast<std::uint8_t>(done.type == Action::Type::Order ? done.mode + 1 : 0)});
+        static_cast<std::uint8_t>(done.type == Action::Type::Order ? done.mode + 1 : 0), done.other});
     m.actions.erase(m.actions.begin() + static_cast<std::ptrdiff_t>(index));
     if (index != 0) return; // the script inserted a different front
     reset_route(m);
@@ -3819,6 +3843,9 @@ void Simulation::remove_object(ObjectId id) {
     if (!world_.exists(id)) {
         return;
     }
+    if (hooks_.mask != 0) {
+        hooks_.forget(id);
+    }
     if (const auto* p = persons_.find(id); p && p->led_by) {
         if (auto* leader = world_.mover(p->led_by); leader && leader->linked == id) leader->linked = {};
         if (auto* leader = persons_.find(p->led_by); leader && leader->leading == id) leader->leading = {};
@@ -3847,6 +3874,9 @@ void Simulation::remove_object(ObjectId id) {
     }
     set_in_pathfinder(id, false);
     walk_obstacles_.erase(id.value);
+    if (!effects_.empty()) {
+        forget_effects(id);
+    }
     world_.remove(id);
     events_.push_back(event::Removed{id});
 }
@@ -4149,7 +4179,7 @@ bool Simulation::start_action(Mover& m, Action& a) {
         return spot && plan_walk(m, pos, *spot);
     }
     case Action::Type::FollowPath: {
-        if (inside || a.path >= paths_.size()) {
+        if (inside || a.path >= paths_.size() || paths_[a.path].points.empty()) {
             return false;
         }
         const auto direction = static_cast<cmd::PathDirection>(a.mode);
@@ -4283,6 +4313,10 @@ bool Simulation::start_action(Mover& m, Action& a) {
     case Action::Type::TurnTo:
     case Action::Type::Scene:
         return true;
+    case Action::Type::Custom:
+        a.phase = 0; // after an interruption it walks up again
+        a.rounds = 0;
+        return a.custom != nullptr;
     case Action::Type::RotateTarget:
         return world_.exists(a.other);
     case Action::Type::MoveToPoint: // to a place that is there, not its own
@@ -4467,6 +4501,13 @@ bool Simulation::plan_vehicle(Mover& m, Vec3 from, Vec3 target) {
         gather_standing(m, standing_, true);
         direct_ok = sweep_free(m, from, target, standing_, touching(m, standing_));
     }
+    const std::uint8_t user = m.id ? road_user(m) : probe_road_user_;
+    if (direct_ok) {
+        std::vector<std::uint8_t> scratch;
+        if (const auto* shut = closures_for(user, from, scratch)) {
+            direct_ok = !drives_closed(from, target, *shut, user) && !on_closed_road(target, *shut, user);
+        }
+    }
     PathPlan* plan = begin_plan(m, PathPlanner::Vehicle, from, target);
     auto note = [&](std::string text) {
         if (plan) {
@@ -4556,7 +4597,8 @@ bool Simulation::plan_vehicle(Mover& m, Vec3 from, Vec3 target) {
         return true;
     }
     // Distance probes skip detours, lane checks and joining ahead. No live obstacles needed.
-    const PlanView view = m.id ? plan_view(m) : PlanView{};
+    PlanView view = m.id ? plan_view(m) : PlanView{};
+    view.road_user = user;
     return done(search_vehicle(m, from, target, direct_ok, plan, view, road_search_));
 }
 
@@ -4588,8 +4630,8 @@ static void mark_divided_roads(Mover& m, const ObstacleSet& obstacles) {
     }
 }
 
-bool Simulation::search_vehicle(Mover& m, Vec3 from, Vec3 target, bool direct_ok, PathPlan* plan,
-                                const PlanView& view, RoadSearch& search, bool not_ahead) const {
+bool Simulation::search_open_vehicle(Mover& m, Vec3 from, Vec3 target, bool direct_ok, PathPlan* plan,
+                                     const PlanView& view, RoadSearch& search, bool not_ahead) const {
     const MoverClass cls = m.params.mover_class;
     const bool water = cls == MoverClass::Boat || cls == MoverClass::Ship;
     std::vector<std::uint32_t> closed;
@@ -4618,10 +4660,29 @@ bool Simulation::search_vehicle(Mover& m, Vec3 from, Vec3 target, bool direct_ok
         const Vec3 along = roads_.nodes()[e.b] - roads_.nodes()[e.a];
         not_out = along.x * std::cos(m.heading) + along.y * std::sin(m.heading) > 0 ? e.b : e.a;
     }
-    const bool routed = start && goal &&
+    // Road closures: the search does not take closed edges. An end of the route on one is
+    // refused, unless it is at a junction: then the closed edge is not driven along.
+    std::vector<std::uint8_t> open_scratch;
+    const std::uint8_t user = view.road_user;
+    const auto* shut = closures_for(user, from, open_scratch);
+    bool goal_shut = false;
+    if (shut && start && goal) {
+        const auto far_end = [&](const RoadGraph::Place& at) {
+            const auto& e = roads_.edges()[at.edge];
+            return at.t < 0.5f ? e.b : e.a;
+        };
+        if ((*shut)[start->edge] & user) {
+            not_out = far_end(*start);
+        }
+        if ((*shut)[goal->edge] & user) {
+            goal_shut = on_closed_road(goal->point, *shut, user);
+            not_in = far_end(*goal);
+        }
+    }
+    const bool routed = start && goal && !goal_shut &&
                         roads_.find_route(*start, *goal, search.scratch, search.points, m.heading,
-                                          plan ? &search.expanded : nullptr, &closed, not_out, RoadGraph::kNone,
-                                          m.siren_call() || m.chasing ? 2.0f : 8.0f);
+                                          plan ? &search.expanded : nullptr, &closed, not_out, not_in,
+                                          m.siren_call() || m.chasing ? 2.0f : 8.0f, shut, user);
     if (not_ahead && !routed) {
         return false; // there is no other way
     }
@@ -4638,6 +4699,13 @@ bool Simulation::search_vehicle(Mover& m, Vec3 from, Vec3 target, bool direct_ok
         }
         sample_explored(*plan, search.expanded, false);
         note("Road search expanded " + std::to_string(plan->explored_total) + " nodes.");
+    }
+    // Only closed roads lead there: no way, rather than one along the verge beside them.
+    if (!routed && shut && !direct_ok && start && goal &&
+        roads_.find_route(*start, *goal, search.scratch, search.points, m.heading)) {
+        note("The only way there is along a closed road: does not go.");
+        m.route.clear();
+        return false;
     }
     if (!routed) {
         if (!direct_ok || (m.id && !water && !m.traffic &&
@@ -4791,7 +4859,7 @@ bool Simulation::search_vehicle(Mover& m, Vec3 from, Vec3 target, bool direct_ok
                 closed.push_back(edge->edge);
             }
             if (roads_.find_route(*start, *goal, search.scratch, search.points, m.heading, nullptr, &closed,
-                                  not_out, not_in, m.siren_call() || m.chasing ? 2.0f : 8.0f)) {
+                                  not_out, not_in, m.siren_call() || m.chasing ? 2.0f : 8.0f, shut, user)) {
                 note("No way round there: tries another road.");
                 m.route.clear();
                 continue;
@@ -5889,7 +5957,8 @@ bool Simulation::drive(Mover& m) {
     const float accel = p.acceleration * (chasing ? 1.6f : 1.0f);
     const float decel = p.deceleration * (chasing ? 1.4f : 1.0f);
     // Sideways grip: the speed a curve allows is sqrt(grip * radius). A chase drives harder.
-    const float grip = chasing ? kChaseGrip : kGrip;
+    const float own_grip = m.handling.corner_grip > 0 ? m.handling.corner_grip : kGrip;
+    const float grip = chasing ? own_grip * (kChaseGrip / kGrip) : own_grip;
     // Keep map paths as drawn instead of rounding junctions by the usual turning circle.
     const bool entering = !m.actions.empty() && m.actions.front().type == Action::Type::Move &&
                           m.actions.front().mode == kEntryLane;
@@ -6113,9 +6182,10 @@ bool Simulation::drive(Mover& m) {
     const float to_end = following_path ? std::max(distance_xy(pos, end), lane_path.length())
                                         : distance_xy(pos, end);
     // Responding: close to the destination the siren goes off and it slows down.
-    float cutoff = kResponseRules.siren_off_distance;
+    float cutoff = setup_.response.siren_off_distance;
     if (m.response != Response::None) {
-        world_.data().get_float(DataOwner::of(m.id), "oe.response.approach", cutoff);
+        world_.data().get_float(DataOwner::of(m.id), "oe.response.approach", cutoff); // the old way
+        if (m.handling.response_approach >= 0) cutoff = m.handling.response_approach;
     }
     const bool approaching = !chasing && m.response != Response::None && to_end < cutoff;
     if (approaching && m.response == Response::LightsAndSiren) {
@@ -6262,7 +6332,7 @@ bool Simulation::drive(Mover& m) {
             }
         }
         if (approaching) {
-            target = std::min(target, p.max_speed * kResponseRules.approach_speed);
+            target = std::min(target, p.max_speed * setup_.response.approach_speed);
         }
         if (!chasing || m.dead_end) { // a chase has no end to brake for, unless the road has one
             target = std::min(target, std::sqrt(2 * decel * std::max(0.0f, to_end - 20)));
@@ -6312,7 +6382,8 @@ bool Simulation::drive(Mover& m) {
                     return;
                 }
                 bool yield = true;
-                world_.data().get_bool(DataOwner::of(o.id), "oe.response.yield", yield);
+                world_.data().get_bool(DataOwner::of(o.id), "oe.response.yield", yield); // the old way
+                if (o.handling.response_yield >= 0) yield = o.handling.response_yield > 0;
                 if (!yield) {
                     return;
                 }
@@ -7718,6 +7789,9 @@ void Simulation::update(Mover& m) {
     case Action::Type::Scene: // scene.cpp ends it
         m.speed = 0;
         break;
+    case Action::Type::Custom:
+        custom_step(m, a);
+        break;
     }
 }
 
@@ -7837,7 +7911,9 @@ void Simulation::take_fire_events() {
                             world_.set_position(pm->slot, spot);
                             events_.push_back(event::LeftVehicle{pid, dest->object});
                         }
+                        persons_.damage_source() = {true, {}, static_cast<std::uint8_t>(DamageCause::Fire)};
                         persons_.injure(pid, InjuryReason::Fire, person_events_);
+                        persons_.damage_source() = {};
                     }
                 }
             }
@@ -7859,7 +7935,21 @@ void Simulation::take_fire_events() {
             const InjuryReason reason = inj->cause == InjuryCause::Shock || inj->cause == InjuryCause::Blast
                                             ? InjuryReason::Energy
                                             : InjuryReason::Fire;
+            constexpr std::array<DamageCause, 4> kCauses{DamageCause::Fire, DamageCause::Smoke, DamageCause::Shock,
+                                                         DamageCause::Blast}; // by InjuryCause
+            DamageSource source = fire_.harm(inj->object);
+            source.hit = true;
+            source.continuous = false;
+            source.cause = static_cast<std::uint8_t>(kCauses[static_cast<std::size_t>(inj->cause)]);
+            persons_.damage_source() = source;
             persons_.injure(inj->object, reason, person_events_);
+            persons_.damage_source() = {};
+            if (hooks_.has(HookKind::Injure)) {
+                if (const PersonState* p = persons_.find(inj->object); p && !p->injured) {
+                    fire_.stand_up(inj->object); // a hook kept them on their feet
+                    continue;
+                }
+            }
         }
         std::visit([&](auto& ev) { events_.push_back(ev); }, e);
     }
@@ -8262,13 +8352,36 @@ void Simulation::update_stretchers() {
     }
 }
 
+void Simulation::note_refusal(std::size_t first_event) {
+    for (std::size_t i = first_event; rejection_.empty() && i < events_.size(); ++i) {
+        if (const auto* no = std::get_if<event::CommandRejected>(&events_[i])) {
+            rejection_ = no->reason.empty() ? "refused" : no->reason;
+        }
+    }
+}
+
 void Simulation::execute(const CommandMessage& message) {
     // Events of commands applied between ticks go out with the next tick's events.
     // A script callback inside apply() may execute() again: only the outermost call swaps.
+    // Inside a hook only the commands the bridge allows come here; the engine may be walking
+    // the fire events, so they stay where they are.
+    if (in_hook_) {
+        events_.swap(early_events_);
+        const std::size_t before = events_.size();
+        apply(message);
+        note_refusal(before);
+        events_.swap(early_events_);
+        return;
+    }
     const bool outer = execute_depth_++ == 0;
     if (outer) events_.swap(early_events_);
+    const std::size_t before = events_.size();
     apply(message);
+    // Not every module notes its refusals: a script's call must still hear of them.
+    note_refusal(before);
+    ++hook_mute_;
     take_fire_events(); // and the persons' events
+    --hook_mute_;
     if (outer) events_.swap(early_events_);
     --execute_depth_;
 }
@@ -8278,7 +8391,9 @@ void Simulation::execute(const CommandMessage& message) {
 void Simulation::run_spawners() {
     for (std::uint32_t i = 0; i < spawners_.size(); ++i) {
         Spawner& sp = spawners_[i];
-        if (!sp.enabled) {
+        // The map's spawners need NPC traffic switched on; a mod's run whenever it enables them.
+        if (!sp.enabled || (!sp.made && !setup_.traffic) || sp.choices.empty() ||
+            paths_[sp.path].points.size() < 2) {
             continue;
         }
         sp.timer -= dt_;
@@ -8286,7 +8401,7 @@ void Simulation::run_spawners() {
             continue;
         }
         // Free play's time of day thins or thickens the traffic (<timezones>).
-        const float busy = freeplay_time_factor(sp.vehicles ? "vehicletraffic" : "persontraffic");
+        const float busy = sp.made ? 1.0f : freeplay_time_factor(sp.vehicles ? "vehicletraffic" : "persontraffic");
         if (busy <= 0.0f) {
             sp.timer = sp.interval;
             continue;
@@ -8579,6 +8694,7 @@ std::uint32_t Simulation::action_clip(const Mover& m) {
     switch (a.type) {
     case Action::Type::SwitchAnim: return a.mode == 1 ? a.path : 0;
     case Action::Type::OperatePump: return a.path;
+    case Action::Type::Custom: return a.phase == kCustomWorking ? a.path : 0;
     case Action::Type::UseEquipment: return a.phase == 1 ? a.path : 0;
     case Action::Type::Order:
         switch (static_cast<OrderKind>(a.mode)) {
@@ -8789,11 +8905,16 @@ void Simulation::tick() {
     events_.swap(early_events_);
     applying_.swap(pending_);
     pending_.clear();
+    ++hook_mute_;
     for (const auto& c : applying_) {
         apply(c);
     }
     resolve_explosions();
     take_fire_events(); // and the persons' events
+    --hook_mute_;
+    if (hooks_.mask != 0 && tick_ % 1024 == 0) {
+        hooks_.expire(tick_);
+    }
     stats_.commands = static_cast<std::uint32_t>(applying_.size());
     applying_.clear();
     stats_.commands_ms = ms_since(t0);
@@ -8810,6 +8931,7 @@ void Simulation::tick() {
         dispatch_mission_calls();
         queue_sim_events();
         dispatch_events();
+        dispatch_custom_actions();
         refresh_walk_mesh();
         newly_placed_vehicles_.clear();
         stats_.total_ms = ms_since(t0);
@@ -8850,6 +8972,7 @@ void Simulation::tick() {
     build_vehicle_index();
     take(stats_.lod_ms);
     apply_plans();
+    replan_for_closures();
     take(stats_.step_ms);
     auto_combat();
     update_gangsters(); // gangster behaviours, crowds, active shooters: their attacks start this tick
@@ -8969,7 +9092,7 @@ void Simulation::tick() {
     update_hoses();
     take(stats_.equipment_ms);
     // Traffic: new vehicles and persons first, then those done or stuck leave.
-    if (setup_.traffic) {
+    if (setup_.traffic || !spawners_.empty()) {
         run_spawners();
     }
     retire_traffic();
@@ -9074,6 +9197,7 @@ void Simulation::tick() {
     take(stats_.mission_ms);
     queue_sim_events();
     dispatch_events();
+    dispatch_custom_actions();
     take(stats_.events_ms);
     stats_.total_ms = ms_since(t0);
 }
@@ -9081,7 +9205,7 @@ void Simulation::tick() {
 // Brake lights while slowing down and blinkers before a turn, without any script
 // (docs/sim.md, "Lights").
 void Simulation::update_driving_lights() {
-    const DrivingLightRules& rules = kDrivingLightRules;
+    const DrivingLightRules& rules = setup_.driving_lights;
     for (Mover& m : world_.movers()) {
         if (!m.vehicle_like() || m.params.mover_class == MoverClass::Airplane) {
             continue;
@@ -9129,7 +9253,7 @@ void Simulation::update_driving_lights() {
 
 // The side of a sharp turn of the road route ahead of a vehicle (1 left, 2 right), or 0.
 std::uint8_t Simulation::upcoming_turn(const Mover& m) const {
-    const DrivingLightRules& rules = kDrivingLightRules;
+    const DrivingLightRules& rules = setup_.driving_lights;
     const auto& r = m.route;
     const Vec3 pos = world_.position(m.slot);
     float ahead = distance_xy(pos, r[m.next].position); // to route point k
@@ -9210,6 +9334,7 @@ void Simulation::write_snapshot(Snapshot& out) const {
     out.weather_grids = weather_.view();
     write_vehicle_snow(out);
     out.look_overrides = look_overrides_;
+    write_effects(out);
     out.mission_objectives = mission_.objectives;
     out.mission_countdown = mission_.countdown;
     out.mission = mission_.status;
@@ -9276,7 +9401,7 @@ void Simulation::write_snapshot(Snapshot& out) const {
                 s.flags |= kFleeingSuspect;
             if (p->dying > 0) {
                 s.flags |= kDying;
-                s.health = std::clamp(p->dying / WoundRules::revival_reserve, 0.0f, 1.0f);
+                s.health = std::clamp(p->dying / persons_.rules().revival_reserve, 0.0f, 1.0f);
             }
             s.flags |= p->carried_by ? kCarried : 0u;
             s.patient = p->carrying;
@@ -9334,7 +9459,9 @@ void Simulation::write_snapshot(Snapshot& out) const {
             ++out.kind_counts[k];
         }
     }
-    out.events.assign(events_.begin(), events_.end());
+    out.events.clear(); // DamageDone is for scripts only
+    std::ranges::copy_if(events_, std::back_inserter(out.events),
+                         [](const Event& e) { return !std::holds_alternative<event::DamageDone>(e); });
     auto& spawned = out.spawned.refill();
     spawned.clear();
     for (const auto& t : traffic_) {

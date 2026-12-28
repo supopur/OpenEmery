@@ -12,6 +12,7 @@
 #include "oe/render/ui.hpp"
 #include "oe/ui/hud.hpp"
 #include "oe/ui/panel.hpp"
+#include "oe/ui/text_edit.hpp"
 
 #include <array>
 #include <cstdint>
@@ -29,6 +30,7 @@ struct ScriptUiEvent {
     std::uint32_t widget = 0;
     model::UiInputKind kind = model::UiInputKind::Click;
     std::int32_t value = 0;
+    std::string text{}; // UiInputKind::Text: the line typed
     bool operator==(const ScriptUiEvent&) const = default;
 };
 
@@ -61,6 +63,8 @@ class ScriptUi {
     bool fullscreen_open() const { return fullscreen_ >= 0; }
     std::optional<ScriptUiEvent> close_fullscreen() const;
     bool empty() const { return nodes_.empty(); }
+    // A text field has the keyboard: nothing else should read keys.
+    bool text_focused() const { return focus_ != 0; }
     // The tooltip under the pointer (already translated), or empty.
     const std::string& tooltip() const { return tooltip_; }
     // Where an element (or a list row) is on screen; empty if it is not shown.
@@ -115,6 +119,8 @@ class ScriptUi {
         std::weak_ptr<const model::ScriptUiView> applied;
         std::vector<int> changed;
     };
+    void update_field(const HudInput& input, std::vector<ScriptUiEvent>& out);
+    void commit_field(std::vector<ScriptUiEvent>& out);
     void update_dialogs(const HudInput& input, std::vector<ScriptUiEvent>& out);
     void apply_dialog(Dialog& d, const model::Widget& w);
     void draw_dialogs(render::UiDrawList& list) const;
@@ -142,6 +148,9 @@ class ScriptUi {
     float layout_width_ = 0, layout_height_ = 0, scale_ = 1;
     Hit hover_, held_;
     std::uint32_t held_widget_ = 0; // the element held, as ids survive a new layout
+    std::uint32_t focus_ = 0;       // the text field being typed into
+    std::string focus_start_;       // its text when the typing began
+    TextEdit edit_;
     bool captures_ = false;
     std::string tooltip_;
     float mouse_x_ = -1, mouse_y_ = -1;

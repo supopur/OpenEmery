@@ -29,10 +29,10 @@ const sim::Crowd* crowd_of(int crowd) {
     return s ? s->npc().crowd(crowd) : nullptr;
 }
 
-void crowd_op(int crowd, sim::cmd::CrowdOp op, sim::ObjectId person = sim::kNoObject, float value = 0,
+bool crowd_op(int crowd, sim::cmd::CrowdOp op, sim::ObjectId person = sim::kNoObject, float value = 0,
               std::int32_t count = 0, bool flag = false, oe::Vec3 point = {}) {
     if (!std::isfinite(value)) {
-        return;
+        return false;
     }
     sim::cmd::SetCrowd c;
     c.crowd = crowd;
@@ -42,11 +42,11 @@ void crowd_op(int crowd, sim::cmd::CrowdOp op, sim::ObjectId person = sim::kNoOb
     c.count = count;
     c.flag = flag;
     c.point = point;
-    bridge::execute(std::move(c));
+    return bridge::try_execute(std::move(c));
 }
 
-void behaviour(sim::ObjectId id, sim::cmd::BehaviourSetting what, float value, bool flag) {
-    bridge::execute(sim::cmd::SetPersonBehaviour{id, what, value, flag, {}});
+bool behaviour(sim::ObjectId id, sim::cmd::BehaviourSetting what, float value, bool flag) {
+    return bridge::try_execute(sim::cmd::SetPersonBehaviour{id, what, value, flag, {}});
 }
 
 // The RiotKind of a rioting person, -1 for anybody else.
@@ -66,20 +66,21 @@ int riot_kind(int kind) {
 
 // --- Active shooters ------------------------------------------------------------------------
 
-void SetActiveShooter(GameObject* person, bool on, float radius, float accuracy, bool surrender) {
+bool SetActiveShooter(GameObject* person, bool on, float radius, float accuracy, bool surrender) {
     const sim::ObjectId id = person_id(person);
     if (!id || !std::isfinite(radius)) {
-        return;
+        return false;
     }
-    behaviour(id, sim::cmd::BehaviourSetting::ActiveShooter, radius, on);
+    const bool taken = behaviour(id, sim::cmd::BehaviourSetting::ActiveShooter, radius, on);
     if (!on) {
-        return;
+        return taken;
     }
     behaviour(id, sim::cmd::BehaviourSetting::ShooterSurrender, 0, surrender);
     if (std::isfinite(accuracy) && accuracy >= 0) {
         const float a = std::min(accuracy, 1.0f);
         bridge::execute(sim::cmd::SetCombat{id, sim::CombatValue::Accuracy, a, sim::kNoObject});
     }
+    return taken;
 }
 
 bool IsActiveShooter(GameObject* person) {
@@ -103,24 +104,30 @@ int GetShooterVictims(GameObject* person) {
     return a ? a->victims : 0;
 }
 
-void SetShooterSightAngle(GameObject* person, float degrees) {
-    if (const sim::ObjectId id = person_id(person); id && std::isfinite(degrees)) {
-        behaviour(id, sim::cmd::BehaviourSetting::ShooterSightAngle, degrees, false);
-    }
+bool SetShooterSightAngle(GameObject* person, float degrees) {
+    const sim::ObjectId id = person_id(person);
+    return id && std::isfinite(degrees) && bridge::simulation()->npc().shooter(id) &&
+           behaviour(id, sim::cmd::BehaviourSetting::ShooterSightAngle, degrees, false);
 }
 
 // --- Rioters --------------------------------------------------------------------------------
 
-void MakeRioter(GameObject* person, int kind) {
-    if (const sim::ObjectId id = person_id(person)) {
-        crowd_op(0, sim::cmd::CrowdOp::Rioter, id, 0, riot_kind(kind));
+bool MakeRioter(GameObject* person, int kind) {
+    const sim::ObjectId id = person_id(person);
+    if (!id) {
+        return false;
     }
+    const sim::Simulation* s = bridge::simulation();
+    const sim::PersonState* p = s->persons().find(id);
+    if (p->dead || !s->world().mover(id)) { // the simulation leaves these as they are
+        return false;
+    }
+    return crowd_op(0, sim::cmd::CrowdOp::Rioter, id, 0, riot_kind(kind));
 }
 
-void CalmRioter(GameObject* person) {
-    if (const sim::ObjectId id = person_id(person)) {
-        crowd_op(0, sim::cmd::CrowdOp::Calm, id);
-    }
+bool CalmRioter(GameObject* person) {
+    const sim::ObjectId id = person_id(person);
+    return id && crowd_op(0, sim::cmd::CrowdOp::Calm, id);
 }
 
 int GetRiotKind(GameObject* person) {
@@ -152,31 +159,27 @@ int CreateCrowd(GameObject* leader) {
     return s->npc().crowd(id) ? id : 0;
 }
 
-void RemoveCrowd(int crowd) {
-    if (crowd_of(crowd)) {
-        crowd_op(crowd, sim::cmd::CrowdOp::Remove);
-    }
+bool RemoveCrowd(int crowd) {
+    return crowd_of(crowd) && crowd_op(crowd, sim::cmd::CrowdOp::Remove);
 }
 
 bool IsCrowd(int crowd) {
     return crowd_of(crowd) != nullptr;
 }
 
-void JoinCrowd(int crowd, GameObject* person) {
-    if (const sim::ObjectId id = person_id(person); id && crowd_of(crowd)) {
-        crowd_op(crowd, sim::cmd::CrowdOp::Join, id);
-    }
+bool JoinCrowd(int crowd, GameObject* person) {
+    const sim::ObjectId id = person_id(person);
+    return id && crowd_of(crowd) && crowd_op(crowd, sim::cmd::CrowdOp::Join, id);
 }
 
-void LeaveCrowd(GameObject* person) {
+bool LeaveCrowd(GameObject* person) {
     const sim::Simulation* s = bridge::simulation();
     const sim::ObjectId id = person_id(person);
     if (!s || !id) {
-        return;
+        return false;
     }
-    if (const std::int32_t crowd = s->npc().crowd_of(id)) {
-        crowd_op(crowd, sim::cmd::CrowdOp::Leave, id);
-    }
+    const std::int32_t crowd = s->npc().crowd_of(id);
+    return crowd && crowd_op(crowd, sim::cmd::CrowdOp::Leave, id);
 }
 
 int GetCrowd(GameObject* person) {
@@ -185,10 +188,9 @@ int GetCrowd(GameObject* person) {
     return s && id ? s->npc().crowd_of(id) : 0;
 }
 
-void SetCrowdLeader(int crowd, GameObject* person) {
-    if (const sim::ObjectId id = person_id(person); id && crowd_of(crowd)) {
-        crowd_op(crowd, sim::cmd::CrowdOp::SetLeader, id);
-    }
+bool SetCrowdLeader(int crowd, GameObject* person) {
+    const sim::ObjectId id = person_id(person);
+    return id && crowd_of(crowd) && crowd_op(crowd, sim::cmd::CrowdOp::SetLeader, id);
 }
 
 GameObject* GetCrowdLeader(int crowd) {
@@ -220,16 +222,12 @@ Vector GetCrowdCentre(int crowd) {
     return centre ? bridge::vec_to_legacy(*centre) : Vector{};
 }
 
-void SetCrowdMood(int crowd, float mood) {
-    if (crowd_of(crowd)) {
-        crowd_op(crowd, sim::cmd::CrowdOp::SetMood, sim::kNoObject, mood);
-    }
+bool SetCrowdMood(int crowd, float mood) {
+    return crowd_of(crowd) && crowd_op(crowd, sim::cmd::CrowdOp::SetMood, sim::kNoObject, mood);
 }
 
-void AddCrowdMood(int crowd, float amount) {
-    if (crowd_of(crowd)) {
-        crowd_op(crowd, sim::cmd::CrowdOp::AddMood, sim::kNoObject, amount);
-    }
+bool AddCrowdMood(int crowd, float amount) {
+    return crowd_of(crowd) && crowd_op(crowd, sim::cmd::CrowdOp::AddMood, sim::kNoObject, amount);
 }
 
 float GetCrowdMood(int crowd) {
@@ -237,66 +235,64 @@ float GetCrowdMood(int crowd) {
     return c ? c->mood : 0.0f;
 }
 
-void SetCrowdMoodRate(int crowd, float per_second) {
-    if (crowd_of(crowd)) {
-        crowd_op(crowd, sim::cmd::CrowdOp::SetMoodRate, sim::kNoObject, per_second);
-    }
+bool SetCrowdMoodRate(int crowd, float per_second) {
+    return crowd_of(crowd) && crowd_op(crowd, sim::cmd::CrowdOp::SetMoodRate, sim::kNoObject, per_second);
 }
 
-void SetCrowdRecruit(int crowd, float radius, int max_size, int riot) {
-    if (crowd_of(crowd)) {
-        crowd_op(crowd, sim::cmd::CrowdOp::Recruit, sim::kNoObject, radius, max_size);
+bool SetCrowdRecruit(int crowd, float radius, int max_size, int riot) {
+    if (!crowd_of(crowd)) {
+        return false;
+    }
+    const bool recruit = crowd_op(crowd, sim::cmd::CrowdOp::Recruit, sim::kNoObject, radius, max_size);
+    const bool kind =
         crowd_op(crowd, sim::cmd::CrowdOp::RecruitRiot, sim::kNoObject, 0, riot < 0 ? -1 : riot_kind(riot));
-    }
+    return recruit && kind;
 }
 
-void SetCrowdBrawl(int crowd, bool on) {
-    if (crowd_of(crowd)) {
-        crowd_op(crowd, sim::cmd::CrowdOp::Brawl, sim::kNoObject, 0, 0, on);
-    }
+bool SetCrowdBrawl(int crowd, bool on) {
+    return crowd_of(crowd) && crowd_op(crowd, sim::cmd::CrowdOp::Brawl, sim::kNoObject, 0, 0, on);
 }
 
-void SetCrowdMolotovChance(int crowd, float chance) {
-    if (crowd_of(crowd)) {
-        crowd_op(crowd, sim::cmd::CrowdOp::MolotovChance, sim::kNoObject, chance);
-    }
+bool SetCrowdMolotovChance(int crowd, float chance) {
+    return crowd_of(crowd) && crowd_op(crowd, sim::cmd::CrowdOp::MolotovChance, sim::kNoObject, chance);
 }
 
-void SetCrowdMolotovInterval(int crowd, float seconds) {
-    if (crowd_of(crowd)) {
-        crowd_op(crowd, sim::cmd::CrowdOp::MolotovInterval, sim::kNoObject, seconds);
-    }
+bool SetCrowdMolotovInterval(int crowd, float seconds) {
+    return crowd_of(crowd) && crowd_op(crowd, sim::cmd::CrowdOp::MolotovInterval, sim::kNoObject, seconds);
 }
 
 // Every member riots the same way.
-void RiotCrowd(int crowd, int kind) {
+bool RiotCrowd(int crowd, int kind) {
     const sim::Crowd* c = crowd_of(crowd);
     if (!c) {
-        return;
+        return false;
     }
     const std::vector<sim::ObjectId> members = c->members; // commands may change the crowd
     for (const sim::ObjectId m : members) {
         crowd_op(0, sim::cmd::CrowdOp::Rioter, m, 0, riot_kind(kind));
     }
+    return true;
 }
 
 // Every member stops rioting; they stay in the crowd.
-void CalmCrowd(int crowd) {
+bool CalmCrowd(int crowd) {
     const sim::Crowd* c = crowd_of(crowd);
     if (!c) {
-        return;
+        return false;
     }
     const std::vector<sim::ObjectId> members = c->members;
     for (const sim::ObjectId m : members) {
         crowd_op(0, sim::cmd::CrowdOp::Calm, m);
     }
+    return true;
 }
 
-void DisperseCrowd(int crowd, const Vector& from, float range) {
-    if (crowd_of(crowd) && std::isfinite(range)) {
-        const oe::Vec3 point = bridge::vec_from_legacy(from);
-        crowd_op(crowd, sim::cmd::CrowdOp::Disperse, sim::kNoObject, range, 0, false, point);
+bool DisperseCrowd(int crowd, const Vector& from, float range) {
+    if (!crowd_of(crowd) || !std::isfinite(range)) {
+        return false;
     }
+    const oe::Vec3 point = bridge::vec_from_legacy(from);
+    return crowd_op(crowd, sim::cmd::CrowdOp::Disperse, sim::kNoObject, range, 0, false, point);
 }
 
 bool IsCrowdRioting(int crowd) {

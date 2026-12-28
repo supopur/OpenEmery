@@ -19,6 +19,7 @@
 #include "oe/sim/data.hpp"
 #include "oe/sim/fire.hpp"
 #include "oe/sim/fleet.hpp"
+#include "oe/sim/hooks.hpp"
 #include "oe/sim/ids.hpp"
 #include "oe/sim/lights.hpp"
 #include "oe/sim/ladder.hpp"
@@ -119,6 +120,17 @@ enum class Response : std::uint8_t {
     None = 0,           // normal driving, right-hand lane
     Lights = 1,         // emergency lights only: calmer, but fast
     LightsAndSiren = 2, // lights and siren: the aggressive response
+};
+
+// What cmd::SetVehicleHandling changes (vehicle_handling.cpp, docs/sim.md "Vehicle handling").
+enum class HandlingValue : std::uint8_t {
+    Acceleration = 0,     // units/s2, 20..3000
+    Braking = 1,          // units/s2, 50..3000
+    TurningRadius = 2,    // units, 120..1500
+    CornerGrip = 3,       // units/s2, 50..3000
+    ResponseApproach = 4, // units from the destination, 0..100000; negative: not set
+    ResponseYield = 5,    // 0 or 1; negative: not set
+    All = 6,              // everything back to not set; the value is ignored
 };
 
 namespace cmd {
@@ -348,6 +360,11 @@ struct SetFireParam {
     std::string name;
     float value = 0;
 };
+// Changes a rule of the simulation by name (rules.hpp; docs/modding/rules.md).
+struct SetRule {
+    std::string name;
+    float value = 0;
+};
 // A unit puts out a fire: moves into reach if needed, then delivers `rate` units of
 // agent per second until the target stops burning. `target` may be a point (Air).
 struct ExtinguishAction {
@@ -507,6 +524,57 @@ struct SetDaySpeed {
 struct SetAreaTerrain {
     std::uint32_t area = 0; // index of the map's virtual object
     std::string terrain;    // a terrain type of Specs/terrain.xml
+};
+
+// --- Things a mod makes on the map while the game runs (system only; OEMap,
+// runtime_map.cpp). Each has a name of its own, apart from the map's. ---
+
+// A circle (centre `a`, `radius`) or an axis-aligned box from corner `a` to corner `b`.
+struct CreateArea {
+    std::string name;
+    bool circle = false;
+    Vec3 a, b;
+    float radius = 0;
+};
+struct RemoveArea {
+    std::string name;
+};
+struct CreatePath {
+    std::string name;
+};
+struct AddPathPoint {
+    std::string name;
+    Vec3 point;
+};
+struct SetPathLoop {
+    std::string name;
+    bool loop = false;
+};
+struct RemovePath {
+    std::string name;
+};
+struct CreateSpawner {
+    std::string name;
+    std::string path;
+    float interval = 10; // seconds
+    std::int32_t limit = 1; // alive at once
+};
+struct AddSpawnPrototype {
+    std::string name;
+    std::string prototype;
+    float weight = 1;
+};
+// These two work on the map's spawn points too.
+struct SetSpawnerInterval {
+    std::string name;
+    float seconds = 10;
+};
+struct SetSpawnerLimit {
+    std::string name;
+    std::int32_t limit = 1;
+};
+struct RemoveSpawner {
+    std::string name;
 };
 struct SetMoverClass {
     ObjectId object;
@@ -984,6 +1052,25 @@ struct PushOrder {
     std::string text;
     ActionInsert insert = ActionInsert::NewList;
 };
+// A mod's own action (OEAction, custom_action.hpp): the unit walks within `reach` of the target
+// (none, or reach 0: stays), turns to it and works for `seconds` (0: until finished) with the
+// person clip `animation`. `script` and `callback` say whom to tell. The game only.
+struct PushCustomAction {
+    ObjectId object;
+    std::uint32_t script = 0;
+    std::string name;
+    ObjectId target;
+    float seconds = 0;
+    std::string animation;
+    float reach = 0;
+    std::string callback;
+    std::int32_t user = 0;
+    ActionInsert insert = ActionInsert::NewList;
+};
+// Ends the unit's own action it is working on, as finished. The game only.
+struct FinishCustomAction {
+    ObjectId object;
+};
 // Couples a waggon behind a train (legacy Vehicle::AddTrainWaggon) or uncouples it; the
 // waggons follow their train in line (docs/sim.md "Towing"). The game only.
 struct SetTrainWaggon {
@@ -1079,6 +1166,32 @@ struct SetDayCycle {
 struct SetTrafficEnabled {
     bool enabled = true;
 };
+// Closes roads to whoever `who` names (kRoadTraffic, kRoadUnits): those within `radius` of
+// `from`, or with radius 0 those along the way from `from` to `to`. `closure` is the new
+// closure's number, above every earlier one (Simulation::next_road_closure). The game only.
+struct CloseRoad {
+    std::int32_t closure = 0;
+    Vec3 from;
+    Vec3 to;
+    float radius = 0;
+    std::uint8_t who = 3;
+};
+// Opens a closure again. The game only.
+struct OpenRoad {
+    std::int32_t closure = 0;
+};
+// Holds a phase of a junction's lights green for `seconds`, going through yellow and all red
+// first if another phase is green. The game only.
+struct SetSignalPhase {
+    std::int32_t signal = 0;
+    std::int32_t phase = 0;
+    float seconds = 0;
+};
+// A junction's lights run by themselves (0), stay red all round (1) or are off (2). The game only.
+struct SetSignalMode {
+    std::int32_t signal = 0;
+    std::uint8_t mode = 0;
+};
 
 // Switches the lights with this id of an object off or on again (GameObject::SetLightEnabled);
 // the game only. A light switched off stays dark whatever its group does.
@@ -1171,6 +1284,13 @@ struct SetVehicleGrip {
     ObjectId object;
     float along = 0, across = 0;
 };
+// How one vehicle drives. Driving values: 0 is the default, others are kept inside the ranges
+// of HandlingValue; a negative or non-finite one is refused.
+struct SetVehicleHandling {
+    ObjectId object;
+    HandlingValue what = HandlingValue::All;
+    float value = 0;
+};
 // Back to ordinary driving, now.
 struct ReleaseVehicleBody {
     ObjectId object;
@@ -1193,6 +1313,30 @@ struct ThrowDebris {
     Vec3 point;
     Vec3 out;
     float strength = 0;
+};
+// Effects a script places (effects.hpp, docs/sim.md "Script effects"): looks only. The game only.
+// A new effect of `kind` (model::PlacedKind) at `position`, or attached to `object` with
+// `position` the offset in the object's frame. `seconds` 0 or less: until stopped.
+struct PlaceEffect {
+    std::uint8_t kind = 0;
+    ObjectId object{};
+    Vec3 position;
+    Vec3 color;
+    bool tinted = false;
+    float size = 50;
+    float strength = 1;
+    float seconds = 0;
+};
+// `what` 0: put it at the world point `value` (detaching it); 1: strength `value.x`; 2: colour `value`.
+struct ChangeEffect {
+    std::uint32_t effect = 0;
+    std::uint8_t what = 0;
+    Vec3 value;
+};
+// Ends one effect, or with `effect` 0 all attached to `object`.
+struct StopEffect {
+    std::uint32_t effect = 0;
+    ObjectId object{};
 };
 // The trapped person gets out, visible, on a free spot beside the vehicle.
 struct FreeEnclosedPerson {
@@ -1343,11 +1487,30 @@ struct RaiseEvent {
     std::string text;
     float delay_seconds = 0.0f; // > 0 for RaiseLater
 };
+// The server says who is in the game (OEPlayers, `PlayerJoined`, `PlayerLeft`). System only.
+struct JoinPlayer {
+    PlayerId player;
+    std::string name;
+};
+struct LeavePlayer {
+    PlayerId player;
+};
 
 // --- Freeplay (freeplay.hpp, docs/sim.md "Freeplay"). ---
 
 struct SetEventFrequency {
     float factor = 1.0f;
+};
+// Hooks (hooks.hpp, docs/sim.md "Hooks"): who is asked before the engine decides. System only.
+struct SetHook {
+    std::uint32_t script = 0;
+    HookKind hook{};
+    std::string callback;
+};
+struct ClearHook {
+    std::uint32_t script = 0;
+    HookKind hook{};
+    std::string callback;
 };
 // Creates an active freeplay event; its id is Simulation::next_freeplay_event_id() before the command.
 struct ShowFreeplayEvent {
@@ -1482,8 +1645,11 @@ struct SetMessageGroup {
 struct SetWeather {
     std::string state;
 };
-// A challenge is lost: no more events. The game only.
-struct EndFreeplay {};
+// Free play is over: no more events or earnings. The game only. Without `quiet` (the challenge
+// lost to chaos) a ticker line says so; a script's OEEconomy::EndFreeplay is quiet.
+struct EndFreeplay {
+    bool quiet = false;
+};
 // What scripts ask of the players' cameras and speakers (docs/sim.md "Script camera and
 // sound"). All of them are for the game only. The camera commands act on one player,
 // `player`: none means the one a script answers, else the host (the mission's player).
@@ -1583,6 +1749,21 @@ struct SetWidgetItem {
     std::string tooltip;
     std::int32_t user = 0;
 };
+// OEInput (key_bindings.cpp): the game binds a key to an action, a player's client names the
+// action when the key is pressed.
+struct BindKey {
+    std::uint32_t script = 0; // who binds, and whose callback
+    std::string action;
+    std::string key; // such as "F9" or "Ctrl+K"
+    std::string label;
+    std::string callback; // empty: none
+};
+struct UnbindKey {
+    std::string action;
+};
+struct KeyPress {
+    std::string action;
+};
 // An element and everything in it, or (script not 0) everything that script made.
 struct DestroyWidget {
     std::uint32_t widget = 0;
@@ -1592,6 +1773,7 @@ struct UiInput {
     std::uint32_t widget = 0;
     model::UiInputKind kind = model::UiInputKind::Click;
     std::int32_t value = 0;
+    std::string text{}; // UiInputKind::Text: the line typed
 };
 // Freeplay callouts (callouts.hpp, `namespace OECallout`): only the game and its scripts.
 struct RegisterCallout {
@@ -1681,6 +1863,37 @@ struct BuyUnit {
 struct SellUnit {
     std::string unit;
 };
+// Sets how many of a fleet vehicle the players own, without money. Refused without a fleet, for a
+// unit it does not have, a count outside 0..kMaxFleetCount or below the number on the map. It may
+// exceed the parking spaces (buying then stays refused). The game only (scripts).
+struct SetFleetOwned {
+    std::string unit;
+    std::int32_t count = 0;
+};
+// Sets what buying and selling one of a fleet vehicle costs; neither may be negative. The game
+// only (scripts).
+struct SetFleetPrice {
+    std::string unit;
+    std::int32_t cost = 0;
+    std::int32_t sale = 0;
+};
+// Takes a unit out of service (no buying, no sending in) or back. With the unit ids known
+// (Simulation::set_unit_ids) a name no unit has is refused. The game only (scripts).
+struct SetUnitAvailable {
+    std::string unit;
+    bool available = true;
+};
+// A value a mod keeps between games (`namespace OEProfile`): int, float, bool or string. `mod` is
+// made safe by profile_mod_id. The server writes them to the host's profile files. The game only.
+struct SetProfileData {
+    std::string mod;
+    std::string key;
+    DataValue value;
+};
+struct RemoveProfileData {
+    std::string mod;
+    std::string key;
+};
 // `object` is a vehicle of the fleet's `unit` that was just sent in: it counts as deployed until it
 // leaves the game. Refused when as many as are owned are on the map already. The game only (the
 // server, after it made the vehicle).
@@ -1701,7 +1914,7 @@ using CommandTypes = detail::TypeList<
     cmd::ClearActions, cmd::SetPosition, cmd::SetHeading, cmd::SetMaxSpeed, cmd::SetHidden,
     cmd::SetCommandable, cmd::SetOwner, cmd::Spawn, cmd::Remove, cmd::SetResponse, cmd::Flee, cmd::MoveGroup,
     cmd::Ignite, cmd::StopBurning, cmd::ExtinguishAll, cmd::Extinguish, cmd::Explode, cmd::ExplodeAt,
-    cmd::SetFireValue, cmd::SetWind, cmd::SetFireParam, cmd::ExtinguishAction, cmd::ReceivePersonEnergy,
+    cmd::SetFireValue, cmd::SetWind, cmd::SetFireParam, cmd::SetRule, cmd::ExtinguishAction, cmd::ReceivePersonEnergy,
     cmd::AssignCommand, cmd::RemoveCommand, cmd::EnableCommand, cmd::DisableAllCommands, cmd::FlyTo,
     cmd::EnterHouse, cmd::LeaveHouse, cmd::PutInVehicle, cmd::ReturnToBase, cmd::DeleteOwner, cmd::SwitchAnim,
     cmd::PlaceInRightHand, cmd::SetGameSpeed, cmd::SetMoney, cmd::AddMoney, cmd::SetGroup, cmd::GetEquipment,
@@ -1714,18 +1927,20 @@ using CommandTypes = detail::TypeList<
     cmd::RemoveTransport, cmd::SetEnclosedPerson, cmd::RemoveEnclosedPerson, cmd::ExecuteCommand,
     cmd::SetHouseState, cmd::ShowCeiling, cmd::Arrest, cmd::Release, cmd::SetPersonResistance,
     cmd::AttachObject, cmd::CallDog, cmd::DogSearch, cmd::SetCarried, cmd::SetPersonBehaviour,
-    cmd::StopMovement, cmd::PushOrder,
+    cmd::StopMovement, cmd::PushOrder, cmd::PushCustomAction, cmd::FinishCustomAction,
 
     cmd::EquipWeapon, cmd::Shoot, cmd::FistFight, cmd::ThrowAction, cmd::AimAction, cmd::SetCombat,
     cmd::SetLight, cmd::LightOnAction, cmd::SetObjectAnimation, cmd::SetChildEnabled, cmd::PlayDoorAnimation,
     cmd::SetTrainWaggon, cmd::PushLadder, cmd::WaterAirAction, cmd::SetWaterAir, cmd::SetPhysics,
     cmd::ApplyForce, cmd::ExplosionForce, cmd::SetLightEnabled, cmd::SetDayCycle, cmd::SetTrafficEnabled,
+    cmd::CloseRoad, cmd::OpenRoad, cmd::SetSignalPhase, cmd::SetSignalMode,
     cmd::PlaySound, cmd::StopSound, cmd::MoveSound, cmd::AttachSound, cmd::SetSoundVolume, cmd::ShowMessage,
     cmd::SetRotation, cmd::ShowHide, cmd::SetCameraLimit, cmd::SetCamera, cmd::ReportCamera,
     cmd::SetVehicleRole, cmd::Pursue, cmd::SetObjectPath, cmd::Escape, cmd::SetData, cmd::RemoveData,
     cmd::AddData, cmd::SetDataPrivate, cmd::AddTag, cmd::RemoveTag, cmd::StartTimer, cmd::CancelTimer,
     cmd::CancelObjectTimers, cmd::SetTimerPaused, cmd::SubscribeEvent, cmd::UnsubscribeEvent,
-    cmd::RaiseEvent, cmd::SetEventFrequency, cmd::ShowFreeplayEvent, cmd::FinishFreeplayEvent,
+    cmd::RaiseEvent, cmd::JoinPlayer, cmd::LeavePlayer, cmd::SetEventFrequency, cmd::SetHook,
+    cmd::ClearHook, cmd::ShowFreeplayEvent, cmd::FinishFreeplayEvent,
     cmd::SetLightGroup, cmd::SetBeacon, cmd::SetLightSync, cmd::AddMissionObjective,
     cmd::RemoveMissionObjective, cmd::RemoveAllMissionObjectives,
     cmd::SetMissionObjectiveState, cmd::StartMissionTimer, cmd::StopMissionTimer,
@@ -1737,17 +1952,24 @@ using CommandTypes = detail::TypeList<
     cmd::CameraFollow, cmd::CameraSpin, cmd::CameraShake, cmd::CameraShakeEnabled, cmd::CameraLock,
     cmd::SetCameraPitchLimit, cmd::PlayMusic, cmd::SetMusicLevel, cmd::SetAmbientVolume,
     cmd::CreateWidget, cmd::SetWidget,
-    cmd::SetWidgetItem, cmd::DestroyWidget, cmd::UiInput, cmd::RegisterCallout, cmd::SetCalloutRule, cmd::StartCallout, cmd::SetCallout,
+    cmd::SetWidgetItem, cmd::BindKey, cmd::UnbindKey, cmd::KeyPress, cmd::DestroyWidget, cmd::UiInput, cmd::RegisterCallout, cmd::SetCalloutRule, cmd::StartCallout, cmd::SetCallout,
     cmd::AddObjective, cmd::CompleteObjective, cmd::SetMenuPause, cmd::SetWeatherTarget, cmd::MoveToPoint,
-    cmd::SetArrestValue, cmd::SetCrowd, cmd::SetFleet, cmd::BuyUnit, cmd::SellUnit, cmd::DeployUnit,
-    cmd::SetDaySpeed, cmd::SetMoverClass, cmd::SetAreaTerrain, cmd::SetPathOnFinishDeleteObject,
+    cmd::SetArrestValue, cmd::SetCrowd, cmd::SetFleet, cmd::BuyUnit,
+    cmd::SellUnit, cmd::SetFleetOwned, cmd::SetFleetPrice, cmd::SetUnitAvailable,
+    cmd::SetProfileData, cmd::RemoveProfileData, cmd::DeployUnit, cmd::SetDaySpeed,
+    cmd::SetMoverClass, cmd::SetAreaTerrain, cmd::CreateArea, cmd::RemoveArea,
+    cmd::CreatePath, cmd::AddPathPoint, cmd::SetPathLoop, cmd::RemovePath,
+    cmd::CreateSpawner, cmd::AddSpawnPrototype, cmd::SetSpawnerInterval, cmd::SetSpawnerLimit,
+    cmd::RemoveSpawner, cmd::SetPathOnFinishDeleteObject,
     cmd::RemoveFromRouter, cmd::SetPathPaused,
     cmd::SetSpawnPointEnabled, cmd::WaterOrder, cmd::AerialOrder, cmd::RotateTarget, cmd::SetWaitingPointActive,
     cmd::SetAtmosphere, cmd::FlashNow, cmd::MissionInput, cmd::SetHighlight, cmd::SetMessageGroup,
     cmd::HealPerson, cmd::SetCurrentPathSpeed, cmd::ContaminationArea, cmd::Expose, cmd::ContaminationByObject, cmd::SetLook,
     cmd::InvertWheel,
-    cmd::SetVehicleBody, cmd::LaunchVehicle, cmd::SetVehicleGrip, cmd::ReleaseVehicleBody, cmd::DentVehicle,
-    cmd::RepairVehicle, cmd::ThrowDebris, cmd::FreeEnclosedPerson, cmd::JoinScene, cmd::CancelScene>;
+    cmd::SetVehicleBody, cmd::LaunchVehicle, cmd::SetVehicleGrip, cmd::SetVehicleHandling,
+    cmd::ReleaseVehicleBody, cmd::DentVehicle, cmd::RepairVehicle, cmd::ThrowDebris,
+    cmd::PlaceEffect, cmd::ChangeEffect, cmd::StopEffect, cmd::FreeEnclosedPerson,
+    cmd::JoinScene, cmd::CancelScene>;
 
 // A command: one of the alternatives of CommandTypes. Works like a std::variant of them
 // (index(), get_if, holds, get, visit), except that its code lives in commands.cpp.

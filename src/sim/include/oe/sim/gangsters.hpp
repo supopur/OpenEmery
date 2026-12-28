@@ -35,7 +35,8 @@ enum class GangsterBehaviour : std::int32_t {
 inline constexpr std::int32_t kBehaviourCivilianHostage = 2; // BEHAVIOUR_CIVILIAN_HOSTAGE
 
 // How gangsters, crowds and active shooters behave (SimSetup::gangsters). Distances are world
-// units (1 unit = 1 cm), times seconds. The original's numbers are not known: every value is a
+// units, times seconds. The values were chosen reading a unit as 1 cm; how long a unit really is,
+// is open (docs/assumptions.md). The original's numbers are not known: every value is a
 // choice (docs/legacy/behaviour.md "Gangsters").
 struct GangsterRules {
     // false: the behaviours are only stored, as before 2026-12-17 (scripts do everything).

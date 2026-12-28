@@ -237,7 +237,7 @@ bool Simulation::apply_callouts(const CommandMessage& msg) {
         return false;
     }
     if (msg.issuer != kSystemPlayer) { // the game and its scripts only, never a client
-        events_.push_back(event::CommandRejected{msg.issuer, static_cast<std::uint8_t>(command.index()),
+        events_.push_back(event::CommandRejected{msg.issuer, static_cast<std::uint16_t>(command.index()),
                                                  "only the game may do this"});
         return true;
     }

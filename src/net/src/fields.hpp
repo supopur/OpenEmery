@@ -18,7 +18,7 @@ template <class A> sim::Response enum_max(A&, sim::Response) {
     return sim::Response::LightsAndSiren;
 }
 template <class A> sim::Action::Type enum_max(A&, sim::Action::Type) {
-    return sim::Action::Type::Scene;
+    return sim::Action::Type::Custom;
 }
 template <class A> sim::HoseSize enum_max(A&, sim::HoseSize) {
     return sim::HoseSize::D;
@@ -86,7 +86,7 @@ template <class A> void fields(A& a, sim::FleetUnit& u) {
     a(u.unit, u.owned, u.deployed, u.buy_price, u.sell_price);
 }
 template <class A> void fields(A& a, sim::Fleet& f) {
-    a(f.active, f.parking, f.units);
+    a(f.active, f.parking, f.units, f.unavailable);
 }
 
 template <class A> model::ConfigType enum_max(A&, model::ConfigType) {
@@ -108,7 +108,10 @@ template <class A> void fields(A& a, model::WidgetItem& i) {
 template <class A> void fields(A& a, model::Widget& w) {
     a(w.id, w.parent, w.kind, w.anchor, w.x, w.y, w.width, w.height, w.rows, w.visible, w.enabled,
       w.checked, w.value, w.selected, w.text, w.tooltip, w.icon, w.items, w.pause, w.target, w.at_x, w.at_y,
-      w.at_z);
+      w.at_z, w.max_length, w.color);
+}
+template <class A> void fields(A& a, model::KeyBinding& k) {
+    a(k.action, k.key, k.label);
 }
 
 // --- Script data -------------------------------------------------------------------
@@ -174,6 +177,12 @@ template <class A> void fields(A& a, sim::ActiveFreeplayEvent& e) {
 }
 template <class A> void fields(A& a, sim::FreeplayTask& t) {
     a(t.id, t.type, t.key, t.started, t.points, t.state, t.position, t.target);
+}
+template <class A> model::PlacedKind enum_max(A&, model::PlacedKind) {
+    return model::PlacedKind::Flames;
+}
+template <class A> void fields(A& a, sim::ScriptEffect& e) {
+    a(e.id, e.kind, e.tinted, e.object, e.position, e.color, e.size, e.strength);
 }
 template <class A> void fields(A& a, model::LookOverride& o) {
     a(o.param, o.from, o.to, o.weight_from, o.weight_to, o.start, o.seconds);
@@ -303,6 +312,11 @@ template <class A> void fields(A& a, sim::event::VehicleAtRest& e) {
 }
 template <class A> void fields(A& a, sim::event::VehicleDebris& e) {
     a(e.vehicle, e.point, e.out, e.strength);
+}
+
+// Never sent (write_snapshot leaves it out); the variant still needs it.
+template <class A> void fields(A& a, sim::event::DamageDone& e) {
+    a(e.object, e.attacker, e.amount, e.cause, e.zone, e.continuous, e.point);
 }
 
 // An event: the index of the alternative, then its members.

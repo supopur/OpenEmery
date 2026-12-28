@@ -188,11 +188,15 @@ bool read_roles(const Table& scene, SceneDef& def, const Warnings& warn) {
         role.at = *at;
         if (const Value* v = t->find("from")) {
             const auto from = name_of(v);
-            if (!from || (*from != "door" && *from != "vehicle")) {
-                warn("role '" + role.name + "': 'from' must be \"vehicle\" or \"door\"");
+            if (!from || (*from != "door" && *from != "vehicle" && *from != "object")) {
+                warn("role '" + role.name + "': 'from' must be \"object\", \"vehicle\" or \"door\"");
                 return false;
             }
             role.from_door = *from == "door";
+            if (role.from_door && def.on != model::SceneOn::Vehicle) {
+                warn("role '" + role.name + "': only a vehicle has a door to measure from");
+                return false;
+            }
         }
         def.roles.push_back(std::move(role));
     }
@@ -207,6 +211,10 @@ bool read_parts(const Table& scene, SceneDef& def, const Warnings& warn) {
     const auto* list = std::get_if<Array>(&value->data);
     if (!list) {
         warn("'parts' is not a list");
+        return false;
+    }
+    if (def.on != model::SceneOn::Vehicle && !list->empty()) {
+        warn("only a vehicle has parts to take off");
         return false;
     }
     const std::size_t count = limited(*list, model::kMaxSceneParts, "parts", warn);
@@ -414,15 +422,32 @@ std::optional<SceneDef> read_scene(const std::string& name, const Value& value, 
         warn("not a table");
         return std::nullopt;
     }
-    unknown_keys(*t, {"target", "roles", "parts", "phase"}, "the scene", warn);
+    unknown_keys(*t, {"on", "target", "roles", "parts", "phase"}, "the scene", warn);
+    SceneDef def;
+    def.name = name;
+    if (const Value* v = t->find("on")) {
+        constexpr std::pair<std::string_view, model::SceneOn> kKinds[] = {
+            {"vehicle", model::SceneOn::Vehicle},
+            {"person", model::SceneOn::Person},
+            {"object", model::SceneOn::Object},
+            {"house", model::SceneOn::House},
+        };
+        const auto text = name_of(v);
+        const auto* kind = std::find_if(std::begin(kKinds), std::end(kKinds),
+                                        [&](const auto& k) { return text && k.first == *text; });
+        if (kind == std::end(kKinds)) {
+            warn("'on' must be \"vehicle\", \"person\", \"object\" or \"house\"");
+            return std::nullopt;
+        }
+        def.on = kind->second;
+    }
+    // The older spelling, which only ever allowed a vehicle.
     if (const Value* v = t->find("target")) {
-        if (name_of(v) != "vehicle") {
-            warn("'target' must be \"vehicle\"");
+        if (name_of(v) != "vehicle" || def.on != model::SceneOn::Vehicle) {
+            warn("'target' must be \"vehicle\"; use 'on' for anything else");
             return std::nullopt;
         }
     }
-    SceneDef def;
-    def.name = name;
     if (!read_roles(*t, def, warn) || !read_parts(*t, def, warn) || !read_phases(*t, def, warn)) {
         return std::nullopt;
     }

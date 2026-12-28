@@ -66,7 +66,7 @@ std::vector<bridge::HandleItem> collect_actors(const char* name_filter, std::opt
     // the first actor of that name as its parking spot.
     if (!type_filter || *type_filter == ACTOR_VIRTUAL) {
         for (std::size_t i = 0; i < s->num_virtual_objects(); ++i) {
-            if (check_name && !bridge::equal_ci(s->virtual_object_name(i), name)) {
+            if (!s->virtual_object_alive(i) || (check_name && !bridge::equal_ci(s->virtual_object_name(i), name))) {
                 continue;
             }
             out.push_back({bridge::kArea, static_cast<std::uint32_t>(i + 1)});
@@ -74,7 +74,7 @@ std::vector<bridge::HandleItem> collect_actors(const char* name_filter, std::opt
     }
     if (!type_filter || *type_filter == ACTOR_SPAWNPOINT) {
         for (std::size_t i = 0; i < s->num_spawn_points(); ++i) {
-            if (check_name && !bridge::equal_ci(s->spawn_point_name(i), name)) {
+            if (!s->spawn_point_alive(i) || (check_name && !bridge::equal_ci(s->spawn_point_name(i), name))) {
                 continue;
             }
             out.push_back({bridge::kSpawn, static_cast<std::uint32_t>(i + 1)});
@@ -94,7 +94,7 @@ std::vector<bridge::HandleItem> collect_actors(const char* name_filter, std::opt
     if (!type_filter || *type_filter == ACTOR_PATH) {
         const auto& paths = s->paths();
         for (std::size_t i = 0; i < paths.size(); ++i) {
-            if (check_name && !bridge::equal_ci(paths[i].name, name)) {
+            if (paths[i].removed || (check_name && !bridge::equal_ci(paths[i].name, name))) {
                 continue;
             }
             out.push_back({bridge::kPath, static_cast<std::uint32_t>(i + 1)});

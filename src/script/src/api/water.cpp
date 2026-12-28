@@ -44,20 +44,19 @@ const sim::Hose* line(GameObject* person) {
     return h && h->size != sim::HoseSize::None ? h : nullptr;
 }
 } // namespace
-void Configure(GameObject* v, float litres, float foam, float flow, float pressure) {
+bool Configure(GameObject* v, float litres, float foam, float flow, float pressure) {
     const auto vid = id(v);
     auto* s = bridge::simulation();
     const auto* u = vid && s ? s->unit(vid) : nullptr;
     if (!u || tank(v))
-        return;
+        return false;
     auto c = order(Op::Configure, v);
     c.capacity = litres;
     c.foam = foam;
     c.flow = flow;
     c.pressure = pressure;
-    bridge::execute(c);
-    if (!tank(v))
-        return;
+    if (!bridge::try_execute(c) || !tank(v))
+        return false;
     for (const auto& child : u->children) {
         if (child.hose_size < 1 || child.hose_size > 3 || child.water_direction < 0 ||
             child.water_direction > 2)
@@ -67,8 +66,9 @@ void Configure(GameObject* v, float litres, float foam, float flow, float pressu
         c.size = static_cast<sim::HoseSize>(child.hose_size);
         c.direction = static_cast<sim::PortDirection>(child.water_direction);
         c.position = child.position;
-        bridge::execute(c);
+        bridge::execute(c); // a port the engine refuses does not undo the tank
     }
+    return true;
 }
 float Litres(GameObject* v) {
     return tank(v) ? tank(v)->litres : 0;
@@ -103,61 +103,64 @@ float PortFlow(GameObject* v, int i) {
 float PortPressure(GameObject* v, int i) {
     return port(v, i) ? port(v, i)->pressure : 0;
 }
-void SetValve(GameObject* v, int i, bool open) {
+bool SetValve(GameObject* v, int i, bool open) {
     auto c = order(Op::Valve, v);
     c.port = i;
     c.open = open;
-    bridge::execute(c);
+    return bridge::try_execute(c);
 }
-void Operate(GameObject* person, GameObject* v, int marker, const char* animation) {
+bool Operate(GameObject* person, GameObject* v, int marker, const char* animation) {
     if (!id(v) || marker < 0 || marker >= OEMarkers::Count(v))
-        return;
+        return false;
     auto position = OEMarkers::Position(v, marker);
     auto forward = OEMarkers::Forward(v, marker);
     auto c = order(Op::Operate, v, person);
     c.position = bridge::vec_from_legacy(position);
     c.heading = std::atan2(forward.y, forward.x);
     c.name = animation ? animation : "";
-    bridge::execute(c);
+    return bridge::try_execute(c);
 }
 bool HasOutlet(GameObject* p, GameObject* v, const char* size) {
     auto* s = bridge::simulation();
     return s && s->water_outlet(id(v), id(p), size_of(size)) >= 0;
 }
-void Connect(GameObject* p, GameObject* v, const char* size, float length, float flow, int color,
+bool Connect(GameObject* p, GameObject* v, const char* size, float length, float flow, int color,
              float seconds) {
     auto c = order(Op::Connect, v, p);
     c.size = size_of(size);
-    c.port = bridge::simulation()->water_outlet(c.vehicle, c.person, c.size);
+    const auto* sim = bridge::simulation();
+    if (!sim)
+        return false;
+    c.port = sim->water_outlet(c.vehicle, c.person, c.size);
     c.length = length;
     c.flow = flow;
     c.color = static_cast<unsigned>(color);
     c.seconds = seconds;
-    bridge::execute(c);
+    return bridge::try_execute(c);
 }
 bool Connected(GameObject* p) {
     return line(p) != nullptr;
 }
-void Disconnect(GameObject* p) {
+bool Disconnect(GameObject* p) {
     auto* h = line(p);
     if (!h)
-        return;
+        return false;
     auto c = order(Op::Disconnect, nullptr, p);
     c.vehicle = h->source;
     c.port = h->connector;
     c.seconds = h->coupling_seconds;
-    bridge::execute(c);
+    return bridge::try_execute(c);
 }
-void SetNozzle(GameObject* p, float pressure, float spread, bool automatic) {
+bool SetNozzle(GameObject* p, float pressure, float spread, bool automatic) {
     auto* h = line(p);
-    if (!h)
-        return;
+    if (!h || !std::isfinite(pressure) || !std::isfinite(spread))
+        return false;
     auto c = order(Op::Nozzle, nullptr, p);
     c.vehicle = h->source;
     c.pressure = pressure;
     c.spread = spread;
     c.automatic = automatic;
-    bridge::execute(c);
+    return bridge::try_execute(c);
 }
 float NozzlePressure(GameObject* p) {
     const auto* h = line(p);
@@ -171,31 +174,31 @@ bool AutomaticNozzle(GameObject* p) {
     const auto* h = line(p);
     return h && h->nozzle.automatic;
 }
-void Refill(GameObject* v) {
-    bridge::execute(order(Op::Refill, v));
+bool Refill(GameObject* v) {
+    return bridge::try_execute(order(Op::Refill, v));
 }
 
-void Supply(GameObject* v, float capacity, float foam, float rating, float bar, int type) {
+bool Supply(GameObject* v, float capacity, float foam, float rating, float bar, int type) {
     auto c = order(Op::Supply, v);
     c.capacity = capacity;
     c.foam = foam;
     c.flow = rating;
     c.pressure = bar;
     c.port = type;
-    bridge::execute(c);
+    return bridge::try_execute(c);
 }
-void RunPump(GameObject* v, GameObject* attendant, bool enabled, float feed) {
+bool RunPump(GameObject* v, GameObject* attendant, bool enabled, float feed) {
     auto c = order(Op::RunPump, v, attendant);
-    if (enabled && attendant && !c.person) return;
+    if (enabled && attendant && !c.person) return false;
     c.open = enabled;
     c.flow = feed;
-    bridge::execute(c);
+    return bridge::try_execute(c);
 }
-void SetLevels(GameObject* v, float water, float foam) {
+bool SetLevels(GameObject* v, float water, float foam) {
     auto c = order(Op::SetLevels, v);
     c.capacity = water;
     c.foam = foam;
-    bridge::execute(c);
+    return bridge::try_execute(c);
 }
 static const sim::SupplyNode* node(GameObject* v) {
     auto* s = bridge::simulation();
@@ -214,19 +217,21 @@ bool Feed(GameObject* v, GameObject* receiver, float flow) {
     bridge::execute(c);
     return before != sim->water_network().feed_revision;
 }
-void Stream(GameObject* v, GameObject* outlet, int type, float flow, float mixture, bool classB) {
+bool Stream(GameObject* v, GameObject* outlet, int type, float flow, float mixture, bool classB) {
     auto c = order(Op::Stream, v, outlet);
     c.port = type;
     c.flow = flow;
     c.foam = mixture;
     c.open = classB;
-    bridge::execute(c);
+    if (!c.person) // no outlet: a stream of nobody
+        return false;
+    return bridge::try_execute(c);
 }
-void Unlink(GameObject* v, GameObject* other) {
-    bridge::execute(order(Op::Unlink, v, other));
+bool Unlink(GameObject* v, GameObject* other) {
+    return bridge::try_execute(order(Op::Unlink, v, other));
 }
-void RemoveSupply(GameObject* v) {
-    bridge::execute(order(Op::RemoveSupply, v));
+bool RemoveSupply(GameObject* v) {
+    return bridge::try_execute(order(Op::RemoveSupply, v));
 }
 float Foam(GameObject* v) {
     return tank(v) ? tank(v)->foam : 0;

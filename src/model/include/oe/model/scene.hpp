@@ -1,5 +1,6 @@
 #pragma once
-// Joint scenes: several people working on a vehicle in step (docs/sim.md "Joint scenes"). Read
+// Joint scenes: several people working on a vehicle, person, object or house in step
+// (docs/sim.md "Joint scenes"). Read
 // from a mod's `OpenEmery/scenes.toml` by codec/native, run by the sim, drawn by the client.
 
 #include "oe/core/math.hpp"
@@ -21,8 +22,8 @@ inline constexpr float kMinSceneSeconds = 0.1f;
 inline constexpr float kMaxSceneSeconds = 120.0f;
 inline constexpr float kMaxSceneOffset = 2000.0f; // world units, each component
 
-// Positions and offsets are relative to the vehicle: x forward, z up, and
-// - anchored at the vehicle: y left, from the vehicle's origin;
+// Positions and offsets are relative to the object worked on: x forward along its heading, z up, and
+// - anchored at the object: y left, from its origin;
 // - anchored at the door: y outward, away from the vehicle's side (so a file fits a door on
 //   either side), from the door's position.
 struct SceneRole {
@@ -69,8 +70,17 @@ struct ScenePhase {
     bool operator==(const ScenePhase&) const = default;
 };
 
+// What a scene works on.
+enum class SceneOn : std::uint8_t {
+    Vehicle,
+    Person, // alive and staying where it is
+    Object,
+    House,  // open or not
+};
+
 struct SceneDef {
     std::string name;
+    SceneOn on = SceneOn::Vehicle; // parts and door anchors are for vehicles only
     std::vector<SceneRole> roles; // 1 to kMaxSceneRoles
     std::vector<ScenePart> parts; // 0 to kMaxSceneParts
     std::vector<ScenePhase> phases; // 1 to kMaxScenePhases, run in order

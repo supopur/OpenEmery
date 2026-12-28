@@ -27,14 +27,16 @@ bool free_to_run(const Mover& m) {
 } // namespace
 
 std::optional<std::uint32_t> Simulation::find_path_index(const std::string& name, std::uint32_t id) const {
+    // A path still being made (one point) cannot be followed yet.
+    const auto usable = [&](const MapPath& p) { return !p.removed && (!p.made || p.points.size() >= 2); };
     if (id != 0) {
-        return id <= paths_.size() ? std::optional{id - 1} : std::nullopt;
+        return id <= paths_.size() && usable(paths_[id - 1]) ? std::optional{id - 1} : std::nullopt;
     }
     if (name.empty()) {
         return std::nullopt;
     }
     for (std::uint32_t i = 0; i < paths_.size(); ++i) {
-        if (same_command_name(paths_[i].name, name)) {
+        if (usable(paths_[i]) && same_command_name(paths_[i].name, name)) {
             return i;
         }
     }

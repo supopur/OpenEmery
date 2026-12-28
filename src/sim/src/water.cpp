@@ -80,72 +80,74 @@ void Simulation::release_port(const Hose& h) {
     p.holder = {};
     world_.events().raise({"HoseDisconnected", h.source, h.holder, h.connector, 0, 0, p.name, 0});
 }
-void Simulation::water_order(const cmd::WaterOrder& c) {
+bool Simulation::water_order(const cmd::WaterOrder& c) {
     if (c.operation >= Operation::Supply) {
-        supply_order(c);
-        return;
+        return supply_order(c);
     }
     const auto id = c.vehicle;
     if (supply_.nodes.contains(id))
-        return;
+        return false;
     auto* v = world_.mover(id);
     if (!v || !v->vehicle_like() || !may_command(c.player, id))
-        return;
+        return false;
     if (c.operation == Operation::Configure) {
         if (water_tank(id) || !(c.capacity > 0 && c.foam >= 0 && c.flow > 0 && c.pressure > 0))
-            return;
+            return false;
         auto& t = water_tanks_[id];
         t.vehicle = id;
         t.capacity = t.litres = c.capacity;
         t.foam_capacity = t.foam = c.foam;
         t.rated_flow = c.flow;
         t.pressure = c.pressure;
-        return;
+        return true;
     }
     if (!water_tank(id))
-        return;
+        return false;
     auto& t = water_tanks_.at(id);
     if (c.operation == Operation::AddPort) {
         if (c.name.empty() || c.size == HoseSize::None ||
             std::ranges::any_of(t.ports, [&](auto& p) { return p.name == c.name; }))
-            return;
+            return false;
         t.ports.push_back({c.name, c.position, c.size, c.direction});
-        return;
+        return true;
     }
     if (c.operation == Operation::Refill) {
         if (!t.attendant && !hose_at(id) && v->speed == 0) {
             t.litres = t.capacity;
             t.foam = t.foam_capacity;
             world_.events().raise({"TankRefilled", id, {}, 0, 0, t.litres, {}, 0});
+            return true;
         }
-        return;
+        return false;
     }
     if (c.operation == Operation::Valve) {
         if (c.port < 0 || static_cast<size_t>(c.port) >= t.ports.size())
-            return;
+            return false;
         auto& p = t.ports[c.port];
         if (p.open == c.open)
-            return;
+            return true;
         p.open = c.open;
         world_.events().raise({"ValveChanged", id, p.holder, c.port, c.open, 0, p.name, 0});
-        return;
+        return true;
     }
     auto* m = world_.mover(c.person);
     if (!m || !may_command(c.player, c.person) || !fit(persons_.find(c.person)) || m->vehicle || m->house ||
         v->speed != 0)
-        return;
+        return false;
     if (c.operation == Operation::Nozzle) {
+        bool found = false;
         for (auto& h : hoses_)
             if (h.source == id && h.holder == c.person && h.size != HoseSize::None) {
                 h.nozzle.bar = std::clamp(c.pressure, 1.f, nominal_bar);
                 h.nozzle.spread = std::clamp(c.spread, 0.f, maximum_spread);
                 h.nozzle.automatic = c.automatic;
+                found = true;
             }
-        return;
+        return found;
     }
     check_water_jobs();
     if (water_jobs_.contains(c.person))
-        return;
+        return false;
     Action a{};
     a.type = job_type(c.operation);
     a.other = id;
@@ -153,23 +155,23 @@ void Simulation::water_order(const cmd::WaterOrder& c) {
     a.target = c.position;
     if (c.operation == Operation::Operate) {
         if (std::ranges::any_of(aerials_, [&](const auto& rig) { return rig.second.attendant == c.person; }))
-            return;
+            return false;
         if (t.attendant || std::ranges::any_of(water_jobs_, [&](auto& j) {
                 return j.second.vehicle == id && j.second.operation == Operation::Operate;
             }))
-            return;
+            return false;
         a.path = animation_index(c.name);
     } else {
         if (c.port < 0 || static_cast<size_t>(c.port) >= t.ports.size())
-            return;
+            return false;
         auto& p = t.ports[c.port];
         if (c.operation == Operation::Connect) {
             if (!(m->equipment & model::kEquipFireHose) || hose_of(c.person) ||
                 !(c.length > 0 && c.flow > 0) || water_outlet(id, c.person, c.size) != c.port)
-                return;
+                return false;
             p.pending = c.person;
         } else if (c.operation != Operation::Disconnect || p.holder != c.person)
-            return;
+            return false;
         auto local = p.local;
         local.z = 0;
         local.y = std::copysign(std::max(std::abs(local.y), v->params.width / 2) +
@@ -183,6 +185,7 @@ void Simulation::water_order(const cmd::WaterOrder& c) {
     if (job.player == kSystemPlayer && world_.owner(m->slot) != kNoPlayer)
         job.player = world_.owner(m->slot);
     push_action(c.person, a, ActionInsert::Append);
+    return true;
 }
 void Simulation::clear_water_job(ObjectId person) {
     auto node = water_jobs_.extract(person);
@@ -524,15 +527,15 @@ void Simulation::monitor_work() {
                                  {r.monitor_flow, tank->pressure, 0, false}});
     }
 }
-void Simulation::supply_order(const cmd::WaterOrder& c) {
+bool Simulation::supply_order(const cmd::WaterOrder& c) {
     const auto id = c.vehicle;
     if (!may_command(c.player, id) || !std::isfinite(c.flow) || !std::isfinite(c.capacity) ||
         !std::isfinite(c.foam) || !std::isfinite(c.pressure))
-        return;
+        return false;
     // Bound script inputs before adding flows or converting to per-minute rates.
     constexpr float max_rating = 1.e9f;
     if (c.flow > max_rating || c.pressure > max_rating || c.foam > max_rating || c.capacity > max_rating)
-        return;
+        return false;
     const auto within = [&](ObjectId other, float reach) {
         if (!world_.exists(other)) return false;
         const auto a = world_.slot(id), b = world_.slot(other);
@@ -543,7 +546,7 @@ void Simulation::supply_order(const cmd::WaterOrder& c) {
     if (c.operation == Operation::Supply) {
         if (water_tank(id) || c.capacity < 0 || c.foam < 0 || c.flow <= 0 || c.pressure <= 0 ||
             c.port < 0 || c.port > 2)
-            return;
+            return false;
         auto& t = water_tanks_[id];
         t.vehicle = id;
         t.capacity = t.litres = c.capacity;
@@ -553,10 +556,10 @@ void Simulation::supply_order(const cmd::WaterOrder& c) {
         auto& n = supply_.nodes[id];
         n.type = static_cast<SupplyType>(c.port);
         n.enabled = n.type != SupplyType::Pump;
-        return;
+        return true;
     }
     if (!supply_.nodes.contains(id))
-        return;
+        return false;
     auto& t = water_tanks_.at(id);
     auto& n = supply_.nodes.at(id);
     switch (c.operation) {
@@ -565,7 +568,7 @@ void Simulation::supply_order(const cmd::WaterOrder& c) {
             (!may_command(c.player, c.person) || !fit(persons_.find(c.person)) ||
              !within(c.person, world_.radius_xy(world_.slot(id)) +
                                working_distance_m / fire_.params().metres_per_unit)))
-            return;
+            return false;
         n.enabled = c.open;
         n.feed = c.open ? std::max(0.f, c.flow) : 0;
         if (c.open && c.person && c.person != t.attendant)
@@ -580,9 +583,7 @@ void Simulation::supply_order(const cmd::WaterOrder& c) {
         n.water_error = n.foam_error = 0;
         break;
     case Operation::Feed:
-        if (within(c.person, hose_length()))
-            supply_.link(id, c.person, c.flow);
-        break;
+        return within(c.person, hose_length()) && supply_.link(id, c.person, c.flow);
     case Operation::Stream:
         if (c.port >= 1 && c.port <= 3 && c.flow > 0 && c.foam >= 0 && c.foam <= 1) {
             auto& stream = supply_.streams[c.person];
@@ -592,8 +593,9 @@ void Simulation::supply_order(const cmd::WaterOrder& c) {
             stream.rating = c.flow;
             stream.mixture = c.foam / (1.f + c.foam); // concentrate per litre of water to solution fraction
             stream.class_b = c.open;
+            return true;
         }
-        break;
+        return false;
     case Operation::Unlink:
         supply_.unlink(id, c.person);
         break;
@@ -602,8 +604,9 @@ void Simulation::supply_order(const cmd::WaterOrder& c) {
         water_tanks_.erase(id);
         break;
     default:
-        break;
+        return false;
     }
+    return true;
 }
 
 bool Simulation::supply_attack(Mover& m, Action& a, bool walking) {

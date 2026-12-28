@@ -172,6 +172,8 @@ class Weather {
     std::uint32_t height() const { return height_; }
     float cell() const { return cell_; }
     const WeatherParams& params() const { return params_; }
+    // New rates at run time (cmd::SetRule). The grid's size and slicing stay as init() made them.
+    void set_params(const WeatherParams& settings) { params_ = settings; }
 
   private:
     std::size_t cell_of(float x, float y) const {

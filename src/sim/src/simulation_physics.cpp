@@ -17,7 +17,7 @@ bool Simulation::apply_physics(const CommandMessage& msg) {
                 // Physics is the game's own business (scripts), not a player's order.
                 if (msg.issuer != kSystemPlayer) {
                     events_.push_back(event::CommandRejected{
-                        msg.issuer, static_cast<std::uint8_t>(msg.command.index()), "physics is for scripts"});
+                        msg.issuer, static_cast<std::uint16_t>(msg.command.index()), "physics is for scripts"});
                     return true;
                 }
                 bool ok = false;
@@ -31,7 +31,7 @@ bool Simulation::apply_physics(const CommandMessage& msg) {
                 }
                 if (!ok) {
                     events_.push_back(event::CommandRejected{
-                        msg.issuer, static_cast<std::uint8_t>(msg.command.index()), "no such object or body"});
+                        msg.issuer, static_cast<std::uint16_t>(msg.command.index()), "no such object or body"});
                 }
                 return true;
             }

@@ -38,6 +38,7 @@ constexpr float kProgressWidth = 140, kProgressHeight = 10;
 constexpr float kRow = 18;       // a list row
 constexpr float kListMin = 150;
 constexpr float kArrow = 16;     // a list's scroll arrows
+constexpr float kFieldWidth = 160; // a text field
 constexpr float kImageMax = 256; // an image without a size is cut to this
 constexpr float kTooltipWidth = 260;
 constexpr float kLabelHeight = 18, kLabelIcon = 14; // a world label
@@ -108,6 +109,11 @@ void ScriptUi::measure(int i) {
     float width = 0, height = 0;
     switch (w.kind) {
     case WidgetKind::Dialog: // a mod's own window: apply_dialog draws it
+    case WidgetKind::MapMarker: // on the minimap (ui::Hud)
+        break;
+    case WidgetKind::TextInput:
+        width = kFieldWidth;
+        height = kButtonHeight;
         break;
     case WidgetKind::Panel:
     case WidgetKind::Column: {
@@ -250,7 +256,7 @@ void ScriptUi::layout(float width, float height) {
                 continue;
             }
         } else if (w.kind != WidgetKind::Panel && w.kind != WidgetKind::WorldLabel) {
-            continue;
+            continue; // dialogs and map markers are not laid out here
         }
         const int i = static_cast<int>(nodes_.size());
         Node n;
@@ -462,6 +468,7 @@ void ScriptUi::update(const std::shared_ptr<const model::ScriptUiView>& view, co
     update_dialogs(input, out);
     if (nodes_.empty()) {
         held_widget_ = 0;
+        focus_ = 0;
         captures_ = over_dialog_;
         return;
     }
@@ -490,6 +497,8 @@ void ScriptUi::update(const std::shared_ptr<const model::ScriptUiView>& view, co
             first = first_row(n);
         }
     }
+
+    update_field(input, out);
 
     // A press holds an element; letting go over the same one does it.
     if (input.left_pressed && hover_.node >= 0 && !through) {
@@ -524,6 +533,62 @@ void ScriptUi::update(const std::shared_ptr<const model::ScriptUiView>& view, co
         held_widget_ = 0;
     }
     captures_ = (hover_.node >= 0 && !through) || held_widget_ != 0 || fullscreen_ >= 0 || over_dialog_;
+}
+
+void ScriptUi::commit_field(std::vector<ScriptUiEvent>& out) {
+    if (focus_ != 0 && edit_.text() != focus_start_) {
+        out.push_back({focus_, model::UiInputKind::Text, 0, edit_.text()});
+    }
+    focus_ = 0;
+}
+
+void ScriptUi::update_field(const HudInput& input, std::vector<ScriptUiEvent>& out) {
+    const auto start = [&](const Widget& w) {
+        focus_start_ = w.text;
+        edit_.reset(w.text, static_cast<std::size_t>(std::max(w.max_length, 0)), model::kMaxWidgetText);
+    };
+    if (focus_ != 0) {
+        const Node* field = nullptr;
+        for (const Node& n : nodes_) {
+            if (n.widget->id == focus_ && n.enabled) {
+                field = &n;
+            }
+        }
+        if (!field) {
+            focus_ = 0; // hidden, disabled or gone: nothing is sent
+        } else if (field->widget->text != focus_start_) {
+            start(*field->widget); // a script changed it
+        }
+    }
+    for (const model::TextInputEvent& event : input.typed) {
+        if (focus_ == 0) {
+            break;
+        }
+        if (event.kind == model::TextInputEvent::Kind::Commit) {
+            commit_field(out);
+        } else if (event.kind == model::TextInputEvent::Kind::Cancel) {
+            focus_ = 0;
+        } else {
+            edit_.apply(event);
+        }
+    }
+    if (!input.left_pressed && !input.right_pressed) {
+        return;
+    }
+    const Node* target = nullptr;
+    if (input.left_pressed && hover_.node >= 0 && !hover_.close) {
+        const Node& n = nodes_[static_cast<std::size_t>(hover_.node)];
+        if (n.widget->kind == WidgetKind::TextInput && n.enabled) {
+            target = &n;
+        }
+    }
+    if (focus_ != 0 && (!target || target->widget->id != focus_)) {
+        commit_field(out); // focus lost
+    }
+    if (target && focus_ == 0) {
+        focus_ = target->widget->id;
+        start(*target->widget);
+    }
 }
 
 UiRect ScriptUi::to_screen(const UiRect& r) const {
@@ -585,7 +650,22 @@ void ScriptUi::draw_node(render::UiDrawList& list, int i) const {
     const UiRect& r = n.rect;
     switch (w.kind) {
     case WidgetKind::Dialog: // a mod's own window: apply_dialog draws it
+    case WidgetKind::MapMarker: // on the minimap (ui::Hud)
         break;
+    case WidgetKind::TextInput: {
+        const bool focused = focus_ == w.id;
+        draw_box(list, r, kList, focused || (hovered && n.enabled) ? kText : kBorder);
+        const std::string& shown = focused ? edit_.text() : w.text; // typed text, not a string table id
+        const float room = r.width() - 8;
+        const float caret = focused ? text_width_of(shown.substr(0, edit_.caret())) : 0.0f;
+        const float left = r.x0 + 4 - std::max(0.0f, caret - room + 1);
+        const UiRect line{left, r.y0, left + text_width_of(shown) + 8, r.y1};
+        render::draw_text(list, shown, to_screen(line), style(color), to_screen({r.x0 + 4, r.y0, r.x1 - 4, r.y1}));
+        if (focused) {
+            draw_box(list, {left + caret, r.y0 + 4, left + caret + 1, r.y1 - 4}, kText);
+        }
+        break;
+    }
     case WidgetKind::Panel:
         if (is_strip(w)) {
             break; // only its elements
@@ -618,7 +698,7 @@ void ScriptUi::draw_node(render::UiDrawList& list, int i) const {
     case WidgetKind::Column:
         break;
     case WidgetKind::Label:
-        draw_label(list, text(w.text), r, color);
+        draw_label(list, text(w.text), r, w.color != 0 && n.enabled ? w.color : color);
         break;
     case WidgetKind::Button: {
         const int state = !n.enabled ? 3 : (held || w.checked) ? 2 : hovered ? 1 : 0; // a shown tab is pressed
@@ -660,11 +740,12 @@ void ScriptUi::draw_node(render::UiDrawList& list, int i) const {
     case WidgetKind::Progress: {
         draw_box(list, r, kBarBack, kBorder);
         const float fraction = std::clamp(w.value, 0.0f, 1.0f);
+        const std::uint32_t fill = w.color != 0 ? w.color : kBarFill;
         if (fraction > 0 && r.height() > r.width()) {
             const float top = r.y1 - 1 - (r.height() - 2) * fraction;
-            draw_box(list, {r.x0 + 1, top, r.x1 - 1, r.y1 - 1}, kBarFill);
+            draw_box(list, {r.x0 + 1, top, r.x1 - 1, r.y1 - 1}, fill);
         } else if (fraction > 0) {
-            draw_box(list, {r.x0 + 1, r.y0 + 1, r.x0 + 1 + (r.width() - 2) * fraction, r.y1 - 1}, kBarFill);
+            draw_box(list, {r.x0 + 1, r.y0 + 1, r.x0 + 1 + (r.width() - 2) * fraction, r.y1 - 1}, fill);
         }
         break;
     }

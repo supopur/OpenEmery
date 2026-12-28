@@ -1,0 +1,35 @@
+{
+  "note": "OpenEmery extensions to the script API: areas, paths and spawners made while the game runs (docs/modding/openemery-api.md, docs/sim.md). Scripts that also run in the original guard calls with #ifdef OPENEMERY.",
+  "scopes": [
+    {
+      "kind": "namespace",
+      "name": "OEMap",
+      "functions": [
+        {"name": "CreateCircle", "returns": "bool", "params": [{"type": "const char*", "default": null}, {"type": "const Vector&", "default": null}, {"type": "float", "default": null}]},
+        {"name": "CreateBox", "returns": "bool", "params": [{"type": "const char*", "default": null}, {"type": "const Vector&", "default": null}, {"type": "const Vector&", "default": null}]},
+        {"name": "RemoveArea", "returns": "bool", "params": [{"type": "const char*", "default": null}]},
+        {"name": "HasArea", "returns": "bool", "params": [{"type": "const char*", "default": null}]},
+        {"name": "SetAreaTerrain", "returns": "bool", "params": [{"type": "const char*", "default": null}, {"type": "const char*", "default": null}]},
+        {"name": "GetAreaTerrain", "returns": "const char*", "params": [{"type": "const char*", "default": null}]},
+        {"name": "CreatePath", "returns": "bool", "params": [{"type": "const char*", "default": null}]},
+        {"name": "AddPathPoint", "returns": "bool", "params": [{"type": "const char*", "default": null}, {"type": "const Vector&", "default": null}]},
+        {"name": "SetPathLoop", "returns": "bool", "params": [{"type": "const char*", "default": null}, {"type": "bool", "default": null}]},
+        {"name": "RemovePath", "returns": "bool", "params": [{"type": "const char*", "default": null}]},
+        {"name": "HasPath", "returns": "bool", "params": [{"type": "const char*", "default": null}]},
+        {"name": "IsPathLoop", "returns": "bool", "params": [{"type": "const char*", "default": null}]},
+        {"name": "GetPathPointCount", "returns": "int", "params": [{"type": "const char*", "default": null}]},
+        {"name": "CreateSpawner", "returns": "bool", "params": [{"type": "const char*", "default": null}, {"type": "const char*", "default": null}, {"type": "float", "default": "10.0f"}, {"type": "int", "default": "1"}]},
+        {"name": "AddSpawnPrototype", "returns": "bool", "params": [{"type": "const char*", "default": null}, {"type": "const char*", "default": null}, {"type": "float", "default": "1.0f"}]},
+        {"name": "SetSpawnerEnabled", "returns": "bool", "params": [{"type": "const char*", "default": null}, {"type": "bool", "default": null}]},
+        {"name": "SetSpawnerInterval", "returns": "bool", "params": [{"type": "const char*", "default": null}, {"type": "float", "default": null}]},
+        {"name": "SetSpawnerLimit", "returns": "bool", "params": [{"type": "const char*", "default": null}, {"type": "int", "default": null}]},
+        {"name": "RemoveSpawner", "returns": "bool", "params": [{"type": "const char*", "default": null}]},
+        {"name": "HasSpawner", "returns": "bool", "params": [{"type": "const char*", "default": null}]},
+        {"name": "IsSpawnerEnabled", "returns": "bool", "params": [{"type": "const char*", "default": null}]},
+        {"name": "GetSpawnerInterval", "returns": "float", "params": [{"type": "const char*", "default": null}]},
+        {"name": "GetSpawnerLimit", "returns": "int", "params": [{"type": "const char*", "default": null}]},
+        {"name": "GetSpawnerPath", "returns": "const char*", "params": [{"type": "const char*", "default": null}]}
+      ]
+    }
+  ]
+}

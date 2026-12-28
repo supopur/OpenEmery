@@ -110,7 +110,7 @@ PathList::PathList(const char* name)
     const auto& paths = s->paths();
     for (std::size_t i = 0; i < paths.size(); ++i)
     {
-        if (bridge::equal_ci(paths[i].name, name))
+        if (!paths[i].removed && bridge::equal_ci(paths[i].name, name))
         {
             items.push_back({bridge::kPath, static_cast<std::uint32_t>(i + 1)});
         }

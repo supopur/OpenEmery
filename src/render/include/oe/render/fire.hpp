@@ -236,6 +236,7 @@ struct FireLight {
     Vec3 color; // linear, times intensity (for the light list)
     float range = 1000;
     float score = 0;
+    bool placed = false; // a script's light (model::PlacedEffect): never merged, its colour is exact
 };
 
 class FireEffects {
@@ -309,6 +310,7 @@ class FireEffects {
     void add_vent(const model::FireEmitter& f, const FireView& view, std::uint32_t group);
     void add_stream(const model::AgentStream& s, const FireView& view, std::uint32_t group);
     void add_burst(const Burst& b, const FireView& view, double time, std::uint32_t group);
+    void add_placed(const model::PlacedEffect& p, const FireView& view, std::uint32_t group);
     void add_scorch(const Scorch& s, const FireView& view, std::uint32_t group);
     void add_mark(std::uint32_t seed, Vec3 position, float radius, Vec3 color, float alpha, const FireView& view,
                   std::uint32_t group);

@@ -3,6 +3,128 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-184 — 2026-12-28 — OEHook: a mod is asked before the engine decides
+
+Supersedes the rejection in D-100 of handlers at the moment of the change, for this one narrow
+kind of handler; events stay as D-100 has them. A script can refuse or change six engine
+decisions: damage, collapse, catching fire, arrest, attacking unprompted and a player's order
+([sim.md](sim.md) "Hooks"). D-100's two objections are met by rules:
+
+- **Half a tick is visible**, but only to read. Every command is refused in one place
+  (`command_box.cpp`) except those that touch nothing the engine walks: OEData values,
+  `OEEvent::Raise` (queued) and timers. Script writes that are no commands (vehicle parking,
+  floor placement, camera owner, current command, map loading, navigator, video and tutorial
+  state) are refused or go to a copy.
+- **The tick cannot be changed under the engine's feet**, and the interpreter is never entered
+  twice: what a command changes asks no hook, and a hook is skipped if a script is running.
+- **Every call is on the simulation thread.** The fire and person systems update serially.
+- **Failure is safe:** error, missing function or more than 100 ms gives the normal decision;
+  3 failures in a row remove the hook.
+- **Cost:** nothing registered is one test per decision, and no behaviour changes. Continuous
+  losses and denials are remembered for a second, so a script is not called every tick.
+
+**Rejected:** answering through OEEvent (too late); letting hooks send commands to a queue
+(order and results would be unclear; `OETimer` and `OEEvent::Raise` already do this); asking
+about damage a script orders (hooks would nest, and the script can decide itself); a hook for
+freeplay incident attacks (they are the incident, not a unit's choice).
+
+## D-183 — 2026-12-28 — Native setters answer, `OE::HasFeature`, units written down
+
+Setters of `OEWater`, `OEAerial`, `OELights`, `OEPolice`, `OETags` and `OEData` return `bool`, so a
+script sees a refusal. `OE::HasFeature` answers from the generated function table; `OE::ApiVersion`
+goes up only on breaking changes. **Why:** a mod could not tell that an order did nothing, or
+whether a build has a function. The namespace is `OE`, as the Core bundle plan names it (`OECore`
+is the bundle's). The different lengths of a world unit (50, 62.5, 65, 100 to a metre) are only
+documented: changing them would change play without a measurement to calibrate against.
+Rejected: a hand-written feature list (goes out of date), error strings instead of `bool`.
+
+## D-182 — 2026-12-28 — Scripts change money and the fleet, and keep values between games
+
+`OEEconomy` reads and changes money, the fleet (owned, prices, units out of service) and ends free
+play; `OEProfile` keeps int, float, bool and string values per mod in the host's preferences
+folder ([sim.md](sim.md) "Economy and profile"). The simulation holds the values
+(`DataScope::Profile`); only the server touches files, atomically and off the tick. The mod is the
+folder of the running script's file, so a mod cannot write another's values by choosing a key.
+Today's prices and rules stay until a script changes them. **Rejected:** saving in the mod's folder
+(mods are read-only, and may be packs); one file for all mods (one broken write loses all); taking
+the mod from the key only (collisions); file access in the simulation; save games (still open).
+
+## D-181 — 2026-12-28 — Scripts get typed text, bound keys and minimap markers
+
+`OEUI::TextInput` sends only the committed line, `OEInput` only the name of a bound action, and both
+are checked by the server. Keys the engine uses cannot be bound without Ctrl or Alt, and a player's
+own key map wins over a plain binding. **Why:** mods need names and hotkeys without ever seeing raw
+keys, and a mod must not silently take the camera or group keys. Rejected: sending key events to
+scripts (a key logger in multiplayer), letting a binding override game keys, and a per-player
+rebinding screen (later).
+
+## D-180 — 2026-12-28 — Mods have actions of their own, and scenes work on any object
+
+`OEAction::Push` puts a named action in a unit's queue: walk within reach, turn, work with a clip, and tell the mod's
+callback how it ended. How it ended is decided from the simulation's own record against the queue at the end of each
+tick, so every way of losing a queue entry (orders, clearing, injury, removal, a mission skipping it) gives exactly one
+`CANCELLED` without a hook at each of those places. Joint scenes take `on = "person"`, `"object"` or `"house"`
+besides vehicles; parts to take off and places measured from a door stay vehicle-only, since only vehicles are drawn
+with parts missing. **Rejected:** building the action from `Move`, `TurnTo` and `Wait` entries (the mod's action could
+not be counted, named or cancelled as one); callbacks from inside the queue (a callback that changes the queue would
+change it while it is being walked).
+
+## D-179 — 2026-12-28 — Scripts place effects and lights; looks only
+
+`OEEffect` puts smoke, steam, dust, sparks, flames and point lights at a point or on an object
+([modding/openemery-api.md](modding/openemery-api.md), [sim.md](sim.md) "Script effects"). The
+simulation keeps up to 256 and ends them by time or object; nothing in it reacts to them. They are
+drawn by the fire's particles and lights, so the fire quality setting applies, `Off` included.
+**Why:** the original's particle calls and `Game::PlayEmitter` are stubs, and mods had no way to show
+smoke, sparks or a light. **Rejected:** making the stubbed calls work (their behaviour is not known);
+a separate renderer or shader; flames that ignite (that is `OEFire`); tinting light colours.
+
+## D-178 — 2026-12-28 — Areas, paths and spawners made at run time join the map's lists
+
+`OEMap` adds to the lists the map fills, so every lookup by name works for both. Entries are never
+erased, since other code keeps indices: removed ones are dead for good. A made area's terrain is a
+layer over the grid and the navigation mesh, so removing it restores the ground however the map's
+areas changed meanwhile. Rejected: a second set of lists (every by-name lookup twice) and
+restoring a saved copy of the cells (wrong once anything else changed them).
+
+## D-177 — 2026-12-28 — Road closures and signal control are engine state that mods command
+
+`OETraffic` closes road graph edges for traffic, players' units or both, holds junction phases and switches lights
+to all red or off (sim.md "Closures and signals"). Path traffic reuses the traffic advisor's turn-back. **Why:** mods
+want police cordons and green waves, and the engine already owns routing and lights. **Rejected:** closures through
+the area grid (it blocks everyone and follows cells, not streets); a second turn-back for closures; `DriveVia`
+(the action queue cannot drive through a point without stopping).
+
+## D-176 — 2026-12-28 — Scripts set how one vehicle drives (OEVehicle)
+
+Acceleration, braking, turning radius, corner grip and the two response settings are set per vehicle
+with one command and have getters, beside reads of speed, response, blocking and destination
+([sim.md](sim.md) "Vehicle handling"). 0 is the default, so untouched vehicles drive as before. Values are
+world units, unlike the metres per second of the legacy speed calls, and are clamped to safe ranges. The
+hidden data keys `oe.response.*` keep working when the new setting was never made. **Rejected:** more data
+keys (no checks, no getters of the value in effect); a turning radius under 120 (the manoeuvre search plans
+nothing tighter, so the car could not be planned for as it drives); reading handling from new prototype
+fields (no format of ours for that yet).
+
+## D-175 — 2026-12-28 — `Damaged` carries what was lost, and scripts see more events and the players
+
+One hit gives one `Damaged` with the health or energy actually lost, noted where it is taken; small continuous
+damage is added up and told at most once a second; `Destroyed`, explosion, fire, shot, treatment, action and
+player events are new, and `OEPlayers` reads a player list the server keeps in the simulation by command.
+**Why:** the documented amount was always 0 or 1, and mods had to poll. Rejected: working the amount out after
+the tick from health differences (no attacker or cause, and healing hides it) and a `Damaged` for every tick of
+fire (floods the bus). Events only inform; nothing can be cancelled or changed by a handler.
+
+## D-174 — 2026-12-28 — The simulation's rules are named numbers mods can change
+
+The rule structs of `SimSetup` (combat and its weapons, arrests, gangsters, behaviour, hoses,
+ladders, blue light driving, wounds, ground weather, vehicle bodies) get a table of dotted names
+with type, unit and range (`sim/rules.hpp`), set by `OpenEmery/rules.toml` before the game and by
+`cmd::SetRule` (`OERules`) while it runs. Defaults are unchanged. **Why:** the values are our own
+choices or unknown in the original, and no mod could reach them. Left out: values fixed at load
+(weather grid size) and values the views assume equal (arrest hold place, throw wind-up).
+Rejected: a script function per value (hundreds of them), and per-unit overrides here.
+
 ## D-173 — 2026-12-28 — Roads are a network of curved segments with a cross-section; everything else is made from it
 
 A native map stores nodes, segments and their lanes (`model::RoadNetwork`, `network/roads.toml`) and nothing derived.

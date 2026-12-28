@@ -377,7 +377,7 @@ owner (`DataOwner`):
 | `Object` | `ObjectId` | values of one object | the object is deleted |
 | `Global` | 0 | one set for the whole game | the game ends |
 | `Player` | `PlayerId` 1..63 | one set per player | the game ends, or the number goes to somebody else |
-| `Profile` | — | reserved for data kept between games, which needs saves | every write is refused |
+| `Profile` | 1-based mod | values a mod keeps between games (`OEProfile`, "Economy and profile") | never replicated; saved to the host's files |
 | `Area` | 1-based virtual object index | the area's `Actor::SetUserData` integer under `oe.user_data` | the game ends or the script sets it to 0 |
 
 Scripts write with `SetData`, `RemoveData`, `AddData` and `SetDataPrivate` (the game only,
@@ -495,6 +495,43 @@ the event queue (`RaiseEvent` and engine events).
 - **Views:** handlers run on the server only. `Snapshot::script_events` (`EventView`) sends
   the first 128 subscriptions and last 32 recent events for the debug HUD.
 
+## Hooks
+
+`hooks.hpp`, `src/sim/src/hooks.cpp`, `OEHook` in
+[modding/openemery-api.md](modding/openemery-api.md) "Hooks" (D-184). An event tells after the
+tick; a hook is asked at the decision, on the simulation thread.
+
+- **Registrations** (`HookTable`, changed by `cmd::SetHook` and `cmd::ClearHook`): up to 32 per
+  hook, asked in order of setting. `Simulation::set_hook_handler` makes the call; the simulation
+  does not know the script library.
+- **Where:** `Damage`, `Injure` and `Ignite` are gates that `PersonSystem` and `FireSystem` hold
+  only while such a hook is set (`refresh_hook_gates`); `Arrest` in `arrest_step`; `AutoAttack`
+  in `auto_combat`, `police_respond`, return fire, `engage` (gangsters) and resisting or fighting
+  back; `Order` in `script::run_command` and the server's plain moves and disembarking.
+- **What is not asked:** everything a command changes while it is applied (`hook_mute_`). The
+  later effects of an ordered action are the engine's decisions and are asked.
+- **While a script runs** (`in_hook()`), `execute()` applies only what the bridge lets through
+  and leaves the event queues and the fire events alone.
+- **Continuous losses** are asked once a second per object and cause (`HookTable::memory`), a
+  denied attack or ignition likewise. The memory dies with the object.
+- **Failures:** `kMaxHookFailures` (3) in a row remove the registration.
+- **Views:** hooks run on the server only; nothing about them is replicated.
+
+## Damage events and players
+
+`Damaged` (D-175). The place that takes health or energy notes `event::DamageDone` (`damage_event.hpp`:
+object, attacker, amount lost, `DamageCause`, hit zone, point) into the same list as the other sim events,
+only while somebody subscribes to `Damaged` (`Simulation::refresh_damage_report`). Who does the damage
+is set around the call (`PersonSystem::damage_source`, `FireSystem::damage_source`). The fire system also
+remembers what last took life from a person, so the health lost in `PersonSystem::update` has a cause.
+`queue_sim_events` turns a discrete note into one `Damaged`, and adds continuous ones (heat, smoke, shock,
+contamination, a burning vehicle) per object, told a second after the first part or earlier when the object
+is injured, destroyed, dies or is removed. `DamageDone` is left out of snapshots. The other new engine events
+are read from the sim events that already existed, and built only if somebody listens.
+
+The player list is simulation state, changed only by `cmd::JoinPlayer` and `cmd::LeavePlayer` (system only),
+which `GameServer` executes when a client joins or is dropped. It is not replicated: only scripts read it.
+
 ## Script interface
 
 **Areas changed at run time.** `Actor::SetVirtualObjectTerrain(type)` repaints a virtual
@@ -566,6 +603,20 @@ plus its owner player, owner object, calling script, callback and `user` number.
   `cmd::SetMenuPause` when exactly one player is joined and that changes; with it set the sim
   ticks like `game_speed 0` (commands and UI still apply). Replicated with the widgets
   (protocol 12).
+
+## Refusals reach scripts
+
+A script's command that the simulation refuses leaves a reason (`Simulation::take_rejection`), and
+the `OE*` setters return `false` from it (`bridge::try_execute`). `WaterOrder` and `AerialOrder`
+functions return whether they did anything; `OEData`, `OETags`, arrest and crowd commands report
+their refusals the same way. `OE::HasFeature` reads the generated function table (D-183).
+- **Text fields, markers, keys** (D-181): `WidgetKind::TextInput` is edited by the client
+  (`ui::TextEdit`); only the committed line is sent, as `UiInput` with `UiInputKind::Text`, and
+  `ScriptUiTable::input` checks it. `WidgetKind::MapMarker` is a root that `ui::Hud` draws on
+  the minimap. Key bindings (`OEInput`, `key_bindings.cpp`) live in `ScriptUiTable` and travel in
+  `ScriptUiView::keys`, so they survive a mission change with the elements. A client sends
+  `cmd::KeyPress{action}` only; the sim allows 10 a second for each player, raises `KeyAction` and
+  queues the callback like a click. Key names and the reserved keys are `model/key_binding.hpp`.
 
 ## Compatibility rules
 
@@ -682,6 +733,16 @@ holds a light or colour setting. The simulation keeps one `model::LookOverride` 
 weight, each from one state to another over a span of sim time) and replicates the list in the
 snapshot; it reads none of them. Clients blend them over their own look files at the snapshot's time,
 so a late joiner sees the same and a paused game holds the fade.
+
+## Script effects
+
+`OEEffect` (effects.hpp, effects.cpp; D-179) keeps at most `kMaxEffects` (256) effects: kind (smoke,
+steam, dust, sparks, flames, light), a world point or an object with an offset in its frame, colour,
+size, strength and end time. Commands `PlaceEffect`, `ChangeEffect`, `StopEffect`, the game only.
+An effect ends with its time (simulated seconds; 0 or less: never) or when its object is removed; no
+tick step is needed. `Snapshot::effects` holds those to draw (not on hidden or unplaced objects),
+replicated by id, only the changed ones. The viewer places attached ones on the object as drawn
+(`SimFire::add_placed`) and draws all of them with the fire's particle and light system.
 
 ## Casualties
 
@@ -1179,6 +1240,17 @@ move to a position. That does not register a pursuer or start evasion.
 Set `OE_KH_DIR` to an installation with the edited pursuit, equipment selection
 and OECallout scripts when running the KH freeplay integration tests.
 
+## Vehicle handling
+
+`cmd::SetVehicleHandling` (`src/sim/src/vehicle_handling.cpp`; scripts: `OEVehicle`) changes how one
+vehicle drives. The driving values are written into the mover's `MoverParams` (world units, seconds),
+so ordinary driving, pursuits (their factors multiply) and the manoeuvre searches all use them; a
+search on another thread works on a copy of the mover. `Mover::handling` remembers which were set, for
+reset and `ChangePrototype`. The turning radius is at least 120, the least the searches plan with.
+Corner grip is read in driving only: default 450, doubled in a chase. The response settings override
+the data keys `oe.response.approach` and `oe.response.yield`, which still work when unset. Nothing is
+replicated: clients see only the movement. All ranges are **choices to tune**.
+
 ## Towing
 
 Order kinds `Pull`, `StopPull`, `LoadUp`, `Unload`, `LiftWithCrane`, `DropWithCrane`, `PutInBase`
@@ -1673,9 +1745,28 @@ For a script that sends a vehicle straight somewhere (`src/sim/src/clear_run.cpp
 
 The same map and query give the same answer.
 
+### Actions of mods
+
+`OEAction::Push` (`cmd::PushCustomAction`, the game only) queues `Action::Type::Custom`
+(`custom_action.hpp`, `src/sim/src/custom_action.cpp`). `Action::other` is the target, `value` the seconds
+left, `phase` 0 walking up, 1 turning, 2 working. It walks or drives until the gap to the target's bounding
+circle is within `reach` (the way is planned again when the target has moved 150 units; a walk that ends up
+to 120 units short still works), turns to the target, then counts down. An aircraft and a vehicle that
+cannot drive (ladder set up, hoses) cannot walk up. A person's clip goes into the pose's action-clip slot
+while it works, and the viewer loops it.
+
+The simulation keeps a record of every pushed action beside the queue. At the end of each tick, after the
+script events (also when paused), it compares them: an action no longer queued was finished (marked when
+removed as done) or else cancelled; a unit that is dead, injured, arrested, carried or led, that went into a
+vehicle after starting, or whose target is gone has the entry removed there. Calls are made after the
+comparison, so a callback may push the next action. No record, no work.
+
+`OEAction::NameAt` gives the engine's actions their `EAction...` class names; `IsCurrentAction` also answers
+to a mod's own name.
+
 ### Joint scenes
 
-Several people work on a vehicle in step: walk to places around it, start together and play clips
+Several people work in step on a vehicle, person, object or house: walk to places around it, start together and play clips
 through timed phases while a part comes off (`scene.hpp`, `src/sim/src/scene.cpp`). Scenes come from the
 mods' `OpenEmery/scenes.toml` (`model::SceneDef`, format below) and run only when a script asks
 (`OEScene`); a game without the file has no scenes, state or snapshot entries. Legacy `useshears`, the
@@ -1707,7 +1798,11 @@ is cut off stays off if a scene ends early. Distances and times here are **choic
   start if the phase before moved it. Not in a phase that carries a part.
 - **Events** (`event = "<name>"`): at the end of the phase scripts hear `SceneEvent` with that name. Taking
   the trapped person out is such a script's `FreeEnclosedPerson`.
-- **End:** the waiting actions are taken off, the scene is remembered as done for that vehicle.
+- **Other than vehicles** (`SceneDef::on`): the role places are relative to the object's position and
+  heading; there are no parts and no door anchors. A person must be alive, not carried, led, hidden or
+  inside anything, and still when joined; 30 units of movement end the scene. An object must be still and
+  not burning, a house only there and visible. In `SceneRun`, commands and events `vehicle` is that object.
+- **End:** the waiting actions are taken off, the scene is remembered as done for that object.
 - **Cancel:** `cmd::CancelScene` (the game, or the owner of one of those helping), or an actor that
   dies, is injured, hidden, removed, loses the equipment, gets another order or cannot reach its place,
   or a vehicle that moves, burns, is hidden or loaded. Everyone is left idle; parts not yet lying drop
@@ -1717,7 +1812,7 @@ is cut off stays off if a scene ends early. Distances and times here are **choic
 - Scripts hear `ScenePhase` and `SceneEvent` (`user`: the phase), `SceneDone` and `SceneCancelled` through
   `OEEvent`, with the vehicle as object and as text the scene name (`SceneEvent`: the phase's event name).
 
-**File format.** `[scene.<name>]` with `target = "vehicle"`, `roles`, `parts` and `phase`. Positions are
+**File format.** `[scene.<name>]` with `on = "vehicle"` (or `"person"`, `"object"`, `"house"`), `roles`, `parts` and `phase`. Positions are
 in vehicle space (x forward, y left, z up). A role with `from = "door"`, and a door's `to`, are measured
 from the door with y outward, so one file fits both sides.
 - `roles`: `{ name, equipment, from, at }`, at most 8.
@@ -2412,6 +2507,20 @@ is round (18 units): it is pushed out of a footprint and slides past its corners
 to a vehicle it is going to, and after 20 seconds of failing to get round, so that nobody stays
 stuck for good.
 
+### Closures and signals
+
+`OETraffic` ([modding/openemery-api.md](modding/openemery-api.md), D-177). A closure (`road_closures.cpp`) is a set
+of road graph edges with a mask of who it is for (traffic or players' units, `is_player_unit`). `RoadGraph::find_route`
+skips them. A route that would still drive along a closed edge (off-road legs, detours, straight drives) is refused:
+"along" means within 0.6 half widths of the centre line, within 45 degrees of it, and away from junction middles.
+A vehicle standing on a closed stretch has that connected stretch opened for its search. Changes wait for the route
+worker, so results do not depend on thread timing, and vehicles under way are searched again in the next tick.
+Civilian cars on map paths use the advisor closure's turn-back (`redirect_vehicle`). With nothing closed, none of
+this runs. Closures are simulation state only; nothing is replicated.
+
+Signals take a held phase (`cmd::SetSignalPhase`) or a mode (`cmd::SetSignalMode`: normal, all red, off). Lamps show
+it through `LightState::traffic` as before.
+
 ## Simulation LOD
 
 Level of detail by distance to the players (`lod.hpp`, `simulation_lod.cpp`; D-117). Project decision
@@ -2677,6 +2786,24 @@ The map's spawn points are script-visible actors too (`Game::GetActors(ACTOR_SPA
 and position. `SpawnPointList(name)` matches without ASCII case and keeps map order.
 `GetNumSpawnPoints` and `GetSpawnPoint` enumerate the matches. `SetEnabled` changes the
 spawn point's enabled state. `SpawnSingleObject` is still a stub.
+
+## Things made at run time
+
+`OEMap` (D-178, `runtime_map.cpp`) makes areas, paths and spawners while the game runs. They join
+`virtual_areas_`, `paths_`, `spawners_` and `spawn_points_`, so scripts find them like the map's.
+
+- **Indices are ids**, so entries are never erased. A removed one is marked dead, its name is
+  cleared and its index is not given out again. Loops over the lists must skip dead areas
+  (`virtual_object_alive`), spawn points (`spawn_point_alive`), paths and spawners (`removed`).
+- **Area terrain** is a layer over the grid (`NavGrid::set_layer`) and the navigation mesh
+  (`NavMesh::set_layer`). Other terrain changes go under the layers and show once the made area
+  is removed. The map's areas keep writing the ground directly (`cmd::SetAreaTerrain`).
+- **Made paths** need two points before they can be followed. They have no lane offsets. The free
+  play director ignores them, as it keeps path indices.
+- **Made spawners** run without NPC traffic switched on and ignore free play's time-of-day factor.
+  What they make is ordinary traffic.
+- Nothing of this is replicated: clients only see the objects a spawner makes. No client or debug
+  panel reads these lists.
 
 ## Free play start
 
@@ -3665,6 +3792,34 @@ interface: docs/presentation.md "In-game interface".
 - Tests: `tests/sim/test_fleet.cpp`, `tests/codec/test_freeplay_params.cpp` (freeplaybase),
   `tests/net/test_net.cpp` (replication), `tests/ui/test_hud_purchase.cpp`.
 
+## Economy and profile
+
+`OEEconomy` and `OEProfile` ([modding/openemery-api.md](modding/openemery-api.md)), `economy.cpp`.
+
+- **Commands.** `AddMoney`, `BuyUnit` and `SellUnit` as before; `SetFleetOwned`, `SetFleetPrice`,
+  `SetUnitAvailable`, `SetProfileData` and `RemoveProfileData` (the game only). `EndFreeplay` has
+  `quiet`: a script's end shows no "challenge lost" line.
+- **Money** is clamped to int32 (`Simulation::set_money`); the mission rating's `spent` is computed
+  in 64 bits.
+- **Events** `MoneyChanged`, `UnitBought`, `UnitSold` are queued only while somebody is subscribed.
+- **Out of service.** `Fleet::unavailable` (unit ids, vehicles and persons) is part of the
+  replicated fleet, so the purchase panel greys Buy and Send. `BuyUnit` and the server's call of a
+  unit (the unit or one of its crew) are refused; selling and vehicles already on the map are not
+  touched. `cmd::SetFleet` keeps the list, and a change of map carries it on. The server tells the
+  simulation the catalogue's ids (`set_unit_ids`), so that a mistyped name is refused.
+- **Profile values** live in the data store under `DataScope::Profile`, one owner per mod
+  (at most 64 mods, 512 keys each, strings of 1024 bytes of UTF-8; int, float, bool, string).
+  They are not part of any view. The mod is the folder the running script's file came from; a
+  script that is no file of the mounted folders uses the key up to its first dot. The name is made
+  safe for a file (`profile_mod_id`).
+- **Files** (`oe/server/profile.hpp`): `<config folder>/profile/<mod>.toml`, a `[values]` table in
+  the native writer's form, beside the mod settings. All files there are read when a game is
+  created, before any script. The server writes changed mods on another thread at most every
+  5 s, and on a change of map and at the end, into `<name>.new` then renamed. A file that is not
+  TOML, has no `[values]` or is over 4 MiB is renamed to `<name>.broken` with a warning. Values
+  that do not fit are dropped with a warning (and gone at the next save). Without a config folder
+  (tools, tests) nothing is read or written.
+
 ## Missions and triggers
 
 Stage S3 of [script-roadmap.md](script-roadmap.md). State and rules: `oe/sim/mission.hpp`,
@@ -3988,3 +4143,13 @@ time and carries casualties into the aircraft. It checks all three objectives
 and the script's final result. It places responders at work sites and moves
 clean patients away from incoming casualties. It skips debris removal, long
 journeys and the command menu checks for those actions.
+
+## Rules by name
+
+The numbers in `SimSetup`'s rule structs have dotted names (`sim/rules.hpp`, table in
+`src/sim/src/rules.cpp`, list in [modding/rules.md](modding/rules.md)). The server writes the
+mods' `OpenEmery/rules.toml` into the setup before it makes the simulation; `cmd::SetRule`
+(system only) changes one later. `Simulation::apply_rules` refreshes the copies that parts keep
+(wound rules, vehicle body rules, weather rates). The value before the first change is kept, so
+that a reset returns to the default plus the mods' files. Nothing of it is replicated. A new
+field of a rule struct gets an entry in `rules.cpp` and a row in `modding/rules.md`.

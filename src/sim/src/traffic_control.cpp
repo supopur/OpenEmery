@@ -157,7 +157,8 @@ void Simulation::update_traffic_controls() {
         }
         if (mode != TrafficControl::None) signals.push_back({&m, mode, 0});
     }
-    if (signals.empty()) return;
+    const bool closures = (shut_who_ & kRoadTraffic) != 0;
+    if (signals.empty() && !closures) return;
     const auto civilian = [&](const Mover& car) {
         return car.ground_vehicle() && car.collides && !car.loaded_on && !car.vehicle && !car.chasing &&
                car.response == Response::None && !is_player_unit(car.id) && !(world_.flags(car.slot) & kHidden);
@@ -167,11 +168,21 @@ void Simulation::update_traffic_controls() {
         car.stopped_by_roadblock = car.queued = true;
         car.speed = car.jam_time = car.blocked_time = car.reverse_time = 0;
     };
+    // A closed road on a car's map path acts as a closure parked across it: it turns back the
+    // same way, or stops before it. Traffic on move orders is routed round (replan_for_closures).
+    static const TrafficInstruction road_closed{nullptr, TrafficControl::Closed, 0, false};
     std::vector<Request> requests;
     for (Mover& car : world_.movers()) {
         if (!civilian(car)) continue;
         const Request request = request_for(car, world_, signals);
-        if (!request.signal) continue;
+        if (!request.signal) {
+            float ahead = 0;
+            if (closures && driving(car) && car.actions.front().type == Action::Type::FollowPath &&
+                closed_road_ahead(car, ahead)) {
+                requests.push_back({&car, &road_closed, ahead});
+            }
+            continue;
+        }
         const Mover& source = *request.signal->source;
         const auto kind = request.signal->mode == TrafficControl::Stop ? MissionCall::Kind::Halt
                                                                       : MissionCall::Kind::RedirectVehicle;
@@ -256,7 +267,7 @@ void Simulation::update_traffic_controls() {
         if (car.redirect_retry <= 0) {
             const ObjectId follower = next.car ? next.car->id : ObjectId{};
             if (redirect_vehicle(car, signal.mode, signal.source, follower)) {
-                car.redirect_source = signal.source->id;
+                car.redirect_source = signal.source ? signal.source->id : ObjectId{};
                 make_room(next, 0, car.id);
                 continue;
             }
@@ -297,7 +308,7 @@ bool Simulation::redirect_vehicle(Mover& m, TrafficControl mode, const Mover* so
         const bool following = a.type == Action::Type::FollowPath;
         if (following || (a.type == Action::Type::Order && a.rounds > 0)) {
             const auto path_index = following ? a.path : static_cast<std::uint32_t>(a.rounds - 1);
-            if (path_index >= paths_.size()) return false;
+            if (path_index >= paths_.size() || paths_[path_index].points.size() < 2) return false;
             const MapPath& path = paths_[path_index];
             const bool forward = m.path_direction > 0;
             const std::size_t n = path.points.size();

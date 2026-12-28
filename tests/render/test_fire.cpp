@@ -581,3 +581,23 @@ TEST_CASE("rotor dust follows snapshot time across a pause and fast forward") {
     CHECK(fx.stats().bursts == 0);
     CHECK(fx.particles().emitters.empty());
 }
+
+TEST_CASE("placed effects draw their particles and an exact light, and nothing when fire is off") {
+    FireEffects fx;
+    model::FireFrame frame;
+    const auto view = view_at({0, -1500, 1200}, {});
+    frame.placed.push_back({1, model::PlacedKind::Smoke, {0, 0, 0}, {}, false, 50, 1});
+    frame.placed.push_back({2, model::PlacedKind::Sparks, {100, 0, 0}, {}, false, 50, 1});
+    frame.placed.push_back({3, model::PlacedKind::Light, {0, 0, 100}, {0, 0, 1}, true, 400, 1});
+    fx.update(frame, view, 10, 0.05f);
+    CHECK(count_kind(fx.particles(), ParticleKind::Smoke) == 1);
+    CHECK(count_kind(fx.particles(), ParticleKind::Spark) == 1);
+    CHECK(count_kind(fx.particles(), ParticleKind::Glow) == 0);
+    REQUIRE(fx.lights().size() == 1);
+    CHECK(fx.lights()[0].color.x == 0);
+    CHECK(fx.lights()[0].color.z > 0);
+    fx.settings().quality = FireQuality::Off;
+    fx.update(frame, view, 11, 0.05f);
+    CHECK(fx.particles().emitters.empty());
+    CHECK(fx.lights().empty());
+}

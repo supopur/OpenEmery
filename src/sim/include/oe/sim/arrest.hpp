@@ -12,8 +12,9 @@
 
 namespace oe::sim {
 
-// Rules of arrests and fights for the whole game (SimSetup::arrest). Distances are world units
-// (1 unit = 1 cm), times seconds.
+// Rules of arrests and fights for the whole game (SimSetup::arrest). Distances are world units,
+// times seconds. The values were chosen reading a unit as 1 cm; how long a unit really is, is open
+// (docs/assumptions.md).
 struct ArrestRules {
     // How long the officer takes to take hold of the suspect: the `arrest` clip of
     // Models/Persons/adult_anim.vmo is 999 ms (tools/vmo_survey.py, **confirmed**).
@@ -99,6 +100,7 @@ enum class ArrestFail : std::uint8_t {
     Escaped = 2,     // it got out of reach too often
     OfficerDown = 3, // the officer went down (lost the fight, was shot)
     Shoved = 4,      // it shoved the officer off
+    Refused = 5,     // a mod's hook refused it (OEHook, "Arrest")
 };
 
 // A value of a person's arrest state that cmd::SetArrestValue changes.

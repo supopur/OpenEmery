@@ -14,6 +14,7 @@
 
 #include "oe/core/result.hpp"
 #include "oe/model/fire_data.hpp"
+#include "oe/sim/damage_event.hpp"
 #include "oe/sim/ids.hpp"
 #include "oe/sim/vec.hpp"
 
@@ -425,7 +426,7 @@ struct Injured {
 
 using FireEvent = std::variant<event::Ignited, event::Extinguished, event::BurntOut, event::BurnStatusChanged,
                                event::Exploded, event::Collapsed, event::Flashover, event::FlaredUp,
-                               event::Destroyed, event::Endangered, event::Injured>;
+                               event::Destroyed, event::Endangered, event::Injured, event::DamageDone>;
 
 // Cost of the last fire update.
 struct FireStats {
@@ -460,6 +461,18 @@ class FireSystem {
     };
 
     FireSystem() = default;
+    // Whether lost vehicle energy is noted (event::DamageDone), and who is damaging it now.
+    void set_damage_report(bool on) { report_ = on; }
+    DamageSource& damage_source() { return source_; }
+    // Hooks (hooks.hpp): how much may be taken of a person or a vehicle, and whether an object
+    // that does not burn yet may catch fire.
+    using IgniteGate = std::function<bool(ObjectId)>;
+    void set_damage_gate(DamageGate gate) { damage_gate_ = std::move(gate); }
+    void set_ignite_gate(IgniteGate gate) { ignite_gate_ = std::move(gate); }
+    // A hook refused the collapse of a person the fire brought down: they stand again, weak.
+    void stand_up(ObjectId person);
+    // What last took life from a person: its cause, who and where.
+    DamageSource harm(ObjectId person) const;
     // Fires for every object of the world with a fire prototype, and the map's fires.
     void build(const World& world, FireSetup setup);
     // Adds the fires of an object created after build() (spawned).
@@ -648,6 +661,9 @@ class FireSystem {
         bool damaged = false;
         bool heat_endangered = false, smoke_endangered = false;
         bool touched = false; // in touched_
+        std::uint8_t harm_cause = 0; // DamageCause of the latest loss of a person's life
+        ObjectId harm_by;
+        Vec3 harm_point{};
     };
     struct Fireball {
         Vec3 pos;
@@ -663,6 +679,20 @@ class FireSystem {
                            float outer, std::uint32_t material, bool inside, std::uint8_t flags,
                            std::optional<FireClass> declared_class = std::nullopt, float model_radius = 0);
     FireClass agent_class_of(std::uint32_t i) const;
+    void harmed(ObjectFire& o, DamageCause cause, ObjectId by = {}, Vec3 point = {});
+    void note_energy(const ObjectFire& o, float before, DamageCause cause, ObjectId by, Vec3 point,
+                     bool continuous, std::vector<FireEvent>& events) const;
+    DamageSource source_;
+    bool report_ = false;
+    DamageGate damage_gate_;
+    IgniteGate ignite_gate_;
+    // What the Damage hook leaves of `amount`.
+    float gated(ObjectId object, DamageCause cause, ObjectId by, Vec3 point, float amount, bool continuous,
+                float seconds) const {
+        return damage_gate_ ? damage_gate_(object, by, static_cast<std::uint8_t>(cause), amount, continuous,
+                                           seconds, point)
+                            : amount;
+    }
     void init_fire_category(std::uint32_t i, FireCategory cat);
     float fuel_load(std::uint32_t i) const; // MJ: category, material and model size
     void add_object_fires(const World& world, std::uint32_t slot);

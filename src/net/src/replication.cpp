@@ -415,11 +415,16 @@ void write_script_ui(Writer& w, const model::ScriptUiView* base, const model::Sc
     const model::ScriptUiView& now = next ? *next : kNone;
     write_keyed(w, &was.widgets, now.widgets, widget_key,
                 [](const model::Widget& a, const model::Widget& b) { return a == b; });
+    w(now.keys); // few, and they change seldom
 }
 
 void read_script_ui(Reader& r, std::shared_ptr<const model::ScriptUiView>& ui) {
     auto made = std::make_shared<model::ScriptUiView>(ui ? *ui : model::ScriptUiView{});
     read_keyed(r, made->widgets, widget_key, [](const auto&) {});
+    r(made->keys);
+    if (made->keys.size() > model::kMaxKeyBindings) {
+        r.fail("too many key bindings");
+    }
     // Parents come before their children (their ids are smaller); nothing else is drawn.
     for (std::size_t i = 0; i < made->widgets.size() && r.ok(); ++i) {
         const model::Widget& w = made->widgets[i];
@@ -790,6 +795,7 @@ void write_shared(const SharedState* base, const SharedState& next, Bytes& out) 
     write_weather_grids(w, was ? was->weather_grids.get() : nullptr, s.weather_grids.get());
     write_keyed(w, was ? &was->vehicle_snow : nullptr, s.vehicle_snow, [](const auto& v) { return v.id; }, equal);
     write_if_changed(w, was ? &was->look_overrides : nullptr, s.look_overrides);
+    write_keyed(w, was ? &was->effects : nullptr, s.effects, [](const auto& v) { return v.id; }, equal);
     write_keyed(
         w, was ? &was->recent_combat_events : nullptr, s.recent_combat_events,
         [](const auto& v) { return v.seq; }, [](const auto& a, const auto& b) { return a.seq == b.seq; });
@@ -954,6 +960,7 @@ Result<void> read_state(ByteView payload, bool full, SharedState& state, sim::Na
     read_weather_grids(r, s.weather_grids);
     read_keyed(r, s.vehicle_snow, [](const auto& v) { return v.id; }, ignore);
     read_if_changed(r, s.look_overrides);
+    read_keyed(r, s.effects, [](const auto& v) { return v.id; }, ignore);
     read_keyed(r, s.recent_combat_events, [](const auto& v) { return v.seq; }, ignore);
     read_keyed(r, s.blood, [](const auto& v) { return v.id; }, ignore);
     read_keyed(r, s.vehicle_dents, [](const auto& v) { return v.id; }, ignore);
@@ -1002,7 +1009,7 @@ Result<void> read_state(ByteView payload, bool full, SharedState& state, sim::Na
     if (fleet_changed && r.ok()) {
         sim::Fleet fleet;
         r(fleet);
-        if (r.ok() && fleet.units.size() > sim::kMaxFleetUnits) {
+        if (r.ok() && (fleet.units.size() > sim::kMaxFleetUnits || fleet.unavailable.size() > sim::kMaxFleetUnits)) {
             r.fail("fleet too long");
         }
         s.fleet = std::make_shared<const sim::Fleet>(std::move(fleet));

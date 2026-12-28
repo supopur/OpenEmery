@@ -9,8 +9,11 @@
 
 #include "host_hooks.hpp"
 #include "legacy_api.hpp"
+#include "oe/model/text_input.hpp"
 #include "oe/script/legacy_dispatch.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -96,7 +99,8 @@ int create(model::Widget widget, int parent, const char* callback, int user, int
     }
     w.widget = std::move(widget);
     const std::uint32_t parent_id = parent > 0 ? static_cast<std::uint32_t>(parent) : 0;
-    const bool root = w.widget.kind == model::WidgetKind::Panel || w.widget.kind == model::WidgetKind::WorldLabel;
+    const bool root = w.widget.kind == model::WidgetKind::Panel || w.widget.kind == model::WidgetKind::WorldLabel ||
+                      w.widget.kind == model::WidgetKind::MapMarker;
     if (!root && parent_id == 0) {
         report_once(sim::widget_status_text(sim::WidgetStatus::BadParent));
         return 0;
@@ -157,6 +161,13 @@ const model::WidgetItem* item_of(int list, int index) {
     return w && index >= 0 && static_cast<std::size_t>(index) < w->items.size()
                ? &w->items[static_cast<std::size_t>(index)]
                : nullptr;
+}
+
+// A map marker on an object, or (no object) at a point.
+int marker(model::Widget w, const char* icon, const char* tooltip, int player) {
+    w.icon = str(icon);
+    w.tooltip = str(tooltip);
+    return create(std::move(w), 0, nullptr, 0, player, nullptr);
 }
 
 void item_op(int list, model::WidgetItemOp op, int index, const char* text = nullptr, int user = 0,
@@ -253,6 +264,95 @@ int WorldLabelAt(const Vector& position, const char* text, const char* icon, int
     w.at_y = p.y;
     w.at_z = p.z;
     return create(std::move(w), 0, callback, user, player, nullptr);
+}
+
+int TextInput(int parent, const char* text, const char* callback, int maxLength) {
+    if (maxLength < 1 || maxLength > model::kMaxTextInputLength) {
+        report_once("TextInput: the length must be 1 to 128");
+        return 0;
+    }
+    model::Widget w = make(model::WidgetKind::TextInput, text);
+    w.max_length = maxLength;
+    if (!model::is_line_text(w.text, static_cast<std::size_t>(maxLength), model::kMaxWidgetText)) {
+        report_once("TextInput: the text is too long or has control characters");
+        return 0;
+    }
+    return create(std::move(w), parent, callback, 0, 0, nullptr);
+}
+
+int MapMarker(const Vector& position, const char* icon, const char* tooltip, int player) {
+    model::Widget w = make(model::WidgetKind::MapMarker);
+    const oe::Vec3 p = bridge::vec_from_legacy(position);
+    w.at_x = p.x;
+    w.at_y = p.y;
+    w.at_z = p.z;
+    if (!std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) {
+        report_once("MapMarker: not a position");
+        return 0;
+    }
+    return marker(std::move(w), icon, tooltip, player);
+}
+
+int MapMarkerOn(GameObject* object, const char* icon, const char* tooltip, int player) {
+    sim::Simulation* s = bridge::simulation();
+    const sim::ObjectId id =
+        s && object && bridge::valid_ptr(object) ? bridge::as_object(*object) : sim::ObjectId{};
+    if (!id || !s->world().exists(id)) {
+        report_once(sim::widget_status_text(sim::WidgetStatus::NoObject));
+        return 0;
+    }
+    model::Widget w = make(model::WidgetKind::MapMarker);
+    w.target = id.value;
+    return marker(std::move(w), icon, tooltip, player);
+}
+
+bool SetColor(int element, float r, float g, float b) {
+    const model::Widget* w = widget(element);
+    if (!w || (w->kind != model::WidgetKind::Label && w->kind != model::WidgetKind::Progress &&
+               w->kind != model::WidgetKind::MapMarker) ||
+        !std::isfinite(r) || !std::isfinite(g) || !std::isfinite(b)) {
+        return false;
+    }
+    const auto byte = [](float v) {
+        return static_cast<std::uint32_t>(std::lround(std::clamp(v, 0.0f, 1.0f) * 255.0f));
+    };
+    set(element, model::WidgetProperty::Color,
+        static_cast<int>(byte(r) | (byte(g) << 8) | (byte(b) << 16) | 0xff000000u));
+    return true;
+}
+
+Vector GetColor(int element) {
+    const model::Widget* w = widget(element);
+    const std::uint32_t c = w ? w->color : 0;
+    return bridge::vec_to_legacy({static_cast<float>(c & 0xff) / 255.0f, static_cast<float>((c >> 8) & 0xff) / 255.0f,
+                                  static_cast<float>((c >> 16) & 0xff) / 255.0f});
+}
+
+bool SetPosition(int element, const Vector& position) {
+    const model::Widget* w = widget(element);
+    const oe::Vec3 p = bridge::vec_from_legacy(position);
+    if (!w || w->kind != model::WidgetKind::MapMarker || w->target != 0 || !std::isfinite(p.x) ||
+        !std::isfinite(p.y) || !std::isfinite(p.z)) {
+        return false;
+    }
+    set(element, model::WidgetProperty::PositionX, 0, p.x);
+    set(element, model::WidgetProperty::PositionY, 0, p.y);
+    set(element, model::WidgetProperty::PositionZ, 0, p.z);
+    return true;
+}
+
+Vector GetPosition(int element) {
+    const model::Widget* w = widget(element);
+    if (!w || (w->kind != model::WidgetKind::MapMarker && w->kind != model::WidgetKind::WorldLabel)) {
+        return bridge::vec_to_legacy({});
+    }
+    oe::Vec3 at{w->at_x, w->at_y, w->at_z};
+    if (w->kind == model::WidgetKind::MapMarker && w->target != 0) { // where its object is now
+        const sim::Simulation* s = bridge::simulation();
+        const sim::ObjectId id{w->target};
+        at = s && s->world().exists(id) ? s->world().position(s->world().slot(id)) : oe::Vec3{};
+    }
+    return bridge::vec_to_legacy(at);
 }
 
 void SetPause(int panel, bool pause) {
@@ -399,6 +499,52 @@ void ShowSupervisor(const char* clip, float seconds) {
 }
 
 } // namespace OEUI
+
+namespace OEInput {
+
+bool Bind(const char* action, const char* key, const char* label, const char* callback) {
+    sim::Simulation* s = bridge::simulation();
+    if (!s) {
+        return false;
+    }
+    sim::cmd::BindKey c{oe::script::detail::current_script(), str(action), str(key), str(label), str(callback)};
+    const sim::KeyBindStatus status =
+        s->world().script_ui().check_binding(c.action, c.key, c.label, c.callback);
+    if (status != sim::KeyBindStatus::Ok) {
+        report_once(sim::key_bind_status_text(status), c.key);
+        return false;
+    }
+    if (!c.callback.empty()) {
+        if (const char* problem = oe::script::detail::callback_problem(c.script, c.callback)) {
+            report_once(problem, c.callback);
+            return false;
+        }
+    }
+    bridge::execute(std::move(c));
+    return true;
+}
+
+bool Unbind(const char* action) {
+    sim::Simulation* s = bridge::simulation();
+    if (!s || !s->world().script_ui().find_key(str(action))) {
+        return false;
+    }
+    bridge::execute(sim::cmd::UnbindKey{str(action)});
+    return true;
+}
+
+bool IsBound(const char* action) {
+    const sim::Simulation* s = bridge::simulation();
+    return s && s->world().script_ui().find_key(str(action)) != nullptr;
+}
+
+const char* GetKey(const char* action) {
+    const sim::Simulation* s = bridge::simulation();
+    const sim::ScriptKeyBinding* k = s ? s->world().script_ui().find_key(str(action)) : nullptr;
+    return k ? bridge::intern_name(k->shown.key) : "";
+}
+
+} // namespace OEInput
 } // namespace oe::legacy_api
 
 namespace oe::script::detail {
@@ -406,6 +552,24 @@ namespace oe::script::detail {
 void run_ui_callback(const sim::WidgetInput& input) {
     sim::Simulation* s = bridge_simulation();
     if (!s) {
+        return;
+    }
+    if (!input.action.empty()) { // a bound key (OEInput)
+        if (!script_loaded(input.script)) {
+            s->execute(sim::cmd::UnbindKey{input.action});
+            return;
+        }
+        const Value args[] = {game_object_ref(sim::ObjectId{}), std::int64_t{0},
+                              static_cast<std::int64_t>(input.player.value)};
+        const sim::PlayerId before = s->script_player();
+        s->set_script_player(input.player);
+        const std::string_view name = input.callback;
+        if (const std::size_t at = name.rfind("::"); at != std::string_view::npos) {
+            (void)call_method(input.script, name.substr(0, at), name.substr(at + 2), args);
+        } else {
+            (void)call_function(input.script, name, args);
+        }
+        s->set_script_player(before);
         return;
     }
     if (run_dialog_click(input)) {

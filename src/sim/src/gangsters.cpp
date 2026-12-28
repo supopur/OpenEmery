@@ -158,20 +158,31 @@ bool Simulation::is_hostile_gangster(const PersonState& p) const {
 // `retarget`: a fight under way with someone else ends for this one (an active shooter turns to
 // the nearest threat; a Shoot order keeps firing at its own target otherwise).
 void Simulation::engage(Mover& m, const Action& attack, bool retarget) {
+    // The AutoAttack hook; a thrown thing names no target, so the one aimed at is taken.
+    const auto may = [&] {
+        if (!hooks_.has(HookKind::AutoAttack)) return true;
+        const ObjectId aim = attack.other ? attack.other : npc_.memory[m.id.value].last_target;
+        const HookAttack how = attack.type == Action::Type::Shoot     ? HookAttack::Shoot
+                               : attack.type == Action::Type::FistFight ? HookAttack::Fists
+                                                                        : HookAttack::Throw;
+        return hook_allows_attack(m.id, aim, how);
+    };
     if (m.actions.empty()) {
+        if (!may()) return;
         push_action(m.id, attack, ActionInsert::Append);
         npc_.memory[m.id.value].engaged = true;
         return;
     }
     const Action& current = m.actions.front();
     if (retarget && is_attack(current.type) && current.type == attack.type && current.other != attack.other) {
+        if (!may()) return;
         finish_action(m, false);
         push_action(m.id, attack, ActionInsert::Insert);
         npc_.memory[m.id.value].engaged = true;
         return;
     }
     const Action::Type front = current.type;
-    if (is_attack(front) || !interruptible(front)) {
+    if (is_attack(front) || !interruptible(front) || !may()) {
         return; // a fight is under way, or a script's order
     }
     push_action(m.id, attack, ActionInsert::Insert);

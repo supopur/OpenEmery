@@ -1910,6 +1910,9 @@ scripts have `key <letter>` and `command <name>`.
 Remaining work includes a shadow from the strongest fire light on High and
 [smut patches](formats/smu.md) for mods that define their own.
 
+Effects scripts place (`OEEffect`, sim.md "Script effects") go through the same `FireEffects`: one
+continuous emitter each, without glow, haze or soot, and lights that are never merged with a fire's.
+
 ## Hoses
 
 Built (D-091; `render/hose.hpp`, `apps/oe-viewer/hose_view`). The simulation records where

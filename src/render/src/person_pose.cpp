@@ -472,7 +472,9 @@ PersonFrame PersonAnimator::update(const PersonPoseInput& input, PoseCounters co
         body_ms_ += dt * rate;
         if (length > 0) {
             // A timed tool action keeps swinging. A script playing the same swing once still holds.
-            const bool repeat = in.activity == PersonActivity::UseEquipment && body_ == "useaxe";
+            // A mod's own action keeps its clip going whether or not the clip is a looping one.
+            const bool repeat = (in.activity == PersonActivity::UseEquipment && body_ == "useaxe") ||
+                                (in.loop_action && body_ == in.action_clip);
             body_ms_ = (repeat || clips.clip_loops(body_)) ? std::fmod(body_ms_, length)
                                                           : std::min(body_ms_, length);
         }

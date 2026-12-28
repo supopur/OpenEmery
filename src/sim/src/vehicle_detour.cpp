@@ -372,6 +372,7 @@ Simulation::PlanView Simulation::plan_view(const Mover& m) const {
     view.off_ground = !footprint_free(m, view.here, m.heading, ObstacleSet{}, view.touched);
     view.on_ground = view.off_ground ? ground_points(m, view.here, m.heading) : 0;
     view.player_unit = is_player_unit(m.id);
+    view.road_user = road_user(m);
     view.may_pass = setup_.unstuck_player_vehicles && view.player_unit;
     return view;
 }

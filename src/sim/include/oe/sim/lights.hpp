@@ -49,7 +49,6 @@ struct ResponseRules {
     float siren_off_distance = 2500.0f; // to the end of the route: the siren goes off (world units)
     float approach_speed = 0.6f;        // share of top speed from there on
 };
-inline constexpr ResponseRules kResponseRules;
 
 // Bit of a light group in LightState::groups().
 constexpr std::uint16_t light_bit(model::LightGroup g) {
@@ -65,7 +64,6 @@ struct DrivingLightRules {
     float blinker_span = 500;      // world units
     float blinker_hold = 1.5f;     // seconds the blinker stays on after the last sight of the turn
 };
-inline constexpr DrivingLightRules kDrivingLightRules;
 
 struct LightState {
     bool blue = false;

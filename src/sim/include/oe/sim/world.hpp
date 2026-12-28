@@ -11,6 +11,7 @@
 
 #include "oe/core/math.hpp"
 #include "oe/model/terrain_types.hpp"
+#include "oe/sim/custom_action.hpp"
 #include "oe/sim/mod_config.hpp"
 #include "oe/sim/script_ui.hpp"
 #include "oe/sim/commands.hpp"
@@ -28,6 +29,7 @@
 #include <cstdint>
 #include <limits>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -139,7 +141,8 @@ struct Action {
         OperatePump, CoupleHose, UncoupleHose,
         RotateTarget, // other: actor, target: remaining radians, value: seconds left
         ContaminationByObject, // other: source to follow, mode: contamination kind, radius: exposure range
-        Scene, // waiting at, or working in, a joint scene (scene.cpp); other: the vehicle
+        Scene, // waiting at, or working in, a joint scene (scene.cpp); other: the object worked on
+        Custom, // a mod's own action (custom_action.cpp); other: its target; value: seconds left
     };
     Type type = Type::Move;
     Vec3 target;          // Move, MoveWithHose, TurnTo, TurnBase, Fly: the point; Flee: the danger;
@@ -175,6 +178,7 @@ struct Action {
     std::uint8_t tries = 0;
     std::uint64_t serial = 0; // stable across insertions and script calls
     std::string command;       // ExecuteCommand: script command name
+    std::shared_ptr<CustomAction> custom; // Custom: what it is (custom_action.hpp)
     PlayerId script_player = kNoPlayer; // preserve the initiating player across queued commands
     std::int32_t child_id = 0; // ExecuteCommand: childID argument
     bool has_pos = false;      // ExecuteCommand: target_pos is set (Vector overload)
@@ -232,6 +236,20 @@ struct MoverParams {
     float length = 0, width = 0; // vehicles: footprint on the ground
 };
 
+// How one vehicle drives, as a script set it (vehicle_handling.cpp, docs/sim.md "Vehicle
+// handling"). Driving values: world units and seconds, 0: the default. They are written into
+// MoverParams when set; these remember which were set.
+struct VehicleHandling {
+    float acceleration = 0;   // units/s2
+    float braking = 0;        // units/s2
+    float turning_radius = 0; // units
+    float corner_grip = 0;    // sideways acceleration on curves, units/s2; chases multiply it
+    float response_approach = -1;    // units; negative: not set
+    std::int8_t response_yield = -1; // 0 or 1; negative: not set
+    bool driving_set() const { return acceleration > 0 || braking > 0 || turning_radius > 0 || corner_grip > 0; }
+};
+inline constexpr float kDefaultCornerGrip = 450; // units/s2 (ours)
+
 // A ground Move keeps the original click on the action. Its reserved endpoint can
 // change when a vehicle ahead gets another order, even while routing asynchronously.
 struct ParkingSlot {
@@ -247,6 +265,7 @@ struct Mover {
     ObjectId id;
     std::uint32_t slot = 0; // of the object
     MoverParams params;
+    VehicleHandling handling;
     float default_max_speed = 0;
     float speed = 0;   // current, along the heading (negative: backing up)
     float heading = 0; // radians around +Z, 0 along +X

@@ -171,6 +171,11 @@ const HudFleetUnit* HudFleet::find(std::string_view unit) const {
     return nullptr;
 }
 
+bool HudFleet::available(std::string_view unit) const {
+    return std::none_of(unavailable.begin(), unavailable.end(),
+                        [&](const std::string& name) { return eq(name, unit); });
+}
+
 // --- The vehicle list ------------------------------------------------------------
 
 std::vector<const model::UnitEntry*> Hud::listed_units() const {
@@ -394,14 +399,19 @@ void Hud::show_info(const HudData& data) {
     // a vehicle at the base.
     p.set_visible(i.buy, f != nullptr);
     p.set_visible(i.sell, f != nullptr);
+    // A script can take a unit, or one of the crew, out of service.
+    const bool available = !pur.fleet || pur.fleet->available(u.id);
+    const bool crew_available = !pur.fleet || std::all_of(i.seats.begin(), i.seats.end(), [&](const auto& seat) {
+        return pur.fleet->available(seat);
+    });
     if (f && i.buy >= 0) {
-        p.node(i.buy).enabled = pur.fleet->free_spaces > 0 && data.money >= f->buy_price;
+        p.node(i.buy).enabled = available && pur.fleet->free_spaces > 0 && data.money >= f->buy_price;
     }
     if (f && i.sell >= 0) {
         p.node(i.sell).enabled = at_base > 0;
     }
     // Sending: one at the base (with a fleet) and the money for it.
-    const bool can_send = (!fleet || at_base > 0) && data.money >= cost;
+    const bool can_send = available && crew_available && (!fleet || at_base > 0) && data.money >= cost;
     for (const int b : {i.send, i.send_target}) {
         if (b >= 0) {
             p.node(b).blink = b == i.send ? data.send_blink : data.target_blink;
@@ -833,7 +843,8 @@ void Hud::show_trade(const HudData& data) {
     t.set_text(p.t_message, buy ? "ID_FREEPLAY_BUY_VEHICLE_MESSAGE" : "ID_FREEPLAY_SELL_VEHICLE_MESSAGE");
     t.set_text(p.t_ok, buy ? "ID_FREEPLAY_BUY" : "ID_FREEPLAY_SELL");
     if (p.t_ok >= 0) {
-        const bool fits = data.fleet && data.fleet->free_spaces > 0 && data.money >= f->buy_price;
+        const bool fits = data.fleet && data.fleet->available(u->id) && data.fleet->free_spaces > 0 &&
+                          data.money >= f->buy_price;
         t.node(p.t_ok).enabled = buy ? fits : f->owned - f->deployed > 0;
     }
 }

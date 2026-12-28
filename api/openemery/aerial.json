@@ -7,7 +7,7 @@
       "functions": [
         {
           "name": "Order",
-          "returns": "void",
+          "returns": "bool",
           "params": [
             {
               "type": "GameObject*",
@@ -21,7 +21,7 @@
         },
         {
           "name": "Aim",
-          "returns": "void",
+          "returns": "bool",
           "params": [
             {
               "type": "GameObject*",
@@ -39,7 +39,7 @@
         },
         {
           "name": "Monitor",
-          "returns": "void",
+          "returns": "bool",
           "params": [
             {
               "type": "GameObject*",
@@ -53,7 +53,7 @@
         },
         {
           "name": "Feed",
-          "returns": "void",
+          "returns": "bool",
           "params": [
             {
               "type": "GameObject*",
@@ -157,7 +157,7 @@
         },
         {
           "name": "Operate",
-          "returns": "void",
+          "returns": "bool",
           "params": [
             {
               "type": "GameObject*",

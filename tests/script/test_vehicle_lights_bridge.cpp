@@ -211,8 +211,9 @@ TEST_CASE("sim: blue lights mean responding, and the response sets the blue ligh
 
     // Driving with the siren: it goes off near the destination.
     sim.execute(CommandMessage{kSystemPlayer, cmd::SetResponse{veh, Response::LightsAndSiren}});
-    sim.execute(CommandMessage{kSystemPlayer, cmd::MoveTo{veh, Vec3{100, 100 + kResponseRules.siren_off_distance / 2, 0},
-                                                         ActionInsert::NewList}});
+    const float half_way = ResponseRules{}.siren_off_distance / 2;
+    sim.execute(CommandMessage{kSystemPlayer,
+                               cmd::MoveTo{veh, Vec3{100, 100 + half_way, 0}, ActionInsert::NewList}});
     for (int i = 0; i < 20; ++i) {
         sim.tick();
     }

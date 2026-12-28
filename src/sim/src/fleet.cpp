@@ -52,6 +52,11 @@ FleetUnit* Fleet::find(std::string_view unit) {
     return const_cast<FleetUnit*>(static_cast<const Fleet&>(*this).find(unit));
 }
 
+bool Fleet::available(std::string_view unit) const {
+    return std::none_of(unavailable.begin(), unavailable.end(),
+                        [&](const std::string& name) { return equal_ci(name, unit); });
+}
+
 Fleet make_fleet(const model::UnitCatalog& catalog, const model::FreeplayParams& params,
                  std::span<const model::FreeplayBaseVehicle> base) {
     Fleet fleet;
@@ -92,6 +97,9 @@ std::int32_t Simulation::fleet_deployed(std::string_view unit) const {
 }
 
 bool Simulation::apply_fleet(const CommandMessage& msg) {
+    if (apply_economy(msg)) {
+        return true;
+    }
     const Command& command = msg.command;
     const auto* set = command.get_if<cmd::SetFleet>();
     const auto* buy = command.get_if<cmd::BuyUnit>();
@@ -101,7 +109,7 @@ bool Simulation::apply_fleet(const CommandMessage& msg) {
         return false;
     }
     const auto reject = [&](std::string why) {
-        events_.push_back(event::CommandRejected{msg.issuer, static_cast<std::uint8_t>(command.index()),
+        events_.push_back(event::CommandRejected{msg.issuer, static_cast<std::uint16_t>(command.index()),
                                                  std::move(why)});
         return true;
     };
@@ -116,7 +124,9 @@ bool Simulation::apply_fleet(const CommandMessage& msg) {
             return reject("fleet too long");
         }
         ++fleet_version_;
+        auto unavailable = std::move(fleet_.unavailable); // a script's, not part of the command
         fleet_ = set->fleet;
+        fleet_.unavailable = std::move(unavailable);
         fleet_.parking = std::clamp(fleet_.parking, 0, kMaxFleetCount);
         for (FleetUnit& u : fleet_.units) {
             u.unit.resize(std::min(u.unit.size(), kMaxFleetUnitName));
@@ -138,6 +148,9 @@ bool Simulation::apply_fleet(const CommandMessage& msg) {
         return reject("no such unit in the fleet");
     }
     if (buy) {
+        if (!fleet_.available(unit->unit)) {
+            return reject("not available");
+        }
         if (fleet_.free_spaces() <= 0) {
             return reject("no free parking space");
         }
@@ -147,17 +160,18 @@ bool Simulation::apply_fleet(const CommandMessage& msg) {
         if (money_ < unit->buy_price) {
             return reject("not enough money");
         }
-        money_ -= unit->buy_price;
+        set_money(std::int64_t{money_} - unit->buy_price);
         ++unit->owned;
         ++fleet_version_;
+        raise_economy_event("UnitBought", 0, 0, unit->unit, msg.issuer);
     } else if (sell) {
         if (unit->owned - fleet_deployed(unit->unit) <= 0) {
             return reject("none at the base");
         }
         --unit->owned;
         ++fleet_version_;
-        money_ = static_cast<std::int32_t>(std::min<std::int64_t>(std::int64_t{money_} + unit->sell_price,
-                                                                  std::numeric_limits<std::int32_t>::max()));
+        set_money(std::int64_t{money_} + unit->sell_price);
+        raise_economy_event("UnitSold", 0, 0, unit->unit, msg.issuer);
     } else {
         if (!world_.exists(deploy->object)) {
             return reject("no such object");

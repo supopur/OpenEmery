@@ -13,6 +13,7 @@ add_library(oe_sim
   src/contamination.cpp
   src/traffic_lights.cpp
   src/traffic_control.cpp
+  src/road_closures.cpp
   src/parking.cpp
   src/path_trace.cpp
   src/obstacles.cpp
@@ -34,6 +35,7 @@ add_library(oe_sim
   src/water_air.cpp
   src/fire.cpp
   src/fire_params.cpp
+  src/rules.cpp
   src/fire_frame.cpp
   src/persons.cpp
   src/physics.cpp
@@ -41,15 +43,19 @@ add_library(oe_sim
   src/simulation_physics.cpp
   src/vehicle_body.cpp
   src/vehicle_damage.cpp
+  src/vehicle_handling.cpp
   src/clear_run.cpp
+  src/custom_action.cpp
   src/scene.cpp
   src/sounds.cpp
   src/virtual_areas.cpp
+  src/runtime_map.cpp
   src/data.cpp
   src/spatial_index.cpp
   src/tags.cpp
   src/timers.cpp
   src/events.cpp
+  src/hooks.cpp
   src/freeplay.cpp
   src/freeplay_hostages.cpp
   src/freeplay_driving.cpp
@@ -59,10 +65,13 @@ add_library(oe_sim
   src/freeplay_rescues.cpp
   src/freeplay_trains.cpp
   src/fleet.cpp
+  src/economy.cpp
   src/mission.cpp
   src/script_ui.cpp
+  src/key_bindings.cpp
   src/callouts.cpp src/mod_config.cpp src/weather.cpp src/simulation_weather.cpp
   src/simulation_look.cpp
+  src/effects.cpp
   src/queries.cpp
   src/lod.cpp
   src/simulation_lod.cpp

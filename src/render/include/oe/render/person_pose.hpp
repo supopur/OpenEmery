@@ -53,6 +53,7 @@ struct PersonPoseInput {
     bool stretcher = false; // carried lying on a paramedic team's stretcher (sim::kPoseStretcher)
     std::string_view scripted; // the last SwitchAnim, or empty
     std::string_view action_clip; // a temporary clip owned by the current action
+    bool loop_action = false;     // action_clip goes on for as long as the action does (OEAction)
     std::uint8_t anim_serial = 0; // changes even when the new clip has the same name
     bool led = false;      // held by an officer (arrested or linked): its own walk or idle
     bool leading = false;  // holds a person: the officer's arrest clips

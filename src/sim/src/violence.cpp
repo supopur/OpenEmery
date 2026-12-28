@@ -278,7 +278,7 @@ bool Simulation::apply_violence(const CommandMessage& msg) {
             } else {
                 auto reject = [&](std::string why) {
                     events_.push_back(event::CommandRejected{
-                        msg.issuer, static_cast<std::uint8_t>(msg.command.index()), std::move(why)});
+                        msg.issuer, static_cast<std::uint16_t>(msg.command.index()), std::move(why)});
                 };
                 auto check_person = [&](ObjectId id) {
                     std::string reason;
@@ -579,7 +579,10 @@ void Simulation::throw_step(Mover& m, Action& a) {
                 continue;
             }
             if (distance_xy(world_.position(ps), point) <= r.stone_radius + r.body_radius) {
+                persons_.damage_source() = {true, m.id, static_cast<std::uint8_t>(DamageCause::Thrown), 0, false,
+                                            point};
                 persons_.hurt(p.id, InjuryReason::Unknown, damage, person_events_);
+                persons_.damage_source() = {};
             }
         }
         break;
@@ -654,6 +657,9 @@ void Simulation::fire_shot(ObjectId shooter, Vec3 origin, ObjectId target, Vec3 
     shot.origin = {origin.x, origin.y, z0};
     HitZone zone = HitZone::None;
     bool vest_stopped = false; // a vest took the round: no wound to show
+    persons_.damage_source() = {true, shooter, static_cast<std::uint8_t>(DamageCause::Shot)};
+    fire_.damage_source() = persons_.damage_source();
+    const std::size_t noted_persons = person_events_.size(), noted_fire = fire_events_.size();
     float power = st.power;
     float hit_t = 0;
     float slope = 0;
@@ -828,6 +834,17 @@ void Simulation::fire_shot(ObjectId shooter, Vec3 origin, ObjectId target, Vec3 
                                               (vest_stopped ? kHitZoneStopped : 0u));
     shot.impact = {origin.x + dir.x * hit_t, origin.y + dir.y * hit_t, z0 + slope * hit_t};
     shot.travel = r.instant_hits || r.bullet_speed <= 0 ? 0.0f : hit_t / r.bullet_speed;
+    persons_.damage_source() = {};
+    fire_.damage_source() = {};
+    const auto place = [&](event::DamageDone& d) {
+        d.point = d.object == shot.hit ? shot.impact : shot.pierce_point;
+    };
+    for (std::size_t i = noted_persons; i < person_events_.size(); ++i) {
+        if (auto* d = std::get_if<event::DamageDone>(&person_events_[i])) place(*d);
+    }
+    for (std::size_t i = noted_fire; i < fire_events_.size(); ++i) {
+        if (auto* d = std::get_if<event::DamageDone>(&fire_events_[i])) place(*d);
+    }
     events_.push_back(shot);
     if (r.return_fire) {
         for (const ObjectId victim : {target, shot.hit}) {
@@ -839,7 +856,7 @@ void Simulation::fire_shot(ObjectId shooter, Vec3 origin, ObjectId target, Vec3 
             const PersonState* sp = persons_.find(shooter);
             const bool shooter_up = world_.exists(shooter) && (!sp || !sp->injured);
             if (vm && vp && !vp->injured && !vp->carried_by && !vm->vehicle && vm->actions.empty() &&
-                shooter_up && is_armed(victim)) {
+                shooter_up && is_armed(victim) && hook_allows_attack(victim, shooter, HookAttack::Shoot)) {
                 Action a;
                 a.type = Action::Type::Shoot;
                 a.other = shooter;
@@ -867,7 +884,9 @@ bool Simulation::shot_wound(ObjectId person, HitZone zone, float power, const Sh
         vest_stopped = stop >= r.vest_stop;
         bleed = vest_stopped ? 0.0f : bleed * (1 - stop);
     }
+    persons_.damage_source().zone = static_cast<std::uint8_t>(zone);
     persons_.wound(person, damage, bleed, person_events_);
+    persons_.damage_source().zone = 0;
     return vest_stopped;
 }
 
@@ -881,6 +900,10 @@ void Simulation::shot_damage(ObjectId object, float power) {
         return;
     }
     world_.edit_combat(object).shot_damage += power;
+    // Nothing without energy loses anything, but it was hit.
+    if (const DamageSource& src = fire_.damage_source(); src.hit && world_.events().has_subscribers("Damaged")) {
+        fire_events_.push_back(event::DamageDone{object, src.attacker, 0, src.cause});
+    }
 }
 
 // --- Units that fire by themselves -----------------------------------------------------
@@ -968,7 +991,7 @@ void Simulation::auto_combat() {
             continue;
         }
         const ObjectId target = find_hostile(m.id, m, shot_stats(m.id));
-        if (!target) {
+        if (!target || !hook_allows_attack(m.id, target, HookAttack::Shoot)) {
             continue;
         }
         CombatState& cs = world_.edit_combat(m.id);
@@ -995,7 +1018,8 @@ void Simulation::auto_combat() {
         }
         const ShotStats st = shot_stats(id);
         const ObjectId target = find_hostile(id, *v, st);
-        if (!target) {
+        if (!target || (tick_ >= world_.combat(id).next_shot_tick &&
+                        !hook_allows_attack(id, target, HookAttack::Shoot))) {
             continue;
         }
         CombatState& cs = world_.edit_combat(id);
@@ -1037,7 +1061,8 @@ void Simulation::police_respond() {
                     can_draw = can_draw || (c.enabled && same_command_name(c.name, "DrawWeapon"));
                 }
             }
-            if ((!armed && !can_draw) || !sees_target(hit.id, shooter)) {
+            if ((!armed && !can_draw) || !sees_target(hit.id, shooter) ||
+                !hook_allows_attack(hit.id, shooter, HookAttack::Shoot)) {
                 continue;
             }
             if (!armed) {

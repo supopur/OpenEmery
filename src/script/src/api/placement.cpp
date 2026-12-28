@@ -208,6 +208,7 @@ bool GameObject::HasObjectPath(const char* name) {
 namespace oe::legacy_api {
 
 void GameObject::SetPlacement(FloorPlacement mode) {
+    if (bridge::refused_in_hook("GameObject::SetPlacement")) return;
     if (const sim::ObjectId id = bridge::as_object(*this)) {
         bridge::placement()[id.value] = static_cast<int>(mode);
     }

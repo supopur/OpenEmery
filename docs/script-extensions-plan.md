@@ -152,6 +152,8 @@ until the session ends (decide with the multiplayer session).
 save-game decision (open question in docs/script-roadmap.md). Leave room for a
 `Scope::Profile` owner.
 
+Built later (2026-12-28, D-182) as its own namespace, `OEProfile`, without save games.
+
 **Done when:** a global counter and a per-player value work in the two-client in-process
 test of the multiplayer work (both clients see the same global value; each sees its own
 player values unless marked private).

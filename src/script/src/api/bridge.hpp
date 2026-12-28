@@ -76,6 +76,10 @@ template <class C> bool try_execute(C cmd) {
     return last_accepted();
 }
 
+// True, with a line in the script report, while a hook's script runs: for the writes that are
+// no commands (commands are refused in command_box.cpp).
+bool refused_in_hook(const char* what);
+
 bool valid_ptr(const void* p);
 sim::ObjectId as_object(const Actor& a);
 sim::FireId as_fire(const Actor& a);

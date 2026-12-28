@@ -493,6 +493,12 @@ CommandRun run_command(LegacyScriptHost& host, sim::Simulation& sim, std::string
             return out;
         }
     }
+    // A mod's "Order" hook may drop the player's order (docs/sim.md "Hooks").
+    if (!sim.allow_order(c->name, unit, target, position, sim.script_player())) {
+        out.refused = "a mod's Order hook refused it";
+        out.denied = true;
+        return out;
+    }
     (void)detail::run_mission_command_hook("OnPreCommand", c->name, unit, target);
     if (host.has_method(c->script, c->name, "PushActions")) {
         // A player's order: the unit's own moves keep a running Shoot, Extinguish or Cool going
@@ -519,7 +525,7 @@ CommandRun press_command(LegacyScriptHost& host, sim::Simulation& sim, std::stri
     // vehicle); what the original gives there is unknown.
     const Vec3 at = s == sim::World::kNoSlot ? Vec3{} : sim.world().position(s);
     CommandRun out = run_command(host, sim, command, unit, unit, at);
-    if (!out.ran) {
+    if (!out.ran && !out.denied) {
         // A command the unit has and that can take other targets is picked and waits for one.
         const CommandInfo* c = usable(host, sim.world(), unit, command);
         out.waits = c && !self_executing(*c);

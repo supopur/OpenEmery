@@ -236,13 +236,13 @@ bool at_controls(const Simulation& sim, ObjectId id, ObjectId person, PlayerId p
 }
 } // namespace
 
-void Simulation::aerial_order(const cmd::AerialOrder& c) {
+bool Simulation::aerial_order(const cmd::AerialOrder& c) {
     const auto id = c.vehicle;
     auto* v = world_.mover(id);
     const auto* u = unit(id);
     if (!v || !v->vehicle_like() || !may_command(c.player, id) || !u || !u->aerial || v->speed != 0 ||
         (world_.flags(v->slot) & kHidden) || fire_.destroyed(id))
-        return;
+        return false;
     auto& s = aerials_[id];
     world_.edit_anim_state(id);
     s.rig = *u->aerial;
@@ -251,17 +251,17 @@ void Simulation::aerial_order(const cmd::AerialOrder& c) {
     const auto& op = c.operation;
     if (op == "operate") {
         if (s.attendant || water_jobs_.contains(c.target) || !at_controls(*this, id, c.target, c.player))
-            return;
+            return false;
         for (const auto& [other, a] : aerials_)
             if (other != id && a.attendant == c.target)
-                return;
+                return false;
         if (s.active()) {
             s.attendant = c.target;
             s.player = c.player;
             s.status = "staffed";
             if (s.supports < 1)
                 s.deploying = true;
-            return;
+            return true;
         }
         // A level chassis must clear the highest wheel contact. Probe both
         // tracks as well as the four feet before moving a single jack.
@@ -285,14 +285,14 @@ void Simulation::aerial_order(const cmd::AerialOrder& c) {
                 const float drop = base.z + r.foot - ground;
                 if (drop < 0 || drop + s.raised > r.stroke) {
                     s.status = "slope";
-                    return;
+                    return false;
                 }
                 const auto mid = base + turn({x, .72f * y, 0}, v->heading);
                 const Obstacle pad{mid.x,      mid.y,      10,        .28f * r.spread + 9,
                                    v->heading, ground + 3, high + 72, id};
                 if (aerial_obstacles_.blocked(pad)) {
                     s.status = "foot blocked";
-                    return;
+                    return false;
                 }
                 for (const auto& m : world_.movers()) {
                     if (m.id == id || world_.flags(m.slot) & (kHidden | kInVehicle | kInHouse | kUnplaced))
@@ -302,7 +302,7 @@ void Simulation::aerial_order(const cmd::AerialOrder& c) {
                                  {at.x, at.y, std::max(12.f, m.params.length / 2),
                                   std::max(12.f, m.params.width / 2), m.heading, at.z, at.z + 90, m.id})) {
                         s.status = "foot blocked";
-                        return;
+                        return false;
                     }
                 }
                 s.drops[index++] = drop;
@@ -312,24 +312,24 @@ void Simulation::aerial_order(const cmd::AerialOrder& c) {
         s.deploying = true;
         s.status = "leveling";
         s.route = {clearance(r)};
-        return;
+        return true;
     }
     if (!s.active() || !s.attendant || !at_controls(*this, id, s.attendant, s.player))
-        return;
+        return false;
     if (op == "stop") {
         s.route.clear();
         s.manual = {};
         s.stowing = s.deploying = false;
         s.fire = {};
         s.status = "stopped";
-        return;
+        return true;
     }
     if (op == "bed" && s.ready()) {
         s.fire = {};
         s.manual = {};
         s.route = {clearance(r), {}};
         s.status = "returning";
-        return;
+        return true;
     }
     if (op == "stow" && !hose_of(id)) {
         s.fire = {};
@@ -340,32 +340,32 @@ void Simulation::aerial_order(const cmd::AerialOrder& c) {
         s.route.clear();
         if (s.pose != Pose{})
             s.route = {clearance(r), {}};
-        return;
+        return true;
     }
     if (op == "unfeed") {
         s.fire = {};
         disconnect_hose(id);
         s.status = "disconnected";
-        return;
+        return true;
     }
     if (!s.ready())
-        return;
+        return false;
     if (op == "slow") {
         s.slow = !s.slow;
-        return;
+        return true;
     }
     if (op == "feed") {
         const auto* h = hose_of(c.target);
         const auto* m = world_.mover(c.target);
         if (!m || !h || h->size != HoseSize::B || !water_tank(h->source) || r.monitor_flow == 0 ||
             !may_command(c.player, c.target) || !may_command(c.player, h->source) || hose_of(id))
-            return;
+            return false;
         const auto inlet = base + turn({r.inlet, -65, 40 + s.lift}, v->heading);
         const auto start = hose_start(*h);
         if (!start || distance_xy(*start, inlet) * fire_.params().metres_per_unit > h->metres ||
             distance_xy(world_.position(m->slot), inlet) > 135) {
             s.status = "bring B line closer";
-            return;
+            return false;
         }
         for (auto& line : hoses_)
             if (line.holder == c.target) {
@@ -378,7 +378,7 @@ void Simulation::aerial_order(const cmd::AerialOrder& c) {
                 }
                 s.status = "B line connected";
             }
-        return;
+        return true;
     }
     if (op == "monitor") {
         auto* h = hose_of(id);
@@ -386,9 +386,10 @@ void Simulation::aerial_order(const cmd::AerialOrder& c) {
             fire_.is_burning(c.target)) {
             s.fire = c.target;
             s.status = "monitor";
-        } else
-            s.status = "need pumped B line and fire";
-        return;
+            return true;
+        }
+        s.status = "need pumped B line and fire";
+        return false;
     }
     if (op == "aim") {
         s.manual = {};
@@ -397,7 +398,7 @@ void Simulation::aerial_order(const cmd::AerialOrder& c) {
         if (!std::isfinite(point.x) || !std::isfinite(point.y) || !std::isfinite(point.z) ||
             distance_xy(point, base) > r.max_radius + std::abs(r.pivot) + r.half_width + r.half_depth + 10) {
             s.status = "unreachable";
-            return;
+            return false;
         }
         if (c.target && world_.exists(c.target)) {
             // Stand clear of a picked wall, retaining the height of the hit.
@@ -419,7 +420,7 @@ void Simulation::aerial_order(const cmd::AerialOrder& c) {
         const auto target = aerial_solve(r, s.pose, local);
         if (!target) {
             s.status = "unreachable";
-            return;
+            return false;
         }
         auto clear = [&](Pose p) { return aerial_clear(id, s, p); };
         if (sweep(r, s.pose, *target, clear))
@@ -431,12 +432,12 @@ void Simulation::aerial_order(const cmd::AerialOrder& c) {
             b.yaw = target->yaw;
             if (!sweep(r, s.pose, a, clear) || !sweep(r, a, b, clear) || !sweep(r, b, *target, clear)) {
                 s.status = "blocked";
-                return;
+                return false;
             }
             s.route = {a, b, *target};
         }
         s.status = "aiming";
-        return;
+        return true;
     }
     auto axis = [](float& value, float step) { value = std::clamp(value + step, -1.f, 1.f); };
     if (op == "left" || op == "right")
@@ -448,9 +449,10 @@ void Simulation::aerial_order(const cmd::AerialOrder& c) {
     else if (r.jib_limit != 0 && (op == "up" || op == "down"))
         axis(s.manual.jib, op == "up" ? 1.f : -1.f);
     else
-        return;
+        return false;
     s.route.clear();
     s.status = s.manual == Pose{} ? "stopped" : "manual";
+    return true;
 }
 
 void Simulation::update_aerials() {

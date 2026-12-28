@@ -210,7 +210,8 @@ bool World::has_tag(ObjectId object, std::string_view tag) const {
 
 bool Simulation::apply_tags(const CommandMessage& msg) {
     const auto reject = [&](std::string why) {
-        events_.push_back(event::CommandRejected{msg.issuer, static_cast<std::uint8_t>(msg.command.index()),
+        rejection_ = why;
+        events_.push_back(event::CommandRejected{msg.issuer, static_cast<std::uint16_t>(msg.command.index()),
                                                  std::move(why)});
     };
     const auto* add = msg.command.get_if<cmd::AddTag>();

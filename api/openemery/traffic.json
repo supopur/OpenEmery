@@ -1,0 +1,95 @@
+{
+  "note": "OpenEmery extensions to the script API: traffic as a whole, road closures, routes and junction lights (docs/modding/openemery-api.md, docs/sim.md \"Closures and signals\"). Scripts that also run in the original guard calls with #ifdef OPENEMERY.",
+  "scopes": [
+    {
+      "kind": "namespace",
+      "name": "OETraffic",
+      "enums": [
+        {
+          "name": "RoadUser",
+          "values": [
+            ["TRAFFIC", 1],
+            ["UNITS", 2],
+            ["ALL", 3]
+          ]
+        },
+        {
+          "name": "SignalMode",
+          "values": [
+            ["NORMAL", 0],
+            ["ALL_RED", 1],
+            ["OFF", 2]
+          ]
+        },
+        {
+          "name": "SignalStep",
+          "values": [
+            ["GREEN", 0],
+            ["YELLOW", 1],
+            ["RED", 2]
+          ]
+        }
+      ],
+      "functions": [
+        {"name": "SetEnabled", "returns": "bool", "params": [
+          {"type": "bool", "default": null}
+        ]},
+        {"name": "IsEnabled", "returns": "bool", "params": []},
+        {"name": "CloseRoad", "returns": "int", "params": [
+          {"type": "const Vector&", "default": null},
+          {"type": "const Vector&", "default": null},
+          {"type": "int", "default": null}
+        ]},
+        {"name": "CloseRoadsIn", "returns": "int", "params": [
+          {"type": "const Vector&", "default": null},
+          {"type": "float", "default": null},
+          {"type": "int", "default": null}
+        ]},
+        {"name": "OpenRoad", "returns": "bool", "params": [
+          {"type": "int", "default": null}
+        ]},
+        {"name": "IsRoadClosed", "returns": "bool", "params": [
+          {"type": "const Vector&", "default": null}
+        ]},
+        {"name": "ClosureCount", "returns": "int", "params": []},
+        {"name": "FindRoute", "returns": "int", "params": [
+          {"type": "GameObject*", "default": null},
+          {"type": "const Vector&", "default": null}
+        ]},
+        {"name": "RoutePoint", "returns": "Vector", "params": [
+          {"type": "int", "default": null}
+        ]},
+        {"name": "RouteLength", "returns": "float", "params": []},
+        {"name": "SignalCount", "returns": "int", "params": []},
+        {"name": "SignalPosition", "returns": "Vector", "params": [
+          {"type": "int", "default": null}
+        ]},
+        {"name": "NearestSignal", "returns": "int", "params": [
+          {"type": "const Vector&", "default": null},
+          {"type": "float", "default": null}
+        ]},
+        {"name": "SetSignalPhase", "returns": "bool", "params": [
+          {"type": "int", "default": null},
+          {"type": "int", "default": null},
+          {"type": "float", "default": null}
+        ]},
+        {"name": "SetSignalMode", "returns": "bool", "params": [
+          {"type": "int", "default": null},
+          {"type": "int", "default": null}
+        ]},
+        {"name": "GetSignalMode", "returns": "int", "params": [
+          {"type": "int", "default": null}
+        ]},
+        {"name": "GetSignalPhase", "returns": "int", "params": [
+          {"type": "int", "default": null}
+        ]},
+        {"name": "GetSignalPhaseCount", "returns": "int", "params": [
+          {"type": "int", "default": null}
+        ]},
+        {"name": "GetSignalStep", "returns": "int", "params": [
+          {"type": "int", "default": null}
+        ]}
+      ]
+    }
+  ]
+}

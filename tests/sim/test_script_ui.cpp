@@ -6,6 +6,7 @@
 
 #include <limits>
 #include <string>
+#include <vector>
 
 using namespace oe;
 using namespace oe::sim;
@@ -318,4 +319,117 @@ TEST_CASE("sim script ui: tabs, world labels, full-screen menus and a menu that 
     sim.execute(cmd::SetMenuPause{false});
     sim.tick();
     CHECK(sim.tick_count() > before + 1);
+}
+
+TEST_CASE("sim script ui: a text field takes one clean line from its own player") {
+    Simulation sim(SimSetup{});
+    const ScriptUiTable& ui = sim.world().script_ui();
+    std::vector<WidgetInput> handled;
+    sim.set_ui_handler([&](const WidgetInput& in) { handled.push_back(in); });
+    const std::uint32_t panel = make(sim, 0, model::WidgetKind::Panel, PlayerId{2});
+    const std::uint32_t field = ui.next_id();
+    cmd::CreateWidget c;
+    c.script = 7;
+    c.parent = panel;
+    c.callback = "OnName";
+    c.widget = widget(model::WidgetKind::TextInput, "old");
+    c.widget.max_length = 4;
+    sim.execute(std::move(c));
+    REQUIRE(ui.find(field));
+
+    const auto type = [&](PlayerId player, const std::string& text) {
+        sim.submit(CommandMessage{player, cmd::UiInput{field, model::UiInputKind::Text, 0, text}});
+        sim.tick();
+    };
+    type(PlayerId{1}, "no");            // not this player's panel
+    type(PlayerId{2}, "12345");         // too long
+    type(PlayerId{2}, "a\nb");          // a control character
+    type(PlayerId{2}, "a\xC2\x85");     // a C1 control character
+    type(PlayerId{2}, "\xff");          // not UTF-8
+    type(PlayerId{2}, "old");           // unchanged
+    type(kSystemPlayer, "sys");         // only players type
+    CHECK(ui.find(field)->widget.text == "old");
+    CHECK(handled.empty());
+
+    type(PlayerId{2}, "\xc4\x8c\xc5\x99\xc5\xa1" "a"); // four characters, seven bytes
+    CHECK(ui.find(field)->widget.text == "\xc4\x8c\xc5\x99\xc5\xa1" "a");
+    REQUIRE(handled.size() == 1);
+    CHECK(handled[0].changed);
+
+    sim.execute(cmd::SetWidget{field, model::WidgetProperty::Enabled, 0, 0, ""});
+    type(PlayerId{2}, "off");
+    CHECK(handled.size() == 1);
+}
+
+TEST_CASE("sim script ui: bound keys reach the script as the player who pressed, not too often") {
+    Simulation sim(SimSetup{});
+    const ScriptUiTable& ui = sim.world().script_ui();
+    std::vector<WidgetInput> handled;
+    sim.set_ui_handler([&](const WidgetInput& in) { handled.push_back(in); });
+    CHECK(ui.view(PlayerId{1})->keys.empty());
+    sim.execute(cmd::BindKey{7, "radio", "ctrl+k", "Radio", "OnRadio"});
+    REQUIRE(ui.find_key("radio"));
+    CHECK(ui.find_key("radio")->shown.key == "Ctrl+K");
+    REQUIRE(ui.view(PlayerId{2})->keys.size() == 1);
+    CHECK(ui.check_binding("other", "Ctrl+K", "", "") == KeyBindStatus::KeyTaken);
+    CHECK(ui.check_binding("other", "W", "", "") == KeyBindStatus::Reserved);
+    CHECK(ui.check_binding("other", "Escape", "", "") == KeyBindStatus::Reserved);
+    CHECK(ui.check_binding("other", "Banana", "", "") == KeyBindStatus::BadKey);
+    CHECK(ui.check_binding("", "F9", "", "") == KeyBindStatus::BadAction);
+    CHECK(ui.check_binding("radio", "F9", "", "") == KeyBindStatus::Ok);
+
+    const auto press = [&](PlayerId player, const std::string& action) {
+        sim.submit(CommandMessage{player, cmd::KeyPress{action}});
+    };
+    press(PlayerId{2}, "nothing");
+    press(kSystemPlayer, "radio");
+    sim.tick();
+    CHECK(handled.empty());
+    for (std::uint32_t i = 0; i < kKeyPressesPerWindow + 5; ++i) {
+        press(PlayerId{2}, "radio");
+    }
+    sim.tick();
+    REQUIRE(handled.size() == kKeyPressesPerWindow);
+    CHECK(handled[0].player == PlayerId{2});
+    CHECK(handled[0].action == "radio");
+    for (int i = 0; i < 100; ++i) {
+        sim.tick();
+    }
+    press(PlayerId{2}, "radio");
+    sim.tick();
+    CHECK(handled.size() == kKeyPressesPerWindow + 1);
+
+    sim.execute(cmd::UnbindKey{"radio"});
+    CHECK(ui.find_key("radio") == nullptr);
+    CHECK(ui.view(PlayerId{1})->keys.empty());
+}
+
+TEST_CASE("sim script ui: a map marker goes with its object and takes a colour and a place") {
+    Simulation sim(SimSetup{});
+    const ScriptUiTable& ui = sim.world().script_ui();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "", "car", {0, 0, 0}, 0, kHostPlayer});
+    const ObjectId car = sim.world().id(0);
+    const auto marker = [&](std::uint32_t target) {
+        const std::uint32_t id = ui.next_id();
+        cmd::CreateWidget c;
+        c.script = 7;
+        c.widget = widget(model::WidgetKind::MapMarker);
+        c.widget.target = target;
+        sim.execute(std::move(c));
+        return id;
+    };
+    const std::uint32_t on_car = marker(car.value);
+    const std::uint32_t at_point = marker(0);
+    REQUIRE(ui.find(on_car));
+    REQUIRE(ui.find(at_point));
+    sim.execute(cmd::SetWidget{at_point, model::WidgetProperty::Color, 0x0000ff, 0, ""});
+    CHECK(ui.find(at_point)->widget.color == 0xff0000ffu);
+    sim.execute(cmd::SetWidget{at_point, model::WidgetProperty::PositionX, 0, 120.0f, ""});
+    CHECK(ui.find(at_point)->widget.at_x == 120.0f);
+    sim.execute(cmd::SetWidget{on_car, model::WidgetProperty::PositionX, 0, 120.0f, ""});
+    CHECK(ui.find(on_car)->widget.at_x == 0.0f); // it follows its object
+    sim.execute(cmd::Remove{car});
+    sim.tick();
+    CHECK(ui.find(on_car) == nullptr);
+    CHECK(ui.find(at_point) != nullptr);
 }

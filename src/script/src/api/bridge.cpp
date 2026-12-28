@@ -178,7 +178,7 @@ std::optional<sim::ObjectKind> kind_from_object_type(GameObjectType t) {
 
 std::optional<std::size_t> as_area(const Actor& a) {
     sim::Simulation* s = simulation();
-    if (!s || a.oe_kind_ != kArea || a.oe_id_ == 0 || a.oe_id_ > s->num_virtual_objects()) {
+    if (!s || a.oe_kind_ != kArea || a.oe_id_ == 0 || !s->virtual_object_alive(a.oe_id_ - 1)) {
         return std::nullopt;
     }
     return a.oe_id_ - 1;
@@ -186,7 +186,7 @@ std::optional<std::size_t> as_area(const Actor& a) {
 
 std::optional<std::size_t> as_spawn(const Actor& a) {
     sim::Simulation* s = simulation();
-    if (!s || a.oe_kind_ != kSpawn || a.oe_id_ == 0 || a.oe_id_ > s->num_spawn_points()) {
+    if (!s || a.oe_kind_ != kSpawn || a.oe_id_ == 0 || !s->spawn_point_alive(a.oe_id_ - 1)) {
         return std::nullopt;
     }
     return a.oe_id_ - 1;
@@ -202,7 +202,7 @@ std::optional<std::size_t> as_trigger(const Actor& a) {
 
 std::optional<std::size_t> as_path(const Actor& a) {
     sim::Simulation* s = simulation();
-    if (!s || a.oe_kind_ != kPath || a.oe_id_ == 0 || a.oe_id_ > s->paths().size()) {
+    if (!s || a.oe_kind_ != kPath || a.oe_id_ == 0 || a.oe_id_ > s->paths().size() || s->paths()[a.oe_id_ - 1].removed) {
         return std::nullopt;
     }
     return a.oe_id_ - 1;

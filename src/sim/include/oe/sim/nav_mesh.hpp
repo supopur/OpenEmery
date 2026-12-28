@@ -71,6 +71,9 @@ class NavMesh {
     void add_obstacle(WalkRect rect);
     void remove_obstacle(WalkRect rect);
     bool set_area_terrain(std::span<const Vec3> polygon, std::string_view type);
+    // As NavGrid::set_layer and remove_layer: terrain over everything else that can be taken away.
+    bool set_layer(std::uint32_t key, std::span<const Vec3> polygon, std::string_view type);
+    void remove_layer(std::uint32_t key);
     bool has_dirty_tiles() const noexcept;
     // Exclusive with queries. Returns the number of tile locations rebuilt.
     std::size_t rebuild_dirty_tiles();

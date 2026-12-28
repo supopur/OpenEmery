@@ -143,7 +143,7 @@ void PersonSystem::set_dead(PersonState& p, InjuryReason reason, std::vector<Per
         events.push_back(event::PersonInjured{p.id, reason});
     }
     p.dead = true;
-    p.life = p.animal_casualty() ? -WoundRules::revival_reserve : 0;
+    p.life = p.animal_casualty() ? -rules_.revival_reserve : 0;
     p.stable = false;
     p.bleeding = 0;
     events.push_back(event::PersonDied{p.id, p.reason});
@@ -157,20 +157,64 @@ static float damage_after_resistance(const PersonState& p, InjuryReason reason, 
     return std::max(0.0f, amount - std::max(0.0f, p.resistance[index]));
 }
 
-void PersonSystem::hurt(ObjectId id, InjuryReason reason, float amount, std::vector<PersonEvent>& events) {
-    PersonState* p = find(id);
-    if (!p || !std::isfinite(amount) || amount <= 0 || p->dead) {
+void PersonSystem::note_damage(ObjectId id, InjuryReason reason, float lost, const DamageSource& source,
+                               std::vector<PersonEvent>& events) const {
+    if (!report_ || (!(lost > 0) && !source.hit)) {
         return;
     }
-    if (p->injured) {
-        return; // the injured lose life by draining only
+    const std::uint8_t cause = source.cause != 0 ? source.cause : static_cast<std::uint8_t>(reason);
+    events.push_back(event::DamageDone{id, source.attacker, std::max(lost, 0.0f), cause, source.zone,
+                                       source.continuous, source.point});
+}
+
+void PersonSystem::hurt(ObjectId id, InjuryReason reason, float amount, std::vector<PersonEvent>& events) {
+    take_health(id, reason, amount, true, events);
+}
+
+void PersonSystem::take_health(ObjectId id, InjuryReason reason, float amount, bool ask,
+                               std::vector<PersonEvent>& events) {
+    PersonState* p = find(id);
+    if (!p || !std::isfinite(amount) || amount <= 0) {
+        return;
+    }
+    if (p->dead || p->injured) { // the injured lose life by draining only
+        note_damage(id, reason, 0, source_, events);
+        return;
     }
     amount = damage_after_resistance(*p, reason, amount);
-    if (!(amount > 0)) return;
+    if (!(amount > 0)) {
+        note_damage(id, reason, 0, source_, events);
+        return;
+    }
+    if (ask && damage_gate_) {
+        const std::uint8_t cause = source_.cause != 0 ? source_.cause : static_cast<std::uint8_t>(reason);
+        amount = damage_gate_(id, source_.attacker, cause, amount, source_.continuous, source_.seconds,
+                              source_.point);
+        if (!(amount > 0)) {
+            note_damage(id, reason, 0, source_, events);
+            return;
+        }
+    }
     p->reason = reason;
+    const float before = p->health;
     p->health = std::max(0.0f, p->health - amount);
+    note_damage(id, reason, before - p->health, source_, events);
     if (p->health <= 0) {
-        injure(id, reason, events);
+        collapse(*p, reason, events);
+    }
+}
+
+bool PersonSystem::may_collapse(PersonState& p, InjuryReason reason) {
+    if (!collapse_gate_ || collapse_gate_(p.id, static_cast<std::uint8_t>(reason))) {
+        return true;
+    }
+    p.health = std::max(1.0f, p.max_health * 0.02f);
+    return false;
+}
+
+void PersonSystem::collapse(PersonState& p, InjuryReason reason, std::vector<PersonEvent>& events) {
+    if (!p.injured && may_collapse(p, reason)) {
+        bring_down(p, reason, events);
     }
 }
 
@@ -179,18 +223,44 @@ void PersonSystem::wound(ObjectId id, float amount, float bleed, std::vector<Per
     if (!p || p->dead) {
         return;
     }
-    const float damage = damage_after_resistance(*p, InjuryReason::Shot, amount);
+    float damage = damage_after_resistance(*p, InjuryReason::Shot, amount);
+    bool ask = true;
+    if (damage_gate_ && !p->injured && damage > 0 && std::isfinite(amount)) {
+        // Asked here, so the bleeding goes with what the hook leaves of the wound.
+        const std::uint8_t cause = source_.cause != 0 ? source_.cause
+                                                       : static_cast<std::uint8_t>(InjuryReason::Shot);
+        const float left = damage_gate_(id, source_.attacker, cause, damage, false, 0, source_.point);
+        const float share = std::max(left, 0.0f) / damage;
+        amount *= share;
+        damage *= share;
+        ask = false;
+    }
     if (std::isfinite(bleed) && bleed > 0 && damage > 0 && std::isfinite(amount)) {
         const float added = bleed * (damage / amount);
         p->bleeding = std::min(std::max(rules_.max_bleeding, 0.0f), p->bleeding + added);
         p->stable = false; // a fresh wound: it drains again
     }
-    hurt(id, InjuryReason::Shot, amount, events);
+    if (!ask && !(amount > 0)) {
+        note_damage(id, InjuryReason::Shot, 0, source_, events);
+        return;
+    }
+    take_health(id, InjuryReason::Shot, amount, ask, events);
 }
 
 void PersonSystem::injure(ObjectId id, InjuryReason reason, std::vector<PersonEvent>& events) {
     PersonState* p = find(id);
-    if (!p || p->injured) {
+    if (!p || p->injured || !may_collapse(*p, reason)) {
+        return;
+    }
+    if (source_.hit) { // what a collapse takes is the rest of the health
+        note_damage(id, reason, p->health, source_, events);
+    }
+    bring_down(*p, reason, events);
+}
+
+void PersonSystem::bring_down(PersonState& state, InjuryReason reason, std::vector<PersonEvent>& events) {
+    PersonState* p = &state;
+    if (p->injured) {
         return;
     }
     p->injured = true;
@@ -205,7 +275,7 @@ void PersonSystem::injure(ObjectId id, InjuryReason reason, std::vector<PersonEv
     } else if (!p->rescue_dog && p->life <= 0) {
         p->life = p->max_life;
     }
-    events.push_back(event::PersonInjured{id, reason});
+    events.push_back(event::PersonInjured{p->id, reason});
 }
 
 void PersonSystem::kill(ObjectId id, InjuryReason reason, std::vector<PersonEvent>& events) {
@@ -223,7 +293,7 @@ void PersonSystem::heal(ObjectId id, float amount, std::vector<PersonEvent>& eve
     value = std::min(limit, value + amount);
     if (p->injured) {
         if (value > p->injured_drain) p->in_coma = false;
-        p->dying = value <= 0 ? WoundRules::revival_reserve + value : 0;
+        p->dying = value <= 0 ? rules_.revival_reserve + value : 0;
         p->stable = value >= limit;
     }
     if (value >= limit) events.push_back(event::PersonTreated{id, {}});
@@ -244,7 +314,7 @@ void PersonSystem::set_value(ObjectId id, PersonValue what, float value) {
     case PersonValue::Life:
         if (p->dead) break;
         p->life = value;
-        p->dying = p->injured && p->life == 0 ? WoundRules::revival_reserve : 0;
+        p->dying = p->injured && p->life == 0 ? rules_.revival_reserve : 0;
         if (p->life < p->max_life) p->stable = false;
         break;
     case PersonValue::Revive:
@@ -361,9 +431,13 @@ void PersonSystem::update(const World& world, const FireSystem& fire, std::uint6
         if (const float max = fire.max_life(p.id); max > 0) {
             const float condition = std::clamp(finite_or(fire.life(p.id) / max, 1.0f), 0.0f, 1.0f);
             if (condition < p.fire_condition && !p.injured) {
+                const float before = p.health;
                 p.health = std::max(0.0f, p.health - (p.fire_condition - condition) * p.max_health);
+                if (report_) {
+                    note_damage(p.id, InjuryReason::Fire, before - p.health, fire.harm(p.id), events);
+                }
                 if (p.health <= 0) {
-                    injure(p.id, InjuryReason::Fire, events);
+                    collapse(p, InjuryReason::Fire, events);
                 }
             }
             p.fire_condition = condition;
@@ -376,19 +450,33 @@ void PersonSystem::update(const World& world, const FireSystem& fire, std::uint6
         }
         // Bleeding takes health; at 0 the person goes down, shot.
         if (!p.injured && p.bleeding > 0) {
-            p.health = std::max(0.0f, p.health - p.bleeding * dt);
+            float lost = p.bleeding * dt;
+            if (damage_gate_) {
+                const auto cause = static_cast<std::uint8_t>(InjuryReason::Shot);
+                lost = damage_gate_(p.id, kNoObject, cause, lost, true, dt, {});
+            }
+            p.health = std::max(0.0f, p.health - lost);
             if (p.health <= 0) {
-                injure(p.id, InjuryReason::Shot, events);
+                collapse(p, InjuryReason::Shot, events);
             }
         }
         if (p.injured) {
             const double treated_for = static_cast<double>(tick - p.treatment_start) * base_dt;
-            const bool helping = treated && !p.keep_alive && treated_for >= WoundRules::treatment_delay;
+            const bool helping = treated && !p.keep_alive && treated_for >= rules_.treatment_delay;
             float rate = helping ? p.medical_gain : 0;
             if (!p.stable && !p.keep_alive) {
-                rate -= p.in_coma ? WoundRules::coma_drain : p.injured_drain;
+                rate -= p.in_coma ? rules_.coma_drain : p.injured_drain;
             }
             if (!p.in_coma) rate -= p.bleeding * std::max(rules_.bleed_life_factor, 0.0f);
+            if (damage_gate_) { // the hook sees what is drained; healing is left alone
+                const float drain = (helping ? p.medical_gain : 0) - rate;
+                if (drain > 0) {
+                    const float asked = drain * dt;
+                    const auto cause = static_cast<std::uint8_t>(p.reason);
+                    const float left = damage_gate_(p.id, kNoObject, cause, asked, true, dt, {});
+                    if (left != asked) rate += (asked - left) / dt;
+                }
+            }
             // Round the dose before adding it. A fused 5 - 100 * 0.05f leaves a tiny
             // negative life and can kill a carried patient early on some targets.
             const float delta = rate * dt;
@@ -396,14 +484,14 @@ void PersonSystem::update(const World& world, const FireSystem& fire, std::uint6
             // Animals and rescue dogs enter coma with the reserve exhausted. The next
             // update reports death, even when the last injury step overshot zero.
             if (!p.in_coma && p.life <= 0 && p.animal_casualty()) {
-                p.life = -WoundRules::revival_reserve;
-            } else if (p.life <= -WoundRules::revival_reserve || (p.carried_by && p.life < 0)) {
+                p.life = -rules_.revival_reserve;
+            } else if (p.life <= -rules_.revival_reserve || (p.carried_by && p.life < 0)) {
                 set_dead(p, p.reason, events);
                 continue;
             }
             if (p.life <= 0) p.in_coma = true;
             if (helping && p.life > p.injured_drain) p.in_coma = false;
-            p.dying = p.life <= 0 ? WoundRules::revival_reserve + p.life : 0;
+            p.dying = p.life <= 0 ? rules_.revival_reserve + p.life : 0;
             if (helping && !p.stable && p.life >= p.max_life) {
                 p.stable = true;
                 events.push_back(event::PersonTreated{p.id, p.healer});

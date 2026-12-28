@@ -2148,6 +2148,52 @@ TEST_CASE("server: LA mission 9 keeps its start time and bystanders answer" *
     CHECK(answered());
 }
 
+TEST_CASE("server: a mod's rules.toml changes the rules of its game, and scripts read and set them") {
+    namespace fs = std::filesystem;
+    const fs::path temp = fs::temp_directory_path() / "oe_server_rules_test";
+    fs::remove_all(temp);
+    fs::create_directories(temp / "mymod" / "Scripts" / "OpenEmery");
+    fs::create_directories(temp / "mymod" / "OpenEmery");
+    {
+        std::ofstream rules(temp / "mymod" / "OpenEmery" / "rules.toml", std::ios::binary);
+        rules << "[weather]\ndry_seconds = 77\n[combat]\nreturn_fire = false\nno_such_rule = 3\n";
+        std::ofstream script(temp / "mymod" / "Scripts" / "OpenEmery" / "rules.script", std::ios::binary);
+        script << R"(
+void OnLoad()
+{
+    OEData::SetGlobalFloat("test.dry", OERules::Get("weather.dry_seconds"));
+    OEData::SetGlobalFloat("test.fire", OERules::Get("combat.return_fire"));
+    OEData::SetGlobalBool("test.set", OERules::Set("weather.dry_seconds", 88.0f));
+    OEData::SetGlobalFloat("test.after", OERules::Get("weather.dry_seconds"));
+}
+)";
+    }
+    vfs::Vfs vfs;
+    auto mount = vfs::DirectoryMount::open(temp / "mymod");
+    REQUIRE(mount);
+    vfs.add_mount("mod1", std::move(*mount));
+    server::ServerOptions options;
+    options.map = "flat";
+    std::string log;
+    options.log = [&](const std::string& line) { log += line + "\n"; };
+    auto server = server::GameServer::create(vfs, std::move(options));
+    REQUIRE(server);
+    for (const std::string& note : (*server)->notes()) log += note + "\n";
+    CAPTURE(log);
+    CHECK(log.find("no_such_rule") != std::string::npos);
+    const sim::Simulation& sim = (*server)->simulation();
+    const auto global = [&](const char* key) {
+        float value = -1;
+        sim.world().data().get_float(sim::DataOwner::global(), key, value);
+        return value;
+    };
+    CHECK(global("test.dry") == doctest::Approx(77));
+    CHECK(global("test.after") == doctest::Approx(88));
+    CHECK(global("test.fire") == 0);
+    server->reset();
+    fs::remove_all(temp);
+}
+
 TEST_CASE("server: startup scripts run on every map and hear the events raised for tests") {
     namespace fs = std::filesystem;
     const fs::path temp = fs::temp_directory_path() / "oe_server_startup_test";

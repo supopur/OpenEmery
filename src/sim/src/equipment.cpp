@@ -661,7 +661,7 @@ bool Simulation::apply_equipment(const CommandMessage& msg) {
             } else {
                 auto reject = [&](std::string why) {
                     events_.push_back(event::CommandRejected{
-                        msg.issuer, static_cast<std::uint8_t>(msg.command.index()), std::move(why)});
+                        msg.issuer, static_cast<std::uint16_t>(msg.command.index()), std::move(why)});
                 };
                 auto check_mover = [&](ObjectId id) {
                     std::string reason;

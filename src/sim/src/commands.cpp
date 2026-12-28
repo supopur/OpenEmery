@@ -39,6 +39,21 @@ template <class A> void fields(A& a, cmd::BuyUnit& c) {
 template <class A> void fields(A& a, cmd::SellUnit& c) {
     a(c.unit);
 }
+template <class A> void fields(A& a, cmd::SetFleetOwned& c) {
+    a(c.unit, c.count);
+}
+template <class A> void fields(A& a, cmd::SetFleetPrice& c) {
+    a(c.unit, c.cost, c.sale);
+}
+template <class A> void fields(A& a, cmd::SetUnitAvailable& c) {
+    a(c.unit, c.available);
+}
+template <class A> void fields(A& a, cmd::SetProfileData& c) {
+    a(c.mod, c.key, c.value);
+}
+template <class A> void fields(A& a, cmd::RemoveProfileData& c) {
+    a(c.mod, c.key);
+}
 template <class A> void fields(A& a, cmd::DeployUnit& c) {
     a(c.unit, c.object);
 }
@@ -111,6 +126,9 @@ template <class A> void fields(A& a, cmd::SetWind& c) {
     a(c.direction, c.speed);
 }
 template <class A> void fields(A& a, cmd::SetFireParam& c) {
+    a(c.name, c.value);
+}
+template <class A> void fields(A& a, cmd::SetRule& c) {
     a(c.name, c.value);
 }
 template <class A> void fields(A& a, cmd::ExtinguishAction& c) {
@@ -308,11 +326,56 @@ template <class A> void fields(A& a, cmd::SetMoverClass& c) {
 template <class A> void fields(A& a, cmd::SetAreaTerrain& c) {
     a(c.area, c.terrain);
 }
+template <class A> void fields(A& a, cmd::CreateArea& c) {
+    a(c.name, c.circle, c.a, c.b, c.radius);
+}
+template <class A> void fields(A& a, cmd::RemoveArea& c) {
+    a(c.name);
+}
+template <class A> void fields(A& a, cmd::CreatePath& c) {
+    a(c.name);
+}
+template <class A> void fields(A& a, cmd::AddPathPoint& c) {
+    a(c.name, c.point);
+}
+template <class A> void fields(A& a, cmd::SetPathLoop& c) {
+    a(c.name, c.loop);
+}
+template <class A> void fields(A& a, cmd::RemovePath& c) {
+    a(c.name);
+}
+template <class A> void fields(A& a, cmd::CreateSpawner& c) {
+    a(c.name, c.path, c.interval, c.limit);
+}
+template <class A> void fields(A& a, cmd::AddSpawnPrototype& c) {
+    a(c.name, c.prototype, c.weight);
+}
+template <class A> void fields(A& a, cmd::SetSpawnerInterval& c) {
+    a(c.name, c.seconds);
+}
+template <class A> void fields(A& a, cmd::SetSpawnerLimit& c) {
+    a(c.name, c.limit);
+}
+template <class A> void fields(A& a, cmd::RemoveSpawner& c) {
+    a(c.name);
+}
 template <class A> void fields(A& a, cmd::SetDayCycle& c) {
     a(c.night_from, c.night_to);
 }
 template <class A> void fields(A& a, cmd::SetTrafficEnabled& c) {
     a(c.enabled);
+}
+template <class A> void fields(A& a, cmd::CloseRoad& c) {
+    a(c.closure, c.from, c.to, c.radius, c.who);
+}
+template <class A> void fields(A& a, cmd::OpenRoad& c) {
+    a(c.closure);
+}
+template <class A> void fields(A& a, cmd::SetSignalPhase& c) {
+    a(c.signal, c.phase, c.seconds);
+}
+template <class A> void fields(A& a, cmd::SetSignalMode& c) {
+    a(c.signal, c.mode);
 }
 template <class A> void fields(A& a, cmd::PlaySound& c) {
     a(c.path, c.position, c.positional, c.loop, c.length, c.object);
@@ -427,11 +490,17 @@ template <class A> void fields(A& a, cmd::UnsubscribeEvent& c) {
 template <class A> void fields(A& a, cmd::RaiseEvent& c) {
     a(c.event, c.object, c.other, c.user, c.extra, c.value, c.text, c.delay_seconds);
 }
+template <class A> void fields(A& a, cmd::JoinPlayer& c) {
+    a(c.player, c.name);
+}
+template <class A> void fields(A& a, cmd::LeavePlayer& c) {
+    a(c.player);
+}
 template <class A> void fields(A& a, cmd::CreateWidget& c) {
     model::Widget& w = c.widget;
     a(c.script, c.parent, c.callback, c.user, c.player, c.owner, w.kind, w.anchor, w.x, w.y, w.width,
       w.height, w.rows, w.checked, w.value, w.text, w.tooltip, w.icon, w.pause, w.target, w.at_x, w.at_y,
-      w.at_z, c.toggles);
+      w.at_z, w.max_length, w.color, c.toggles);
 }
 template <class A> void fields(A& a, cmd::SetWidget& c) {
     a(c.widget, c.property, c.number, c.value, c.text);
@@ -439,11 +508,20 @@ template <class A> void fields(A& a, cmd::SetWidget& c) {
 template <class A> void fields(A& a, cmd::SetWidgetItem& c) {
     a(c.widget, c.op, c.index, c.text, c.tooltip, c.user);
 }
+template <class A> void fields(A& a, cmd::BindKey& c) {
+    a(c.script, c.action, c.key, c.label, c.callback);
+}
+template <class A> void fields(A& a, cmd::UnbindKey& c) {
+    a(c.action);
+}
+template <class A> void fields(A& a, cmd::KeyPress& c) {
+    a(c.action);
+}
 template <class A> void fields(A& a, cmd::DestroyWidget& c) {
     a(c.widget, c.script);
 }
 template <class A> void fields(A& a, cmd::UiInput& c) {
-    a(c.widget, c.kind, c.value);
+    a(c.widget, c.kind, c.value, c.text);
 }
 template <class A> void fields(A& a, cmd::RegisterCallout& c) {
     a(c.script, c.name, c.category, c.weight, c.max_active);
@@ -475,6 +553,12 @@ template <class A> void fields(A& a, cmd::SetWeatherTarget& c) {
 template <class A> void fields(A& a, cmd::SetEventFrequency& c) {
     a(c.factor);
 }
+template <class A> void fields(A& a, cmd::SetHook& c) {
+    a(c.script, c.hook, c.callback);
+}
+template <class A> void fields(A& a, cmd::ClearHook& c) {
+    a(c.script, c.hook, c.callback);
+}
 template <class A> void fields(A& a, cmd::ShowFreeplayEvent& c) {
     a(c.key, c.position, c.type, c.worth);
 }
@@ -491,7 +575,9 @@ template <class A> void fields(A& a, cmd::SetMessageGroup& c) { a(c.group, c.per
 template <class A> void fields(A& a, cmd::SetWeather& c) {
     a(c.state);
 }
-template <class A> void fields(A&, cmd::EndFreeplay&) {}
+template <class A> void fields(A& a, cmd::EndFreeplay& c) {
+    a(c.quiet);
+}
 template <class A> void fields(A& a, cmd::CameraMove& c) {
     a(c.eye, c.forward, c.seconds, c.restore, c.report, c.player);
 }
@@ -594,6 +680,12 @@ template <class A> void fields(A& a, cmd::AnnounceSquadArrival& c) {
 template <class A> void fields(A& a, cmd::PushOrder& c) {
     a(c.object, c.kind, c.target, c.point, c.value, c.halt_type, c.flag_a, c.flag_b, c.text, c.insert);
 }
+template <class A> void fields(A& a, cmd::PushCustomAction& c) {
+    a(c.object, c.script, c.name, c.target, c.seconds, c.animation, c.reach, c.callback, c.user, c.insert);
+}
+template <class A> void fields(A& a, cmd::FinishCustomAction& c) {
+    a(c.object);
+}
 template <class A> void fields(A& a, cmd::ExecuteCommand& c) {
     a(c.object, c.command, c.target, c.fire, c.target_pos, c.has_pos, c.child_id, c.check_target, c.insert,
       c.map_target.kind, c.map_target.index);
@@ -689,6 +781,9 @@ template <class A> void fields(A& a, cmd::LaunchVehicle& c) {
 template <class A> void fields(A& a, cmd::SetVehicleGrip& c) {
     a(c.object, c.along, c.across);
 }
+template <class A> void fields(A& a, cmd::SetVehicleHandling& c) {
+    a(c.object, c.what, c.value);
+}
 template <class A> void fields(A& a, cmd::ReleaseVehicleBody& c) {
     a(c.object);
 }
@@ -700,6 +795,15 @@ template <class A> void fields(A& a, cmd::RepairVehicle& c) {
 }
 template <class A> void fields(A& a, cmd::ThrowDebris& c) {
     a(c.object, c.point, c.out, c.strength);
+}
+template <class A> void fields(A& a, cmd::PlaceEffect& c) {
+    a(c.kind, c.object, c.position, c.color, c.tinted, c.size, c.strength, c.seconds);
+}
+template <class A> void fields(A& a, cmd::ChangeEffect& c) {
+    a(c.effect, c.what, c.value);
+}
+template <class A> void fields(A& a, cmd::StopEffect& c) {
+    a(c.effect, c.object);
 }
 template <class A> void fields(A& a, cmd::FreeEnclosedPerson& c) {
     a(c.vehicle);
@@ -792,6 +896,12 @@ constexpr std::uint8_t max_enum(cmd::ContaminationKind) {
 constexpr std::uint8_t max_enum(OrderKind) {
     return kOrderKindCount - 1;
 }
+constexpr std::uint8_t max_enum(HookKind) {
+    return kHookKinds - 1;
+}
+constexpr std::uint8_t max_enum(HandlingValue) {
+    return static_cast<std::uint8_t>(HandlingValue::All);
+}
 constexpr std::uint8_t max_enum(LadderOp) {
     return kLadderOpCount - 1;
 }
@@ -839,6 +949,10 @@ class Writer {
     template <class... T> void operator()(T&... v) { (put(v), ...); }
 
     void u8(std::uint8_t v) { out_.push_back(v); }
+    void u16(std::uint16_t v) {
+        u8(static_cast<std::uint8_t>(v & 0xff));
+        u8(static_cast<std::uint8_t>(v >> 8));
+    }
     void u32(std::uint32_t v) {
         for (int i = 0; i < 4; ++i) {
             out_.push_back(static_cast<std::uint8_t>(v >> (8 * i)));
@@ -1140,9 +1254,11 @@ Command::~Command() {
     kCommandOps[index_].destroy(storage_);
 }
 
+static_assert(Command::kCount <= 0xffff, "the command's index is sent as 16 bits");
+
 void encode(const CommandMessage& message, Bytes& out) {
     Writer w(out);
-    w.u8(static_cast<std::uint8_t>(message.command.index()));
+    w.u16(static_cast<std::uint16_t>(message.command.index()));
     w.u32(message.issuer.value);
     message.command.visit([&](const auto& c) {
         auto copy = c; // fields() takes references for reading and writing alike
@@ -1151,7 +1267,7 @@ void encode(const CommandMessage& message, Bytes& out) {
 }
 
 Result<CommandMessage> decode(ByteReader& in) {
-    auto type = in.u8();
+    auto type = in.u16();
     auto issuer = in.u32();
     if (!type || !issuer) {
         return make_error("command: truncated");
@@ -1258,6 +1374,9 @@ std::string describe(const Command& command) {
         }
         std::string operator()(const cmd::SetFireParam& c) const {
             return "SetFireParam " + c.name + " = " + std::to_string(c.value);
+        }
+        std::string operator()(const cmd::SetRule& c) const {
+            return "SetRule " + c.name + " = " + std::to_string(c.value);
         }
         std::string operator()(const cmd::ExtinguishAction& c) const {
             return "ExtinguishAction " + id_text(c.object) + " on " + id_text(c.target) + fire_text(c.fire) + " " +
@@ -1430,6 +1549,21 @@ std::string describe(const Command& command) {
         }
         std::string operator()(const cmd::BuyUnit& c) const { return "BuyUnit " + c.unit; }
         std::string operator()(const cmd::SellUnit& c) const { return "SellUnit " + c.unit; }
+        std::string operator()(const cmd::SetFleetOwned& c) const {
+            return "SetFleetOwned " + c.unit + " " + std::to_string(c.count);
+        }
+        std::string operator()(const cmd::SetFleetPrice& c) const {
+            return "SetFleetPrice " + c.unit + " " + std::to_string(c.cost) + "/" + std::to_string(c.sale);
+        }
+        std::string operator()(const cmd::SetUnitAvailable& c) const {
+            return "SetUnitAvailable " + c.unit + (c.available ? " on" : " off");
+        }
+        std::string operator()(const cmd::SetProfileData& c) const {
+            return "SetProfileData " + c.mod + " " + c.key + " = " + data_text(c.value);
+        }
+        std::string operator()(const cmd::RemoveProfileData& c) const {
+            return "RemoveProfileData " + c.mod + " " + c.key;
+        }
         std::string operator()(const cmd::DeployUnit& c) const {
             return "DeployUnit " + c.unit + " " + id_text(c.object);
         }
@@ -1439,6 +1573,12 @@ std::string describe(const Command& command) {
         }
         std::string operator()(const cmd::PushOrder& c) const {
             return "PushOrder " + id_text(c.object) + " kind " + std::to_string(static_cast<int>(c.kind));
+        }
+        std::string operator()(const cmd::PushCustomAction& c) const {
+            return "PushCustomAction " + id_text(c.object) + " '" + c.name + "'";
+        }
+        std::string operator()(const cmd::FinishCustomAction& c) const {
+            return "FinishCustomAction " + id_text(c.object);
         }
         std::string operator()(const cmd::ShowCeiling& c) const {
             return "ShowCeiling " + id_text(c.object) + (c.show ? " on" : " off");
@@ -1461,6 +1601,32 @@ std::string describe(const Command& command) {
         std::string operator()(const cmd::SetAreaTerrain& c) const {
             return "SetVirtualObjectTerrain " + std::to_string(c.area) + " " + c.terrain;
         }
+        std::string operator()(const cmd::CreateArea& c) const {
+            return std::string(c.circle ? "CreateCircle " : "CreateBox ") + c.name;
+        }
+        std::string operator()(const cmd::RemoveArea& c) const { return "RemoveArea " + c.name; }
+        std::string operator()(const cmd::CreatePath& c) const { return "CreatePath " + c.name; }
+        std::string operator()(const cmd::AddPathPoint& c) const {
+            return "AddPathPoint " + c.name + " " + vec_text(c.point);
+        }
+        std::string operator()(const cmd::SetPathLoop& c) const {
+            return "SetPathLoop " + c.name + (c.loop ? " true" : " false");
+        }
+        std::string operator()(const cmd::RemovePath& c) const { return "RemovePath " + c.name; }
+        std::string operator()(const cmd::CreateSpawner& c) const {
+            return "CreateSpawner " + c.name + " " + c.path + " " + std::to_string(c.interval) + " " +
+                   std::to_string(c.limit);
+        }
+        std::string operator()(const cmd::AddSpawnPrototype& c) const {
+            return "AddSpawnPrototype " + c.name + " " + c.prototype + " " + std::to_string(c.weight);
+        }
+        std::string operator()(const cmd::SetSpawnerInterval& c) const {
+            return "SetSpawnerInterval " + c.name + " " + std::to_string(c.seconds);
+        }
+        std::string operator()(const cmd::SetSpawnerLimit& c) const {
+            return "SetSpawnerLimit " + c.name + " " + std::to_string(c.limit);
+        }
+        std::string operator()(const cmd::RemoveSpawner& c) const { return "RemoveSpawner " + c.name; }
         std::string operator()(const cmd::SetTimeOfDay& c) const {
             return "SetTimeOfDay " + std::to_string(c.seconds);
         }
@@ -1469,6 +1635,19 @@ std::string describe(const Command& command) {
         }
         std::string operator()(const cmd::SetTrafficEnabled& c) const {
             return c.enabled ? "SetTrafficEnabled on" : "SetTrafficEnabled off";
+        }
+        std::string operator()(const cmd::CloseRoad& c) const {
+            return "CloseRoad " + std::to_string(c.closure) + " " + vec_text(c.from) +
+                   (c.radius > 0 ? " radius " + std::to_string(c.radius) : " to " + vec_text(c.to)) + " for " +
+                   std::to_string(c.who);
+        }
+        std::string operator()(const cmd::OpenRoad& c) const { return "OpenRoad " + std::to_string(c.closure); }
+        std::string operator()(const cmd::SetSignalPhase& c) const {
+            return "SetSignalPhase " + std::to_string(c.signal) + " " + std::to_string(c.phase) + " for " +
+                   std::to_string(c.seconds);
+        }
+        std::string operator()(const cmd::SetSignalMode& c) const {
+            return "SetSignalMode " + std::to_string(c.signal) + " " + std::to_string(c.mode);
         }
         std::string operator()(const cmd::PlaySound& c) const {
             return "PlaySound '" + c.path + "' at " + vec_text(c.position) + (c.loop ? " looping" : "");
@@ -1605,6 +1784,12 @@ std::string describe(const Command& command) {
         std::string operator()(const cmd::RaiseEvent& c) const {
             return "RaiseEvent " + c.event;
         }
+        std::string operator()(const cmd::JoinPlayer& c) const {
+            return "JoinPlayer " + std::to_string(c.player.value) + " '" + c.name + "'";
+        }
+        std::string operator()(const cmd::LeavePlayer& c) const {
+            return "LeavePlayer " + std::to_string(c.player.value);
+        }
         std::string operator()(const cmd::CreateWidget& c) const {
             return "CreateWidget kind " + std::to_string(static_cast<int>(c.widget.kind)) + " in " +
                    std::to_string(c.parent) + " '" + c.widget.text + "'";
@@ -1615,6 +1800,15 @@ std::string describe(const Command& command) {
         }
         std::string operator()(const cmd::SetWidgetItem& c) const {
             return "SetWidgetItem " + std::to_string(c.widget) + " op " + std::to_string(static_cast<int>(c.op));
+        }
+        std::string operator()(const cmd::BindKey& c) const {
+            return "BindKey " + c.action + " " + c.key;
+        }
+        std::string operator()(const cmd::UnbindKey& c) const {
+            return "UnbindKey " + c.action;
+        }
+        std::string operator()(const cmd::KeyPress& c) const {
+            return "KeyPress " + c.action;
         }
         std::string operator()(const cmd::DestroyWidget& c) const {
             return c.script != 0 ? "DestroyWidgets of script " + std::to_string(c.script)
@@ -1658,6 +1852,12 @@ std::string describe(const Command& command) {
         }
         std::string operator()(const cmd::SetEventFrequency& c) const {
             return "SetEventFrequency " + std::to_string(c.factor);
+        }
+        std::string operator()(const cmd::SetHook& c) const {
+            return std::string("SetHook ") + hook_name(c.hook) + " -> " + c.callback;
+        }
+        std::string operator()(const cmd::ClearHook& c) const {
+            return std::string("ClearHook ") + hook_name(c.hook) + " -> " + c.callback;
         }
         std::string operator()(const cmd::ShowFreeplayEvent& c) const {
             return "ShowFreeplayEvent " + c.key;
@@ -1867,6 +2067,10 @@ std::string describe(const Command& command) {
             return "SetVehicleGrip " + id_text(c.object) + " along " + std::to_string(c.along) + " across " +
                    std::to_string(c.across);
         }
+        std::string operator()(const cmd::SetVehicleHandling& c) const {
+            return "SetVehicleHandling " + id_text(c.object) + " " + std::to_string(static_cast<int>(c.what)) +
+                   " " + std::to_string(c.value);
+        }
         std::string operator()(const cmd::ReleaseVehicleBody& c) const {
             return "ReleaseVehicleBody " + id_text(c.object);
         }
@@ -1878,6 +2082,17 @@ std::string describe(const Command& command) {
         std::string operator()(const cmd::ThrowDebris& c) const {
             return "ThrowDebris " + id_text(c.object) + " " + vec_text(c.point) + " out " + vec_text(c.out) +
                    " strength " + std::to_string(c.strength);
+        }
+        std::string operator()(const cmd::PlaceEffect& c) const {
+            return "PlaceEffect kind " + std::to_string(c.kind) + " on " + id_text(c.object) + " at " +
+                   vec_text(c.position) + " size " + std::to_string(c.size) + " seconds " + std::to_string(c.seconds);
+        }
+        std::string operator()(const cmd::ChangeEffect& c) const {
+            return "ChangeEffect " + std::to_string(c.effect) + " what " + std::to_string(c.what) + " " +
+                   vec_text(c.value);
+        }
+        std::string operator()(const cmd::StopEffect& c) const {
+            return "StopEffect " + std::to_string(c.effect) + " on " + id_text(c.object);
         }
         std::string operator()(const cmd::FreeEnclosedPerson& c) const {
             return "FreeEnclosedPerson " + id_text(c.vehicle);

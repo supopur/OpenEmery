@@ -5,11 +5,11 @@
       "kind": "namespace",
       "name": "OETags",
       "functions": [
-        {"name": "Add", "returns": "void", "params": [
+        {"name": "Add", "returns": "bool", "params": [
           {"type": "GameObject*", "default": null},
           {"type": "const char*", "default": null}
         ]},
-        {"name": "Remove", "returns": "void", "params": [
+        {"name": "Remove", "returns": "bool", "params": [
           {"type": "GameObject*", "default": null},
           {"type": "const char*", "default": null}
         ]},

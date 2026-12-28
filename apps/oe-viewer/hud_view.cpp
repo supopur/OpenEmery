@@ -819,10 +819,13 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
     in.wheel = input.wheel;
     left_was_down_ = input.left_button;
     right_was_down_ = input.right_button;
+    in.typed = input.typed;
+    text_focused_ = false; // until the elements are updated below
     const auto update_script_ui = [&](bool close_menu) {
         script_ui_events_.clear();
         script_ui_->update(view.latest ? view.latest->script_ui : nullptr, in, in.wheel,
                            static_cast<float>(width), static_cast<float>(height), hud_->scale(), script_ui_events_);
+        text_focused_ = script_ui_->text_focused();
         if (close_menu) { // closes a full-screen menu
             if (const auto closed = script_ui_->close_fullscreen()) {
                 script_ui_events_.push_back(*closed);
@@ -830,7 +833,7 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
         }
         if (game) {
             for (const ui::ScriptUiEvent& e : script_ui_events_) {
-                game->command(sim::cmd::UiInput{e.widget, e.kind, e.value});
+                game->command(sim::cmd::UiInput{e.widget, e.kind, e.value, e.text});
             }
         }
     };
@@ -838,6 +841,7 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
     // What to show. The same HudData every frame, so its storage is reused.
     ui::HudData& data = data_;
     data.symbols.clear();
+    data.markers.clear();
     data.ticker.clear();
     for (std::string& notice : notices_) {
         data.ticker.push_back(std::move(notice));
@@ -1038,6 +1042,26 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
             if (f.intensity <= 0) continue;
             data.symbols.push_back({f.position.x, f.position.y, ui::RadarSymbol::Fire});
         }
+        for (std::size_t i = 0; snap.script_ui && i < snap.script_ui->widgets.size(); ++i) {
+            const model::Widget& widget = snap.script_ui->widgets[i];
+            if (widget.kind != model::WidgetKind::MapMarker || !widget.visible) {
+                continue;
+            }
+            float x = widget.at_x, y = widget.at_y;
+            if (widget.target != 0) {
+                const auto* o = snap.find(sim::ObjectId{widget.target});
+                if (!o || (o->flags & sim::kHidden)) {
+                    continue;
+                }
+                x = o->position.x;
+                y = o->position.y;
+            }
+            std::string icon = widget.icon;
+            if (!icon.empty() && icon.find(':') == std::string::npos) {
+                icon = "mod:" + icon;
+            }
+            data.markers.push_back({x, y, std::move(icon), widget.tooltip, widget.color});
+        }
         // The selected unit; its picture and name are looked up when it changes.
         const auto& sel = sim.selection();
         data.selected_count = static_cast<int>(sel.size());
@@ -1174,6 +1198,7 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
             shown->active = fleet->active;
             shown->parking = fleet->parking;
             shown->free_spaces = fleet->free_spaces();
+            shown->unavailable = fleet->unavailable;
             shown->units.reserve(fleet->units.size());
             for (const sim::FleetUnit& u : fleet->units) {
                 shown->units.push_back({u.unit, u.owned, u.deployed, u.buy_price, u.sell_price});

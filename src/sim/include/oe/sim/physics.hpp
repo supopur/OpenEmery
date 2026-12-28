@@ -7,7 +7,8 @@
 // other module sees it. The simulation steps it once per tick, with the tick's fixed step,
 // on its own thread, and writes the moved bodies back into the world.
 //
-// Units: the world is in centimetres, Jolt works in metres; the conversion is inside.
+// Units: the physics takes a world unit as 1 cm (models suggest 1.6-2 cm, docs/assumptions.md), Jolt
+// works in metres; the conversion is inside.
 // Everything here is **likely** where the original's behaviour is unknown (docs/legacy/scripts.md).
 
 #include "oe/core/math.hpp"

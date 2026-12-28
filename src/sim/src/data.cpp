@@ -1,6 +1,7 @@
 // Script data (oe/sim/data.hpp): the store, and the commands that write it.
 #include "oe/sim/data.hpp"
 
+#include "oe/core/text.hpp"
 #include "oe/sim/simulation.hpp"
 
 #include <algorithm>
@@ -43,7 +44,7 @@ bool DataOwner::valid() const {
     case DataScope::Player:
         return id >= 1 && id <= kMaxPlayerId;
     case DataScope::Profile:
-        return false;
+        return id >= 1 && id <= kMaxProfileMods;
     }
     return false;
 }
@@ -58,7 +59,7 @@ std::size_t max_data_keys(DataScope scope) {
     case DataScope::Player:
         return kMaxDataPlayerKeys;
     case DataScope::Profile:
-        return 0;
+        return kMaxDataProfileKeys;
     }
     return 0;
 }
@@ -180,6 +181,38 @@ std::pair<const DataEntry*, const DataEntry*> DataView::of(DataOwner owner) cons
     return {base + (first - entries.begin()), base + (last - entries.begin())};
 }
 
+std::string profile_mod_id(std::string_view name) {
+    std::string out;
+    for (const char c : name) {
+        const auto u = static_cast<unsigned char>(c);
+        if (u >= 'A' && u <= 'Z') {
+            out += static_cast<char>(u - 'A' + 'a');
+        } else if ((u >= 'a' && u <= 'z') || (u >= '0' && u <= '9') || u == '_' || u == '-' || u >= 0x80) {
+            out += c;
+        } else {
+            out += '_';
+        }
+    }
+    if (!oe::text::is_valid_utf8(out)) {
+        for (char& c : out) {
+            if (static_cast<unsigned char>(c) >= 0x80) c = '_';
+        }
+    }
+    if (out.size() > kMaxProfileModId) {
+        std::size_t n = kMaxProfileModId;
+        while (n > 0 && (static_cast<unsigned char>(out[n]) & 0xC0) == 0x80) {
+            --n;
+        }
+        out.resize(n);
+    }
+    const bool numbered = out.size() == 4 && (out.starts_with("com") || out.starts_with("lpt")) &&
+                          out[3] >= '0' && out[3] <= '9';
+    if (numbered || out == "con" || out == "prn" || out == "aux" || out == "nul") {
+        out.insert(out.begin(), '_');
+    }
+    return out.empty() ? std::string("mod") : out;
+}
+
 // --- Strings ------------------------------------------------------------------------
 
 std::uint32_t DataStrings::acquire(std::string_view text) {
@@ -280,6 +313,23 @@ DataStatus DataStore::check_set(DataOwner owner, std::string_view key, const Dat
     }
     if (value.type == DataType::String && value.text.size() > kMaxDataString) {
         return DataStatus::TooLong;
+    }
+    // Kept in a text file: plain values only, short, and valid UTF-8.
+    if (owner.scope == DataScope::Profile) {
+        if (value.type == DataType::Vector || value.type == DataType::Object) {
+            return DataStatus::BadValue;
+        }
+        if (value.type == DataType::String) {
+            if (value.text.size() > kMaxProfileString) {
+                return DataStatus::TooLong;
+            }
+            if (!oe::text::is_valid_utf8(value.text)) {
+                return DataStatus::BadValue;
+            }
+        }
+        if (!oe::text::is_valid_utf8(key)) {
+            return DataStatus::BadKey;
+        }
     }
     return check_room(owner, key);
 }
@@ -471,6 +521,14 @@ const std::string* DataStore::get_string(DataOwner owner, std::string_view key) 
     return s ? &strings_.get(s->bits[0]) : nullptr;
 }
 
+bool DataStore::get(DataOwner owner, std::string_view key, DataValue& out) const {
+    const Slot* s = find(owner, key);
+    if (s) {
+        out = value_of(*s);
+    }
+    return s != nullptr;
+}
+
 std::size_t DataStore::size(DataOwner owner) const {
     const auto it = owners_.find(pack(owner));
     return it == owners_.end() ? 0 : it->second.size();
@@ -527,7 +585,8 @@ const std::shared_ptr<const DataView>& DataStore::view() const {
     for (const std::uint64_t packed : owners) {
         const DataOwner owner{static_cast<DataScope>(packed >> 32), static_cast<std::uint32_t>(packed)};
         for (const Slot& s : owners_.at(packed)) {
-            if (!private_[s.key - 1]) {
+            // Values kept between games stay on the server.
+            if (owner.scope != DataScope::Profile && !private_[s.key - 1]) {
                 made->entries.push_back({owner, s.key, value_of(s)});
             }
         }
@@ -540,7 +599,8 @@ const std::shared_ptr<const DataView>& DataStore::view() const {
 
 bool Simulation::apply_data(const CommandMessage& msg) {
     const auto reject = [&](std::string why) {
-        events_.push_back(event::CommandRejected{msg.issuer, static_cast<std::uint8_t>(msg.command.index()),
+        rejection_ = why;
+        events_.push_back(event::CommandRejected{msg.issuer, static_cast<std::uint16_t>(msg.command.index()),
                                                  std::move(why)});
     };
     // The game only, and an object's data only while the object exists.

@@ -104,6 +104,7 @@ const char* action_type_name(sim::Action::Type t) {
     case sim::Action::Type::RotateTarget: return "RotateTarget";
     case sim::Action::Type::ContaminationByObject: return "ContaminationByObject";
     case sim::Action::Type::Scene: return "Scene";
+    case sim::Action::Type::Custom: return "Custom";
     case sim::Action::Type::MoveToPoint: return "MoveToPoint";
     }
     return "Unknown";

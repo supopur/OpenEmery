@@ -97,25 +97,26 @@ std::vector<std::string_view> split_tags(std::string_view list) {
 
 namespace OETags {
 
-void Add(GameObject* o, const char* tag) {
+// True when the object has the tag afterwards.
+bool Add(GameObject* o, const char* tag) {
     sim::Simulation* s = bridge::simulation();
     const sim::ObjectId id = object_of(o);
     if (!s || !id || !tag) {
-        return;
+        return false;
     }
     if (const sim::TagStatus status = s->world().check_tag(id, tag); status != sim::TagStatus::Ok) {
         report_refused(tag, sim::tag_status_text(status));
-    } else if (!s->world().has_tag(id, tag)) {
-        bridge::execute(sim::cmd::AddTag{id, tag});
+        return false;
     }
+    return s->world().has_tag(id, tag) || bridge::try_execute(sim::cmd::AddTag{id, tag});
 }
 
-void Remove(GameObject* o, const char* tag) {
+// True when there was such a tag to take off.
+bool Remove(GameObject* o, const char* tag) {
     const sim::Simulation* s = bridge::simulation();
     const sim::ObjectId id = object_of(o);
-    if (s && id && tag && s->world().has_tag(id, tag)) {
-        bridge::execute(sim::cmd::RemoveTag{id, tag});
-    }
+    return s && id && tag && s->world().has_tag(id, tag) &&
+           bridge::try_execute(sim::cmd::RemoveTag{id, tag});
 }
 
 bool Has(GameObject* o, const char* tag) {

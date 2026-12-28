@@ -11,22 +11,22 @@ const sim::AerialState* state(GameObject* v) {
     auto* s = bridge::simulation();
     return s ? s->aerial(id(v)) : nullptr;
 }
-void issue(GameObject* v, const char* op, Actor* target = nullptr, Vec3 point = {}) {
+bool issue(GameObject* v, const char* op, Actor* target = nullptr, Vec3 point = {}) {
     auto* s = bridge::simulation();
     if (!s || !id(v) || !op)
-        return;
+        return false;
     const auto player = s->script_player() != sim::kNoPlayer ? s->script_player() : sim::kSystemPlayer;
-    bridge::execute(sim::cmd::AerialOrder{id(v), id(target), player, op, point});
+    return bridge::try_execute(sim::cmd::AerialOrder{id(v), id(target), player, op, point});
 }
 } // namespace
-void Order(GameObject* v, const char* op) {
-    issue(v, op);
+bool Order(GameObject* v, const char* op) {
+    return issue(v, op);
 }
-void Aim(GameObject* v, const Vector& point, Actor* target) {
-    issue(v, "aim", target, bridge::vec_from_legacy(point));
+bool Aim(GameObject* v, const Vector& point, Actor* target) {
+    return issue(v, "aim", target, bridge::vec_from_legacy(point));
 }
-void Operate(GameObject* v, GameObject* person) {
-    issue(v, "operate", person);
+bool Operate(GameObject* v, GameObject* person) {
+    return issue(v, "operate", person);
 }
 bool Staffed(GameObject* v) {
     return state(v) && state(v)->attendant;
@@ -35,11 +35,11 @@ Vector Station(GameObject* v, bool feed) {
     auto* s = bridge::simulation();
     return bridge::vec_to_legacy(s ? s->aerial_station(id(v), feed) : Vec3{});
 }
-void Feed(GameObject* v, GameObject* person) {
-    issue(v, "feed", person);
+bool Feed(GameObject* v, GameObject* person) {
+    return issue(v, "feed", person);
 }
-void Monitor(GameObject* v, Actor* target) {
-    issue(v, "monitor", target);
+bool Monitor(GameObject* v, Actor* target) {
+    return issue(v, "monitor", target);
 }
 const char* Status(GameObject* v) {
     return state(v) ? state(v)->status.c_str() : "parked";

@@ -11,11 +11,13 @@
 // the actions (Heal, Lift, UnloadPerson) that use it.
 
 #include "oe/model/person.hpp"
+#include "oe/sim/damage_event.hpp"
 #include "oe/sim/ids.hpp"
 #include "oe/sim/vec.hpp"
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -93,9 +95,9 @@ struct WoundRules {
     float max_bleeding = 40;        // health per second
     float vest_protection = 0.85f;  // of a vest a squad police prototype wears (see vest_resistance)
     float vest_resistance = 100;    // Shot resistance from which a squad police prototype is vested
-    static constexpr float revival_reserve = 30; // life below zero before death
-    static constexpr float coma_drain = 1;       // life per second in coma, whatever the injury drained
-    static constexpr double treatment_delay = 3.5; // seconds of treatment before it helps
+    float revival_reserve = 30; // life below zero before death
+    float coma_drain = 1;       // life per second in coma, whatever the injury drained
+    float treatment_delay = 3.5f; // seconds of treatment before it helps
 };
 
 struct PersonState {
@@ -191,7 +193,7 @@ struct PersonTreated {
 };
 } // namespace event
 
-using PersonEvent = std::variant<event::PersonInjured, event::PersonDied, event::PersonTreated>;
+using PersonEvent = std::variant<event::PersonInjured, event::PersonDied, event::PersonTreated, event::DamageDone>;
 
 class PersonSystem {
   public:
@@ -208,6 +210,13 @@ class PersonSystem {
 
     void set_rules(const WoundRules& rules) { rules_ = rules; }
     const WoundRules& rules() const { return rules_; }
+    // Whether lost health is noted (event::DamageDone), and who is doing the damage now.
+    void set_damage_report(bool on) { report_ = on; }
+    DamageSource& damage_source() { return source_; }
+    // Hooks (hooks.hpp): how much health or life may be taken, and whether a person may collapse.
+    using CollapseGate = std::function<bool(ObjectId, std::uint8_t reason)>;
+    void set_damage_gate(DamageGate gate) { damage_gate_ = std::move(gate); }
+    void set_collapse_gate(CollapseGate gate) { collapse_gate_ = std::move(gate); }
     // Matching resistance absorbs a fixed amount per hit. At zero health the person is injured.
     void hurt(ObjectId id, InjuryReason reason, float amount, std::vector<PersonEvent>& events);
     // A gunshot wound: hurt(Shot) and `bleed` more health per second of bleeding, both lessened
@@ -238,10 +247,22 @@ class PersonSystem {
 
   private:
     void set_dead(PersonState& p, InjuryReason reason, std::vector<PersonEvent>& events);
+    void bring_down(PersonState& p, InjuryReason reason, std::vector<PersonEvent>& events);
+    // bring_down() unless a hook keeps the person standing, with a small rest of health.
+    void collapse(PersonState& p, InjuryReason reason, std::vector<PersonEvent>& events);
+    bool may_collapse(PersonState& p, InjuryReason reason);
+    void take_health(ObjectId id, InjuryReason reason, float amount, bool ask,
+                     std::vector<PersonEvent>& events);
+    DamageGate damage_gate_;
+    CollapseGate collapse_gate_;
+    void note_damage(ObjectId id, InjuryReason reason, float lost, const DamageSource& source,
+                     std::vector<PersonEvent>& events) const;
     // Vest of a prototype: its own (OpenEmery), else one from a squad police Shot resistance.
     void take_vest(PersonState& p, const model::PersonPrototype& prototype) const;
     std::vector<PersonState> persons_; // sorted by id
     WoundRules rules_;
+    DamageSource source_;
+    bool report_ = false;
 };
 
 } // namespace oe::sim

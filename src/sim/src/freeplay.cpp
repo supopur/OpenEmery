@@ -300,7 +300,7 @@ bool Simulation::apply_freeplay(const CommandMessage& msg) {
         msg.command.holds<cmd::SetAtmosphere>() || msg.command.holds<cmd::FlashNow>() ||
         msg.command.holds<cmd::SetWeather>() || msg.command.holds<cmd::EndFreeplay>()) {
         if (msg.issuer != kSystemPlayer) { // the game and its scripts only, never a client
-            events_.push_back(event::CommandRejected{msg.issuer, static_cast<std::uint8_t>(msg.command.index()),
+            events_.push_back(event::CommandRejected{msg.issuer, static_cast<std::uint16_t>(msg.command.index()),
                                                      "only the game may do this"});
             return true;
         }
@@ -333,9 +333,12 @@ bool Simulation::apply_freeplay(const CommandMessage& msg) {
         }
         return true;
     }
-    if (msg.command.holds<cmd::EndFreeplay>()) {
+    if (const auto* end = msg.command.get_if<cmd::EndFreeplay>()) {
         if (!freeplay_.over) {
             freeplay_.over = true;
+            if (end->quiet) {
+                return true; // a script's end: it says what it wants to say
+            }
             // The text is ours: the original's end screen is not known.
             apply(CommandMessage{kSystemPlayer, cmd::ShowMessage{MessageKind::Ticker, kNoObject,
                                                                  "The city is out of control: challenge lost.",
@@ -584,7 +587,8 @@ std::optional<std::uint32_t> Simulation::nearest_event_path(Vec3 pos, std::strin
         const auto& path = paths_[i];
         if (path.mode > 1 && prefix == "path_suicide_track") continue;
         if (!same_command_name(std::string_view(path.name).substr(0, prefix.size()), prefix)) continue;
-        if (path.points.size() < 2) continue;
+        // The director keeps the indices it finds, so it only takes the map's own paths.
+        if (path.made || path.points.size() < 2) continue;
         const auto count = path.points.size() + (path.mode == 2 ? 1u : 0u);
         for (std::size_t j = 1; j < count; ++j) {
             const Vec3 a = path.points[j - 1], d = path.points[j % path.points.size()] - a;

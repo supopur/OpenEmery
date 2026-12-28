@@ -50,7 +50,7 @@ bool Simulation::apply_sounds(const CommandMessage& msg) {
             } else {
                 auto reject = [&](const char* why) {
                     events_.push_back(
-                        event::CommandRejected{msg.issuer, static_cast<std::uint8_t>(msg.command.index()), why});
+                        event::CommandRejected{msg.issuer, static_cast<std::uint16_t>(msg.command.index()), why});
                 };
                 if (msg.issuer != kSystemPlayer) {
                     reject("sounds and messages are for scripts");

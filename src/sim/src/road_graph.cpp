@@ -447,7 +447,8 @@ bool RoadGraph::find_route(const Place& from, const Place& to, RouteScratch& s, 
                            float start_heading,
                            std::vector<std::uint32_t>* expanded,
                            const std::vector<std::uint32_t>* closed, std::uint32_t not_out,
-                           std::uint32_t not_in, float against) const {
+                          std::uint32_t not_in, float against, const std::vector<std::uint8_t>* shut,
+                          std::uint8_t who) const {
     out.clear();
     if (from.edge >= edges_.size() || to.edge >= edges_.size()) {
         return false;
@@ -535,7 +536,7 @@ bool RoadGraph::find_route(const Place& from, const Place& to, RouteScratch& s, 
             const RoadEdge& e = edges_[adjacent_[i]];
             // Both ends are already seeded. Driving back across the start would
             // merely evade the turn cost by making a U-turn at the next node.
-            if (adjacent_[i] == from.edge || e.water != fe.water ||
+            if (adjacent_[i] == from.edge || e.water != fe.water || (shut && ((*shut)[adjacent_[i]] & who)) ||
                 (closed && std::find(closed->begin(), closed->end(), adjacent_[i]) != closed->end())) {
                 continue;
             }

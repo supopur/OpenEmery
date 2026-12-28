@@ -5,12 +5,12 @@
       "kind": "namespace",
       "name": "OELights",
       "functions": [
-        {"name": "SetResponse", "returns": "void", "params": [
+        {"name": "SetResponse", "returns": "bool", "params": [
           {"type": "GameObject*", "default": null},
           {"type": "bool", "default": null},
           {"type": "bool", "default": null}
         ]},
-        {"name": "SetGroup", "returns": "void", "params": [
+        {"name": "SetGroup", "returns": "bool", "params": [
           {"type": "GameObject*", "default": null},
           {"type": "const char*", "default": null},
           {"type": "bool", "default": "true"}
@@ -23,35 +23,35 @@
           {"type": "GameObject*", "default": null},
           {"type": "const char*", "default": null}
         ]},
-        {"name": "AllOff", "returns": "void", "params": [
+        {"name": "AllOff", "returns": "bool", "params": [
           {"type": "GameObject*", "default": null}
         ]},
-        {"name": "SetBeaconSweep", "returns": "void", "params": [
+        {"name": "SetBeaconSweep", "returns": "bool", "params": [
           {"type": "GameObject*", "default": null},
           {"type": "float", "default": null},
           {"type": "float", "default": null},
           {"type": "const char*", "default": "NULL"}
         ]},
-        {"name": "SetBeaconSpeed", "returns": "void", "params": [
+        {"name": "SetBeaconSpeed", "returns": "bool", "params": [
           {"type": "GameObject*", "default": null},
           {"type": "float", "default": null},
           {"type": "const char*", "default": "NULL"}
         ]},
-        {"name": "SetBeaconAngle", "returns": "void", "params": [
+        {"name": "SetBeaconAngle", "returns": "bool", "params": [
           {"type": "GameObject*", "default": null},
           {"type": "float", "default": null},
           {"type": "const char*", "default": "NULL"}
         ]},
-        {"name": "FreezeBeacon", "returns": "void", "params": [
+        {"name": "FreezeBeacon", "returns": "bool", "params": [
           {"type": "GameObject*", "default": null},
           {"type": "bool", "default": "true"},
           {"type": "const char*", "default": "NULL"}
         ]},
-        {"name": "ResetBeacon", "returns": "void", "params": [
+        {"name": "ResetBeacon", "returns": "bool", "params": [
           {"type": "GameObject*", "default": null},
           {"type": "const char*", "default": "NULL"}
         ]},
-        {"name": "SetSync", "returns": "void", "params": [
+        {"name": "SetSync", "returns": "bool", "params": [
           {"type": "GameObject*", "default": null},
           {"type": "bool", "default": null}
         ]},

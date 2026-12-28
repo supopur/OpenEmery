@@ -93,6 +93,7 @@ struct CommandRun {
     // press_command only: it did not take the unit itself, and it is no self-executing command,
     // so it is picked and waits for the player's target click (not an error).
     bool waits = false;
+    bool denied = false; // an "Order" hook dropped it
 };
 
 // CheckTarget, then at once PushActions with the same arguments (scripts keep results

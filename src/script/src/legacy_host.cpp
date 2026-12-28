@@ -17,6 +17,7 @@
 #include "oe/vfs/vfs.hpp"
 
 #include <algorithm>
+#include <utility>
 #include <cctype>
 #include <chrono>
 #include <csignal>
@@ -621,10 +622,12 @@ LegacyScriptHost::~LegacyScriptHost()
     if (sim::Simulation* prev = detail::bridge_simulation(); prev != nullptr) {
         prev->set_command_handler({});
         prev->set_timer_handler({});
+        prev->set_custom_action_handler({});
         prev->set_event_handler({});
         prev->set_mission_handler({});
         prev->set_ui_handler({});
         prev->set_callout_handler({});
+        prev->set_hook_handler({});
     }
     detail::set_bridge_simulation(nullptr);
     // Unload in reverse order; CINT itself stays initialized for the next host.
@@ -650,10 +653,12 @@ void LegacyScriptHost::bind_simulation(sim::Simulation* sim, bool continuing)
     if (sim::Simulation* prev = detail::bridge_simulation(); prev != nullptr && prev != sim) {
         prev->set_command_handler({});
         prev->set_timer_handler({});
+        prev->set_custom_action_handler({});
         prev->set_event_handler({});
         prev->set_mission_handler({});
         prev->set_ui_handler({});
         prev->set_callout_handler({});
+        prev->set_hook_handler({});
     }
     impl_->pending_map.clear();
     impl_->current_command.clear();
@@ -664,8 +669,12 @@ void LegacyScriptHost::bind_simulation(sim::Simulation* sim, bool continuing)
         });
         sim->set_timer_handler(
             [](const sim::Simulation::TimerCall& call) { detail::run_timer_callback(call); });
+        sim->set_custom_action_handler([](const sim::Simulation::CustomActionCall& call) {
+            detail::run_custom_action_callback(call);
+        });
         sim->set_event_handler(
             [](const sim::Simulation::EventCall& call) { detail::run_event_callback(call); });
+        sim->set_hook_handler([](const sim::HookCall& call) { return detail::run_hook_callback(call); });
         sim->set_mission_handler([](const sim::MissionCall& call) { return detail::run_mission_call(call); });
         sim->set_ui_handler([](const sim::WidgetInput& input) { detail::run_ui_callback(input); });
         sim->set_callout_handler(
@@ -886,7 +895,21 @@ namespace detail {
 
 sim::ScriptPresentation* presentation()
 {
-    if (auto* sim = bridge_simulation()) return &sim->script_presentation();
+    if (auto* sim = bridge_simulation()) {
+        if (sim->in_hook()) {
+            // A hook reads everything and writes nothing: it gets a copy, made once a decision.
+            static sim::ScriptPresentation scratch;
+            static const sim::Simulation* copied_from = nullptr;
+            static std::uint64_t copied_at = 0;
+            if (copied_from != sim || copied_at != sim->hook_serial()) {
+                scratch = sim->script_presentation();
+                copied_from = sim;
+                copied_at = sim->hook_serial();
+            }
+            return &scratch;
+        }
+        return &sim->script_presentation();
+    }
     return g_host ? &g_host->unbound_presentation : nullptr;
 }
 
@@ -940,6 +963,17 @@ Result<Value> call_method(ScriptId id, std::string_view object, std::string_view
 ScriptId current_script()
 {
     return g_host != nullptr ? g_host->current : 0;
+}
+
+std::string script_mod(ScriptId id)
+{
+    const Script* s = g_host != nullptr ? g_host->find(id) : nullptr;
+    if (s == nullptr) return {};
+    const vfs::ParsedPath parsed = vfs::parse(s->path);
+    const std::string key = vfs::fold_case(parsed.path);
+    const vfs::Mount* mount =
+        g_host->vfs.find_mount(std::span<const std::string>(&key, 1), parsed.device == "base");
+    return mount != nullptr ? mount->folder_name() : std::string{};
 }
 
 bool script_loaded(ScriptId id)
@@ -998,6 +1032,45 @@ const char* callback_problem(ScriptId id, std::string_view callback)
     return "there is no function of that name";
 }
 
+const char* hook_callback_problem(ScriptId id, std::string_view callback)
+{
+    const Script* s = g_host != nullptr ? g_host->find(id) : nullptr;
+    if (s == nullptr || !s->loaded) return "no loaded script is running that could be called back";
+    if (callback.empty()) return "there is no function of that name";
+    std::string scope_name = s->ns;
+    std::string_view function = callback;
+    if (const std::size_t at = callback.rfind("::"); at != std::string_view::npos) {
+        const ScriptObject* o = find_object(*s, callback.substr(0, at));
+        if (o == nullptr || o->address == 0) return "the script has no object of that name";
+        scope_name += "::" + o->class_name;
+        function = callback.substr(at + 2);
+    }
+    G__ClassInfo scope(scope_name.c_str());
+    if (!scope.IsValid()) return "there is no function of that name";
+    G__MethodInfo method(scope);
+    while (method.Next()) {
+        if (function != method.Name()) continue;
+        constexpr const char* kWrong = "the callback must take (GameObject*, GameObject*)";
+        if (method.NArg() != 2) return kWrong;
+        G__MethodArgInfo param(method);
+        while (param.Next()) {
+            const std::string_view type = param.Type()->Name() != nullptr ? param.Type()->Name() : "";
+            if (!type.ends_with('*') || (type.find("GameObject") == std::string_view::npos &&
+                                         type.find("Actor") == std::string_view::npos)) {
+                return kWrong;
+            }
+        }
+        return nullptr;
+    }
+    return "there is no function of that name";
+}
+
+std::uint32_t set_call_time_limit(std::uint32_t ms)
+{
+    if (g_host == nullptr) return 0;
+    return std::exchange(g_host->options.call_time_limit_ms, ms);
+}
+
 Result<Value> call_function(ScriptId id, std::string_view name, std::span<const Value> args)
 {
     if (g_public_host == nullptr) return make_error("no legacy script host");
@@ -1013,6 +1086,7 @@ const std::string& current_command()
 void set_current_command(std::string_view name)
 {
     if (g_host == nullptr) return;
+    if (oe::legacy_api::bridge::refused_in_hook("Game::SetCurrentCommand")) return;
     if (name.empty()) {
         g_host->current_command.clear();
     } else if (const CommandInfo* c = g_host->find_command(name)) {
@@ -1085,6 +1159,7 @@ float sound_length(std::string_view path)
 bool request_map(std::string_view path)
 {
     const auto* sim = bridge_simulation();
+    if (oe::legacy_api::bridge::refused_in_hook("loading a map")) return false;
     if (!g_host || !sim || !sim->mission_status().active || sim->is_multiplayer() ||
         !g_host->pending_map.empty() || path.empty() || !g_host->options.map_exists ||
         !g_host->options.map_exists(path)) {

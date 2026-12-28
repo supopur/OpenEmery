@@ -1,0 +1,87 @@
+{
+  "note": "OpenEmery extensions to the script API: smoke, steam, dust, sparks, flames and lights a script places in the world (docs/modding/openemery-api.md, docs/sim.md \"Script effects\"). Looks only. Scripts that also run in the original guard calls with #ifdef OPENEMERY.",
+  "scopes": [
+    {
+      "kind": "namespace",
+      "name": "OEEffect",
+      "functions": [
+        {"name": "Play", "returns": "int", "params": [
+          {"type": "int", "default": null},
+          {"type": "const Vector&", "default": null},
+          {"type": "float", "default": "0.0f"},
+          {"type": "float", "default": "50.0f"},
+          {"type": "float", "default": "1.0f"}
+        ]},
+        {"name": "Attach", "returns": "int", "params": [
+          {"type": "int", "default": null},
+          {"type": "GameObject*", "default": null},
+          {"type": "const Vector&", "default": null},
+          {"type": "float", "default": "0.0f"},
+          {"type": "float", "default": "50.0f"},
+          {"type": "float", "default": "1.0f"}
+        ]},
+        {"name": "Light", "returns": "int", "params": [
+          {"type": "const Vector&", "default": null},
+          {"type": "float", "default": null},
+          {"type": "float", "default": null},
+          {"type": "float", "default": null},
+          {"type": "float", "default": null},
+          {"type": "float", "default": "0.0f"}
+        ]},
+        {"name": "AttachLight", "returns": "int", "params": [
+          {"type": "GameObject*", "default": null},
+          {"type": "const Vector&", "default": null},
+          {"type": "float", "default": null},
+          {"type": "float", "default": null},
+          {"type": "float", "default": null},
+          {"type": "float", "default": null},
+          {"type": "float", "default": "0.0f"}
+        ]},
+        {"name": "SetPosition", "returns": "bool", "params": [
+          {"type": "int", "default": null},
+          {"type": "const Vector&", "default": null}
+        ]},
+        {"name": "SetStrength", "returns": "bool", "params": [
+          {"type": "int", "default": null},
+          {"type": "float", "default": null}
+        ]},
+        {"name": "SetColor", "returns": "bool", "params": [
+          {"type": "int", "default": null},
+          {"type": "float", "default": null},
+          {"type": "float", "default": null},
+          {"type": "float", "default": null}
+        ]},
+        {"name": "Stop", "returns": "bool", "params": [
+          {"type": "int", "default": null}
+        ]},
+        {"name": "StopAll", "returns": "void", "params": [
+          {"type": "GameObject*", "default": null}
+        ]},
+        {"name": "IsPlaying", "returns": "bool", "params": [
+          {"type": "int", "default": null}
+        ]},
+        {"name": "GetPosition", "returns": "Vector", "params": [
+          {"type": "int", "default": null}
+        ]},
+        {"name": "GetStrength", "returns": "float", "params": [
+          {"type": "int", "default": null}
+        ]},
+        {"name": "GetColor", "returns": "Vector", "params": [
+          {"type": "int", "default": null}
+        ]}
+      ],
+      "enums": [
+        {
+          "name": "EffectKind",
+          "values": [
+            ["SMOKE", 1],
+            ["STEAM", 2],
+            ["DUST", 3],
+            ["SPARKS", 4],
+            ["FLAMES", 5]
+          ]
+        }
+      ]
+    }
+  ]
+}

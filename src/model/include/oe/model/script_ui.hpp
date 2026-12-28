@@ -5,6 +5,8 @@
 //
 // Lengths are pixels of the original's 1024 x 768 layout (model/ui.hpp).
 
+#include "oe/model/key_binding.hpp"
+
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -26,8 +28,10 @@ enum class WidgetKind : std::uint8_t {
     // A mod's own dialog file (legacy GameDialog); a root. `icon` is its path, each item an
     // element scripts changed: text the element's id, tooltip its new text, user kDialog* bits.
     Dialog,
+    TextInput,  // one line the player types into; `text` is what was committed last
+    MapMarker,  // a symbol on the minimap, on an object or a point; a root. `icon` is a picture path
 };
-inline constexpr std::uint8_t kWidgetKindCount = 11;
+inline constexpr std::uint8_t kWidgetKindCount = 13;
 
 // WidgetItem::user of a Dialog. An element id of "" is the whole dialog.
 inline constexpr std::int32_t kDialogHidden = 1;
@@ -60,6 +64,7 @@ inline constexpr std::size_t kMaxListItems = 128;
 inline constexpr std::size_t kMaxDialogItems = 512; // overrides across a whole dialog, including nested panels
 inline constexpr std::size_t kMaxWidgetDepth = 8; // the panel is depth 1
 inline constexpr int kMaxWidgetSize = 2048;       // width, height and offsets
+inline constexpr int kMaxTextInputLength = 128;   // characters; also at most kMaxWidgetText bytes
 
 // The property cmd::SetWidget changes.
 enum class WidgetProperty : std::uint8_t {
@@ -76,17 +81,21 @@ enum class WidgetProperty : std::uint8_t {
     Width,
     Height,
     Pause, // a panel: the game stands still while it is shown (single-player only)
+    Color, // labels, progress bars, map markers: `number` is the packed RGBA
+    PositionX, // map markers on a point
+    PositionY,
+    PositionZ,
 };
-inline constexpr std::uint8_t kWidgetPropertyCount = 13;
+inline constexpr std::uint8_t kWidgetPropertyCount = 17;
 
 // What cmd::SetWidgetItem does to a list's rows.
 enum class WidgetItemOp : std::uint8_t { Add, Set, Remove, Clear };
 inline constexpr std::uint8_t kWidgetItemOpCount = 4;
 
 // What a player did (cmd::UiInput): pressed a button, ticked a checkbox (value 0 or 1),
-// picked a row of a list (value: its index).
-enum class UiInputKind : std::uint8_t { Click, Toggle, Select };
-inline constexpr std::uint8_t kUiInputKindCount = 3;
+// picked a row of a list (value: its index), committed a text field (the command's text).
+enum class UiInputKind : std::uint8_t { Click, Toggle, Select, Text };
+inline constexpr std::uint8_t kUiInputKindCount = 4;
 
 struct WidgetItem {
     std::string text;
@@ -114,7 +123,9 @@ struct Widget {
     std::vector<WidgetItem> items;
     bool pause = false;           // panels: see WidgetProperty::Pause
     std::uint32_t target = 0;     // world labels: the object it hangs on (0: the point below)
-    float at_x = 0, at_y = 0, at_z = 0; // world labels: the point, or an offset from the object
+    float at_x = 0, at_y = 0, at_z = 0; // world labels, map markers: the point, or an offset from the object
+    std::int32_t max_length = 0; // text fields: the most characters
+    std::uint32_t color = 0;     // packed RGBA (model::UiColor::packed); 0: the usual one
     bool operator==(const Widget&) const = default;
 };
 
@@ -122,6 +133,7 @@ struct Widget {
 // before their children, and children in creation order).
 struct ScriptUiView {
     std::vector<Widget> widgets;
+    std::vector<KeyBinding> keys; // OEInput, the same for every player
     bool operator==(const ScriptUiView&) const = default;
 };
 

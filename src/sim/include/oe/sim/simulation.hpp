@@ -20,10 +20,13 @@
 #include "oe/sim/arrest.hpp"
 #include "oe/sim/callouts.hpp"
 #include "oe/sim/commands.hpp"
+#include "oe/sim/effects.hpp"
 #include "oe/sim/fire.hpp"
 #include "oe/sim/freeplay.hpp"
 #include "oe/sim/gangsters.hpp"
+#include "oe/sim/hooks.hpp"
 #include "oe/sim/ladder.hpp"
+#include "oe/sim/lights.hpp"
 #include "oe/sim/lod.hpp"
 #include "oe/sim/mission.hpp"
 #include "oe/sim/nav_grid.hpp"
@@ -239,6 +242,13 @@ struct SimSetup {
     GangsterRules gangsters;
     // Ladders, baskets, outriggers and buckets (ladder.hpp; placeholders).
     LadderRules ladder;
+    // Blue light driving and the lights the driving switches (lights.hpp).
+    ResponseRules response;
+    DrivingLightRules driving_lights;
+    // Dying and treatment (persons.hpp). Its bleeding and vest values are replaced by `combat`'s.
+    WoundRules wounds;
+    // Vehicles with a rigid body (vehicle_body.hpp).
+    VehicleBodyRules vehicle_body;
 };
 
 struct JumpPad {
@@ -276,6 +286,7 @@ struct ActionFinished {
     Action::Type action = Action::Type::Move;
     bool success = true;
     std::uint8_t order = 0; // Order actions: 1 + the OrderKind; 0 otherwise
+    ObjectId other{};       // the action's target, if it has one; server only
 };
 // A Tag order was reached (legacy PushActionTag; the mission's OnActionTag gets the text).
 struct ActionTag {
@@ -284,7 +295,7 @@ struct ActionTag {
 };
 struct CommandRejected {
     PlayerId issuer;
-    std::uint8_t command = 0; // index of the Command alternative
+    std::uint16_t command = 0; // index of the Command alternative
     std::string reason;
 };
 struct Spawned {
@@ -308,7 +319,7 @@ using Event = std::variant<event::ActionFinished, event::CommandRejected, event:
                            event::Injured, event::PersonInjured, event::PersonDied, event::PersonTreated, event::ActionTag,
                            event::ShotFired, event::ThingThrown, event::FistHit, event::PhysicsEvent,
                            event::Contact, event::AirDrop, event::RotorDust, event::VehicleImpact,
-                           event::VehicleAtRest, event::VehicleDebris>;
+                           event::VehicleAtRest, event::VehicleDebris, event::DamageDone>;
 
 // The player a single-player game is: the first one that joins a server.
 inline constexpr PlayerId kHostPlayer{1};
@@ -618,6 +629,8 @@ struct SnapshotBase {
     std::vector<VehicleSnow> vehicle_snow;
     // Light and colour settings scripts hold (cmd::SetLook), by parameter.
     std::vector<model::LookOverride> look_overrides;
+    // Effects scripts placed (effects.hpp), those to draw, sorted by id.
+    std::vector<ScriptEffect> effects;
     model::ScriptCamera script_camera;
     model::ScriptAudio script_audio;
     std::vector<MissionObjective> mission_objectives;
@@ -681,6 +694,15 @@ struct TickStats {
     LodStats lod;
 };
 
+// Who a road closure applies to (cmd::CloseRoad, a bit mask).
+inline constexpr std::uint8_t kRoadTraffic = 1; // vehicles no player commands
+inline constexpr std::uint8_t kRoadUnits = 2;   // the players' units
+inline constexpr std::size_t kMaxRoadClosures = 64;
+inline constexpr float kMaxClosureRadius = 20000;
+// Junction lights (cmd::SetSignalMode), and the longest a phase may be held.
+inline constexpr std::uint8_t kSignalModeNormal = 0, kSignalModeAllRed = 1, kSignalModeOff = 2;
+inline constexpr float kMaxSignalHold = 3600;
+
 class Simulation {
   public:
     // Builds the world and the navigation data from a map.
@@ -696,6 +718,11 @@ class Simulation {
     void execute(const CommandMessage& message);
     void execute(Command command) { execute({kSystemPlayer, std::move(command)}); }
     void tick();
+    // Script effects (effects.hpp): the one with this id while it lasts, else null; where it is now
+    // (an attached one: on its object); and the id the last accepted cmd::PlaceEffect got.
+    const ScriptEffect* effect(std::uint32_t id) const;
+    Vec3 effect_position(const ScriptEffect& effect) const;
+    std::uint32_t last_effect() const { return last_effect_; }
 
     // Invoked at the end of a tick's movement phase when an ExecuteCommand action is reached.
     struct ScriptCommandCall {
@@ -724,6 +751,31 @@ class Simulation {
     };
     using TimerHandler = std::function<void(const TimerCall&)>;
     void set_timer_handler(TimerHandler handler) { timer_handler_ = std::move(handler); }
+
+    // A mod's own action (custom_action.hpp) started, finished or was cancelled; handed out at
+    // the end of a tick, after the events.
+    struct CustomActionCall {
+        std::shared_ptr<CustomAction> action;
+        ObjectId unit; // may be gone
+        CustomActionEvent event = CustomActionEvent::Started;
+    };
+    using CustomActionHandler = std::function<void(const CustomActionCall&)>;
+    void set_custom_action_handler(CustomActionHandler handler) { custom_action_handler_ = std::move(handler); }
+    // Why the unit cannot be given an action of its own (nullptr: it can). `target` may be none.
+    const char* custom_action_refusal(ObjectId unit, const CustomAction& action) const;
+    // The action of the unit's own at the front of its queue, or null.
+    const Action* current_custom_action(ObjectId unit) const;
+    // --- Hooks (hooks.hpp, docs/sim.md "Hooks", D-184) ---
+    // Makes one hook's call; set by the script host. It runs on the simulation thread in the
+    // middle of the tick and must change nothing the engine is working on.
+    using HookHandler = std::function<HookAnswer(const HookCall&)>;
+    void set_hook_handler(HookHandler handler) { hook_handler_ = std::move(handler); }
+    const HookTable& hooks() const { return hooks_; }
+    // A hook's script is running; hook_serial() counts the decisions that asked.
+    bool in_hook() const { return in_hook_; }
+    std::uint64_t hook_serial() const { return hook_serial_; }
+    // A player's order is about to be given; false: a hook drops it.
+    bool allow_order(std::string_view command, ObjectId unit, ObjectId target, Vec3 point, PlayerId player);
 
     // An event matched a subscription (events.hpp), handed out at the end of a tick.
     struct EventCall {
@@ -832,6 +884,18 @@ class Simulation {
     const Fleet& fleet() const { return fleet_; }
     // How many vehicles of a fleet unit are on the map now.
     std::int32_t fleet_deployed(std::string_view unit) const;
+    // The ids of the catalogue's units, which cmd::SetUnitAvailable accepts; none: any name.
+    void set_unit_ids(std::vector<std::string> ids) { unit_ids_ = std::move(ids); }
+    // Whether the name is a unit's id (ASCII case ignored); true for any name without ids.
+    bool is_unit_id(std::string_view name) const;
+    // Values kept between games (economy.cpp): the mods that have some, in the order they came,
+    // and how often each one's values changed (the server saves when it did).
+    std::size_t profile_mod_count() const { return profile_mods_.size(); }
+    const std::string& profile_mod_name(std::size_t index) const { return profile_mods_[index].id; }
+    std::uint64_t profile_changes(std::size_t index) const { return profile_mods_[index].changes; }
+    std::vector<std::pair<std::string, DataValue>> profile_values(std::size_t index) const;
+    // Whose values a mod's are in world().data(); id 0 (holds nothing) if it has none.
+    DataOwner profile_owner(std::string_view mod) const;
     // The camera state of the player a script answers (the host without one); each player has
     // their own (docs/sim.md "Script camera and sound").
     const model::ScriptCamera& script_camera() const { return view_of(camera_player()).camera; }
@@ -916,6 +980,13 @@ class Simulation {
     std::vector<ObjectId> group(std::int32_t group) const;
 
     // --- Players (docs/multiplayer.md "Players") ---
+    // Who is in the game, as the server told it (cmd::JoinPlayer, cmd::LeavePlayer). One who
+    // left keeps its name and is not connected.
+    struct PlayerEntry {
+        std::string name;
+        bool connected = false;
+    };
+    const std::map<std::uint32_t, PlayerEntry>& players() const { return players_; }
     // The player whose order or question scripts are answering now (none: the game's own
     // scripts, such as timers and the mission). The server sets it around those calls.
     ScriptPresentation& script_presentation() { return script_presentation_; }
@@ -960,9 +1031,13 @@ class Simulation {
         std::vector<Vec3> lane;
         float speed = 5.f;
         std::vector<float> limits, passes; // of a road network's routes (model::MapRoadRules)
+        bool made = false;    // by OEMap; the others are the map's
+        bool removed = false; // stays in the list: indices are ids
         Vec3 vehicle_point(std::size_t i, bool forward) const;
     };
     const std::vector<MapPath>& paths() const { return paths_; }
+    // The first path of this name that is there, or null.
+    const MapPath* find_map_path(std::string_view name) const;
     const World& world() const { return world_; }
     // For tests and tuning: the spatial index cell size (queries give the same answers at any size).
     void set_spatial_cell_size(float cell) { world_.set_spatial_cell_size(cell); }
@@ -993,6 +1068,12 @@ class Simulation {
     void watch(ObjectId id) { watched_ = id; }
     // Includes a copy of FireParams in the next snapshot (cleared after writing).
     void request_fire_params() { fire_params_requested_ = true; }
+    // Rules by name (rules.hpp; changed with cmd::SetRule). Empty for an unknown name.
+    std::optional<float> rule(std::string_view name) const;
+    // What the rule was before the first change: the engine's default plus the mods' files.
+    std::optional<float> rule_default(std::string_view name) const;
+    // Names of the rules that differ from that.
+    std::vector<std::string> changed_rules() const;
     // Writes the movers' states and the last tick's events; reuses the vectors' storage.
     void write_snapshot(Snapshot& out) const;
 
@@ -1062,6 +1143,15 @@ class Simulation {
     Vec3 vehicle_size(ObjectId vehicle) const;
     // The tyres' grip along and across (units/s2); zeros without a body.
     std::pair<float, float> vehicle_grip(ObjectId vehicle) const;
+    // --- Vehicle handling (vehicle_handling.cpp; docs/sim.md "Vehicle handling") ---
+    // The value in effect (set or default; ResponseYield: 0 or 1); 0 if it is not a vehicle.
+    float handling_value(ObjectId vehicle, HandlingValue what) const;
+    // Stopped or nearly so with something in the way, while it has something to do.
+    bool vehicle_blocked(ObjectId vehicle) const;
+    // The vehicle in the way while it is blocked; none for a wall or when not blocked.
+    ObjectId vehicle_blocker(ObjectId vehicle) const;
+    // Where the vehicle is driving to; zero when it has nothing to do.
+    Vec3 vehicle_destination(ObjectId vehicle) const;
     // --- Vehicle damage (vehicle_damage.cpp; docs/sim.md "Vehicle damage") ---
     const std::vector<VehicleDents>& vehicle_dents() const { return dents_; }
     const std::vector<Dent>* dents(ObjectId vehicle) const; // nullptr: none
@@ -1171,6 +1261,8 @@ class Simulation {
     // place units at them.
     std::size_t num_virtual_objects() const { return virtual_areas_.size(); }
     std::string_view virtual_object_name(std::size_t index) const; // "" past the end
+    bool virtual_object_alive(std::size_t index) const; // false once a mod removed it
+    std::string_view virtual_object_terrain(std::size_t index) const;
 
     // Spatial queries that need what the simulation holds (queries.hpp has the rest).
     // Objects touching a virtual object: the one of `index`, or else all of `name`.
@@ -1182,6 +1274,24 @@ class Simulation {
     float driving_distance(ObjectId unit, Vec3 to);
     // driving_distance at the unit's top speed, in seconds; -1 as above.
     float driving_time(ObjectId unit, Vec3 to);
+    // The points of the route a move order would plan from where the vehicle is to `to`
+    // (empty: not a vehicle, or no way).
+    std::vector<Vec3> find_vehicle_route(ObjectId unit, Vec3 to);
+    // Road closures (road_closures.cpp, docs/sim.md "Closures and signals").
+    std::int32_t next_road_closure() const { return last_closure_ + 1; }
+    int road_closure_count() const { return static_cast<int>(closures_.size()); }
+    bool road_closed(Vec3 point) const; // the road at the point is closed for somebody
+    // Traffic from the map's spawn points is on (cmd::SetTrafficEnabled).
+    bool traffic_enabled() const { return setup_.traffic; }
+    // Junction traffic lights (traffic_lights.cpp), numbered from 0 in the map's junction order.
+    // The getters give -1 for a number that is no signal.
+    int signal_count() const { return static_cast<int>(signals_.size()); }
+    Vec3 signal_position(int signal) const;
+    int nearest_signal(Vec3 position, float radius) const;
+    int signal_phase_count(int signal) const;
+    int signal_phase(int signal) const;
+    int signal_step(int signal) const; // 0 green, 1 yellow, 2 all red; -1 also when off
+    int signal_mode(int signal) const; // SignalMode
     // Of the `max_candidates` matching units nearest in a straight line, the one with the
     // shortest way to `to`.
     static constexpr int kMaxRoadCandidates = 64;
@@ -1192,6 +1302,15 @@ class Simulation {
     std::size_t num_spawn_points() const { return spawn_points_.size(); }
     std::string_view spawn_point_name(std::size_t index) const; // "" past the end
     Vec3 spawn_point_position(std::size_t index) const;
+    bool spawn_point_alive(std::size_t index) const; // false once a mod removed it
+    struct SpawnerState {
+        bool enabled = false;
+        float interval = 0;
+        std::int32_t limit = 0;
+        std::string_view path;
+    };
+    // The spawner of a spawn point (the map's or a mod's), or nothing if it has none.
+    std::optional<SpawnerState> spawner_state(std::string_view name) const;
     // Squared XY distance from a point for script range searches: to a building's footprint (0
     // inside it), else to the object's position.
     float range_distance_sq(std::uint32_t slot, Vec3 from) const;
@@ -1291,9 +1410,22 @@ class Simulation {
     const char* set_vehicle_body(const cmd::SetVehicleBody& c);
     const char* launch_vehicle(const cmd::LaunchVehicle& c);
     const char* set_vehicle_grip(const cmd::SetVehicleGrip& c);
+    const char* set_vehicle_handling(const cmd::SetVehicleHandling& c);
+    // After ChangePrototype: a default acceleration follows the new prototype.
+    void refresh_handling(ObjectId vehicle);
     const char* dent_vehicle(const cmd::DentVehicle& c);
     const char* repair_vehicle(const cmd::RepairVehicle& c);
     const char* throw_debris(const cmd::ThrowDebris& c);
+    // effects.cpp
+    bool apply_effects(const CommandMessage& msg);
+    const char* place_effect(const cmd::PlaceEffect& c);
+    const char* change_effect(const cmd::ChangeEffect& c);
+    const char* stop_effect(const cmd::StopEffect& c);
+    bool effect_live(const PlacedScriptEffect& e) const;
+    void forget_effects(ObjectId object);
+    void write_effects(Snapshot& out) const;
+    std::vector<PlacedScriptEffect> effects_; // sorted by id
+    std::uint32_t last_effect_ = 0;
     const char* free_enclosed_person(const cmd::FreeEnclosedPerson& c);
     const VehicleBody* find_vehicle_body(ObjectId id) const;
     VehicleBody* find_vehicle_body(ObjectId id);
@@ -1332,6 +1464,14 @@ class Simulation {
         std::uint32_t moved = 0;                  // roles (bits) the current phase moves
     };
     bool apply_scene(const CommandMessage& message); // false if the command is another one
+    // Actions of mods (custom_action.cpp).
+    static constexpr std::uint8_t kCustomWorking = 2; // Action::phase: 0 walking up, 1 turning
+    bool apply_custom_action(const CommandMessage& message);
+    void custom_step(Mover& m, Action& a);
+    bool custom_unit_fit(ObjectId unit) const;
+    bool custom_target_there(ObjectId target) const;
+    bool custom_can_drive(const Mover& m) const;
+    void dispatch_custom_actions();
     void update_scenes();
     void raise_scene_event(const model::ScenePhase& phase, const SceneRun& run);
     void write_scenes(Snapshot& out) const;
@@ -1343,6 +1483,8 @@ class Simulation {
     const RemovedPart* scene_removed(ObjectId vehicle, const model::ScenePart& part) const;
     bool scene_person_fit(ObjectId person) const;
     bool scene_vehicle_fit(ObjectId vehicle) const;
+    bool scene_object_fit(const model::SceneDef& def, ObjectId object) const; // of the kind `def.on`
+    float scene_heading(ObjectId object) const;
     int scene_free_role(const model::SceneDef& def, const SceneRun* run, std::uint32_t equipment) const;
     bool scene_holds(const model::SceneDef& def, const SceneState& s) const;
     bool begin_scene_phase(const model::SceneDef& def, SceneState& s, double start);
@@ -1432,10 +1574,42 @@ class Simulation {
     void run_timers();
     // Event bus commands and end-of-tick dispatch (events.cpp).
     bool apply_events(const CommandMessage& message);
+    // Hooks (hooks.cpp). `HookAttack` is AutoAttack's Kind().
+    enum class HookAttack : std::uint8_t { Shoot = 0, Fists = 1, Throw = 2 };
+    struct HookOutcome {
+        bool denied = false;
+        float amount = 0;
+    };
+    bool apply_hooks(const CommandMessage& message);
+    void refresh_hook_gates();
+    bool hooks_open(HookKind kind) const;
+    std::uint64_t hook_keep_ticks() const;
+    HookOutcome run_hook(HookCall call);
+    float hooked_damage(ObjectId object, ObjectId attacker, std::uint8_t cause, float amount, bool continuous,
+                        float seconds, Vec3 point);
+    bool hook_allows_once(HookCall call, std::uint32_t slot);
+    bool hook_allows_collapse(ObjectId person, std::uint8_t reason);
+    bool hook_allows_ignite(ObjectId object);
+    bool hook_allows_arrest(ObjectId suspect, ObjectId officer);
+    bool hook_allows_attack(ObjectId attacker, ObjectId target, HookAttack how);
+    HookTable hooks_;
+    HookHandler hook_handler_;
+    std::uint64_t hook_serial_ = 0;
+    int hook_mute_ = 0; // a command is being applied: what a script or player orders asks no hook
+    bool in_hook_ = false;
     // Commands of the interface scripts make (script_ui.cpp).
     bool apply_script_ui(const CommandMessage& message);
+    // OEInput (key_bindings.cpp): its commands, and the event and callback of a key press.
+    bool apply_key_bindings(const CommandMessage& message);
+    void run_key_action(const WidgetInput& input);
     // Free play's fleet: buying, selling and sending in (fleet.cpp).
     bool apply_fleet(const CommandMessage& message);
+    // Money, the fleet's script commands and profile values (economy.cpp).
+    bool apply_economy(const CommandMessage& message);
+    void set_money(std::int64_t money); // clamped to int32; raises MoneyChanged
+    void raise_economy_event(const char* name, std::int32_t value, std::int32_t change, std::string text,
+                             PlayerId player = kSystemPlayer);
+    void continue_economy_from(const Simulation& previous);
     void write_fleet(Snapshot& out) const;
     // Freeplay callouts (callouts.cpp).
     bool apply_callouts(const CommandMessage& message);
@@ -1457,8 +1631,30 @@ class Simulation {
     void update_area_events();
     void queue_sim_events();
     void dispatch_events();
+    // `Damaged` (events.cpp): lost health is only noted while somebody listens; small steps
+    // add up and are reported at most once a second for an object.
+    struct PendingDamage {
+        ObjectId attacker;
+        float amount = 0;
+        std::uint8_t cause = 0;
+        std::uint64_t since = 0;
+    };
+    void refresh_damage_report();
+    void raise_damaged(ObjectId object, ObjectId attacker, float amount, std::uint8_t cause,
+                       std::uint8_t zone, Vec3 point);
+    bool flush_damage(ObjectId object);
+    std::map<std::uint32_t, PendingDamage> damage_pending_;  // by object id
+    std::map<std::uint32_t, std::uint64_t> flare_reported_;  // FlaredUp by fire id: tick
+    std::map<std::uint32_t, PlayerEntry> players_;
     // Sound and message commands (sounds.cpp); false if the command is another one.
     bool apply_sounds(const CommandMessage& message);
+    // Areas, paths and spawners made at run time (runtime_map.cpp); false if the command is
+    // another one.
+    bool apply_runtime_map(const CommandMessage& message);
+    // The terrain of a made area ("" takes it away); false for an unknown type.
+    bool set_made_area_terrain(std::uint32_t area, const std::string& terrain);
+    void remove_virtual_area(std::uint32_t area);
+    void remove_made_path(std::uint32_t path);
     // Attached sounds follow their objects; ended ones go.
     void update_sounds();
     std::vector<ScriptSound> sounds_;
@@ -1471,6 +1667,7 @@ class Simulation {
         std::vector<Vec3> polygon;
         std::string terrain;
         Vec3 low{}, high{}; // the polygon's bounds on the ground
+        bool made = false, removed = false; // as MapPath
     };
     std::vector<VirtualArea> virtual_areas_;
     // By name without case (its hash): scripts ask by name for every object, every tick.
@@ -1479,6 +1676,7 @@ class Simulation {
     struct SpawnPointInfo {
         std::string name;
         Vec3 position;
+        bool removed = false;
     };
     std::vector<SpawnPointInfo> spawn_points_;
     bool is_virtual_object_named(std::size_t index, std::string_view name) const;
@@ -1502,6 +1700,9 @@ class Simulation {
         float left = 0;           // seconds of this step
         std::uint8_t phase = 0;
         std::uint8_t step = 0; // green, yellow, all red
+        std::uint8_t mode = 0; // SignalMode
+        std::int16_t next = -1; // the phase a script asked for (-1: the next in turn)
+        float next_green = 0;   // and for how long
         bool road = false;     // of a road network's junction `node`; groups in the order of its arms
         std::uint32_t node = 0;
     };
@@ -1511,6 +1712,34 @@ class Simulation {
     void show_signal(const Signal& s);
     void repair_traffic_light(ObjectId id);
     void update_signals();
+    bool set_signal_phase(const cmd::SetSignalPhase& c);
+    bool set_signal_mode(const cmd::SetSignalMode& c);
+    struct RoadClosure {
+        std::int32_t id = 0;
+        std::uint8_t who = 0;
+        std::vector<std::uint32_t> edges;
+    };
+    std::vector<RoadClosure> closures_;
+    std::vector<std::uint8_t> shut_; // by road edge: who it is closed for (empty: nothing is closed)
+    std::uint8_t shut_who_ = 0;      // everyone anything is closed for
+    std::int32_t last_closure_ = 0;
+    bool closures_changed_ = false; // vehicles under way are looked at in the next tick
+    std::uint8_t probe_road_user_ = 0; // who a route probe (no mover id) asks for
+    bool close_road(const cmd::CloseRoad& c);
+    bool open_road(std::int32_t closure);
+    void rebuild_shut();
+    std::uint8_t road_user(const Mover& m) const;
+    // The closures as they apply to a vehicle of `who` standing at `from`: null when none do,
+    // shut_, or `scratch` without the closed stretch it stands on (it may leave that).
+    const std::vector<std::uint8_t>* closures_for(std::uint8_t who, Vec3 from,
+                                                  std::vector<std::uint8_t>& scratch) const;
+    bool on_closed_road(Vec3 p, const std::vector<std::uint8_t>& shut, std::uint8_t who,
+                        const Vec3* direction = nullptr) const;
+    bool drives_closed(Vec3 a, Vec3 b, const std::vector<std::uint8_t>& shut, std::uint8_t who) const;
+    bool route_closed(const std::vector<Waypoint>& route, std::size_t next, Vec3 from,
+                      const std::vector<std::uint8_t>& shut, std::uint8_t who) const;
+    bool closed_road_ahead(const Mover& m, float& ahead) const;
+    void replan_for_closures();
     // How far ahead of `nose` the nearest stop line is that shows stop (1e30: none within
     // `reach`); a yellow one nearer than `comfortable` is driven over.
     float red_light_ahead(Vec3 nose, Vec3 forward, float reach, float comfortable) const;
@@ -1523,6 +1752,7 @@ class Simulation {
         bool inside = false;
         float heading = 0, speed = 0;
         bool traffic = false, chasing = false;
+        std::uint8_t road_user = 0;
         bool operator==(const RouteKey&) const = default;
     };
     struct RouteAnswer {
@@ -1538,7 +1768,7 @@ class Simulation {
     // Ordered: iterating them raises script events, whose order must not depend on the compiler.
     std::map<ObjectId, WaterTank> water_tanks_;
     WaterNetwork supply_;
-    void supply_order(const cmd::WaterOrder& c);
+    bool supply_order(const cmd::WaterOrder& c);
     void supply_step();
     bool supply_attack(Mover& m, Action& a, bool walking);
     std::map<ObjectId, cmd::WaterOrder> water_jobs_;
@@ -1547,11 +1777,11 @@ class Simulation {
     bool water_pending_ = false;
     std::map<ObjectId, AerialState> aerials_;
     ObstacleSet aerial_obstacles_;
-    void aerial_order(const cmd::AerialOrder& c);
+    bool aerial_order(const cmd::AerialOrder& c);
     void update_aerials();
     bool aerial_clear(ObjectId id, const AerialState& state, AerialPose pose) const;
     void monitor_work();
-    void water_order(const cmd::WaterOrder& c);
+    bool water_order(const cmd::WaterOrder& c);
     void water_step(Mover& m, Action& a);
     void check_water_jobs();
     void clear_water_job(ObjectId person);
@@ -1687,6 +1917,7 @@ class Simulation {
         };
         mutable Approach approach;
         bool player_unit = false;
+        std::uint8_t road_user = 0; // whose road closures apply (0: none)
         bool may_pass = false; // unstuck setting and a player's vehicle: others in the way do not refuse
     };
     PlanView plan_view(const Mover& m) const;
@@ -1725,6 +1956,8 @@ class Simulation {
     struct RouteWorker;
     bool search_vehicle(Mover& m, Vec3 from, Vec3 target, bool direct_ok, PathPlan* plan,
                         const PlanView& view, RoadSearch& search, bool not_ahead = false) const;
+    bool search_open_vehicle(Mover& m, Vec3 from, Vec3 target, bool direct_ok, PathPlan* plan,
+                             const PlanView& view, RoadSearch& search, bool not_ahead) const;
     // Out of a jam: back onto the route a little further on; when that has failed before, another
     // way to the target than the street ahead.
     bool search_way_out(Mover& m, PathPlan* plan, const PlanView& view, RoadSearch& search) const;
@@ -1897,7 +2130,9 @@ class Simulation {
         float total_weight = 0;
         float timer = 0; // seconds to the next spawn
         std::uint32_t alive = 0;
+        bool made = false, removed = false; // as MapPath; a made one runs without NPC traffic too
     };
+    static constexpr std::uint32_t kNoSpawner = 0xffffffffu; // of traffic the map placed
     struct TrafficObject {
         ObjectId id;
         std::uint32_t spawner = 0;
@@ -1955,6 +2190,9 @@ class Simulation {
     bool has_road_rules_ = false, left_hand_ = false;
     std::int32_t junction_reach_ = 1; // cells around a point to look for junctions in
 
+    bool set_rule(std::string_view name, float value); // false: unknown name or bad value
+    void apply_rules();                                // refreshes the parts' copies of rules
+    std::map<std::size_t, float> rule_baseline_;       // rule index to its value before a change
     SimSetup setup_;
     float dt_ = 0.05f;      // the step the code now running takes: the tick, or longer for a lower LOD tier
     float base_dt_ = 0.05f; // the tick (1 / tick rate)
@@ -1973,6 +2211,8 @@ class Simulation {
     std::vector<MapPath> paths_;
     std::vector<CommandMessage> pending_, applying_;
     std::string rejection_;
+    // Keeps the reason of a refusal among events_ from `first_event` on, for take_rejection().
+    void note_refusal(std::size_t first_event);
     std::map<std::pair<ObjectId, std::string>, double> moving_doors_;
     std::vector<Event> events_, early_events_; // early: from execute() between ticks
     int execute_depth_ = 0;
@@ -2107,6 +2347,12 @@ class Simulation {
     Fleet fleet_;
     std::vector<std::pair<ObjectId, std::string>> fleet_links_;
     std::uint64_t fleet_version_ = 0; // grows when fleet_ changes
+    std::vector<std::string> unit_ids_;
+    struct ProfileMod {
+        std::string id;
+        std::uint64_t changes = 0;
+    };
+    std::vector<ProfileMod> profile_mods_;
     mutable std::shared_ptr<const Fleet> fleet_view_; // the last snapshot's
     mutable std::uint64_t fleet_view_version_ = 0;
     std::optional<float> camera_min_z_, camera_max_z_;
@@ -2153,6 +2399,8 @@ class Simulation {
     CommandHandler command_handler_;
     TimerHandler timer_handler_;
     std::vector<std::uint32_t> due_timers_; // scratch of run_timers()
+    CustomActionHandler custom_action_handler_;
+    std::vector<CustomActionRecord> custom_actions_; // in the order pushed
     EventHandler event_handler_;
     UiHandler ui_handler_;
     CalloutTable callouts_;

@@ -197,3 +197,21 @@ TEST_CASE("scene file: a bad role, part or move leaves the scene out") {
     CHECK(read("scene = 3\n").scenes.empty());
     CHECK(read(std::string(300 * 1024, '#')).scenes.empty());
 }
+
+TEST_CASE("scene file: scenes on people, objects and houses, without parts or doors") {
+    const SceneFile file = read(scene("a", "2", "on = \"person\"\n") + scene("b", "2", "on = \"object\"\n") +
+                                scene("c", "2", "on = \"house\"\n") + scene("d"));
+    CHECK(file.warnings.empty());
+    REQUIRE(file.scenes.size() == 4);
+    CHECK(file.scenes[0].on == model::SceneOn::Person);
+    CHECK(file.scenes[1].on == model::SceneOn::Object);
+    CHECK(file.scenes[2].on == model::SceneOn::House);
+    CHECK(file.scenes[3].on == model::SceneOn::Vehicle);
+
+    CHECK(read(scene("e", "2", "on = \"boat\"\n")).scenes.empty());
+    CHECK(read(scene("f", "2", "on = \"person\"\ntarget = \"vehicle\"\n")).scenes.empty());
+    CHECK(read(scene("g", "2", "on = \"house\"\nparts = [{ name = \"r\", part = \"roof\" }]\n")).scenes.empty());
+    CHECK(read("[scene.h]\non = \"person\"\nroles = [{ name = \"a\", from = \"door\", at = [0, 0] }]\n"
+               "phase = [{ seconds = 1 }]\n")
+              .scenes.empty());
+}

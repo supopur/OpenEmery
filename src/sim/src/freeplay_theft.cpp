@@ -161,7 +161,7 @@ ObjectId Simulation::start_shoplifting(const model::FreeplayEventDef& def, Vec3&
             if (!nearest_event_path(*door, "escapepath", kMapRange)) continue;
             std::vector<const model::MapSpawnChoice*> choices;
             for (const auto& spawner : spawners_) {
-                if (!spawner.enabled || spawner.vehicles) continue;
+                if (!spawner.enabled || spawner.vehicles || spawner.made) continue;
                 for (const auto& choice : spawner.choices) choices.push_back(&choice);
             }
             if (choices.empty()) continue;

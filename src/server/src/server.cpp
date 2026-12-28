@@ -326,6 +326,7 @@ struct GameServer::Impl {
                 left = true;
             }
             if (c->joined) {
+                sim().execute(sim::cmd::LeavePlayer{c->player});
                 sim().remove_player(c->player, options.lobby.has_value());
                 if (!c->identity.empty()) {
                     reserved[c->player.value] = Clock::now() + std::chrono::seconds(60);
@@ -466,6 +467,7 @@ struct GameServer::Impl {
             sim().script_presentation().player(id) = {};
         }
         seats[id.value] = owner;
+        sim().execute(sim::cmd::JoinPlayer{id, name});
         net::Welcome welcome;
         welcome.player = id;
         welcome.host = c.host;
@@ -506,7 +508,10 @@ struct GameServer::Impl {
                     vehicle->passengers.end()) {
                 // Hidden crew need not accept raw player commands. Authorize the
                 // vehicle order above, then queue the same exit as a script.
-                sim().execute(sim::cmd::LeaveVehicle{leave->person});
+                if (sim().allow_order("Disembark", leave->person, leave->vehicle,
+                                      sim().world().position(vehicle->slot), c.player)) {
+                    sim().execute(sim::cmd::LeaveVehicle{leave->person});
+                }
             }
         } else if (const auto* bar = std::get_if<net::RequestCommandBar>(&message)) {
             command_bar(c, *bar);
@@ -621,7 +626,7 @@ struct GameServer::Impl {
         sim::CommandMessage& message = m.message;
         using Guest =
             sim::CommandSet<sim::cmd::SetSelected, sim::cmd::SetGroup, sim::cmd::ReportCamera,
-                            sim::cmd::UiInput, sim::cmd::BuyUnit, sim::cmd::SellUnit, sim::cmd::SetLight>;
+                            sim::cmd::UiInput, sim::cmd::KeyPress, sim::cmd::BuyUnit, sim::cmd::SellUnit, sim::cmd::SetLight>;
         if (!c.identity.empty() && !Guest::holds(message.command)) {
             return;
         }
@@ -638,6 +643,12 @@ struct GameServer::Impl {
             if (message.command.holds<sim::cmd::ExecuteCommand>() ||
                 (!c.host && message.command.holds<sim::cmd::SetGameSpeed>())) {
                 log("server: " + c.name + ": " + sim::describe(message.command) + " refused");
+                return;
+            }
+            // A plain move sent as a command is a player's order too (orders through command
+            // scripts are asked in script::run_command).
+            if (const auto* move = message.command.get_if<sim::cmd::MoveTo>();
+                move && !sim().allow_order("MoveTo", move->object, sim::kNoObject, move->target, c.player)) {
                 return;
             }
         }
@@ -991,6 +1002,13 @@ struct GameServer::Impl {
                 return std::nullopt;
             }
             crew_units = m.crew;
+        }
+        // A script took it, or one of its crew, out of service (OEEconomy::SetUnitAvailable).
+        if (!free && (!s.fleet().available(it->id) ||
+                      std::ranges::any_of(crew_units, [&](const std::string& member) {
+                          return !s.fleet().available(member);
+                      }))) {
+            return refuse("it is not available", true);
         }
         const std::int64_t cost = free ? 0 : catalog.deployment_cost(*it, crew_units);
         // Calls still waiting at an entry hold their money and fleet vehicles, so that a later
@@ -1410,6 +1428,7 @@ struct GameServer::Impl {
                 if (!c->pending_calls.empty()) retry_calls(*c);
         }
         sim().tick();
+        session->profile.update(sim(), options.log);
         std::erase_if(dispatch_sirens, [&](std::uint32_t id) {
             const auto* sound = sim().find_sound(id);
             if (!sound) return true;
@@ -1575,6 +1594,7 @@ GameServer::GameServer(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 
 GameServer::~GameServer() {
     stop();
+    impl_->session->profile.flush(impl_->sim(), impl_->options.log);
 }
 
 Result<std::unique_ptr<GameServer>> GameServer::create(const vfs::Vfs& vfs, ServerOptions options) {
@@ -1705,6 +1725,8 @@ Result<std::string> GameServer::advance_map() {
     // Load into a separate session before detaching anything. CINT is process-wide:
     // keep the current host and never start the next map's campaign script.
     auto& previous = *impl_->session;
+    // The new session reads the profile files: what changed goes there first.
+    previous.profile.flush(*previous.simulation, impl_->options.log);
     auto options = impl_->options;
     options.map = previous.scripts->pending_map();
     options.scripts = false;

@@ -1283,6 +1283,92 @@ void FireEffects::update_blankets(const model::FireFrame& fires, float dt) {
     std::erase_if(blankets_, [](const Blanket& b) { return b.amount <= 0; });
 }
 
+// A script's smoke, steam, dust, sparks or flames (OEEffect): one continuous emitter of the kinds
+// above. No glow, haze, scorch mark or light comes with it.
+void FireEffects::add_placed(const model::PlacedEffect& p, const FireView& view, std::uint32_t group) {
+    const float radius = std::clamp(p.size, 1.0f, 1000.0f);
+    const float amount = std::clamp(p.strength, 0.0f, 1.0f);
+    if (amount <= 0 || p.kind == model::PlacedKind::Light) {
+        return;
+    }
+    const bool column = p.kind == model::PlacedKind::Smoke || p.kind == model::PlacedKind::Steam;
+    const float height = column ? 40 * radius + 1500 : radius * 6 + 300;
+    if (!sphere_visible(view.frustum, p.position + Vec3{0, 0, height * 0.4f}, height * 0.7f + radius * 2)) {
+        return;
+    }
+    const float distance = length(p.position - view.eye);
+    const std::uint32_t seed = particle_hash(p.id * 2654435761u + 0x0effec7u);
+    const float scale = std::sqrt(radius / 50.0f);
+    const Vec3 wind = settings_.wind;
+    // The colour a script gave is used as it is; without one, the kind's own two ends.
+    const auto from = [&p](Vec3 own) { return p.tinted ? p.color : own; };
+    const auto emit = [&](ParticleKind kind, float count, float size, float lifetime) -> Pending& {
+        Pending& e = push(kind, seed, pow2_floor(count), distance, group, 0);
+        e.lod = lod_for(size, distance, view);
+        e.lifetime = lifetime;
+        e.e.timing[3] = amount;
+        return e;
+    };
+    switch (p.kind) {
+    case model::PlacedKind::Smoke:
+    case model::PlacedKind::Steam:
+    case model::PlacedKind::Dust: {
+        const bool steam = p.kind == model::PlacedKind::Steam, dust = p.kind == model::PlacedKind::Dust;
+        const float size0 = radius * (steam ? 1.2f : 1.25f);
+        const float size1 = steam ? radius * 3 + 80 : dust ? radius * 2.5f + 60 : radius * 3.8f + 160;
+        const float rise = (steam ? 260.0f : dust ? 40.0f : 180.0f) * scale;
+        const float drag = steam ? 0.6f : dust ? 1.2f : 0.35f;
+        const float opacity = steam ? 0.38f : dust ? 0.5f : 0.58f;
+        const Vec3 own = steam ? Vec3{0.85f, 0.87f, 0.90f} : dust ? Vec3{0.42f, 0.36f, 0.28f}
+                                                              : Vec3{0.20f, 0.18f, 0.16f};
+        Pending& e = emit(ParticleKind::Smoke, 48 * scale, size1, steam || dust ? 3.5f : 9.0f);
+        set4(e.e.origin, p.position, radius * 0.65f);
+        set4(e.e.velocity, Vec3{0, 0, rise * 0.6f}, dust ? 80 * scale : rise * 0.22f);
+        set4(e.e.accel, wind * (dust ? drag * 0.4f : drag) + Vec3{0, 0, dust ? -10.0f : rise * 0.4f * drag}, drag);
+        set4(e.e.shape, size0, size1, 0, 0);
+        set4(e.e.color0, from(own * 0.5f), opacity);
+        set4(e.e.color1, from(own * 1.25f), 0);
+        set4(e.e.light, 0, 0, 0, 0.35f);
+        e.e.extra[0] = radius * (dust ? 0.2f : 0.6f);
+        e.e.extra[1] = 0.35f;
+        e.e.misc[3] = bits(kFlagTexB);
+        break;
+    }
+    case model::PlacedKind::Sparks: {
+        Pending& e = emit(ParticleKind::Spark, 32 * scale, std::max(radius * 4, 100.0f), 0.9f);
+        set4(e.e.origin, p.position, radius * 0.35f);
+        set4(e.e.velocity, Vec3{0, 0, 170}, 390);
+        set4(e.e.accel, Vec3{0, 0, kGravity}, 0.5f);
+        set4(e.e.shape, 4.5f, 2.0f, 0, 0);
+        set4(e.e.color0, from({1.0f, 0.85f, 0.5f}) * 16, 0);
+        set4(e.e.color1, from({1.0f, 0.35f, 0.08f}) * 4, 0);
+        e.e.extra[2] = 0.06f;
+        break;
+    }
+    case model::PlacedKind::Flames: {
+        const FireLook& look = default_fire_look(model::FireType::Solid);
+        const float lifetime = 0.65f + 0.25f * scale;
+        const float rise = radius * look.flame_height / lifetime * 1.35f;
+        const float size = std::max(radius * 1.15f * (0.6f + 0.4f * look.flame_spread), 24.0f);
+        Pending& e = emit(ParticleKind::Flame, 32 * scale, radius * look.flame_height, lifetime);
+        set4(e.e.origin, p.position, radius * look.flame_spread);
+        set4(e.e.velocity, Vec3{0, 0, rise * 0.45f}, rise * 0.14f);
+        set4(e.e.accel, wind * 0.45f + Vec3{0, 0, rise * 1.35f}, 0.65f);
+        set4(e.e.shape, size, size * 0.72f, 0, 0);
+        set4(e.e.color0, from(look.flame_core) * look.flame_brightness, look.flame_absorption);
+        set4(e.e.color1, from(look.flame_tip) * look.flame_brightness, 0);
+        set4(e.e.light, 0, 0, 0, 0.7f);
+        e.e.extra[0] = radius * 0.08f;
+        e.e.extra[1] = look.flicker_speed;
+        e.e.extra[2] = look.flicker;
+        e.e.misc[3] = bits(kFlagTexB);
+        break;
+    }
+    case model::PlacedKind::Light:
+        break;
+    }
+}
+
 void FireEffects::choose_lights(const model::FireFrame& fires, const FireView& view, double time) {
     light_count_ = 0;
     if (settings_.quality == FireQuality::Off) {
@@ -1332,6 +1418,24 @@ void FireEffects::choose_lights(const model::FireFrame& fires, const FireView& v
         l.score = 1e12f * k / (1 + d / l.range); // explosions first
         candidates_.push_back(l);
     }
+    for (const auto& p : fires.placed) {
+        if (p.kind != model::PlacedKind::Light || p.strength <= 0) {
+            continue;
+        }
+        FireLight l;
+        l.placed = true;
+        l.range = std::max(p.size, 10.0f);
+        l.position = p.position;
+        // The script's colour, scaled so that strength 1 lights a surface a quarter of the range away
+        // about fully whatever the range.
+        l.color = p.color * (p.strength * l.range * l.range / 16);
+        const float d = length(l.position - view.focus);
+        if (d > l.range + 8000) {
+            continue;
+        }
+        l.score = std::max({l.color.x, l.color.y, l.color.z}) / (1 + (d / l.range) * (d / l.range));
+        candidates_.push_back(l);
+    }
     std::sort(candidates_.begin(), candidates_.end(),
               [](const FireLight& a, const FireLight& b) { return a.score > b.score; });
     const float merge2 = settings_.light_merge_distance * settings_.light_merge_distance;
@@ -1339,7 +1443,7 @@ void FireEffects::choose_lights(const model::FireFrame& fires, const FireView& v
         bool merged = false;
         for (std::uint32_t i = 0; i < light_count_; ++i) {
             const Vec3 d = c.position - lights_[i].position;
-            if (dot(d, d) < merge2) {
+            if (!c.placed && !lights_[i].placed && dot(d, d) < merge2) {
                 // One light for nearby fires: the sum of their light, its range widened.
                 lights_[i].color = lights_[i].color + c.color;
                 lights_[i].range = std::max(lights_[i].range, c.range) + std::sqrt(dot(d, d)) * 0.5f;
@@ -1455,6 +1559,9 @@ void FireEffects::update(const model::FireFrame& fires, const FireView& view, do
     }
     for (const auto& b : bursts_) {
         add_burst(b, view, burst_time(b.event), group++);
+    }
+    for (const auto& p : fires.placed) {
+        add_placed(p, view, group++);
     }
     choose_lights(fires, view, time);
     finish(time);

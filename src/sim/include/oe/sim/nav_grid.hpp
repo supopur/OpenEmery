@@ -105,6 +105,11 @@ class NavGrid {
     // or station lights). A type that restricts nobody puts back the ground and streets
     // under it. False for an unknown type.
     bool set_area_terrain(std::span<const Vec3> polygon, std::string_view type);
+    // The terrain of an area made at run time: it lies over everything else and remove_layer
+    // gives the cells back. `key` names the area; setting it again replaces it. Edits below a
+    // layer (set_area_terrain, obstacles) show once it is gone. False for an unknown type.
+    bool set_layer(std::uint32_t key, std::span<const Vec3> polygon, std::string_view type);
+    void remove_layer(std::uint32_t key);
     // Whether road traffic must stop before this spot: an area a script closed to it, or
     // one of the map's that keeps out traffic but not cars ("TLRed").
     bool shut_to_traffic(float x, float y) const;
@@ -128,6 +133,31 @@ class NavGrid {
                    std::vector<std::uint32_t>* expanded = nullptr) const;
 
   private:
+    struct Layer {
+        std::uint32_t key = 0;
+        std::uint8_t type = 0;
+        std::vector<Vec3> polygon;
+    };
+    struct Covered {
+        std::uint32_t cell = 0;
+        std::uint8_t type = 0;
+        bool closed = false;
+    };
+    // Takes the layers off (types_ and closed_ then hold what is under them) and puts them on.
+    void lift();
+    void lay();
+    struct Lifted {
+        NavGrid& grid;
+        explicit Lifted(NavGrid& g) : grid(g) { grid.lift(); }
+        ~Lifted() { grid.lay(); }
+        Lifted(const Lifted&) = delete;
+        Lifted& operator=(const Lifted&) = delete;
+    };
+    std::optional<std::size_t> type_index(std::string_view type) const;
+    void paint(std::size_t cell, std::size_t index);
+    std::vector<Layer> layers_;  // in the order they were set
+    std::vector<Covered> under_; // what the covered cells have without layers
+
     std::uint32_t width_ = 0, height_ = 0;
     float cell_ = 64;
     Vec2 origin_; // world X, Y of the minimum corner

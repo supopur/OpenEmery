@@ -288,15 +288,111 @@ std::uint32_t event_ticks_of(float seconds, float dt) {
 
 } // namespace
 
+namespace {
+
+// `ActionFinished`'s text. Empty: a wait or a move, which the event leaves out.
+const char* action_event_name(Action::Type type, std::uint8_t order) {
+    switch (type) {
+    case Action::Type::Move:
+    case Action::Type::FollowPath:
+    case Action::Type::Fly:
+    case Action::Type::MoveWithHose:
+    case Action::Type::MoveToPoint:
+    case Action::Type::Wait: return "";
+    case Action::Type::TurnTo: return "turn";
+    case Action::Type::EnterVehicle: return "enter_vehicle";
+    case Action::Type::LeaveVehicle: return "leave_vehicle";
+    case Action::Type::Flee: return "flee";
+    case Action::Type::Extinguish: return "extinguish";
+    case Action::Type::EnterHouse: return "enter_house";
+    case Action::Type::LeaveHouse: return "leave_house";
+    case Action::Type::PutInVehicle: return "put_in_vehicle";
+    case Action::Type::ReturnToBase: return "return_to_base";
+    case Action::Type::DeleteOwner: return "delete";
+    case Action::Type::SwitchAnim: return "animation";
+    case Action::Type::GetEquipment: return "get_equipment";
+    case Action::Type::RemoveEquipment: return "remove_equipment";
+    case Action::Type::UseEquipment: return "use_equipment";
+    case Action::Type::CheckFreeConnector: return "check_connector";
+    case Action::Type::Cool: return "cool";
+    case Action::Type::TurnBase: return "turn_base";
+    case Action::Type::Heal: return "heal";
+    case Action::Type::Lift: return "lift";
+    case Action::Type::UnloadPerson: return "unload_person";
+    case Action::Type::ExecuteCommand: return "command";
+    case Action::Type::Arrest: return "arrest";
+    case Action::Type::Release: return "release";
+    case Action::Type::CallDog: return "call_dog";
+    case Action::Type::DogSearch: return "dog_search";
+    case Action::Type::EquipWeapon: return "equip_weapon";
+    case Action::Type::Shoot: return "shoot";
+    case Action::Type::FistFight: return "fist_fight";
+    case Action::Type::Throw: return "throw";
+    case Action::Type::PrepareAim: return "prepare_aim";
+    case Action::Type::AimEnd: return "aim_end";
+    case Action::Type::LightOn: return "light";
+    case Action::Type::Ladder: return "ladder";
+    case Action::Type::WaterAir: return "water_air";
+    case Action::Type::ShowHide: return "show_hide";
+    case Action::Type::Pursue: return "pursue";
+    case Action::Type::Evade: return "evade";
+    case Action::Type::OperatePump: return "operate_pump";
+    case Action::Type::CoupleHose: return "couple_hose";
+    case Action::Type::UncoupleHose: return "uncouple_hose";
+    case Action::Type::RotateTarget: return "rotate";
+    case Action::Type::ContaminationByObject: return "contamination";
+    case Action::Type::Scene: return "scene";
+    case Action::Type::Custom: return "custom"; // OEAction, which has a callback of its own
+    case Action::Type::Order: break;
+    }
+    static constexpr std::array<const char*, kOrderKindCount> kOrders{
+        "halt",       "redirect",   "redirect_car", "negotiate",   "ask_person",  "send_people",
+        "evacuate",   "evacuate_person", "tag",     "pick_up",     "drop",        "pull",
+        "stop_pull",  "load_up",    "unload",       "lift_crane",  "drop_crane",  "put_in_base",
+        "follow",     "use",        "jump",         "scout_house", "turn_to_actor", "repair"};
+    return order >= 1 && order <= kOrders.size() ? kOrders[order - 1u] : "order";
+}
+
+constexpr std::size_t kMaxPlayerName = 64;
+
+} // namespace
+
+void Simulation::refresh_damage_report() {
+    const bool on = world_.events().has_subscribers("Damaged");
+    persons_.set_damage_report(on);
+    fire_.set_damage_report(on);
+    if (!on) {
+        damage_pending_.clear();
+    }
+}
+
+void Simulation::raise_damaged(ObjectId object, ObjectId attacker, float amount, std::uint8_t cause,
+                               std::uint8_t zone, Vec3 point) {
+    world_.events().raise(
+        {"Damaged", object, attacker, cause, zone, amount, {}, 0, {}, point, {}});
+}
+
+bool Simulation::flush_damage(ObjectId object) {
+    const auto it = damage_pending_.find(object.value);
+    if (it == damage_pending_.end()) {
+        return false;
+    }
+    raise_damaged(object, it->second.attacker, it->second.amount, it->second.cause, 0, {});
+    damage_pending_.erase(it);
+    return true;
+}
+
 bool Simulation::apply_events(const CommandMessage& msg) {
     const auto reject = [&](std::string why) {
-        events_.push_back(event::CommandRejected{msg.issuer, static_cast<std::uint8_t>(msg.command.index()),
+        events_.push_back(event::CommandRejected{msg.issuer, static_cast<std::uint16_t>(msg.command.index()),
                                                  std::move(why)});
     };
     const auto* sub = msg.command.get_if<cmd::SubscribeEvent>();
     const auto* unsub = msg.command.get_if<cmd::UnsubscribeEvent>();
     const auto* raise = msg.command.get_if<cmd::RaiseEvent>();
-    if (!sub && !unsub && !raise) {
+    const auto* join = msg.command.get_if<cmd::JoinPlayer>();
+    const auto* leave = msg.command.get_if<cmd::LeavePlayer>();
+    if (!sub && !unsub && !raise && !join && !leave) {
         return false;
     }
     EventBus& bus = world_.events();
@@ -312,9 +408,33 @@ bool Simulation::apply_events(const CommandMessage& msg) {
                    event_sub_status_text(status));
         } else {
             bus.subscribe({0, sub->script, sub->event, sub->callback, sub->filter_object, sub->filter_tag});
+            refresh_damage_report();
         }
     } else if (unsub) {
         bus.unsubscribe(unsub->subscription);
+        refresh_damage_report();
+    } else if (join) {
+        const std::uint32_t id = join->player.value;
+        if (id == 0 || id > kMaxPlayerId) {
+            reject("no such player number");
+        } else {
+            PlayerEntry& entry = players_[id];
+            const bool arrived = !entry.connected;
+            entry.name = join->name.substr(0, kMaxPlayerName);
+            entry.connected = true;
+            if (arrived && bus.has_subscribers("PlayerJoined")) {
+                bus.raise({"PlayerJoined", {}, {}, static_cast<std::int32_t>(id), 0, 0.0f, entry.name, 0});
+            }
+        }
+    } else if (leave) {
+        const auto it = players_.find(leave->player.value);
+        if (it != players_.end() && it->second.connected) {
+            it->second.connected = false;
+            if (bus.has_subscribers("PlayerLeft")) {
+                bus.raise({"PlayerLeft", {}, {}, static_cast<std::int32_t>(it->first), 0, 0.0f, it->second.name,
+                           0});
+            }
+        }
     } else {
         if (raise->event.empty() || raise->event.size() > kMaxEventNameLength) {
             reject("event name must be 1 to 128 characters");
@@ -388,6 +508,12 @@ void Simulation::update_area_events() {
 
 void Simulation::queue_sim_events() {
     EventBus& bus = world_.events();
+    const bool damaged = bus.has_subscribers("Damaged");
+    const auto second = static_cast<std::uint64_t>(std::max(1.0f, std::round(1.0f / base_dt_)));
+    std::vector<ObjectId> reported; // told of their damage by this batch
+    const auto settle = [&](ObjectId id) {
+        if (flush_damage(id)) reported.push_back(id);
+    };
     for (const Event& e : events_) {
         std::visit(
             [&](const auto& ev) {
@@ -395,6 +521,7 @@ void Simulation::queue_sim_events() {
                 if constexpr (std::is_same_v<T, event::Spawned>) {
                     bus.raise({"ObjectCreated", ev.object, {}, 0, 0, 0.0f, {}, 0});
                 } else if constexpr (std::is_same_v<T, event::Removed>) {
+                    settle(ev.object);
                     bus.raise({"ObjectRemoved", ev.object, {}, 0, 0, 0.0f, {}, 0});
                 } else if constexpr (std::is_same_v<T, event::Ignited>) {
                     bus.raise({"FireStarted", ev.object, {}, static_cast<std::int32_t>(ev.fire.value), 0,
@@ -408,24 +535,95 @@ void Simulation::queue_sim_events() {
                         bus.raise({"Arrived", ev.object, {}, ev.success ? 1 : 0,
                                    static_cast<std::int32_t>(ev.action), 0.0f, {}, 0});
                     }
+                    if (bus.has_subscribers("ActionFinished")) {
+                        if (const char* name = action_event_name(ev.action, ev.order); *name != '\0') {
+                            bus.raise({"ActionFinished", ev.object, ev.other, ev.success ? 1 : 0, 0, 0.0f, name, 0});
+                        }
+                    }
+                } else if constexpr (std::is_same_v<T, event::DamageDone>) {
+                    if (!damaged) {
+                        return;
+                    }
+                    const auto it = damage_pending_.find(ev.object.value);
+                    if (ev.continuous) {
+                        PendingDamage& p = it != damage_pending_.end()
+                                               ? it->second
+                                               : damage_pending_.emplace(ev.object.value, PendingDamage{{}, 0, 0, tick_})
+                                                     .first->second;
+                        p.amount += ev.amount;
+                        p.cause = ev.cause;
+                        p.attacker = ev.attacker;
+                        return;
+                    }
+                    float amount = ev.amount;
+                    if (it != damage_pending_.end() && it->second.cause == ev.cause) {
+                        amount += it->second.amount; // the last of it: one report
+                        damage_pending_.erase(it);
+                    }
+                    raise_damaged(ev.object, ev.attacker, amount, ev.cause, ev.zone, ev.point);
+                    reported.push_back(ev.object);
                 } else if constexpr (std::is_same_v<T, event::Destroyed>) {
-                    bus.raise({"Damaged", ev.object, {}, 0, 0, 1.0f, {}, 0});
-                } else if constexpr (std::is_same_v<T, event::Injured>) {
-                    bus.raise({"Damaged", ev.object, {}, static_cast<std::int32_t>(ev.cause), 0, 0.0f, {},
-                               0});
+                    settle(ev.object);
+                    if (damaged && std::ranges::find(reported, ev.object) == reported.end()) {
+                        raise_damaged(ev.object, {}, 0, 0, 0, {}); // it had no energy left to lose
+                    }
+                    if (bus.has_subscribers("Destroyed")) {
+                        bus.raise({"Destroyed", ev.object, {}, 0, 0, 0.0f, {}, 0});
+                    }
+                } else if constexpr (std::is_same_v<T, event::Exploded>) {
+                    if (bus.has_subscribers("Exploded")) {
+                        bus.raise({"Exploded", ev.object, {}, static_cast<std::int32_t>(ev.radius), 0, ev.force,
+                                   {}, 0, {}, ev.position, {}});
+                    }
+                } else if constexpr (std::is_same_v<T, event::Flashover>) {
+                    if (bus.has_subscribers("Flashover")) {
+                        bus.raise({"Flashover", ev.object, {}, static_cast<std::int32_t>(ev.fire.value), 0, 0.0f,
+                                   {}, 0});
+                    }
+                } else if constexpr (std::is_same_v<T, event::FlaredUp>) {
+                    if (bus.has_subscribers("FlaredUp")) {
+                        // Water on burning liquid flares it every tick: once a second is enough.
+                        const auto last = flare_reported_.find(ev.fire.value);
+                        if (last == flare_reported_.end() || tick_ >= last->second + second) {
+                            flare_reported_[ev.fire.value] = tick_;
+                            bus.raise({"FlaredUp", ev.object, {}, static_cast<std::int32_t>(ev.fire.value), 0, 0.0f,
+                                       {}, 0});
+                        }
+                    }
+                } else if constexpr (std::is_same_v<T, event::Collapsed>) {
+                    if (bus.has_subscribers("Collapsed")) {
+                        bus.raise({"Collapsed", ev.object, {}, 0, 0, 0.0f, {}, 0});
+                    }
+                } else if constexpr (std::is_same_v<T, event::BurntOut>) {
+                    if (bus.has_subscribers("BurntOut")) {
+                        bus.raise({"BurntOut", ev.object, {}, static_cast<std::int32_t>(ev.fire.value), 0, 0.0f, {},
+                                   0});
+                    }
+                } else if constexpr (std::is_same_v<T, event::BurnStatusChanged>) {
+                    if (bus.has_subscribers("BurnStatusChanged")) {
+                        bus.raise({"BurnStatusChanged", ev.object, {}, static_cast<std::int32_t>(ev.status), 0, 0.0f,
+                                   {}, 0});
+                    }
                 } else if constexpr (std::is_same_v<T, event::ShotFired>) {
-                    if (ev.pierced && ev.pierced != ev.hit) {
-                        bus.raise({"Damaged", ev.pierced, ev.shooter, 0, 0, 0.0f, {}, 0});
+                    if (bus.has_subscribers("ShotFired")) {
+                        bus.raise({"ShotFired", ev.shooter, ev.target, ev.weapon,
+                                   ev.hit_zone & ~kHitZoneStopped, 0.0f, {}, 0, {}, ev.impact, {}});
                     }
-                    if (ev.hit) {
-                        bus.raise({"Damaged", ev.hit, ev.shooter, 0, 0, 0.0f, {}, 0});
+                } else if constexpr (std::is_same_v<T, event::ThingThrown>) {
+                    if (bus.has_subscribers("Thrown")) {
+                        bus.raise({"Thrown", ev.thrower, {}, static_cast<std::int32_t>(ev.kind), 0, 0.0f, {}, 0, {},
+                                   ev.point, {}});
                     }
-                } else if constexpr (std::is_same_v<T, event::FistHit>) {
-                    bus.raise({"Damaged", ev.victim, ev.attacker, 0, 0, 0.0f, {}, 0});
+                } else if constexpr (std::is_same_v<T, event::PersonTreated>) {
+                    if (bus.has_subscribers("PersonTreated")) {
+                        bus.raise({"PersonTreated", ev.object, ev.by, 0, 0, 0.0f, {}, 0});
+                    }
                 } else if constexpr (std::is_same_v<T, event::PersonInjured>) {
+                    settle(ev.object);
                     bus.raise({"Injured", ev.object, {}, static_cast<std::int32_t>(ev.reason), 0, 0.0f, {},
                                0});
                 } else if constexpr (std::is_same_v<T, event::PersonDied>) {
+                    settle(ev.object);
                     bus.raise({"Died", ev.object, {}, static_cast<std::int32_t>(ev.reason), 0, 0.0f, {}, 0});
                 } else if constexpr (std::is_same_v<T, event::EnteredVehicle>) {
                     bus.raise({"EnteredVehicle", ev.person, ev.vehicle, 0, 0, 0.0f, {}, 0});
@@ -441,6 +639,17 @@ void Simulation::queue_sim_events() {
             },
             e);
     }
+    // Damage that adds up: told a second after its first part.
+    for (auto it = damage_pending_.begin(); it != damage_pending_.end();) {
+        if (tick_ < it->second.since + second) {
+            ++it;
+            continue;
+        }
+        raise_damaged(ObjectId{it->first}, it->second.attacker, it->second.amount, it->second.cause, 0, {});
+        it = damage_pending_.erase(it);
+    }
+    std::erase_if(flare_reported_, [&](const auto& f) { return tick_ >= f.second + second; });
+    refresh_damage_report(); // subscriptions die with their objects
 }
 
 void Simulation::dispatch_events() {

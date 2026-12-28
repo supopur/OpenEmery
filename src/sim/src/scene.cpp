@@ -1,5 +1,5 @@
 // Joint scenes (scene.hpp, docs/sim.md "Joint scenes"): people walk to places around a vehicle,
-// start together and play timed phases while a part comes off. Runs and roles are walked in
+// person, object or house (model::SceneDef::on; `vehicle` below is that object), start together and play timed phases while a part comes off. Runs and roles are walked in
 // order and only simulation time is read: replays agree.
 #include "vehicle_math.hpp"
 
@@ -15,6 +15,7 @@ namespace {
 constexpr float kAtPlace = 60;         // from a role's place: near enough (a shifted stand spot too)
 constexpr float kVehicleMoved = 5;     // of the vehicle, from where the scene found it
 constexpr float kVehicleTurned = 0.05f; // radians
+constexpr float kPersonMoved = 30;     // of a person worked on: more is walking or being carried off
 constexpr float kBesideThePart = 30;   // from a part's place outwards: where it falls to
 constexpr float kDropSeconds = 0.5f;   // a part in the air falls
 constexpr double kTimeSlack = 1e-4;    // a phase of n ticks ends after n of them
@@ -134,6 +135,37 @@ bool Simulation::scene_vehicle_fit(ObjectId vehicle) const {
            !fire_.is_burning(vehicle);
 }
 
+bool Simulation::scene_object_fit(const model::SceneDef& def, ObjectId object) const {
+    if (def.on == model::SceneOn::Vehicle) {
+        return scene_vehicle_fit(object);
+    }
+    const std::uint32_t s = world_.slot(object);
+    if (s == World::kNoSlot || (world_.flags(s) & (kHidden | kUnplaced | kInVehicle | kInHouse | kCarried))) {
+        return false;
+    }
+    const ObjectKind kind = world_.kind(s);
+    const Mover* m = world_.mover(object);
+    if (def.on == model::SceneOn::House) { // a burning house can be worked on
+        return kind == ObjectKind::House || kind == ObjectKind::OpenHouse;
+    }
+    if ((m && (m->speed != 0 || m->loaded_on)) || fire_.is_burning(object)) {
+        return false;
+    }
+    if (def.on == model::SceneOn::Object) {
+        return kind == ObjectKind::Object;
+    }
+    if (kind != ObjectKind::Person || !m || m->vehicle || m->house) {
+        return false;
+    }
+    const PersonState* p = persons_.find(object);
+    return !p || (!p->dead && !p->carried_by && !p->led_by);
+}
+
+float Simulation::scene_heading(ObjectId object) const {
+    const Mover* m = world_.mover(object);
+    return m ? m->heading : heading_of(world_.rotation(world_.slot(object)));
+}
+
 // The role a person takes: one that wants what it holds before one anybody can have. -1: none.
 int Simulation::scene_free_role(const model::SceneDef& def, const SceneRun* run, std::uint32_t equipment) const {
     for (const bool wanted : {true, false}) {
@@ -155,8 +187,19 @@ const char* Simulation::scene_refusal(std::string_view scene, ObjectId vehicle, 
     if (!scene_person_fit(person)) {
         return "the person cannot help";
     }
-    if (!scene_vehicle_fit(vehicle)) {
-        return "no vehicle standing there";
+    if (person == vehicle) {
+        return "nobody works on themselves";
+    }
+    if (def->on != model::SceneOn::Vehicle && !def->parts.empty()) {
+        return "only a vehicle has parts to take off";
+    }
+    if (!scene_object_fit(*def, vehicle)) {
+        switch (def->on) {
+        case model::SceneOn::Vehicle: return "no vehicle standing there";
+        case model::SceneOn::Person: return "no person alive and staying there";
+        case model::SceneOn::Object: return "no such object standing there";
+        case model::SceneOn::House: return "no house there";
+        }
     }
     if (scene_done(vehicle, def->name)) {
         return "the scene is already done";
@@ -187,7 +230,7 @@ bool Simulation::apply_scene(const CommandMessage& msg) {
     }
     const auto reject = [&](std::string why) {
         rejection_ = why;
-        events_.push_back(event::CommandRejected{msg.issuer, static_cast<std::uint8_t>(msg.command.index()),
+        events_.push_back(event::CommandRejected{msg.issuer, static_cast<std::uint16_t>(msg.command.index()),
                                                  std::move(why)});
     };
     std::string reason;
@@ -263,7 +306,7 @@ bool Simulation::apply_scene(const CommandMessage& msg) {
         state.run.actors.assign(def.roles.size(), kNoObject);
         state.run.stations.assign(def.roles.size(), Vec3{});
         state.run.origin = at;
-        state.run.heading = world_.mover(join->vehicle)->heading;
+        state.run.heading = scene_heading(join->vehicle);
         state.serials.assign(def.roles.size(), 0);
         state.clips.assign(def.roles.size(), 0);
         it = scene_runs_.insert(scene_runs_.end(), std::move(state));
@@ -292,12 +335,14 @@ std::optional<Vec3> Simulation::scene_spot(ObjectId vehicle, const model::SceneR
 // Whether everybody still does this scene and the vehicle is as it was.
 bool Simulation::scene_holds(const model::SceneDef& def, const SceneState& s) const {
     const SceneRun& run = s.run;
-    if (!scene_vehicle_fit(run.vehicle)) {
+    if (!scene_object_fit(def, run.vehicle)) {
         return false;
     }
-    const Mover& v = *world_.mover(run.vehicle);
-    if (distance_xy(world_.position(v.slot), run.origin) > kVehicleMoved ||
-        std::abs(wrap_angle(v.heading - run.heading)) > kVehicleTurned) {
+    // A person may turn where it lies or stands; the role places stay where they were given.
+    const bool person = def.on == model::SceneOn::Person;
+    if (distance_xy(world_.position(world_.slot(run.vehicle)), run.origin) >
+            (person ? kPersonMoved : kVehicleMoved) ||
+        (!person && std::abs(wrap_angle(scene_heading(run.vehicle) - run.heading)) > kVehicleTurned)) {
         return false;
     }
     for (std::size_t i = 0; i < run.actors.size(); ++i) {

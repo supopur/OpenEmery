@@ -9,6 +9,7 @@
 #include "oe/model/terrain_types.hpp"
 #include "oe/model/ui.hpp"
 #include "oe/net/protocol.hpp"
+#include "oe/server/profile.hpp"
 #include "oe/script/legacy_host.hpp"
 #include "oe/sim/simulation.hpp"
 
@@ -55,6 +56,7 @@ struct Session {
     std::uint32_t random_seed = 1; // ServerOptions::random_seed, resolved
     std::unique_ptr<script::LegacyScriptHost> scripts; // may be null
     model::UnitCatalog catalog;
+    ProfileStore profile; // OEProfile's files
     model::CompatRules compat; // load_compat
     void acknowledge(sim::ObjectId unit, const std::string& command);
     using Replies = std::unordered_map<std::string, std::vector<sim::cmd::PlaySound>>;

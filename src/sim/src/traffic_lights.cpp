@@ -180,9 +180,10 @@ void Simulation::build_signals(const model::Map& map) {
 
 void Simulation::show_signal(const Signal& s) {
     for (const SignalGroup& g : s.groups) {
-        const std::uint8_t lamp = g.phase != s.phase || s.step == 2 ? kLampRed
-                                  : s.step == 1                     ? kLampYellow
-                                                                    : kLampGreen;
+        const std::uint8_t lamp = s.mode == kSignalModeOff                 ? std::uint8_t{0}
+                                  : g.phase != s.phase || s.step == 2 ? kLampRed
+                                  : s.step == 1                       ? kLampYellow
+                                                                      : kLampGreen;
         for (const ObjectId id : g.lamps) {
             if (world_.slot(id) != World::kNoSlot && !freeplay_.failed_traffic_lights.contains(id)) {
                 LightState& l = world_.edit_lights(id);
@@ -213,23 +214,123 @@ void Simulation::repair_traffic_light(ObjectId id) {
 
 void Simulation::update_signals() {
     for (Signal& s : signals_) {
+        if (s.mode == kSignalModeOff || (s.mode == kSignalModeAllRed && s.step == 2)) {
+            continue;
+        }
         s.left -= base_dt_;
         if (s.left > 0) {
             continue;
         }
         s.step = static_cast<std::uint8_t>((s.step + 1) % 3);
+        float green = 0;
         if (s.step == 0) {
-            s.phase = static_cast<std::uint8_t>((s.phase + 1u) % s.green.size());
+            if (s.next >= 0) { // a script asked for this phase
+                s.phase = static_cast<std::uint8_t>(s.next);
+                green = s.next_green;
+                s.next = -1;
+                s.next_green = 0; // `left` holds it from here (signal_wait_at)
+            } else {
+                s.phase = static_cast<std::uint8_t>((s.phase + 1u) % s.green.size());
+                green = s.green[s.phase];
+            }
         }
-        s.left = s.step == 0 ? s.green[s.phase] : s.step == 1 ? kSignalYellow : kSignalAllRed;
+        s.left = s.step == 0 ? green : s.step == 1 ? kSignalYellow : kSignalAllRed;
         show_signal(s);
     }
+}
+
+bool Simulation::set_signal_phase(const cmd::SetSignalPhase& c) {
+    if (c.signal < 0 || c.signal >= signal_count() || !std::isfinite(c.seconds) || c.seconds <= 0 ||
+        c.seconds > kMaxSignalHold) {
+        return false;
+    }
+    Signal& s = signals_[static_cast<std::size_t>(c.signal)];
+    if (s.mode != kSignalModeNormal || c.phase < 0 || c.phase >= static_cast<int>(s.green.size())) {
+        return false;
+    }
+    if (s.step == 0 && s.phase == c.phase) {
+        s.left = c.seconds;
+        s.next = -1;
+        s.next_green = 0;
+        return true;
+    }
+    s.next = static_cast<std::int16_t>(c.phase);
+    s.next_green = c.seconds;
+    if (s.step == 0) {
+        s.step = 1;
+        s.left = kSignalYellow;
+        show_signal(s);
+    }
+    return true;
+}
+
+bool Simulation::set_signal_mode(const cmd::SetSignalMode& c) {
+    if (c.signal < 0 || c.signal >= signal_count() || c.mode > kSignalModeOff) {
+        return false;
+    }
+    Signal& s = signals_[static_cast<std::size_t>(c.signal)];
+    if (s.mode == c.mode) {
+        return true;
+    }
+    s.next = -1;
+    s.next_green = 0;
+    if (c.mode == kSignalModeOff || s.mode == kSignalModeOff) { // coming back: the junction empties first
+        s.step = 2;
+        s.left = kSignalAllRed;
+    } else if (c.mode == kSignalModeAllRed && s.step == 0) {
+        s.step = 1;
+        s.left = kSignalYellow;
+    } else if (s.step == 2) {
+        s.left = kSignalAllRed;
+    }
+    s.mode = c.mode;
+    show_signal(s);
+    return true;
+}
+
+Vec3 Simulation::signal_position(int signal) const {
+    return signal >= 0 && signal < signal_count() ? signals_[static_cast<std::size_t>(signal)].centre : Vec3{};
+}
+
+int Simulation::nearest_signal(Vec3 position, float radius) const {
+    int best = -1;
+    float nearest = radius;
+    for (int i = 0; i < signal_count(); ++i) {
+        const float d = distance_xy(position, signals_[static_cast<std::size_t>(i)].centre);
+        if (d <= nearest && (best < 0 || d < nearest)) {
+            best = i;
+            nearest = d;
+        }
+    }
+    return best;
+}
+
+int Simulation::signal_phase_count(int signal) const {
+    return signal >= 0 && signal < signal_count()
+               ? static_cast<int>(signals_[static_cast<std::size_t>(signal)].green.size())
+               : -1;
+}
+
+int Simulation::signal_phase(int signal) const {
+    return signal >= 0 && signal < signal_count() ? signals_[static_cast<std::size_t>(signal)].phase : -1;
+}
+
+int Simulation::signal_step(int signal) const {
+    if (signal < 0 || signal >= signal_count()) {
+        return -1;
+    }
+    const Signal& s = signals_[static_cast<std::size_t>(signal)];
+    return s.mode == kSignalModeOff ? -1 : s.step;
+}
+
+int Simulation::signal_mode(int signal) const {
+    return signal >= 0 && signal < signal_count() ? signals_[static_cast<std::size_t>(signal)].mode : -1;
 }
 
 float Simulation::red_light_ahead(Vec3 nose, Vec3 forward, float reach, float comfortable) const {
     float best = rail_stop_ahead(nose, forward, reach);
     for (const Signal& s : signals_) {
-        if (distance_xy(nose, s.centre) > s.radius + reach) {
+        if (s.mode == kSignalModeOff || distance_xy(nose, s.centre) > s.radius + reach) {
             continue;
         }
         // Only on the way in.
@@ -268,8 +369,10 @@ float Simulation::red_light_ahead(Vec3 nose, Vec3 forward, float reach, float co
 float Simulation::signal_wait_at(Vec3 p) const {
     float longest = 0;
     for (const Signal& s : signals_) {
-        if (distance_xy(p, s.centre) < s.radius + 2000) { // and the queue behind the line
-            longest = std::max(longest, s.cycle);
+        if (s.mode != kSignalModeOff && distance_xy(p, s.centre) < s.radius + 2000) { // and the queue behind the line
+            // Held by a script: all red lasts until it says otherwise.
+            const float held = s.mode == kSignalModeAllRed ? kMaxSignalHold : std::max({s.left, s.next_green, s.cycle});
+            longest = std::max(longest, held);
         }
     }
     return longest;

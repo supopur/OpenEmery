@@ -256,7 +256,7 @@ TEST_CASE("sim data: the game and each player keep their own values") {
     CHECK_FALSE(store.has(two, "k"));
     CHECK(store.has(one, "k"));
 
-    // No player 0 or past the last, and nothing is kept between games yet.
+    // No player 0 or past the last, and no profile without a mod.
     for (const DataOwner bad : {DataOwner::player(kNoPlayer), DataOwner::player(PlayerId{kMaxPlayerId + 1}),
                                 DataOwner{DataScope::Global, 1}, DataOwner{DataScope::Profile, 0}}) {
         CHECK(store.set(bad, "k", data_int(1)) == DataStatus::BadOwner);

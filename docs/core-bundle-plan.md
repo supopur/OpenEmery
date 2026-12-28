@@ -104,7 +104,7 @@ These override anything below that disagrees, in particular "Clean-room process"
 | Engine feature | Why | Status |
 |---|---|---|
 | `#include "mod:Scripts/Core/..."` and relative includes | split the bundle into small files; today the preprocessor **skips every `#` line** (`src/script/src/legacy_preprocess.cpp`, kh-plan section 5), and no corpus uses `#include` or `#define` | **not built**; kh-plan section 5 recommends option A. Needed by phase 0 |
-| `OE::HasFeature(const char* name)` | capability check for the engine features the bundle uses (`"OEData"`, `"OETimer"`, `"OEEvent"`, `"OEConfig"`, `"OEHud"`, `"include"`) | **not built** (no such function in `api/`); tiny, part of phase 0 |
+| `OE::HasFeature(const char* name)` | capability check for the engine features the bundle uses (`"OEData"`, `"OETimer"`, `"OEEvent"`, `"OEConfig"`, `"OEHud"`, `"include"`) | built (D-183); it answers for namespaces and functions, not `"include"` |
 | `OEConfig` read-only tables | typed settings and tables without the `GetGameString` + `atoi` abuse (module 2) | **not built**; design in module 2 |
 | An HUD API (`OEHud`) | buttons with state, badges, panels, numeric displays (module 11) | **not built**, not designed |
 | A script test runner for a folder outside the repo | bundle tests live in the bundle's repo (section 5) | **not built**; small (`oe-tool` subcommand) |

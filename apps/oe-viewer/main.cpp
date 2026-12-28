@@ -2624,7 +2624,17 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             session.quit = true;
             break;
         }
-        if (sim_view.running()) in.bind_keys(sim_view.bindings());
+        if (sim_view.running()) {
+            // A text field a script made takes the whole keyboard; else the keys scripts bound.
+            const bool typing = hud.loaded() && game_hud && !exit_open && hud.text_focused();
+            gpu.set_text_input(typing);
+            if (typing) {
+                in.claim_keyboard();
+            } else if (!exit_open && !hud.options_open()) {
+                sim_view.script_keys(in);
+            }
+            in.bind_keys(sim_view.bindings());
+        }
         if (config.debug_ui &&
             (in.was_pressed(oe::drivers::Key::F12) || in.was_pressed(oe::drivers::Key::Grave))) {
             debug_hud.set_visible(!debug_hud.visible());

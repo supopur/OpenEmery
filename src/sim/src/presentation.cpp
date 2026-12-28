@@ -80,7 +80,7 @@ bool Simulation::apply_presentation(const CommandMessage& msg) {
         return false;
     }
     if (msg.issuer != kSystemPlayer) {
-        events_.push_back(event::CommandRejected{msg.issuer, static_cast<std::uint8_t>(msg.command.index()),
+        events_.push_back(event::CommandRejected{msg.issuer, static_cast<std::uint16_t>(msg.command.index()),
                                                  "only the game may do this"});
         return true;
     }
@@ -91,7 +91,7 @@ bool Simulation::apply_presentation(const CommandMessage& msg) {
     const bool camera_command = !SoundSettingCommands::holds(msg.command);
     const PlayerId target = named != kNoPlayer ? named : camera_player();
     if (camera_command && (target.value == 0 || target.value > kMaxPlayerId)) {
-        events_.push_back(event::CommandRejected{msg.issuer, static_cast<std::uint8_t>(msg.command.index()),
+        events_.push_back(event::CommandRejected{msg.issuer, static_cast<std::uint16_t>(msg.command.index()),
                                                  "no such player"});
         return true;
     }

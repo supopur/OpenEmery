@@ -112,7 +112,9 @@ class RoadGraph {
                     const std::vector<std::uint32_t>* closed = nullptr, // edges not to take
                     std::uint32_t not_out = kNone,       // node the start's edge is not left by
                     std::uint32_t not_in = kNone,       // node the goal's edge is not entered by
-                    float against = 8) const; // how many times longer a one-way street counts the wrong way
+                    float against = 8, // how many times longer a one-way street counts the wrong way
+                    const std::vector<std::uint8_t>* shut = nullptr, // by edge: who it is closed for
+                    std::uint8_t who = 0) const;                     // and who asks (closed: shut & who)
     static constexpr float kUTurnCost = 3000; // about a three-point turn's time, driven
 
   private:

@@ -376,9 +376,21 @@ float Simulation::red_left(std::uint32_t node, std::int32_t group) const {
     for (const Signal& s : signals_) {
         if (!s.road || s.node != node) continue;
         if (group < 0) return 1e30f;
+        if (s.mode == kSignalModeOff) return 1e30f; // no lights: only what drives counts (waits_at_kerb)
         const auto phase = s.groups[static_cast<std::size_t>(group)].phase;
         if (phase == s.phase && s.step < 2) return 0;
+        if (s.mode == kSignalModeAllRed) return 1e30f;
         float left = s.left;
+        if (s.next >= 0) { // a script asked for a phase out of turn (OETraffic): it comes next
+            left += s.step == 0 ? kSignalYellow + kSignalAllRed : s.step == 1 ? kSignalAllRed : 0;
+            if (static_cast<std::size_t>(s.next) == phase) return left;
+            left += s.next_green + kSignalYellow + kSignalAllRed;
+            for (std::size_t p = (static_cast<std::size_t>(s.next) + 1) % s.green.size(), n = 0;
+                 p != phase && n < s.green.size(); ++n, p = (p + 1) % s.green.size()) {
+                left += s.green[p] + kSignalYellow + kSignalAllRed;
+            }
+            return left;
+        }
         for (std::size_t p = s.phase, n = 0; n < s.green.size(); ++n) {
             // The rest of this phase is `left`, then what of it has not begun.
             if (n == 0) left += s.step == 0 ? kSignalYellow + kSignalAllRed : s.step == 1 ? kSignalAllRed : 0;

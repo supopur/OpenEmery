@@ -159,6 +159,8 @@ class Api:
         self.enums = {}  # enum name -> owning namespace ("" = global)
         for s in self.scopes:
             for e in s["enums"]:
+                if e["name"] in self.enums:  # they are looked up by bare name
+                    sys.exit(f"two enums are named {e['name']}: rename the one in api/openemery")
                 self.enums[e["name"]] = s["name"] if s["kind"] == "namespace" else ""
         for name, s in self.classes.items():
             s["field_list"] = self.parse_fields(s["fields"])

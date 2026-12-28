@@ -24,6 +24,7 @@
 #include "oe/drivers/mod_shaders.hpp"
 #include "oe/model/controls.hpp"
 #include "oe/model/image.hpp"
+#include "oe/model/text_input.hpp"
 #include "oe/model/texture.hpp"
 #include "oe/render/frame.hpp"
 #include "oe/render/instances.hpp"
@@ -40,6 +41,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace oe::drivers {
 
@@ -89,6 +91,15 @@ struct InputFrame {
     bool was_pressed(Key k) const { return pressed[static_cast<int>(k)]; }
 
     model::ControlState controls{}; // bound gameplay actions, after the window and debug UI
+    // Typing and editing keys, with repeats, in order; only while Renderer::set_text_input is on.
+    std::vector<model::TextInputEvent> typed{};
+
+    // A text field has the keyboard: no game key or hotkey sees anything.
+    void claim_keyboard() {
+        for (bool& k : held) k = false;
+        for (bool& k : pressed) k = false;
+        controls = {};
+    }
 
     void bind_keys(const model::ControlMap& map);
     void bind_pointer(const model::ControlMap& map);
@@ -215,6 +226,8 @@ class Renderer {
     virtual void capture_mouse(bool on) { (void)on; }
     // Shows or hides the system's mouse pointer (the interface draws its own).
     virtual void show_cursor(bool show) { (void)show; }
+    // Turns text entry on or off (and with it InputFrame::typed).
+    virtual void set_text_input(bool on) { (void)on; }
     // Size of the drawing area in pixels.
     virtual void drawable_size(std::uint32_t& width, std::uint32_t& height) const = 0;
 

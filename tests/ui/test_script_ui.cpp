@@ -1,4 +1,7 @@
 // The interface scripts make, laid out and clicked (oe/ui/script_ui.hpp).
+#include "oe/codec/legacy/ui.hpp"
+#include "oe/model/key_binding.hpp"
+#include "oe/ui/hud.hpp"
 #include "oe/ui/script_ui.hpp"
 
 #include <doctest/doctest.h>
@@ -478,4 +481,104 @@ TEST_CASE("script ui: a bottom toolbar stays aligned when its box has trailing p
     REQUIRE(clicks.size() == 1);
     CHECK(clicks.front().value == 2);
     CHECK(click(ui, v, {20, 688, 120, 718}, 1).empty());
+}
+
+TEST_CASE("script ui: a text edit moves and deletes by whole characters") {
+    using Kind = model::TextInputEvent::Kind;
+    ui::TextEdit edit;
+    edit.reset("a\xc4\x8d", 4, 64);
+    edit.apply({Kind::Backspace});
+    CHECK(edit.text() == "a");
+    edit.apply({Kind::Text, "\xc5\x99\nz"}); // the line break is left out
+    CHECK(edit.text() == "a\xc5\x99z");
+    edit.apply({Kind::Text, "12"}); // room for one more
+    CHECK(edit.text() == "a\xc5\x99z1");
+    edit.apply({Kind::Home});
+    edit.apply({Kind::Right});
+    edit.apply({Kind::Delete});
+    CHECK(edit.text() == "az1");
+    CHECK(edit.caret() == 1);
+    edit.apply({Kind::End});
+    edit.apply({Kind::Left});
+    CHECK(edit.caret() == 2);
+}
+
+TEST_CASE("script ui: a text field commits on Enter and on losing focus, Escape restores") {
+    using Kind = model::TextInputEvent::Kind;
+    TestResources res;
+    ui::ScriptUi ui(res);
+    auto field = widget(2, 1, model::WidgetKind::TextInput, "Old");
+    field.max_length = 16;
+    const auto v = view({widget(1, 0, model::WidgetKind::Panel, "P"), field});
+    std::vector<ui::ScriptUiEvent> out;
+    ui.update(v, at(0, 0), 0, 1024, 768, 1, out);
+    const UiRect r = ui.rect(2);
+    CHECK_FALSE(ui.text_focused());
+
+    const auto send = [&](std::vector<model::TextInputEvent> events) {
+        ui::HudInput in = at(0, 0);
+        in.typed = events;
+        ui.update(v, in, 0, 1024, 768, 1, out);
+    };
+    CHECK(click(ui, v, r, 1).empty());
+    CHECK(ui.text_focused());
+    send({{Kind::Text, "er"}, {Kind::Commit}});
+    REQUIRE(out.size() == 1);
+    CHECK(out[0] == ui::ScriptUiEvent{2, model::UiInputKind::Text, 0, "Older"});
+    CHECK_FALSE(ui.text_focused());
+
+    out.clear();
+    click(ui, v, r, 1);
+    send({{Kind::Text, "x"}, {Kind::Cancel}});
+    CHECK(out.empty());
+    CHECK_FALSE(ui.text_focused());
+
+    click(ui, v, r, 1);
+    send({{Kind::Backspace}});
+    ui::HudInput away = at(900, 700);
+    away.left_pressed = away.left_down = true;
+    ui.update(v, away, 0, 1024, 768, 1, out);
+    REQUIRE(out.size() == 1);
+    CHECK(out[0].text == "Ol");
+    CHECK_FALSE(ui.text_focused());
+}
+
+TEST_CASE("script ui: key names parse, print and are kept from the game's keys") {
+    const auto chord = model::parse_key_chord("shift+CTRL+k");
+    REQUIRE(chord);
+    CHECK(model::key_chord_text(*chord) == "Ctrl+Shift+K");
+    CHECK_FALSE(model::key_chord_reserved(*chord));
+    CHECK(model::parse_key_chord("NP+"));
+    CHECK(model::parse_key_chord("Ctrl+NP+"));
+    CHECK_FALSE(model::parse_key_chord("Ctrl+"));
+    CHECK_FALSE(model::parse_key_chord("Ctrl+Ctrl+K"));
+    CHECK_FALSE(model::parse_key_chord("Hyper+K"));
+    CHECK_FALSE(model::key_chord_reserved(*model::parse_key_chord("F9")));
+    CHECK(model::key_chord_reserved(*model::parse_key_chord("F1")));
+    CHECK(model::key_chord_reserved(*model::parse_key_chord("W")));
+    CHECK(model::key_chord_reserved(*model::parse_key_chord("Ctrl+1")));
+}
+
+TEST_CASE("script ui: a map marker sits on the minimap and names itself under the pointer") {
+    TestResources res;
+    const std::string xml = R"(<?xml version="1.0"?>
+<dialog version="1" id="radar" x="774" width="250" height="205">
+  <staticbitmap id="radar_map" x="10" y="10" width="200" height="180"/>
+</dialog>)";
+    Bytes bytes(xml.begin(), xml.end());
+    auto dialog = codec::legacy::read_ui_dialog(bytes, {});
+    REQUIRE(dialog.ok());
+    ui::HudDialogs dialogs;
+    dialogs.radar = std::move(*dialog);
+    ui::Hud hud(std::move(dialogs), res, nullptr);
+    ui::HudData data;
+    data.world_x1 = 1000;
+    data.world_y1 = 1000;
+    data.markers.push_back({500, 500, "", "Base", 0});
+    data.markers.push_back({2000, 500, "", "Outside", 0});
+    hud.update({}, data, 1024, 768);
+    const UiRect r = hud.marker_rect(0);
+    CHECK_FALSE(r.empty());
+    CHECK(hud.marker_rect(1).empty());
+    CHECK(hud.marker_rect(2).empty());
 }

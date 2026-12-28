@@ -49,7 +49,8 @@ Facts, not arguments. Put the ones that matter for this mod into the developer's
 - **OpenEmery is in early development.** Its script API for the original's functions is not complete: on
   2026-12-24, 205 of 1,657 functions did nothing yet, and some others work only in part.
 - **No promise of a stable API** is documented. Functions may still change.
-- **No save games** exist in OpenEmery yet, so nothing kept with `OEData` outlives a game.
+- **No save games** exist in OpenEmery yet, so nothing kept with `OEData` outlives a game. A few values per mod can be
+  kept between games with `OEProfile`.
 - **Scripts are still interpreted.** Native calls run from the same interpreted script language. The gain comes
   from running less script code, not from faster script code.
 - **Changed code needs a play-test.** Old scripts hold behaviour that players know and nobody wrote down.
@@ -369,54 +370,54 @@ says what they mean. `= value` marks one that can be left out.
 
 ```cpp
 bool Has(GameObject*, const char*);
-void Remove(GameObject*, const char*);
-void SetInt(GameObject*, const char*, int);
+bool Remove(GameObject*, const char*);
+bool SetInt(GameObject*, const char*, int);
 int GetInt(GameObject*, const char*, int = 0);
-void SetFloat(GameObject*, const char*, float);
+bool SetFloat(GameObject*, const char*, float);
 float GetFloat(GameObject*, const char*, float = 0.0f);
-void SetBool(GameObject*, const char*, bool);
+bool SetBool(GameObject*, const char*, bool);
 bool GetBool(GameObject*, const char*, bool = false);
-void SetString(GameObject*, const char*, const char*);
+bool SetString(GameObject*, const char*, const char*);
 const char* GetString(GameObject*, const char*, const char* = "");
-void SetVector(GameObject*, const char*, const Vector&);
+bool SetVector(GameObject*, const char*, const Vector&);
 Vector GetVector(GameObject*, const char*);
-void SetObject(GameObject*, const char*, GameObject*);
+bool SetObject(GameObject*, const char*, GameObject*);
 GameObject* GetObject(GameObject*, const char*);
 int AddInt(GameObject*, const char*, int);
 int GetKeys(GameObject*, const char* = "");
 const char* GetKey(GameObject*, const char*, int);
-void SetPrivate(const char*);
+bool SetPrivate(const char*);
 int GetLocalPlayer();
 bool HasGlobalKey(const char*);
-void RemoveGlobalKey(const char*);
-void SetGlobalInt(const char*, int);
+bool RemoveGlobalKey(const char*);
+bool SetGlobalInt(const char*, int);
 int GetGlobalInt(const char*, int = 0);
-void SetGlobalFloat(const char*, float);
+bool SetGlobalFloat(const char*, float);
 float GetGlobalFloat(const char*, float = 0.0f);
-void SetGlobalBool(const char*, bool);
+bool SetGlobalBool(const char*, bool);
 bool GetGlobalBool(const char*, bool = false);
-void SetGlobalString(const char*, const char*);
+bool SetGlobalString(const char*, const char*);
 const char* GetGlobalString(const char*, const char* = "");
-void SetGlobalVector(const char*, const Vector&);
+bool SetGlobalVector(const char*, const Vector&);
 Vector GetGlobalVector(const char*);
-void SetGlobalObject(const char*, GameObject*);
+bool SetGlobalObject(const char*, GameObject*);
 GameObject* GetGlobalObject(const char*);
 int AddGlobalInt(const char*, int);
 int GetGlobalKeys(const char* = "");
 const char* GetGlobalKey(const char*, int);
 bool HasPlayerKey(int, const char*);
-void RemovePlayerKey(int, const char*);
-void SetPlayerInt(int, const char*, int);
+bool RemovePlayerKey(int, const char*);
+bool SetPlayerInt(int, const char*, int);
 int GetPlayerInt(int, const char*, int = 0);
-void SetPlayerFloat(int, const char*, float);
+bool SetPlayerFloat(int, const char*, float);
 float GetPlayerFloat(int, const char*, float = 0.0f);
-void SetPlayerBool(int, const char*, bool);
+bool SetPlayerBool(int, const char*, bool);
 bool GetPlayerBool(int, const char*, bool = false);
-void SetPlayerString(int, const char*, const char*);
+bool SetPlayerString(int, const char*, const char*);
 const char* GetPlayerString(int, const char*, const char* = "");
-void SetPlayerVector(int, const char*, const Vector&);
+bool SetPlayerVector(int, const char*, const Vector&);
 Vector GetPlayerVector(int, const char*);
-void SetPlayerObject(int, const char*, GameObject*);
+bool SetPlayerObject(int, const char*, GameObject*);
 GameObject* GetPlayerObject(int, const char*);
 int AddPlayerInt(int, const char*, int);
 int GetPlayerKeys(int, const char* = "");
@@ -426,8 +427,8 @@ const char* GetPlayerKey(int, const char*, int);
 **`OETags`**
 
 ```cpp
-void Add(GameObject*, const char*);
-void Remove(GameObject*, const char*);
+bool Add(GameObject*, const char*);
+bool Remove(GameObject*, const char*);
 bool Has(GameObject*, const char*);
 GameObjectList Find(const char*);
 GameObject* FindFirst(const char*);
@@ -551,6 +552,13 @@ int GetPlayer();
 void ShowSupervisor(const char*, float = -1.0f);
 bool IsVisible(int);
 bool IsEnabled(int);
+int TextInput(int, const char* = "", const char* = "", int = 64);
+int MapMarker(const Vector&, const char* = "", const char* = "", int = 0);
+int MapMarkerOn(GameObject*, const char* = "", const char* = "", int = 0);
+bool SetColor(int, float, float, float);
+Vector GetColor(int);
+bool SetPosition(int, const Vector&);
+Vector GetPosition(int);
 ```
 
 **`OECallout`**
@@ -607,55 +615,55 @@ bool IsRegistered(const char*);
 // LongGun: LONGGUN_RIFLE, LONGGUN_SMG, LONGGUN_CARBINE
 // ArrestResist: RESIST_SHOVE, RESIST_FIGHT, RESIST_FLEE, RESIST_ANY
 // ArrestOutcome: ARREST_ROLL, ARREST_COMPLY, ARREST_SHOVE, ARREST_FIGHT, ARREST_FLEE
-// ArrestFail: ARRESTFAIL_INVALID, ARRESTFAIL_ESCAPED, ARRESTFAIL_OFFICERDOWN, ARRESTFAIL_SHOVED
+// ArrestFail: ARRESTFAIL_INVALID, ARRESTFAIL_ESCAPED, ARRESTFAIL_OFFICERDOWN, ARRESTFAIL_SHOVED, ARRESTFAIL_REFUSED
 // Struggle: STRUGGLE_NONE, STRUGGLE_ARRESTING, STRUGGLE_BEINGARRESTED, STRUGGLE_LEADING, STRUGGLE_LED, STRUGGLE_SHOVING, STRUGGLE_SHOVED, STRUGGLE_FISTSTRIKE, STRUGGLE_FISTGUARD, STRUGGLE_FISTHIT, STRUGGLE_GAVEUP
-void Escape(GameObject*, float = 30.0f);
-void SetVest(Person*, float);
+bool Escape(GameObject*, float = 30.0f);
+bool SetVest(Person*, float);
 float GetVest(Person*);
-void SetLongGun(Person*, int);
+bool SetLongGun(Person*, int);
 int GetLongGun(Person*);
-void SetBleeding(Person*, float);
+bool SetBleeding(Person*, float);
 float GetBleeding(Person*);
-void SetArrestResistance(GameObject*, float, int = RESIST_ANY);
+bool SetArrestResistance(GameObject*, float, int = RESIST_ANY);
 float GetArrestResistance(GameObject*);
-void SetArrestOutcome(GameObject*, int);
+bool SetArrestOutcome(GameObject*, int);
 bool IsBeingArrested(GameObject*);
 GameObject* GetArrestingOfficer(GameObject*);
-void GiveUp(GameObject*, float = 10.0f);
+bool GiveUp(GameObject*, float = 10.0f);
 bool HasGivenUp(GameObject*);
 int GetStruggle(GameObject*);
+bool IsEscaping(GameObject*);
+int GetArrestOutcome(GameObject*);
 // RiotKind: RIOT_FISTS, RIOT_STONES, RIOT_MOLOTOVS, RIOT_GUN
-void SetActiveShooter(GameObject*, bool = true, float = 3000.0f, float = -1.0f, bool = false);
+bool SetActiveShooter(GameObject*, bool = true, float = 3000.0f, float = -1.0f, bool = false);
 bool IsActiveShooter(GameObject*);
 int GetShooterState(GameObject*);
 int GetShooterVictims(GameObject*);
-void SetShooterSightAngle(GameObject*, float);
-void MakeRioter(GameObject*, int = RIOT_FISTS);
-void CalmRioter(GameObject*);
+bool SetShooterSightAngle(GameObject*, float);
+bool MakeRioter(GameObject*, int = RIOT_FISTS);
+bool CalmRioter(GameObject*);
 int CreateCrowd(GameObject* = NULL);
-void RemoveCrowd(int);
+bool RemoveCrowd(int);
 bool IsCrowd(int);
-void JoinCrowd(int, GameObject*);
-void LeaveCrowd(GameObject*);
+bool JoinCrowd(int, GameObject*);
+bool LeaveCrowd(GameObject*);
 int GetCrowd(GameObject*);
-void SetCrowdLeader(int, GameObject*);
+bool SetCrowdLeader(int, GameObject*);
 GameObject* GetCrowdLeader(int);
 int GetCrowdSize(int);
 GameObjectList GetCrowdMembers(int);
 Vector GetCrowdCentre(int);
-void SetCrowdMood(int, float);
-void AddCrowdMood(int, float);
+bool SetCrowdMood(int, float);
+bool AddCrowdMood(int, float);
 float GetCrowdMood(int);
-void SetCrowdMoodRate(int, float);
-void SetCrowdRecruit(int, float, int, int = -1);
-void SetCrowdBrawl(int, bool = true);
-void SetCrowdMolotovChance(int, float);
-void SetCrowdMolotovInterval(int, float);
-void RiotCrowd(int, int = RIOT_FISTS);
-void CalmCrowd(int);
-void DisperseCrowd(int, const Vector&, float = 0.0f);
-bool IsEscaping(GameObject*);
-int GetArrestOutcome(GameObject*);
+bool SetCrowdMoodRate(int, float);
+bool SetCrowdRecruit(int, float, int, int = -1);
+bool SetCrowdBrawl(int, bool = true);
+bool SetCrowdMolotovChance(int, float);
+bool SetCrowdMolotovInterval(int, float);
+bool RiotCrowd(int, int = RIOT_FISTS);
+bool CalmCrowd(int);
+bool DisperseCrowd(int, const Vector&, float = 0.0f);
 bool IsRioter(GameObject*);
 int GetRiotKind(GameObject*);
 bool IsCrowdRioting(int);
@@ -689,7 +697,7 @@ bool IsLive(Actor*);
 **`OEWater`**
 
 ```cpp
-void Configure(GameObject*, float, float, float, float);
+bool Configure(GameObject*, float, float, float, float);
 float Litres(GameObject*);
 float Capacity(GameObject*);
 float Flow(GameObject*);
@@ -700,24 +708,24 @@ const char* PortSize(GameObject*, int);
 bool IsOpen(GameObject*, int);
 float PortFlow(GameObject*, int);
 float PortPressure(GameObject*, int);
-void SetValve(GameObject*, int, bool);
-void Operate(GameObject*, GameObject*, int, const char*);
+bool SetValve(GameObject*, int, bool);
+bool Operate(GameObject*, GameObject*, int, const char*);
 bool HasOutlet(GameObject*, GameObject*, const char*);
-void Connect(GameObject*, GameObject*, const char*, float, float, int, float);
+bool Connect(GameObject*, GameObject*, const char*, float, float, int, float);
 bool Connected(GameObject*);
-void Disconnect(GameObject*);
-void SetNozzle(GameObject*, float, float, bool);
-void Refill(GameObject*);
+bool Disconnect(GameObject*);
+bool SetNozzle(GameObject*, float, float, bool);
+bool Refill(GameObject*);
 float NozzlePressure(GameObject*);
 float NozzleSpread(GameObject*);
 bool AutomaticNozzle(GameObject*);
-void Supply(GameObject*, float, float, float, float, int);
-void RunPump(GameObject*, GameObject*, bool, float);
-void SetLevels(GameObject*, float, float);
+bool Supply(GameObject*, float, float, float, float, int);
+bool RunPump(GameObject*, GameObject*, bool, float);
+bool SetLevels(GameObject*, float, float);
 bool Feed(GameObject*, GameObject*, float);
-void Stream(GameObject*, GameObject*, int, float, float, bool);
-void Unlink(GameObject*, GameObject*);
-void RemoveSupply(GameObject*);
+bool Stream(GameObject*, GameObject*, int, float, float, bool);
+bool Unlink(GameObject*, GameObject*);
+bool RemoveSupply(GameObject*);
 float Foam(GameObject*);
 float Intake(GameObject*);
 bool Charged(GameObject*);
@@ -730,10 +738,10 @@ bool IsLinked(GameObject*, GameObject*);
 **`OEAerial`**
 
 ```cpp
-void Order(GameObject*, const char*);
-void Aim(GameObject*, const Vector&, Actor*);
-void Monitor(GameObject*, Actor*);
-void Feed(GameObject*, GameObject*);
+bool Order(GameObject*, const char*);
+bool Aim(GameObject*, const Vector&, Actor*);
+bool Monitor(GameObject*, Actor*);
+bool Feed(GameObject*, GameObject*);
 const char* Status(GameObject*);
 bool Active(GameObject*);
 bool Ready(GameObject*);
@@ -743,7 +751,7 @@ bool Firing(GameObject*);
 bool HasJib(GameObject*);
 Vector Basket(GameObject*);
 float Lift(GameObject*);
-void Operate(GameObject*, GameObject*);
+bool Operate(GameObject*, GameObject*);
 bool Staffed(GameObject*);
 Vector Station(GameObject*, bool);
 ```
@@ -751,17 +759,17 @@ Vector Station(GameObject*, bool);
 **`OELights`**
 
 ```cpp
-void SetResponse(GameObject*, bool, bool);
-void SetGroup(GameObject*, const char*, bool = true);
+bool SetResponse(GameObject*, bool, bool);
+bool SetGroup(GameObject*, const char*, bool = true);
 bool HasGroup(GameObject*, const char*);
 bool IsGroupOn(GameObject*, const char*);
-void AllOff(GameObject*);
-void SetBeaconSweep(GameObject*, float, float, const char* = NULL);
-void SetBeaconSpeed(GameObject*, float, const char* = NULL);
-void SetBeaconAngle(GameObject*, float, const char* = NULL);
-void FreezeBeacon(GameObject*, bool = true, const char* = NULL);
-void ResetBeacon(GameObject*, const char* = NULL);
-void SetSync(GameObject*, bool);
+bool AllOff(GameObject*);
+bool SetBeaconSweep(GameObject*, float, float, const char* = NULL);
+bool SetBeaconSpeed(GameObject*, float, const char* = NULL);
+bool SetBeaconAngle(GameObject*, float, const char* = NULL);
+bool FreezeBeacon(GameObject*, bool = true, const char* = NULL);
+bool ResetBeacon(GameObject*, const char* = NULL);
+bool SetSync(GameObject*, bool);
 bool HasBeacon(GameObject*, const char*);
 int GroupCount(GameObject*);
 const char* GroupName(GameObject*, int);
@@ -832,7 +840,7 @@ void ClearTargetPlayer();
 **`OEPhysics`**
 
 ```cpp
-bool SetBody(GameObject*, float = 0.0f, float = 0.0f, float = 0.0f, float = 0.0f, float = 0.0f, float = 0.0f);
+bool SetBody(GameObject*, float = 0, float = 0, float = 0, float = 0, float = 0, float = 0, float = 0);
 bool Launch(GameObject*, float);
 bool SetGrip(GameObject*, float, float);
 bool Release(GameObject*);
@@ -892,6 +900,208 @@ const char* GetSirenFile(GameObject*);
 float GetShootRange(Person*);
 float GetShootPower(Person*);
 float GetShootFrequency(Person*);
+```
+
+**`OEAction`**
+
+```cpp
+// ActionState: STARTED, FINISHED, CANCELLED
+bool Push(GameObject*, const char*, Actor* = NULL, float = 0.0f, const char* = "", float = 0.0f, const char* = "", int = 0, ActionInsertMode = ACTION_NEWLIST);
+bool Finish(GameObject*);
+const char* Current(GameObject*);
+float GetProgress(GameObject*);
+GameObject* GetTarget(GameObject*);
+int Count(GameObject*);
+const char* NameAt(GameObject*, int);
+```
+
+**`OE`**
+
+```cpp
+bool HasFeature(const char*);
+int ApiVersion();
+```
+
+**`OEEconomy`**
+
+```cpp
+int GetMoney();
+bool AddMoney(int);
+bool Spend(int);
+bool HasFleet();
+int UnitCount();
+const char* UnitId(int);
+int GetOwned(const char*);
+int GetDeployed(const char*);
+int GetPrice(const char*);
+int GetSalePrice(const char*);
+bool Buy(const char*);
+bool Sell(const char*);
+bool SetOwned(const char*, int);
+bool SetPrice(const char*, int, int);
+bool SetUnitAvailable(const char*, bool);
+bool IsUnitAvailable(const char*);
+bool EndFreeplay();
+bool IsFreeplayOver();
+```
+
+**`OEEffect`**
+
+```cpp
+// EffectKind: SMOKE, STEAM, DUST, SPARKS, FLAMES
+int Play(int, const Vector&, float = 0.0f, float = 50.0f, float = 1.0f);
+int Attach(int, GameObject*, const Vector&, float = 0.0f, float = 50.0f, float = 1.0f);
+int Light(const Vector&, float, float, float, float, float = 0.0f);
+int AttachLight(GameObject*, const Vector&, float, float, float, float, float = 0.0f);
+bool SetPosition(int, const Vector&);
+bool SetStrength(int, float);
+bool SetColor(int, float, float, float);
+bool Stop(int);
+void StopAll(GameObject*);
+bool IsPlaying(int);
+Vector GetPosition(int);
+float GetStrength(int);
+Vector GetColor(int);
+```
+
+**`OEHook`**
+
+```cpp
+bool Set(const char*, const char*);
+bool Clear(const char*, const char*);
+bool Has(const char*);
+float Amount();
+int Kind();
+const char* Text();
+Vector Point();
+int Player();
+void Deny();
+void SetAmount(float);
+```
+
+**`OEInput`**
+
+```cpp
+bool Bind(const char*, const char*, const char* = "", const char* = "");
+bool Unbind(const char*);
+bool IsBound(const char*);
+const char* GetKey(const char*);
+```
+
+**`OEMap`**
+
+```cpp
+bool CreateCircle(const char*, const Vector&, float);
+bool CreateBox(const char*, const Vector&, const Vector&);
+bool RemoveArea(const char*);
+bool HasArea(const char*);
+bool SetAreaTerrain(const char*, const char*);
+const char* GetAreaTerrain(const char*);
+bool CreatePath(const char*);
+bool AddPathPoint(const char*, const Vector&);
+bool SetPathLoop(const char*, bool);
+bool RemovePath(const char*);
+bool HasPath(const char*);
+bool IsPathLoop(const char*);
+int GetPathPointCount(const char*);
+bool CreateSpawner(const char*, const char*, float = 10.0f, int = 1);
+bool AddSpawnPrototype(const char*, const char*, float = 1.0f);
+bool SetSpawnerEnabled(const char*, bool);
+bool SetSpawnerInterval(const char*, float);
+bool SetSpawnerLimit(const char*, int);
+bool RemoveSpawner(const char*);
+bool HasSpawner(const char*);
+bool IsSpawnerEnabled(const char*);
+float GetSpawnerInterval(const char*);
+int GetSpawnerLimit(const char*);
+const char* GetSpawnerPath(const char*);
+```
+
+**`OEPlayers`**
+
+```cpp
+int Count();
+int Get(int);
+const char* GetName(int);
+bool IsConnected(int);
+int GetHost();
+```
+
+**`OEProfile`**
+
+```cpp
+bool Has(const char*);
+bool Remove(const char*);
+bool SetInt(const char*, int);
+int GetInt(const char*, int = 0);
+bool SetFloat(const char*, float);
+float GetFloat(const char*, float = 0.0f);
+bool SetBool(const char*, bool);
+bool GetBool(const char*, bool = false);
+bool SetString(const char*, const char*);
+const char* GetString(const char*, const char* = "");
+```
+
+**`OERules`**
+
+```cpp
+bool Set(const char*, float);
+float Get(const char*);
+bool Has(const char*);
+bool Reset(const char*);
+void ResetAll();
+int Count();
+const char* Name(int);
+```
+
+**`OETraffic`**
+
+```cpp
+// RoadUser: TRAFFIC, UNITS, ALL
+// SignalMode: NORMAL, ALL_RED, OFF
+// SignalStep: GREEN, YELLOW, RED
+bool SetEnabled(bool);
+bool IsEnabled();
+int CloseRoad(const Vector&, const Vector&, int);
+int CloseRoadsIn(const Vector&, float, int);
+bool OpenRoad(int);
+bool IsRoadClosed(const Vector&);
+int ClosureCount();
+int FindRoute(GameObject*, const Vector&);
+Vector RoutePoint(int);
+float RouteLength();
+int SignalCount();
+Vector SignalPosition(int);
+int NearestSignal(const Vector&, float);
+bool SetSignalPhase(int, int, float);
+bool SetSignalMode(int, int);
+int GetSignalMode(int);
+int GetSignalPhase(int);
+int GetSignalPhaseCount(int);
+int GetSignalStep(int);
+```
+
+**`OEVehicle`**
+
+```cpp
+bool SetAcceleration(GameObject*, float);
+float GetAcceleration(GameObject*);
+bool SetBraking(GameObject*, float);
+float GetBraking(GameObject*);
+bool SetTurningRadius(GameObject*, float);
+float GetTurningRadius(GameObject*);
+bool SetCornerGrip(GameObject*, float);
+float GetCornerGrip(GameObject*);
+bool SetResponseApproach(GameObject*, float);
+float GetResponseApproach(GameObject*);
+bool SetResponseYield(GameObject*, bool);
+bool GetResponseYield(GameObject*);
+bool ResetHandling(GameObject*);
+float GetSpeed(GameObject*);
+int GetResponse(GameObject*);
+bool IsBlocked(GameObject*);
+GameObject* GetBlocker(GameObject*);
+Vector GetDestination(GameObject*);
 ```
 
 ## 10. What the functions do
@@ -1241,12 +1451,13 @@ events raised by scripts, without polling every second.
 | `Raise(event, object, user, text, extra)` | queues a custom event for this tick's dispatch (or next tick if raised inside a handler) |
 | `RaiseLater(event, seconds, object, user, text, extra)` | queues a custom event to dispatch after `seconds` |
 | `GetObject()` | inside a handler: the event's primary object |
-| `GetOther()` | inside a handler: the secondary object (e.g. vehicle in `EnteredVehicle`, attacker in `Damaged`) |
+| `GetOther()` | inside a handler: the secondary object (e.g. vehicle in `EnteredVehicle`, attacker in `Damaged`, the target of `ShotFired` and `ActionFinished`, who treated in `PersonTreated`) |
 | `GetInt()` | inside a handler: the `user` int (same as the 3rd callback parameter) |
 | `GetInt2()` | inside a handler: the `extra` int |
 | `GetFloat()` | inside a handler: the float payload (e.g. damage amount) |
 | `GetText()` | inside a handler: the text payload (e.g. virtual object name, command name, custom text) |
-| `GetPoint()` | inside a `VehicleImpact` handler: where on the bodywork the blow landed (zero elsewhere) |
+| `GetFloat()` | inside a handler: the event's number (amount of `Damaged`, force of `Exploded`) |
+| `GetPoint()` | inside a handler: the place, for `VehicleImpact`, `Damaged` (where known), `Exploded`, `ShotFired` and `Thrown` (zero elsewhere) |
 | `GetDirection()` | inside a `VehicleImpact` handler: unit vector into the vehicle, level (zero for a blow from above or below, and elsewhere) |
 
 **The callback** has the same signature as `OETimer`:
@@ -1259,13 +1470,27 @@ void OnEvent(GameObject *Object, int Subscription, int User)
 
 - `ObjectCreated`, `ObjectRemoved` (`GetObject()`)
 - `FireStarted`, `FireExtinguished` (`GetObject()`, `GetInt()` = fire id)
-- `ResponseApproach` fires on automatic downgrade from lights and siren to lights. `GetFloat()` gives distance to destination. Set per-vehicle `OEData::SetFloat(v, "oe.response.approach", distance)` to override the default 2500 world units. Zero disables the approach slowdown and siren cutoff.
-- `ResponseBlocked` fires when a responding vehicle reaches one second of low speed while held by another vehicle outside the approach zone. `GetOther()` identifies the blocker. Set `OEData::SetBool(v, "oe.response.yield", false)` to disable ambient traffic making way (pulling over and stopping, both directions) for this responder. Yielding defaults to enabled.
+- `ResponseApproach` fires on automatic downgrade from lights and siren to lights. `GetFloat()` gives distance to destination. Set it per vehicle with `OEVehicle::SetResponseApproach(v, distance)` (default 2500 world units; zero disables the approach slowdown and siren cutoff). The data key `oe.response.approach` is the old way.
+- `ResponseBlocked` fires when a responding vehicle reaches one second of low speed while held by another vehicle outside the approach zone. `GetOther()` identifies the blocker. `OEVehicle::SetResponseYield(v, false)` stops ambient traffic making way (pulling over and stopping, both directions) for this responder. Yielding defaults to enabled. The data key `oe.response.yield` is the old way.
 - `ResponseInterrupted` signals a stop, cleared actions, replacement of a responding move by a different action, hiding or switching off the blue light via SetLight.
 - `SoundEnded` reports an attached sample by handle in `GetInt()`. `GetInt2()` is 1 on natural completion or 0 on explicit stop. Handle comparisons protect replacement sounds from delayed notifications.
 - `Arrived` (`GetObject()` finished `Move`, `FollowPath`, or `FlyTo`; `GetInt()` = 1 on success)
 - `EnteredArea`, `LeftArea` (`GetObject()`, `GetText()` = virtual object name)
-- `Damaged` (`GetObject()`, `GetOther()` = attacker if any, `GetFloat()` = amount)
+- `Damaged` (`GetObject()`, `GetOther()` = attacker if any, `GetFloat()` = amount, `GetInt()` = cause,
+  `GetInt2()` = hit zone of a shot, `GetPoint()`). See Damage
+- `Destroyed` (`GetObject()`): a vehicle or other object was destroyed (after its `Damaged`)
+- `Exploded` (`GetObject()` = what exploded, if anything, `GetPoint()`, `GetFloat()` = force, `GetInt()` = radius)
+- `Flashover`, `FlaredUp`, `BurntOut` (`GetObject()`, `GetInt()` = fire id). `FlaredUp` is told at most once a
+  second for a fire
+- `Collapsed` (`GetObject()`): a building burnt down
+- `BurnStatusChanged` (`GetObject()`, `GetInt()` = 1 normal, 2 half burned, 4 fully burned)
+- `ShotFired` (`GetObject()` = shooter, `GetOther()` = target, `GetPoint()` = where the bullet ended,
+  `GetInt()` = weapon: 0 pistol, 1 rifle, 2 getaway car's rifle, 3 gangster's pistol, 4 SMG; `GetInt2()` = hit zone)
+- `Thrown` (`GetObject()` = thrower, `GetInt()` = 0 stone, 1 molotov, 2 grenade, `GetPoint()` = where it landed)
+- `PersonTreated` (`GetObject()` = who is now full again, `GetOther()` = who treated it, if anyone)
+- `ActionFinished` (`GetObject()`, `GetText()` = action, `GetInt()` = 1 on success, `GetOther()` = the action's
+  target, if it has one). Every action but waits and moves (`Arrived` tells of those). See Actions
+- `PlayerJoined`, `PlayerLeft` (`GetInt()` = player id, `GetText()` = name). See OEPlayers
 - `Injured`, `Died` (`GetObject()`, `GetInt()` = injury reason)
 - `EnteredVehicle`, `LeftVehicle` (`GetObject()` = person, `GetOther()` = vehicle)
 - `CommandExecuted` (`GetObject()` = caller, `GetOther()` = target, `GetText()` = command name, `GetInt()` = childID)
@@ -1275,57 +1500,61 @@ void OnEvent(GameObject *Object, int Subscription, int User)
 - `ArrestResisted` (`GetObject()` = suspect, `GetOther()` = officer, `GetInt()` = `ARREST_*` outcome)
 - `ArrestFailed` (`GetObject()` = suspect, `GetOther()` = officer, `GetInt()` = `ARRESTFAIL_*` reason)
 - `GaveUp` (`GetObject()` = the person, `GetOther()` = who beat it, if anyone)
-- `VehicleImpact` (`GetObject()` = a vehicle with a body (`OEPhysics`) that was struck, `GetOther()` = the other vehicle, invalid for scenery;
-  `GetFloat()` = change of its speed in units per second, at least 60; `GetPoint()`, `GetDirection()`; `GetText()` = `driving` if it was on its way by its own orders when it was drawn in (they are gone), else empty). At most one per vehicle and other in one tick.
+- `VehicleImpact` (`GetObject()` = a vehicle with a body that was struck, `GetOther()` = the other vehicle, invalid for
+  scenery; `GetFloat()` = change of its speed in units per second, at least 60; `GetPoint()`, `GetDirection()`;
+  `GetText()` = `driving` if it was on its way by its own orders when it was drawn in (they are gone), else empty).
+  At most one per vehicle and other in one tick. See OEPhysics.
+- `MoneyChanged` (`GetInt()` = money, `GetInt2()` = change), `UnitBought`, `UnitSold` (`GetText()` = unit).
+  See OEEconomy.
 - `VehicleAtRest` (`GetObject()` = a vehicle the engine let go of, `GetInt()` = 1 if it came to rest, 0 if time ran out,
   `GetText()` as in `VehicleImpact`). A car that was `driving` stays there without orders: give it new ones or remove it.
-- `ScenePhase` (`GetObject()` = vehicle, `GetText()` = scene, `GetInt()` = phase), `SceneDone` and `SceneCancelled` (`GetObject()` = vehicle,
-  `GetText()` = scene), and `SceneEvent` (`GetObject()` = vehicle, `GetText()` = the `event` of a phase of `scenes.toml`, `GetInt()` = phase),
+- `ScenePhase` (`GetObject()` = vehicle, `GetText()` = scene, `GetInt()` = phase), `SceneDone` and `SceneCancelled`
+  (`GetText()` = scene), and `SceneEvent` (`GetText()` = the `event` of a phase of `scenes.toml`, `GetInt()` = phase),
   raised at the end of that phase
 
-#### The legacy pattern and its native form
+#### Damage events
 
-Polling whether an object started burning with a self-queuing command vs subscribing to `FireStarted`:
+`Damaged` tells what was actually lost: a person's health, or a vehicle's energy, after vest, resistance
+and hit zone. One hit gives one `Damaged`, also when it injures or destroys (`Damaged` comes before
+`Injured` and `Destroyed`). A shot through cover gives one for the cover and one for what it hit.
 
-```cpp
-// Old: poll in a loop with PushActionWait + PushActionExecuteCommand.
-object CmdWatchFire : CommandScript
-{
-    void PushActions(GameObject *Caller, Actor *Target, int childID)
-    {
-        if (Caller->IsBurning()) {
-            // react to fire
-            return;
-        }
-        Caller->PushActionWait(ACTION_APPEND, 0.5);
-        Caller->PushActionExecuteCommand(ACTION_APPEND, "CmdWatchFire", Caller, 0, false);
-    }
-};
-```
+| `GetInt()` | cause |
+|---|---|
+| 0 | a script (`DamageVehicle`, `DestroyVehicle`); `HurtPerson` gives its injury reason |
+| 1 | fire and heat |
+| 2 | shot |
+| 3 | energy |
+| 4 | drowning |
+| 5, 6, 7 | atomic, chemical, biological contamination |
+| 8 | fists |
+| 9 | thrown thing |
+| 10 | smoke |
+| 11 | electric shock |
+| 12 | explosion |
 
-```cpp
-// New: subscribe once; the engine calls OnFire when it ignites.
-void OnFire(GameObject *Obj, int Sub, int User)
-{
-    // react to fire
-    OEEvent::Unsubscribe(Sub);
-}
+`GetInt2()`: 1 head, 2 torso, 3 arms, 4 legs for a shot at a person, else 0.
 
-// At setup:
-OEEvent::Subscribe("FireStarted", "OnFire", MyBuilding);
-```
+- A hit that costs nothing (stopped by a vest or resistance, a person already lying, a house) is still a
+  `Damaged`, with amount 0.
+- Heat, smoke, shock, contamination and a burning vehicle take a little all the time. Those are added up
+  for each object and told at most once a second (`GetInt()` = the latest cause). The rest comes early if
+  the object is injured, destroyed, dies or is removed.
+- Not told: the life an injured person loses while lying, health lost by bleeding, and script assignments
+  of health or energy (`SetHealth`, `SetEnergy`).
 
-#### Rules
+#### Action names
 
-- Events are queued during the tick and dispatched once at the end of the tick, in raise order;
-  matching subscriptions run in subscription id order.
-- Events raised inside a handler dispatch on the next tick, up to depth `8` (beyond that, dropped
-  with a warning).
-- **Deleting `filterObject` removes its subscriptions**; changing its prototype keeps them.
-- A handler that fails 3 times in a row is unsubscribed with a warning.
-- **Limits:** 4096 subscriptions per game, 2048 per script, 1024 events dispatched per tick
-  (excess waits for the next tick).
-- **Multiplayer:** handlers run on the server only.
+`turn`, `turn_base`, `enter_vehicle`, `leave_vehicle`, `flee`, `extinguish`, `cool`, `enter_house`,
+`leave_house`, `put_in_vehicle`, `return_to_base`, `delete`, `animation`, `get_equipment`,
+`remove_equipment`, `use_equipment`, `check_connector`, `heal`, `lift`, `unload_person`, `command`,
+`arrest`, `release`, `call_dog`, `dog_search`, `equip_weapon`, `shoot`, `fist_fight`, `throw`,
+`prepare_aim`, `aim_end`, `light`, `ladder`, `water_air`, `show_hide`, `pursue`, `evade`, `operate_pump`,
+`couple_hose`, `uncouple_hose`, `rotate`, `contamination`, `scene`, `custom` (a mod's own, `OEAction`). Orders: `halt`, `redirect`,
+`redirect_car`, `negotiate`, `ask_person`, `send_people`, `evacuate`, `evacuate_person`, `tag`, `pick_up`,
+`drop`, `pull`, `stop_pull`, `load_up`, `unload`, `lift_crane`, `drop_crane`, `put_in_base`, `follow`, `use`,
+`jump`, `scout_house`, `turn_to_actor`, `repair`.
+
+An action that is cleared or replaced by another order does not finish, so it raises nothing.
 
 ### OEQuery: finding objects
 
@@ -1405,6 +1634,7 @@ GameObject* best = OEQuery::NearestByRoad(victim->GetPosition(), OEQuery::VEHICL
 
 Scripts make their own panels, buttons, lists and bars, drawn in the HUD's look. They replace
 hidden commands, dummy objects used as buttons and hint windows used as status displays.
+A working example with every element: `tests/mods/oeui-example` in the source.
 
 ```cpp
 int panel = OEUI::Panel(OEUI::TOP_LEFT, "Station");
@@ -1523,6 +1753,67 @@ Clicks work while the game is paused.
 - **Multiplayer:** the server keeps the elements; a player is sent only its own panels and
   everybody's, and can press only those. A panel of a player who left stays for their return.
 
+#### Text fields
+
+```cpp
+int OEUI::TextInput(int parent, const char* text = "", const char* callback = "", int maxLength = 64);
+```
+
+One line the player types into. Enter, or clicking anywhere else, commits it; Escape restores the old
+text. The committed line reaches the script like a click: the callback runs and `UIChanged` is raised
+with `GetText()` the line. `OEUI::GetText(element)` reads it. While a field has the focus no game key or
+hotkey reacts. Backspace (the delete key of a Mac) removes a whole character.
+
+`maxLength` is 1 to 128 characters (and at most 256 bytes). Control characters and line breaks are
+refused. Nothing is sent if the text did not change.
+
+#### Minimap markers and colours
+
+| Function | |
+|---|---|
+| `int MapMarker(const Vector& position, const char* icon = "", const char* tooltip = "", int player = 0)` | a marker on a point of the minimap; player 0: everybody |
+| `int MapMarkerOn(GameObject* object, ...)` | on an object: it follows it and goes with it |
+| `bool SetPosition(int element, const Vector& position)` / `Vector GetPosition(int element)` | moves a marker on a point |
+| `bool SetColor(int element, float r, float g, float b)` / `Vector GetColor(int element)` | markers, labels and progress bars, 0 to 1; no colour set reads as 0, 0, 0 |
+
+`icon` is a picture path (drawn at most 16 pixels wide); empty draws a dot. `SetVisible`, `SetIcon`,
+`SetTooltip` and `Destroy` work on markers. Markers are elements, so they count toward the limits
+under "Rules".
+
+```cpp
+int marker = OEUI::MapMarkerOn(Victim, "", "Casualty");
+OEUI::SetColor(marker, 1.0f, 0.2f, 0.2f);
+```
+
+#### Keys (OEInput)
+
+| Function | |
+|---|---|
+| `bool OEInput::Bind(const char* action, const char* key, const char* label = "", const char* callback = "")` | binds `key` to `action`, for every player; binding an action again replaces it |
+| `bool OEInput::Unbind(const char* action)` | |
+| `bool OEInput::IsBound(const char* action)` | |
+| `const char* OEInput::GetKey(const char* action)` | such as `"Ctrl+K"`, or `""` |
+
+A press runs `void F(GameObject* owner, int element, int player)` (owner is null, element 0) as that
+player and raises `KeyAction` (`GetText()` = action, `GetInt()` = player). Holding a key does not repeat.
+Scripts learn only of bound actions, never of other keys.
+
+```cpp
+void OnRadio(GameObject* owner, int element, int player) { /* ... */ }
+OEInput::Bind("radio", "F9", "Radio", "OnRadio");
+```
+
+- **Keys:** `A`-`Z`, `0`-`9`, `F1`-`F12`, `Insert`, `Delete`, `Backspace`, `Home`, `End`, `PageUp`,
+  `PageDown`, `Space`, `Tab`, `Grave`, `Minus`, `Equals`, `Comma`, `Period`, `Slash`, `NP0`-`NP9`,
+  `NP+`, `NP-`, each with optional `Ctrl+` (also Cmd), `Alt+` and `Shift+`. Modifiers must match exactly.
+- **Game keys:** without `Ctrl` or `Alt`, a key the engine uses is refused (letters `A B C D E F G H I
+  J K L N O P Q R S T V W`, digits 1 to 6, arrows, `F1`-`F4`, `F6`-`F8`, `F10`-`F12`, the camera and
+  speed keys). If a player's own key map gives a plain key to an action, the game wins on that computer.
+  With `Ctrl` or `Alt` the binding wins; arrows, `Ctrl`/`Alt` + 1 to 6, `Ctrl+End`, `Alt+F4`, `Enter`
+  and `Escape` are never bindable.
+- **Limits:** 64 bindings, one action for each key, action 64 bytes, label 32 characters, 10 presses
+  a second for each player. No screen lists the bindings or shows the labels yet.
+
 #### Supervisor window
 
 The small window at the right above the info bar plays the dispatcher's videos. The original only plays
@@ -1547,7 +1838,7 @@ OEUI::ShowSupervisor("MY_PAGER_CALL");                           // a key: Super
 - Clips wait for the one that plays (at most 4 wait); every player sees it. A collapsed window opens.
 
 **Old way, new way.** A pager screen as a video: render the text into an `.mpg` with sound, one file per
-message. With OpenEmery: one picture per message, or the same video:
+message (BFERF's `Lang/de/Melder/`). With OpenEmery: one picture per message, or the same video:
 `ShowSupervisor` plays both. Guard the call with `#ifdef OPENEMERY` if the script also runs in the
 original.
 
@@ -1876,7 +2167,6 @@ The constants are in the namespace too: write `OEPolice::RESIST_FLEE`, `OEPolice
 - **The legacy `fight` argument** of `PushActionArrest` does not make anyone resist.
 - **Multiplayer:** the values are game state on the server; only scripts (the game) change them.
 
-
 ### OECallout: freeplay callouts
 
 Emergency calls that come in by themselves, each written as a few methods.
@@ -2029,6 +2319,7 @@ stops it. A script can start it (a stab wound) or stop it (a tourniquet):
 `100 / (100 + value)` of its damage.
 
 **Multiplayer:** the server decides; everyone sees the bleeding and the vest.
+
 ### OEPolice: crowds, rioters and active shooters
 
 Gangsters already fight by their behaviour (`SetBehaviour(BEHAVIOUR_GANGSTER_ATTACKSQUAD)` and
@@ -2152,22 +2443,39 @@ patterns = ["double"]
 A standing vehicle with the group `ta_left`, `ta_right`, `ta_center` or `ta_closed` on directs traffic: pass left, pass right, split, or
 turn round. This works without the file too.
 
-### OEAerial: ladders and platforms
+### OEAerial: turntable ladders and platforms
 
-Only for vehicles whose prototype is written in OpenEmery's own text format with a part named `Aerial` that gives
-the geometry (pivot, boom lengths, limits, supports) and with animated parts for it. A legacy ladder vehicle keeps
-working with the legacy calls and gains nothing here without that model and prototype work.
+For vehicles whose prototype has an `Aerial` rig (native-prototype.md
+"Articulated aerials"). The person who works it needs the tag `aerial.operator`
+(`OETags::Add(person, "aerial.operator")`), empty hands, and must stand still at the controls
+(within 90 units of `Station(vehicle, false)`); the vehicle must stand. Without the operator
+there the rig stops and waits ("machinist required"). Calls that change something return
+`false` when refused; `Status` says why where the rig has a reason.
 
 | Function | What it does |
 |---|---|
-| `Station(v, feed)` | the place to stand: for the operator (`false`) or the hose inlet (`true`) |
-| `Operate(v, person)`, `Staffed(v)` | a person with the tag `aerial.operator` standing there takes the controls; whether somebody has them |
-| `Aim(v, point, target)` | moves the basket towards a point; `target` may be `NULL` |
-| `Order(v, text)` | one word: `left`, `right`, `raise`, `lower`, `out`, `in`, `up`, `down` (the opposite word stops that axis), `slow`, `stop`, `bed`, `stow`, `unfeed` |
-| `Feed(v, person)`, `Fed(v)` | connects the B line the person holds; whether one is connected |
-| `Monitor(v, target)`, `Firing(v)` | sprays at a burning target; whether it does |
-| `Status(v)` | a word for the state, such as `parked`, `aiming`, `unreachable`, `blocked` |
-| `Active(v)`, `Ready(v)`, `Slow(v)`, `HasJib(v)`, `Basket(v)`, `Lift(v)` | in use; set up and ready; slow mode; has a jib; basket position; how far the supports lift it |
+| `Vector Station(vehicle, feed)` | where to stand: the controls, or with `feed` true the person holding the water line at the inlet |
+| `bool Operate(vehicle, person)` | the person takes the controls; from rest the supports go out and the rig lifts. Fails on a slope ("slope") or with something under a foot ("foot blocked") |
+| `bool Aim(vehicle, point, hit)` | moves the basket to a world point once `Ready`; `hit` is the object picked there (or `NULL`), so the basket stays clear of it. "unreachable" or "blocked" if it cannot |
+| `bool Order(vehicle, word)` | `left`, `right`, `raise`, `lower`, `out`, `in`, `up`, `down` (the jib) start moving, the opposite word stops that axis; `stop` halts all; `slow` switches slow mode; `bed` returns the ladder to rest; `stow` puts the rig and supports away (not with a water line on it); `unfeed` uncouples the line |
+| `bool Feed(vehicle, person)` | the person's connected B line (pumped by a water tank) goes on the inlet; "bring B line closer" if it is too far. Needs `Ready` and a rig with a monitor |
+| `bool Monitor(vehicle, target)` | plays the monitor on a burning target; needs water on the line |
+| `const char* Status(vehicle)` | `parked`, `staffed`, `leveling`, `raising`, `aiming`, `manual`, `holding`, `returning`, `stowing`, `stopped`, `monitor`, `machinist required`, `slope`, `foot blocked`, `blocked`, `unreachable`, `B line connected`, `bring B line closer`, `need pumped B line and fire`, `disconnected` |
+| `bool Staffed(vehicle)` | somebody has the controls |
+| `bool Active(vehicle)` | the supports are out or moving |
+| `bool Ready(vehicle)` | staffed, supports down, not stowing: it takes aim and monitor orders |
+| `bool Slow(vehicle)`, `bool Firing(vehicle)` | slow mode; the monitor is playing |
+| `bool HasJib(vehicle)` | the prototype's rig has a jib (`up`, `down`) |
+| `bool Fed(vehicle)` | a B line is on the inlet |
+| `Vector Basket(vehicle)` | the basket floor in the world (0, 0, 0 before the rig was used) |
+| `float Lift(vehicle)` | how far the supports have lifted the vehicle, in units |
+
+```cpp
+    OETags::Add(Operator, "aerial.operator");
+    Operator->PushActionMove(ACTION_NEWLIST, OEAerial::Station(Ladder, false));
+    // once there:
+    if (!OEAerial::Operate(Ladder, Operator)) System::Log("%s", OEAerial::Status(Ladder));
+```
 
 ### OEPhysics: vehicles that collide
 
@@ -2260,30 +2568,31 @@ wrong object, and a number that does not exist, give `false`, 0, `""` or the val
 For a vehicle's role use the original `Vehicle::GetVehicleType`. `SetSightAngle`, `SetSpreadAngle`
 and `SetSirenFile` do nothing in OpenEmery yet, so there is no call that reads them.
 
-### OEScene: people working on a vehicle together
+### OEScene: people working on something together
 
-A mod declares a joint scene, such as one firefighter cutting a car door off while another braces it, in `OpenEmery/scenes.toml`, and a
-command script starts it. The server runs the scene. Without both nothing changes, and the original `useshears` command stays as it is.
-The engine does not decide which scene a vehicle takes or what happens at the end of one: a script checks its own rule (such as a door
-pushed in, `OEDamage::GetDoorPush`) before `Join`, and acts on `SceneEvent` (for example `OETrapped::Free`).
+Joint scenes come from a mod's `OpenEmery/scenes.toml` (extraction.md): for
+example a firefighter with shears cutting a car door off while another helps, or (`on = "person"`,
+`"object"`, `"house"`) two paramedics tending a patient. Where the table says `vehicle`, pass
+whatever the scene is on. A small command script starts one.
+The server runs the scene.
 
 | Function | What it does |
 |---|---|
-| `Has(scene)` | a mounted mod has a scene of this name |
-| `CanJoin(scene, vehicle, person)` | the person could join it now: a role is free whose equipment the person holds, the vehicle stands and has every part of the scene |
-| `Join(scene, vehicle, person)` | walks the person to a free role's place; the scene starts when every role is filled and in place. `false` if `CanJoin` is |
-| `Cancel(vehicle)` | stops the scene on the vehicle; what was already taken off stays off. `false` if there is none |
-| `IsRunning(vehicle)` | a scene is being joined or is running on it |
-| `IsDone(vehicle, scene)` | this scene was finished on it |
-| `GetPhase(vehicle)` | the current phase, counted from 0 (also while people walk there); `-1`: no scene |
-| `HasPartRemoved(vehicle, part)` | the part of that name (in `parts`, case matters) is off |
+| `bool Has(scene)` | a mounted mod has a scene of this name |
+| `bool CanJoin(scene, vehicle, person)` | the person could join it now: a role is free whose equipment the person holds, the object is of the scene's kind and fit (extraction.md) and a vehicle has every part of the scene |
+| `bool Join(scene, vehicle, person)` | walks the person to a free role's place; the scene starts when every role is filled and in place. `false` if `CanJoin` is |
+| `bool Cancel(vehicle)` | stops the scene on the vehicle; what was already taken off stays off. `false` if there is none |
+| `bool IsRunning(vehicle)` | a scene is being joined or is running on it |
+| `bool IsDone(vehicle, scene)` | this scene was finished on it |
+| `int GetPhase(vehicle)` | the current phase, counted from 0 (also while people walk there); `-1`: no scene |
+| `bool HasPartRemoved(vehicle, part)` | the part of that name (in `parts`, case matters) is off |
 
-`vehicle` is a `GameObject*` and `person` a `Person*`. A null or removed object gives `false` or `-1`. A scene is cancelled when one of its
-people dies, is injured, loses the equipment or gets another order, or the vehicle moves, burns or goes away. The events `ScenePhase`,
-`SceneDone`, `SceneCancelled` and `SceneEvent` tell about it.
-
-The command that calls `Join` is an ordinary command script: a person has its button only if the command is in the prototype's command
-list or a script calls `AssignCommand`. It also needs a picture; `SetIcon` may name one of the game's, such as `useshears`.
+`vehicle` is a `GameObject*` and `person` a `Person*`. A null or removed object gives `false` or
+`-1`. A scene is cancelled when one of its people dies, is injured, loses the equipment or gets
+another order, or the object stops being fit for it (a vehicle that moves or burns, a patient who
+dies or is carried off). `OEEvent` tells about it: `ScenePhase`,
+`SceneDone`, `SceneCancelled` and `SceneEvent`, with the object worked on as `GetObject()`. Whether a
+vehicle takes a scene at all (a jammed door, for example) is the mod's rule: check it before `Join`.
 
 ```cpp
     void PushActions(GameObject *Caller, Actor *Target, int childID)
@@ -2296,46 +2605,478 @@ list or a script calls `AssignCommand`. It also needs a picture; `SetIcon` may n
     }
 ```
 
-#### The file `OpenEmery/scenes.toml`
+### OE: what this build has
 
-TOML. An inline table `{ }` stays on one line; arrays may span lines. Vehicle space: x forward, y left, z up, 62.5 units to the metre.
-Anything measured from a door has y **outward** from the car, so one file fits a door on either side.
+| Function | What it does |
+|---|---|
+| `bool HasFeature(name)` | whether this build has a namespace (`"OEWater"`) or one function (`"OEWater::Connect"`), written with the same case |
+| `int ApiVersion()` | 1 now. It goes up only when a change can break a script that worked before (a function removed, or its parameters or meaning changed); new functions do not raise it, ask `HasFeature` |
 
-```toml
-[scene.door_removal]
-target = "vehicle"
-roles = [ { name = "cut1", equipment = "shears", from = "door", at = [5, 45] } ]
-parts = [{ name = "door", part = "door" }]
-phase = [
-  { name = "cut", seconds = 12, clips = { all = "usescissors" } },
-  { name = "lay", seconds = 2, clips = { all = "putheavyobj" }, move = { part = "door", to = [0, 80, 0], lay = true }, event = "person_out" },
-]
+A script that uses something newer checks it first. A function that is missing altogether makes
+the script fail to load, so put such calls in a script file of their own.
+
+```cpp
+void OnLoad()
+{
+    if (!OE::HasFeature("OEWater::Connect")) {
+        System::Log("mymod needs a newer OpenEmery");
+    }
+}
 ```
 
-| Key | Meaning |
-|---|---|
-| `[scene.<name>]` | the name scripts use |
-| `target` | only `"vehicle"` (the default) |
-| `roles` | 1 to 8, one per person |
-| role `name` | its own, not `all` |
-| role `equipment` | what the person must hold: `extinguisher`, `shears`, `chainsaw`, `jumppad`, `roadblock`, `flashgrenade`, `firehose`, `fireaxe`, `emergencycase`, `megaphone`, `jackhammer`; left out: nothing |
-| role `at` | `[x, y]` or `[x, y, z]`: where the person stands until a phase moves a part |
-| role `from` | `"vehicle"` (default): `at` from the car's origin; `"door"`: from the car's first door for people |
-| `parts` | up to 4; may be left out |
-| part `name` | your name for it, used by `move` and `HasPartRemoved` |
-| part `part` | `"door"` (the first door for people), `"roof"` (cut from the body), or `"child:<name>"` (an entry of the prototype's Children list) |
-| part `height` | roof only: where to cut, as a share of the car's height (0.05 to 0.95, default 0.66) |
-| `phase` | 1 to 16 steps, run in order; each starts when every role finished the one before |
-| phase `name` | for people reading the file |
-| phase `seconds` | how long (0.1 to 120; 1 if missing) |
-| phase `clips` | animation per role name; `all` covers the roles not named; none: idle |
-| phase `move` | `{ part = ..., to = [x, y, z], lay = true }` or `{ part = ..., fall = true }` |
-| phase `stand` | `{ <role> = [x, y] }`: that role walks there in a straight line during the phase, in the anchor of its `at` (walk animation unless `clips` says otherwise); not in a phase that carries a part |
-| move `to` | where the part is at the end, measured from its place on the car (not from the last phase); every role moves along. Left out: it stays. If something stands there and the other end of the car is free, `x` is turned round (not for a door) |
-| move `lay` | ends flat on the ground (`to`'s z is then not used) |
-| move `fall` | the part drops by itself and ends flat on the ground beside its place; nobody moves along (`to` and `lay` are not used) |
-| phase `event` | any name: at the end of the phase the engine raises `SceneEvent` with it |
+### Setters say whether they worked
 
-Limits: up to 64 scenes, names up to 64 bytes, offsets up to 2000 units per number, a file up to 256 KB. A scene with a bad role, part or
-move is left out with a warning; numbers out of range are clamped and lists over their limit cut. A later mod's scene replaces an earlier
-one of the same name. A car without what a scene names (no door for people, for example) refuses to join.
+The calls of `OEWater`, `OEAerial`, `OELights`, `OEPolice`, `OETags` and `OEData` that change
+something return `bool`: `true` when the game took the change, `false` when it refused it (a null
+or wrong object, a bad value, a rule such as a vehicle still driving or a tag limit). A script may
+ignore the answer. A change that is already so (opening an open valve, adding a tag the object
+has) is `true`; removing what is not there (`OETags::Remove`, `OEData::Remove`) is `false`.
+`OECallout`, `OEUI`, `OEEvent`, `OEFire` and `OEWeather` keep their own return types.
+
+### Units
+
+The game's maps and models are in world units. No single length of a unit is certain, and
+different parts of the engine use different ones. Numbers below are what each part uses now.
+
+| For | Units in a metre | Note |
+|---|---|---|
+| `Game::MetersToUnits`, `UnitsToMeters`, script speeds (`SetSpeed`), `SetShootRange` | 50 | the one to use for distances you measure in metres; it matches the original's movement steps and model sizes (a person is about 112 units) |
+| Fire, smoke, water, hoses and aerials (metres such as hose length) | 62.5 | the fire parameter `metres_per_unit` (0.016), which `OEFire::SetFireParam` can change |
+| `OEPhysics` | speeds and sizes are plain world units | the physics takes a unit as 1 cm (100), so falls and jumps are quicker than real; a choice |
+| Free play NPC ranges from `freeplayparameters.xml` (active shooters, riots) | 100 | a choice |
+| Vehicle light positions (vehicle-lights.md) | 65 | a choice |
+
+Unless a table says metres, a distance, radius or position in an `OE*` call is in world units.
+Never convert with a number of your own when `Game::MetersToUnits` will do. Which value is right
+is an open question (assumptions.md).
+
+### OERules: the simulation's rules
+
+The numbers of combat, arrests, gangsters, fleeing, hoses, ladders, blue lights, wounds, weather
+on the ground and vehicle bodies, by name. A mod sets them in `OpenEmery/rules.toml` or from a
+script. Every name, its default and range: rules.md.
+
+| Function | What it does |
+|---|---|
+| `bool Set(const char* name, float value)` | Changes a rule; false for an unknown name or bad value |
+| `float Get(const char* name)`, `bool Has(const char* name)` | The value (switches 0 or 1); whether the rule exists |
+| `bool Reset(const char* name)`, `void ResetAll()` | Back to the default plus the mods' files |
+| `int Count()`, `const char* Name(int index)` | Lists the rules |
+
+```cpp
+#ifdef OPENEMERY
+    OERules::Set("behaviour.police_respond_range", 5000.0f);
+#endif
+```
+
+Rules hold for the whole game and last until the map ends. A value copied when something is made
+(a vest, a vehicle body, a running action) keeps the old number for that thing.
+
+### OEPlayers: who is in the game
+
+| Function | What it does |
+|---|---|
+| `Count()` | players connected now |
+| `Get(index)` | the id of the player at `index` (from 0, by id); `0` past the last |
+| `GetName(player)` | its name (kept after it left); `""` for an unknown number |
+| `IsConnected(player)` | connected now |
+| `GetHost()` | the host's id (1); `0` if nobody hosts |
+
+```cpp
+void OnJoin(GameObject *Obj, int Sub, int Player)
+{
+    String name = OEEvent::GetText();
+    // Player = the id, name = who it is
+}
+OEEvent::Subscribe("PlayerJoined", "OnJoin");
+```
+
+The host counts as joined, also in single-player. It usually joins after the startup scripts ran, so
+they get its `PlayerJoined`; a script that subscribes later reads the list with `Get`. After a mission
+changes the map, players join again. Guard calls with `#ifdef OPENEMERY`.
+
+#### Old way, new way
+
+Polling whether an object started burning with a self-queuing command vs subscribing to `FireStarted`:
+
+```cpp
+// Old: poll in a loop with PushActionWait + PushActionExecuteCommand.
+object CmdWatchFire : CommandScript
+{
+    void PushActions(GameObject *Caller, Actor *Target, int childID)
+    {
+        if (Caller->IsBurning()) {
+            // react to fire
+            return;
+        }
+        Caller->PushActionWait(ACTION_APPEND, 0.5);
+        Caller->PushActionExecuteCommand(ACTION_APPEND, "CmdWatchFire", Caller, 0, false);
+    }
+};
+```
+
+```cpp
+// New: subscribe once; the engine calls OnFire when it ignites.
+void OnFire(GameObject *Obj, int Sub, int User)
+{
+    // react to fire
+    OEEvent::Unsubscribe(Sub);
+}
+
+// At setup:
+OEEvent::Subscribe("FireStarted", "OnFire", MyBuilding);
+```
+
+#### Rules
+
+- Events are queued during the tick and dispatched once at the end of the tick, in raise order;
+  matching subscriptions run in subscription id order.
+- Events raised inside a handler dispatch on the next tick, up to depth `8` (beyond that, dropped
+  with a warning).
+- **Deleting `filterObject` removes its subscriptions**; changing its prototype keeps them.
+- A handler that fails 3 times in a row is unsubscribed with a warning.
+- **Limits:** 4096 subscriptions per game, 2048 per script, 1024 events dispatched per tick
+  (excess waits for the next tick).
+- **Multiplayer:** handlers run on the server only.
+
+### OEEconomy: money, the fleet and the end of free play
+
+| Function | What it does |
+|---|---|
+| `int GetMoney()` | the players' shared money |
+| `bool AddMoney(int amount)` | adds (negative: takes, also below zero); never overflows |
+| `bool Spend(int amount)` | takes `amount` if there is that much; else `false` and nothing changes. Negative: `false` |
+| `bool HasFleet()` | free play with a fleet (the vehicles owned); the calls below that name a fleet vehicle need it |
+| `int UnitCount()`, `const char* UnitId(int index)` | the fleet's vehicle types (unit ids, as in `unit.xml`); `""` past the end |
+| `int GetOwned(unit)`, `int GetDeployed(unit)` | how many are owned, and on the map |
+| `int GetPrice(unit)`, `int GetSalePrice(unit)` | what buying and selling one costs |
+| `bool Buy(unit)`, `bool Sell(unit)` | as the purchase panel does, with its rules (money, parking, at the base) |
+| `bool SetOwned(unit, int count)` | without money; not below the number on the map; may exceed the parking spaces |
+| `bool SetPrice(unit, int cost, int sale)` | not negative. The cost of sending a unit in is not changed |
+| `bool SetUnitAvailable(unit, bool available)` | out of service: cannot be bought or sent in (also as crew). Works without a fleet and for persons |
+| `bool IsUnitAvailable(unit)` | `false` for a name no unit has |
+| `bool EndFreeplay()` | no more events or earnings; no message. `false` if not free play or over already |
+| `bool IsFreeplayOver()` | |
+
+`unit` is a unit id (case ignored). An unknown unit, a `NULL` or no fleet gives `false` or 0.
+Events (below): `MoneyChanged` (`GetInt()` = new amount, `GetInt2()` = change), `UnitBought` and
+`UnitSold` (`GetText()` = unit; a player's purchase runs the handler as that player).
+
+```cpp
+void OnLoad()
+{
+#ifdef OPENEMERY
+    OEEconomy::SetUnitAvailable("DLK", false);   // the ladder is being repaired
+    OEEvent::Subscribe("UnitBought", "OnBought");
+#endif
+}
+void OnBought(GameObject *Obj, int Sub, int User)
+{
+    OEProfile::SetInt("mymod.bought", OEProfile::GetInt("mymod.bought") + 1);
+}
+```
+
+### OEProfile: values kept between games
+
+`SetInt`, `GetInt`, `SetFloat`, `GetFloat`, `SetBool`, `GetBool`, `SetString`, `GetString` (each
+getter takes a default, returned for a missing key or another type), `bool Has(key)` and
+`bool Remove(key)`. Setters return `false` when refused.
+
+- Each mod has its own file in the **host's** preferences folder, never in the mod's folder. The
+  mod is the folder your script's file is in (rename the folder and the values stay behind).
+- Keys: 1 to 128 bytes, at most 512 per mod. Strings: UTF-8, at most 1024 bytes.
+- Values are written a few seconds after a change and when the game ends. They are not a save
+  game. In multiplayer the host's values count; clients do not have them.
+
+### OEMap: areas, paths and spawn points made while the game runs
+
+A map's virtual objects, paths and spawn points are drawn in its editor. `OEMap` makes more while
+the game runs, so a callout can cordon off its own street or send its own patrol round it.
+
+| Function | What it does |
+|---|---|
+| `CreateCircle(name, centre, radius)` | A round area (32 sides), radius 1 to 100000 |
+| `CreateBox(name, a, b)` | A rectangle along the map's axes from corner `a` to corner `b` |
+| `RemoveArea(name)`, `HasArea(name)` | Removes an area you made; asks whether an area of the name exists |
+| `SetAreaTerrain(name, terrain)`, `GetAreaTerrain(name)` | A terrain type of `Specs/terrain.xml`; `""` takes it off an area you made |
+| `CreatePath(name)`, `AddPathPoint(name, point)` | A new path, one point at a time |
+| `SetPathLoop(name, loop)`, `IsPathLoop(name)` | Round and round, or once |
+| `RemovePath(name)`, `HasPath(name)`, `GetPathPointCount(name)` | |
+| `CreateSpawner(name, path, interval = 10, limit = 1)` | A spawn point at the path's first point |
+| `AddSpawnPrototype(name, prototype, weight = 1)` | What it makes, chosen by weight |
+| `SetSpawnerEnabled`, `IsSpawnerEnabled` | |
+| `SetSpawnerInterval` (1 to 86400 s), `GetSpawnerInterval` | Seconds between two |
+| `SetSpawnerLimit` (0 to 200), `GetSpawnerLimit` | How many of its own can be alive |
+| `RemoveSpawner(name)`, `HasSpawner(name)`, `GetSpawnerPath(name)` | What it has made stays |
+
+```cpp
+OEMap::CreateCircle("cordon", Target->GetPosition(), 600.0f);
+OEMap::SetAreaTerrain("cordon", "No vehicles"); // a type your terrain.xml has
+OEMap::CreatePath("patrol");
+OEMap::AddPathPoint("patrol", Vector(1000.0f, 0.0f, 0.0f));
+OEMap::AddPathPoint("patrol", Vector(1000.0f, 800.0f, 0.0f));
+OEMap::SetPathLoop("patrol", true);
+Officer.PushActionUsePath(ACTION_APPEND, "patrol");
+// later
+OEMap::RemoveArea("cordon");
+OEMap::RemovePath("patrol"); // whoever follows it stops
+```
+
+Rules and limits:
+
+- A made area works everywhere a map's area does by name: `EnteredArea` and `LeftArea`,
+  `OEQuery::InVirtualObject`, `Actor::IsInsideVirtualObject` and the `Game::` calls. Removing it
+  raises `LeftArea` for what was in it.
+- A name is 1 to 64 characters and unique among its kind, ignoring case. The map's own things
+  cannot be remade or removed. `AddPathPoint`, `SetPathLoop` and `RemovePath` work only on your
+  paths.
+- A path needs two points before anything can follow it. Free play does not use your paths for its
+  own calls.
+- `SetSpawnerEnabled`, `SetSpawnerInterval`, `SetSpawnerLimit` and `AddSpawnPrototype` also work on
+  the map's spawn points that have a path and prototypes of their own.
+- One spawner makes either people or vehicles. Your spawners run even where NPC traffic is off.
+- A path a spawner of yours uses cannot be removed; remove the spawner first.
+- At once: 256 areas, 256 paths of 512 points, 64 spawners of 32 prototypes. In one game at most
+  4096 areas, 4096 paths and 1024 spawners can be made.
+
+### OEEffect: smoke, sparks and lights a script places
+
+Looks only: nothing burns, hurts or reacts to them. Positions and sizes are world units (about 50 per
+metre). Kinds: `OEEffect::SMOKE`, `STEAM`, `DUST`, `SPARKS`, `FLAMES`.
+
+| Call | Does |
+|---|---|
+| `int Play(int kind, const Vector& position, float seconds = 0, float size = 50, float strength = 1)` | An effect at a point; returns its number, 0 if refused |
+| `int Attach(int kind, GameObject* object, const Vector& offset, float seconds = 0, float size = 50, float strength = 1)` | The same, moving with the object; `offset` is in the object's frame (x forward, z up) |
+| `int Light(const Vector& position, float r, float g, float b, float radius, float seconds = 0)` | A point light reaching `radius` |
+| `int AttachLight(GameObject* object, const Vector& offset, float r, float g, float b, float radius, float seconds = 0)` | A light on an object |
+| `bool SetPosition(int effect, const Vector& position)` | Puts it at a world point; an attached one comes off its object |
+| `bool SetStrength(int effect, float strength)` | Particles 0 to 1, lights 0 to 10 |
+| `bool SetColor(int effect, float r, float g, float b)` | Each 0 to 1, used exactly as given |
+| `bool Stop(int effect)`, `void StopAll(GameObject* object)` | Ends one, or all on an object |
+| `bool IsPlaying(int effect)` | Whether it still lasts, seen or not |
+| `Vector GetPosition(int effect)`, `float GetStrength(int effect)`, `Vector GetColor(int effect)` | What it has now; an attached one's position is in the world |
+
+```cpp
+#ifdef OPENEMERY
+int smoke = OEEffect::Attach(OEEffect::SMOKE, car, Vector(80.0f, 0.0f, 40.0f), 60.0f, 30.0f);
+int flare = OEEffect::Light(point, 1.0f, 0.1f, 0.05f, 600.0f, 120.0f);
+OEEffect::SetStrength(smoke, 0.4f);
+#endif
+```
+
+Rules and limits:
+- `seconds` of 0 or less: until stopped. Time is the game's, so a pause holds it.
+- At most 256 effects at once; more are refused.
+- Particle `size` is the radius of the source, 1 to 1000. A light's `radius` is 10 to 10000.
+- An attached effect is not drawn while its object is hidden, and ends when the object is removed.
+- Without `SetColor`, particles have their kind's own colours, and `GetColor` gives an approximation.
+- They share the fire's particle and light budgets: many effects far away get fewer particles, and at
+  most 8 lights (4 on fire quality Low) show at once, fires' lights included. Fire quality Off hides
+  them all.
+- The original calls for particles and `Game::PlayEmitter` still do nothing.
+
+### OETraffic: traffic, road closures, routes and junction lights
+
+| Function | What it does |
+|---|---|
+| `bool SetEnabled(bool)`, `bool IsEnabled()` | the map's spawn points make traffic. Switching off stops new traffic; what drives stays |
+| `int CloseRoad(const Vector& from, const Vector& to, int who)` | closes the streets along the way between two points; returns the closure's number (0: refused) |
+| `int CloseRoadsIn(const Vector& centre, float radius, int who)` | closes every street piece within the radius (at most 20000) |
+| `bool OpenRoad(int closure)` | opens it again |
+| `bool IsRoadClosed(const Vector& point)`, `int ClosureCount()` | the road at the point is closed to somebody; how many closures there are |
+| `int FindRoute(GameObject* vehicle, const Vector& to)` | searches the route a move order would take; returns the number of points (0: no way, or no vehicle) |
+| `Vector RoutePoint(int index)`, `float RouteLength()` | the points and length of the last `FindRoute` |
+| `int SignalCount()`, `Vector SignalPosition(int signal)` | the map's junctions with traffic lights, numbered from 0 |
+| `int NearestSignal(const Vector& pos, float radius)` | -1 when there is none |
+| `bool SetSignalPhase(int signal, int phase, float seconds)` | holds that phase green (at most 3600 s), through yellow and all red |
+| `bool SetSignalMode(int signal, int mode)` | `NORMAL`, `ALL_RED` or `OFF` |
+| `GetSignalMode`, `GetSignalPhase`, `GetSignalPhaseCount`, `GetSignalStep(int signal)` | -1 for a number that is no signal; the step is `GREEN`, `YELLOW` or `RED` (all red), -1 when off |
+
+`who` is `OETraffic::TRAFFIC` (vehicles no player commands), `UNITS` (the players' units) or `ALL`.
+
+```cpp
+int road = OETraffic::CloseRoadsIn(Obj->GetPosition(), 800.0, OETraffic::TRAFFIC);
+int light = OETraffic::NearestSignal(Obj->GetPosition(), 2000.0);
+OETraffic::SetSignalMode(light, OETraffic::ALL_RED);
+// later
+OETraffic::OpenRoad(road);
+OETraffic::SetSignalMode(light, OETraffic::NORMAL);
+```
+
+Rules and limits:
+- A closure covers whole street pieces (between two points of the street or crossings) and there are at most 64
+  at a time. Waterways cannot be closed. Closures are not drawn: put up barriers or signs yourself.
+- Routes go round. A vehicle under way searches again if its way now uses a closed road. One already standing on
+  a closed stretch may leave it. An order whose target is reached only along a closed road fails.
+- Traffic on a map path turns back before a closed stretch, or waits there when it has no room to turn.
+- Vehicles in a chase, cars on the run, boats and aircraft ignore closures.
+- `FindRoute` does not look for other vehicles, so a player's unit may drive slightly differently.
+- A phase held green ends by itself and the lights go on in turn. `SetSignalPhase` is refused while the lights
+  are all red or off. Phases are numbered from 0 to `GetSignalPhaseCount() - 1`; opposite approaches share one.
+- Only traffic stops at red. With the lights off the junction is one without lights.
+
+### OEVehicle: how a vehicle drives
+
+One vehicle's driving, and what it is doing on the road. A vehicle that no script touches drives as
+before. Distances are **world units** (62.5 are a metre), speeds units per second, accelerations
+units per second squared. These are not the metres per second of `Vehicle::SetMaxSpeed`.
+
+| Function | What it does | Default | Range |
+|---|---|---|---|
+| `bool SetAcceleration(v, value)`, `float GetAcceleration(v)` | how fast it speeds up | 220, more for a fast prototype | 20 to 3000 |
+| `bool SetBraking(v, value)`, `float GetBraking(v)` | how fast it brakes, and so how early | 500 | 50 to 3000 |
+| `bool SetTurningRadius(v, radius)`, `float GetTurningRadius(v)` | its smallest turning circle | 180 | 120 to 1500 |
+| `bool SetCornerGrip(v, value)`, `float GetCornerGrip(v)` | sideways acceleration on curves: the higher, the faster it takes them | 450 | 50 to 3000 |
+| `bool SetResponseApproach(v, distance)`, `float GetResponseApproach(v)` | responding, how far from the destination it switches the siren off and slows; 0: never | 2500 | 0 to 100000; negative: forget the setting |
+| `bool SetResponseYield(v, on)`, `bool GetResponseYield(v)` | whether traffic pulls aside for it | true | |
+| `bool ResetHandling(v)` | takes back everything set by the six calls above | | |
+| `float GetSpeed(v)` | its driving speed now, forwards or backwards (a crashing body: `OEPhysics::GetVelocity`) | | |
+| `int GetResponse(v)` | 0 none, 1 lights, 2 lights and siren | | |
+| `bool IsBlocked(v)` | it has something to do and stands, or nearly, because something is in the way | | |
+| `GameObject* GetBlocker(v)` | the vehicle in the way while blocked; NULL for a wall or scenery, or when not blocked | | |
+| `Vector GetDestination(v)` | where it is driving to; zero when it has nothing to do | | |
+
+For the four driving values, 0 gives the default back; other values are kept inside the range, and a
+negative number or no number is refused. A NULL, removed or non-vehicle object gives `false`, 0, NULL
+or a zero vector.
+
+```cpp
+void OnLoad()
+{
+    GameObjectList l = Game::GetGameObjects("ladder_truck");
+    GameObject *truck = l.GetObject(0);
+    OEVehicle::SetAcceleration(truck, 120.0);   // heavy
+    OEVehicle::SetBraking(truck, 350.0);
+    OEVehicle::SetTurningRadius(truck, 450.0);
+}
+```
+
+Rules and limits:
+
+- A set value stays through `ChangePrototype`; what was not set follows the new prototype. Top speed is
+  still `Vehicle::SetMaxSpeed` and `ResetHandling` leaves it alone.
+- In a pursuit the engine still drives harder: the chase factors multiply your values.
+- A route already planned keeps its shape; a new turning radius applies from the next plan on. A wide
+  radius leaves less room to manoeuvre: a long vehicle in a narrow place may back and fill more, or fail.
+- Vehicles following map paths (traffic, `FollowPath`) keep the path's corners: the turning radius
+  does not apply there. Aircraft do not use these values.
+
+### OEAction: a mod's own actions
+
+A named action in a unit's queue, such as splinting a leg or checking a tyre: the unit walks (or
+drives) within reach of a target, turns to it, plays a clip and works for a time. No hidden
+command is needed. It is queued like any action: `ACTION_APPEND`, `ACTION_INSERT` and
+`ACTION_NEWLIST` work, `GetNumActions` counts it, and `IsCurrentAction` is true for its name and
+for `"EActionCustom"`.
+
+| Function | What it does |
+|---|---|
+| `bool Push(unit, name, target = NULL, seconds = 0, animation = "", reach = 0, callback = "", user = 0, mode = ACTION_NEWLIST)` | queues the action. `seconds` 0 or less: until `Finish` or cancelled. `reach` in world units (62.5 to the metre) from the target's edge; 0: no walking. `false` if refused |
+| `bool Finish(unit)` | ends the action the unit is working on, as finished. `false` while it still walks or turns, or if the current action is not one of these |
+| `const char* Current(unit)` | name of the unit's current action of this kind, else `""` |
+| `float GetProgress(unit)` | 0 to 1 of its time (0 without a time); `-1`: none |
+| `GameObject* GetTarget(unit)` | its target, else `NULL` |
+| `int Count(unit)` | entries in the unit's queue, as `GetNumActions` |
+| `const char* NameAt(unit, index)` | name of the queue entry, 0 the current one; `""` outside the queue |
+
+`NameAt` gives a mod's action its own name and every engine action its engine name, as
+`IsCurrentAction` takes it: `EActionMove`, `EActionUsePath`, `EActionWait`, `EActionTurnTo`,
+`EActionEnterCar`, `EActionLeaveCar`, `EActionEnterHouse`, `EActionLeaveHouse`,
+`EActionExecuteCommand`, `EActionSwitchAnim`, `EActionExtinguish`, `EActionTreatPerson`,
+`EActionLiftPerson`, `EActionArrestPerson`, `EActionShoot`, `EActionScene` and so on
+(`action_class_name` in `src/sim/src/mission.cpp` is the whole list).
+
+The callback is `void F(GameObject* unit, int state, int user)`, `F` or `Object::Method` of the
+calling script, called at the end of a tick, never while the queue is being worked through.
+`state` is `OEAction::STARTED` (it arrived and began to work), `OEAction::FINISHED` (time over or
+`Finish`) or `OEAction::CANCELLED`. Every action that `Push` accepted ends with exactly one of the
+last two: cancelled by new orders or `ClearActions`, injury, death, arrest or being carried,
+removal of the unit, entering a vehicle, a target that is removed, hidden or enters a vehicle, or a
+way that cannot be walked. A cancelled unit may be gone: check `unit->IsValid()`. An action put in
+front (`ACTION_INSERT`, or the game's own, such as fleeing) only interrupts it; it walks up again
+afterwards and keeps the time left. The clip plays only while the action is current and working.
+
+```cpp
+void Splinted(GameObject *Unit, int state, int user)
+{
+    if (state == OEAction::FINISHED) OEData::SetInt(Unit, "splints", OEData::GetInt(Unit, "splints") + 1);
+}
+    void PushActions(GameObject *Caller, Actor *Target, int childID)
+    {
+        OEAction::Push(Caller, "splint", Target, 6.0f, "treatinjured1", 60.0f, "Splinted", Target->GetID());
+    }
+```
+
+In the callback the action is over and `GetTarget` no longer answers: pass what you need in `user`,
+such as the target's ID.
+
+Rules and limits: names of 1 to 64 bytes, not starting with `EAction`; callbacks up to 128 bytes;
+up to 1024 such actions at once; at most 86400 seconds and 10000 units of reach. `Push` is
+refused for a unit that is injured, dead, held, carried or inside a vehicle (except with
+`ACTION_APPEND` behind a queued leaving of the vehicle), for a clip the game does not have, for a
+target that is not an object, and for aircraft that would have to fly up. Clips are for people;
+a vehicle's action has none.
+
+### Hooks
+
+`OEEvent` tells what happened. A hook (`namespace OEHook`) is asked **before** the engine does
+something and may refuse or change it.
+
+```cpp
+void OnOpenFire(GameObject *Shooter, GameObject *Target)
+{
+    if (Shooter->GetType() == ACTOR_PERSON && OEHook::Kind() == 0) {
+        Person P(Shooter);
+        if (P.GetRole() == Actor::ROLE_SQUAD) OEHook::Deny(); // police never fire on their own
+    }
+}
+
+void OnDamage(GameObject *Obj, GameObject *Attacker)
+{
+    if (Obj->GetType() == ACTOR_VEHICLE) OEHook::SetAmount(OEHook::Amount() * 0.5f);
+}
+
+// In a startup script:
+OEHook::Set("AutoAttack", "OnOpenFire");
+OEHook::Set("Damage", "OnDamage");
+```
+
+| Call | |
+|---|---|
+| `bool Set(const char* hook, const char* callback)` | asks `callback`, a function or `Object::Method` of this script taking `(GameObject* subject, GameObject* other)`. One per script and hook: a second `Set` replaces the first. False: no such hook or function |
+| `bool Clear(const char* hook, const char* callback)` | takes this script's own hook away |
+| `bool Has(const char* hook)` | whether any script has set it |
+| `float Amount()`, `int Kind()`, `const char* Text()`, `Vector Point()`, `int Player()` | inside a hook: what is asked about; zero or empty outside, or where the hook does not use it |
+| `void Deny()`, `void SetAmount(float)` | inside a hook: the answer. `SetAmount` takes a finite number, 0 or more, and only `Damage` uses it |
+
+| Hook | Asked before | `subject`, `other` | `Kind()` and the rest | Deny |
+|---|---|---|---|---|
+| `"Damage"` | health, life or a vehicle's energy is taken | hurt object, attacker if any | the cause numbers of `Damaged`; `Amount()`, `Point()` where known | nothing is taken |
+| `"Injure"` | a person collapses | the person | the injury reason (the numbers of `InjurePerson`) | stays standing with a small rest of health |
+| `"Ignite"` | an object that does not burn catches fire by itself, by spread or by an explosion | the object | | it stays unburnt |
+| `"Arrest"` | an arrest succeeds | suspect, officer | | `ArrestFailed` with `ARRESTFAIL_REFUSED` |
+| `"AutoAttack"` | police, a gangster or a car opens fire or attacks of its own accord; a suspect resists or hits back with fists | attacker, target | 0 shoots, 1 fists, 2 throws | holds back |
+| `"Order"` | a player's order is given | unit, target if any | `Text()` command name, `Point()`, `Player()` | the order is dropped |
+
+Rules and limits:
+
+- **Read everything, change nothing.** Inside a hook every command is refused (the call returns
+  false or does nothing, and the script report says so), as are the few writes that are no
+  commands. Allowed: `OEData` values, `OEEvent::Raise` (handled at the end of the tick) and
+  `OETimer`. To act on a decision, raise an event or start a timer.
+- **Only the engine's own decisions and players' orders.** What a script changes at once is
+  not asked: `HurtPerson`, `InjurePerson`, `SetEnergy`, `Ignite`, `ExecuteCommand`. What happens
+  later in the world is asked, also when a script started it: a hit of a shot or a throw it
+  ordered, an arrest it ordered, a fire that spreads. Hooks never nest.
+- **Several mods** are asked in the order they set the hook. One `Deny` wins and ends the asking;
+  amounts multiply through (each sees what the one before left).
+- **A broken hook decides nothing.** A script error or more than 100 ms gives the normal
+  decision; after 3 failures in a row the hook is removed, with one report line.
+- **Losses that go on** (heat, smoke, shock, contamination, bleeding, a burning vehicle) are
+  asked at most once a second for each object and cause. `Amount()` is then the loss per second,
+  and the share you leave holds until the next ask. A denied `AutoAttack` or `Ignite` is not
+  asked again for the same pair or object for a second.
+- **Not asked:** a shooting action that is already running; attacks that a freeplay or crowd
+  incident starts; the officer's own blows in an arrest; the destruction of a vehicle that
+  explodes.

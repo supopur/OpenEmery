@@ -317,7 +317,7 @@ bool Simulation::apply_water_air(const CommandMessage& msg) {
             } else {
                 auto reject = [&](std::string why) {
                     events_.push_back(event::CommandRejected{
-                        msg.issuer, static_cast<std::uint8_t>(msg.command.index()), std::move(why)});
+                        msg.issuer, static_cast<std::uint16_t>(msg.command.index()), std::move(why)});
                 };
                 if constexpr (std::is_same_v<T, cmd::WaterAirAction>) {
                     std::string reason;

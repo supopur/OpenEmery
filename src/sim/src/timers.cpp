@@ -217,7 +217,7 @@ const std::shared_ptr<const TimerView>& TimerTable::view(float tick_seconds) con
 
 bool Simulation::apply_timers(const CommandMessage& msg) {
     const auto reject = [&](std::string why) {
-        events_.push_back(event::CommandRejected{msg.issuer, static_cast<std::uint8_t>(msg.command.index()),
+        events_.push_back(event::CommandRejected{msg.issuer, static_cast<std::uint16_t>(msg.command.index()),
                                                  std::move(why)});
     };
     const auto* start = msg.command.get_if<cmd::StartTimer>();

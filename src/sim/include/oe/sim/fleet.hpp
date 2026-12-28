@@ -3,7 +3,9 @@
 // on the map, the room at the base and what buying and selling cost. The players share it, as they
 // share the money. It changes only through commands: cmd::SetFleet (the game, when free play
 // starts), cmd::BuyUnit and cmd::SellUnit (a player, checked here) and cmd::DeployUnit (the game,
-// when a bought vehicle is sent in). Snapshot::fleet carries it to the clients.
+// when a bought vehicle is sent in). Scripts change it too (`namespace OEEconomy`, economy.cpp):
+// cmd::SetFleetOwned, cmd::SetFleetPrice and cmd::SetUnitAvailable. Snapshot::fleet carries it
+// to the clients.
 
 #include "oe/sim/ids.hpp"
 
@@ -43,7 +45,12 @@ struct Fleet {
     bool active = false;
     std::int32_t parking = 0; // MaxParkingSpace: how many vehicles the base holds
     std::vector<FleetUnit> units;
+    // Units (UnitEntry ids, fleet or not, vehicles or persons) a script took out of service: they
+    // can be neither bought nor sent in. Kept when cmd::SetFleet replaces the fleet.
+    std::vector<std::string> unavailable{};
 
+    // False if a script took the unit out of service (ASCII case ignored).
+    bool available(std::string_view unit) const;
     // Vehicles owned, of all types.
     std::int32_t owned_total() const;
     // "Free Spaces": parking spaces not taken by an owned vehicle (**confirmed**: 35 - 24 = 11 at

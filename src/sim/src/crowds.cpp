@@ -202,7 +202,8 @@ void Simulation::calm_rioter(ObjectId person) {
 void Simulation::apply_crowd(const cmd::SetCrowd& c) {
     using cmd::CrowdOp;
     auto reject = [&](const char* why) {
-        const auto index = static_cast<std::uint8_t>(Command::index_of<cmd::SetCrowd>());
+        rejection_ = why;
+        const auto index = static_cast<std::uint16_t>(Command::index_of<cmd::SetCrowd>());
         events_.push_back(event::CommandRejected{kSystemPlayer, index, why});
     };
     const bool is_person = persons_.find(c.person) != nullptr;

@@ -181,6 +181,9 @@ struct TileInput {
     std::map<NavMesh::WalkRect, unsigned> obstacles;
     std::vector<std::size_t> meshes;
     std::vector<std::shared_ptr<const Override>> edits;
+    // Run-time areas over the tile, and its terrain without them once one touched it.
+    std::vector<std::pair<std::uint32_t, std::shared_ptr<const Override>>> layers;
+    std::unique_ptr<std::array<std::uint8_t, kSide * kSide>> under;
     bool dirty = false;
     bool footprints_changed = false;
 };
@@ -713,6 +716,46 @@ NavMesh NavMesh::build(const model::Map& map, const Options& options) {
     return result;
 }
 
+namespace {
+
+// The override of a polygon with a terrain type, or null if the type cannot be used.
+template <class Impl>
+std::shared_ptr<Override> make_override(Impl& impl, std::span<const Vec3> polygon, std::string_view name,
+                                        Vec3& low, Vec3& high) {
+    if (polygon.size() < 3) {
+        return nullptr;
+    }
+    const auto* type = impl.types.find(name);
+    if (!type || type - impl.types.types.data() >= 251) {
+        return nullptr;
+    }
+    low = high = polygon.front();
+    for (auto p : polygon) {
+        if (!(std::abs(p.x) <= 2e6f && std::abs(p.y) <= 2e6f)) {
+            return nullptr;
+        }
+        low.x = std::min(low.x, p.x);
+        low.y = std::min(low.y, p.y);
+        high.x = std::max(high.x, p.x);
+        high.y = std::max(high.y, p.y);
+    }
+    auto edit = std::make_shared<Override>();
+    edit->polygon.assign(polygon.begin(), polygon.end());
+    if (!(type->speed_of(MoverClass::Car) > 0 && type->speed_of(MoverClass::Boat) > 0)) {
+        const auto index = static_cast<std::uint8_t>(4 + (type - impl.types.types.data()));
+        if (!impl.areas.encode[index]) {
+            if (!impl.areas.include(index)) {
+                return nullptr;
+            }
+            impl.configure(index, impl.areas.encode[index], *type);
+        }
+        edit->type = index;
+    }
+    return edit;
+}
+
+} // namespace
+
 void NavMesh::add_obstacle(WalkRect rect) {
     if (impl_) {
         impl_->obstacle(rect, true);
@@ -726,40 +769,49 @@ void NavMesh::remove_obstacle(WalkRect rect) {
 }
 
 bool NavMesh::set_area_terrain(std::span<const Vec3> polygon, std::string_view name) {
-    if (!impl_ || polygon.size() < 3) {
+    if (!impl_) {
         return false;
     }
-    const auto* type = impl_->types.find(name);
-    if (!type || type - impl_->types.types.data() >= 251) {
+    Vec3 low, high;
+    const auto edit = make_override(*impl_, polygon, name, low, high);
+    if (!edit) {
         return false;
-    }
-    Vec3 low = polygon.front(), high = low;
-    for (auto p : polygon) {
-        if (!(std::abs(p.x) <= 2e6f && std::abs(p.y) <= 2e6f)) {
-            return false;
-        }
-        low.x = std::min(low.x, p.x);
-        low.y = std::min(low.y, p.y);
-        high.x = std::max(high.x, p.x);
-        high.y = std::max(high.y, p.y);
-    }
-    auto edit = std::make_shared<Override>();
-    edit->polygon.assign(polygon.begin(), polygon.end());
-    if (!(type->speed_of(MoverClass::Car) > 0 && type->speed_of(MoverClass::Boat) > 0)) {
-        const auto index = static_cast<std::uint8_t>(4 + (type - impl_->types.types.data()));
-        if (!impl_->areas.encode[index]) {
-            if (!impl_->areas.include(index)) {
-                return false;
-            }
-            impl_->configure(index, impl_->areas.encode[index], *type);
-        }
-        edit->type = index;
     }
     impl_->overlap(low, high, [&](TileInput& input, int, int) {
         input.edits.push_back(edit);
         return true;
     });
     return true;
+}
+
+bool NavMesh::set_layer(std::uint32_t key, std::span<const Vec3> polygon, std::string_view name) {
+    if (!impl_) {
+        return false;
+    }
+    Vec3 low, high;
+    const auto edit = make_override(*impl_, polygon, name, low, high);
+    if (!edit) {
+        return false;
+    }
+    remove_layer(key);
+    impl_->overlap(low, high, [&](TileInput& input, int, int) {
+        input.layers.emplace_back(key, edit);
+        return true;
+    });
+    return true;
+}
+
+void NavMesh::remove_layer(std::uint32_t key) {
+    if (!impl_) {
+        return;
+    }
+    for (std::size_t i = 0; i < impl_->inputs.size(); ++i) {
+        auto& input = impl_->inputs[i];
+        if (std::erase_if(input.layers, [key](const auto& l) { return l.first == key; }) && !input.dirty) {
+            impl_->dirty.push_back(static_cast<int>(i));
+            input.dirty = true;
+        }
+    }
 }
 
 bool NavMesh::has_dirty_tiles() const noexcept {
@@ -776,15 +828,38 @@ std::size_t NavMesh::rebuild_dirty_tiles() {
         const int x = index % impl_->nx, y = index / impl_->nx;
         auto& input = impl_->inputs[index];
         bool changed = input.footprints_changed;
-        for (const auto& edit : input.edits) {
+        const auto apply = [&](const Override& edit) {
             for (int i = 0; i < kSide * kSide; ++i) {
                 const auto p = impl_->cell_centre(x, y, i);
-                if (input.open[i] && point_in_polygon(edit->polygon, p.x, p.y)) {
-                    const auto type = edit->type ? edit->type : input.open[i];
+                if (input.open[i] && point_in_polygon(edit.polygon, p.x, p.y)) {
+                    const auto type = edit.type ? edit.type : input.open[i];
                     changed |= input.terrain[i] != type;
                     input.terrain[i] = type;
                 }
             }
+        };
+        // Edits go under the layers: take them off, edit, and put them back.
+        const bool layered = input.under || !input.layers.empty();
+        std::array<std::uint8_t, kSide * kSide> before{};
+        if (layered) {
+            before = input.terrain;
+            if (input.under) {
+                input.terrain = *input.under;
+            }
+        }
+        for (const auto& edit : input.edits) {
+            apply(*edit);
+        }
+        if (layered) {
+            if (input.layers.empty()) {
+                input.under.reset();
+            } else {
+                input.under = std::make_unique<std::array<std::uint8_t, kSide * kSide>>(input.terrain);
+                for (const auto& layer : input.layers) {
+                    apply(*layer.second);
+                }
+            }
+            changed = input.footprints_changed || input.terrain != before;
         }
         input.edits.clear();
         input.dirty = false;

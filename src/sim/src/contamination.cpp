@@ -110,7 +110,9 @@ void Simulation::update_contamination() {
             }
         }
         if (!p.injured && !p.dead) {
+            persons_.damage_source() = {false, {}, 0, 0, true, {}, base_dt_};
             persons_.hurt(p.id, injury_reason(kind), p.contamination_drain * base_dt_, person_events_);
+            persons_.damage_source() = {};
         }
     }
 }
