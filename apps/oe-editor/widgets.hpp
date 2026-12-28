@@ -79,7 +79,7 @@ void apply_theme(float scale);
 // `text` on one line from `left` to `right` at height `top`, ending in "..." where it does not fit.
 void ellipsis_text(float left, float top, float right, const char* text);
 // A tooltip of the last item, wrapped.
-void tip(const char* text);
+void tip(const char* text); // two words at most (AGENTS.md "Editor UX"); null or empty: none
 // A dim "(?)" after the last item, with the explanation.
 void help(const char* text);
 // SameLine() if an item this wide still fits there, else the next line: rows of buttons and

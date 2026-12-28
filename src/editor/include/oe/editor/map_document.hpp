@@ -211,6 +211,14 @@ class MapDocument final : public Document {
     // Sets the header and brings its elements up to date. The old ones that are gone are removed,
     // so that undo finds them where they were.
     void set_header(const HeaderState& header);
+    // The roads drawn with the road tools (oe::roads). Changes with every edit of them.
+    const model::RoadNetwork& roads() const { return map_.roads; }
+    std::uint64_t roads_revision() const { return roads_revision_; }
+    void set_roads(const model::RoadNetwork& roads) {
+        map_.roads = roads;
+        ++roads_revision_;
+        ++revision_;
+    }
     MapSettings settings() const;
     void set_settings(const MapSettings& settings);
 
@@ -263,7 +271,7 @@ class MapDocument final : public Document {
     std::array<std::size_t, kMapLayers> counts_{};
     std::vector<std::uint32_t> changed_;
     std::vector<std::uint8_t> is_changed_;
-    std::uint64_t revision_ = 0, list_revision_ = 0;
+    std::uint64_t revision_ = 0, list_revision_ = 0, roads_revision_ = 0;
     std::uint32_t next_map_id_ = 1;
     std::unordered_map<std::string, int> names_; // folded name -> placed objects of it
     std::uint64_t last_id_ = 0;                  // the highest of an object or entity

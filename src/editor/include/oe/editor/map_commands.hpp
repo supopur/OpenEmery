@@ -66,6 +66,12 @@ std::unique_ptr<Command> set_header(HeaderState before, HeaderState after, std::
                                     std::uint64_t gesture = 0);
 
 // The map's properties (weather, boundaries, scoring, conditions), before and after.
+struct RoadsChange {
+    ElementId id; // always 1: a map has one network
+    model::RoadNetwork before, after;
+};
+std::unique_ptr<Command> set_roads(model::RoadNetwork before, model::RoadNetwork after, std::string label,
+                                   std::uint64_t gesture = 0);
 struct SettingsChange {
     ElementId id; // always the same
     MapSettings before, after;

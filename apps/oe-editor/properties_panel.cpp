@@ -118,7 +118,7 @@ void EditorApp::properties_content() {
 
     // --- Time and light ------------------------------------------------------------------------
     if (ImGui::CollapsingHeader("Time and light", ImGuiTreeNodeFlags_DefaultOpen)) {
-        text("Light texture", "The colour gradient of the day, such as Textures/Timegradients/timegradient_satur.tga",
+        text("Light texture", "Day colours",
              settings.time_gradient, [](MapSettings& s, const std::string& v) { s.time_gradient = v; });
         ui_mark("properties.gradient");
         bool has_time = settings.start_time.has_value();
@@ -126,7 +126,6 @@ void EditorApp::properties_content() {
             edit.edit_settings([&](MapSettings& s) { s.start_time = has_time ? std::optional<double>(12 * 3600.0) : std::nullopt; },
                                "Set start time");
         }
-        tip("The time of day the map starts at; off: the game's own");
         ui_mark("properties.start_time_on");
         if (settings.start_time) {
             ImGui::SameLine();
@@ -134,7 +133,7 @@ void EditorApp::properties_content() {
             std::snprintf(box.text.data(), box.text.size(), "%s", editor::time_text(*settings.start_time).c_str());
             ImGui::SetNextItemWidth(-FLT_MIN);
             const bool changed = ImGui::InputText("##start_time", box.text.data(), box.text.size());
-            tip("Hours and minutes, such as 14:30");
+            tip("HH:MM");
             began();
             double seconds = 0;
             if (changed && editor::parse_time(box.text.data(), seconds)) {
@@ -152,7 +151,7 @@ void EditorApp::properties_content() {
                                float speed) {
             number(label, what, e.*member, low, high, speed, [member](MapSettings& s, float v) { s.environment.*member = v; });
         };
-        field("Fog", "How thick the fog is, 0 to 1", &E::fog_intensity, 0, 1, 0.01f);
+        field("Fog", "", &E::fog_intensity, 0, 1, 0.01f);
         float colour[3] = {e.fog_colour.x, e.fog_colour.y, e.fog_colour.z};
         const bool tinted = ImGui::ColorEdit3(prop("Fog colour"), colour, ImGuiColorEditFlags_NoInputs);
         began();
@@ -160,21 +159,20 @@ void EditorApp::properties_content() {
             change([&](MapSettings& s) { s.environment.fog_colour = {colour[0], colour[1], colour[2]}; }, "Fog colour");
         }
         ended();
-        field("Rain", "How hard it rains, 0 to 1", &E::rain, 0, 1, 0.01f);
-        field("Snow", "How hard it snows, 0 to 1", &E::snow, 0, 1, 0.01f);
-        field("Storm", "How strong the storm is, 0 to 1", &E::storm_intensity, 0, 1, 0.01f);
-        field("Storm speed", "How fast the clouds and wind move", &E::storm_speed, 0, 100, 0.1f);
-        field("Flashes", "How often it lightens during a storm", &E::storm_flashes, 0, 100, 0.1f);
-        field("Lightning", "How bright a flash is, 0 to 1", &E::lightning_flash, 0, 1, 0.01f);
-        field("Object shadows", "How dark the shadows of objects are, 0 to 1", &E::object_shadow, 0, 1, 0.01f);
-        field("Terrain shadows", "How dark the shadows of the ground are, 0 to 1", &E::terrain_shadow, 0, 1, 0.01f);
-        field("Current min", "The slowest the water flows", &E::current_min, 0, 100, 0.1f);
-        field("Current max", "The fastest the water flows", &E::current_max, 0, 100, 0.1f);
+        field("Rain", "", &E::rain, 0, 1, 0.01f);
+        field("Snow", "", &E::snow, 0, 1, 0.01f);
+        field("Storm", "", &E::storm_intensity, 0, 1, 0.01f);
+        field("Storm speed", "", &E::storm_speed, 0, 100, 0.1f);
+        field("Flashes", "Flash rate", &E::storm_flashes, 0, 100, 0.1f);
+        field("Lightning", "Flash brightness", &E::lightning_flash, 0, 1, 0.01f);
+        field("Object shadows", "", &E::object_shadow, 0, 1, 0.01f);
+        field("Terrain shadows", "", &E::terrain_shadow, 0, 1, 0.01f);
+        field("Current min", "Water current", &E::current_min, 0, 100, 0.1f);
+        field("Current max", "Water current", &E::current_max, 0, 100, 0.1f);
         bool bloom = e.bloom;
         if (ImGui::Checkbox(prop("Bloom"), &bloom)) {
             edit.edit_settings([&](MapSettings& s) { s.environment.bloom = bloom; }, "Bloom");
         }
-        tip("Bright things bleed light. Needs a renderer that does it");
         if (e.bloom) {
             int passes = static_cast<int>(e.bloom_passes);
             const bool changed = ImGui::DragInt(prop("Bloom passes"), &passes, 0.1f, 0, 16);
@@ -183,10 +181,10 @@ void EditorApp::properties_content() {
                 change([&](MapSettings& s) { s.environment.bloom_passes = static_cast<std::uint32_t>(passes); }, "Bloom passes");
             }
             ended();
-            field("Bloom bias", "Which brightness starts to bloom", &E::bloom_bias, 0, 10, 0.01f);
-            field("Bloom exponent", "How sharply the bloom rises", &E::bloom_exponent, 0, 10, 0.01f);
-            field("Bloom scale", "How much light blooms", &E::bloom_scale, 0, 10, 0.01f);
-            field("Bloom offset", "Added to the bloom", &E::bloom_offset, -10, 10, 0.01f);
+            field("Bloom bias", "Threshold", &E::bloom_bias, 0, 10, 0.01f);
+            field("Bloom exponent", "", &E::bloom_exponent, 0, 10, 0.01f);
+            field("Bloom scale", "", &E::bloom_scale, 0, 10, 0.01f);
+            field("Bloom offset", "", &E::bloom_offset, -10, 10, 0.01f);
         }
         help("The original's weather values are not decoded yet, so these are saved in the native map only.");
     }
@@ -200,17 +198,17 @@ void EditorApp::properties_content() {
             const std::string state =
                 have ? std::to_string(settings.boundaries[b].points.size()) + " points" : std::string("none");
             prop_text(b == 0 ? "Outer" : "Inner", state.c_str());
-            tip(b == 0 ? "The edge of the playable map: nothing leaves it"
-                       : "Inside the outer one: where units are brought back from");
+            tip(b == 0 ? "Map edge"
+                       : "Return edge");
             if (b == 1) {
                 ImGui::DragFloat(prop("Inset"), &boundary_inset_m_, 0.5f, 1, 2000, "%.0f m");
-                tip("How far \"From outer\" puts the inner boundary inside the outer one");
+                tip("Inset");
             }
             const int pressed = button_row(
-                {b == 0 ? RowButton{"Fit to terrain", "Make it the rectangle of the terrain", "properties.boundary.fit"}
-                        : RowButton{"From outer", "Make it the outer boundary pulled in by the inset",
+                {b == 0 ? RowButton{"Fit to terrain", nullptr, "properties.boundary.fit"}
+                        : RowButton{"From outer", nullptr,
                                     "properties.boundary.inset", !settings.boundaries.empty()},
-                 {"Remove", "Delete this boundary", nullptr, have, true}});
+                 {"Remove", nullptr, nullptr, have, true}});
             if (pressed == 0 && b == 0) {
                 edit.edit_settings([&](MapSettings& s) {
                     if (s.boundaries.empty()) {
@@ -249,7 +247,7 @@ void EditorApp::properties_content() {
                         }, "Move boundary point");
                     }
                     ended();
-                    if (remove_button("Take this point out") && points.size() > 3) {
+                    if (remove_button("Remove point") && points.size() > 3) {
                         edit.edit_settings([&](MapSettings& s) {
                             auto& polygon = s.boundaries[b];
                             polygon.points.erase(polygon.points.begin() + static_cast<std::ptrdiff_t>(i));
@@ -266,7 +264,6 @@ void EditorApp::properties_content() {
                         polygon.bounds = editor::box_of(polygon.points);
                     }, "Add boundary point");
                 }
-                tip("A new point between the last and the first");
                 ImGui::TreePop();
             }
             ImGui::PopID();
@@ -286,7 +283,6 @@ void EditorApp::properties_content() {
             const float points_width = ImGui::GetFontSize() * 5;
             ImGui::SetNextItemWidth(-(points_width + ImGui::GetStyle().ItemSpacing.x + remove_button_width()));
             const bool renamed = ImGui::InputText("##name", box.text.data(), box.text.size());
-            tip("What is scored");
             began();
             if (renamed) {
                 const std::string typed = box.text.data();
@@ -297,13 +293,12 @@ void EditorApp::properties_content() {
             float points = row.points;
             ImGui::SetNextItemWidth(points_width);
             const bool scored = ImGui::DragFloat("##points", &points, 1, -1e6f, 1e6f, "%.0f");
-            tip("The points it gives, or takes if negative");
             began();
             if (scored) {
                 change([&](MapSettings& s) { s.scoring.rows[i].points = points; }, "Score points");
             }
             ended();
-            if (remove_button("Delete this row")) {
+            if (remove_button("Delete row")) {
                 edit.edit_settings([&](MapSettings& s) {
                     s.scoring.rows.erase(s.scoring.rows.begin() + static_cast<std::ptrdiff_t>(i));
                 }, "Remove score row");
@@ -332,7 +327,6 @@ void EditorApp::properties_content() {
                 }
                 ImGui::EndCombo();
             }
-            tip("Win: the mission is won when it holds. Lose: it is lost");
             ImGui::SameLine();
             const editor::ConditionCounter* counter = editor::find_counter(c.counter);
             ImGui::SetNextItemWidth(-remove_button_width());
@@ -350,8 +344,8 @@ void EditorApp::properties_content() {
                 }
                 ImGui::EndCombo();
             }
-            tip("What is counted");
-            if (remove_button("Delete this condition")) {
+            tip("Counter");
+            if (remove_button("Delete condition")) {
                 edit.edit_settings([&](MapSettings& s) {
                     s.conditions.erase(s.conditions.begin() + static_cast<std::ptrdiff_t>(i));
                 }, "Remove condition");
@@ -368,12 +362,12 @@ void EditorApp::properties_content() {
                 }
                 ImGui::EndCombo();
             }
-            tip("How the count is compared with the value");
+            tip("Comparison");
             ImGui::SameLine();
             float value = c.value;
             ImGui::SetNextItemWidth(small);
             const bool changed = ImGui::DragFloat("##value", &value, 1, 0, 1e6f, "%.0f");
-            tip("The value to compare with");
+            tip("Value");
             began();
             if (changed) {
                 change([&](MapSettings& s) { s.conditions[i].value = value; }, "Condition value");
@@ -384,13 +378,11 @@ void EditorApp::properties_content() {
             if (ImGui::Checkbox("Objective", &objective)) {
                 edit.edit_settings([&](MapSettings& s) { s.conditions[i].objective = objective; }, "Condition objective");
             }
-            tip("Shown in the list of objectives");
             if (c.objective) {
                 TextBox box;
                 std::snprintf(box.text.data(), box.text.size(), "%s", c.text.c_str());
                 ImGui::SetNextItemWidth(-FLT_MIN);
                 const bool typed = ImGui::InputText("##text", box.text.data(), box.text.size());
-                tip("What the objective list says");
                 began();
                 if (typed) {
                     const std::string now = box.text.data();
@@ -473,8 +465,8 @@ void EditorApp::picture_section(editor::MapDocument& document, editor::MapEdit& 
         const ImVec2 size{height * picture_aspect_, height};
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (width - size.x) * 0.5f);
         ImGui::Image(ImTextureRef(static_cast<ImTextureID>(picture_image_)), size);
-        tip("North up. Preview opens the full-resolution image.");
-        if (wide_button("Preview", "Open the current picture, including adjustments, in your default PNG viewer.",
+        tip("North up");
+        if (wide_button("Preview", nullptr,
                         "properties.picture.preview")) {
             picture_message_.clear();
             const auto open = [&](ByteView png) {
@@ -494,7 +486,7 @@ void EditorApp::picture_section(editor::MapDocument& document, editor::MapEdit& 
         ImGui::TextDisabled("No picture yet");
     }
     ImGui::Combo(prop("Render size", button_width("Render") + ImGui::GetStyle().ItemSpacing.x), &picture_resolution_, "256\0" "512\0" "1024\0" "2048\0");
-    tip("Longest edge in pixels. Render again to change resolution.");
+    tip("Longest edge");
     ImGui::SameLine();
     if (ImGui::Button("Render")) {
         if (auto image = view_->render_overview(256u << picture_resolution_)) {
@@ -506,10 +498,9 @@ void EditorApp::picture_section(editor::MapDocument& document, editor::MapEdit& 
         }
     }
     ui_mark("properties.picture.render");
-    tip("Draw the play area at noon without lamps.");
     ImGui::InputText(prop("From file", button_width("Import") + ImGui::GetStyle().ItemSpacing.x), picture_path_.data(),
                      picture_path_.size());
-    tip("A picture file of your own (PNG, JPEG, TGA, BMP or DDS)");
+    tip("Image file");
     ImGui::SameLine();
     if (ImGui::Button("Import")) {
         std::ifstream in(std::filesystem::path(std::u8string(picture_path_.data(), picture_path_.data() + std::strlen(picture_path_.data()))),
@@ -531,7 +522,6 @@ void EditorApp::picture_section(editor::MapDocument& document, editor::MapEdit& 
         }
     }
     ui_mark("properties.picture.import");
-    tip("Keep the original image size, up to 4096 pixels per side.");
     if (!picture_message_.empty()) {
         warning(picture_message_.c_str());
     }
@@ -542,15 +532,15 @@ void EditorApp::picture_section(editor::MapDocument& document, editor::MapEdit& 
             ui_mark(std::string("properties.picture.") + label);
             tip(what);
         };
-        slider("Brightness", "Lighter or darker, in percent", picture_look_.brightness);
-        slider("Contrast", "Flatter or harder, in percent", picture_look_.contrast);
-        slider("Colour", "Greyer or more colourful, in percent", picture_look_.saturation);
+        slider("Brightness", "", picture_look_.brightness);
+        slider("Contrast", "", picture_look_.contrast);
+        slider("Colour", "", picture_look_.saturation);
         again = ImGui::Checkbox(prop("Sharpen"), &picture_look_.sharpen) || again;
         ui_mark("properties.picture.sharpen");
         if (again) {
             picture_refresh_ = true;
         }
-        const int pressed = button_row({{"Discard"}, {"Use", "Keep it: it is saved with the map", "properties.picture.use"}});
+        const int pressed = button_row({{"Discard"}, {"Use", nullptr, "properties.picture.use"}});
         if (pressed == 1) {
             if (auto png = adjusted_png()) {
                 edit.set_picture(std::move(*png), "Map picture");
@@ -568,7 +558,7 @@ void EditorApp::picture_section(editor::MapDocument& document, editor::MapEdit& 
             edit.set_picture({}, "Remove map picture");
             picture_loaded_.reset();
         }
-        tip("The map has none then");
+        tip("Remove picture");
     }
     help("Render again after changing the map. Bake writes a DDS at the saved resolution.");
 }

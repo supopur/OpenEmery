@@ -206,8 +206,7 @@ void PackageDialog::draw(drivers::Renderer& renderer, Log& log) {
         message_.clear();
     }
     ui_mark("pack.kind");
-    tip("One file loads fastest and has everything ready for the graphics card. The folder holds the same "
-        "files in editable form, without what is not used.");
+    tip("Package format");
     if (auto chosen = renderer.take_chosen_folder()) {
         std::snprintf(in_.data(), in_.size(), "%s", chosen->c_str());
     }

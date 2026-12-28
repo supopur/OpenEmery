@@ -13,8 +13,6 @@ namespace oe::sim {
 namespace {
 
 constexpr float kDefaultGreen = 15;
-constexpr float kYellow = 3;
-constexpr float kAllRed = 3;                  // the junction empties
 constexpr float kSamePhase = 0.82f;           // cos 35 degrees: opposite approaches share a phase
 constexpr std::size_t kMaxGroups = 16;        // of one junction (mod data)
 constexpr std::uint8_t kLampGreen = 1, kLampYellow = 2, kLampRed = 3; // LightState::traffic
@@ -130,21 +128,41 @@ void Simulation::build_signals(const model::Map& map) {
             }
             s.groups.push_back({g.lines, g.lamps, static_cast<std::uint8_t>(phase)});
         }
-        if (axes.size() < 2) { // all parallel: take turns by the groups' numbers
+        // A road network says it all itself.
+        const auto road = std::ranges::find_if(map.road_junctions, [&](const model::MapRoadJunction& r) {
+            return r.control == model::JunctionControl::Signals && static_cast<int>(r.node) == number;
+        });
+        bool own = road != map.road_junctions.end() && !road->green.empty() && road->phases.size() == groups.size();
+        if (own) {
+            std::size_t at = 0;
+            for (const auto& [index, g] : groups) {
+                const auto arm = static_cast<std::size_t>(index) - 1;
+                own = own && arm < road->arms.size() && road->arms[arm].group == static_cast<std::int32_t>(at) &&
+                      road->phases[at] < road->green.size();
+                ++at;
+            }
+        }
+        if (own) {
+            for (std::size_t at = 0; at < s.groups.size(); ++at) s.groups[at].phase = road->phases[at];
+            s.green = road->green;
+            s.road = true;
+            s.node = road->node;
+        } else if (axes.size() < 2) { // all parallel: take turns by the groups' numbers
             std::size_t i = 0;
             for (const auto& [index, g] : groups) {
                 s.groups[i++].phase = static_cast<std::uint8_t>(index % 2);
             }
         }
-        s.green.assign(std::max<std::size_t>(axes.size(), 2), 0.0f);
+        if (!own) s.green.assign(std::max<std::size_t>(axes.size(), 2), 0.0f);
         std::size_t i = 0;
         for (const auto& [index, g] : groups) {
+            if (own) break;
             float& green = s.green[s.groups[i++].phase];
             green = std::max(green, g.seconds > 0 ? static_cast<float>(g.seconds) : kDefaultGreen);
         }
         for (float& green : s.green) {
             green = green > 0 ? green : kDefaultGreen;
-            s.cycle += green + kYellow + kAllRed;
+            s.cycle += green + kSignalYellow + kSignalAllRed;
         }
         for (const SignalGroup& g : s.groups) {
             for (const SignalLine& line : g.lines) {
@@ -203,7 +221,7 @@ void Simulation::update_signals() {
         if (s.step == 0) {
             s.phase = static_cast<std::uint8_t>((s.phase + 1u) % s.green.size());
         }
-        s.left = s.step == 0 ? s.green[s.phase] : s.step == 1 ? kYellow : kAllRed;
+        s.left = s.step == 0 ? s.green[s.phase] : s.step == 1 ? kSignalYellow : kSignalAllRed;
         show_signal(s);
     }
 }

@@ -24,6 +24,7 @@ std::unordered_map<std::string, Rect> g_marks;
 // The key of a name in a script, or none.
 ImGuiKey key_of(const std::string& name) {
     static const std::pair<const char*, ImGuiKey> kKeys[] = {{"enter", ImGuiKey_Enter},
+                                                             {"f1", ImGuiKey_F1},
                                                              {"f9", ImGuiKey_F9},
                                                              {"escape", ImGuiKey_Escape},
                                                              {"backspace", ImGuiKey_Backspace},
@@ -214,11 +215,14 @@ bool UiScript::step(EditorApp& app, const Log& log) {
         } else if (++phase_ > 4) {
             done();
         }
-    } else if (c.name == "scroll") { // "mark h v [shift|ctrl]": two fingers, or a wheel's notches
+    } else if (c.name == "scroll") { // "mark h v [alt+][shift|ctrl]": two fingers, or a wheel's notches
         std::istringstream args(c.rest);
         std::string mark, held;
         float h = 0, v = 0;
         args >> mark >> h >> v >> held;
+        const bool alt = held.starts_with("alt");
+        if (alt) held.erase(0, held.size() > 3 ? 4 : 3); // "alt", "alt+shift", "alt+ctrl"
+        if (alt && (phase_ == 1 || phase_ == 5)) io.AddKeyEvent(ImGuiMod_Alt, phase_ == 1);
         const ImGuiKey mod = held == "shift"            ? ImGuiMod_Shift
                              : held != "ctrl"           ? ImGuiMod_None
                              : io.ConfigMacOSXBehaviors ? ImGuiMod_Super
@@ -345,6 +349,30 @@ bool UiScript::step(EditorApp& app, const Log& log) {
     } else if (c.name == "surfaces") {
         wait_for(app.view() && static_cast<long long>(app.view()->visible_surface_count()) ==
                                    static_cast<long long>(remembered_surfaces_) + std::atoi(c.rest.c_str()));
+    } else if (c.name == "look") { // "x y metres": at that place of the map, so much of it across
+        float x = 0, y = 0, across = 0;
+        if (std::sscanf(c.rest.c_str(), "%f %f %f", &x, &y, &across) != 3 || !app.view()) {
+            fail("needs x, y and metres");
+            return false;
+        }
+        const float z = app.view()->terrain_height(x, y).value_or(0), half = across * 25;
+        app.view()->frame_box({{x - half, y - half, z}, {x + half, y + half, z}});
+        done();
+    } else if (c.name == "hover") { // "mark x y"
+        std::istringstream args(c.rest);
+        std::string mark;
+        float fx = 0.5f, fy = 0.5f;
+        args >> mark >> fx >> fy;
+        if (const Rect* r = find_mark(mark)) {
+            io.AddMousePosEvent(r->min.x + (r->max.x - r->min.x) * fx, r->min.y + (r->max.y - r->min.y) * fy);
+            if (++phase_ > 3) done();
+        } else if (given_up()) {
+            fail("no such widget");
+        }
+    } else if (c.name == "roads") { // so many pieces of road
+        const std::size_t now = app.view() ? app.view()->roads().segments.size() : 0;
+        wait_for(std::to_string(now) == c.rest);
+        if (failed_) std::fprintf(stderr, "ui-script %d: there are %zu roads\n", c.line, now);
     } else if (c.name == "objects") { // "+1": one more than at "remember"
         wait_for(static_cast<long long>(app.object_count()) ==
                  static_cast<long long>(remembered_count_) + std::atoi(c.rest.c_str()));

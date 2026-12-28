@@ -3,6 +3,24 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-173 — 2026-12-28 — Roads are a network of curved segments with a cross-section; everything else is made from it
+
+A native map stores nodes, segments and their lanes (`model::RoadNetwork`, `network/roads.toml`) and nothing derived.
+`oe::roads` lays them out, and from that come the surfaces and markings, and when the game loads the map the streets,
+exact traffic paths with spawns, stop lines, parking areas and junction rules (`roads::expand`). One road tool has two
+modes over the same data: Simple (presets, + and - for lanes, automatic junctions) and Advanced (tables of lanes, links and
+rules, for roads already painted on the ground's picture: what it draws has no surface), so switching loses nothing ([editor.md](editor.md) "Roads"). Signs are rules only; the post
+is an ordinary map object. Surfaces are plain colours that a mod replaces by name ([modding/roads.md](modding/roads.md)).
+A single lane can hang on one lane of another road (`RoadLaneEnd`): the road stays whole, and the link between the lanes is the
+only place that says where. **Rejected:** making every slip road a junction of whole roads, which cuts and centres them.
+A one-lane road traced at a low angle into (or out of) a lane in its driving direction hangs on it in the same way, since a
+junction there would cut the whole road open for metres; steeper, or with more lanes, it makes a junction (2026-12-28).
+**Why:** streets, paths, stop lines and paving kept by hand drift apart with the first edit.
+**Rejected:** extending the generators of the legacy Street tool (independent copies, no lanes or junctions); saving what is
+derived (two truths, larger merges); a second file format for Advanced; textures of our own; running the simulation for the
+editor's live traffic (it needs scripts and a loaded game; `roads::Preview` is a light stand-in by the same rules).
+Legacy maps keep their streets and paths and behave as before; **Convert streets** is the mapper's choice.
+
 ## D-172 — 2026-12-28 — Signal lights use the mods' light maps by default
 Supersedes D-084 for lamps outside the head and standard groups. Blue, blinker, brake, special
 and traffic lamps light the surfaces under their radiation quads with the mod's light maps, and

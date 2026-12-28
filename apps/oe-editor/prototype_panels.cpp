@@ -361,7 +361,7 @@ bool LightTools::model_selector(const char* label, std::string& value) {
         ImGui::OpenPopup("models");
     }
     ui_mark(std::string("prototype.select.") + label);
-    ImGui::SetItemTooltip("%s", value.empty() ? "Choose a model" : value.c_str());
+    ImGui::SetItemTooltip("%s", value.empty() ? "Choose model" : value.c_str());
     const float em = ImGui::GetFontSize();
     const ImVec2 screen = ImGui::GetIO().DisplaySize;
     ImGui::SetNextWindowSize({std::min(34 * em, screen.x * 0.9f), std::min(32 * em, screen.y * 0.8f)});
@@ -591,7 +591,7 @@ void LightTools::animation_fields(VehicleEdit& edit) {
     prop("Default", initial == "none" ? 0 : remove_button_width());
     ImGui::AlignTextToFramePadding();
     ImGui::TextUnformatted(initial.c_str());
-    if (initial != "none" && remove_button("No default clip"))
+    if (initial != "none" && remove_button("Clear default"))
         edit.list("defanim", true)->set("name", std::string("none"));
     if (!clip.empty()) {
         if (selector("Preview", clip, Choices::Clip) && !clip.empty()) {
@@ -606,7 +606,7 @@ void LightTools::animation_fields(VehicleEdit& edit) {
         clip = scene.clip_label();
         switch (button_row({{playing_ ? "Pause" : "Play", nullptr, "prototype.play"},
                             {"Restart"},
-                            {"Set default", "The clip it plays from the start", "prototype.default"}})) {
+                            {"Set default", nullptr, "prototype.default"}})) {
         case 0:
             if (!playing_ && elapsed_ms_ >= scene.clip_duration() - 0.001)
                 elapsed_ms_ = 0;
@@ -630,7 +630,7 @@ void LightTools::animation_fields(VehicleEdit& edit) {
             elapsed_ms_ = std::min(double(at) * 1000, scene.clip_duration() - 0.001);
         }
         ImGui::SliderFloat(prop("Speed"), &playback_rate_, 0.05f, 3.0f, "%.2fx");
-        if (wide_button("Add clip settings", "Speed and mode of this clip", "prototype.add_clip")) {
+        if (wide_button("Add clip settings", nullptr, "prototype.add_clip")) {
             auto& group = *edit.list("animations", true);
             if (std::none_of(group.children.begin(), group.children.end(), [&](const auto& n) {
                     return vfs::fold_case(n.get_string("name").value_or("")) == vfs::fold_case(clip);
@@ -652,7 +652,7 @@ void LightTools::animation_fields(VehicleEdit& edit) {
             ImGui::PushID(static_cast<int>(i));
             const bool shown = ImGui::TreeNodeEx("clip", ImGuiTreeNodeFlags_AllowOverlap, "%s",
                                                  node.get_string("name").value_or("(unknown)").c_str());
-            const bool remove = remove_button("Remove these settings");
+            const bool remove = remove_button("Remove settings");
             if (shown) {
                 number(node, "speed", "Speed", 1, 0, 1);
                 option(node, "mode", "Mode");
@@ -683,7 +683,6 @@ void LightTools::prototype_fields(VehicleEdit& edit, PrototypeKind kind) {
             int task = root.get_int("TaskType").value_or(0);
             if (vehicle_type("Type", task))
                 root.set("TaskType", task);
-            tip("What kind of vehicle the game takes it for");
         }
         if (kind == PrototypeKind::Person) {
             if (ImGui::CollapsingHeader("Person traits", ImGuiTreeNodeFlags_DefaultOpen)) {
@@ -826,7 +825,7 @@ void LightTools::physics_fields(VehicleEdit& edit) {
     if (!physics)
         return;
     toggle(*physics, "Enabled", "Physics enabled");
-    ImGui::SetItemTooltip("Saved in the prototype. Live simulation still activates physics from scripts.");
+    ImGui::SetItemTooltip("Rigid body");
     toggle(*physics, "static", "Static");
     toggle(*physics, "freezed", "Freeze at startup");
     toggle(*physics, "UseAlwayPhysicsGeometry", "Always geometry");
@@ -869,7 +868,7 @@ void LightTools::physics_fields(VehicleEdit& edit) {
                     const auto previous = shape.get_int("class").value_or(1);
                     option(shape, "class", "Shape");
                     ImGui::SetItemTooltip(
-                        "Classes 3 and 4 are inferred. Both currently use a cylinder for picking.");
+                        "Physics shape");
                     const auto type = shape.get_int("class").value_or(1);
                     if (type != previous) {
                         for (const auto* key : {"width", "height", "length", "radius"}) {
@@ -1158,8 +1157,8 @@ void LightTools::fire_fields(VehicleEdit& edit) {
         placing_ = Placing::Fire;
     };
     const bool placing = placing_ == Placing::Fire;
-    switch (button_row({{"Add source", "A fire source in the middle of the model", "fire.add"},
-                        {placing ? "Cancel" : "Place source", "Click where it is on the model", "fire.place"}})) {
+    switch (button_row({{"Add source", nullptr, "fire.add"},
+                        {placing ? "Cancel" : "Place source", nullptr, "fire.place"}})) {
     case 0:
         edit.add_fire_source();
         return;
@@ -1184,8 +1183,8 @@ void LightTools::fire_fields(VehicleEdit& edit) {
             ImGui::PushID(static_cast<int>(i));
             if (ImGui::TreeNode("source", "%s #%d", fire.get_string("Name").value_or("Source").c_str(),
                                 fire.get_int("ID").value_or(-1))) {
-                const int pressed = button_row({{"Move", "Click its new place on the model"},
-                                                {"Duplicate", "Click the copy's place on the model"},
+                const int pressed = button_row({{"Move"},
+                                                {"Duplicate"},
                                                 {"Remove", nullptr, nullptr, true, true}});
                 if (pressed == 0) place(Mode::Move, parent == &root, i, &fire);
                 if (pressed == 1) place(Mode::Duplicate, parent == &root, i, &fire);

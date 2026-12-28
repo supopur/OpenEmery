@@ -24,6 +24,7 @@
 #include "oe/render/mesh_order.hpp"
 #include "oe/render/object_cards.hpp"
 #include "oe/render/texture_streaming.hpp"
+#include "oe/roads/textures.hpp"
 #include "oe/vfs/path.hpp"
 
 #include <algorithm>
@@ -723,7 +724,18 @@ std::shared_ptr<const CpuTexture> AssetLoader::load_texture(const std::string& p
     auto t = std::make_shared<CpuTexture>();
     t->path = path;
     std::string problem;
-    if (!vfs_.exists(path)) {
+    if (roads::is_road_texture(path)) { // a mod's picture, else our plain colour
+        for (const std::string& file : roads::texture_files(path)) {
+            if (vfs_.exists(file)) {
+                if (auto own = texture(file); own->ok()) {
+                    return own;
+                }
+            }
+        }
+        if (const auto plain = roads::texture(path)) {
+            t->pixels = hold(std::make_shared<model::Texture>(render::with_mips(*plain)));
+        }
+    } else if (!vfs_.exists(path)) {
         ++stats_.textures_missing;
         warn("texture not found: " + path);
     } else if (auto read = read_texture(path, &problem)) {

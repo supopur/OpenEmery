@@ -768,13 +768,45 @@ class Simulation {
 
     // Road junctions (three streets or more meet): one vehicle at a time drives
     // through each, so crossing traffic does not lock up.
+    // A vehicle in, or coming to, a junction of a road network.
+    struct JunctionEntry {
+        ObjectId id;
+        std::uint64_t seen = 0, arrived = 0;
+        std::uint32_t stride = 1;
+        std::int32_t arm = -1;
+        std::array<Vec3, 28> way{}; // through the junction
+        std::size_t points = 0, driven = 0; // and the first one that still counts
+        float gone = 0; // of the way, to the vehicle's middle
+        float turn = 0; // radians, left positive
+        float length = 0, width = 0, eta = 0, wait = 0, speed = 0;
+        bool granted = false, stopped = false, siren = false, stuck = false;
+        bool resuming = false; // stuck, but it could go on: nobody else enters its way
+    };
     struct Junction {
         Vec3 centre;
         float radius = 0;
         ObjectId holder;        // the vehicle allowed in
         std::uint64_t seen = 0; // tick the holder last confirmed its claim
         std::uint32_t stride = 1; // ticks between its confirmations (a vehicle of a lower LOD tier)
+        // Of a road network (road_rules.cpp): several at a time, by the right of way.
+        bool ruled = false, left_hand = false;
+        model::JunctionControl control = model::JunctionControl::None;
+        std::vector<model::MapRoadArm> arms;
+        std::vector<JunctionEntry> entries;
     };
+    // A zebra or signalled crossing.
+    struct RoadCrossing {
+        struct Person {
+            float at, way; // from a, and 1 towards b or -1
+        };
+        Vec3 a, b, middle;
+        float half_length = 0, half_width = 0;
+        std::uint32_t node = 0; // the signals' junction
+        std::int32_t group = -1;
+        bool signals = false;
+        std::vector<Person> people; // on it, this tick
+    };
+    const std::vector<RoadCrossing>& road_crossings() const { return crossings_; }
     const std::vector<Junction>& junctions() const { return junctions_; }
     std::size_t spawners() const {
         return static_cast<std::size_t>(
@@ -927,6 +959,7 @@ class Simulation {
         // Right-hand lane displacement at each point. Reversed travel subtracts it.
         std::vector<Vec3> lane;
         float speed = 5.f;
+        std::vector<float> limits, passes; // of a road network's routes (model::MapRoadRules)
         Vec3 vehicle_point(std::size_t i, bool forward) const;
     };
     const std::vector<MapPath>& paths() const { return paths_; }
@@ -1469,7 +1502,10 @@ class Simulation {
         float left = 0;           // seconds of this step
         std::uint8_t phase = 0;
         std::uint8_t step = 0; // green, yellow, all red
+        bool road = false;     // of a road network's junction `node`; groups in the order of its arms
+        std::uint32_t node = 0;
     };
+    static constexpr float kSignalYellow = 3, kSignalAllRed = 3; // seconds; all red: the junction empties
     std::vector<Signal> signals_;
     void build_signals(const model::Map& map);
     void show_signal(const Signal& s);
@@ -1899,11 +1935,25 @@ class Simulation {
     std::vector<ObjectId> stuck_scratch_;
 
     static constexpr std::uint32_t kNoJunction = 0xffffffffu;
-    void build_junctions();
+    void build_junctions(const model::Map& map);
     // The junction whose centre is within `radius_share` of its radius from p, if any.
     std::uint32_t junction_at(Vec3 p, float radius_share) const;
     // Speed limit from the junctions ahead: one vehicle at a time in each.
-    float junction_limit(Mover& m, Vec3 pos, float free_ahead);
+    // `waits`: it stands there by the rules of the road.
+    float junction_limit(Mover& m, Vec3 pos, float free_ahead, bool& waits);
+    // Road rules (road_rules.cpp).
+    static constexpr float kJunctionReach = 3000; // the largest radius
+    void add_junction(Junction j);
+    void build_road_rules(const model::Map& map);
+    bool goes_before(const Junction& j, const JunctionEntry& other, const JunctionEntry& me) const;
+    float ruled_junction_limit(Mover& m, Vec3 pos, float free_ahead, std::uint32_t index, bool& waits);
+    float crossing_limit(Mover& m, Vec3 pos, bool& waits);
+    void update_crossings();
+    float red_left(std::uint32_t node, std::int32_t group) const;
+    bool waits_at_kerb(const Mover& m, Vec3 pos) const;
+    std::vector<RoadCrossing> crossings_;
+    bool has_road_rules_ = false, left_hand_ = false;
+    std::int32_t junction_reach_ = 1; // cells around a point to look for junctions in
 
     SimSetup setup_;
     float dt_ = 0.05f;      // the step the code now running takes: the tick, or longer for a lower LOD tier

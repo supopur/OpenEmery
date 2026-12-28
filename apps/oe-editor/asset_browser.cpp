@@ -158,9 +158,9 @@ void AssetBrowser::toolbar(const Workspace& workspace) {
         ui_mark(std::string("assets.mode.") + label);
         tip(hint);
     };
-    mode("Folders", true, "Browse the game's and the mod's folders");
+    mode("Folders", true, "");
     ImGui::SameLine(0, 1);
-    mode("Search", false, "Search everything by words in the path");
+    mode("Search", false, "");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(std::clamp(ImGui::GetContentRegionAvail().x * 0.22f, 9 * em, 20 * em));
     if (ImGui::InputTextWithHint("##search", "Search all files", query_.data(), query_.size())) {
@@ -175,7 +175,7 @@ void AssetBrowser::toolbar(const Workspace& workspace) {
         from_ = static_cast<editor::AssetFrom>(from);
         dirty_ = true;
     }
-    tip("Whose files are listed");
+    tip("File source");
     const bool all = kinds_ == editor::kAllAssetKinds;
     same_line_if_fits(button_width("All"));
     if (toggle_button("All", all)) {
@@ -196,7 +196,6 @@ void AssetBrowser::toolbar(const Workspace& workspace) {
             dirty_ = true;
         }
         ui_mark(std::string("assets.kind.") + k.many);
-        tip("Only these. Shift+click adds or removes them.");
     }
     const float make = button_width("New prototype");
     same_line_if_fits(make);
@@ -207,7 +206,6 @@ void AssetBrowser::toolbar(const Workspace& workspace) {
         new_->folder = folder_mode_ ? prototype_folder() : std::string();
     }
     ui_mark("assets.new");
-    tip("Make a new object, vehicle, person or house, in the folder that is open");
     if (!workspace.index) {
         return;
     }
@@ -219,7 +217,7 @@ void AssetBrowser::toolbar(const Workspace& workspace) {
     if (!workspace.scan->done()) {
         same_line_if_fits(ImGui::CalcTextSize("refs 00000/00000").x);
         ImGui::TextDisabled("refs %zu/%zu", workspace.scan->read(), workspace.scan->total());
-        tip("Reading what every file uses");
+        tip("Indexing");
     }
 }
 
@@ -586,7 +584,7 @@ void AssetBrowser::details(Workspace& workspace) {
             ImGui::BeginDisabled(!writable);
             ImGui::DragFloat(prop("Scale"), &import_settings_.scale, 0.5f, 0.01f, 1000.0f, "%.2f");
             ImGui::Checkbox(prop("Y up"), &import_settings_.y_up);
-            if (wide_button("Reimport", "Save these settings and read the model again", "assets.reimport")) {
+            if (wide_button("Reimport", nullptr, "assets.reimport")) {
                 const std::string text = codec::gltf::write_import_settings(import_settings_);
                 const auto disk = workspace.project->folder() / std::filesystem::path(std::u8string(toml_rel.begin(), toml_rel.end()));
                 if (auto saved = editor::write_file_atomic(
@@ -605,10 +603,10 @@ void AssetBrowser::details(Workspace& workspace) {
     }
     if (a.kind == model::AssetKind::Prototype) {
         switch (button_row(
-            {{"Place", "Place it on the open map (P); or drag it into the viewport", "assets.place"},
-             {"Edit", "Open it on its own, to edit it and its lights", "assets.edit"},
-             {"Copy", "A new prototype that starts as this one", "assets.copy"},
-             {"Variant", "A new prototype that keeps following this one and stores only your changes",
+            {{"Place", nullptr, "assets.place"},
+             {"Edit", nullptr, "assets.edit"},
+             {"Copy", nullptr, "assets.copy"},
+             {"Variant", "Linked copy",
               "assets.variant"}})) {
         case 0:
             place_ = editor::asset_vfs_path(a);
@@ -628,7 +626,7 @@ void AssetBrowser::details(Workspace& workspace) {
     }
     // Only in a mod project: in a legacy mod its own maps would lose it.
     if (a.mod && a.kind != model::AssetKind::Map && workspace.project && !workspace.project->read_only()) {
-        if (wide_button("Rename", "Rename the file; the mod's native maps follow", "assets.rename")) {
+        if (wide_button("Rename", nullptr, "assets.rename")) {
             rename_ = a.path;
         }
     }

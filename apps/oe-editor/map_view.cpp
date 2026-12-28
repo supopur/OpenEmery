@@ -1,5 +1,7 @@
 #include "map_view.hpp"
 
+#include "oe/roads/expand.hpp"
+
 #include "oe/codec/legacy/asset_refs.hpp"
 #include "oe/codec/legacy/prototype_source.hpp"
 #include "oe/codec/legacy/e4p.hpp"
@@ -102,7 +104,7 @@ ImU32 color_of(MapLayer layer) {
 
 MapView::MapView(drivers::Renderer& renderer, const vfs::Vfs& files, std::filesystem::path spill,
                  const render::GraphicsSettings& graphics)
-    : renderer_(renderer), loader_(files, loader_threads()), assets_(renderer, loader_),
+    : renderer_(renderer), files_(files), loader_(files, loader_threads()), assets_(renderer, loader_),
       spill_(std::move(spill)) {
     graphics_ = graphics;
     for (std::size_t i = 0; i < editor::kMapLayers; ++i) {
@@ -785,7 +787,9 @@ void MapView::sync() {
     if (!document_ || !loaded()) {
         return;
     }
-    refresh_ground(document_->take_heights(), true);
+    const auto heights = document_->take_heights();
+    refresh_ground(heights, true);
+    refresh_roads(!heights.empty());
     document_->take_changes(changes_);
     defer_shapes_ = changes_.size() > kFewDragged;
     for (const std::uint32_t slot : changes_) {
@@ -799,6 +803,22 @@ void MapView::sync() {
             loader_.warn(r.error().message);
         }
     }
+}
+
+roads::Ground MapView::road_ground() const { return roads::ground_of(document_->map().terrain); }
+
+void MapView::refresh_roads(bool ground) {
+    const bool first = !road_surfaces_;
+    if (!first && !ground && roads_shown_ == document_->roads_revision()) {
+        return;
+    }
+    const auto& map = document_->map();
+    if (first) {
+        road_surfaces_.emplace(loader_, assets_, renderer_);
+    }
+    roads_shown_ = document_->roads_revision();
+    road_layout_ = roads::lay_out(map.roads, road_ground());
+    road_surfaces_->update(map.roads, road_layout_, map.terrain, scene_.instances, first || ground);
 }
 
 void MapView::take_loaded() {
@@ -1055,6 +1075,21 @@ std::shared_ptr<const viewer::Prototype> MapView::prototype(const std::string& p
         known = loader_.prototype(path);
     }
     return known;
+}
+
+std::shared_ptr<const viewer::Prototype> MapView::prototype_ready(const std::string& path) {
+    const std::string key = viewer::asset_key(path);
+    if (const auto known = loaded_prototypes_.find(key); known != loaded_prototypes_.end()) {
+        return known->second;
+    }
+    if (asked_.insert(key).second) {
+        loader_.request(path);
+    }
+    return nullptr;
+}
+
+void MapView::place_extra(const viewer::Prototype& prototype, std::vector<viewer::Scene::Part>& parts) {
+    scene_.place(assets_, prototype, Mat4{}, true, &parts);
 }
 
 std::vector<std::string> MapView::prototype_commands(const std::string& path) const {

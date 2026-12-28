@@ -1880,6 +1880,18 @@ part of its results. It shares the index's cell arithmetic (`cell_coord`, `cell_
   without emergency lights stops, only on the way in; a waiting car claims no junction and is
   not cleared away as jammed. The stop lines are tested as geometry: the walk grid's 64-unit
   cells are wider than some of them.
+- **Road rules** (`src/sim/src/road_rules.cpp`, D-173; ours): only on roads drawn in the editor, which hand
+  the simulation `model::MapRoadRules` and their junctions' arms. Unowned traffic keeps to its lane and
+  limit, gives way or stops as the junction says (main road, priority to the right, or to the left where
+  traffic keeps left, all-way stop), waits for people on crossings and overtakes a slower vehicle where the
+  line allows and the way is clear. Ordered vehicles use the lanes, bus and emergency lanes for those allowed
+  there; with lights and siren they are not bound by any of it. Maps without such roads behave as before.
+  Whoever is let into a junction stays noted there until it has left, also while it backs up or stands. The
+  next one may roll in once those before it will have passed where the ways cross. A vehicle held up inside
+  lets others go whose way it does not stand in, and goes on when they are through. Waiting for one's turn
+  counts a quarter towards the 30 s after which stuck traffic is removed. A small crossroads passes about 0.27
+  vehicles a second at the prototypes' own speeds (before the change below), so four road ends sending a car every 15 s
+  each fill it; the default is 20 s (measured with `oe-sim bench --traffic`, 300 s, 2026-12-28).
 - Deadlocks: two vehicles in each other's way settle who goes first by priority
   (`Simulation::drive_priority`: in a chase 400, lights and siren 300, another response 100,
   a player's 100, not traffic 20; equal: the lower id). When the other one stands, the second
@@ -1914,6 +1926,10 @@ part of its results. It shares the index's cell arithmetic (`cell_coord`, `cell_
 then move clear of what is in the way. KH does it in its scripts with three engine calls,
 which are real here, so its `move.script` runs unchanged:
 
+  Limits are true to the size of the roads: 50 km/h is 694 units a second (`model::kRoadUnitsPerKmh`). The map's own traffic
+  drives that fast even where its prototypes are slower (500 by default). Units on orders and legacy maps keep their speeds.
+  A single lane that merges into another road's lane is a junction too: the road has priority, and both stop lines lie where the
+  two lanes come nearer than 3 m to each other.
 - **`cmd::MoveToPoint`** (`GameObject::PushActionMoveToPoint`, action class
   `EActionMoveToPoint`): the unit glides in a straight line into the present place and
   rotation of another object at the given speed

@@ -1,4 +1,5 @@
 #include "map_surfaces.hpp"
+#include "road_surfaces.hpp"
 
 #include "oe/codec/legacy/vsf.hpp"
 #include "oe/core/parallel.hpp"
@@ -372,7 +373,7 @@ MapSurfaceCounts add_map_surfaces(AssetLoader& loader, GpuAssets& gpu, drivers::
             const auto tex = replacement ? replacement->texture : texture_of(path, "Textures/" + name);
             // The last float of the 20-byte block: how often the texture repeats (likely).
             const float repeat = extra_float(e.extra, "b20", 4).value_or(1);
-            // Layer 0 multiplies legacy detail, 1 draws lit replacement color, 2 draws decals.
+            // Layer 0 multiplies legacy detail, 1 draws lit replacement color, 2 and 3 are roads, 4 draws decals.
             overlays.add(*e.mesh, {}, tex, replacement ? 1 : 0, repeat > 0 && repeat < 1000 ? repeat : 1,
                          replacement ? &replacement->material : nullptr, &map.terrain);
             if (replacement) ++replaced;
@@ -386,7 +387,7 @@ MapSurfaceCounts add_map_surfaces(AssetLoader& loader, GpuAssets& gpu, drivers::
                 loader.warn("decal '" + e.name + "' has no placement");
                 continue;
             }
-            overlays.add(*e.mesh, {*x, *y, *z}, texture_of(e.mesh->materials[0].texture, ""), 2);
+            overlays.add(*e.mesh, {*x, *y, *z}, texture_of(e.mesh->materials[0].texture, ""), kDecalLayer);
             ++counts.decals;
         }
     }
@@ -406,6 +407,7 @@ MapSurfaceCounts add_map_surfaces(AssetLoader& loader, GpuAssets& gpu, drivers::
     if (entity) {
         return counts;
     }
+    RoadSurfaces(loader, gpu, renderer).build(map.roads, map.terrain, instances);
     if (overlays.unconformed()) {
         notes.push_back("ground materials: " + std::to_string(overlays.unconformed()) +
                         " triangles are too large to follow the terrain");

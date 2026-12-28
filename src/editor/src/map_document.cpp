@@ -243,6 +243,7 @@ codec::native::NativeMap MapDocument::native() const {
     out.map.start_time = m.start_time;
     out.map.preset = m.preset;
     out.map.cell_grid = m.cell_grid;
+    out.map.roads = m.roads;
     out.map.environment = m.environment;
     out.map.scoring = m.scoring;
     out.map.legacy_scoring = m.legacy_scoring;

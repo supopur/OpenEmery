@@ -5,6 +5,7 @@
 
 #include "oe/codec/native/baked.hpp"
 #include "oe/core/parallel.hpp"
+#include "oe/roads/expand.hpp"
 #include "oe/vfs/path.hpp"
 
 #include <algorithm>
@@ -144,6 +145,7 @@ Result<model::Map> read_map(const vfs::Vfs& vfs, const std::string& path,
                             std::optional<model::TerrainTexture>* floor) {
     auto map = read_placements(vfs, path, floor);
     if (!map) return map.error();
+    roads::expand(*map);
     codec::legacy::place_house_controls([&](const std::string& file) -> std::optional<Bytes> {
         auto data = vfs.read(file);
         return data ? std::optional<Bytes>(std::move(*data)) : std::nullopt;

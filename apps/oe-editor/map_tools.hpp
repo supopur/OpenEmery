@@ -8,6 +8,7 @@
 #include "log.hpp"
 #include "map_view.hpp"
 #include "modal_input.hpp"
+#include "road_tools.hpp"
 
 #include "oe/editor/gizmo.hpp"
 #include "oe/editor/landscape.hpp"
@@ -30,6 +31,7 @@ struct ToolSettings {
     bool follow = true; // moved objects keep their height above the terrain
     bool grid = false;  // drawn on the ground
     bool measuring = false;
+    RoadSettings roads;
     float grid_m = 1, angle_degrees = 15, scale_step = 0.1f;
 };
 
@@ -50,6 +52,8 @@ class MapTools {
     void shelf(const std::function<void()>& add_marker, float size);
     void header();
     bool terrain_active() const { return sculpting_; }
+    RoadTools& roads() { return road_; }
+    const RoadTools& roads() const { return road_; }
     bool terrain_panel(const editor::AssetIndex* assets);
     bool road_panel(editor::ElementId id, const editor::AssetIndex* assets);
     // Mouse input of the viewport item just submitted, at `from` on the screen.
@@ -134,6 +138,7 @@ class MapTools {
     Log& log_;
     editor::MapEdit edit_;
     AreaTool area_;
+    RoadTools road_;
 
     Vec2 size_{1280, 800}, mouse_{}; // of the last viewport(), from its top left
     bool hovered_ = false;

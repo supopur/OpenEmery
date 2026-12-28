@@ -35,6 +35,7 @@ struct Preferences {
     bool last_was_map = true;
     std::uint32_t tool = 1; // editor::Tool
     bool tool_local = false, tool_snap = false, tool_follow = true, tool_grid = false;
+    bool roads_advanced = false; // the road tools' mode
     float grid_m = 1, angle_degrees = 15;
     std::uint32_t asset_kinds = 31, asset_from = 0;
     std::string asset_folder;

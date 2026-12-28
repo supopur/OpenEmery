@@ -136,6 +136,7 @@ Self-test: `python3 -I tests/tools/test_rename_commands.py`.
 | [docs/modding/mod-analysis.md](docs/modding/mod-analysis.md) | A task to hand to a mod developer's own AI agent: analyse a legacy mod and list, without verdicts, what the native `OE*` API could improve, plus a second file with suggestions for OpenEmery's maintainer. Standalone, for people without this repository: sections 9 and 10 are dated copies of `api/openemery/` and the modding docs, so update them when the API changes |
 | [docs/modding/packaging.md](docs/modding/packaging.md) | Baking a mod into a `.oemod`, exporting it without unused files, the report and the keep list |
 | `examples/` | Small example mods (CC0 or our own content only) |
+| [docs/modding/roads.md](docs/modding/roads.md) | Roads drawn in the editor: names of their textures (plain colours until a mod supplies them), of lamps and parking areas |
 | [docs/modding/ground-texture.md](docs/modding/ground-texture.md) | A sharper map floor: `oe-tool floor-import`, the native floor folder beside a legacy `.eft` (D-127) |
 | `tools/` | Research scripts (Python) used to study formats |
 | `src/<module>/` | Engine libraries: `include/oe/<module>/*.hpp` public API, `src/*.cpp` implementation |
@@ -151,6 +152,7 @@ Self-test: `python3 -I tests/tools/test_rename_commands.py`.
 | `src/render/` | Rendering without a GPU: meshes for drawing, instance set and culling, animation and skinning, terrain, cameras, lights, fire particles (D-071), combat effects (blood, bullet holes, muzzle flashes; docs/presentation.md "Combat") |
 | `src/ui/` | Interface without a GPU (D-078): `Panel` lays out, draws and picks a legacy dialog; `Hud` is the in-game HUD (navigator, info bar, minimap, messages, vehicle list) fed by `HudData`, answering with `HudEvents`; `SupervisorWindow` the supervisor window and its clip queue |
 | `src/editor/` | The editor's logic without SDL, GPU or ImGui (`oe::editor`); the interface is `apps/oe-editor` (docs/editor.md) |
+| `src/roads/` | Roads drawn in the editor, without an interface (`oe::roads`, D-173): geometry, presets, edits, surfaces, traffic preview, and `expand`, which makes the game's streets, paths and rules from them |
 | `src/sim/` | Simulation without GPU: world, commands, navigation, spatial index and queries, fixed tick (docs/sim.md) |
 | `src/net/` | Messages, replication, transport and `GameClient` (docs/multiplayer.md) |
 | `src/server/` | `GameServer`: loads the game, owns the simulation and scripts, ticks on its own thread. Single-player runs it inside the game (D-093) |
@@ -190,7 +192,7 @@ A full debug build with all tests takes many GB and minutes.
   ```
   Each folder `tests/<module>/` is a program `oe_tests_<module>` and a CTest label `<module>`:
   `core`, `vfs`, `model`, `codec`, `image`, `render`, `audio`, `script`, `sim`, `ui`, `net`,
-  `server`, `editor`, and `drivers` (built with the viewer). The label `tools` runs the Python
+  `server`, `editor`, `roads`, and `drivers` (built with the viewer). The label `tools` runs the Python
 tool tests (`tests/tools/`, needs Python 3; the shader one also glslang and spirv-cross). Several at once:
   `--target oe_tests_sim oe_tests_script` and
   `-L "sim|script"`. One test: `ctest --preset check -R "<test name>"`.
@@ -328,6 +330,8 @@ from the system when present, otherwise CMake fetches a pinned version
 - When a selector would be easier to use, always use one instead of a text box. Choose files
   from the mounted assets and offer search for long lists. Keep text entry for free-form values
   such as names, and as a filter inside pickers.
+- Tools and actions are pictogram buttons. A button's hint is its name, two words at most; explanations
+  belong in docs/editor.md.
 - Show boolean properties as checkboxes, enums such as TerrainClass as dropdowns, and flag
   masks as grouped named checkboxes. Apply this in the property tree too. Choose the control
   by field meaning, since a count or ID can also be 0 or 1. Preserve unknown flag bits.

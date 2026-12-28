@@ -42,7 +42,7 @@ struct EntityKindInfo {
     const char* plural;     // "Triggers"
     EntityShape shape;
     const char* key;        // the original editor's key for the mode ("F3"), "" if it has none
-    const char* tip;        // what it is, one sentence for a tooltip
+    const char* tip;        // a hint of two words at most
     std::size_t min_points; // corners or points a finished one needs
     std::size_t max_points = 0; // finished when it has this many; 0: no limit
 };
@@ -96,7 +96,7 @@ enum class FieldType : std::uint8_t {
 struct EntityField {
     const char* id;    // stable, for scripts and tests: "height"
     const char* label; // one to three words
-    const char* tip;   // what it means, with what is only likely or only ours said so
+    const char* tip;   // a hint of two words at most, "" for none; explained in docs/editor.md
     FieldType type = FieldType::Text;
     double min = 0, max = 0; // Number and Count
     std::vector<std::string> choices;

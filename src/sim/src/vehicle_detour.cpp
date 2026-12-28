@@ -917,8 +917,10 @@ std::optional<Vec3> Simulation::clear_road(Mover& m, PathPlan* plan, const PlanV
                 float left = 80, right = 80;
                 if (leg.half_width > 0) {
                     const float centre = leg.lane_distance(lane);
-                    right = std::max(10.0f, leg.half_width - centre - body);
-                    left = std::max(10.0f, centre - body + (leg.divided ? 0.0f : leg.half_width * (m.siren_call() || m.chasing ? 1.0f : 0.35f)));
+                    const float opposite = leg.divided ? 0.0f : leg.half_width * (m.siren_call() || m.chasing ? 1.0f : 0.35f);
+                    const bool mirrored = leg.lanes.left_hand;
+                    right = std::max(10.0f, (mirrored ? opposite : leg.half_width) - centre - body);
+                    left = std::max(10.0f, centre - body + (mirrored ? leg.half_width : opposite));
                 }
                 const Vec3 side{std::sin(s.heading), -std::cos(s.heading), 0};
                 const auto& ignore = distance_xy(s.at, view.here) < std::max(m.params.length, 100.0f) ? view.touched : kNothing;

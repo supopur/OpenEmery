@@ -55,12 +55,18 @@ RoadGraph RoadGraph::build(const model::Map& map, const Options& options) {
     std::vector<std::pair<std::uint32_t, std::uint32_t>> ends; // per street: first and last node
     std::vector<std::pair<std::uint32_t, std::uint32_t>> street_segments; // per street: first segment, count
 
+    std::vector<std::uint32_t> rules; // per street
     std::uint32_t street = 0;
     for (const auto& e : map.entities) {
         if (e.kind != model::MapEntityKind::Street) {
             continue;
         }
         const std::uint32_t index = street++;
+        rules.push_back(kNone);
+        if (e.road) {
+            rules.back() = static_cast<std::uint32_t>(g.rules_.size());
+            g.rules_.push_back(*e.road);
+        }
         if (e.points.size() < 2) {
             ends.emplace_back(kNone, kNone);
             street_segments.emplace_back(static_cast<std::uint32_t>(segs.size()), 0);
@@ -262,6 +268,7 @@ RoadGraph RoadGraph::build(const model::Map& map, const Options& options) {
             e.half_width = seg.half_width;
             e.street = seg.street;
             e.water = seg.water;
+            e.rules = rules[seg.street];
             g.edges_.push_back(e);
             prev = next;
         };
@@ -421,21 +428,47 @@ std::optional<RoadGraph::Place> RoadGraph::nearest(Vec3 p, bool water, float max
     return best;
 }
 
+LegLanes RoadGraph::lanes(const RoadEdge& e, bool forward) const {
+    LegLanes out;
+    if (e.rules >= rules_.size()) return out;
+    const model::MapRoadRules& r = rules_[e.rules];
+    const auto lane = [](float at) { return at >= model::MapRoadRules::kNoLane ? LegLanes::kNone : at; };
+    out.known = true;
+    out.left_hand = r.left_hand;
+    out.divided = r.divided;
+    out.usual = forward ? r.forward_lane : r.backward_lane;
+    out.passing = lane(forward ? r.forward_pass : r.backward_pass);
+    out.priority = lane(forward ? r.forward_priority : r.backward_priority);
+    out.limit = r.limit;
+    return out;
+}
+
 bool RoadGraph::find_route(const Place& from, const Place& to, RouteScratch& s, std::vector<RoutePoint>& out,
                            float start_heading,
                            std::vector<std::uint32_t>* expanded,
                            const std::vector<std::uint32_t>* closed, std::uint32_t not_out,
-                           std::uint32_t not_in) const {
+                           std::uint32_t not_in, float against) const {
     out.clear();
     if (from.edge >= edges_.size() || to.edge >= edges_.size()) {
         return false;
     }
     const RoadEdge& fe = edges_[from.edge];
     const RoadEdge& te = edges_[to.edge];
+    // What a length of the edge costs, driven from its node a (forward) or b.
+    const auto cost_of = [&](const RoadEdge& e, bool forward) {
+        if (e.rules >= rules_.size()) return 1.0f;
+        const model::MapRoadRules& r = rules_[e.rules];
+        return (forward ? r.forward : r.backward) || (!r.forward && !r.backward) ? 1.0f : std::max(against, 1.0f);
+    };
+    float straight = 1e30f; // along the one edge both are on
     if (from.edge == to.edge && not_out == kNone && not_in == kNone) {
-        out.push_back({from.point, fe.half_width});
-        out.push_back({to.point, fe.half_width});
-        return true;
+        const float factor = cost_of(fe, to.t >= from.t);
+        if (factor <= 1) {
+            out.push_back({from.point, fe.half_width, lanes(fe, to.t >= from.t)});
+            out.push_back({to.point, fe.half_width, {}});
+            return true;
+        }
+        straight = fe.length * std::abs(to.t - from.t) * factor; // against a one-way street: or round the block
     }
     const std::size_t n = nodes_.size();
     if (s.stamp.size() != n) {
@@ -473,10 +506,10 @@ bool RoadGraph::find_route(const Place& from, const Place& to, RouteScratch& s, 
         const bool back = d.x * std::cos(start_heading) + d.y * std::sin(start_heading) < 0;
         return back && distance_xy(nodes_[node], from.point) > 1 ? turn_cost : 0.0f;
     };
-    if (fe.a != not_out) relax(fe.a, fe.length * from.t + behind(fe.a), kNone);
-    if (fe.b != not_out) relax(fe.b, fe.length * (1 - from.t) + behind(fe.b), kNone);
+    if (fe.a != not_out) relax(fe.a, fe.length * from.t * cost_of(fe, false) + behind(fe.a), kNone);
+    if (fe.b != not_out) relax(fe.b, fe.length * (1 - from.t) * cost_of(fe, true) + behind(fe.b), kNone);
     // The goal is reached through either end of its edge; the best total wins.
-    float best = 1e30f;
+    float best = straight;
     std::uint32_t best_end = kNone;
     while (!s.open.empty()) {
         std::pop_heap(s.open.begin(), s.open.end(), heap_less);
@@ -492,7 +525,7 @@ bool RoadGraph::find_route(const Place& from, const Place& to, RouteScratch& s, 
             expanded->push_back(node);
         }
         if ((node == te.a || node == te.b) && node != not_in) {
-            const float total = s.cost[node] + te.length * (node == te.a ? to.t : 1 - to.t);
+            const float total = s.cost[node] + te.length * (node == te.a ? to.t : 1 - to.t) * cost_of(te, node == te.a);
             if (total < best) {
                 best = total;
                 best_end = node;
@@ -507,11 +540,14 @@ bool RoadGraph::find_route(const Place& from, const Place& to, RouteScratch& s, 
                 continue;
             }
             const std::uint32_t next = e.a == node ? e.b : e.a;
-            relax(next, s.cost[node] + e.length, node);
+            relax(next, s.cost[node] + e.length * cost_of(e, e.a == node), node);
         }
     }
     if (best_end == kNone) {
-        return false;
+        if (straight >= 1e30f) return false;
+        out.push_back({from.point, fe.half_width, lanes(fe, to.t >= from.t)});
+        out.push_back({to.point, fe.half_width, {}});
+        return true;
     }
     s.nodes.clear();
     for (std::uint32_t node = best_end; node != kNone; node = s.parent[node]) {
@@ -519,21 +555,22 @@ bool RoadGraph::find_route(const Place& from, const Place& to, RouteScratch& s, 
     }
     std::reverse(s.nodes.begin(), s.nodes.end());
     // Widths: the width of the edge leaving each point.
-    auto width_between = [&](std::uint32_t a, std::uint32_t b) {
+    auto leg_between = [&](std::uint32_t a, std::uint32_t b) -> std::pair<float, LegLanes> {
         for (auto i = first_[a]; i < first_[a + 1]; ++i) {
             const RoadEdge& e = edges_[adjacent_[i]];
             if ((e.a == a && e.b == b) || (e.a == b && e.b == a)) {
-                return e.half_width;
+                return {e.half_width, lanes(e, e.a == a)};
             }
         }
-        return fe.half_width;
+        return {fe.half_width, {}};
     };
-    out.push_back({from.point, fe.half_width});
+    out.push_back({from.point, fe.half_width, lanes(fe, s.nodes.front() == fe.b)});
     for (std::size_t i = 0; i < s.nodes.size(); ++i) {
-        const float w = i + 1 < s.nodes.size() ? width_between(s.nodes[i], s.nodes[i + 1]) : te.half_width;
-        out.push_back({nodes_[s.nodes[i]], w});
+        const auto [width, on] = i + 1 < s.nodes.size() ? leg_between(s.nodes[i], s.nodes[i + 1])
+                                                        : std::pair{te.half_width, lanes(te, best_end == te.a)};
+        out.push_back({nodes_[s.nodes[i]], width, on});
     }
-    out.push_back({to.point, te.half_width});
+    out.push_back({to.point, te.half_width, {}});
     return true;
 }
 

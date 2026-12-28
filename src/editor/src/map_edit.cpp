@@ -866,6 +866,23 @@ bool MapEdit::edit_settings(const std::function<void(MapSettings&)>& change, con
     return true;
 }
 
+bool MapEdit::edit_roads(const std::function<void(model::RoadNetwork&)>& change, const std::string& label,
+                         std::uint64_t gesture) {
+    model::RoadNetwork after = document_.roads();
+    change(after);
+    if (after == document_.roads()) {
+        return false;
+    }
+    if (gesture == 0) {
+        history_.seal();
+    }
+    history_.push(set_roads(document_.roads(), std::move(after), label, gesture));
+    if (gesture == 0) {
+        history_.seal();
+    }
+    return true;
+}
+
 bool MapEdit::set_picture(Bytes png, const std::string& label) {
     if (png == document_.picture()) {
         return false;

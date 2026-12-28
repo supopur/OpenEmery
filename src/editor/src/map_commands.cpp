@@ -1,5 +1,6 @@
 #include "oe/editor/map_commands.hpp"
 
+#include "oe/codec/native/roads.hpp"
 #include "oe/editor/landscape.hpp"
 #include "oe/editor/entity_edit.hpp"
 
@@ -1155,6 +1156,55 @@ class SetSettings final : public ChangeCommand<SettingsChange> {
     void revert_in(MapDocument& d) override { d.set_settings(changes_[0].before); }
 };
 
+void write_roads(ByteWriter& out, const model::RoadNetwork& roads) {
+    codec::native::Table table;
+    codec::native::put_roads(table, roads);
+    const Bytes data = codec::native::write_table_binary(table);
+    out.u32(static_cast<std::uint32_t>(data.size()));
+    out.bytes(data);
+}
+
+bool read_roads(ByteReader& in, model::RoadNetwork& roads) {
+    const auto n = in.u32();
+    const auto data = n && *n <= in.remaining() ? in.bytes(*n) : std::nullopt;
+    if (!data) {
+        return false;
+    }
+    const auto table = codec::native::read_table_binary(*data);
+    auto read = table ? codec::native::roads_from(*table) : Result<model::RoadNetwork>(make_error("no table"));
+    if (!read) {
+        return false;
+    }
+    roads = std::move(*read);
+    return true;
+}
+
+class SetRoads final : public ChangeCommand<RoadsChange> {
+  public:
+    using ChangeCommand::ChangeCommand;
+    std::string_view type() const override { return "map.set_roads"; }
+    std::size_t bytes() const override {
+        std::size_t n = sizeof(*this) + sizeof(RoadsChange);
+        for (const model::RoadNetwork* r : {&changes_[0].before, &changes_[0].after}) {
+            n += r->nodes.size() * sizeof(model::RoadNode) + r->segments.size() * sizeof(model::RoadSegment);
+            for (const auto& s : r->segments) {
+                n += s.lanes.size() * sizeof(model::RoadLane) + s.signs.size() * sizeof(model::RoadSign);
+            }
+        }
+        return n;
+    }
+    void write(ByteWriter& out) const override {
+        out.text(label_);
+        out.u64(gesture_);
+        write_roads(out, changes_[0].before);
+        write_roads(out, changes_[0].after);
+    }
+
+  private:
+    void apply_to(MapDocument& d) override { d.set_roads(changes_[0].after); }
+    void revert_in(MapDocument& d) override { d.set_roads(changes_[0].before); }
+};
+
 class SetHeights final : public MapCommand {
   public:
     SetHeights(std::vector<Elevation> changes, std::string label)
@@ -1379,6 +1429,16 @@ std::unique_ptr<Command> load_set_settings(ByteReader& in) {
     return set_settings(std::move(change.before), std::move(change.after), std::move(*label), *gesture);
 }
 
+std::unique_ptr<Command> load_set_roads(ByteReader& in) {
+    auto label = read_text(in);
+    const auto gesture = label ? in.u64() : std::nullopt;
+    RoadsChange change;
+    if (!gesture || !read_roads(in, change.before) || !read_roads(in, change.after)) {
+        return nullptr;
+    }
+    return set_roads(std::move(change.before), std::move(change.after), std::move(*label), *gesture);
+}
+
 std::unique_ptr<Command> load_set_picture(ByteReader& in) {
     auto label = read_text(in);
     const auto n = label ? in.u32() : std::nullopt;
@@ -1456,6 +1516,12 @@ std::unique_ptr<Command> set_settings(MapSettings before, MapSettings after, std
     return std::make_unique<SetSettings>(std::move(changes), std::move(label), gesture);
 }
 
+std::unique_ptr<Command> set_roads(model::RoadNetwork before, model::RoadNetwork after, std::string label,
+                                   std::uint64_t gesture) {
+    std::vector<RoadsChange> changes{{ElementId{1}, std::move(before), std::move(after)}};
+    return std::make_unique<SetRoads>(std::move(changes), std::move(label), gesture);
+}
+
 std::unique_ptr<Command> set_picture(Bytes before, Bytes after, std::string label) {
     return std::make_unique<SetPicture>(std::move(before), std::move(after), std::move(label));
 }
@@ -1499,6 +1565,7 @@ const CommandRegistry& map_commands() {
         r.add("map.set_entities", load_set_entities);
         r.add("map.set_header", load_set_header);
         r.add("map.set_settings", load_set_settings);
+        r.add("map.set_roads", load_set_roads);
         r.add("map.heights", load_heights);
         r.add("map.set_picture", load_set_picture);
         return r;

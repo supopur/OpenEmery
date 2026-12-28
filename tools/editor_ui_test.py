@@ -144,6 +144,145 @@ def asset_icons(editor, root, flows):
                 out is not None and 7 < larger < 7.5 and size() == 6)
 
 
+def roads(editor, root, flows):
+    """The road tools on a new mod's empty map, saved and opened again."""
+    def run(*args):
+        """Each run starts in the simple mode, which the editor would remember."""
+        kept = root / "config" / "preferences.ini"
+        lines = kept.read_text(encoding="utf-8").splitlines() if kept.is_file() else []
+        kept.write_text("\n".join(x for x in lines if not x.startswith("roads_advanced")) + "\n", encoding="utf-8")
+        return globals()["run"](*args)
+    folder = root / "roadmod"
+    script = [
+        "click menu.file", "click menu.new_mod", "wait dialog.folder", "click dialog.folder",
+        f"type {folder}", "click dialog.id", "type roadmod", "click dialog.name", "type Roads",
+        "click dialog.ok", "project roadmod", "gone dialog.ok", "log map Maps/first/map.toml", "loaded",
+        "edited no", "settled", "key 7", "frames 20",
+        # A crossroads by itself; a roundabout on it; bulldoze; each undone in one step.
+        "click tool.Road", "wait road.tool.draw", "click viewport 0.2 0.45", "click viewport 0.8 0.45", "roads 1",
+        "key escape", "click viewport 0.4 0.15", "click viewport 0.4 0.75", "roads 4", "key escape",
+        "click road.tool.roundabout", "click viewport 0.42 0.45", "roads 8", "key ctrl+z", "roads 4",
+        "key ctrl+y", "roads 8", "key ctrl+z", "roads 4",
+        "click road.tool.bulldoze", "click viewport 0.7 0.45", "roads 3", "key ctrl+z", "roads 4",
+        # Lanes, a bridge over a road joins nothing, traffic, and every tool of the advanced mode.
+        "click road.tool.draw", "click road.ahead.more", "click road.back.more", "click road.strip.verge",
+        *["click road.lift.more"] * 5, "click viewport 0.65 0.2", "click viewport 0.65 0.75", "roads 5",
+        "key escape", "click road.play", "frames 60", "click road.play",
+        "click road.mode", "click road.tool.links", "click viewport 0.4 0.45", "click road.tool.sign",
+        "click road.tool.junction", "click viewport 0.4 0.45", "frames 5", "click road.control",
+        "click road.control.5", "frames 5", "key ctrl+s", "edited no",
+    ]
+    out = run(editor, root, "roads", script)
+    file = folder / "Maps" / "first" / "network" / "roads.toml"
+    text = file.read_text(encoding="utf-8") if file.is_file() else ""
+    flows.check("Roads: crossroads, roundabout, bulldoze, bridge, traffic, signals, undo and save",
+                out is not None and text.count("[[segment]]") == 5 and '"signals"' in text)
+    out = run(editor, root, "roads-again", [
+        "loaded", "settled", "roads 5", "edited no"], "--project", str(folder), "--map", "Maps/first/map.toml")
+    flows.check("Roads: the saved map opens with the same roads", out is not None)
+    # Close up a road starts from any lane of another one, not only from its middle line; a spline joins too.
+    joined = root / "joinmod"
+    out = run(editor, root, "roads-join", [
+        "click menu.file", "click menu.new_mod", "wait dialog.folder", "click dialog.folder",
+        f"type {joined}", "click dialog.id", "type joinmod", "click dialog.name", "type Join",
+        "click dialog.ok", "project joinmod", "gone dialog.ok", "loaded", "settled", "key 7", "frames 20",
+        "click tool.Road", "wait road.mode", "click road.mode", "click viewport 0.2 0.4", "click viewport 0.8 0.4",
+        "roads 1", "key escape", "scroll viewport 0 12", "frames 20",
+        "click viewport 0.5 0.1", "click viewport 0.5 0.3", "roads 3", "click viewport 0.65 0.45", "roads 4", "key ctrl+z", "roads 3",
+    ])
+    flows.check("Roads: close up, a road joins another from any of its lanes", out is not None)
+    # On from a road's end with every snap off, with that road's lanes; and to an existing road's table and back.
+    going = root / "goingmod"
+    out = run(editor, root, "roads-continue", [
+        "click menu.file", "click menu.new_mod", "wait dialog.folder", "click dialog.folder",
+        f"type {going}", "click dialog.id", "type goingmod", "click dialog.name", "type Going",
+        "click dialog.ok", "project goingmod", "gone dialog.ok", "loaded", "settled", "key 7", "frames 20",
+        "click tool.Road", "wait road.mode", "click road.mode", "frames 3",
+        "click road.snap.roads", "click road.snap.angle", "click road.snap.guides",
+        "click road.lane.addright", "frames 3", "click viewport 0.3 0.3", "click viewport 0.45 0.3", "roads 1", "key escape",
+        "click road.lane.remove.2", "frames 3", "click viewport 0.7 0.2", "click viewport 0.8 0.2", "roads 2", "key escape",
+        "click viewport 0.45 0.3", "wait road.lane.pick.2", "click viewport 0.6 0.3", "roads 3", "key escape",
+        "menu-click viewport 0.35 0.3", "wait road.remove", "click viewport 0.6 0.3", "wait road.node.continue",
+        "click road.node.continue", "click viewport 0.75 0.4", "roads 4", "key escape", "key ctrl+s", "edited no",
+    ])
+    text = (going / "Maps" / "first" / "network" / "roads.toml")
+    text = text.read_text(encoding="utf-8") if text.is_file() else ""
+    # Four stretches, but the first, second and last one share their nodes: 4 + 2.
+    flows.check("Roads: a road goes on from its end without snaps and with its lanes; right-click changes one",
+                out is not None and text.count("[[node]]") == 6)
+    # One lane out of a lane of a road and into another road's, with every snap off.
+    merge = root / "mergemod"
+    out = run(editor, root, "roads-lane", [
+        "click menu.file", "click menu.new_mod", "wait dialog.folder", "click dialog.folder",
+        f"type {merge}", "click dialog.id", "type mergemod", "click dialog.name", "type Merge",
+        "click dialog.ok", "project mergemod", "gone dialog.ok", "loaded", "settled", "key 7", "frames 20",
+        "click tool.Road", "wait road.mode", "click road.mode", "frames 3",
+        "click road.lane.addright", "frames 3", "click viewport 0.3 0.2", "click viewport 0.8 0.2", "roads 1", "key escape",
+        "click viewport 0.3 0.5", "click viewport 0.8 0.5", "roads 2", "key escape",
+        "click road.tool.lane", "click viewport 0.35 0.23", "click viewport 0.5 0.35", "click viewport 0.65 0.51",
+        "roads 6", "key ctrl+s", "edited no",
+    ])
+    text = merge / "Maps" / "first" / "network" / "roads.toml"
+    text = text.read_text(encoding="utf-8") if text.is_file() else ""
+    flows.check("Roads: a single lane goes from one road's lane to another's",
+                out is not None and "lane_a" in text and "lane_b" in text and text.count(".link]]") >= 2)
+    # The keyboard and the wheel instead of the buttons; Alt+wheel leaves the view alone.
+    keyed = root / "keymod"
+    out = run(editor, root, "roads-keys", [
+        "click menu.file", "click menu.new_mod", "wait dialog.folder", "click dialog.folder",
+        f"type {keyed}", "click dialog.id", "type keymod", "click dialog.name", "type Keys",
+        "click dialog.ok", "project keymod", "gone dialog.ok", "loaded", "settled", "key 7", "frames 20",
+        "key t", "wait road.tool.draw", "click viewport 0.2 0.45", "click viewport 0.8 0.45", "roads 1", "key escape",
+        "click viewport 0.4 0.15", "click viewport 0.4 0.75", "roads 4", "key escape",
+        "key r", "wait road.radius.auto", "camera remember", "scroll viewport 0 -3 alt", "camera still",
+        "click viewport 0.4 0.45", "roads 8", "key ctrl+z", "roads 4",
+        "key b", "range-click viewport 0.3 0.45", "roads 3", "key ctrl+z", "roads 4",
+        "key v", "click viewport 0.7 0.45", "wait road.remove", "key up", "key right", "key right", "key a", "frames 3",
+        "key x", "roads 3", "key ctrl+z", "roads 4",
+        "key f1", "frames 5", "key f1", "key p", "frames 30", "key p",
+        "key m", "wait road.tool.lane", "key k", "key m", "gone road.tool.lane", "key ctrl+s", "edited no",
+    ])
+    text = keyed / "Maps" / "first" / "network" / "roads.toml"
+    text = text.read_text(encoding="utf-8") if text.is_file() else ""
+    speeds = [line for line in text.splitlines() if line.startswith("speed")]
+    flows.check("Roads: tools, lanes, speed and sizes by keys and Alt+wheel",
+                out is not None and text.count("[[segment]]") == 4 and len(set(speeds)) == 2)
+    # The advanced mode: a crossroads traced without a surface, lanes, a link, signals and a rule by table.
+    out = run(editor, root, "roads-trace", [
+        "loaded", "settled", "key 7", "frames 20", "click tool.Road", "wait road.mode", "click road.mode", "frames 3",
+        "click road.lane.copy.1", "frames 3", "click road.lane.addright", "frames 3", "click road.lane.type.3", "frames 3", "key escape",
+        "click road.lane.remove.3", "frames 3",
+        "click viewport 0.75 0.2", "click viewport 0.75 0.45", "frames 5", # it ends on a road: finished
+        "click road.tool.edit", "click viewport 0.75 0.3", "wait road.lane.pick.2", "click road.lane.back.1",
+        "click road.lane.left.2", "edited yes",
+        "click road.tool.links", "click viewport 0.4 0.45", "wait road.link.0.1", "click road.link.0.1", "frames 3",
+        "click road.rules", "wait road.control", "frames 3", "click road.crossing.0", "frames 3",
+        "click road.tool.sign", "click viewport 0.75 0.3", "wait road.sign.kind.0", "click road.sign.back.0",
+        "key ctrl+s", "edited no",
+    ], "--project", str(folder), "--map", "Maps/first/map.toml")
+    text = file.read_text(encoding="utf-8") if file.is_file() else ""
+    flows.check("Roads: advanced mode traces lanes without a surface; links, rules and signs by table",
+                out is not None and '"hidden"' in text and ".link]]" in text and ".sign]]" in text)
+    # A lane traced onto a road at a low angle merges; Escape stays in the tools; the dock folds; the mode is kept.
+    traced = root / "slipmod"
+    out = run(editor, root, "roads-slip", [
+        "click menu.file", "click menu.new_mod", "wait dialog.folder", "click dialog.folder",
+        f"type {traced}", "click dialog.id", "type slipmod", "click dialog.name", "type Slip",
+        "click dialog.ok", "project slipmod", "gone dialog.ok", "loaded", "settled", "key 7", "frames 20",
+        "click tool.Road", "wait road.mode", "click road.mode", "frames 3",
+        "click road.lane.remove.0", "frames 3", "click road.lane.addright", "frames 3",
+        "click viewport 0.2 0.2", "click viewport 0.8 0.2", "roads 1", "key escape", "key escape", "key escape",
+        "wait road.lane.remove.1", "click road.lane.remove.1", "frames 3",
+        "click road.dock.fold", "gone road.lane.type.0", "click road.dock.fold", "wait road.lane.type.0",
+        "click viewport 0.25 0.35", "click viewport 0.6 0.21", "roads 3", "key ctrl+s", "edited no",
+    ])
+    text = traced / "Maps" / "first" / "network" / "roads.toml"
+    text = text.read_text(encoding="utf-8") if text.is_file() else ""
+    kept = (root / "config" / "preferences.ini").read_text(encoding="utf-8")
+    flows.check("Roads: a traced lane merges into a lane, Escape stays in the tools, the mode is remembered",
+                out is not None and "lane_b" in text and "roads_advanced = true" in kept)
+
+
 def packing(editor, root, flows):
     mod = root / "newmod"
     out = run(editor, root, "pack", [
@@ -252,7 +391,7 @@ def editing(editor, root, flows, game):
         "click tool.Terrain", "wait terrain.brush", "key rbracket", "wait terrain.brush",
         "drag viewport 70 30", "edited yes", "key ctrl+z", "edited no",
         "key ctrl+y", "edited yes", "key ctrl+z", "edited no",
-        "click tool.Road", "click viewport 0.4 0.4", "click viewport 0.6 0.4",
+        "click tool.Add", "click tool.add.Street", "click viewport 0.4 0.4", "click viewport 0.6 0.4",
         "click viewport 0.6 0.6", "key enter", "selected Street", "edited yes",
         "click road.round", "key ctrl+z", "edited yes", "key ctrl+z", "edited no",
     ]
@@ -666,7 +805,7 @@ def main():
         return 2
     editor = str(pathlib.Path(sys.argv[1]).resolve())
     # Each group has a folder and settings of its own, so that groups can run side by side.
-    groups = [[mods, unsaved_changes, asset_icons, packing]]
+    groups = [[mods, unsaved_changes, asset_icons, packing, roads]]
     options = []
     if len(sys.argv) == 3:
         options = [str(pathlib.Path(sys.argv[2]).resolve())]

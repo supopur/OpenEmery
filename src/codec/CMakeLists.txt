@@ -56,6 +56,7 @@ target_sources(oe_codec PRIVATE
   src/native/lights.cpp
   src/native/prototype.cpp
   src/native/map.cpp
+  src/native/roads.cpp
   src/native/scene.cpp
   src/native/baked.cpp
   src/native/floor_import.cpp

@@ -103,7 +103,8 @@ enum class Action {
     ZoomOut,
     Fly,
     NewPrototype,
-    Palette
+    Palette,
+    Roads
 };
 
 struct KeyBinding {
@@ -146,6 +147,7 @@ inline constexpr KeyBinding kModernKeys[] = {
     {Action::ShowGrid, ImGuiMod_Shift | ImGuiKey_G, "Show grid"},
     {Action::FollowGround, ImGuiKey_B, "Follow ground"},
     {Action::Measure, ImGuiKey_M, "Measure"},
+    {Action::Roads, ImGuiKey_T, "Road tools"},
     {Action::Place, ImGuiKey_P, "Place the browser's prototype"},
     {Action::DrawTrigger, ImGuiKey_F3, "Draw trigger"},
     {Action::DrawVirtualObject, ImGuiKey_F5, "Draw virtual object"},

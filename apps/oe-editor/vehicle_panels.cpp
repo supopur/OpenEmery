@@ -669,7 +669,7 @@ void LightTools::vehicle_root() {
         };
         count("Passengers", "NumPassengers");
         count("Transports", "NumTransports");
-        ImGui::SetItemTooltip("The vehicle catalogue can supply a capacity when this is zero.");
+        ImGui::SetItemTooltip("0: catalogue");
     }
     bool collision = root->get_int("Collision").value_or(1) != 0;
     if (ImGui::Checkbox(prop("Collision"), &collision)) {
@@ -707,16 +707,16 @@ void LightTools::vehicle_root() {
                 ImGui::BeginDisabled(i == 0);
                 const bool up = ImGui::ArrowButton("up", ImGuiDir_Up);
                 ImGui::EndDisabled();
-                tip("Earlier in the unit's buttons");
+                tip("Move earlier");
                 ImGui::SameLine();
                 ImGui::AlignTextToFramePadding();
                 ImGui::TextUnformatted(command.c_str());
                 if (missing) {
                     ImGui::SameLine();
                     ImGui::TextDisabled("?");
-                    ImGui::SetItemTooltip("No matching command declaration found in the mounted scripts.");
+                    ImGui::SetItemTooltip("Unknown command");
                 }
-                const bool remove = remove_button("Remove this command");
+                const bool remove = remove_button("Remove command");
                 ImGui::PopID();
                 if (remove) {
                     VehicleEdit::erase(*commands, i);
@@ -748,8 +748,8 @@ void LightTools::vehicle_inspector() {
     }
     ImGui::SeparatorText(part_group_.c_str());
     const auto pressed = button_row({{"Duplicate", nullptr, "vehicle.duplicate"},
-                                     {place_part_ ? "Cancel" : "Place", "Click its place on the model", "vehicle.place"},
-                                     {"Replace", "Another prototype in its place", "vehicle.replace"},
+                                     {place_part_ ? "Cancel" : "Place", nullptr, "vehicle.place"},
+                                     {"Replace", nullptr, "vehicle.replace"},
                                      {"Remove", nullptr, "vehicle.remove", true, true}});
     if (pressed == 0 || pressed == 3) {
         vehicle_action(pressed == 0 ? Action::Duplicate : Action::Delete);
@@ -799,7 +799,6 @@ void LightTools::vehicle_inspector() {
     }
     // Turns by steps about the part's own axes: the file holds a matrix, which has no angles to show.
     ImGui::DragFloat(prop("Turn by"), &turn_degrees_, 0.25f, 0.01f, 180, "%.4g deg");
-    tip("The step of the buttons below");
     const int turn = button_row({{"-X", nullptr}, {"+X", nullptr, "vehicle.rotate.X"},
                                  {"-Y", nullptr}, {"+Y", nullptr, "vehicle.rotate.Y"},
                                  {"-Z", nullptr}, {"+Z", nullptr, "vehicle.rotate.Z"}});

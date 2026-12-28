@@ -13,6 +13,7 @@
 
 #include "oe/core/math.hpp"
 #include "oe/model/map.hpp"
+#include "oe/sim/leg_lanes.hpp"
 
 #include <cstdint>
 #include <limits>
@@ -38,11 +39,13 @@ struct RoadEdge {
     float half_width = 0;
     std::uint32_t street = 0;   // index of the street (in the order the map lists them)
     bool water = false;         // a waterway
+    std::uint32_t rules = 0xffffffffu; // in RoadGraph::rules(): a street of the road network, from a to b
 };
 
 struct RoutePoint {
     Vec3 position;
     float half_width = 0; // of the road from this point to the next
+    LegLanes lanes = {};  // on it
 };
 
 // Reused buffers of a route search; one per thread.
@@ -79,6 +82,9 @@ class RoadGraph {
 
     const std::vector<Vec3>& nodes() const { return nodes_; }
     const std::vector<RoadEdge>& edges() const { return edges_; }
+    const std::vector<model::MapRoadRules>& rules() const { return rules_; }
+    // The lanes of an edge as driven from its node a (`forward`) or b.
+    LegLanes lanes(const RoadEdge& e, bool forward) const;
     std::size_t streets() const { return streets_; }
     std::size_t crossings() const { return crossings_; } // nodes made where streets cross
     std::size_t joins() const { return joins_; }         // street ends joined to another street
@@ -105,7 +111,8 @@ class RoadGraph {
                     std::vector<std::uint32_t>* expanded = nullptr, // debug view: the nodes
                     const std::vector<std::uint32_t>* closed = nullptr, // edges not to take
                     std::uint32_t not_out = kNone,       // node the start's edge is not left by
-                    std::uint32_t not_in = kNone) const; // node the goal's edge is not entered by
+                    std::uint32_t not_in = kNone,       // node the goal's edge is not entered by
+                    float against = 8) const; // how many times longer a one-way street counts the wrong way
     static constexpr float kUTurnCost = 3000; // about a three-point turn's time, driven
 
   private:
@@ -113,6 +120,7 @@ class RoadGraph {
 
     std::vector<Vec3> nodes_;
     std::vector<RoadEdge> edges_;
+    std::vector<model::MapRoadRules> rules_;
     std::vector<std::uint32_t> first_; // per node: start of its edges in adjacent_ (CSR)
     std::vector<std::uint32_t> adjacent_;
     std::size_t streets_ = 0, crossings_ = 0, joins_ = 0;

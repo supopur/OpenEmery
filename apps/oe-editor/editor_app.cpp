@@ -47,6 +47,7 @@ EditorApp::EditorApp(drivers::Renderer& renderer, editor::Preferences& preferenc
     tool_settings_.snap = preferences_.tool_snap;
     tool_settings_.follow = preferences_.tool_follow;
     tool_settings_.grid = preferences_.tool_grid;
+    tool_settings_.roads.advanced = preferences_.roads_advanced;
     tool_settings_.grid_m = preferences_.grid_m;
     tool_settings_.angle_degrees = preferences_.angle_degrees;
 }
@@ -726,6 +727,9 @@ void EditorApp::frame(double time, float dt) {
         if (b.action == Action::ModalRotate && tools_ && tools_->placing()) {
             continue;
         }
+        if (tools_ && !lights_ && tools_->roads().active() && RoadTools::takes(b.chord)) {
+            continue;
+        }
         const bool repeats = b.action == Action::Undo || b.action == Action::Redo ||
                              b.action == Action::PreviousObject || b.action == Action::NextObject;
         const ImGuiInputFlags flags = ImGuiInputFlags_RouteGlobal | (repeats ? ImGuiInputFlags_Repeat : 0);
@@ -1277,7 +1281,7 @@ void EditorApp::menu_bar() {
             bake_job_ = std::async(std::launch::async, bake::project, bake_root_, std::move(below));
         }
         ui_mark("menu.bake");
-        tip("Prepares the maps and textures of this project for quick loading. Save first.");
+        tip("Save first");
         ImGui::BeginDisabled(!project || package_.is_open() || map_edited() || (lights_ && lights_->dirty()));
         if (ImGui::MenuItem("Pack mod...")) {
             auto below = setup_.below;
@@ -1287,7 +1291,7 @@ void EditorApp::menu_bar() {
             package_.open(project->folder(), std::move(below));
         }
         ui_mark("menu.pack");
-        tip("One .oemod file for players, or a clean folder: shows first what the mod does not use. Save first.");
+        tip("Save first");
         ImGui::EndDisabled();
         menu_item(Action::Quit);
         ImGui::EndMenu();
@@ -1302,7 +1306,6 @@ void EditorApp::menu_bar() {
             if (ImGui::MenuItem(label, platform_keys(key).c_str())) {
                 browser_.resize_icons(step);
             }
-            tip("The asset browser's pictures. The keys and Ctrl with the wheel work with the pointer over it.");
         };
         icons("Larger icons", "Ctrl++", 1);
         icons("Smaller icons", "Ctrl+-", -1);
@@ -1322,24 +1325,14 @@ void EditorApp::menu_bar() {
             }
             ImGui::Separator();
             menu_item(Action::Fly);
-            tip("WASD moves, Q and E go down and up, Shift faster, Alt slower, the wheel changes the "
-                "speed. Click or Enter: stay. Right click or Esc: go back.");
             ImGui::MenuItem("Trackball", nullptr, &preferences_.orbit_trackball);
-            tip("Orbit freely; off: Z stays up");
             ImGui::MenuItem("Zoom to mouse", nullptr, &preferences_.zoom_to_pointer);
-            tip("Zoom towards the pointer instead of the middle");
             ImGui::MenuItem("Orbit selection", nullptr, &preferences_.orbit_selection);
-            tip("Orbit around the selected objects");
             ImGui::MenuItem("Auto depth", nullptr, &preferences_.auto_depth);
-            tip("Orbit, pan and zoom around what is under the pointer");
             ImGui::MenuItem("Smooth views", nullptr, &preferences_.smooth_views);
-            tip("View changes glide");
             ImGui::Separator();
             ImGui::MenuItem("Emulate numpad", nullptr, &preferences_.emulate_numpad);
-            tip("1, 3, 7, 5 and . on the number row work as on a numpad");
             const bool navigation = ImGui::BeginMenu("Scrolling");
-            tip("Touchpad: two fingers orbit, with Shift pan, with Ctrl zoom; pinch zooms. "
-                "Mouse: the middle button orbits, with Shift pans, with Ctrl zooms; the wheel zooms.");
             if (navigation) {
                 static constexpr const char* kNames[] = {"Automatic", "Touchpad", "Mouse"};
                 for (std::size_t i = 0; i < std::size(kNames); ++i) {
@@ -1456,7 +1449,7 @@ void EditorApp::viewport_panel(double time, float dt) {
                 ImGui::OpenPopup("environment");
             }
             ui_mark("tool.Environment");
-            tip("Time of day and weather of the preview");
+            tip("Preview environment");
             environment_popup();
             ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 1);
         }
@@ -1490,9 +1483,9 @@ void EditorApp::viewport_panel(double time, float dt) {
             ImGui::SetCursorScreenPos(ImVec2(from.x + 8, from.y + 8));
             ImGui::BeginGroup();
             if (map) {
-                const bool terrain = tools_->terrain_active();
+                const bool terrain = tools_->terrain_active(), road = tools_->roads().active();
                 tools_->shelf(add_marker, side);
-                if (!terrain && tools_->terrain_active()) { // its settings are there
+                if ((!terrain && tools_->terrain_active()) || (!road && tools_->roads().active())) { // its settings are there
                     preferences_.show_inspector = true;
                     sidebar_tab_ = SidebarTab::Object;
                 }
@@ -1500,8 +1493,17 @@ void EditorApp::viewport_panel(double time, float dt) {
                 lights_->shelf(side);
             }
             ImGui::EndGroup();
+            if (map && tools_->roads().active()) { // a second column: its tools
+                ImGui::SetCursorScreenPos(ImVec2(from.x + 8 + side + 6, from.y + 8));
+                ImGui::BeginGroup();
+                tools_->roads().shelf(side);
+                ImGui::EndGroup();
+            }
             ImGui::PopStyleVar();
             ImGui::PopStyleColor();
+            if (map && tools_->roads().active()) {
+                tools_->roads().palette(at, extent, 2 * (side + 8));
+            }
             ImGui::SetCursorScreenPos(back);
             draw->ChannelsSetCurrent(0);
         }
@@ -1554,7 +1556,7 @@ void EditorApp::viewport_panel(double time, float dt) {
         nav_.draw(*draw, scene.camera);
         draw->ChannelsSetCurrent(0);
         // What is going on, on dark plates: at the top what the tool wants, at the bottom what was said.
-        const float pad = ImGui::GetStyle().ItemSpacing.x + ImGui::GetFrameHeight() * 1.6f + 8;
+        const float pad = ImGui::GetStyle().ItemSpacing.x + ImGui::GetFrameHeight() * 1.6f * (tools_ && tools_->roads().active() ? 2 : 1) + 14;
         float line = from.y + 8;
         const std::string state =
             !view_path_.empty() && !view_->loaded() ? "Loading " + view_path_ : std::string();
@@ -1565,7 +1567,7 @@ void EditorApp::viewport_panel(double time, float dt) {
                                      : lights_ ? lights_->hint()
                                                : std::string();
             !hint.empty()) {
-            plate_text(*draw, ImVec2(from.x + pad, line), IM_COL32(255, 230, 120, 255), platform_keys(hint).c_str());
+            line += plate_text(*draw, ImVec2(from.x + pad, line), IM_COL32(255, 230, 120, 255), platform_keys(hint).c_str()) + 4;
         }
         if (log_.says() != said_) {
             said_ = log_.says();
@@ -1575,8 +1577,10 @@ void EditorApp::viewport_panel(double time, float dt) {
         if (said_ != 0 && ImGui::GetTime() - said_at_ < kSaySeconds) {
             const std::string& last = log_.said();
             const std::string shown = last.size() > 160 ? last.substr(0, 157) + "..." : last;
-            plate_text(*draw, ImVec2(from.x + 8, to.y - ImGui::GetFrameHeight() - 8), IM_COL32(230, 230, 230, 255),
-                       shown.c_str());
+            // The advanced road mode's tables cover the bottom: it stands under the hint there.
+            const bool docked = tools_ && tools_->roads().active() && tools_->roads().advanced();
+            plate_text(*draw, docked ? ImVec2(from.x + pad, line) : ImVec2(from.x + 8, to.y - ImGui::GetFrameHeight() - 8),
+                       IM_COL32(230, 230, 230, 255), shown.c_str());
         }
         draw->ChannelsMerge();
     }
@@ -1643,7 +1647,8 @@ void EditorApp::control_camera(float dt) {
     in.time = ImGui::GetTime();
     if (ImGui::IsItemHovered()) { // the lists scroll themselves
         const float x = io.MouseWheelH, y = io.MouseWheel;
-        if (x != 0 || y != 0) {
+        const bool roads = tools_ && !lights_ && tools_->roads().active();
+        if ((x != 0 || y != 0) && !(roads && tools_->roads().scroll(y != 0 ? y : x))) { // Shift turns it sideways
             in.scroll = {x, y};
             in.touchpad = preferences_.navigation == editor::Navigation::Touchpad ||
                           (preferences_.navigation == editor::Navigation::Auto &&
@@ -1786,7 +1791,6 @@ void EditorApp::map_menu() {
         ask_before([this] { show_new_map_dialog(); });
     }
     ui_mark("menu.new_map");
-    tip("Create a new empty map in the open mod");
     const bool listed = workspace_ && workspace_->index;
     const bool open = ImGui::BeginMenu("Open map", listed);
     ui_mark("menu.open_map");
@@ -1909,7 +1913,7 @@ void EditorApp::mod_dialog() {
     ImGui::InputText(prop("Folder", button_width("Browse...") + ImGui::GetStyle().ItemSpacing.x), folder_edit_.data(),
                      folder_edit_.size());
     ui_mark("dialog.folder");
-    tip(create ? "A folder that is new or empty" : "A mod project or a legacy mod folder");
+    tip(create ? "Empty folder" : "Mod folder");
     ImGui::SameLine();
     if (ImGui::Button("Browse...")) {
         if (scripted_folder_.empty()) {
@@ -1922,7 +1926,7 @@ void EditorApp::mod_dialog() {
     if (create) {
         ImGui::InputText(prop("Id"), id_edit_.data(), id_edit_.size());
         ui_mark("dialog.id");
-        tip("Letters, digits and '_'");
+        tip("Mod ID");
         ImGui::InputText(prop("Name"), mod_name_edit_.data(), mod_name_edit_.size());
         ui_mark("dialog.name");
         ImGui::InputText(prop("Version"), version_edit_.data(), version_edit_.size());
@@ -1968,7 +1972,7 @@ void EditorApp::outliner_panel() {
         } else if (editor::MapDocument* map = view_ ? view_->document() : nullptr) {
             map_outliner(*map);
         } else if (can_edit_lights()) {
-            if (wide_button("Edit prototype", "Shows its parts, markers and lights here", "outliner.edit")) {
+            if (wide_button("Edit prototype", nullptr, "outliner.edit")) {
                 enter_prototype(false);
             }
         } else if (editor::TestDocument* d = editable()) {

@@ -86,6 +86,7 @@ oe_add_tests(codec
     codec/test_lights_game_data.cpp
     codec/test_light_setup.cpp
     codec/test_native_map.cpp
+    codec/test_native_roads.cpp
     codec/test_scene.cpp
     codec/test_floor_import.cpp
     codec/test_native_prototype.cpp
@@ -258,10 +259,20 @@ target_include_directories(oe_tests_script PRIVATE ${PROJECT_SOURCE_DIR}/src/scr
 target_compile_definitions(oe_tests_script PRIVATE OE_TEST_SCRIPT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/script/scripts"
                                                    OE_TEST_MODS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/mods")
 
+oe_add_tests(roads
+  LIBS oe::roads
+  SOURCES
+    roads/test_road_edit.cpp
+    roads/test_road_lanes.cpp
+    roads/test_road_layout.cpp
+    roads/test_road_surfaces.cpp
+)
+
 oe_add_tests(sim
-  LIBS oe::sim oe::codec oe::vfs
+  LIBS oe::sim oe::roads oe::codec oe::vfs
   SOURCES
     sim/test_commands.cpp
+    sim/test_road_rules.cpp
     sim/test_script_ui.cpp
     sim/test_callouts.cpp sim/test_mod_config.cpp
     sim/test_data.cpp
@@ -383,6 +394,7 @@ oe_add_tests(editor
     editor/test_edit.cpp
     editor/test_entity_edit.cpp
     editor/test_landscape.cpp
+    editor/test_road_commands.cpp
     editor/test_map_properties.cpp
     editor/test_light_edit.cpp
     editor/test_view_axes.cpp

@@ -76,7 +76,6 @@ void EditorApp::map_outliner(editor::MapDocument& document) {
         outliner_dirty_ = true;
     }
     ui_mark("outliner.search");
-    tip("By name, prototype or id");
     if (outliner_revision_ != document.list_revision()) {
         outliner_revision_ = document.list_revision();
         outliner_dirty_ = true;
@@ -178,7 +177,7 @@ void EditorApp::map_outliner(editor::MapDocument& document) {
                         document.selection().assign(std::move(all));
                     }
                     ui_mark(std::string("outliner.select.") + editor::layer_name(r.layer));
-                    tip("Select all of them: G moves, X deletes, the fields change them all");
+                    tip("Select all");
                 }
             } else {
                 const editor::MapElement& e = document.elements()[static_cast<std::size_t>(r.element)];
@@ -223,6 +222,10 @@ void EditorApp::map_inspector(editor::MapDocument& document) {
         apply_text();
     }
     if (tools_ && tools_->terrain_panel(workspace_->index.get())) return;
+    if (tools_ && tools_->roads().active()) {
+        tools_->roads().panel(workspace_ ? workspace_->index.get() : nullptr);
+        return;
+    }
     const editor::MapElement* element = document.find(primary);
     if (!element) {
         ImGui::TextDisabled("No selection");
@@ -236,7 +239,7 @@ void EditorApp::map_inspector(editor::MapDocument& document) {
     const auto frame = [&] { gliding([&] { view_->frame_elements(document.selection().ids()); }); };
     if (!editor::is_object_layer(element->layer) || !document.map_object(primary)) {
         ImGui::TextWrapped("%s", element->label.c_str());
-        if (wide_button("Frame", "Show it in the viewport (. or F)", "inspector.frame")) {
+        if (wide_button("Frame", nullptr, "inspector.frame")) {
             frame();
         }
     } else {
@@ -246,10 +249,10 @@ void EditorApp::map_inspector(editor::MapDocument& document) {
         ImGui::TextWrapped("%s", element->label.c_str());
         ImGui::TextDisabled("%s", prototype.c_str() + (cut == std::string::npos ? 0 : cut + 1));
         tip(prototype.c_str());
-        switch (button_row({{"Frame", "Show it in the viewport (. or F)", "inspector.frame"},
-                            {"Edit", "Open the prototype on its own, to edit it and its lights", "inspector.edit"},
-                            {"Find", "Show the prototype in the asset browser", "inspector.show"},
-                            {"Place more", "Place more of this prototype", "inspector.place", tools_ != nullptr}})) {
+        switch (button_row({{"Frame", nullptr, "inspector.frame"},
+                            {"Edit", "Edit prototype", "inspector.edit"},
+                            {"Find", "Find prototype", "inspector.show"},
+                            {"Place more", nullptr, "inspector.place", tools_ != nullptr}})) {
         case 0:
             frame();
             break;
@@ -359,7 +362,7 @@ void EditorApp::object_fields(editor::MapDocument& document, ElementId primary, 
         float position[3] = {p.position.x / per_metre, p.position.y / per_metre, p.position.z / per_metre};
         bool changed = ImGui::DragFloat3(prop("Position"), position, 0.02f, 0, 0, "%.2f");
         ui_mark("inspector.position");
-        tip("X, Y and Z in metres. Drag, or double-click to type.");
+        tip("In metres");
         began();
         if (changed) {
             const Vec3 to{position[0] * per_metre, position[1] * per_metre, position[2] * per_metre};
@@ -378,7 +381,7 @@ void EditorApp::object_fields(editor::MapDocument& document, ElementId primary, 
         }
         changed = ImGui::DragFloat3(prop("Rotation"), euler_edit_.data(), 0.5f, 0, 0, "%.1f");
         ui_mark("inspector.rotation");
-        tip("Degrees about X, Y and Z (the heading)");
+        tip("In degrees");
         euler_active_ = ImGui::IsItemActive();
         began();
         float scale[3] = {p.scale.x, p.scale.y, p.scale.z};
@@ -396,7 +399,6 @@ void EditorApp::object_fields(editor::MapDocument& document, ElementId primary, 
         ended();
         changed = ImGui::DragFloat3(prop("Scale"), scale, 0.01f, 0.01f, 100, "%.2f", ImGuiSliderFlags_AlwaysClamp);
         ui_mark("inspector.scale");
-        tip("Kept with the map once it can be saved; the original game has no scale");
         began();
         if (changed) {
             p.scale = {scale[0], scale[1], scale[2]};
@@ -407,7 +409,7 @@ void EditorApp::object_fields(editor::MapDocument& document, ElementId primary, 
     } else if (const auto pivot = transform ? edit.pivot() : std::nullopt) {
         float position[3] = {pivot->x / per_metre, pivot->y / per_metre, pivot->z / per_metre};
         bool changed = ImGui::DragFloat3(prop("Middle"), position, 0.02f, 0, 0, "%.2f");
-        tip("The middle of the selection, in metres: all of them move");
+        tip("In metres");
         began();
         if (changed) {
             editor::Motion m;
@@ -498,7 +500,6 @@ void EditorApp::object_fields(editor::MapDocument& document, ElementId primary, 
             edit.set_objects(all, [&](model::MapObject& o) { o.path = chosen; }, "Set path");
         }
         ui_mark("inspector.Path");
-        tip("The path it follows from the start of the map");
     }
 
     // Commands: the prototype's unless the map says otherwise. Added and removed for all selected.
@@ -512,7 +513,7 @@ void EditorApp::object_fields(editor::MapDocument& document, ElementId primary, 
     const bool own = !same_commands(document.map_object(primary)->commands, defaults->second);
     bool reset = false;
     const bool commands_open =
-        own ? section("Commands*###commands", true, "Reset", "Changed on this map. Back to the prototype's commands",
+        own ? section("Commands*###commands", true, "Reset", "Reset commands",
                       "inspector.commands.reset", reset)
             : section("Commands###commands");
     if (reset) {
@@ -536,7 +537,7 @@ void EditorApp::object_fields(editor::MapDocument& document, ElementId primary, 
             ImGui::PushID(static_cast<int>(i));
             ImGui::AlignTextToFramePadding();
             ImGui::TextUnformatted(commands[i].c_str());
-            if (remove_button("Remove this command")) {
+            if (remove_button("Remove command")) {
                 remove = commands[i];
             }
             ImGui::PopID();
@@ -565,7 +566,7 @@ void EditorApp::object_fields(editor::MapDocument& document, ElementId primary, 
                 "Add command " + add);
         }
         ui_mark("inspector.command");
-        tip("The command scripts of the game and the mod");
+        tip("Command scripts");
     }
     ImGui::EndDisabled();
 
@@ -691,7 +692,7 @@ void EditorApp::entity_fields(editor::MapDocument& document, ElementId primary, 
         std::array<float, 3> at = metres(editor::entity_place(entity));
         const bool changed = ImGui::DragFloat3(prop("Position"), at.data(), 0.05f, 0, 0, "%.2f");
         ui_mark("inspector.entity.position");
-        tip("In metres. G moves it with the pointer.");
+        tip("In metres");
         began();
         if (changed) {
             const Vec3 place{at[0] * editor::kUnitsPerMetre, at[1] * editor::kUnitsPerMetre,
@@ -710,10 +711,10 @@ void EditorApp::entity_fields(editor::MapDocument& document, ElementId primary, 
     prop_text("Count", std::to_string(count).c_str());
     const bool line = info->shape == editor::EntityShape::Line;
     const int pressed =
-        line ? button_row({{"Select all", "Every point, to move or delete them together", "inspector.points.all"},
-                           {"Reverse", "Turn the order of the points round (the direction of a path)",
+        line ? button_row({{"Select all", nullptr, "inspector.points.all"},
+                           {"Reverse", "Reverse direction",
                             "inspector.points.reverse"}})
-             : button_row({{"Select all", "Every point, to move or delete them together", "inspector.points.all"}});
+             : button_row({{"Select all", nullptr, "inspector.points.all"}});
     if (pressed == 0) {
         areas.select_all_vertices();
     } else if (pressed == 1) {
@@ -727,7 +728,7 @@ void EditorApp::entity_fields(editor::MapDocument& document, ElementId primary, 
             std::array<float, 3> at = metres(points[index]);
             const bool changed = ImGui::DragFloat3(prop("Point"), at.data(), 0.05f, 0, 0, "%.2f");
             ui_mark("inspector.point");
-            tip("The selected point, in metres");
+            tip("In metres");
             began();
             if (changed) {
                 const Vec3 place{at[0] * editor::kUnitsPerMetre, at[1] * editor::kUnitsPerMetre,
@@ -805,8 +806,8 @@ void EditorApp::header_fields(editor::MapDocument& document, ElementId primary, 
     const float per_metre = editor::kUnitsPerMetre;
 
     ImGui::TextDisabled("%s", entry ? "Entry or exit" : start ? "Start camera" : "Camera");
-    tip(entry ? "Where called units arrive (an entry) and leave (an exit). Needs a pair to be used."
-              : "A saved camera. A script can cut to it; the start camera is where the map opens.");
+    tip(entry ? "Unit access"
+              : "Saved view");
     if (section("Fields")) {
         const auto row = [&](const char* label, const char* help_text) {
             prop(label);
@@ -815,7 +816,7 @@ void EditorApp::header_fields(editor::MapDocument& document, ElementId primary, 
         const auto look = [&](Vec3 v) { return std::atan2(v.y, v.x) * kDegrees; };
         if (entry) {
             const model::MapEntryPoint& p = header.entry_points[index];
-            row("Kind", "Which vehicles use it: on the ground, in the air or on the water.");
+            row("Kind", "Vehicle type");
             constexpr const char* kKinds[] = {"Land", "Air", "Water"};
             if (ImGui::BeginCombo("##kind", kKinds[std::min<std::uint32_t>(p.kind, 2)])) {
                 for (std::uint32_t k = 0; k < 3; ++k) {
@@ -826,7 +827,7 @@ void EditorApp::header_fields(editor::MapDocument& document, ElementId primary, 
                 ImGui::EndCombo();
             }
             ui_mark("inspector.header.kind");
-            row("Entry", "On: units arrive here and drive in. Off: an exit, where they leave.");
+            row("Entry", "Entry point");
             bool is_entry = p.distance > 0;
             if (ImGui::Checkbox("##entry", &is_entry)) {
                 each([&](model::MapEntryPoint& e) { e.distance = is_entry ? 130 * per_metre : 0; }, nullptr,
@@ -834,7 +835,7 @@ void EditorApp::header_fields(editor::MapDocument& document, ElementId primary, 
             }
             ui_mark("inspector.header.entry");
             if (p.distance > 0) {
-                row("Distance", "How far in, in metres, a unit drives from the edge (likely).");
+                row("Distance", "Drive-in distance");
                 float metres = p.distance / per_metre;
                 const bool changed = ImGui::DragFloat("##distance", &metres, 0.5f, 1, 2000, "%.1f m");
                 ui_mark("inspector.header.distance");
@@ -893,9 +894,9 @@ void EditorApp::header_fields(editor::MapDocument& document, ElementId primary, 
 
     if (!entry) {
         const int pressed = button_row(
-            {{"From view", "Put this camera where the viewport's camera is, looking the same way",
+            {{"From view", nullptr,
               "inspector.header.from_view"},
-             {"Look through", "Move the viewport's camera to this one", "inspector.header.look_through"}});
+             {"Look through", nullptr, "inspector.header.look_through"}});
         if (pressed == 0) {
             const render::Camera& camera = view_->scene().camera;
             const Vec3 eye = camera.eye(), forward = camera.forward();
@@ -923,7 +924,7 @@ void EditorApp::header_fields(editor::MapDocument& document, ElementId primary, 
         std::array<float, 3> metres{at.x / per_metre, at.y / per_metre, at.z / per_metre};
         const bool changed = ImGui::DragFloat3(prop("Position"), metres.data(), 0.05f, 0, 0, "%.2f");
         ui_mark("inspector.header.position");
-        tip("In metres. G moves it with the pointer.");
+        tip("In metres");
         began();
         if (changed) {
             const Vec3 place{metres[0] * per_metre, metres[1] * per_metre, metres[2] * per_metre};
@@ -952,7 +953,7 @@ void EditorApp::environment_popup() {
     }
     ui_mark("environment.time");
     constexpr std::optional<double> kTimes[] = {std::nullopt, 12 * 3600.0, 19.5 * 3600, 23 * 3600.0};
-    if (const int pressed = button_row({{"Map's", "The time the map starts at", "environment.Map's"},
+    if (const int pressed = button_row({{"Map's", "Start time", "environment.Map's"},
                                         {"Noon", nullptr, "environment.Noon"},
                                         {"Evening", nullptr, "environment.Evening"},
                                         {"Night", nullptr, "environment.Night"}});
@@ -968,7 +969,6 @@ void EditorApp::environment_popup() {
     ImGui::SliderFloat(prop("Sun height"), &e.sun_elevation, 0, 90, "%.0f deg");
     ImGui::SliderFloat(prop("Rain"), &e.rain, 0, 1);
     ui_mark("environment.rain");
-    tip("Wet ground and mist; falling drops are not drawn yet");
     ImGui::SliderFloat(prop("Fog"), &e.fog, 0, 2);
     if (!view_->document()) { // a model: its lights are the light editor's
         if (wide_button("Reset")) {

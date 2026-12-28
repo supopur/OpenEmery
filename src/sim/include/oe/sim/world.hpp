@@ -17,6 +17,7 @@
 #include "oe/sim/data.hpp"
 #include "oe/sim/ids.hpp"
 #include "oe/sim/ladder.hpp"
+#include "oe/sim/leg_lanes.hpp"
 #include "oe/sim/lights.hpp"
 #include "oe/sim/lod.hpp"
 #include "oe/sim/spatial_index.hpp"
@@ -210,7 +211,14 @@ struct Waypoint {
     // evenly on the way, so the vehicle takes the very poses the search tested.
     float heading = std::numeric_limits<float>::quiet_NaN();
 
-    float lane_distance(float lane) const { return half_width * (divided ? 0.5f : lane); }
+    LegLanes lanes = {}; // of a road network's street or path (road_rules.cpp)
+
+    // To the right of the leg. `lane`: a share of the half width, below 0 while overtaking.
+    float lane_distance(float lane) const {
+        if (lanes.known) return lane > 0 ? lanes.usual : lane < 0 && lanes.can_pass() ? lanes.passing : lanes.usual;
+        return half_width * (divided ? 0.5f : lane);
+    }
+    bool can_overtake() const { return lanes.known ? lanes.can_pass() : !divided && half_width > 0; }
 };
 
 // Movement parameters (world units, seconds, radians).

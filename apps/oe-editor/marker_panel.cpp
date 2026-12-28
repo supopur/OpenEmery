@@ -264,10 +264,10 @@ void EditorApp::marker_outliner() {
             select_marker(d, d.list.size() - 1, false);
             d.reveal = true;
         };
-        const int pressed = button_row({{"Seat", "Add a seat marker"},
-                                        {"Exit", "Add an exit marker"},
-                                        {"Equip", "Add an equipment marker"},
-                                        {"Sync", "Set the vehicle's seat count and equipment flags from the markers",
+        const int pressed = button_row({{"Seat", "Add seat"},
+                                        {"Exit", "Add exit"},
+                                        {"Equip", "Add equipment"},
+                                        {"Sync", "Sync vehicle",
                                          nullptr, lights_ && !d.list.empty()}});
         constexpr const char* kSlots[] = {"Seat", "Exit", "Equipment"};
         if (pressed >= 0 && pressed < 3) {
@@ -386,9 +386,9 @@ void EditorApp::marker_inspector(MarkerDraft& d) {
         ImGui::TextDisabled("Bad name");
         help("Markers are not saved until every name is set and unique.");
     }
-    switch (button_row({{"Focus", "Turn the view round this marker"},
-                        {"Move here", "Put it in the middle of the view"},
-                        {"Face center", "Turn it to the middle of the view"}})) {
+    switch (button_row({{"Focus"},
+                        {"Move here"},
+                        {"Face center"}})) {
     case 0: pivot = m.position; break;
     case 1: m.position = pivot; break;
     case 2:
@@ -400,7 +400,7 @@ void EditorApp::marker_inspector(MarkerDraft& d) {
     float xyz[] = {m.position.x / unit, m.position.y / unit, m.position.z / unit};
     if (ImGui::DragFloat3(prop("Position"), xyz, .01f, 0, 0, "%.2f"))
         m.position = {xyz[0] * unit, xyz[1] * unit, xyz[2] * unit};
-    tip("X, Y and Z in metres");
+    tip("In metres");
     float angles[]{m.roll, m.tilt, m.yaw};
     if (ImGui::DragFloat3(prop("Rotation"), angles, 1.f, 0, 0, "%.1f")) {
         m.roll = angles[0];
@@ -434,7 +434,7 @@ void EditorApp::marker_inspector(MarkerDraft& d) {
     for (auto it = m.equipment.begin(); it != m.equipment.end();) {
         ImGui::PushID(it->first.c_str());
         ImGui::InputInt(prop(it->first.c_str(), remove_button_width()), &it->second);
-        const bool remove = remove_button("Remove this item");
+        const bool remove = remove_button("Remove item");
         it->second = std::clamp(it->second, 1, 65535);
         ImGui::PopID();
         if (remove) it = m.equipment.erase(it);
@@ -460,7 +460,7 @@ void EditorApp::marker_inspector(MarkerDraft& d) {
         d.before->list[index] = std::move(old);
     }
     if (!d.modal && !d.drag && !ImGui::IsAnyItemActive()) d.finish();
-    if (button_row({{"Delete", "Remove (X, Delete or Backspace)", nullptr, true, true}}) == 0) marker_action(Action::Delete);
+    if (button_row({{"Delete", nullptr, nullptr, true, true}}) == 0) marker_action(Action::Delete);
     ImGui::EndDisabled();
     ImGui::PopID();
 }
@@ -615,7 +615,7 @@ bool EditorApp::marker_viewport(Vec2 from, Vec2 size) {
     auto* draft = marker_draft();
     if (!draft || !draft->error.empty()) return false;
     auto& d = *draft;
-    if ((tools_ && (tools_->modal() || tools_->terrain_active() || tools_->placing() || tools_->areas().busy() || tool_settings_.measuring)) ||
+    if ((tools_ && (tools_->modal() || tools_->terrain_active() || tools_->roads().active() || tools_->placing() || tools_->areas().busy() || tool_settings_.measuring)) ||
         (lights_ && (lights_->modal() || lights_->placing()))) {
         d.placing = false;
         if (d.active && !d.drag && !d.modal) marker_action(Action::Deselect);

@@ -125,7 +125,7 @@ void NewMapDialog::preview() const {
     box(size_.width, size_.depth, ImGui::GetColorU32(ImGuiCol_FrameBg), true);
     box(size_.width, size_.depth, ImGui::GetColorU32(ImGuiCol_Text), false);
     box(usual, usual, ImGui::GetColorU32(ImGuiCol_TextDisabled), false);
-    tip("Outline: the usual map");
+    tip("Map size");
 }
 
 bool NewMapDialog::draw(const std::filesystem::path& mod, std::string& error,
@@ -139,7 +139,7 @@ bool NewMapDialog::draw(const std::filesystem::path& mod, std::string& error,
     }
     ImGui::InputText(prop("Name"), name_.data(), name_.size());
     ui_mark("dialog.map_name");
-    tip("Folder name under Maps/");
+    tip("Folder name");
     const char* problem = editor::map_name_problem(name_.data());
     if (!problem && taken(mod, name_.data())) {
         problem = "This name is taken";
@@ -151,7 +151,6 @@ bool NewMapDialog::draw(const std::filesystem::path& mod, std::string& error,
     const std::string preset = preset_text(kPresets[preset_]);
     const bool sizes = ImGui::BeginCombo(prop("Size"), preset.c_str());
     ui_mark("dialog.map_size");
-    tip("Area of the map; the shape keeps it about the same");
     if (sizes) {
         for (int i = 0; i <= kCustomPreset; ++i) {
             if (ImGui::Selectable(preset_text(kPresets[i]).c_str(), i == preset_)) {
@@ -165,7 +164,6 @@ bool NewMapDialog::draw(const std::filesystem::path& mod, std::string& error,
     const float swap = button_width("Swap") + ImGui::GetStyle().ItemSpacing.x;
     const bool shapes = ImGui::BeginCombo(prop("Shape", swap), kShapes[shape_].label);
     ui_mark("dialog.map_shape");
-    tip("Width to depth");
     if (shapes) {
         for (int i = 0; i <= kCustomShape; ++i) {
             if (ImGui::Selectable(kShapes[i].label, i == shape_)) {
@@ -181,7 +179,7 @@ bool NewMapDialog::draw(const std::filesystem::path& mod, std::string& error,
         portrait_ = !portrait_;
     }
     ui_mark("dialog.map_swap");
-    tip("Swap width and depth");
+    tip("Swap sides");
 
     const auto custom = [&] {
         preset_ = kCustomPreset;
@@ -192,20 +190,20 @@ bool NewMapDialog::draw(const std::filesystem::path& mod, std::string& error,
         custom();
     }
     ui_mark("dialog.map_width");
-    tip("East to west. A chunk is 40.96 m; double-click to type");
+    tip("East-west");
     if (side_field("Depth", size_.depth)) {
         custom();
     }
     ui_mark("dialog.map_depth");
-    tip("North to south. A chunk is 40.96 m; double-click to type");
+    tip("North-south");
 
     ImGui::DragFloat(prop("Ground"), &ground_m_, 0.1f, -editor::kMaxNewGround / kUnitsPerMetre,
                      editor::kMaxNewGround / kUnitsPerMetre, "%.1f m", ImGuiSliderFlags_AlwaysClamp);
     ui_mark("dialog.map_ground");
-    tip("Height of the flat ground");
+    tip("Ground height");
     ImGui::InputText(prop("Start time"), time_.data(), time_.size());
     ui_mark("dialog.map_time");
-    tip("Hours and minutes, such as 14:30");
+    tip("HH:MM");
     double seconds = 0;
     const bool time_ok = editor::parse_time(time_.data(), seconds);
     if (!time_ok) {
@@ -213,7 +211,6 @@ bool NewMapDialog::draw(const std::filesystem::path& mod, std::string& error,
     }
     ImGui::Checkbox(prop("Daylight"), &daylight_);
     ui_mark("dialog.map_daylight");
-    tip("Use the base game's day colours, so the start time shows");
 
     preview();
     const auto width_m = static_cast<double>(editor::map_chunks_metres(size_.width));

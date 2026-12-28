@@ -72,7 +72,7 @@ bool ViewNav::controls(render::Camera& camera, editor::ViewportController& view,
     ImGui::SetCursorScreenPos(ImVec2(centre_.x - half, centre_.y - half));
     ImGui::InvisibleButton("nav.gizmo", ImVec2(half * 2, half * 2));
     hovered_ = ImGui::IsItemHovered() || ImGui::IsItemActive();
-    tip("Click an axis to look from it (again: the other side); drag to orbit");
+    tip("Orbit");
     if (ImGui::IsItemActivated()) {
         pressed_ = io.MousePos;
         dragged_ = false;
@@ -116,7 +116,7 @@ bool ViewNav::controls(render::Camera& camera, editor::ViewportController& view,
         return pressed;
     };
     ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(30, 30, 34, 170));
-    button("Zoom", "nav.zoom", "Drag up or down");
+    button("Zoom", "nav.zoom", "Drag");
     if (ImGui::IsItemActive()) {
         view.zoom(camera, -io.MouseDelta.y * 0.08f, world);
     }
@@ -124,10 +124,10 @@ bool ViewNav::controls(render::Camera& camera, editor::ViewportController& view,
     if (ImGui::IsItemActive()) {
         view.pan(camera, {io.MouseDelta.x, io.MouseDelta.y}, size.y);
     }
-    if (button(camera.orthographic ? "Ortho" : "Persp", "nav.ortho", "Perspective or orthographic (5)")) {
+    if (button(camera.orthographic ? "Ortho" : "Persp", "nav.ortho", "Toggle projection")) {
         view.toggle_orthographic(camera);
     }
-    const bool frame = button("Frame", "nav.frame", "Frame the selection (. or F)");
+    const bool frame = button("Frame", "nav.frame", "Frame selection");
     ImGui::PopStyleColor();
     ImGui::SetCursorScreenPos(cursor);
     return frame;

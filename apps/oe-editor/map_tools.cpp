@@ -7,6 +7,7 @@
 #include "oe/vfs/path.hpp"
 
 #include "imgui.h"
+#include "imgui_internal.h"
 
 #include <algorithm>
 #include <cmath>
@@ -84,11 +85,11 @@ struct HeaderAction {
 };
 constexpr HeaderAction kHeaderActions[] = {
     {Action::DrawEntry, AreaTool::HeaderKind::Entry, "Entry",
-     "Where called units arrive: click on the map edge. It faces the middle of the map"},
-    {Action::DrawExit, AreaTool::HeaderKind::Exit, "Exit", "Where units leave the map"},
+     "Unit entry"},
+    {Action::DrawExit, AreaTool::HeaderKind::Exit, "Exit", "Unit exit"},
     {Action::DrawCamera, AreaTool::HeaderKind::Camera,
-     "Camera", "A saved camera for scripted cut-scenes, looking the way the viewport does"},
-    {Action::DrawStartCamera, AreaTool::HeaderKind::Start, "Start camera", "Where the camera is when the map opens"},
+     "Camera", "Saved camera"},
+    {Action::DrawStartCamera, AreaTool::HeaderKind::Start, "Start camera", "Opening view"},
 };
 
 // The kinds the editor can draw so far (each step of phase 4 adds some).
@@ -119,7 +120,7 @@ bool drawable(model::MapEntityKind kind) {
 MapTools::MapTools(MapView& view, ToolSettings& settings, Log& log)
     : view_(view), settings_(settings), log_(log),
       edit_(*view.document(), *view.history(), [&view](ElementId id) { return view.local_box(id); }),
-      area_(view, edit_, settings) {
+      area_(view, edit_, settings), road_(view, edit_, settings.roads, log) {
     edit_.follow = [this](float x, float y) {
         return settings_.follow ? view_.terrain_height(x, y) : std::nullopt;
     };
@@ -491,6 +492,7 @@ void MapTools::commit_place(bool keep) {
 void MapTools::cancel() {
     finish_stroke(false);
     sculpting_ = false;
+    if (road_.active()) road_.stop();
     end_modal(false);
     end_handle(false);
     placing_.clear();
@@ -514,7 +516,9 @@ void MapTools::viewport(Vec2 from, Vec2 size) {
     const ImGuiIO& io = ImGui::GetIO();
     size_ = size;
     mouse_ = {io.MousePos.x - from.x, io.MousePos.y - from.y};
-    hovered_ = ImGui::IsItemHovered();
+    // Not where a button lies over the picture.
+    const ImGuiID under = ImGui::GetHoveredID();
+    hovered_ = ImGui::IsItemHovered() && (under == 0 || under == ImGui::GetItemID());
     const bool pressed = ImGui::IsItemActivated() && ImGui::IsMouseDown(ImGuiMouseButton_Left);
     const bool released = ImGui::IsItemDeactivated() && io.MouseReleased[ImGuiMouseButton_Left];
     const bool clicked = released && io.MouseDragMaxDistanceSqr[ImGuiMouseButton_Left] < 16;
@@ -545,6 +549,10 @@ void MapTools::viewport(Vec2 from, Vec2 size) {
 
     if (sculpting_) {
         terrain_input(pressed, right_clicked);
+        return;
+    }
+    if (road_.active()) {
+        owns_left_ = road_.viewport(mouse_, size, hovered_, pressed && !io.KeyAlt, right_clicked);
         return;
     }
     if (area_.drawing()) {
@@ -663,6 +671,7 @@ void MapTools::viewport(Vec2 from, Vec2 size) {
 
 std::string MapTools::hint() const {
     if (sculpting_) return "Drag: brush · Shift: smooth · Ctrl+click: take height · [ ]: radius · Esc: stop";
+    if (road_.active()) return road_.hint();
     if (area_.busy()) {
         return area_.hint();
     }
@@ -681,6 +690,10 @@ std::string MapTools::hint() const {
 // --- Toolbar -----------------------------------------------------------------------------------
 
 void MapTools::header() {
+    if (road_.active()) {
+        road_.header();
+        return;
+    }
     space_combo(settings_.local);
     const auto toggle = [&](const char* name, Icon icon, bool& value, const char* about) {
         if (icon_button(name, icon, value)) {
@@ -690,13 +703,13 @@ void MapTools::header() {
         tip(about);
     };
     ImGui::SameLine();
-    toggle("Snap", Icon::Snap, settings_.snap, "Snap to grid and angle  Shift+Tab; Ctrl while moving turns it round");
+    toggle("Snap", Icon::Snap, settings_.snap, "Snap");
     ImGui::SameLine(0, 1);
     if (icon_button("Steps", Icon::Dropdown)) {
         ImGui::OpenPopup("snap_steps");
     }
     ui_mark("tool.Steps");
-    tip("Grid and angle steps");
+    tip("Snap steps");
     if (ImGui::BeginPopup("snap_steps")) {
         const auto steps = [](const char* title, float& value, const std::initializer_list<float> choices,
                               const char* format) {
@@ -720,26 +733,25 @@ void MapTools::header() {
         ImGui::EndPopup();
     }
     ImGui::SameLine();
-    toggle("Follow", Icon::Follow, settings_.follow, "Follow terrain  B: moved objects keep their height above it");
+    toggle("Follow", Icon::Follow, settings_.follow, "Follow terrain");
     ImGui::SameLine();
-    toggle("Grid", Icon::Grid, settings_.grid, "Show grid  Shift+G");
+    toggle("Grid", Icon::Grid, settings_.grid, "Show grid");
 }
 
 void MapTools::shelf(const std::function<void()>& add_marker, float size) {
     // One of the column is on: what a click in the picture does.
-    const bool mode = sculpting_ || area_.drawing() || placing() || settings_.measuring;
+    const bool mode = sculpting_ || road_.active() || area_.drawing() || placing() || settings_.measuring;
     if (transform_shelf(settings_.tool, size, !mode) && mode) {
         cancel();
         area_.cancel();
         settings_.measuring = false;
     }
     ImGui::Dummy(ImVec2(size, size * 0.2f));
-    const bool road = area_.drawn_kind() == model::MapEntityKind::Street;
-    if (icon_button("Add", Icon::Add, placing() || (area_.drawing() && !road), size)) {
+    if (icon_button("Add", Icon::Add, placing() || area_.drawing(), size)) {
         ImGui::OpenPopup("add_area");
     }
     ui_mark("tool.Add");
-    tip("Add a trigger, virtual object, path... Click points; Enter closes the shape");
+    tip("Add");
     if (icon_button("Terrain", Icon::Terrain, sculpting_, size)) {
         const bool start = !sculpting_;
         cancel();
@@ -748,22 +760,21 @@ void MapTools::shelf(const std::function<void()>& add_marker, float size) {
         sculpting_ = start;
     }
     ui_mark("tool.Terrain");
-    tip("Terrain: sculpt or paint the ground");
-    if (icon_button("Road", Icon::Road, road, size)) {
-        road ? area_.cancel() : void(run(Action::DrawStreet));
+    tip("Terrain");
+    if (icon_button("Road", Icon::Road, road_.active(), size)) {
+        run(Action::Roads);
     }
     ui_mark("tool.Road");
-    tip("Road: draw a street, then shape it in Properties  Shift+F7");
+    tip("Roads");
     ImGui::Dummy(ImVec2(size, size * 0.2f));
     if (icon_button("Measure", Icon::Measure, settings_.measuring, size)) {
         run(Action::Measure);
     }
     ui_mark("tool.Measure");
-    tip("Measure  M: click points; Backspace takes the last back");
+    tip("Measure");
     if (ImGui::BeginPopup("add_area")) {
         if (ImGui::MenuItem("Position marker", nullptr, false, bool(add_marker))) add_marker();
         ui_mark("tool.add.Position marker");
-        tip("Click the terrain to place a position marker");
         ImGui::Separator();
         for (const DrawAction& a : kDrawActions) {
             const editor::EntityKindInfo* info = editor::entity_info(a.kind);
@@ -807,6 +818,17 @@ bool MapTools::run(Action action) {
     if (modal_ || area_.grabbing()) {
         return true;
     }
+    if (road_.active() && (road_.dragging() || road_.run(action))) {
+        return true;
+    }
+    if (action == Action::Roads) {
+        const bool start = !road_.active();
+        cancel();
+        area_.cancel();
+        settings_.measuring = false;
+        if (start) road_.start();
+        return true;
+    }
     for (const DrawAction& a : kDrawActions) {
         if (a.action == action) {
             if (drawable(a.kind)) {
@@ -830,7 +852,7 @@ bool MapTools::run(Action action) {
         }
     }
     if (transform_action(action, settings_.tool, settings_.local)) {
-        if (sculpting_) cancel();
+        if (sculpting_ || road_.active()) cancel();
         return true;
     }
     // The brush does not touch the selection: keys that would change it do nothing.
@@ -1037,6 +1059,10 @@ void MapTools::keys(float dt) {
         }
         return;
     }
+    if (road_.active()) {
+        road_.keys();
+        return;
+    }
     if (area_.busy()) {
         if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
             area_.cancel();
@@ -1241,7 +1267,8 @@ void MapTools::draw(ImDrawList& draw, Vec2 from, Vec2 size) {
         }
     }
     landscape_overlay(draw, from, view);
-    if (sculpting_) {
+    if (road_.active()) road_.draw(draw, from, size);
+    if (sculpting_ || road_.active()) {
         draw.PopClipRect();
         return;
     }

@@ -1,6 +1,7 @@
 // The native map's files. Layout: docs/formats/native-map.md.
 
 #include "oe/codec/native/map.hpp"
+#include "oe/codec/native/roads.hpp"
 
 #include "oe/core/parallel.hpp"
 
@@ -31,6 +32,8 @@ using model::PropertyNode;
 constexpr std::uint32_t kMaxTerrainSide = 4097;
 constexpr std::uint32_t kMaxFloorChunks = 128; // along each side
 constexpr std::size_t kMaxFloorTiles = 4096;
+
+constexpr const char* kRoadsFile = "network/roads.toml";
 
 constexpr const char* kObjectKinds[] = {"object", "house", "vehicle", "person", "open_house"};
 
@@ -1073,7 +1076,8 @@ std::optional<HeightCode> height_code(std::span<const float> heights) {
 }
 
 bool is_map_file(std::string_view path) {
-    if (path == kMapFile || path == "cells.png" || path == "minimap.png" || path == "floor/floor.toml") {
+    if (path == kMapFile || path == "cells.png" || path == "minimap.png" || path == "floor/floor.toml" ||
+        path == kRoadsFile) {
         return true;
     }
     if (path.starts_with("floor/tile_") && path.ends_with(".dds")) {
@@ -1145,6 +1149,13 @@ std::size_t change_references(model::Map& map,
         if (e.mesh) {
             for (auto& m : e.mesh->materials) {
                 one(m.texture);
+            }
+        }
+    }
+    for (auto& node : map.roads.nodes) {
+        for (auto* list : {&node.gate.cars, &node.gate.buses, &node.gate.people}) {
+            for (auto& s : *list) {
+                one(s.prototype);
             }
         }
     }
@@ -1348,6 +1359,11 @@ Result<FileSet> write_map(const NativeMap& native) {
         Table table = file_table(std::string("map.") + file->name);
         put(table, file->name, Value(std::move(list)));
         add_file(out, native, file->path, std::move(table));
+    }
+    if (!map.roads.empty()) {
+        Table table = file_table("map.roads");
+        put_roads(table, map.roads);
+        add_file(out, native, kRoadsFile, std::move(table));
     }
     for (auto& [c, contents] : chunks) {
         Table table = file_table("map.chunk");
@@ -1676,6 +1692,18 @@ Result<NativeMap> read_map(const FileSet& files) {
         }
     }
 
+    if (const auto table = open_file(files, kRoadsFile, "map.roads", problem)) {
+        auto roads = roads_from(*table);
+        if (!roads) {
+            return make_error(std::string(kRoadsFile) + ": " + roads.error().message);
+        }
+        map.roads = std::move(*roads);
+        Fields f(*table, problem, kRoadsFile);
+        for (const char* key : {"schema", "kind", "left_hand", "node", "segment"}) {
+            f.take(key);
+        }
+        keep_file(kRoadsFile, f);
+    }
     if (const auto table = open_file(files, "floor/floor.toml", "map.floor", problem)) {
         Fields f(*table, problem, "floor/floor.toml");
         auto floor = parse_floor(f, problem, [&](std::size_t i) -> Result<model::Texture> {

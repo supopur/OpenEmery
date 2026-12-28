@@ -119,6 +119,10 @@ class MapEdit {
     bool edit_settings(const std::function<void(MapSettings&)>& change, const std::string& label,
                        std::uint64_t gesture = 0);
 
+    // `change` alters the roads; the same steps as edit_settings.
+    bool edit_roads(const std::function<void(model::RoadNetwork&)>& change, const std::string& label,
+                    std::uint64_t gesture = 0);
+
     // The map picture: a PNG of 256 x 256, or empty to remove it. One step.
     bool set_picture(Bytes png, const std::string& label);
 

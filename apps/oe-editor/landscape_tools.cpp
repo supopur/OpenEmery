@@ -147,7 +147,6 @@ bool MapTools::terrain_panel(const editor::AssetIndex* assets) {
         }
         if (brush_.mode == Sculpt::Noise) ImGui::InputScalar(prop("Seed"), ImGuiDataType_U32, &brush_.seed);
         const bool mask = section("Limits", false);
-        tip("Only ground within these elevations and slopes changes");
         if (mask) {
             height_slider("From", brush_.minimum);
             height_slider("To", brush_.maximum);
@@ -388,11 +387,11 @@ bool MapTools::road_panel(editor::ElementId id, const editor::AssetIndex* assets
             }, label);
             area_.clear_vertices();
         };
-        switch (button_row({{"Round bends", "Turn corners into curves", "road.round"},
-                            {"Subdivide", "More points along the road"},
-                            {"Straighten", "One line from end to end"},
-                            {"Drape", "Follow the ground"},
-                            {"Even grade", "One slope from end to end"}})) {
+        switch (button_row({{"Round bends", nullptr, "road.round"},
+                            {"Subdivide"},
+                            {"Straighten"},
+                            {"Drape"},
+                            {"Even grade"}})) {
         case 0: shape("Round bends", Shape::Round); break;
         case 1: shape("Subdivide", Shape::Subdivide); break;
         case 2: shape("Straighten", Shape::Straighten); break;

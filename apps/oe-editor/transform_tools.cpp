@@ -71,9 +71,9 @@ bool transform_shelf(Tool& selected, float size, bool active) {
         tip(about);
     };
     tool("Select", Icon::Select, Tool::Select, "Select  Q");
-    tool("Move", Icon::Move, Tool::Move, "Move  W, or G to grab at once");
-    tool("Rotate", Icon::Rotate, Tool::Rotate, "Rotate  E, or R to rotate at once");
-    tool("Scale", Icon::Scale, Tool::Scale, "Scale  S scales at once");
+    tool("Move", Icon::Move, Tool::Move, "Move  W");
+    tool("Rotate", Icon::Rotate, Tool::Rotate, "Rotate  E");
+    tool("Scale", Icon::Scale, Tool::Scale, "Scale  S");
     return pressed;
 }
 
@@ -84,7 +84,7 @@ void space_combo(bool& local) {
         local = value != 0;
     }
     ui_mark("tool.Local");
-    tip("Axes of the world or of the object (Comma)");
+    tip("Axes");
 }
 
 void draw_world_line(ImDrawList& draw, Vec2 from, const editor::PickView& view, const std::vector<Vec3>& points,

@@ -29,11 +29,11 @@ struct Type {
     const char* hint;
 };
 constexpr Type kTypes[] = {
-    {PrototypeKind::Object, "Object", "Props, furniture, trees, equipment: anything that stands there"},
-    {PrototypeKind::Vehicle, "Vehicle", "Cars, fire engines, helicopters, boats"},
-    {PrototypeKind::Person, "Person", "Civilians, rescuers, gangsters, animals"},
-    {PrototypeKind::House, "House", "A building seen from outside"},
-    {PrototypeKind::OpenHouse, "Open house", "A building with rooms to walk into"}};
+    {PrototypeKind::Object, "Object", ""},
+    {PrototypeKind::Vehicle, "Vehicle", ""},
+    {PrototypeKind::Person, "Person", ""},
+    {PrototypeKind::House, "House", "Exterior only"},
+    {PrototypeKind::OpenHouse, "Open house", "Walkable interior"}};
 
 PrototypeKind kind_of_path(std::string_view path) {
     return editor::prototype_kind(model::PropertyNode{}, path);
@@ -343,17 +343,15 @@ NewPrototypeDialog::Outcome NewPrototypeDialog::draw(Workspace& workspace, drive
     if (choice("Copy", start_ == PrototypeStart::Copy)) {
         start_ = PrototypeStart::Copy;
     }
-    tip("Take everything of an existing one, then change what you like");
     ImGui::SameLine();
     if (choice("Variant", start_ == PrototypeStart::Variant)) {
         start_ = PrototypeStart::Variant;
     }
-    tip("Stores only your changes: later changes of the original reach it too");
+    tip("Linked copy");
     ImGui::SameLine();
     if (choice("A model", start_ == PrototypeStart::Model)) {
         start_ = PrototypeStart::Model;
     }
-    tip("Settings that work, around a 3D model of your choice. Vehicles get no wheels or doors yet.");
     ImGui::Separator();
 
     const float footer = ImGui::GetFrameHeightWithSpacing() * 2 + ImGui::GetStyle().ItemSpacing.y;
@@ -376,7 +374,7 @@ NewPrototypeDialog::Outcome NewPrototypeDialog::draw(Workspace& workspace, drive
                 renderer.choose_file({}, "glTF binary", "glb");
             }
             ImGui::EndDisabled();
-            tip("Copy your own model into the mod's Models folder");
+            tip("Import model");
         }
         if (index_) {
             from_model ? asset_list(workspace, models_, model_, 0, false)

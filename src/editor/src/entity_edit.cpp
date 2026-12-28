@@ -25,32 +25,31 @@ constexpr float kUnit = kUnitsPerMetre;
 
 const EntityKindInfo kKinds[] = {
     {K::Trigger, "Trigger", "Triggers", EntityShape::Polygon, "F3",
-     "A polygon with a height that scripts react to when objects, vehicles or persons enter it.", 3},
+     "Script area", 3},
     {K::VirtualObject, "Virtual object", "Virtual objects", EntityShape::Polygon, "F5",
-     "A polygon with a height and a terrain type (deep water, shallow water, blocked...) that decides "
-     "which units may enter it and how fast.",
+     "Terrain area",
      3},
-    {K::Liquid, "Liquid", "Liquids", EntityShape::Polygon, "F4", "A body of water: a polygon with a water material.",
+    {K::Liquid, "Liquid", "Liquids", EntityShape::Polygon, "F4", "Water",
      3},
     {K::Sound, "Ambient sound", "Ambient sounds", EntityShape::Polygon, "Shift+F5",
-     "A polygon whose sound plays in the background while the camera is over it.", 3},
+     "Sound area", 3},
     {K::DetailPolygon, "Detail polygon", "Detail polygons", EntityShape::Polygon, "Shift+F4",
-     "A texture laid over the terrain inside an outline (paths, mud, markings).", 3},
+     "Ground texture", 3},
     {K::StoppingPoint, "Stopping point", "Stopping points", EntityShape::Polygon, "Shift+F8",
-     "Where buses, taxis and cars halt; people who use them get in and out here.", 3},
-    {K::Path, "Path", "Paths", EntityShape::Line, "F7", "A route for civilians and civilian cars.", 2},
+     "Vehicle stop", 3},
+    {K::Path, "Path", "Paths", EntityShape::Line, "F7", "Civilian route", 2},
     {K::Street, "Street", "Streets", EntityShape::Line, "Shift+F7",
-     "A road for the route finder of the emergency vehicles (car streets or water streets).", 2},
+     "Driving route", 2},
     {K::SpawnPoint, "Spawn point", "Spawn points", EntityShape::Point, "F9",
-     "Puts people or vehicles on a path at fixed intervals.", 1},
+     "Traffic source", 1},
     {K::WaitingPoint, "Waiting point", "Waiting points", EntityShape::Point, "Shift+F3",
-     "Where walkers on a path stop for a while; also a landing stage for boats.", 1},
+     "Walker stop", 1},
     {K::FireObject, "Burning object", "Burning objects", EntityShape::Point, "F6",
-     "A fire source placed freely on the map, with a radius it radiates and burns in.", 1},
+     "Fire source", 1},
     {K::Decal, "Decal", "Decals", EntityShape::Point, "",
-     "A texture laid flat on the terrain (street marks, manhole covers).", 1},
+     "Flat texture", 1},
     {K::Volume, "Bridge point", "Bridge points", EntityShape::Line, "",
-     "Where the bridge-laying vehicle may lay a bridge: click one bank, then the other.", 2, 2},
+     "Bridge site", 2, 2},
 };
 
 const std::vector<Vec3> kNoPoints;
@@ -981,7 +980,7 @@ EntityField flag_field(const char* id, const char* label, const char* tip, const
 
 EntityField name_field() {
     return text_field(
-        "name", "Name", "What scripts and the outliner call it.", [](const MapEntity& e) { return e.name; },
+        "name", "Name", "", [](const MapEntity& e) { return e.name; },
         [](MapEntity& e, const std::string& v) { e.name = v; });
 }
 
@@ -994,7 +993,7 @@ EntityField reference_field(const char* id, const char* label, const char* tip) 
 // A height in the file's units, shown in metres.
 EntityField height_field() {
     return number_field(
-        "height", "Height", "How high it reaches above its lowest corner, in metres.", FieldType::Number, 0, 500,
+        "height", "Height", "In metres", FieldType::Number, 0, 500,
         [](const MapEntity& e) { return static_cast<double>(get_f(e, "height", 0)) / kUnit; },
         [](MapEntity& e, double v) { put_f(e, "height", static_cast<float>(v * kUnit)); });
 }
@@ -1004,72 +1003,65 @@ std::vector<EntityField> make_fields(MapEntityKind kind) {
     out.push_back(name_field());
     switch (kind) {
     case K::Trigger:
-        out.push_back(reference_field("target", "Target", "Only what has this name sets it off; empty for any."));
+        out.push_back(reference_field("target", "Target", ""));
         out.push_back(height_field());
         out.push_back(number_field(
-            "flags", "Flags", "Which kinds of things set it off (a bit set). Its bits are not decoded yet: maps have 48 or 12.",
+            "flags", "Flags", "Bit mask",
             FieldType::Count, 0, 65535, [](const MapEntity& e) { return static_cast<double>(get_i(e, "flags", 0)); },
             [](MapEntity& e, double v) { put_i(e, "flags", static_cast<std::int32_t>(v)); }));
         break;
     case K::VirtualObject:
         out.push_back(reference_field("terrain", "Terrain type",
-                                      "The terrain type from Specs/terrain.xml (Deep Water, Shallow Water...): decides "
-                                      "which units may enter and how fast."));
+                                      "Movement rules"));
         out.push_back(height_field());
         break;
     case K::Path:
-        out.push_back(choice_field("mode", "Followed", "How it is walked or driven. Forward and backward once, and the "
-                                   "object is deleted at the end; loop and ping-pong forever.",
+        out.push_back(choice_field("mode", "Followed", "",
                                    {"Forward", "Backward", "Loop", "Ping-pong"},
                                    [](const MapEntity& e) { return static_cast<double>(std::min<std::uint32_t>(e.path_mode, 3)); },
                                    [](MapEntity& e, double v) { e.path_mode = static_cast<std::uint32_t>(v); }));
         break;
     case K::Street:
         out.push_back(number_field(
-            "width", "Width", "The lane width the route finder uses, in metres (the stored value; the engine takes "
-            "twice it as the half width, docs/formats/e4m.md).",
+            "width", "Width", "Lane width",
             FieldType::Number, 0.1, 20,
             [](const MapEntity& e) { return e.widths.empty() ? 0.0 : static_cast<double>(e.widths.front()) / kUnit; },
             [](MapEntity& e, double v) { std::fill(e.widths.begin(), e.widths.end(), static_cast<float>(v * kUnit)); }));
-        out.push_back(flag_field("water", "Water street", "For boats instead of cars. Saved by the editor; the original's byte is "
-                                 "not decoded yet.",
+        out.push_back(flag_field("water", "Water street", "For boats",
                                  "oe_water"));
         break;
     case K::SpawnPoint:
-        out.push_back(reference_field("path", "Path", "The path what it spawns follows."));
-        out.push_back(choice_field("kind", "Spawns", "People or vehicles.", {"Persons", "Vehicles"},
+        out.push_back(reference_field("path", "Path", ""));
+        out.push_back(choice_field("kind", "Spawns", "", {"Persons", "Vehicles"},
                                    [](const MapEntity& e) { return e.spawn.kind == 1 ? 1.0 : 0.0; },
                                    [](MapEntity& e, double v) { e.spawn.kind = static_cast<std::uint32_t>(v); }));
-        out.push_back(number_field("interval", "Interval", "Seconds between spawns.", FieldType::Number, 0, 100000,
+        out.push_back(number_field("interval", "Interval", "In seconds", FieldType::Number, 0, 100000,
                                    [](const MapEntity& e) { return static_cast<double>(e.spawn.interval); },
                                    [](MapEntity& e, double v) { e.spawn.interval = static_cast<float>(v); }));
-        out.push_back(extra_number_field("variance", "Variance", "Random seconds added to the interval. Saved by the editor; "
-                                         "the original's bytes are not decoded yet.", "oe_variance", 0, 100000));
-        out.push_back(number_field("speed", "Speed", "Speed of what spawns (6 for cars, 1.7 to 2 for persons).", FieldType::Number,
+        out.push_back(extra_number_field("variance", "Variance", "Random seconds", "oe_variance", 0, 100000));
+        out.push_back(number_field("speed", "Speed", "", FieldType::Number,
                                    0, 100, [](const MapEntity& e) { return static_cast<double>(e.spawn.speed); },
                                    [](MapEntity& e, double v) { e.spawn.speed = static_cast<float>(v); }));
-        out.push_back(number_field("limit", "Most alive", "Perhaps the most of its objects alive at once (not confirmed; 5 in most maps).", FieldType::Count,
+        out.push_back(number_field("limit", "Most alive", "Object limit", FieldType::Count,
                                    0, 1000, [](const MapEntity& e) { return static_cast<double>(e.spawn.limit); },
                                    [](MapEntity& e, double v) { e.spawn.limit = static_cast<float>(v); }));
         {
-            EntityField on = number_field("active", "Enabled at start", "Spawns from the start; off waits for a script.",
+            EntityField on = number_field("active", "Enabled at start", "",
                                           FieldType::Flag, 0, 1, [](const MapEntity& e) { return e.spawn.active ? 1.0 : 0.0; },
                                           [](MapEntity& e, double v) { e.spawn.active = static_cast<std::uint8_t>(v != 0 ? 1 : 0); });
             out.push_back(std::move(on));
         }
-        out.push_back(flag_field("on_path", "On the path", "Spawn on the path instead of at the point. Saved by the editor; "
-                                 "the original's byte is not decoded yet.", "oe_on_path"));
-        out.push_back(text_field("escape", "Escape path", "Where what it spawns runs to when scared. Saved by the editor.",
+        out.push_back(flag_field("on_path", "On the path", "", "oe_on_path"));
+        out.push_back(text_field("escape", "Escape path", "Panic route",
                                  [](const MapEntity& e) { return e.extra.get_string("oe_escape").value_or(""); },
                                  [](MapEntity& e, const std::string& v) { e.extra.set("oe_escape", v); }));
-        out.push_back(extra_number_field("behaviour", "Behaviour", "The civilians' behaviour type. Saved by the editor; the "
-                                         "original's values are not known.", "oe_behaviour", 0, 255, FieldType::Count));
-        out.push_back(text_field("choices", "What it makes", "Prototypes with a weight each: path.e4p=2; other.e4p=1",
+        out.push_back(extra_number_field("behaviour", "Behaviour", "", "oe_behaviour", 0, 255, FieldType::Count));
+        out.push_back(text_field("choices", "What it makes", "Weighted prototypes",
                                  [](const MapEntity& e) { return spawns_text(e.spawns); },
                                  [](MapEntity& e, const std::string& v) { e.spawns = parse_spawns(v); }));
         break;
     case K::WaitingPoint:
-        out.push_back(choice_field("type", "Type", "Civil wait, or where the boat trailer or the fire boat lands.",
+        out.push_back(choice_field("type", "Type", "",
                                    {"Civil wait", "Boat trailer landing", "Fire boat landing"},
                                    [](const MapEntity& e) {
                                        const int t = e.waiting ? e.waiting->type : 0;
@@ -1080,14 +1072,14 @@ std::vector<EntityField> make_fields(MapEntityKind kind) {
                                            e.waiting->type = static_cast<std::uint8_t>(v == 1 ? 6 : v == 2 ? 7 : 0);
                                        }
                                    }));
-        out.push_back(number_field("radius", "Size", "The zone's radius in metres (about 6 for a landing stage).", FieldType::Number,
+        out.push_back(number_field("radius", "Size", "Radius", FieldType::Number,
                                    0, 100, [](const MapEntity& e) { return e.waiting ? e.waiting->radius / kUnit : 0.0; },
                                    [](MapEntity& e, double v) {
                                        if (e.waiting) {
                                            e.waiting->radius = static_cast<float>(v * kUnit);
                                        }
                                    }));
-        out.push_back(number_field("look", "Looks to", "The way it faces, degrees from east, counter-clockwise (towards the water for a landing stage).",
+        out.push_back(number_field("look", "Looks to", "In degrees",
                                    FieldType::Number, -180, 180,
                                    [](const MapEntity& e) {
                                        return e.waiting ? std::atan2(e.waiting->direction.y, e.waiting->direction.x) * 180.0 / std::numbers::pi : 0.0;
@@ -1099,26 +1091,22 @@ std::vector<EntityField> make_fields(MapEntityKind kind) {
                                                                    e.waiting->direction.z};
                                        }
                                    }));
-        out.push_back(extra_number_field("probability", "Probability", "Percent: how likely a walker stops. Saved by the editor; "
-                                         "the original's bytes are not decoded yet.", "oe_probability", 0, 100));
-        out.push_back(extra_number_field("duration", "Wait", "Seconds a walker waits. Saved by the editor.", "oe_duration", 0, 3600));
-        out.push_back(extra_number_field("variance", "Variance", "Random seconds added to the wait. Saved by the editor.",
+        out.push_back(extra_number_field("probability", "Probability", "In percent", "oe_probability", 0, 100));
+        out.push_back(extra_number_field("duration", "Wait", "In seconds", "oe_duration", 0, 3600));
+        out.push_back(extra_number_field("variance", "Variance", "Random seconds",
                                          "oe_variance", 0, 3600));
         break;
     case K::StoppingPoint:
-        out.push_back(reference_field("target", "Target", "What stops here (a bus line or a name)."));
-        out.push_back(choice_field("stop_type", "Type", "Bus stop or taxi stand. Saved by the editor; the original's byte is "
-                                   "not decoded yet.", {"Bus stop", "Taxi stand"},
+        out.push_back(reference_field("target", "Target", ""));
+        out.push_back(choice_field("stop_type", "Type", "", {"Bus stop", "Taxi stand"},
                                    [](const MapEntity& e) { return static_cast<double>(get_i(e, "oe_type", 0)); },
                                    [](MapEntity& e, double v) { put_i(e, "oe_type", static_cast<std::int32_t>(v)); }));
         break;
     case K::Liquid:
         out.push_back(reference_field("effect", "Effect",
-                                      "The water's look: Liquid0 to Liquid8 for lakes and sea, River0, River2 and River4 for "
-                                      "flowing water (the effects of shader.vsf)."));
+                                      ""));
         out.push_back(number_field(
-            "level", "Level", "Sets every point to this height above the sea, in metres. Streams may slope: move "
-            "the points one by one then.", FieldType::Number, -2000, 2000,
+            "level", "Level", "Water height", FieldType::Number, -2000, 2000,
             [](const MapEntity& e) {
                 if (!e.area || e.area->points.empty()) {
                     return 0.0;
@@ -1138,12 +1126,11 @@ std::vector<EntityField> make_fields(MapEntityKind kind) {
             }));
         break;
     case K::Sound:
-        out.push_back(reference_field("sound", "Sound", "The file of the background sound, such as Wind01.wav; it loops "
-                                      "while the camera is inside."));
+        out.push_back(reference_field("sound", "Sound", ""));
         break;
     case K::DetailPolygon:
         out.push_back(text_field(
-            "texture", "Texture", "A file in Textures/Detailpoly of the game or the mod, such as dp_asphalt_2.dds.",
+            "texture", "Texture", "",
             [](const MapEntity& e) { return e.mesh && !e.mesh->materials.empty() ? e.mesh->materials[0].texture : std::string(); },
             [](MapEntity& e, const std::string& v) {
                 if (!e.mesh) {
@@ -1155,13 +1142,13 @@ std::vector<EntityField> make_fields(MapEntityKind kind) {
                 e.mesh->materials[0].texture = v;
             }));
         out.push_back(number_field(
-            "repeat", "Repeat", "How many times the texture repeats over 2048 units (about 41 m). Typical: 4 to 12.",
+            "repeat", "Repeat", "",
             FieldType::Number, 0.1, 100, [](const MapEntity& e) { return static_cast<double>(float_of(e, "b20", kDetailRepeatAt, 1)); },
             [](MapEntity& e, double v) { patch_floats(e, "b20", 20, {{kDetailRepeatAt, static_cast<float>(v)}}); }));
         break;
     case K::Decal:
         out.push_back(text_field(
-            "texture", "Texture", "A .dds of Textures/Decals, written as in the original: mod:/Textures/Decals/...",
+            "texture", "Texture", "",
             [](const MapEntity& e) { return e.mesh && !e.mesh->materials.empty() ? e.mesh->materials[0].texture : std::string(); },
             [](MapEntity& e, const std::string& v) {
                 if (!e.mesh) {
@@ -1176,8 +1163,7 @@ std::vector<EntityField> make_fields(MapEntityKind kind) {
             const char* key = wide ? "oe_width" : "oe_height";
             out.push_back(number_field(
                 wide ? "width" : "length", wide ? "Width" : "Length",
-                "The size on the ground in metres. Setting it lays a new flat surface over the terrain, which "
-                "replaces the original's triangles.",
+                "In metres",
                 FieldType::Number, 0.1, 200,
                 [key, wide](const MapEntity& e) {
                     if (e.extra.find(key)) {
@@ -1198,7 +1184,7 @@ std::vector<EntityField> make_fields(MapEntityKind kind) {
                 }));
         }
         out.push_back(number_field(
-            "angle", "Angle", "Turns it, in degrees. Needs the size set once to take effect on a decal of the original.",
+            "angle", "Angle", "In degrees",
             FieldType::Number, -360, 360,
             [](const MapEntity& e) { return static_cast<double>(decal_angle(e) * kDegreesPerRadian); },
             [](MapEntity& e, double v) {
@@ -1210,10 +1196,9 @@ std::vector<EntityField> make_fields(MapEntityKind kind) {
             }));
         break;
     case K::FireObject:
-        out.push_back(reference_field("material", "Material", "The fire material, such as kazonka8 or burningobject03a "
-                                      "(Data/Specs/firematerials)."));
+        out.push_back(reference_field("material", "Material", ""));
         out.push_back(number_field(
-            "inner", "Flame radius", "How wide the fire is, in metres.", FieldType::Number, 0, 100,
+            "inner", "Flame radius", "In metres", FieldType::Number, 0, 100,
             [](const MapEntity& e) { return static_cast<double>(float_of(e, "b48", 40, 0)) / kUnit; },
             [](MapEntity& e, double v) {
                 patch_floats(e, "b48", 48, {{40, static_cast<float>(v * kUnit)}});
@@ -1223,7 +1208,7 @@ std::vector<EntityField> make_fields(MapEntityKind kind) {
                 }
             }));
         out.push_back(number_field(
-            "outer", "Spread radius", "How far it spreads to what burns near it, in metres.", FieldType::Number, 0, 200,
+            "outer", "Spread radius", "In metres", FieldType::Number, 0, 200,
             [](const MapEntity& e) { return static_cast<double>(float_of(e, "b48", 44, 0)) / kUnit; },
             [](MapEntity& e, double v) {
                 patch_floats(e, "b48", 48, {{44, static_cast<float>(v * kUnit)}});

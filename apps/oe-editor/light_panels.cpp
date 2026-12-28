@@ -71,7 +71,7 @@ bool optional_field(const char* label, std::optional<T>& value, T initial, Field
     bool set = value.has_value();
     prop(label);
     bool changed = ImGui::Checkbox("##set", &set);
-    tip("Off: the default");
+    tip("Override default");
     if (changed) {
         value = set ? std::optional<T>(initial) : std::nullopt;
     }
@@ -300,7 +300,7 @@ void LightTools::outliner(const std::function<void()>& marker_group) {
         }
     }
     ui_mark("lights.patterns");
-    tip("Replace lights, patterns and groups by stage patterns made from the blue and special lamps. Beacons stay.");
+    tip("Replaces patterns");
     ImGui::EndDisabled();
     ImGui::SetNextItemWidth(-1);
     ImGui::InputTextWithHint("##search", "Search", search_.data(), search_.size());
@@ -453,7 +453,7 @@ void LightTools::list_rows() {
             }
             ImGui::EndCombo();
         }
-        tip("What \"Add\" places");
+        tip("New light");
         for (const model::Beacon& b : setup().beacons) {
             if (wanted(b.id)) {
                 row({Kind::Beacon, b.id}, b.id, "row.beacon." + b.id, "", true);
@@ -580,9 +580,9 @@ void LightTools::selection_fields() {
     if (!lamp_ids.empty()) {
         ImGui::TextDisabled("%zu lamps", lamp_ids.size());
         const int pressed = button_row(
-            {{"Use in patterns", "Lets groups and patterns switch them; they keep looking the same",
+            {{"Use in patterns", nullptr,
               "selection.take_over"},
-             {"Delete", "Take them out (X, Delete or Backspace)", "selection.delete_lamps", true, true}});
+             {"Delete", nullptr, "selection.delete_lamps", true, true}});
         if (pressed == 0) {
             std::vector<model::Light> these;
             for (const std::uint32_t id : lamp_ids) {
@@ -621,9 +621,9 @@ bool LightTools::selection_buttons(const char* mark) {
     const std::string name(mark);
     const std::string copy = name + ".duplicate", mirror = name + ".mirror", remove = name + ".remove";
     const int pressed =
-        button_row({{"Duplicate", "A copy beside it (Ctrl+D). Shift+D: and grab it", copy.c_str()},
-                    {"Mirror", "A copy on the other side (Ctrl+Shift+D)", mirror.c_str()},
-                    {"Delete", "Remove (X, Delete or Backspace)", remove.c_str(), true, true}});
+        button_row({{"Duplicate", nullptr, copy.c_str()},
+                    {"Mirror", nullptr, mirror.c_str()},
+                    {"Delete", nullptr, remove.c_str(), true, true}});
     if (pressed < 0) {
         return false;
     }
@@ -680,7 +680,7 @@ void LightTools::shared_fields(const std::vector<std::string>& ids) {
                     write(decltype(std::optional(initial))());
                 }
             }
-            tip("Off: the default");
+            tip("Override default");
             ImGui::SameLine();
         }
         if (set != 0) {
@@ -782,7 +782,7 @@ void LightTools::shared_fields(const std::vector<std::string>& ids) {
         [](const char* label, float& v, bool mixed) {
             return ImGui::DragFloat(prop(label), &v, 0.5f, 2, 89, mixed ? "mixed" : "%.0f deg");
         });
-    tip("Half angle of a spot");
+    tip("Half angle");
 
     if (lights.empty()) {
         return;
@@ -820,8 +820,8 @@ void LightTools::shared_fields(const std::vector<std::string>& ids) {
         }
         tip(about);
     };
-    seconds("Rise", &model::SetupLight::rise, "How long it takes to light up");
-    seconds("Fall", &model::SetupLight::fall, "How long it takes to go out");
+    seconds("Rise", &model::SetupLight::rise, "");
+    seconds("Fall", &model::SetupLight::fall, "");
 }
 
 void LightTools::membership_fields(const std::vector<std::string>& ids) {
@@ -898,7 +898,7 @@ void LightTools::lamp_fields() {
         ImGui::EndCombo();
     }
     ui_mark("lamp.group");
-    tip("What turns it on: the vehicle's switches, or the clock");
+    tip("Switched by");
     if (lamp.group == model::LightGroup::Standard) {
         int schedule = static_cast<int>(lamp.schedule);
         if (ImGui::Combo(prop("When"), &schedule, "Always\0Night\0Random night\0")) {
@@ -911,7 +911,6 @@ void LightTools::lamp_fields() {
         set_position(position, field_gesture());
     }
     ui_mark("lamp.position");
-    tip("Moves the corona, the lit polygons and the glow");
     float hz = lamp.flash.rate_hz;
     if (ImGui::DragFloat(prop("Flash"), &hz, 0.05f, 0, 20, "%.2f Hz")) {
         change([&](model::Light& l) { l.flash.rate_hz = hz; }, "Change lamp");
@@ -934,7 +933,7 @@ void LightTools::lamp_fields() {
         remove_after_ = true;
     }
     if (!taken(id)) {
-        if (wide_button("Use in patterns", "Lets groups and patterns switch it; it keeps looking the same",
+        if (wide_button("Use in patterns", nullptr,
                         "lamp.take_over")) {
             take_over_lamp(id);
         }
@@ -946,7 +945,7 @@ void LightTools::lamp_fields() {
             if (ImGui::Button("Back")) {
                 select(Kind::Light, l.id);
             }
-            tip(("To the light " + l.id).c_str());
+            tip("Open light");
             break;
         }
     }
@@ -1012,7 +1011,7 @@ void LightTools::surface_fields(std::size_t i) {
         }
         ImGui::Unindent();
     }
-    if (wide_button("Add polygon", "Click its corners on the model, then Enter or right click",
+    if (wide_button("Add polygon", nullptr,
                     "light.add_polygon")) {
         placing_ = Placing::Polygon;
         points_.clear();
@@ -1037,7 +1036,7 @@ void LightTools::surface_fields(std::size_t i) {
         ImGui::Unindent();
     } else {
         if (wide_button(quad ? "Edit##quad" : "Add glow",
-                        quad ? "The lamp has its own glow: edit a copy of it" : "Light on the ground under it",
+                        quad ? "" : "Ground light",
                         "light.add_quad")) {
             add_quad(i);
             return;
@@ -1054,7 +1053,7 @@ void LightTools::surface_fields(std::size_t i) {
 void LightTools::setup_fields() {
     editor::LightSettings next{setup().sync, setup().blue_switch, setup().hidden};
     bool changed = ImGui::Checkbox(prop("Synced"), &next.sync);
-    tip("Patterns run from the world clock: all synced vehicles flash together");
+    tip("World clock");
     ImGui::SeparatorText("Blue switch");
     changed = group_checkboxes(next.blue_switch) || changed;
     if (setup().groups.empty()) {
@@ -1084,8 +1083,7 @@ void LightTools::property_fields() {
         const bool typed = variant_[0] != '\0';
         ImGui::InputTextWithHint(prop("Variant", button_width("Create") + ImGui::GetStyle().ItemSpacing.x), "New name",
                                  variant_.data(), variant_.size());
-        tip("A new prototype next to this one that extends it: it holds only what you change in it, so a "
-            "later change here reaches it too. Save this prototype first.");
+        tip("Save first");
         ImGui::SameLine();
         ImGui::BeginDisabled(!typed);
         const bool create = ImGui::Button("Create");
@@ -1184,7 +1182,7 @@ void LightTools::property_fields() {
                                 if (ImGui::SmallButton("Reset")) {
                                     edit_->set_property(path, p, *original);
                                 }
-                                tip("Back to the base's value");
+                                tip("Reset");
                             }
                         }
                     }
@@ -1222,7 +1220,7 @@ void LightTools::light_fields(std::size_t i) {
         help("It takes these legacy lamps over: they flash as this light says.");
         changed = optional_field("Position", l.position, light_position(l).value_or(Vec3{}),
                                  [](const char*, Vec3& v) { return position_field(v); });
-        tip("Moves where the light comes from; the lamp's corona and polygons stay");
+        tip("Light origin");
         for (std::size_t at = 0; at < lamps().size(); ++at) {
             if (std::find(l.legacy.begin(), l.legacy.end(), lamps()[at].id) != l.legacy.end()) {
                 ImGui::PushID(static_cast<int>(at));
@@ -1257,12 +1255,11 @@ void LightTools::light_fields(std::size_t i) {
                                  did = ImGui::DragFloat(prop("Phase"), &f.phase, 0.01f, 0, 1, "%.2f") || did;
                                  did = ImGui::DragFloat(prop("Cut-off"), &f.threshold, 0.01f, 0, 1, "%.2f") || did;
                                  did = ImGui::Checkbox(prop("Full on"), &f.full) || did;
-                                 tip("Full brightness above the cut-off");
                                  ImGui::Unindent();
                                  return did;
                              }) ||
               changed;
-    tip("How it flashes in a group with no pattern row for it");
+    tip("Default flash");
     changed = optional_field("Corona", l.corona, model::Corona{"", 30},
                              [this](const char*, model::Corona& c) {
                                  bool did = ImGui::DragFloat("##size", &c.size, 0.5f, 0, 500, "%.0f");
@@ -1310,7 +1307,7 @@ void LightTools::beacon_fields(std::size_t i) {
     }
     changed = ImGui::DragFloat(prop("Speed"), &b.rpm, 1, -600, 600, "%.0f rpm") || changed;
     ui_mark("beacon.speed");
-    ImGui::SetItemTooltip("Turns a minute; negative: clockwise");
+    ImGui::SetItemTooltip("Turns/minute");
     changed = ImGui::SliderInt(prop("Beams"), &b.beams, 1, model::kMaxBeams) || changed;
     changed = ImGui::DragFloat(prop("Cone"), &b.cone, 0.25f, 2, 89, "%.0f deg") || changed;
     float metres = b.range / kMetre;
@@ -1415,12 +1412,11 @@ void LightTools::group_fields(std::size_t i) {
         remove_picked();
         return;
     }
-    tip("Delete the group; its lights stay");
+    tip("Delete group");
     bool changed = ImGui::DragInt(prop("Priority"), &g.priority, 0.1f, -100, 100);
-    tip("A light in several groups that are on follows the highest one");
+    tip("Highest wins");
     bool blue = contains(setup().blue_switch, g.name);
     const bool blue_changed = ImGui::Checkbox(prop("Blue switch"), &blue);
-    tip("The blue light switch turns this group on");
     if (blue_changed) {
         editor::LightSettings next{setup().sync, setup().blue_switch, setup().hidden};
         set_member(next.blue_switch, g.name, blue);
@@ -1436,7 +1432,7 @@ void LightTools::group_fields(std::size_t i) {
         ui_mark("member." + p.id);
     }
     const bool steady = ImGui::TreeNode("Steady lights");
-    tip("Lights of the group that no pattern row drives");
+    tip("Without pattern");
     if (steady) {
         for (const model::SetupLight& l : setup().lights) {
             bool member = contains(g.lights, l.id);
@@ -1499,7 +1495,7 @@ void LightTools::sequencer(double time) {
         edit_->set_pattern(i, p, field_gesture());
     }
     ui_mark("sequencer.bpm");
-    tip("Steps a minute");
+    tip("Steps/minute");
     same_line_if_fits(7 * em + ImGui::CalcTextSize("Steps").x);
     int steps = static_cast<int>(p.steps);
     ImGui::SetNextItemWidth(6 * em);
@@ -1533,7 +1529,7 @@ void LightTools::sequencer(double time) {
             }
         }
         ui_mark(tail ? "sequencer.tail" : "sequencer.head");
-        tip(tail ? "Brake lamps of the two sides in turn" : "Head lamps of the two sides in turn");
+        tip(tail ? "Brake lamps" : "Head lamps");
     }
 
     p = setup().patterns[i];
@@ -1664,7 +1660,7 @@ void LightTools::header() {
                 set_doors(!open);
             }
             ui_mark("preview.doors");
-            tip("Open or close every door in the preview. For one door, select it and drag Preview open.");
+            tip("All doors");
         }
     }
     // They follow the button before them, on as many lines as the viewport needs.
@@ -1678,23 +1674,23 @@ void LightTools::header() {
     };
     if (vehicle_) {
         const bool previous = show_model_;
-        box("Model", show_model_, "preview.model", "Hide the mesh to inspect the overlays in isolation");
+        box("Model", show_model_, "preview.model", "");
         if (previous != show_model_) {
             shown_tree_.reset();
             preview_revision_ = ~std::uint64_t{0};
         }
-        box("Collisions", show_collision_, "preview.collisions", "Show the collision shapes through the model");
-        box("Fire radii", show_fire_, "preview.fire", "Orange: flame radius. Yellow: heat radius.");
-        box("Part names", show_parts_, "preview.parts", "Label attached prototypes at their origins");
+        box("Collisions", show_collision_, "preview.collisions", "");
+        box("Fire radii", show_fire_, "preview.fire", "");
+        box("Part names", show_parts_, "preview.parts", "");
     }
-    box("Blue", switch_blue_, "preview.blue", "The blue light switch");
+    box("Blue", switch_blue_, "preview.blue", "Blue lights");
     box("Head", head_, "preview.head", "Headlights");
     box("Brake", brake_, "preview.brake", "Brake lights");
     box("Special", special_, "preview.special", "Special lights");
     box("Left", left_, "preview.left", "Left blinker");
     box("Right", right_, "preview.right", "Right blinker");
     box("Beacons", beacons_on_, "preview.beacons", "Rotating beacons");
-    box("Handles", handles_, "preview.handles", "Dots to pick and drag");
+    box("Handles", handles_, "preview.handles", "");
     help("Drag: box select. Ctrl or Shift: add. Middle or Alt drag: orbit, with Shift pan, with Ctrl "
          "zoom. Two fingers: the same. Wheel or pinch: zoom.");
 }

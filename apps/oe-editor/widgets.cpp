@@ -597,6 +597,7 @@ void apply_theme(float s) {
 }
 
 void tip(const char* text) {
+    if (!text || !*text) return;
     if ((ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip | ImGuiHoveredFlags_AllowWhenDisabled) ||
          label_hovered()) &&
         ImGui::BeginTooltip()) {

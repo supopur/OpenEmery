@@ -13,5 +13,5 @@ add_library(oe::server ALIAS oe_server)
 target_include_directories(oe_server PUBLIC include)
 target_link_libraries(oe_server
   PUBLIC oe::core oe::net oe::sim oe::vfs
-  PRIVATE oe::script oe::codec Threads::Threads)
+  PRIVATE oe::roads oe::script oe::codec Threads::Threads)
 oe_set_warnings(oe_server)

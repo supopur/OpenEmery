@@ -19,6 +19,7 @@ The map is `Maps/<name>/` in a mod; its path is that of `map.toml`.
 | `floor/floor.toml` | the floor's tile grid: which tile each terrain chunk shows: 16 × 16 for the usual size, at most 128 × 128 |
 | `floor/tile_NNN.dds` | the tiles, BC1, as many pixels as the map wants (the legacy `.eft` holds 512), with or without mip levels; see "Floor" below |
 | `network/streets.toml`, `network/paths.toml` | streets and paths. Optional path `widths` give the right-hand vehicle offset per segment, including the closing leg of loops. |
+| `network/roads.toml` | the roads drawn in the editor; see "Roads" below |
 | `areas/{triggers,virtual,liquids,ambient,detail,waiting,volumes,stopping}.toml` | areas by kind |
 | `spawns.toml`, `fire_objects.toml` | spawn points, fire objects |
 | `meshes/<id>.mesh` | the triangles of one detail polygon or other surface (binary) |
@@ -126,6 +127,31 @@ export drops them. All are optional and left out when they are the default.
   as the legacy records) are the legacy ones; the editor edits them.
 
 Unknown keys of these tables are an error, so a typo is found and not dropped.
+
+## Roads
+
+`network/roads.toml` (`kind = "map.roads"`, `src/codec/src/native/roads.cpp`, D-173) holds what the mapper drew. Streets, traffic
+paths, stop lines, parking areas and surfaces are made from it on loading (`roads::expand`) and are never saved. Positions and
+handles are world units, widths and heights metres, speeds km/h. Defaults are left out; unknown keys are an error.
+
+- `left_hand`: traffic keeps left, on the whole map.
+- `[[node]]`: `id`, `position`, `lift` (above the ground), `corner` (radius, 0: automatic), `control` (`auto`, `none`,
+  `right_hand`, `priority`, `all_way_stop`, `signals`), `walk_signals` (`auto`, `on`, `off`), and
+  - `[[node.approach]]`: `segment`, `rule` (`auto`, `priority`, `yield`, `stop`), `crossing`, `green` (seconds), `phase`;
+  - `[[node.link]]`: `from`, `from_lane`, `to`, `to_lane`: a way through the junction set by hand. Lanes are places in the segment's
+    list, from 0. A lane with links goes only there; `to = 0`: nowhere;
+  - `[node.gate]`: `on`, `interval`, `limit`, `people_interval`, and lists `car`, `bus`, `person` of `prototype` and `weight`.
+- `[[segment]]`: `id`, `name`, nodes `a` and `b`, `lane_a` and `lane_b` (only where that end hangs on one
+  lane of another road: how far the curve's end lies from the node; the `[[node.link]]` between the two lanes says on which), `handle_a` and `handle_b` (of a cubic curve, from its ends; it
+  runs between the two directions, on a one-way road along the middle between the kerbs), `surface`
+  (`asphalt`, `dark_asphalt`, `concrete`, `cobble`, `gravel`, `dirt`, `hidden`), `speed`, `overtaking`, and
+  - `[[segment.lane]]`, from the left seen from `a`: `kind` (`car`, `bus`, `emergency`, `bike`, `parking`, `angled_parking`, `shoulder`,
+    `median`, `verge`, `sidewalk`), `width`, `way` (`on`: from a to b, `back`), `turns` (`left straight right`), `line` (on its
+    right: `none`, `dashed`, `solid`, `double_solid`, `solid_dashed`, `dashed_solid`);
+  - `[[segment.sign]]`: `kind` (`speed`, `speed_end`, `no_overtaking`, `overtaking_end`, `no_entry`), `at` (0 at a, 1 at b), `way`,
+    `value`.
+
+A legacy export drops the roads.
 
 ## Mesh files
 

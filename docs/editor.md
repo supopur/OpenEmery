@@ -277,7 +277,103 @@ are still planned.
 
 ## Roads
 
-Click the **Road** icon in the tool column or press **Shift+F7**, click the centreline points and press Enter. The Streets
+The **Road** icon in the tool column opens the road tools: a second column of icons, the strip of presets below the
+picture and the options above it. Native maps only; what is stored is described in
+[formats/native-map.md](formats/native-map.md#roads), the reasons in D-173. Buttons carry pictograms, and a hint
+of at most two words.
+
+**Simple mode** is meant to be known already to anyone who has played Cities: Skylines.
+
+- **Draw**: pick a road below, click (or drag) from point to point. Shapes: straight, curve (start, bend, end) and smooth
+  (goes on in an arc). Crossing or meeting a road makes a junction with corners, crossings, lane arrows and right of way.
+- **Presets** in five groups, and on every one **-** and **+** for the lanes ahead and back and the speed, switches for
+  pavements, verge, parking, bike, bus and emergency lanes, shoulders and median, one way, and the surface.
+- **Edit** moves nodes and bends roads. **Upgrade** paints the chosen road over others (Shift+click takes a road's style).
+  **Bulldoze** removes. **Junctions** sets lights, main road, all-way stop, crossings. **Roundabout** goes onto the junction or
+  road in its reach (Ctrl: exactly where clicked). **Auto** makes it as large as those roads need; a size you set (Alt+wheel, a drag
+  or - and +) is used as it is, down to its lanes' half width plus 3 m, and what then has too little room is listed under **Problems**. **Road ends** says where traffic comes in, how
+  often, and which vehicles and people.
+- Snapping to roads, angles, lengths, guide lines and a grid; height with **Q** and **E** for bridges and ramps.
+
+**Advanced mode** (the sliders icon) is for maps whose roads are already painted on the ground's picture. It traces them as
+lanes and rules and has an interface of its own: no presets and no upgrade tool, a dock of tables below the picture and
+lines over it. A new road there is **Invisible**: it draws no surface and no markings, in the editor or the game, but carries
+traffic like any other. Both modes change the same roads, so switching loses nothing; each keeps its own next road. The editor
+remembers the mode. The dock is as wide as its table, and the arrow at its left end folds it to one row.
+
+| Tool | Dock |
+|---|---|
+| **Trace** | the next road's lanes. **Spline**, the shape it starts with, runs one curve through the clicked points; drag at a point to pull its handle yourself. **Straight** makes corners. Click where a road ends to go on with its lanes, unless you changed the table first. One lane that meets a road at a low angle (some 35°) and runs its way merges into the lane under the pointer, or leaves it, as a **Single lane** does; steeper, or with more lanes, it makes a junction. Right-click a road or node to change it (**Lanes**) |
+| **Roundabout** | the ring's lanes, made one way. Set its size to the painted one |
+| **Single lane** | one lane from a lane to a lane, for slip roads, merges and turn lanes. Click a lane, at a road's open end or anywhere along it, then points on the way, then the target lane |
+| **Lanes** | a column for each lane, from left to right along the road: type, width, way, turns, the line on its right, order. Above them speed, overtaking and surface. A click on a lane in the picture picks its column; Shift+click adds roads, and a change goes to all of them. **Smooth** makes one curve of the selected roads. For a node: position, height, corner radius, **Smooth** or **Corner**, and at a road's end **Continue** |
+| **Junction rules** | who goes first, and a row for each road: right of way, crossing; with traffic lights phase, green time and lamp name |
+| **Lane links** | lanes in down the side, lanes out along the top, a tick where one leads to the other. Amber rows are set by hand, **Automatic** gives a lane back to the junction. Clicking an incoming and an outgoing lane in the picture does the same |
+| **Road rules** | speed limits, overtaking and no entry along a road, each from a distance to the next junction and for one way. A click at the roadside adds one. A rule is not an object: place the post from the asset browser |
+
+**Junctions** make themselves: start or end a road anywhere on another one (any lane, not only its centre line), or draw across it.
+Heights 4.5 m or more apart pass over each other. Roads that lie on each other but are not joined get a red **+** and are listed
+under **Problems**: click the + with **Junction rules**, or drag the road's end onto the other road with **Lanes**. Without
+**Road snap** a new road still joins the ends of others, but not their middle. Ctrl (Cmd on a Mac) draws without joining at the ends.
+
+**Single lanes** hang on one lane of a road, not on its centre line. The road is neither cut open nor narrowed there, and the lane
+leaves and arrives along the direction of the lane it hangs on, whatever the snaps say. It takes that lane's type and width and is driven
+the way the two lanes are, so it can be drawn from either end. Lanes that face each other are refused. When the road is moved, widened or
+gets another lane, the end goes with its lane. Traffic that joins gives way (**Junction rules** changes that); where a lane
+leaves, traffic goes either way. Without a target, Enter, Escape or a right click ends it as an open lane. It makes no junction with what it passes over on the way:
+traffic there does not look out for each other, so cross a road with **Trace**.
+
+Lines are curves, not chains of straight pieces: they are divided as finely as the zoom needs and coarsely far away. Vehicles
+follow the same curves in pieces that turn by at most a few degrees.
+
+A two-way road is drawn along its centre line, the line between the directions. A wider or added lane moves only what
+lies outside it, never the lanes of the other direction. A one-way road is drawn along its middle and widens to both sides.
+
+The picture shows every lane's edges (blue outside, yellow between the directions), arrows, and the ways through junctions. Lane
+numbers and the letters of a junction's roads (`A2`: road A, lane 2) are the same in the picture and the tables.
+
+**Traffic preview** (the play icon) runs traffic on the roads while they are edited: cars, trucks, buses and emergency vehicles
+with the models of the mounted game, people as marks. Without a game vehicles are boxes. It follows the same rules
+as the simulation but is not it, and nothing of it is saved. **Properties → Map** has left-hand traffic, the preview's density,
+the list of problems (click to go there) and **Convert streets**, which turns a legacy map's streets into roads without a
+surface of their own, to go on with in the advanced mode. In the simple mode such **Invisible** roads are drawn as a blue
+band with arrows while the road tools are open.
+
+**T** opens the road tools from the keyboard. While they are open these keys are theirs, whatever they do elsewhere; the tool
+buttons carry their letters, and **F1** shows the list over the picture. One table in `apps/oe-editor/road_keys.cpp`.
+
+| Keys | Action |
+|---|---|
+| D, V, B, J, R, O | draw or trace; edit or lanes; remove roads; junctions; roundabout; road ends |
+| U | simple: upgrade |
+| S, K, I | advanced: single lane; lane links; road rules |
+| M; P; F1 | simple or advanced mode; traffic preview; key list |
+| Up, Down or `]` `[` | what the tool is about: more or fewer lanes, a picked lane's width (advanced), the roundabout's size, a node's height, a junction's control |
+| Shift+Up, Shift+Down | more, fewer oncoming lanes |
+| Right, Left | speed up, down by 10 km/h |
+| Shift+Right, Shift+Left | advanced: pick the next lane of the selected road |
+| T, Shift+T | simple: next, previous preset |
+| W; Y; Z | turn the direction; one way; next shape |
+| G; H | all snaps off and on again; height back to 0 |
+| Q, E or PageDown, PageUp | lower, raise |
+| C or middle click | draw the road under the pointer next |
+| Ctrl+C, Ctrl+V | copy a road's style; paste it on the selection or the road under the pointer |
+| A or Ctrl+click | select the whole road, to the next junctions, past single lanes that only hang on it (simple: double-click too) |
+| X, Delete | remove the selection, else what is under the pointer |
+| Backspace | take the last point back; remove the selection |
+| Enter, Escape or right click | finish the road; Escape then drops the selection, but never leaves the road tools: click the **Road** icon or another tool for that |
+| Ctrl while drawing | no snapping |
+
+| Wheel over the picture | Changes |
+|---|---|
+| Alt | the same as Up and Down |
+| Alt+Shift; Alt+Ctrl | the speed; the height |
+
+Shift+click with **Bulldoze** removes the whole road. Right-click with nothing selected opens the road or node there for changes.
+
+### Streets of legacy maps
+
+The original's streets, for legacy maps. Choose **Add → Street** or press **Shift+F7**, click the centreline points and press Enter. The Streets
 layer turns on. Select a street for **Properties → Selection → Road design**. The turquoise outline
 shows its width and gold lines preview the lane settings. The profile plots height by vertex.
 The inspector reports length, maximum grade, steep sections and nearly coincident points.
@@ -375,6 +471,29 @@ A shape with too few points stays open until it has enough.
 Entries, exits and cameras are not entities in the file but records of the map's header; the editor
 lists them like the rest (ids from a separate range) and writes them back as they were. The start
 camera cannot be deleted.
+
+Fields that need more than their name (hints in the editor are two words at most):
+
+- *Trigger:* **Target** limits it to what has this name, empty takes anything. The bits of **Flags** are not
+  all decoded; most maps have 48 or 12.
+- *Virtual object:* the terrain type decides which units may enter and how fast.
+- *Path:* forward and backward run once and delete the object at the end; loop and ping-pong run forever.
+- *Street:* **Width** is the stored lane width; the engine takes twice it as the half width
+  ([formats/e4m.md](formats/e4m.md)).
+- *Spawn point:* typical speeds are 6 for cars and 1.7 to 2 for persons. **Variance** adds random seconds
+  to the interval. **What it makes** lists prototypes with weights: `path.e4p=2; other.e4p=1`. One that is
+  not enabled at start waits for a script.
+- *Waiting point:* **Looks to** is in degrees from east, counter-clockwise, towards the water for a landing
+  stage, whose size is about 6 m.
+- *Liquid:* `Liquid0` to `Liquid8` are lakes and sea, `River0`/`2`/`4` flow. **Level** moves every point; for a
+  sloping stream move the points one by one.
+- *Detail polygon:* **Repeat** counts over 2048 units (about 41 m), usually 4 to 12.
+- *Decal:* setting a size lays a new flat surface in place of the original's triangles. The angle of an
+  original decal works only after its size was set once.
+- *Entry, exit:* units arrive at an entry and leave at an exit, so a map needs both. **Distance** is
+  how far in a unit drives from the edge (**likely**).
+- Water street, variance, on the path, escape path, behaviour, probability, wait and the stop's type are
+  saved by the editor only: the original's bytes for them are not decoded yet.
 
 **Map properties** (Shift+F9, the Map tab of Properties): plain forms, as in the original.
 
@@ -481,6 +600,7 @@ These switches do not change the saved prototype. Switching to lights restores t
   prototype. Open that file to edit the bodies. The wireframe uses the picking geometry reader,
   including the current cylinder approximation for capsules. Physics settings are saved for
   authoring. [Live physics](sim.md) still uses script activation and simple boxes.
+  Shape classes 3 and 4 are inferred (**likely**); both use a cylinder for picking.
 - **Fire and damage** selects a material and damaged models, previews burn stages, and edits
   explosions, wrecks, fire sources, radii, burn marks and small and large effects.
   **Place new source on model** shows the mesh and fire radii for a surface pick. Expand an existing source for
@@ -616,6 +736,15 @@ ground. **Delete** removes the selected corner, polygon or quad.
   turns nothing on, and the file says so.
 - A wig-wag needs head (brake) lamps with their own light id on each side: lamps of one id
   share a switch.
+- **Patterns** in the Outliner replaces the lights, patterns and groups with stage patterns made from the
+  blue and special lamps. Beacons stay.
+- A light in several groups that are on follows the one with the highest **Priority**. Deleting a group
+  keeps its lights.
+- **Synced** runs patterns from the world clock, so all synced vehicles flash together.
+- A light's own **Flash** applies in a group that has no pattern row for it. **Full on** is full brightness
+  above the cut-off.
+- **Position** of a light that stands for a lamp moves where the light comes from; the lamp's corona and
+  polygons stay. A beacon's speed is in turns a minute, negative is clockwise.
 
 **Properties and variants.** The tree under "Properties" is the `.e4p`'s own (Doors, Seats, Fire,
 Child nodes ...), a value per row (number, decimal or text), each change one undo step. For a
@@ -742,6 +871,7 @@ works while flying. The navigation and view keys are above.
 | Q W E | select, move, rotate tool |
 | Comma; Shift+Tab; Shift+G; B | local or world axes; snap; grid; follow ground |
 | M; P; Shift+S or End | measure; place the browser's prototype; drop to surface |
+| T | road tools, which have [keys of their own](#roads) |
 | L; Ctrl+G, Ctrl+Shift+G | lock; group, ungroup |
 | Arrows; PageUp, PageDown | move by the grid step (Shift: ten steps) along the world axis nearest to the screen's; up, down (also G, Z) |
 | Alt+arrows; Ctrl+arrows; Ctrl+PageUp, Ctrl+PageDown | orbit; pan; zoom |
@@ -880,6 +1010,8 @@ water, bloom, fog light, wet roads of the viewport); a `--hidden` or `--config-d
 | `apps/oe-editor/view_nav.{hpp,cpp}` | the navigation gizmo |
 | `apps/oe-editor/map_panels.cpp` | the map's Outliner and Inspector, the Environment popup, the search |
 | `apps/oe-editor/landscape_tools.cpp`, `src/editor/src/landscape.cpp` | terrain brushes, import, road alignment, lane and roadside tools |
+| `apps/oe-editor/road_tools.{hpp,cpp}`, `road_draw.cpp`, `road_panel.cpp`, `road_icons.{hpp,cpp}`, `traffic_models.{hpp,cpp}` | the road tools: input, what they draw over the picture, their panels, pictograms, the preview's vehicles |
+| `src/roads/` (`oe::roads`) | roads without an interface: geometry, presets, edits, layout, surfaces, the traffic preview, `expand` (`tests/roads/`) |
 | `apps/oe-editor/map_tools.{hpp,cpp}` | the tools on a map: selection, gizmos, placing, ruler, grid, what keys do |
 | `apps/oe-editor/map_view.{hpp,cpp}` | what the viewport shows (a model or a map): loading, following the document's changes, pick shapes, layers, lights, the lines and marks over the picture |
 | `apps/oe-editor/prototype_panels.cpp`, `vehicle_panels.cpp`, `src/editor/src/vehicle_edit.cpp` | Prototype forms, pickers, attachment transforms and structural edits |
@@ -964,7 +1096,8 @@ blocks and wrote no outputs. These checks cover one map and camera, not all game
 | The camera and what drives it: pan in front, side and top views, the point under the pointer, zoom to it, axis views, framing, poles and zero distance | `tests/render/test_camera.cpp`, `tests/editor/test_viewport.cpp`; middle-button, Alt-drag, box-select and fly flows in the UI test; macOS (2026-12-17), not on Windows or Linux. A real middle button, pointer capture while flying and a real touchpad are untried by a script |
 | Every map opens and everything on it can be picked | `oe-editor --check-maps <game> [mod]`: base (26), BFERF (4) and KH (3) maps, 2026-12-16, Windows (Release) and macOS (Debug): all opened, nothing unpickable |
 | Mod dialogs, recent mods, recovery, "Save changes?", opening and picking on a map | `tools/heavy.sh python3 -I tools/editor_ui_test.py build/dev/apps/oe-editor/oe-editor "<game dir>"`, on Windows and macOS |
-| Terrain and roads | `tests/editor/test_landscape.cpp`, `tests/render/test_terrain.cpp`. Brush strokes, masks, height import, history, journal bytes, native saves, painted surfaces, road profiles, offsets, snapping and selective chunk rebuilds. The `landscape` flow in `tools/editor_ui_test.py` exercised a stroke, undo, redo, street creation and bend rounding on macOS with Metal |
+| Roads | `tests/roads/` (edits, every preset drawn, crossed and as a roundabout, traffic that never locks up), `tests/codec/test_native_roads.cpp`, `tests/editor/test_road_commands.cpp`, `tests/sim/test_road_rules.cpp`, and the `roads` flow of the UI test; macOS (2026-12-28), not on Windows or Linux |
+| Terrain and streets | `tests/editor/test_landscape.cpp`, `tests/render/test_terrain.cpp`. Brush strokes, masks, height import, history, journal bytes, native saves, painted surfaces, road profiles, offsets, snapping and selective chunk rebuilds. The `landscape` flow in `tools/editor_ui_test.py` exercised a stroke, undo, redo, street creation and bend rounding on macOS with Metal |
 | Map areas and properties: the kinds and their fields, polygon operations, history, journal bytes, native save; boundaries, conditions, scoring, picture | `tests/editor/test_entity_edit.cpp`, `tests/editor/test_map_properties.cpp`; every area of KH `freeplay` through the editor's own forms (needs `OE_GAME_DIR`); passed on Linux (2026-12-19) |
 | Frame time (target: at most 10 ms) | KH `freeplay` turning, Release, `--benchmark 20`. Reference desktop (Windows), 1920x1080 window: mean 2.2 ms, 99th percentile 2.6 ms. Reference laptop (macOS), 2560x1440 pixels: mean 8.3 ms, 99th percentile 9.5 ms (looks held at 120 Hz by the system) |
 

@@ -20,6 +20,9 @@
 //   remember [any]         keeps the selected element's name, place and the number of objects
 //   same, differs          until the selected element's name is (is not) the remembered one
 //   surfaces <+n|-n|0>     change in the number of drawable map surfaces since "remember"
+//   look <x> <y> <metres>  the view at that place of the map, so much of it across
+//   hover <mark> [fx fy]   the pointer over the widget, nothing pressed
+//   roads <n>              until the map has that many pieces of road (between two nodes)
 //   objects <+n|-n|0>      until the map holds that many more objects than at "remember"
 //   moved, unmoved         until the selected element is elsewhere than (where) it was
 //   edited <yes|no>        until the open map is changed (is as opened)

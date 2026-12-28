@@ -36,5 +36,5 @@ add_library(oe_editor
 add_library(oe::editor ALIAS oe_editor)
 target_include_directories(oe_editor PUBLIC include)
 find_package(Threads REQUIRED)
-target_link_libraries(oe_editor PUBLIC oe::core oe::model oe::render oe::codec PRIVATE oe::vfs Threads::Threads)
+target_link_libraries(oe_editor PUBLIC oe::core oe::model oe::roads oe::render oe::codec PRIVATE oe::vfs Threads::Threads)
 oe_set_warnings(oe_editor)

@@ -9,6 +9,7 @@
 #include "log.hpp"
 #include "scene.hpp"
 #include "map_surfaces.hpp"
+#include "road_surfaces.hpp"
 #include "view_lights.hpp"
 
 #include "oe/editor/map_edit.hpp"
@@ -94,6 +95,11 @@ class MapView {
     // Brings instances, pick shapes and outlines up to date with the document. pump() does it;
     // call it to see an edit in the same frame.
     void sync();
+    // The roads as laid out now, for the road tools. Up to date after sync().
+    const roads::Layout& roads() const { return road_layout_; }
+    std::uint64_t roads_revision() const { return roads_shown_; }
+    // The ground under the roads.
+    roads::Ground road_ground() const;
     void refresh_ground(std::span<const std::uint32_t> samples, bool committed);
 
     // Layers: what is drawn over or in the picture and can be picked in it.
@@ -137,6 +143,11 @@ class MapView {
     // "" hides it. False if the prototype has nothing to draw.
     bool show_ghost(const std::string& prototype);
     void move_ghost(const Mat4& world);
+    // The prototype if it has loaded; else the workers are asked for it and it is null for now.
+    std::shared_ptr<const viewer::Prototype> prototype_ready(const std::string& path);
+    // Another object in the scene that is not of the map; the caller moves and hides its parts.
+    void place_extra(const viewer::Prototype& prototype, std::vector<viewer::Scene::Part>& parts);
+    const vfs::Vfs& files() const { return files_; }
     // The prototype, loaded now if it was not.
     std::shared_ptr<const viewer::Prototype> prototype(const std::string& path);
     // The commands of the prototype's file (what a new object starts with).
@@ -195,6 +206,8 @@ class MapView {
     bool static_instance(const Visual& v, const viewer::Scene::Part& part) const;
 
     drivers::Renderer& renderer_;
+    const vfs::Vfs& files_;
+    std::unordered_set<std::string> asked_; // by prototype_ready()
     assets::AssetLoader loader_;
     assets::GpuAssets assets_;
     render::GraphicsSettings graphics_;
@@ -226,6 +239,10 @@ class MapView {
     std::vector<Visual> visuals_;                   // one per element of the document
     std::unordered_map<std::size_t, render::RenderMesh> surface_meshes_; // stable addresses for picking
     std::unordered_map<std::size_t, viewer::EditableSurface> surfaces_;
+    void refresh_roads(bool ground);
+    std::optional<viewer::RoadSurfaces> road_surfaces_;
+    roads::Layout road_layout_;
+    std::uint64_t roads_shown_ = ~std::uint64_t{0};
     std::array<bool, editor::kMapLayers> shown_{};
     std::vector<std::uint32_t> changes_;
     std::vector<std::uint32_t> dragged_;

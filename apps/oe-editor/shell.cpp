@@ -138,7 +138,6 @@ void EditorApp::workspace_tabs() {
     }
     ui_mark("workspace.Map");
     ImGui::EndDisabled();
-    tip("Edit the map");
     // From a map: what is selected on it, else what was open last.
     std::string wanted = preferences_.last_prototype;
     if (const editor::MapDocument* map = view_ && !prototype ? view_->document() : nullptr) {
@@ -165,8 +164,8 @@ void EditorApp::workspace_tabs() {
         tip(about);
     };
     tab("Prototype", Context::Prototype, false, "tool.Vehicle",
-        "Edit the selected object's prototype, or the last one open. Click again to close it.");
-    tab("Lights", Context::Lights, true, "tool.Lights", "Edit its lights. Click again to close them.");
+        "");
+    tab("Lights", Context::Lights, true, "tool.Lights", "");
 }
 
 void EditorApp::properties_window() {
@@ -203,13 +202,13 @@ void EditorApp::properties_window() {
             ui_mark(std::string("sidebar.") + id);
             tip(about);
         };
-        tab(SidebarTab::Object, "Selection", "object", "What is selected");
+        tab(SidebarTab::Object, "Selection", "object", "");
         ImGui::SameLine(0, gap);
         if (has_map) {
-            tab(SidebarTab::Map, "Map", "map", "Settings of the whole map  Shift+F9");
+            tab(SidebarTab::Map, "Map", "map", "Map settings");
             ImGui::SameLine(0, gap);
         }
-        tab(SidebarTab::History, "History", "history", "Undo steps: click one to go there");
+        tab(SidebarTab::History, "History", "history", "Undo steps");
         ImGui::Separator();
         ImGui::BeginChild("content");
         ui_mark_at("sidebar.content", ImGui::GetWindowPos().x + 40, ImGui::GetWindowPos().y + 60);
@@ -261,6 +260,7 @@ void EditorApp::remember_session() {
     preferences_.tool_snap = tool_settings_.snap;
     preferences_.tool_follow = tool_settings_.follow;
     preferences_.tool_grid = tool_settings_.grid;
+    preferences_.roads_advanced = tool_settings_.roads.advanced;
     preferences_.grid_m = tool_settings_.grid_m;
     preferences_.angle_degrees = tool_settings_.angle_degrees;
     preferences_.asset_folders = browser_.folder_mode();
