@@ -180,7 +180,7 @@ options:
   --graphics <tier>        graphics tier: low, medium, high (default), ultra, or saved (what View/Graphics
                            in the debug HUD saved; a window without --screenshot or --benchmark starts
                            with it). The flags --msaa --shadows --water --fire --bloom --light-shadows
-                           --emergency-shadows --beacons --headlights (original|new) then change single fields of the tier
+                           --emergency-shadows --beacons --headlights --vehicle-lights (original|new) then change single fields of the tier
   --smaa off|low|high      SMAA 1x edge smoothing on the finished picture, after multisampling and
                            before the interface (default: the tier's); low: fewer search steps, no
                            diagonals; works with any --msaa, also 1
@@ -945,6 +945,16 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             }
             opt.graphics_overrides.push_back([original = v == "original"](oe::render::GraphicsSettings& g) {
                 g.lights.headlights = original ? oe::render::Headlights::Original : oe::render::Headlights::New;
+            });
+        } else if (a == "--vehicle-lights") {
+            const std::string v = next();
+            if (v != "original" && v != "new") {
+                std::fprintf(stderr, "--vehicle-lights takes original or new\n");
+                return 2;
+            }
+            opt.graphics_overrides.push_back([original = v == "original"](oe::render::GraphicsSettings& g) {
+                g.lights.vehicle_lights =
+                    original ? oe::render::VehicleLights::Original : oe::render::VehicleLights::New;
             });
         } else if (a == "--beacons") {
             const std::string v = next();
@@ -2144,6 +2154,8 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
         for (oe::viewer::ViewLights* lights : {&model_lights, &sim_view.view_lights()}) {
             lights->beacons = graphics.lights.beacons;
             lights->original_headlights = graphics.lights.headlights == oe::render::Headlights::Original;
+            lights->original_vehicle_lights =
+                graphics.lights.vehicle_lights == oe::render::VehicleLights::Original;
             lights->emergency_shadows = casters;
             using oe::render::RayMode;
             const auto mode = graphics.rays.mode;

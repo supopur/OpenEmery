@@ -40,6 +40,7 @@ class ViewLights {
     // the original's (--lights legacy, F4 switches).
     bool enhanced = true;
     bool original_headlights = false; // graphics: the original's headlights in the better look
+    bool original_vehicle_lights = true; // graphics: light maps for the other lamps
     bool no_lamps = false;    // --light-compare: the better look without the lamp map
     float flash_speed = 1.0f; // debug HUD: how fast flashing lights run (1: as made)
     unsigned ray_lights = 0;

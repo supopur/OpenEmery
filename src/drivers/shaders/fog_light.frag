@@ -63,6 +63,9 @@ void main() {
             uint count = min(cluster_counts[c], uint(CLUSTER_CAPACITY));
             for (uint i = 0u; i < count; ++i) {
                 LiveLight l = live_lights[cluster_indices[c * uint(CLUSTER_CAPACITY) + i]];
+                if ((int(l.color.a) & 7) == 4) {
+                    continue; // a radiation quad lights surfaces only
+                }
                 vec3 d = l.position.xyz - eye.xyz;
                 float along = dot(d, dir);
                 // The point of the ray's piece nearest to the lamp.

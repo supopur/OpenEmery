@@ -36,6 +36,11 @@ inline constexpr float kLightTimeWrap = 1024;          // seconds; flash times a
 inline constexpr std::uint32_t kNoLightTexture = 0xffffffffu;
 inline constexpr std::uint32_t kCoronaTextureSize = 64, kCoronaTextureLayers = 128;
 inline constexpr std::uint32_t kLightmapTextureSize = 64, kLightmapTextureLayers = 64;
+// SurfaceLightGpu::record shape of a radiation quad that lights the surfaces under it. Its
+// direction and cone_cos hold the quad's two half axes (x, y, x, y), color[0] the bits of its
+// display colour (RGB8) and lightmap layer + 64 (top byte), range a radius around it.
+inline constexpr std::uint32_t kQuadShape = 4;
+inline constexpr std::uint32_t kMaxQuadLights = 64; // of one prototype
 // The better look: lights that shine on the surroundings.
 inline constexpr std::uint32_t kMaxSurfaceLights = 12;      // per prototype, after merging
 inline constexpr std::uint32_t kMaxSetupSurfaceLights = 24; // of a prototype with a light sidecar
@@ -168,6 +173,11 @@ struct SurfaceNeed {
     std::uint32_t mask = 0;   // sidecar groups that light it
     std::uint16_t legacy = 0; // legacy group bit that lights it (0: none, sidecar groups only)
     bool emergency = false;
+    // A legacy lamp the original lights by its radiation quad alone (or not at all): its computed
+    // light is off with VehicleLights::Original.
+    bool mapped = false;
+    // The light of a radiation quad: on only with VehicleLights::Original.
+    bool quad = false;
 };
 
 // The lights of one part of a prototype: placed by `transform` in object space.
@@ -328,6 +338,7 @@ struct LightFrame {
     // Dense list in draw order. Even a distant object with one light costs just one GPU slot.
     bool enhanced = false;
     bool original_headlights = false; // the better look with the original's headlights
+    bool original_vehicle_lights = false; // the better look with light maps for the other lamps
     struct SurfaceRef {
         std::uint32_t object, surface; // frame object and LightLibrary::surfaces() indices
     };
@@ -381,6 +392,9 @@ class LightFrameBuilder {
     void set_shadow_casters(ShadowCasters casters) { casters_ = casters; }
     // False: beacons are off and the legacy lights they replace show again. Between begin and end.
     void set_beacons(bool on) { frame_.beacons_on = on; }
+    // True: in the better look the lamps other than headlights are the original's radiation quads,
+    // without computed light (VehicleLights::Original). After begin and before the first add.
+    void set_original_vehicle_lights(bool on) { frame_.original_vehicle_lights = on; }
     // True: the "random at night" lights are dark (see LightFrame::windows_replaced). Between begin
     // and end.
     void set_windows_replaced(bool on) { frame_.windows_replaced = on; }

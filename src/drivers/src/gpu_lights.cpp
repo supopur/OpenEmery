@@ -27,6 +27,7 @@ struct PixelUniforms {
 };
 
 enum Kind { kBrighten, kEmissive, kDarken, kGlow };
+constexpr std::uint32_t kQuadTexels = 32; // lighting.glsl QUAD_TEXELS
 constexpr float kEmissivePeakRadiance = 4.0f; // linear, of a lit lamp polygon in the enhanced look
 
 std::string sdl_error(const char* what) {
@@ -190,6 +191,12 @@ Result<void> GpuLights::create(SDL_GPUDevice* device, const Formats& formats) {
             return make_error(err);
         }
     }
+    if (!ensure(texels_, render::kLightmapTextureLayers * kQuadTexels * kQuadTexels * 4,
+                SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, true)) {
+        const std::string err = sdl_error("creating the lightmap buffer");
+        release();
+        return make_error(err);
+    }
     if (!linear_ || !nearest_) {
         const std::string err = sdl_error("SDL_CreateGPUSampler (lights)");
         release();
@@ -257,7 +264,7 @@ void GpuLights::release() {
     }
     for (auto* b :
          {&records_, &vertices_, &surfaces_, &rules_, &objects_, &blocks_, &surface_refs_, &extras_, &live_,
-          &bounds_, &cluster_counts_, &cluster_indices_, &ground_counts_, &ground_indices_}) {
+          &bounds_, &cluster_counts_, &cluster_indices_, &ground_counts_, &ground_indices_, &texels_}) {
         if (b->buffer) {
             SDL_ReleaseGPUBuffer(device_, b->buffer);
         }
@@ -343,6 +350,10 @@ Result<void> GpuLights::upload_library(SDL_GPUCommandBuffer* cmd, const render::
     if (record_bytes == 0) {
         return {};
     }
+    const std::uint32_t texel_layers = layers[1].count;
+    const std::uint32_t texel_layer_bytes = kQuadTexels * kQuadTexels * 4;
+    const std::uint32_t texel_bytes = texel_layers * texel_layer_bytes;
+    bytes += texel_bytes;
     constexpr SDL_GPUBufferUsageFlags kTable =
         SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ | SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ;
     if (!ensure(records_, record_bytes, kTable) ||
@@ -375,9 +386,35 @@ Result<void> GpuLights::upload_library(SDL_GPUCommandBuffer* cmd, const render::
             }
         }
     }
+    const std::uint32_t texel_at = at;
+    static_assert(render::kLightmapTextureSize == 2 * kQuadTexels);
+    for (std::uint32_t i = 0; i < texel_layers; ++i) {
+        const model::Image& image = library.lightmap_images()[lightmaps_.uploaded + i];
+        if (image.rgba.size() != layer_bytes(lightmaps_.size)) {
+            continue;
+        }
+        std::uint8_t* out = p + texel_at + i * texel_layer_bytes;
+        for (std::uint32_t y = 0; y < kQuadTexels; ++y) {
+            for (std::uint32_t x = 0; x < kQuadTexels; ++x) {
+                for (std::uint32_t c = 0; c < 4; ++c) {
+                    const auto from = [&](std::uint32_t dx, std::uint32_t dy) {
+                        return std::uint32_t{image.rgba[((2 * y + dy) * lightmaps_.size + 2 * x + dx) * 4 + c]};
+                    };
+                    out[(y * kQuadTexels + x) * 4 + c] =
+                        static_cast<std::uint8_t>((from(0, 0) + from(1, 0) + from(0, 1) + from(1, 1) + 2) / 4);
+                }
+            }
+        }
+    }
     SDL_UnmapGPUTransferBuffer(device_, library_transfer_);
 
     SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
+    if (texel_bytes) {
+        // Before the loop below moves `uploaded`.
+        const SDL_GPUTransferBufferLocation from{library_transfer_, texel_at};
+        const SDL_GPUBufferRegion to{texels_.buffer, lightmaps_.uploaded * texel_layer_bytes, texel_bytes};
+        SDL_UploadToGPUBuffer(copy, &from, &to, false);
+    }
     SDL_GPUTransferBufferLocation src{library_transfer_, 0};
     SDL_GPUBufferRegion dst{records_.buffer, 0, record_bytes};
     SDL_UploadToGPUBuffer(copy, &src, &dst, true);
@@ -655,6 +692,8 @@ ClusterStats GpuLights::read_clusters() {
 void GpuLights::bind_clusters(SDL_GPURenderPass* pass) const {
     SDL_GPUBuffer* grid[3] = {live_.buffer, ground_counts_.buffer, ground_indices_.buffer};
     SDL_BindGPUFragmentStorageBuffers(pass, 0, grid, 3);
+    // After lighting.glsl's ray occlusion, slot 3.
+    SDL_BindGPUFragmentStorageBuffers(pass, 4, &texels_.buffer, 1);
 }
 
 void GpuLights::bind_clusters_vertex(SDL_GPURenderPass* pass) const {
@@ -863,7 +902,7 @@ std::uint32_t GpuLights::memory() const {
     std::uint32_t bytes = 0;
     for (const Buffer* b :
          {&records_, &vertices_, &surfaces_, &rules_, &objects_, &blocks_, &surface_refs_, &extras_, &live_,
-          &bounds_, &cluster_counts_, &cluster_indices_, &ground_counts_, &ground_indices_}) {
+          &bounds_, &cluster_counts_, &cluster_indices_, &ground_counts_, &ground_indices_, &texels_}) {
         bytes += b->capacity;
     }
     for (const Textures* t : {&corona_textures_, &lightmaps_}) {

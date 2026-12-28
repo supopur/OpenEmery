@@ -77,9 +77,14 @@ struct ShadowSettings {
 // Original: the game's ground glow cones. New: the low beam and fog lamps (docs/presentation.md).
 enum class Headlights : std::uint8_t { Original, New };
 
+// Vehicle and object lights other than headlights. Original: the radiation quads with the mod's
+// light maps, as the original game. New: computed lights in their place.
+enum class VehicleLights : std::uint8_t { Original, New };
+
 // The better look's extras of docs/presentation.md "Lights" (D-088).
 struct LightSettings {
     Headlights headlights = Headlights::New; // vehicle headlights (--headlights)
+    VehicleLights vehicle_lights = VehicleLights::Original; // the other lamps (--vehicle-lights)
     bool beacons = true;         // rotating beacons (--beacons)
     float bloom = 1;             // 0 off, 1 as designed
     std::uint8_t bloom_levels = 6; // halved textures of the bloom, 1..6
@@ -333,6 +338,11 @@ template <class S, class V> void visit_graphics_fields(S& s, V&& v) {
               "Original: the ground glow of the original game. New: a low beam that turns into fog "
               "lamps in bad weather (--headlights)."},
              s.lights.headlights, std::span<const char* const>(kHeadlights));
+    static constexpr const char* kVehicleLights[] = {"original", "new"};
+    v.choice({"lights", "vehicle_lights", "Signal lights",
+              "Blue, blinker, brake and special lights. Original: the mod's light maps. New: "
+              "computed light on the surroundings (--vehicle-lights)."},
+             s.lights.vehicle_lights, std::span<const char* const>(kVehicleLights));
     v.flag({"lights", "beacons", "Beacons turn", "Rotating beacons of light sidecars (--beacons)."},
            s.lights.beacons);
     v.real({"lights", "bloom", "Bloom", "Glow around lamps, coronas and fire; 0 is off (--bloom)."},

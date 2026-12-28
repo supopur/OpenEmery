@@ -359,6 +359,41 @@ float ray_visibility(Surface s) {
 #endif
 }
 
+#define QUAD_TEXELS 32 // gpu_lights.cpp kQuadTexels
+#define QUAD_GAIN 1.3  // irradiance of a light map's full white
+layout(std430, set = 2, binding = CLUSTER_STORAGE + 4) readonly buffer LightmapTexels {
+    uint lightmap_texels[];
+};
+
+vec3 lightmap_texel(uint layer, ivec2 at) {
+    ivec2 c = clamp(at, ivec2(0), ivec2(QUAD_TEXELS - 1));
+    return unpackUnorm4x8(lightmap_texels[(layer * uint(QUAD_TEXELS) + uint(c.y)) * uint(QUAD_TEXELS) + uint(c.x)]).rgb;
+}
+
+// A radiation quad as a light (render::kQuadShape): what its light map puts on the surface at `s`,
+// which counts when it lies under the quad. direction: the two half axes; shadow.x: the layer.
+vec3 quad_light(LiveLight l, Surface s) {
+    float under = 1.0 - smoothstep(16.0, 64.0, s.position.z - l.position.z);
+    vec2 u = l.direction.xy, v = l.direction.zw;
+    float det = u.x * v.y - u.y * v.x;
+    if (under <= 0.0 || abs(det) < 1.0) {
+        return vec3(0.0);
+    }
+    vec2 d = s.position.xy - l.position.xy;
+    vec2 q = vec2(d.x * v.y - d.y * v.x, u.x * d.y - u.y * d.x) / det;
+    if (any(greaterThan(abs(q), vec2(1.0)))) {
+        return vec3(0.0);
+    }
+    vec2 at = (q * 0.5 + 0.5) * float(QUAD_TEXELS) - 0.5;
+    ivec2 i = ivec2(floor(at));
+    vec2 f = at - vec2(i);
+    uint layer = uint(l.shadow.x);
+    vec3 t = mix(mix(lightmap_texel(layer, i), lightmap_texel(layer, i + ivec2(1, 0)), f.x),
+                 mix(lightmap_texel(layer, i + ivec2(0, 1)), lightmap_texel(layer, i + ivec2(1, 1)), f.x), f.y);
+    // Walls under the quad are lit too, less than what faces up.
+    return t * l.color.rgb * (under * clamp(0.6 + 0.4 * s.normal.z, 0.0, 1.0) * QUAD_GAIN);
+}
+
 layout(std430, set = 2, binding = CLUSTER_STORAGE) readonly buffer LiveLights {
     LiveLight live_lights[];
 };
@@ -400,9 +435,19 @@ vec3 cluster_lighting(Surface s, float wet, float puddle, out vec3 retro, out ve
         float dist2 = dot(d, d);
         vec4 transfer = vec4(0.0);
 #ifdef OE_PLAIN
-        if (dist2 >= range2 || dot(s.normal, d) <= 0.0) continue;
+        if (dist2 >= range2) continue;
 #endif
         LiveLight l = live_lights[index];
+        if ((int(l.color.a) & 7) == 4) { // a radiation quad
+            if (dist2 < range2) {
+                vec3 light = quad_light(l, s);
+                diffuse += light;
+                if (surface_shine > 0.0) {
+                    retro += light;
+                }
+            }
+            continue;
+        }
         if (ray_weight > 0.0) {
             uint tile_code;
             float fade;

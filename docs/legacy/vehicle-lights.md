@@ -70,6 +70,9 @@ original's 8-bit display space, not in linear light.
 
 - Four corners, **always** flat (all four `z` equal, 4,152 of 4,152 radiating lights), often
   stretched or sheared, not rectangles (**confirmed**).
+- The image lies mirrored on the corners in file order: top right, top left, bottom left,
+  bottom right. So the bright tip of `headlight.tga` is at the lamp's end of the quad
+  (**likely**: the maintainer reported headlight pools as reversed with the other mapping).
 - Drawn at the height the data gives, not laid over the ground (**confirmed**, play observation).
   `z` is near the lamp's height in the base game (headlights 36, roof beacons 70–139) and
   often 0 in mods.
@@ -261,3 +264,8 @@ Answers need the original game or its editor. In order of how much they change t
    look as large as in the original? Blinkers of 12 and 20 units are small glints.
 7. **The sun over a day.** Do shadows change direction as the clock runs, or only the light's
    colour? OpenEmery keeps the sun still.
+8. **Flash lit time.** AUBMP blue lamps (`1_ELW_1`: `ilimit` 0.98 and 0.8, about 6 % lit by the
+   model above) look much fainter in OpenEmery than in a screenshot of the original from the
+   maintainer (2026-12-28). With every flash held on, ours is brighter than the screenshot
+   (maintainer: too bright), so the original is likely lit longer than the model says, but not
+   all the time. A video of the original would give the rate and lit time.

@@ -149,6 +149,7 @@ class GpuLights {
     std::uint64_t library_id_ = 0;
     std::uint64_t version_ = 0;
     Buffer records_, vertices_, surfaces_, rules_;
+    Buffer texels_; // the lightmaps at kQuadTexels square, RGBA8, for the quad lights of lighting.glsl
     Textures corona_textures_, lightmaps_;
     SDL_GPUTransferBuffer* library_transfer_ = nullptr;
     std::uint32_t library_transfer_capacity_ = 0;

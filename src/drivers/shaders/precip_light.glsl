@@ -29,6 +29,9 @@ vec3 light_in_air(vec3 p, vec3 ray) {
         for (uint i = 0u; i < count; ++i) {
             uint index = ground_indices[c * (GROUND_CAPACITY / 2u) + (i >> 1)] >> ((i & 1u) << 4) & 0xffffu;
             LiveLight l = live_lights[index];
+            if ((int(l.color.a) & 7) == 4) {
+                continue; // a radiation quad lights surfaces only
+            }
             vec3 d = l.position.xyz - p;
             float range2 = l.position.w * l.position.w;
             float dist2 = dot(d, d);

@@ -277,9 +277,9 @@ TEST_CASE("surface lights: switched lamps merge by pattern, static lamps keep th
     CHECK(s.glow_count == 5 * 6);
     CHECK(s.glow_kept == 6); // the window's
     CHECK(s.glow_head == 6); // the headlight's, for Headlights::Original
-    REQUIRE(s.surface_count == 4);
+    REQUIRE(s.surface_count == 4 + 3); // and a light of each blue quad
     int directed = 0, round = 0;
-    for (std::uint32_t i = 0; i < s.surface_count; ++i) {
+    for (std::uint32_t i = 0; i < 4; ++i) {
         const SurfaceLightGpu& l = library.surfaces()[s.surface_first + i];
         CHECK(l.range >= 3 * kUnitsPerMetre);
         CHECK(l.record >= s.first_record);
@@ -309,6 +309,15 @@ TEST_CASE("surface lights: switched lamps merge by pattern, static lamps keep th
         CHECK(better.surface_lights[i].surface == library.set(*set).surface_first + i);
     }
     CHECK(better.radiation_vertices == 6);
+    // With the light maps: the window's quad and the three blue ones, computed headlights only.
+    builder.begin(library, nullptr, 0, 0, false);
+    builder.set_original_vehicle_lights(true);
+    builder.add(*set, Mat4{}, on);
+    const LightFrame& mapped = builder.end(kLightAllParts, true);
+    CHECK(mapped.radiation_vertices == 6); // the window's
+    // The two headlights and a light per blue quad.
+    REQUIRE(mapped.surface_lights.size() == 5);
+    CHECK((library.surfaces()[mapped.surface_lights.back().surface].record >> 24 & 15u) == kQuadShape);
     builder.begin(library, nullptr, 0, 0, false);
     builder.add(*set, Mat4{}, on);
     const LightFrame& legacy = builder.end();

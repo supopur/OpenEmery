@@ -71,6 +71,7 @@ void ViewLights::begin(AssetLoader& loader, const render::Camera& camera, float 
     builder_.begin(library_, &frustum_, time, frame_time, night);
     builder_.set_view(camera.eye(), 0.5f * static_cast<float>(height) / std::tan(camera.lens_fov() / 2));
     builder_.set_beacons(beacons);
+    builder_.set_original_vehicle_lights(original_vehicle_lights);
     builder_.set_windows_replaced(window_replaces_);
     builder_.set_shadow_casters(emergency_shadows);
     builder_.set_ray_lights(ray_lights, camera.pivot);

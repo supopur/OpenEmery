@@ -5,6 +5,7 @@
 #include "oe/render/water.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <atomic>
 #include <cmath>
 #include <deque>
@@ -310,7 +311,7 @@ std::optional<model::LightGroup> legacy_group(const Candidate& c) {
 }
 
 bool same_lamps(const Candidate& a, const Candidate& b) {
-    return a.key == b.key && a.beam == b.beam && a.side == b.side;
+    return a.key == b.key && a.beam == b.beam && a.side == b.side && a.need.mapped == b.need.mapped;
 }
 
 // Legacy vehicles have one radiation quad for both headlights: at the vehicle's centre, or on one
@@ -536,6 +537,11 @@ void merge_surface_lights(std::vector<Candidate>& lights, std::size_t cap = kMax
 
 // Switched and flashing lamps shine on their surroundings in the better look; steady lamps of
 // houses and streets keep the original's quads (until they are baked into a light texture).
+// A surface light that the graphics setting leaves out.
+bool replaced(const SurfaceNeed& need, bool original_vehicle_lights) {
+    return original_vehicle_lights ? need.mapped : need.quad;
+}
+
 bool moving_light(const model::Light& l) {
     return l.group != model::LightGroup::Standard || l.flash.rate_hz > 0 || l.states != 7;
 }
@@ -1089,10 +1095,10 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
     polygons(true, false);
     set.darken_count = static_cast<std::uint32_t>(vertices_.size()) - set.darken_first;
 
-    // Radiation quads: corners to the image's top left, top right, bottom right, bottom left,
-    // split from the first corner to the third.
+    // Radiation quads: corners to the image's top right, top left, bottom left, bottom right,
+    // split from the first corner to the third. So the bright tip of headlight.tga is at the lamp.
     set.glow_first = static_cast<std::uint32_t>(vertices_.size());
-    static constexpr float kCornerUv[4][2] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+    static constexpr float kCornerUv[4][2] = {{1, 0}, {0, 0}, {0, 1}, {1, 1}};
     // Static lamps first (glow_kept), then headlights (glow_head), then the rest.
     const auto glow_pass = [](const model::Light& l) -> std::size_t {
         return !moving_light(l) ? 0 : l.group == model::LightGroup::Head ? 1 : 2;
@@ -1310,6 +1316,10 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
         const Source& s = sources[i];
         const model::Light& l = *s.light;
         const std::uint32_t record = set.first_record + static_cast<std::uint32_t>(i);
+        // Sidecar lights without a quad are new: they stay computed.
+        needs[i].mapped = !s.synthetic && s.beacon < 0 && moving_light(l) &&
+                          l.group != model::LightGroup::Head && l.group != model::LightGroup::Standard &&
+                          (s.setup < 0 || l.glow.has_value());
         if (s.beacon >= 0) {
             const model::Beacon& b = set.beacons[static_cast<std::size_t>(s.beacon)];
             const int beams = std::clamp(b.beams, 1, model::kMaxBeams);
@@ -1369,6 +1379,50 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
         surface_weights_.push_back(c.weight);
         surface_needs_.push_back(c.need);
     }
+    // The signal lamps' radiation quads as lights of their own (VehicleLights::Original): the
+    // quad, taken as a parallelogram, puts its light map on whatever is under it.
+    std::uint32_t quads_made = 0;
+    for (std::size_t i = 0; i < sources.size() && quads_made < kMaxQuadLights; ++i) {
+        const Source& s = sources[i];
+        if (!needs[i].mapped || !s.light->glow) {
+            continue;
+        }
+        const model::GroundGlow& g = *s.light->glow;
+        const std::uint32_t layer = texture(LightTextureKind::Lightmap, g.texture, textures);
+        if (layer == kNoLightTexture) {
+            continue;
+        }
+        Vec3 p[4];
+        for (std::size_t c = 0; c < 4; ++c) {
+            p[c] = transform_point(*s.transform, g.corners[c]);
+        }
+        const Vec3 centre{(p[0].x + p[1].x + p[2].x + p[3].x) / 4, (p[0].y + p[1].y + p[2].y + p[3].y) / 4,
+                          p[0].z};
+        const float ux = (p[1].x - p[0].x + p[2].x - p[3].x) / 4, uy = (p[1].y - p[0].y + p[2].y - p[3].y) / 4;
+        const float vx = (p[3].x - p[0].x + p[2].x - p[1].x) / 4, vy = (p[3].y - p[0].y + p[2].y - p[1].y) / 4;
+        SurfaceLightGpu l;
+        l.position[0] = centre.x;
+        l.position[1] = centre.y;
+        l.position[2] = centre.z;
+        l.range = std::hypot(std::hypot(ux, uy) + std::hypot(vx, vy), std::abs(centre.z) + 64);
+        l.direction[0] = -ux; // towards the image's right, as kCornerUv has it
+        l.direction[1] = -uy;
+        l.direction[2] = vx;
+        l.cone_cos = vy;
+        const std::uint32_t packed = std::uint32_t{g.color.r} | std::uint32_t{g.color.g} << 8 |
+                                     std::uint32_t{g.color.b} << 16 | (layer + 64) << 24;
+        l.color[0] = std::bit_cast<float>(packed);
+        l.record = (set.first_record + static_cast<std::uint32_t>(i)) | (kQuadShape << 24);
+        SurfaceNeed need = needs[i];
+        need.mapped = false;
+        need.quad = true;
+        need.emergency = false; // no vehicle shadows: the quad says where its light falls
+        surfaces_.push_back(l);
+        surface_weights_.push_back(static_cast<float>(std::max({g.color.r, g.color.g, g.color.b})) / 255);
+        surface_needs_.push_back(need);
+        ++quads_made;
+    }
+    set.surface_count += quads_made;
     // Where the shadows of the emergency lamps are cast from: above the middle of the lamps that
     // are on the vehicle. A lamp placed far from it (a test light behind the car) is left out: it
     // would drag the point out of the vehicle, which then shadows itself, and the map is of no use
@@ -1463,6 +1517,7 @@ void LightFrameBuilder::begin(const LightLibrary& library, const Frustum* frustu
     frame_.beams = false;
     frame_.beacons_on = true;
     frame_.windows_replaced = false;
+    frame_.original_vehicle_lights = false;
     casters_ = ShadowCasters::Sidecar;
     extra_.clear();
     surface_counts_.clear();
@@ -1593,7 +1648,8 @@ void LightFrameBuilder::add(std::uint32_t set, const Mat4& world, const LightSwi
     bool emergency_lit = false;
     for (std::uint32_t i = 0; i < s.surface_count; ++i) {
         const SurfaceNeed& need = needs[s.surface_first + i];
-        if ((need.mask & mask) == 0 && (need.legacy & legacy) == 0) {
+        if (((need.mask & mask) == 0 && (need.legacy & legacy) == 0) ||
+            replaced(need, frame_.original_vehicle_lights)) {
             continue;
         }
         emergency_lit = emergency_lit || need.emergency;
@@ -1678,7 +1734,9 @@ void LightFrameBuilder::cull_weak() {
         bool strongest = true;
         for (std::uint32_t i = 0; i < count; ++i) {
             const SurfaceNeed& need = frame_.library->surface_needs()[s.surface_first + i];
-            if ((need.mask & o.mask) == 0 && (need.legacy & (o.groups | (frame_.night ? 1u : 0u))) == 0) {
+            if (((need.mask & o.mask) == 0 &&
+                 (need.legacy & (o.groups | (frame_.night ? 1u : 0u))) == 0) ||
+                replaced(need, frame_.original_vehicle_lights)) {
                 continue;
             }
             // Sorted by weight at the bake, the strongest first.
@@ -1720,6 +1778,7 @@ const LightFrame& LightFrameBuilder::end(std::uint8_t parts, bool enhanced, bool
     frame_.original_headlights = enhanced && original_headlights;
     frame_.parts = parts;
     frame_.enhanced = enhanced;
+    frame_.original_vehicle_lights = frame_.original_vehicle_lights && enhanced;
     if (enhanced) {
         cull_weak();
     }
@@ -1751,6 +1810,10 @@ const LightFrame& LightFrameBuilder::end(std::uint8_t parts, bool enhanced, bool
                      : s.glow_count;
         const std::uint32_t surfaces = enhanced ? surface_counts_[p.object] : 0;
         for (std::uint32_t i = 0; i < surfaces; ++i) {
+            if (replaced(frame_.library->surface_needs()[s.surface_first + i],
+                         frame_.original_vehicle_lights)) {
+                continue;
+            }
             frame_.surface_lights.push_back({index, s.surface_first + i});
         }
         for (std::uint32_t first = 0; first < s.corona_count; first += kLightBlock) {

@@ -455,9 +455,23 @@ Cheap fakes, in both looks; real shadows are only the two cases under "Shadows" 
 
 ### Better look (`lights: legacy | enhanced`)
 
-On by default (D-084). Coronas and lit polygons stay; radiation quads are replaced, those of
-switched and flashing lamps by surface lights, those of fixed lamps by the baked texture. The architecture below is a project decision
+On by default (D-084). Coronas and lit polygons stay; the radiation quads of fixed lamps are
+replaced by the baked texture, headlights as "Headlights" below says, the other switched and
+flashing lamps as "Signal lights" says. The architecture below is a project decision
 (2026-12-15, D-083).
+
+#### Signal lights: light maps or computed light
+
+Graphics setting `lights.vehicle_lights` (`--vehicle-lights original|new`, "Signal lights" in
+oe-game, default original, a project decision of 2026-12-28). It covers the lamps outside the
+head and standard groups: blue, blinker, brake, special and traffic lights. **Original**: each
+radiation quad is a light in the scene pass (`render::kQuadShape`). Its light map, tinted by the
+quad's colour, adds irradiance to whatever lies under the quad (taken as a parallelogram), so a
+dark road shows it with its own texture; it follows the lamp's flash. The original instead
+multiplies the picture, which vanishes on our nearly black night road. Legacy lamps cast no other
+computed light. The light map texels go to the shaders in a storage buffer (32 x 32 a layer),
+as the material shaders use all their texture slots. Lamps that a light sidecar adds without a
+quad, and beacons, stay computed. **New**: computed surface lights instead of the quads.
 
 Brightening polygons in the Blue group emit light even over a black lens. The bake puts
 them first in the brightening range. Enhanced mode draws that prefix additively into HDR

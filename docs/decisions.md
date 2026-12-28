@@ -3,6 +3,15 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-172 — 2026-12-28 — Signal lights use the mods' light maps by default
+Supersedes D-084 for lamps outside the head and standard groups. Blue, blinker, brake, special
+and traffic lamps light the surfaces under their radiation quads with the mod's light maps, and
+legacy lamps cast no other computed light (presentation.md "Signal lights"). **Why:** legacy
+vehicles are authored with these light maps as their only light effect, and replacing them lost
+the modder's work. Rejected: the original's screen multiply (invisible on a dark road) and adding
+a fixed ground brightness to it (a flat haze). Headlights keep their own setting. The computed
+look stays as "Signal lights: New".
+
 ## D-171 — 2026-12-27 — Crashes and rescues are mod scripts; the engine offers the building blocks
 
 The engine gives vehicles rigid bodies (`OEPhysics`), dents and thrown parts (`OEDamage`), people held inside

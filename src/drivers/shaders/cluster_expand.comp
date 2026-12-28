@@ -7,6 +7,7 @@
 #define LIGHT_VIEW_SET 2
 #define SHADOW_REACH 195.0 // render::kShadowReach: 3 m in units of 1/65 m
 #define HEAD_SHAPE 3u      // render::lights.cpp kHeadShape
+#define QUAD_SHAPE 4u      // render::kQuadShape
 #define GROUP_HEAD 3u      // model::LightGroup::Head
 #define FOG_CONE 0.62      // cosine of a fog lamp's half angle, about 52 degrees
 #define FOG_RANGE 0.6
@@ -98,7 +99,16 @@ void main() {
         if (pixels.w < 0.0 && ((floatBitsToUint(r.flash.w) >> 4) & 15u) == GROUP_HEAD) {
             level = 0.0;
         }
-        if (level > 0.0) {
+        if (level > 0.0 && ((s.record >> 24) & 15u) == QUAD_SHAPE) {
+            // The half axes turned with the object; the colour and layer are packed in color.x.
+            uint bits = floatBitsToUint(s.color.x);
+            vec3 u = vec3(s.direction.xy, 0.0), v = vec3(s.direction.zw, 0.0);
+            l.position = vec4(light_world(o, s.position.xyz), s.position.w);
+            l.direction = vec4(dot(o.rows[0].xyz, u), dot(o.rows[1].xyz, u), dot(o.rows[0].xyz, v),
+                               dot(o.rows[1].xyz, v));
+            l.color = vec4(unpackUnorm4x8(bits).rgb * level, 0.04 + float(QUAD_SHAPE));
+            l.shadow = vec4(float((bits >> 24) - 64u), 0.0, 0.0, 0.0);
+        } else if (level > 0.0) {
             vec3 aim = s.direction.xyz;
             uint beacon = s.record >> 28;
             if (beacon != 0u) { // a rotating beam: turned about the vehicle's up
@@ -141,7 +151,8 @@ void main() {
     if (l.position.w > 0.0) {
         vec3 centre = l.position.xyz;
         float reach = l.position.w;
-        float c = l.direction.w;
+        // A quad's direction.w is no cone.
+        float c = (int(l.color.a) & 7) == int(QUAD_SHAPE) ? -2.0 : l.direction.w;
         if (c > 0.0) { // a beam: the sphere around its cone, much smaller than around the lamp
             if (c > 0.7071) {
                 reach *= 0.5 / c;
