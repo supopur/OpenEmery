@@ -80,11 +80,11 @@ const UnitEntry* UnitCatalog::find(std::string_view id) const {
 
 const UnitEntry* UnitCatalog::for_prototype(std::string_view prototype, std::string* variant) const {
     const std::string key = unit_prototype_key(prototype);
-    if (const auto it = portraits.find(key); it != portraits.end()) {
+    if (const UnitPortrait* portrait = portrait_of(prototype)) {
         for (const auto& u : units) {
-            if (equal_ci(u.id, it->second.unit)) {
+            if (equal_ci(u.id, portrait->unit)) {
                 if (variant) {
-                    *variant = it->second.variant;
+                    *variant = portrait->variant;
                 }
                 return &u;
             }
@@ -99,6 +99,20 @@ const UnitEntry* UnitCatalog::for_prototype(std::string_view prototype, std::str
         }
     }
     return nullptr;
+}
+
+const UnitPortrait* UnitCatalog::portrait_of(std::string_view prototype) const {
+    std::string key = unit_prototype_key(prototype);
+    if (const auto it = portraits.find(key); it != portraits.end()) {
+        return &it->second;
+    }
+    for (const std::string_view suffix : {"_tut", "_single"}) {
+        if (const std::size_t at = key.rfind(suffix); at != std::string::npos) {
+            key.erase(at, suffix.size());
+        }
+    }
+    const auto it = portraits.find(key);
+    return it != portraits.end() ? &it->second : nullptr;
 }
 
 std::string UnitCatalog::portrait_image(std::string_view prototype) const {

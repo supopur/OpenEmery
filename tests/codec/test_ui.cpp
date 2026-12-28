@@ -172,6 +172,8 @@ TEST_CASE("ui xml: the unit catalogue from the Units folders and portraits") {
     // The seat picture is the person's own variant, with room for the health bar if there is one.
     CHECK(c.seat_images("doc.e4p")[0] == "mod:Units/Personnel/Ambulance/01Doc/portr_male_on.dds");
     CHECK(c.seat_images("nothing.e4p")[0].empty());
+    // A team member on foot that portraits.xml does not name looks like the plain person.
+    CHECK(c.seat_images("doc_single.e4p")[0] == c.seat_images("doc.e4p")[0]);
 }
 
 TEST_CASE("ui: credits decode headings and retain incomplete markup") {

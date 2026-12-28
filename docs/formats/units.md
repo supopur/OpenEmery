@@ -66,6 +66,9 @@ from the unit folders. **confirmed**
 Maps a prototype to its unit, the person's picture variant (`big`) and a name text id.
 Used for the selected unit's portrait and name. **likely**
 
+The base list does not name `paramedic_single.e4p`, the on-foot half of a team; we give an
+unlisted `..._single` or `..._tut` prototype the plain person's entry (ours).
+
 ## Campaign dispatch
 
 Both the HUD and the server use the first matching campaign entry for a positive

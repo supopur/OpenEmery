@@ -267,6 +267,8 @@ R"(  --lan-host               host a four-player LAN game (implies --sim)
                            turn, each waited for, n of each (default 40); prints a table and quits.
                            Use a fixed --camera, the --graphics tier and the weather to measure
   --select <name>          with --sim: select the vehicle or person with this name at the start
+  --board <person>=<vehicle> with --sim: seat this person in this vehicle at the start
+                           (repeatable; e.g. squad_pm1=squad_rtw with --squad)
   --hud-open <part>        with --sim: open fire, police, ambulance, technical (vehicle lists) or
                            messages, or callouts (the messages panel on its calls tab) at the start
                            (repeatable); fire:<unit id> also opens that unit's purchase panel
@@ -814,6 +816,7 @@ struct Options {
     bool squad = false;          // spawn a test squad near the camera
     std::string select;          // with --sim: select this unit at the start
     std::vector<std::string> hud_open;    // with --sim: parts of the interface to open at the start
+    std::vector<std::pair<std::string, std::string>> board; // with --sim: who sits in what at the start
     std::string command;                  // with --screenshot: press this command button first
     float pointer_x = -1, pointer_y = -1; // with --screenshot: where the mouse is
     std::string input;                    // --input: a script of clicks and screenshots
@@ -1466,6 +1469,15 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
         } else if (a == "--select") {
             opt.sim = true;
             opt.select = next();
+        } else if (a == "--board") {
+            opt.sim = true;
+            const std::string seat = next();
+            const auto at = seat.find('=');
+            if (at == std::string::npos) {
+                std::fprintf(stderr, "--board: expected <person>=<vehicle>, not %s\n", seat.c_str());
+            } else {
+                opt.board.emplace_back(seat.substr(0, at), seat.substr(at + 1));
+            }
         } else if (a == "--hud-open") {
             opt.sim = true;
             opt.hud_open.push_back(next());
@@ -2247,6 +2259,8 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             for (int i = 0; i < 100; ++i) {
                 std::this_thread::sleep_for(std::chrono::milliseconds(10));
                 stream.pump(scene, 0);
+                std::erase_if(opt.board,
+                              [&](const auto& b) { return sim_view.board_by_name(b.first, b.second); });
                 // "group:N" presses the unit group's key instead (a mod's dispatch desks).
                 oe::drivers::InputFrame keys = no_input;
                 const bool by_group = opt.select.starts_with("group:") && sim_view.selection().empty();
@@ -2537,6 +2551,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
         report_mod_shaders();
         oe::drivers::InputFrame in;
         gpu.poll_input(in);
+        std::erase_if(opt.board, [&](const auto& b) { return sim_view.board_by_name(b.first, b.second); });
         if (select_pending && sim_view.select_by_name(opt.select)) {
             select_pending = false;
         }

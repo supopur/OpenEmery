@@ -205,6 +205,9 @@ struct UnitCatalog {
     const UnitEntry* find(std::string_view id) const;
     // The unit for a prototype, or nullptr; `variant` gets its picture variant.
     const UnitEntry* for_prototype(std::string_view prototype, std::string* variant = nullptr) const;
+    // Its `portraits` entry, or null. A team member on foot (`..._single`, `..._tut`) that
+    // the list does not name counts as the plain person.
+    const UnitPortrait* portrait_of(std::string_view prototype) const;
     // The picture that shows a unit of this prototype, or an empty string.
     std::string portrait_image(std::string_view prototype) const;
     // The seat cell pictures of a person of this prototype; empty strings if there are none.

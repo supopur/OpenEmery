@@ -1052,9 +1052,9 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
                 if (const SimView::UnitInfo* info = sim.unit(o->id)) {
                     s.portrait = catalog_->portrait_image(info->prototype);
                     s.name = info->name;
-                    if (const auto it = catalog_->portraits.find(model::unit_prototype_key(info->prototype));
-                        it != catalog_->portraits.end() && !it->second.text.empty()) {
-                        s.name = resources_->strings().text(it->second.text);
+                    if (const auto* portrait = catalog_->portrait_of(info->prototype);
+                        portrait && !portrait->text.empty()) {
+                        s.name = resources_->strings().text(portrait->text);
                     }
                 }
                 unit_name_ = s.name;
@@ -1089,9 +1089,9 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
                                 seat.images = catalog_->seat_images(info->prototype);
                                 if (seat.name.empty()) seat.name = unit->id;
                             }
-                            const auto it = catalog_->portraits.find(model::unit_prototype_key(info->prototype));
-                            if (it != catalog_->portraits.end() && !it->second.text.empty())
-                                seat.name = resources_->strings().text(it->second.text);
+                            if (const auto* portrait = catalog_->portrait_of(info->prototype);
+                                portrait && !portrait->text.empty())
+                                seat.name = resources_->strings().text(portrait->text);
                         }
                     }
                     seat.health = person->health;

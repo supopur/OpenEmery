@@ -224,6 +224,8 @@ class SimView {
     bool selectable(const sim::ObjectState* object) const;
     // Selects the first vehicle or person with this name (ASCII case ignored).
     bool select_by_name(const std::string& name);
+    // Seats a person in a vehicle at once (--board); false while either is not there yet.
+    bool board_by_name(const std::string& person, const std::string& vehicle);
     // The first vehicle or person with this name (ASCII case ignored), or none.
     sim::ObjectId find_by_name(const std::string& name) const;
     // The name of the unit call_unit() bought last, or empty.

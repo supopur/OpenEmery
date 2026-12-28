@@ -523,6 +523,15 @@ bool SimView::select_by_name(const std::string& name) {
     return true;
 }
 
+bool SimView::board_by_name(const std::string& person, const std::string& vehicle) {
+    const sim::ObjectId rider = find_by_name(person), car = find_by_name(vehicle);
+    if (!rider || !car || !link_) {
+        return false;
+    }
+    link_->submit(sim::cmd::AddPassenger{car, rider});
+    return true;
+}
+
 bool SimView::is_vehicle(sim::ObjectId id) const {
     return std::binary_search(vehicle_ids_.begin(), vehicle_ids_.end(), id.value);
 }
