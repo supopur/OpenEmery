@@ -86,6 +86,7 @@ struct InputFrame {
     float left_down_x = 0, left_down_y = 0, right_down_x = 0, right_down_y = 0; // drawable pixels
     bool held[static_cast<int>(Key::Count)] = {};
     bool pressed[static_cast<int>(Key::Count)] = {}; // went down since the last poll
+    bool struck[static_cast<int>(Key::Count)] = {};  // the same with the system's key repeats, for menus
 
     bool is_held(Key k) const { return held[static_cast<int>(k)]; }
     bool was_pressed(Key k) const { return pressed[static_cast<int>(k)]; }
@@ -98,6 +99,7 @@ struct InputFrame {
     void claim_keyboard() {
         for (bool& k : held) k = false;
         for (bool& k : pressed) k = false;
+        for (bool& k : struck) k = false;
         controls = {};
     }
 
@@ -285,6 +287,10 @@ class Renderer {
     // an ImTextureID for ImGui::Image until destroyed.
     virtual Result<std::uint64_t> create_ui_image(const model::Image& image) = 0;
     virtual void destroy_ui_image(std::uint64_t image) = 0;
+
+    // The system's clipboard, UTF-8.
+    virtual std::string clipboard() { return {}; }
+    virtual void set_clipboard(const std::string& text) { (void)text; }
 
     // The system's folder dialog (window only). It does not block: the answer, if any, comes from
     // take_chosen_folder() on a later frame (UTF-8).

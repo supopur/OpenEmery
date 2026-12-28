@@ -47,24 +47,30 @@ its `Data` directory. You can also give the path on the command line.
 
 The first argument takes precedence over `OE_GAME_DIR`, then the Windows preview's
 installer selection, then the path remembered by the in-game picker.
-The installation supplies the [menu art](legacy/ui.md), background movie, music and game
-data. The menus use English labels and the US string tables. OpenEmery writes preferences
+The installation supplies the music, films and game data. `--legacy-ui` starts the game with the
+original's menus ([menu art](legacy/ui.md), PDA and background movie) instead of the new ones; the
+interface in play is the same with both. The menus use English labels and the US string tables. OpenEmery writes preferences
 outside the installation.
 
 ## Main menu
+
+The picture behind the menus is the first view of the current game's or mod's free play map at night.
+OpenEmery renders it itself the first time, which takes some seconds, and keeps it in the preferences
+folder under `backdrops`; free play and campaign maps get their pictures the same way. Deleting the
+folder is safe. The keyboard works everywhere: Tab and the arrows move, Enter chooses, Esc goes back.
 
 - A mod is a folder or one baked `.oemod` file ([packaging](modding/packaging.md)) in the same
   places; its name and icon come from its `e4mod.info` and `e4mod.dds` either way. With both
   `<name>/` and `<name>.oemod`, the file is listed with " (packed)" after its name. A damaged
   `.oemod` is left out (the reason is printed).
-- **Modifications** lists the installation's `Mods` or `mods` directory. In the repository
+- **Mods** lists the installation's `Mods` or `mods` directory. In the repository
   layout it also searches `reference/mods`. Extra paths on the command line and **Add folder**
-  add entries for this run. Select one and press **OK**. Loading **Original game** clears
+  add entries for this run. Select one and press **Use this mod**. Loading **Original game** clears
   the active mod. Each launch of the program starts with the original game.
-  **Install mod (.e4mod)**, the last row of the list, unpacks a mod package into your own
+  **Install mod** unpacks a mod package into your own
   OpenEmery `mods` folder (not the game's installation), where it is listed on every start. A mod
   of the same name is replaced; the old copy is kept in `mods/.previous`.
-- **Free Play** offers Endless Game and Challenge on installed free play maps.
+- **Free play** offers Endless and Challenge on installed free play maps.
   The game opens at the map's saved camera when it looks down onto the
   terrain. Otherwise the view starts over the centre. Some mods place
   dispatchers in the opening view. For example, [Helmond](compatibility.md#brandweer-helmond-15)
@@ -74,28 +80,30 @@ outside the installation.
   to restore the light. If you interrupt the work, give the order again.
 - **Campaign** lists missions with both a map and a script in campaign order. Each starts
   independently. On victory, **Next mission** follows campaign order. The tutorial is separate.
-  Mission scripting is incomplete and **Saved Games** is disabled.
+  Mission scripting is incomplete and there are no saved games.
   For **Montana Mod 2.5**, start **Campaign → Freeplay**. The four service
   buttons select dispatchers. Their commands appear beside the numbered groups.
   To call an engineer, click **TEC**, choose the white **Monida Pass utility
   truck** and right-click the ground. Unload the engineer, select them and
   right-click the sparking electrical box. Allow 15 seconds of uninterrupted
   work after the engineer reaches it.
-- **Multiplayer** opens the [LAN browser](multiplayer.md#lan-play). Use the arrows for
-  direct IP, [public internet games and private codes](multiplayer.md#internet-play).
+- **Multiplayer** lists the games on your [local network](multiplayer.md#lan-play) and the
+  [public ones on the internet](multiplayer.md#internet-play) together. An address or a private code
+  goes into the field at the top. **Host a game** asks who can join: the local network, players with
+  your address, everybody, or players with a code.
   Load the same mod on all machines before joining.
 - Press **Esc** during play for **Continue**, **Main Menu** or **Quit to Desktop**.
   The menu pauses single-player. Other players keep playing in a network session.
   Returning to the menu ends your session and keeps the selected mod. A host leaving ends
   the game for everyone. Without a HUD, Esc returns directly to the menu.
 
-## Options
+## Settings
 
-The Options screen uses the original PDA artwork and tabs. **OK** saves changes and
-**Cancel** discards the draft. **Reset** resets the selected tab in the draft. File names
+**Done** saves changes; Back discards them. **Reset page** resets the page shown. Pointing at a
+line explains it on the right. File names
 below are relative to OpenEmery's preferences folder.
 
-| Tab | Controls |
+| Page | Controls |
 |---|---|
 | Game | Fullscreen, window size, vertical sync, game interface visibility and scale, civilian traffic and player name |
 | Graphics | Quality presets and individual renderer settings, shared with the F12 Graphics panel through `graphics/graphics.toml` |
@@ -124,6 +132,13 @@ Save there to keep the settings between sessions.
 Game and Sound preferences live in `oe-game/game.toml`. Developer flags, benchmarks and
 offscreen captures remain on the standalone `oe-viewer` CLI. Use **F12** in play for the
 [live debug HUD](debug-hud.md). Development builds log to the console like `oe-viewer`.
+
+## Loading screen
+
+One of the current game's fire engines, ambulances or police cars turns in the dark while the map
+loads; its blue lights come on about halfway. The map is read on a worker, so the
+vehicle keeps turning; uploading to the GPU can still stop it for a moment. With
+`--legacy-ui`, and in `oe-viewer`, the window stays as it was before.
 
 ## Session lifetime
 

@@ -18,6 +18,7 @@
 #include <future>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -90,6 +91,9 @@ struct Game {
     model::UiDialog home;
     Preferences prefs;
     std::string message, loading_map;
+    std::string loading_title; // what the loading screen calls it
+    fs::path program;          // this executable, for pictures rendered in the background
+    bool legacy_ui = false;    // --legacy-ui: the original's look (Dear ImGui)
     Page page = Page::Setup;
     bool quit = false;
     std::vector<std::string> launch;
@@ -162,8 +166,10 @@ class Screen {
     std::map<std::string, Picture> images_;
 };
 
-struct Menu : Screen {
-    using Screen::Screen;
+// What the menus do, without how they look: both interfaces, the modern one and --legacy-ui, share it.
+struct MenuLogic {
+    Game& game;
+    drivers::Renderer& gpu;
     Preferences draft;
     int tab = 0;
     // Mods of the current game that ship shaders, found when the Graphics tab is first shown.
@@ -179,26 +185,49 @@ struct Menu : Screen {
     std::unique_ptr<drivers::OnlineProcess> pending;
     bool listing = false, listed = false;
     std::chrono::steady_clock::time_point deadline{};
-    void request_online(drivers::OnlineProcess::Fields request);
-    Result<void> read_online();
-    void launch_network(std::string endpoint = {}, std::string fingerprint = {});
-    void browser();
-    std::size_t find_map(const std::string& key) const;
     std::size_t chosen = 0, map = 0, mission = 0, network_map = 0;
     // The .e4mod being unpacked, if any, and what the last one did.
     std::future<Result<codec::legacy::E4modInstall>> installing;
     std::string install_note;
-    void install_mod(const std::string& archive);
-    void finish_install();
-    void install_row();
     std::future<Result<std::vector<net::LanListing>>> scan;
     std::vector<net::LanListing> hosts;
+    // The deployment page: set while it is open.
+    std::optional<model::UnitCatalog> deployment;
+    std::vector<const model::UnitEntry*> deployment_choices; // into *deployment
+
+    MenuLogic(Game& state, drivers::Renderer& renderer) : game(state), gpu(renderer) {}
+    void request_online(drivers::OnlineProcess::Fields request);
+    Result<void> read_online();
+    void launch_network(std::string endpoint = {}, std::string fingerprint = {});
+    bool internet() const; // the picked way to host or join needs oe-online
+    void submit_network(); // the page's main button
+    void poll_network();   // takes in the scan's and the helper's answers; may launch
+    std::size_t find_map(const std::string& key) const;
+    void default_network_map();
+    void install_mod(const std::string& archive);
+    void finish_install();
+    void take_folder(const std::string& answer); // of the system's folder or file dialog
+    void refresh();
+    void previous();
+    void reset_page();
+    bool apply_settings(); // false: game.message says why
+    void begin_mission();  // from the briefing: opens the deployment page or starts
+};
+inline constexpr std::size_t kMaxDeployment = 64; // vehicles sent in at the start of a mission
+inline constexpr const char* kBuses[]{"Effects", "Ambience", "Music", "Voice", "Interface"};
+inline constexpr int kSizes[][2] = {{800, 600},   {1024, 768},  {1280, 720},  {1280, 800},  {1440, 900},
+                                    {1600, 900},  {1920, 1080}, {2560, 1440}, {3440, 1440}, {3840, 2160}};
+
+struct Menu : Screen, MenuLogic {
+    using Screen::game;
+    using Screen::gpu;
+    Menu(Game& state, drivers::Renderer& renderer) : Screen(state, renderer), MenuLogic(state, renderer) {}
+    void browser();
+    void install_row();
     void run();
     void main_page();
     void settings();
     void network();
-    void refresh();
-    void previous();
 };
 
 bool lobby(Game& game, drivers::Renderer& gpu, net::Lobby& client, net::Lan& lan);

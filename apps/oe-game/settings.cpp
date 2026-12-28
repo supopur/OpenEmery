@@ -13,11 +13,7 @@
 
 namespace oe::game {
 namespace {
-constexpr const char* kBuses[]{"Effects", "Ambience", "Music", "Voice", "Interface"};
 static_assert(std::size(kBuses) == audio::kBusCount);
-
-constexpr int kSizes[][2] = {{800, 600},   {1024, 768},  {1280, 720},  {1280, 800},  {1440, 900},
-                             {1600, 900},  {1920, 1080}, {2560, 1440}, {3440, 1440}, {3840, 2160}};
 
 // One description for both directions of the game preferences file. Graphics and mod
 // settings already have their own files which the editor and server also read.
@@ -362,31 +358,7 @@ void Menu::settings() {
     ImGui::EndChild();
 
     if (pda_button("Reset", 462, 507, 100, 22)) {
-        Preferences fresh;
-        if (tab == 0) {
-            p.fullscreen = fresh.fullscreen;
-            p.width = fresh.width;
-            p.height = fresh.height;
-            p.vsync = fresh.vsync;
-            p.hud = fresh.hud;
-            p.scale = fresh.scale;
-            p.original_fire = fresh.original_fire;
-            p.traffic = fresh.traffic;
-            p.unstuck_vehicles = fresh.unstuck_vehicles;
-            p.blue_lights_full_response = fresh.blue_lights_full_response;
-            p.squad_always_run = fresh.squad_always_run;
-            p.player = fresh.player;
-        } else if (tab == 1) {
-            p.graphics = fresh.graphics;
-        } else if (tab == 2) {
-            p.audio = fresh.audio;
-            p.master = fresh.master;
-            p.volume = fresh.volume;
-            p.doppler = fresh.doppler;
-        } else {
-            for (auto& s : p.mod)
-                s.value = s.def;
-        }
+        reset_page();
     }
 
     if (back("Cancel")) {
@@ -397,23 +369,7 @@ void Menu::settings() {
     if (!ok("OK"))
         return;
 
-    if (auto saved = render::save_graphics_settings(game.graphics_file, p.graphics); !saved) {
-        game.message = saved.error().message;
-        return;
-    }
-    game.message.clear();
-    server::save_mod_config(viewer::mod_settings_folder(), p.mod,
-                            [&](const auto& msg) { game.message = msg; });
-    if (!game.message.empty())
-        return;
-    bool resize =
-        p.fullscreen != game.prefs.fullscreen || p.width != game.prefs.width || p.height != game.prefs.height;
-    game.prefs = p;
-    if (!game.save_preferences())
-        return;
-    if (resize)
-        drivers::configure_window(*game.window, p.fullscreen, p.width, p.height);
-    shader_trust.reset();
-    previous();
+    if (apply_settings())
+        previous();
 }
 } // namespace oe::game

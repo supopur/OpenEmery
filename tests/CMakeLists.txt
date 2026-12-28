@@ -354,6 +354,7 @@ oe_add_tests(ui
     ui/test_ticker.cpp
     ui/test_hud_game_data.cpp
     ui/test_supervisor.cpp
+    ui/test_modern_kit.cpp
 )
 
 if(TARGET oe_drivers)

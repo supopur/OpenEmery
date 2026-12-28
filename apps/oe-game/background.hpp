@@ -9,9 +9,11 @@
 
 namespace oe::game {
 
-// The menu background movie fills the window while the logo overlay and PDA stay in layout coordinates.
+// The menus' music, the original's background movie (--legacy-ui) and the briefing films. It draws
+// nothing: texture() is the picture to show.
 class Background {
-    Screen& screen_;
+    Game& game_;
+    drivers::Renderer& gpu_;
     std::unique_ptr<codec::video::MpegPlayer> video_;
     double start_ = 0;
     std::uint64_t frame_ = 0;
@@ -24,12 +26,16 @@ class Background {
     bool resume_music_ = false; // a film closed the music's device
 
   public:
-    explicit Background(Screen& screen);
+    Background(Game& game, drivers::Renderer& gpu) : game_(game), gpu_(gpu) {}
     ~Background();
     void stop_video();
-    void update();
-    // Call once per frame until the clip ends or the player skips it.
-    bool film(const std::string& path);
+    // Once a frame outside films; `movie`: the menu's background movie runs. `now` in seconds.
+    void update(double now, bool movie);
+    // Once a frame instead of update() until it returns true: the film is over or cannot be shown.
+    bool film(const std::string& path, double now);
+    std::uint32_t texture() const { return texture_; } // a stream texture; 0: no picture yet
+    float width() const { return video_ ? static_cast<float>(video_->width()) : 1; }
+    float height() const { return video_ ? static_cast<float>(video_->height()) : 1; }
 
   private:
     std::string film_;

@@ -224,6 +224,10 @@ class Scene {
 // A model or prototype, loaded at once (on the calling thread).
 Result<void> load_model_view(AssetLoader& loader, GpuAssets& gpu, drivers::Renderer& renderer,
                              const std::string& path, const ViewOptions& view, Scene& scene);
+// The same for a prototype already loaded (or changed); `path` names it in messages.
+Result<void> load_prototype_view(AssetLoader& loader, GpuAssets& gpu, drivers::Renderer& renderer,
+                                 std::shared_ptr<const Prototype> proto, const std::string& path,
+                                 const ViewOptions& view, Scene& scene);
 
 // --lineup: every vehicle with blue lights of one or more prototype folders, side by side on an
 // empty ground (to see many lights at once).

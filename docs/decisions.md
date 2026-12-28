@@ -3,6 +3,20 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-186 — 2026-12-28 — oe-game's own menus and loading screen, without Dear ImGui
+
+The menus, the lobby and the loading screen of `oe-game` have a look of their own, drawn with a small kit of ours
+(`oe::ui::modern::Kit`, `src/ui`): it makes a `render::UiDrawList` like the HUD does, knows no GPU and is unit tested.
+What the pages do is `MenuLogic` (`apps/oe-game/menu_logic.cpp`), shared with the original's look, which
+`--legacy-ui` brings back unchanged. The interface in play is not touched.
+Text is Sofia Sans (SIL OFL 1.1, three files in `data/engine/OpenEmery/UI/Fonts`): one look on every system, with
+Czech and Cyrillic letters. This reverses D-092's "no font file" for the menus only; the HUD keeps the system's fonts.
+Pictures behind the menus are the installed game's own maps, rendered once by a hidden run of the same program and kept
+in the user's folder: nothing of the game is shipped, and a mod shows its own city without doing anything.
+The loading screen is one of the game's emergency vehicles on a turntable, drawn while a worker loads the map.
+**Rejected:** HTML in a web view (size, a second renderer); restyled ImGui (a debug toolkit: its layout, focus and text are
+the reason the old menus feel rough); a shipped picture or video of the city (it would be original game art).
+
 ## D-185 — 2026-12-28 — Detail polygons keep their own blend mode
 
 Refines D-031, which multiplied every detail polygon onto the ground. The mode stored per polygon

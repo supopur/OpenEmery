@@ -2120,6 +2120,20 @@ the only input. Where it lives: `src/render/storm.hpp` (`Lightning`, `apply_flas
 - **Not done.** No rain particles or wet look of its own (precipitation and ground sessions); no
   lightning bolt drawn in the sky; the flash does not light the ground's puddles specially.
 
+### Menus and loading screen
+
+`oe-game` draws them with `oe::ui::modern::Kit` (D-186; `src/ui/include/oe/ui/modern/kit.hpp`): an
+immediate-mode kit over `render::UiDrawList` in units of a 900-high window. A page is a function that draws
+and answers in the same call. `Frontend` (`apps/oe-game/frontend.hpp`) gives it fonts, pictures and input;
+pages are `modern_menu.cpp` and `modern_lobby.cpp`, what they do is `MenuLogic`. Icons: put an SVG into
+`tools/ui_icons`, run `python3 -I tools/ui_icons.py`, use `Icon::Name`.
+
+`viewer::LoadingHost` lets the program that starts a session draw while it loads: `run_loading` runs a step
+on a worker and draws until it is done. `viewer::LoadingView` is the turntable: an own small scene with studio
+light, fog that hides the ground's edge, and the vehicle's real lamps. `Backdrops` starts this program as
+`oe-game --render <oe-viewer options>`, with `--map-view start` (the map's own first view, no simulation) or
+`top` (the played part from above).
+
 ### Engine data folder
 
 Sounds the base game lacks are shipped in `data/engine/` ([data/engine/README.md](../data/engine/README.md),

@@ -720,7 +720,12 @@ Result<void> load_model_view(AssetLoader& loader, GpuAssets& gpu, drivers::Rende
         !loader.vfs().exists(codec::native::baked_prototype_path(path))) {
         return make_error("not found");
     }
-    auto proto = loader.prototype(path);
+    return load_prototype_view(loader, gpu, renderer, loader.prototype(path), path, view, scene);
+}
+
+Result<void> load_prototype_view(AssetLoader& loader, GpuAssets& gpu, drivers::Renderer& renderer,
+                                 std::shared_ptr<const Prototype> proto, const std::string& path,
+                                 const ViewOptions& view, Scene& scene) {
     if (!view.allow_empty_model && proto->status == Prototype::Status::NoModel) {
         return make_error("the prototype has no model to show");
     }

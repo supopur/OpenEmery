@@ -15,13 +15,13 @@ int number(const std::string& field) {
 }
 } // namespace
 
-std::size_t Menu::find_map(const std::string& key) const {
+std::size_t MenuLogic::find_map(const std::string& key) const {
     auto found = std::find_if(game.maps.begin(), game.maps.end(),
                               [&](const auto& name) { return vfs::fold_case(name) == key; });
     return static_cast<std::size_t>(found - game.maps.begin());
 }
 
-void Menu::launch_network(std::string endpoint, std::string fingerprint) {
+void MenuLogic::launch_network(std::string endpoint, std::string fingerprint) {
     std::vector<std::string> args{"--player", game.prefs.player};
     const bool online = bool(game.internet.helper);
     if (online)
@@ -49,7 +49,7 @@ void Menu::launch_network(std::string endpoint, std::string fingerprint) {
     game.play(game.maps[network_map], args);
 }
 
-void Menu::request_online(drivers::OnlineProcess::Fields request) {
+void MenuLogic::request_online(drivers::OnlineProcess::Fields request) {
     game.message.clear();
     listing = request.front() == "list";
     if (listing) {
@@ -65,7 +65,7 @@ void Menu::request_online(drivers::OnlineProcess::Fields request) {
         game.message = proc.error().message;
 }
 
-Result<void> Menu::read_online() {
+Result<void> MenuLogic::read_online() {
     if (std::chrono::steady_clock::now() > deadline)
         return make_error("Directory timed out. Try again.");
     while (pending) {
