@@ -1196,7 +1196,7 @@ nearest policeman every few seconds, and a loop that counts who is left.
 
 A vehicle given a body can be launched and can hit others and the scenery as rigid bodies. The
 engine moves them and reports; it decides nothing about injuries, jammed doors or rescue. That
-is the mod's job: [examples/crashes](../../examples/crashes/README.md) is a whole one.
+is the mod's job.
 `vehicle` is a `GameObject*`; speeds are world units per second (62.5 units are a metre).
 
 | Function | What it does |
@@ -1277,8 +1277,8 @@ engine does not decide who is injured or whether a trapped person can get out: t
 ## OEScene: people working on a vehicle together
 
 Joint scenes come from a mod's `OpenEmery/scenes.toml` ([extraction.md](extraction.md)): for
-example a firefighter with shears cutting a car door off while another helps. A small command script starts one;
-copy [examples/crashes](../../examples/crashes/README.md). The server runs the scene.
+example a firefighter with shears cutting a car door off while another helps. A small command script starts one.
+The server runs the scene.
 
 | Function | What it does |
 |---|---|

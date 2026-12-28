@@ -1,14 +1,11 @@
-// Joint scene files (OpenEmery/scenes.toml): the shipped example, layering, bad input, limits.
+// Joint scene files (OpenEmery/scenes.toml): a whole file, layering, bad input, limits.
 
 #include "oe/codec/native/scene.hpp"
 #include "oe/model/unit.hpp"
 
 #include <doctest/doctest.h>
 
-#include <filesystem>
-#include <fstream>
 #include <optional>
-#include <sstream>
 #include <string>
 #include <vector>
 
@@ -30,23 +27,36 @@ std::string scene(const std::string& name, const std::string& seconds = "2", con
            " }]\n" + extra;
 }
 
-std::string example() {
-#ifdef OE_EXAMPLES_DIR
-    const std::filesystem::path dir = OE_EXAMPLES_DIR;
-#else
-    const auto dir = std::filesystem::path(__FILE__).parent_path().parent_path().parent_path() / "examples";
-#endif
-    std::ifstream in(dir / "crashes" / "OpenEmery" / "scenes.toml", std::ios::binary);
-    REQUIRE(in.good());
-    std::ostringstream out;
-    out << in.rdbuf();
-    return out.str();
-}
+// Two scenes as a mod writes them, with comments, several lines and per-role clips.
+constexpr const char* kTwoScenes = R"(# A door, then a roof.
+[scene.door]
+target = "vehicle"
+roles = [
+  { name = "cut", equipment = "shears", from = "door", at = [20, 40] },
+  { name = "help", from = "door", at = [-80, 40] },
+]
+parts = [{ name = "door", part = "door" }]
+phase = [
+  { name = "cut", seconds = 10, clips = { cut = "usescissors", help = "useextinguis" } },
+  { name = "fall", seconds = 0.8, clips = { all = "idle" }, move = { part = "door", fall = true } },
+  { name = "out", seconds = 1.5, clips = { help = "getinjuredup", all = "idle" }, event = "person_out" },
+]
+
+[scene.roof]
+target = "vehicle"
+roles = [{ name = "cut", equipment = "shears", at = [50, 60] }, { name = "lift", at = [-70, 110] }]
+parts = [{ name = "roof", part = "roof", height = 0.7 }]
+phase = [
+  { name = "round", seconds = 0.8, stand = { cut = [0, 112] } },
+  { name = "carry", seconds = 2.5, clips = { all = "walkinjured" }, move = { part = "roof", to = [-160, 0, 16] } },
+  { name = "lay", seconds = 1, clips = { all = "putheavyobj" }, move = { part = "roof", lay = true } },
+]
+)";
 
 } // namespace
 
-TEST_CASE("scene file: the crashes example reads without warnings") {
-    const SceneFile file = read(example());
+TEST_CASE("scene file: a whole file reads without warnings") {
+    const SceneFile file = read(kTwoScenes);
     for (const std::string& warning : file.warnings) {
         MESSAGE(warning);
     }
@@ -54,38 +64,34 @@ TEST_CASE("scene file: the crashes example reads without warnings") {
     REQUIRE(file.scenes.size() == 2);
 
     const model::SceneDef& door = file.scenes[0];
-    CHECK(door.name == "door_removal");
+    CHECK(door.name == "door");
     REQUIRE(door.roles.size() == 2);
     CHECK(door.roles[0].equipment == model::kEquipShears);
     CHECK(door.roles[0].from_door);
     CHECK(door.roles[1].equipment == 0);
-    CHECK(door.roles[1].at == Vec3{-84, 42, 0});
+    CHECK(door.roles[1].at == Vec3{-80, 40, 0});
     REQUIRE(door.parts.size() == 1);
     CHECK(door.parts[0].kind == model::ScenePart::Kind::Door);
     REQUIRE(door.phases.size() == 3);
     CHECK(door.phases[0].seconds == 10);
     CHECK(door.phases[0].part == -1);
     CHECK(door.phases[0].clips == std::vector<std::string>{"usescissors", "useextinguis"});
+    CHECK(door.phases[0].event.empty());
     CHECK(door.phases[1].part == 0);
     CHECK(door.phases[1].fall);
     CHECK_FALSE(door.phases[1].has_to);
     CHECK(door.phases[2].event == "person_out");
-    CHECK(door.phases[0].event.empty());
     CHECK(door.phases[2].clips == std::vector<std::string>{"idle", "getinjuredup"});
 
     const model::SceneDef& roof = file.scenes[1];
-    CHECK(roof.name == "roof_removal");
-    REQUIRE(roof.roles.size() == 4);
-    CHECK(roof.roles[0].equipment == model::kEquipShears);
-    CHECK_FALSE(roof.roles[2].from_door);
-    CHECK(roof.roles[2].equipment == 0);
-    REQUIRE(roof.phases.size() == 16);
-    CHECK(roof.phases[0].clips == std::vector<std::string>{"usescissors", "useextinguis", "idle", "idle"});
-    REQUIRE_FALSE(roof.phases[1].stand.empty());
-    CHECK(roof.phases[1].stand[0] == std::optional<Vec3>{Vec3{0, 112, 0}});
-    CHECK(roof.phases[13].has_to);
-    CHECK(roof.phases[14].lay);
-    CHECK(roof.phases[15].event == "person_out");
+    CHECK(roof.name == "roof");
+    REQUIRE(roof.roles.size() == 2);
+    CHECK_FALSE(roof.roles[1].from_door);
+    REQUIRE(roof.phases.size() == 3);
+    REQUIRE_FALSE(roof.phases[0].stand.empty());
+    CHECK(roof.phases[0].stand[0] == std::optional<Vec3>{Vec3{0, 112, 0}});
+    CHECK(roof.phases[1].has_to);
+    CHECK(roof.phases[2].lay);
 }
 
 TEST_CASE("scene file: a later layer replaces a scene, a broken one does not") {

@@ -6,9 +6,9 @@ declares it in `OpenEmery/scenes.toml`, and a command script starts it with
 nothing changes; the original `useshears` command stays as it is. How the simulation runs
 scenes is in [../sim.md](../sim.md) "Joint scenes".
 
-The example mod [examples/crashes](../../examples/crashes/README.md) has a
-`door_removal` scene (one cuts, one braces, the door falls off, the driver gets out), a
-four-role `roof_removal` scene (one cuts, then all carry the roof off) and a command script for each.
+Typical scenes are taking a door off (one cuts, one braces, the door falls off, the driver gets
+out) and taking the roof off (one cuts, then four carry it away), each with a command script of
+its own.
 
 The engine does not decide which scene a vehicle takes or what happens at the end of one: a
 script checks its own rule (such as a door pushed in, `OEDamage::GetDoorPush`) before
@@ -64,4 +64,4 @@ name. A car without what a scene names (no door for people, for example) refuses
 ## Giving the command to people
 The command is an ordinary command script: a person has its button only if the command is in the
 prototype's command list, or a script calls `AssignCommand`. A command also needs a picture:
-`SetIcon` may name one of the game's (the example uses `useshears`).
+`SetIcon` may name one of the game's (such as `useshears`).

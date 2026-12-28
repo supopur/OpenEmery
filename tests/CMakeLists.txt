@@ -254,7 +254,6 @@ oe_add_tests(script
 # The generated legacy API declarations (enum values as the scripts see them).
 target_include_directories(oe_tests_script PRIVATE ${PROJECT_SOURCE_DIR}/src/script/generated)
 # Test scripts in the original dialect.
-target_compile_definitions(oe_tests_codec PRIVATE OE_EXAMPLES_DIR="${PROJECT_SOURCE_DIR}/examples")
 target_compile_definitions(oe_tests_script PRIVATE OE_TEST_SCRIPT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/script/scripts"
                                                    OE_TEST_MODS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/mods")
 
