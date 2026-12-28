@@ -1,5 +1,5 @@
 #pragma once
-// Common image files: PNG, JPEG, TGA and BMP (read), PNG (write).
+// Common image files: PNG, JPEG, TGA and BMP (read), PNG and JPEG (write).
 //
 // Mods ship model textures in all of these. Decoding uses stb_image, common PNGs zlib (png.cpp).
 
@@ -31,6 +31,8 @@ Result<ImageSize> image_size(ByteView data);
 
 // Encodes an RGBA8 image as PNG.
 Result<Bytes> write_png(const model::Image& image);
+// The same as JPEG, without its transparency. `quality`: 1 to 100.
+Result<Bytes> write_jpeg(const model::Image& image, int quality = 88);
 
 // A grayscale PNG of 8 or 16 bits: heights and other data a map keeps as pictures. Written
 // uncompressed, so that the same samples give the same bytes on every system.

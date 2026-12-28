@@ -221,4 +221,16 @@ Result<Bytes> write_png(const model::Image& image) {
     return out;
 }
 
+Result<Bytes> write_jpeg(const model::Image& image, int quality) {
+    if (!image.valid() || image.width == 0 || image.height == 0) {
+        return make_error("invalid image");
+    }
+    Bytes out;
+    if (!stbi_write_jpg_to_func(append, &out, static_cast<int>(image.width), static_cast<int>(image.height), 4,
+                                image.rgba.data(), quality)) {
+        return make_error("JPEG encoding failed");
+    }
+    return out;
+}
+
 } // namespace oe::codec::image

@@ -654,7 +654,7 @@ void Menu::run() {
             continue;
         }
         if (game.screenshot.empty()) {
-            background.update(ImGui::GetTime(), true);
+            background.update(ImGui::GetTime(), "base:Video/video_background.mpg");
             if (background.texture() && game.page != Page::Setup)
                 ImGui::GetBackgroundDrawList()->AddImage(gpu.stream_ui_image(background.texture()), {},
                                                          ImGui::GetIO().DisplaySize);

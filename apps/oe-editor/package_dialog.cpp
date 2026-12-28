@@ -4,6 +4,7 @@
 #include "ui_script.hpp"
 #include "widgets.hpp"
 
+#include "oe/drivers/map_picture.hpp"
 #include "oe/drivers/renderer.hpp"
 #include "oe/vfs/path.hpp"
 
@@ -80,6 +81,19 @@ void PackageDialog::start(Job job) {
         stage_ = stage;
         return !stop_;
     };
+    if (job == Job::Write && !folder_) {
+        // The menus' pictures, so that players need not wait for them.
+        if (const std::string program = drivers::find_picture_program(); !program.empty()) {
+            std::vector<std::string> folders;
+            for (const auto& folder : below_) {
+                folders.push_back(utf8(folder));
+            }
+            folders.push_back(utf8(mod_));
+            options.draw_map = [program, folders](const auto& picture, const auto& keep_going) {
+                return drivers::draw_map_picture(program, folders, picture, keep_going);
+            };
+        }
+    }
     stop_ = false;
     part_ = 0;
     job_ = job;

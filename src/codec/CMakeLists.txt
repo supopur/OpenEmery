@@ -62,6 +62,7 @@ target_sources(oe_codec PRIVATE
   src/native/baked.cpp
   src/native/floor_import.cpp
   src/native/mod_config.cpp
+  src/native/mod_info.cpp
   src/native/compat.cpp
   src/native/look.cpp
   src/legacy/asset_refs.cpp

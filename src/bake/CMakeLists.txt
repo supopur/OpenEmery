@@ -1,4 +1,4 @@
-add_library(oe_bake src/project.cpp src/usage.cpp src/convert.cpp src/mod_bake.cpp)
+add_library(oe_bake src/project.cpp src/usage.cpp src/convert.cpp src/pictures.cpp src/mod_bake.cpp)
 add_library(oe::bake ALIAS oe_bake)
 target_include_directories(oe_bake PUBLIC include)
 # oe::net for the content digests of multiplayer, oe::script for preprocessed scripts, oe::render for

@@ -5,6 +5,7 @@
 #include "loading_host.hpp"
 #include "loading_view.hpp"
 #include "oe/drivers/background_process.hpp"
+#include "oe/model/map_picture.hpp"
 #include "oe/ui/modern/kit.hpp"
 
 #include <chrono>
@@ -41,12 +42,13 @@ class FrontendAssets final : public ui::Assets {
     std::array<Bytes, static_cast<std::size_t>(ui::Face::Count)> faces_;
     std::map<std::pair<ui::Face, int>, Font> fonts_;
     std::map<std::string, std::unique_ptr<oe::ui::UiImage>> pictures_;
+    Bytes icon_file_; // kept like the fonts: the folder may change while the game runs
     std::uint32_t icons_ = 0;
 };
 
 class Frontend {
   public:
-    explicit Frontend(Game& game) : game(game), assets(game) {}
+    explicit Frontend(Game& of) : game(of), assets(of) {}
     Game& game;
     ui::Kit kit;
     FrontendAssets assets;
@@ -88,11 +90,11 @@ class Frontend {
     friend class ModernLoading;
 };
 
-// Pictures of the installed game's own maps behind the menus, rendered once by a hidden run of this
-// program and kept in the user's folder.
+// Pictures of the installed game's own maps for the menus: those a baked mod ships, the others rendered
+// once by a hidden run of this program and kept in the user's folder.
 class Backdrops {
   public:
-    enum class View { Night, Day, Top };
+    using View = model::MapView;
     explicit Backdrops(Game& game) : game_(game) {}
     // The picture's path for Kit::picture; empty while it is being made.
     std::string get(const std::string& map, View view);
@@ -101,8 +103,8 @@ class Backdrops {
 
   private:
     struct Want {
-        std::string map, file;
-        View view = View::Night;
+        model::MapPicture picture;
+        std::string file;
         double since = -1;
     };
     Game& game_;
@@ -126,8 +128,10 @@ class ModernLoading final : public viewer::LoadingHost {
 
   private:
     void show(const viewer::SetupProgress& progress, bool may_cancel);
+    void ground(); // behind the page without a vehicle
     Frontend& ui_;
     std::unique_ptr<viewer::LoadingView> view_;
+    std::string image_; // the mod's own picture, in place of the vehicle
     double start_ = 0, last_ = 0;
     bool cancelled_ = false;
 };

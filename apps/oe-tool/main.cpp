@@ -297,6 +297,7 @@ Usage:
   oe-tool mod-unused --base <Data dir> [--mod <lower mod>]... <mod dir>
                                                         report what would not be kept
             (all three: --report <file[.toml]>; docs/modding/packaging.md)
+  oe-tool mod-toml <mod dir>                            write mod.toml from the legacy e4mod.info
   oe-tool map-import --base <dir> [--mod <dir>]... --out <folder> <map.e4m>
                                                         save a legacy map as a native map folder
                                                         (docs/formats/native-map.md) and check that it
@@ -926,7 +927,7 @@ int main(int argc, char** argv) {
     if (cmd == "assets") { // its own options
         return cmd_assets(std::vector<std::string>(argv + 2, argv + argc));
     }
-    if (cmd == "mod-bake" || cmd == "mod-export" || cmd == "mod-unused") {
+    if (cmd == "mod-bake" || cmd == "mod-export" || cmd == "mod-unused" || cmd == "mod-toml") {
         return cmd_mod(std::string(cmd), std::vector<std::string>(argv + 2, argv + argc));
     }
     Options opt;

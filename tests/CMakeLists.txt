@@ -115,6 +115,7 @@ oe_add_tests(codec
     codec/test_ui.cpp
     codec/test_toml.cpp
     codec/test_mod_config.cpp
+    codec/test_mod_info.cpp
     codec/test_compat.cpp
     codec/test_look.cpp
     codec/test_mpeg.cpp

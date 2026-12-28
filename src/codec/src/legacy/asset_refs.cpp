@@ -237,6 +237,9 @@ Result<model::ModInfo> read_legacy_mod_info(ByteView data) {
     info.author = mod->get_string("author").value_or("");
     info.info = mod->get_string("comment").value_or("");
     // `major` and `minor` are the game version the mod needs, not the mod's own: it has none.
+    if (const auto major = mod->get_string("major").value_or(""); !major.empty()) {
+        info.em4_version = major + "." + mod->get_string("minor").value_or("0");
+    }
     return info;
 }
 

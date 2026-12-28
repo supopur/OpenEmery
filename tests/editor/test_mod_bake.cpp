@@ -1,5 +1,6 @@
 #include "oe/bake/mod_bake.hpp"
 #include "oe/bake/usage.hpp"
+#include "oe/codec/image/image.hpp"
 #include "oe/codec/native/baked.hpp"
 #include "oe/editor/file_io.hpp"
 #include "oe/editor/selection.hpp"
@@ -113,6 +114,69 @@ TEST_CASE("mod export refuses a folder that is not empty and one inside the mod"
     options.out = f.mod / "export";
     CHECK_FALSE(bake::export_mod(options).errors.empty());
     CHECK_FALSE(fs::exists(options.out));
+}
+
+Result<Bytes> tiny_png() {
+    model::Image image;
+    image.width = image.height = 8;
+    image.rgba.assign(std::size_t{8} * 8 * 4, 128);
+    return codec::image::write_png(image);
+}
+
+TEST_CASE("mod bake draws the pictures the menus need, and only those") {
+    ModFolders f;
+    ModFolders::put(f.base, "Maps/freeplay01.e4m", "base map");
+    ModFolders::put(f.mod, "Maps/freeplay02.e4m", "mod map");
+    ModFolders::put(f.mod, "Maps/freeplay03.e4m", "mod map");
+    ModFolders::put(f.mod, "OpenEmery/Screens/maps.freeplay03.top.jpg", "the mod's own");
+    ModFolders::put(f.mod, "mod.toml",
+                    "schema = 1\nkind = \"mod\"\n[menu]\nmap = \"Maps/freeplay02.e4m\"\n"
+                    "[loading]\nimages = [\"UI/gone.png\"]\n");
+    auto options = f.options();
+    options.native_maps = false;
+    options.out = f.root / "out.oemod";
+    std::vector<model::MapPicture> drawn;
+    options.draw_map = [&](const model::MapPicture& picture, const std::function<bool()>& keep_going) {
+        CHECK(keep_going());
+        drawn.push_back(picture);
+        return tiny_png();
+    };
+    const auto report = bake::bake_mod(options);
+    REQUIRE(report.errors.empty());
+    REQUIRE(drawn.size() == 2);
+    CHECK(drawn[0] == model::MapPicture{"Maps/freeplay02.e4m", model::MapView::Night});
+    CHECK(drawn[1].view == model::MapView::Top);
+    CHECK(std::any_of(report.warnings.begin(), report.warnings.end(),
+                      [](const auto& w) { return w.find("UI/gone.png") != std::string::npos; }));
+    auto pack = vfs::PackMount::open(options.out);
+    REQUIRE(pack.ok());
+    CHECK((*pack)->find("openemery/screens/maps.freeplay02.night.jpg"));
+    CHECK((*pack)->find("openemery/screens/maps.freeplay02.top.jpg"));
+    CHECK_FALSE((*pack)->find("openemery/screens/maps.freeplay01.top.jpg"));
+
+    // A picture that cannot be drawn costs the mod nothing; stopping stops the bake.
+    options.draw_map = [](const auto&, const auto&) -> Result<Bytes> { return make_error("no GPU"); };
+    const auto without = bake::bake_mod(options);
+    CHECK(without.errors.empty());
+    CHECK(without.warnings.size() > report.warnings.size());
+    options.progress = [](std::string_view stage, std::size_t, std::size_t) { return stage != "pictures"; };
+    CHECK_FALSE(bake::bake_mod(options).errors.empty());
+}
+
+TEST_CASE("mod export ports e4mod.info to mod.toml") {
+    ModFolders f;
+    ModFolders::put(f.mod, "e4mod.info",
+                    "<e4mod><mod name=\"My Mod\" author=\"Me\" major=\"1\" minor=\"3\" comment=\"Hi\"/></e4mod>");
+    ModFolders::put(f.mod, "e4mod.dds", "icon");
+    auto options = f.options();
+    options.out = f.root / "export";
+    REQUIRE(bake::export_mod(options).errors.empty());
+    const auto data = editor::read_file(options.out / "mod.toml");
+    REQUIRE(data.ok());
+    const std::string text(data->begin(), data->end());
+    CHECK(text.find("name = \"My Mod\"") != std::string::npos);
+    CHECK(text.find("em4_version = \"1.3\"") != std::string::npos);
+    CHECK(text.find("icon = \"e4mod.dds\"") != std::string::npos);
 }
 
 TEST_CASE("mod bake gives the same bytes for the same input") {

@@ -29,8 +29,11 @@ class Background {
     Background(Game& game, drivers::Renderer& gpu) : game_(game), gpu_(gpu) {}
     ~Background();
     void stop_video();
-    // Once a frame outside films; `movie`: the menu's background movie runs. `now` in seconds.
-    void update(double now, bool movie);
+    // Once a frame outside films, before anything draws texture(). `movie`: the video that runs behind
+    // the menu, over and over; empty: none. `now` in seconds.
+    void update(double now, const std::string& movie);
+    bool shows_movie() const { return texture_ != 0 && film_.empty() && !movie_.empty(); }
+    bool movie_failed() const; // the video cannot be shown
     // Once a frame instead of update() until it returns true: the film is over or cannot be shown.
     bool film(const std::string& path, double now);
     std::uint32_t texture() const { return texture_; } // a stream texture; 0: no picture yet
@@ -38,7 +41,8 @@ class Background {
     float height() const { return video_ ? static_cast<float>(video_->height()) : 1; }
 
   private:
-    std::string film_;
+    std::string film_, movie_;
+    bool stopped_ = false; // the movie's picture is still there
     void end_film();
     void upload(double elapsed);
 };

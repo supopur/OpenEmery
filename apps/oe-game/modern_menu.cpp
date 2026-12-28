@@ -1,6 +1,7 @@
 // The modern menus of oe-game (D-186), drawn with oe::ui::modern::Kit. What they do is MenuLogic.
 #include "background.hpp"
 #include "frontend.hpp"
+#include "oe/codec/native/mod_info.hpp"
 #include "oe/vfs/path.hpp"
 
 #include <algorithm>
@@ -53,7 +54,7 @@ std::string map_title(const std::string& path) {
 // Lines of a settings page: a name on the left, its control on the right.
 class Rows {
   public:
-    Rows(ui::Kit& kit, float x0, float x1, float y) : y(y), kit_(kit), x0_(x0), x1_(x1) {}
+    Rows(ui::Kit& kit, float x0, float x1, float top) : y(top), kit_(kit), x0_(x0), x1_(x1) {}
     float y;
     std::string help; // of the row under the pointer
 
@@ -215,6 +216,7 @@ class ModernMenu : MenuLogic {
     void open(Page page);
     void leave();
     void backdrop(bool front);
+    std::string movie() const;
     void paragraph(const char* id, const UiRect& r, const std::string& text, float size = 21);
     bool list_row(std::size_t i, const UiRect& r, bool picked, bool enabled = true);
     void mod_icon(std::size_t i, const UiRect& r);
@@ -237,7 +239,16 @@ class ModernMenu : MenuLogic {
     void page();
 };
 
-// The scene behind everything: the first view of the game's own free play map, at night.
+// The mod's own video behind the menus, if it has one.
+std::string ModernMenu::movie() const {
+    if (game.page == Page::Setup || game.active >= game.mods.size()) {
+        return {};
+    }
+    const std::string& file = game.mods[game.active].info.menu.background;
+    return codec::native::is_video(file) && game.files.exists(file) ? file : std::string();
+}
+
+// The scene behind everything: the mod's own picture or video, else the first view of its map at night.
 void ModernMenu::backdrop(bool front) {
     kit_.fill(kit_.screen(), color::kFront, 0);
     const double now = ui_.now();
@@ -246,16 +257,35 @@ void ModernMenu::backdrop(bool front) {
     if (game.page == Page::Setup) {
         return;
     }
-    const std::string picture =
-        backdrops_.get(game.freeplay.empty() ? "" : game.freeplay.front(), Backdrops::View::Night);
+    const auto& menu = game.mods[game.active].info.menu;
+    std::string picture = game.screenshot.empty() && !background_.movie_failed() ? movie() : std::string();
+    const bool video = !picture.empty();
+    if (!video) {
+        if (!menu.background.empty() && ui_.assets.image(menu.background)) {
+            picture = menu.background;
+        } else {
+            const std::string first = game.freeplay.empty() ? std::string() : game.freeplay.front();
+            picture = backdrops_.get(codec::native::map_file(game.files, menu.map).empty() ? first : menu.map,
+                                     Backdrops::View::Night);
+        }
+    }
     if (picture != backdrop_) {
         backdrop_ = picture;
         faded_ = 0;
     }
-    if (!backdrop_.empty()) {
+    if (!backdrop_.empty() && (!video || background_.shows_movie())) {
         faded_ = game.screenshot.empty() ? std::min(1.0f, faded_ + dt * 1.6f) : 1;
         const float shown = faded_ * (front ? 0.34f : 1.0f);
-        kit_.picture(kit_.screen(), backdrop_, true, ui::rgb(0xffffff, static_cast<int>(shown * 255)));
+        const auto tint = ui::rgb(0xffffff, static_cast<int>(shown * 255));
+        if (video) {
+            oe::ui::UiImage frame;
+            frame.texture = background_.texture();
+            frame.width = static_cast<int>(background_.width());
+            frame.height = static_cast<int>(background_.height());
+            kit_.picture(kit_.screen(), frame, true, tint);
+        } else {
+            kit_.picture(kit_.screen(), backdrop_, true, tint);
+        }
     }
     if (!front) {
         kit_.gradient({0, 0, 860, kit_.height()}, ui::rgb(0x14191c, 225), ui::rgb(0x14191c, 0));
@@ -1310,7 +1340,7 @@ void ModernMenu::run() {
             film();
         } else {
             if (!picture) {
-                background_.update(ui_.now(), false);
+                background_.update(ui_.now(), movie());
             }
             page();
         }

@@ -3,6 +3,16 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-187 — 2026-12-28 — `mod.toml` is read by the game, and baked mods bring their menu pictures
+
+The editor's `mod.toml` now describes any mod to the game too: everything `e4mod.info` holds, the icon, and what the
+main menu and the loading screen show (a picture, a video, or drawn by the game from a map or vehicles the mod names).
+Baking runs `oe-game` or `oe-viewer` once per map and stores the pictures under `OpenEmery/Screens`. **Why:** players
+waited for pictures that are the same for everybody, and mods could not have a look of their own. A legacy mod keeps
+its files; `mod-export` and `oe-tool mod-toml` port them. **Rejected:** a second file for screens (two places for one
+mod's properties); `oeconfig.toml` (that is what players change); rendering inside `src/bake` (it knows no GPU);
+storing the turning vehicle as a video (large, and drawing it takes no waiting).
+
 ## D-186 — 2026-12-28 — oe-game's own menus and loading screen, without Dear ImGui
 
 The menus, the lobby and the loading screen of `oe-game` have a look of their own, drawn with a small kit of ours

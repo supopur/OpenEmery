@@ -57,10 +57,11 @@ outside the installation.
 The picture behind the menus is the first view of the current game's or mod's free play map at night.
 OpenEmery renders it itself the first time, which takes some seconds, and keeps it in the preferences
 folder under `backdrops`; free play and campaign maps get their pictures the same way. Deleting the
-folder is safe. The keyboard works everywhere: Tab and the arrows move, Enter chooses, Esc goes back.
+folder is safe. A baked mod brings them along ([packaging](modding/packaging.md#pictures)), and a mod can
+have its own picture or video there ([mod.toml](formats/native-mod.md)). The keyboard works everywhere: Tab and the arrows move, Enter chooses, Esc goes back.
 
 - A mod is a folder or one baked `.oemod` file ([packaging](modding/packaging.md)) in the same
-  places; its name and icon come from its `e4mod.info` and `e4mod.dds` either way. With both
+  places; its name and icon come from its `mod.toml`, or `e4mod.info` and `e4mod.dds`, either way. With both
   `<name>/` and `<name>.oemod`, the file is listed with " (packed)" after its name. A damaged
   `.oemod` is left out (the reason is printed).
 - **Mods** lists the installation's `Mods` or `mods` directory. In the repository
@@ -136,7 +137,8 @@ offscreen captures remain on the standalone `oe-viewer` CLI. Use **F12** in play
 ## Loading screen
 
 One of the current game's fire engines, ambulances or police cars turns in the dark while the map
-loads; its blue lights come on about halfway. The map is read on a worker, so the
+loads; its blue lights come on about halfway. A mod can name the vehicles or show pictures instead
+([mod.toml](formats/native-mod.md)). The map is read on a worker, so the
 vehicle keeps turning; uploading to the GPU can still stop it for a moment. With
 `--legacy-ui`, and in `oe-viewer`, the window stays as it was before.
 

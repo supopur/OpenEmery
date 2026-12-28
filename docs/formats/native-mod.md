@@ -1,8 +1,8 @@
-# `mod.toml`: the manifest of a native mod
+# `mod.toml`: what a mod says of itself
 
 Ours (D-097, [editor-plan.md](../editor-plan.md) section 3.3). The folder that holds it is the mod,
-and the editor's project. Written by `oe::editor::write_mod_toml`, read by `read_mod_toml`
-(`src/editor`); UTF-8 TOML, canonical (the same data gives the same bytes).
+and the editor's project. The game reads it too: any mod can have one, a legacy mod beside its
+`e4mod.info`. Read and written by `src/codec/src/native/mod_info.cpp`; UTF-8 TOML, canonical (the same data gives the same bytes).
 
 ```toml
 schema = 1
@@ -12,6 +12,16 @@ name = "Královské Hradiště"
 version = "0.1.0"
 author = ""
 info = ""
+icon = "e4mod.dds"
+em4_version = "1.3"
+
+[menu]
+background = "UI/menu.mpg"       # leave it out for the game's own picture of the map
+map = "Maps/freeplay01.e4m"
+
+[loading]
+images = ["UI/loading1.jpg", "UI/loading2.jpg"]   # leave it out for a turning vehicle
+vehicles = ["Prototypes/Vehicles/Fire/hlf.e4p"]
 ```
 
 | Key | Type | Content |
@@ -22,6 +32,29 @@ info = ""
 | `name` | string | shown to people |
 | `version` | string | `major.minor.patch` |
 | `author`, `info` | string | free text |
+| `icon` | string | the picture in the game's list of mods: DDS, PNG, JPEG or TGA in the mod's folder. `--legacy-ui` shows DDS only. Default `e4mod.dds` |
+| `em4_version` | string | the Emergency 4 version a legacy mod asked for (`major` and `minor` of `e4mod.info`); the game does nothing with it |
+| `menu.background` | string | a picture, or an MPEG-1 video (`.mpg`, played over and over without its sound), behind the main menu. `"dynamic"` or left out: the first view of `menu.map` at night |
+| `menu.map` | string | the map of the dynamic picture. Default: the first `Maps/freeplay*` |
+| `loading.images` | list | pictures of the loading screen, one of them each time. `"dynamic"` or left out: a vehicle turns in the dark |
+| `loading.vehicles` | list | prototypes for the dynamic screen, one of them each time; they need not be vehicles. Default: any fire engine, ambulance or police car of the game |
+
+Paths are game paths, with or without `mod:`. A path that does not exist is as if it was left out, and
+the bake reports it. Pictures fill the window and lose their edges where its shape differs: 1920 × 1080
+fits most. Unknown keys are reported and ignored. `--legacy-ui` keeps the original's menus.
+
+## Legacy mods
+
+`e4mod.info` and `e4mod.dds` keep working. With both files, what `mod.toml` sets wins and the rest comes
+from `e4mod.info`; the editor still treats such a folder as a legacy mod.
+`oe-tool mod-toml <mod dir>` writes a `mod.toml` from them, and `mod-export` does it by itself:
+
+| `e4mod.info` | `mod.toml` |
+|---|---|
+| `name`, `author` | `name`, `author`; `id` is made of the name |
+| `comment` | `info` |
+| `major`, `minor` | `em4_version` |
+| the file `e4mod.dds` | `icon` |
 
 The `game_min_version` of the plan is not written yet: there is no released game version to name.
 

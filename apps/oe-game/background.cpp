@@ -21,6 +21,11 @@ Background::~Background() {
 
 void Background::stop_video() {
     video_.reset();
+    stopped_ = true;
+}
+
+bool Background::movie_failed() const {
+    return film_.empty() && video_ && video_->state() == codec::video::MpegPlayer::State::Failed;
 }
 
 void Background::end_film() {
@@ -86,20 +91,28 @@ bool Background::film(const std::string& path, double now) {
     return false;
 }
 
-void Background::update(double now, bool movie) {
+void Background::update(double now, const std::string& movie) {
     if (!film_.empty())
         end_film();
     if (std::exchange(resume_music_, false))
         music_device_ = open_device(*music_engine_);
+    if (std::exchange(stopped_, false) || movie != movie_) { // the next one may have another size
+        video_.reset();
+        if (texture_)
+            gpu_.destroy_texture(texture_);
+        texture_ = 0;
+        frame_ = 0;
+        movie_ = movie;
+    }
     if (game_.page == Page::Setup) {
         video_.reset(); // Setup may replace the files the worker reads
         return;
     }
     using Player = codec::video::MpegPlayer;
-    if (movie && !video_) {
+    if (!movie.empty() && !video_) {
         // Read on the player's thread. The menu stops the video before it replaces the files.
         video_ = std::make_unique<Player>(
-            [&files = game_.files] { return files.read("base:Video/video_background.mpg"); }, false);
+            [&files = game_.files, movie] { return files.read(movie); }, false);
         start_ = now;
         frame_ = 0;
     }

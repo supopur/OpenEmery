@@ -2,6 +2,10 @@
 // A mod as one `.oemod` file, or as a folder without what it does not use
 // (docs/modding/packaging.md).
 
+#include "oe/core/bytes.hpp"
+#include "oe/core/result.hpp"
+#include "oe/model/map_picture.hpp"
+
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -23,6 +27,10 @@ struct ModBakeOptions {
     bool native_prototypes = true;            // convert prototypes to the native form
     // Return false to cancel. Called from the calling thread.
     std::function<bool(std::string_view stage, std::size_t done, std::size_t total)> progress;
+    // Draws a map for the menus of the game and gives a PNG (oe::drivers::draw_map_picture), so that
+    // players need not; bake only. Stops when `keep_going` says false. Empty: no pictures.
+    std::function<Result<Bytes>(const model::MapPicture& picture, const std::function<bool()>& keep_going)>
+        draw_map;
 };
 
 struct ReportedFile {

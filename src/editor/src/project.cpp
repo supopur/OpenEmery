@@ -1,7 +1,7 @@
 #include "oe/editor/project.hpp"
 
 #include "oe/codec/legacy/asset_refs.hpp"
-#include "oe/codec/native/toml.hpp"
+#include "oe/codec/native/mod_info.hpp"
 #include "oe/editor/file_io.hpp"
 #include "oe/vfs/path.hpp"
 
@@ -117,36 +117,11 @@ Result<void> check_mod_info(const model::ModInfo& info) {
 }
 
 std::string write_mod_toml(const model::ModInfo& info) {
-    codec::native::Table t;
-    t.set("schema", kModSchema);
-    t.set("kind", "mod");
-    t.set("id", info.id);
-    t.set("name", info.name);
-    t.set("version", info.version);
-    t.set("author", info.author);
-    t.set("info", info.info);
-    return codec::native::write_toml(t);
+    return codec::native::write_mod_info(info);
 }
 
 Result<model::ModInfo> read_mod_toml(std::string_view text, std::int64_t* schema) {
-    auto t = codec::native::parse_toml(text);
-    if (!t) {
-        return t.error();
-    }
-    const std::int64_t version = t->get_int("schema");
-    if (t->get_string("kind") != "mod" || version < 1) {
-        return make_error("not a mod file (kind = \"mod\" and a schema number)");
-    }
-    model::ModInfo info;
-    info.id = t->get_string("id");
-    info.name = t->get_string("name", info.id);
-    info.version = t->get_string("version");
-    info.author = t->get_string("author");
-    info.info = t->get_string("info");
-    if (schema) {
-        *schema = version;
-    }
-    return info;
+    return codec::native::read_mod_info(text, schema);
 }
 
 Result<std::unique_ptr<Project>> Project::create(const std::filesystem::path& folder,
@@ -207,6 +182,8 @@ Result<std::unique_ptr<Project>> Project::open(const std::filesystem::path& fold
             p->read_only_ = true;
             p->note_ = "read only: mod.toml is of a newer editor";
         }
+        // A legacy mod that only describes itself in the new way.
+        p->legacy_ = !find_entry(root, codec::legacy::kLegacyModInfoFile).empty();
     } else {
         p->legacy_ = true;
         const auto info_file = find_entry(root, codec::legacy::kLegacyModInfoFile);

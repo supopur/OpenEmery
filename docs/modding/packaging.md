@@ -1,6 +1,6 @@
 # Packaging a mod
 
-Three commands of `oe-tool` (code: `src/bake`, format: [../formats/baked.md](../formats/baked.md)).
+Commands of `oe-tool` (code: `src/bake`, format: [../formats/baked.md](../formats/baked.md)).
 `--base` is the game's `Data` folder, `--mod` a mod that yours runs on top of (lowest first). The
 mod's own folder is only read.
 
@@ -8,6 +8,7 @@ mod's own folder is only read.
 oe-tool mod-unused --base <Data> [--mod <lower>]... <mod dir>               what would not be kept
 oe-tool mod-bake   --base <Data> [--mod <lower>]... <mod dir> <out.oemod>   one file, to play
 oe-tool mod-export --base <Data> [--mod <lower>]... <mod dir> <out dir>     a folder, to edit
+oe-tool mod-toml   <mod dir>                                                mod.toml from e4mod.info
 ```
 
 In the editor the same is **File > Pack mod**.
@@ -28,6 +29,7 @@ be empty or not exist. Neither output may be inside the mod.
 | texture used only by models (PNG, TGA, BMP, JPEG, uncompressed DDS; sides a multiple of 4) | BC1 DDS (opaque) or BC3 DDS (with transparency) with all mip levels, **same name** (lossy). Mips that a DDS brings are kept | as it is |
 | BC1 (opaque) or BC3 DDS without mips, used only by models | its own blocks with the mip levels added, **same name** | as it is |
 | `.script` | the script, and its preprocessed form beside it (`.script.oec`) | as it is |
+| `e4mod.info` | as it is | as it is, and [`mod.toml`](../formats/native-mod.md) beside it |
 | everything else | as it is | as it is |
 
 Beside each static model the bake also writes `<model file>.oelod`, its levels of detail, so that
@@ -47,6 +49,26 @@ attachments: the engine reads a native file differently there. It keeps `.v3o`: 
 
 A mod loaded **on top of an export** cannot replace an exported prototype with an `.e4p` of the
 same name (a native file wins over a legacy one in any mod). It can on top of a `.oemod`.
+
+## Pictures
+
+A `.oemod` also gets the pictures that the game's menus show of the mod, so that players do not wait for
+their own game to draw them: `OpenEmery/Screens/<map>.<view>.jpg`, `Maps/freeplay01.e4m` being
+`maps.freeplay01`.
+
+| View | Of |
+|---|---|
+| `night` | the map behind the main menu (`menu.map` of [mod.toml](../formats/native-mod.md)), unless the mod has its own `menu.background` |
+| `top` | each free play map of the mod, from above |
+| `day` | each campaign map of the mod |
+
+`oe-tool` and the editor run `oe-game` or `oe-viewer` for it, so they need a graphics card and some
+seconds a map; `--renderer <program>` names one, `--no-pictures` leaves them out. A picture that cannot be
+drawn is a warning, and the player's game draws it. To use a picture of your own, put it there under that
+name: the bake keeps it, and the game takes it from a mod folder too.
+
+The vehicle of the loading screen is drawn while it turns, so there is nothing to bake; to show pictures
+instead, set `loading.images`.
 
 ## What is not kept
 

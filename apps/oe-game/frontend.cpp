@@ -4,6 +4,8 @@
 #include "oe/codec/image/dds.hpp"
 #include "oe/codec/image/image.hpp"
 #include "oe/codec/image/truetype.hpp"
+#include "oe/codec/native/mod_info.hpp"
+#include "oe/drivers/map_picture.hpp"
 #include "oe/vfs/path.hpp"
 
 #include <algorithm>
@@ -137,7 +139,10 @@ const render::UiFont* FrontendAssets::font(Face face, int pixels) {
 
 std::uint32_t FrontendAssets::icons() {
     if (!icons_) {
-        if (const auto atlas = decode(read_file(viewer::engine_data_dir() / "OpenEmery/UI/icons.png"))) {
+        if (icon_file_.empty()) {
+            icon_file_ = read_file(viewer::engine_data_dir() / "OpenEmery/UI/icons.png");
+        }
+        if (const auto atlas = icon_file_.empty() ? std::nullopt : decode(icon_file_)) {
             if (const auto texture = gpu_->create_texture(*atlas, false)) {
                 icons_ = *texture;
             }
@@ -368,7 +373,13 @@ void Frontend::loading_page(const viewer::SetupProgress& progress) {
 // --- Backdrops
 
 std::string Backdrops::get(const std::string& map, View view) {
-    if (map.empty() || map == "flat" || game_.program.empty()) {
+    if (map.empty() || map == "flat") {
+        return {};
+    }
+    if (auto shipped = codec::native::map_picture_path({map, view}); game_.files.exists(shipped)) {
+        return shipped;
+    }
+    if (game_.program.empty()) {
         return {};
     }
     const std::string key = vfs::fold_case(map) + "#" + std::to_string(static_cast<int>(view)) + "#" +
@@ -406,7 +417,7 @@ std::string Backdrops::get(const std::string& map, View view) {
     }
     if (!running_ || running_->file != it->second) {
         if (!wanted_ || wanted_->file != it->second) {
-            wanted_ = Want{map, it->second, view};
+            wanted_ = Want{{map, view}, it->second};
         }
     }
     return {};
@@ -442,33 +453,17 @@ void Backdrops::update(double now) {
     if (now - wanted_->since < 0.3) { // skipping through a list makes nothing
         return;
     }
-    const bool top = wanted_->view == View::Top;
-    std::vector<std::string> args{utf8(game_.program),
-                                  "--render",
-                                  "--screenshot",
-                                  wanted_->file + ".new.png",
-                                  "--size",
-                                  top ? "1600x1100" : "1920x1080",
-                                  "--graphics",
-                                  "high",
-                                  "--map-view",
-                                  top ? "top" : "start"};
-    if (wanted_->view == View::Night) {
-        args.insert(args.end(),
-                    {"--time-of-day", "23:30", "--style", "photographic", "--colour", "photoreal"});
-    } else {
-        args.insert(args.end(), {"--time-of-day", "12:00"});
-    }
-    args.push_back(utf8(game_.base));
+    std::vector<std::string> folders{utf8(game_.base)};
     if (game_.active) {
-        args.push_back(utf8(game_.mods[game_.active].path));
+        folders.push_back(utf8(game_.mods[game_.active].path));
     }
-    args.push_back(wanted_->map);
+    const auto args = drivers::map_picture_command(utf8(game_.program), folders, wanted_->picture,
+                                                   wanted_->file + ".new.png");
     if (auto started = drivers::BackgroundProcess::start(args)) {
         helper_ = std::move(*started);
         running_ = std::move(wanted_);
     } else {
-        std::fprintf(stderr, "Menus: no picture of %s: %s\n", wanted_->map.c_str(),
+        std::fprintf(stderr, "Menus: no picture of %s: %s\n", wanted_->picture.map.c_str(),
                      started.error().message.c_str());
         game_.program.clear();
     }
@@ -481,10 +476,25 @@ void ModernLoading::open(drivers::Renderer& renderer, viewer::AssetLoader& loade
     ui_.bind(renderer);
     ui_.shown_ = 0;
     view_.reset();
-    draw({"Starting", {}, 0.02f});
+    image_.clear();
     static std::uint32_t pick = std::random_device{}();
-    const std::string vehicle = viewer::LoadingView::choose(loader, pick);
     pick += 7;
+    // One of the mod's list that is there; empty: none.
+    const auto one_of = [&](std::vector<std::string> list) {
+        std::erase_if(list, [&](const auto& path) { return !ui_.game.files.exists(path); });
+        return list.empty() ? std::string() : list[pick % list.size()];
+    };
+    const auto& mine = ui_.game.mods[ui_.game.active].info.loading;
+    image_ = one_of(mine.images);
+    draw({"Starting", {}, 0.02f});
+    if (!image_.empty()) {
+        start_ = last_ = ui_.now();
+        return;
+    }
+    std::string vehicle = one_of(mine.vehicles);
+    if (vehicle.empty()) {
+        vehicle = viewer::LoadingView::choose(loader, pick);
+    }
     if (!vehicle.empty()) {
         view_ = std::make_unique<viewer::LoadingView>();
         if (auto opened = view_->open(loader, gpu, renderer, vehicle); !opened) {
@@ -495,6 +505,13 @@ void ModernLoading::open(drivers::Renderer& renderer, viewer::AssetLoader& loade
     start_ = last_ = ui_.now();
 }
 
+void ModernLoading::ground() {
+    ui_.kit.fill(ui_.kit.screen(), ui::rgb(0x0f1214), 0);
+    if (!image_.empty()) {
+        ui_.kit.picture(ui_.kit.screen(), image_, true);
+    }
+}
+
 void ModernLoading::show(const viewer::SetupProgress& progress, bool may_cancel) {
     cancelled_ = false;
     if (!ui_.gpu_ || !ui_.begin()) {
@@ -502,7 +519,7 @@ void ModernLoading::show(const viewer::SetupProgress& progress, bool may_cancel)
     }
     auto& kit = ui_.kit;
     if (!view_) {
-        kit.fill(kit.screen(), ui::rgb(0x0f1214), 0);
+        ground();
     }
     ui_.loading_page(progress);
     if (may_cancel) {
@@ -532,7 +549,7 @@ Result<model::Image> ModernLoading::capture(const viewer::SetupProgress& progres
         return make_error("closed");
     }
     if (!view_) {
-        ui_.kit.fill(ui_.kit.screen(), ui::rgb(0x0f1214), 0);
+        ground();
     }
     ui_.loading_page(progress);
     if (!view_) {

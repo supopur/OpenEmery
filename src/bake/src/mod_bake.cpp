@@ -2,9 +2,13 @@
 
 #include "convert.hpp"
 #include "oe/bake/usage.hpp"
+#include "oe/codec/image/image.hpp"
+#include "oe/codec/legacy/asset_refs.hpp"
 #include "oe/codec/native/map.hpp"
+#include "oe/codec/native/mod_info.hpp"
 #include "oe/codec/native/toml.hpp"
 #include "oe/editor/file_io.hpp"
+#include "pictures.hpp"
 #include "oe/vfs/path.hpp"
 #include "oe/vfs/vfs.hpp"
 
@@ -234,6 +238,92 @@ bool run_jobs(const ModBakeOptions& options, const detail::Context& context, con
     return ok;
 }
 
+// The mod's mod.toml, empty without one.
+model::ModInfo read_info(const Source& source, ModBakeReport& report) {
+    const std::string file(native::kModInfoFile);
+    if (!source.mod->find(file)) {
+        return {};
+    }
+    const auto data = source.files.read("mod:" + file);
+    if (!data) {
+        report.warnings.push_back(file + ": " + data.error().message);
+        return {};
+    }
+    std::vector<std::string> warnings;
+    auto info = native::read_mod_info({reinterpret_cast<const char*>(data->data()), data->size()}, nullptr,
+                                      &warnings);
+    for (const auto& warning : warnings) {
+        report.warnings.push_back(file + ": " + warning);
+    }
+    if (!info) {
+        report.warnings.push_back(file + ": " + info.error().message);
+        return {};
+    }
+    return std::move(*info);
+}
+
+// An export is there to go on with: what a legacy mod says of itself, in our format.
+std::optional<std::string> ported_info(const Source& source) {
+    const std::string legacy_file(codec::legacy::kLegacyModInfoFile);
+    if (source.mod->find(std::string(native::kModInfoFile)) || !source.mod->find(legacy_file)) {
+        return std::nullopt;
+    }
+    const auto data = source.files.read("mod:" + legacy_file);
+    const auto info = data ? codec::legacy::read_legacy_mod_info(*data) : Result<model::ModInfo>(data.error());
+    if (!info) {
+        return std::nullopt;
+    }
+    return native::write_mod_info(native::port_mod_info(*info, source.mod->find("e4mod.dds") != nullptr));
+}
+
+// The menus' pictures, straight into the pack. False when cancelled; a picture that fails is one the
+// players' own game draws.
+bool add_pictures(const ModBakeOptions& options, const Source& source, const model::ModInfo& info,
+                  vfs::PackWriter& pack, ModBakeReport& report) {
+    if (!options.draw_map) {
+        return true;
+    }
+    const auto pictures = detail::missing_pictures(source.files, *source.mod, info);
+    bool cancelled = false;
+    for (std::size_t i = 0; i < pictures.size(); ++i) {
+        const auto keep_going = [&] {
+            cancelled = cancelled || (options.progress && !options.progress("pictures", i, pictures.size()));
+            return !cancelled;
+        };
+        if (!keep_going()) {
+            break;
+        }
+        const std::string path = native::map_picture_path(pictures[i]);
+        auto jpeg = [&]() -> Result<Bytes> {
+            const auto png = options.draw_map(pictures[i], keep_going);
+            if (!png) {
+                return png.error();
+            }
+            const auto image = codec::image::read_image(*png);
+            return image ? codec::image::write_jpeg(*image) : Result<Bytes>(image.error());
+        }();
+        if (cancelled) {
+            break;
+        }
+        if (jpeg) {
+            if (auto added = pack.add(path, *jpeg, vfs::PackCodec::Store); !added) {
+                report.errors.push_back(path + ": " + added.error().message);
+                return false;
+            }
+            ++report.written;
+            ++report.conversions["map drawn for the menus"];
+        } else {
+            report.warnings.push_back("no menu picture of " + pictures[i].map + ": " + jpeg.error().message);
+        }
+    }
+    if (cancelled) {
+        report.errors.push_back("cancelled");
+    } else if (options.progress && !pictures.empty()) {
+        options.progress("pictures", pictures.size(), pictures.size());
+    }
+    return !cancelled;
+}
+
 bool check_target(const ModBakeOptions& options, detail::Purpose purpose, ModBakeReport& report) {
     std::error_code ec;
     if (options.out.empty()) {
@@ -256,6 +346,10 @@ void run(const ModBakeOptions& options, detail::Purpose purpose, ModBakeReport& 
     Source source;
     if (!open_source(options, source, report)) {
         return;
+    }
+    const model::ModInfo info = read_info(source, report);
+    for (auto& warning : detail::check_mod_info(source.files, info)) {
+        report.warnings.push_back(std::move(warning));
     }
     UsageOptions scan;
     scan.threads = options.threads;
@@ -300,7 +394,7 @@ void run(const ModBakeOptions& options, detail::Purpose purpose, ModBakeReport& 
             return;
         }
         std::set<std::string> targets;
-        run_jobs(options, context, jobs, report, [&](detail::Output& output) {
+        const auto write = [&](detail::Output& output) {
             const std::string relative = vfs::normalize(output.path);
             if (relative.empty() || !targets.insert(fold(relative)).second) {
                 report.errors.push_back(output.path + ": two files would be written there");
@@ -315,7 +409,18 @@ void run(const ModBakeOptions& options, detail::Purpose purpose, ModBakeReport& 
             }
             report.bytes_out += output.data.size();
             return true;
-        });
+        };
+        if (run_jobs(options, context, jobs, report, write)) {
+            if (const auto text = ported_info(source)) {
+                detail::Output output;
+                output.path = native::kModInfoFile;
+                output.data.assign(text->begin(), text->end());
+                if (write(output)) {
+                    ++report.written;
+                    ++report.conversions["e4mod.info to mod.toml"];
+                }
+            }
+        }
         return;
     }
 
@@ -337,6 +442,7 @@ void run(const ModBakeOptions& options, detail::Purpose purpose, ModBakeReport& 
             }
             return true;
         });
+        ok = ok && add_pictures(options, source, info, *pack, report);
         if (ok) {
             if (auto done = pack->finish(); !done) {
                 report.errors.push_back(done.error().message);

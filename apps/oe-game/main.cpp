@@ -4,6 +4,7 @@
 #include "oe/codec/legacy/asset_refs.hpp"
 #include "oe/codec/legacy/campaign.hpp"
 #include "oe/codec/legacy/ui.hpp"
+#include "oe/codec/native/mod_info.hpp"
 #include "oe/codec/native/toml.hpp"
 #include "oe/server/mod_config.hpp"
 #include "oe/vfs/container.hpp"
@@ -51,6 +52,28 @@ fs::path game_data(fs::path root) {
 namespace {
 constexpr std::string_view kPackedSuffix = " (packed)";
 
+// What a mod says of itself: mod.toml, what it leaves out from the legacy e4mod.info. `read` gives a
+// file of the mod, empty if it is not there.
+template <typename Read> void describe(Mod& mod, const std::string& where, const Read& read) {
+    if (auto info = codec::legacy::read_legacy_mod_info(read(std::string(codec::legacy::kLegacyModInfoFile))))
+        mod.info = std::move(*info);
+    std::vector<std::string> warnings;
+    if (const Bytes data = read(std::string(codec::native::kModInfoFile)); !data.empty()) {
+        auto info = codec::native::read_mod_info({reinterpret_cast<const char*>(data.data()), data.size()},
+                                                 nullptr, &warnings);
+        if (info)
+            mod.info = codec::native::merge_mod_info(std::move(*info), mod.info);
+        else
+            warnings.push_back(info.error().message);
+    }
+    for (const auto& warning : warnings)
+        std::fprintf(stderr, "%s: mod.toml: %s\n", where.c_str(), warning.c_str());
+    if (!mod.info.icon.empty())
+        mod.icon = read(vfs::parse(mod.info.icon).path);
+    if (mod.icon.empty())
+        mod.icon = read("e4mod.dds");
+}
+
 // A pack beside a folder of the same name would otherwise be listed twice under one name.
 void mark_packed(std::vector<Mod>& mods) {
     for (auto& pack : mods) {
@@ -73,15 +96,13 @@ bool read_pack(const fs::path& file, Mod& mod) {
         std::fprintf(stderr, "%s: not listed: %s\n", utf8(file).c_str(), pack.error().message.c_str());
         return false;
     }
-    const auto read = [&](const std::string& key) -> Bytes {
-        auto data = (*pack)->read_limited(key, 4 * 1024 * 1024);
+    const auto read = [&](const std::string& name) -> Bytes {
+        auto data = (*pack)->read_limited(vfs::fold_case(name), 4 * 1024 * 1024);
         if (data && vfs::is_container(*data))
             data = vfs::unwrap_container(*data);
         return data ? std::move(*data) : Bytes{};
     };
-    if (auto info = codec::legacy::read_legacy_mod_info(read(vfs::fold_case(codec::legacy::kLegacyModInfoFile))))
-        mod.info = std::move(*info);
-    mod.icon = read("e4mod.dds");
+    describe(mod, utf8(file), read);
     if (mod.info.name.empty())
         mod.info.name = (*pack)->folder_name();
     return true;
@@ -107,14 +128,14 @@ std::size_t Game::add_mod(const fs::path& folder) {
         if (!read_pack(absolute, mod))
             return active;
     } else {
-        for (fs::directory_iterator it(absolute, ec), end; !ec && it != end; it.increment(ec)) {
-            const auto key = vfs::fold_case(utf8(it->path().filename()));
-            if (key == codec::legacy::kLegacyModInfoFile) {
-                if (auto info = codec::legacy::read_legacy_mod_info(small_file(it->path())))
-                    mod.info = std::move(*info);
-            } else if (key == "e4mod.dds")
-                mod.icon = small_file(it->path());
-        }
+        // The files beside each other are found whatever case they are written in.
+        std::map<std::string, fs::path> top;
+        for (fs::directory_iterator it(absolute, ec), end; !ec && it != end; it.increment(ec))
+            top.emplace(vfs::fold_case(utf8(it->path().filename())), it->path());
+        describe(mod, utf8(absolute), [&](const std::string& name) {
+            const auto it = top.find(vfs::fold_case(name));
+            return small_file(it != top.end() ? it->second : absolute / path_of(name));
+        });
         if (mod.info.name.empty())
             mod.info.name = utf8(absolute.filename());
     }

@@ -1,7 +1,13 @@
 #include "mod_bake.hpp"
 
 #include "oe/bake/mod_bake.hpp"
+#include "oe/codec/legacy/asset_refs.hpp"
+#include "oe/codec/native/mod_info.hpp"
 #include "oe/editor/file_io.hpp"
+#include "oe/editor/project.hpp"
+#ifdef OE_TOOL_PICTURES
+#include "oe/drivers/map_picture.hpp"
+#endif
 
 #include <cstdio>
 #include <cstdlib>
@@ -17,16 +23,53 @@ int usage() {
     std::fputs("usage: oe-tool mod-bake   --base <Data dir> [--mod <lower mod>]... <mod dir> <out.oemod>\n"
                "       oe-tool mod-export --base <Data dir> [--mod <lower mod>]... <mod dir> <out dir>\n"
                "       oe-tool mod-unused --base <Data dir> [--mod <lower mod>]... <mod dir>\n"
-               "options: --report <file[.toml]>  --keep-unused  --threads <n>  --legacy-maps  --legacy-prototypes\n",
+               "       oe-tool mod-toml   <mod dir>            writes mod.toml from the legacy e4mod.info\n"
+               "options: --report <file[.toml]>  --keep-unused  --threads <n>  --legacy-maps  --legacy-prototypes\n"
+               "         --no-pictures (mod-bake: the players' game draws the menu pictures)  --renderer <oe-game or oe-viewer>\n",
                stderr);
     return 2;
+}
+
+std::string utf8(const std::filesystem::path& path) {
+    const auto u = path.u8string();
+    return {u.begin(), u.end()};
+}
+
+// A legacy mod's name, author, text, icon and game version as mod.toml.
+int port_info(const std::filesystem::path& folder) {
+    namespace native = oe::codec::native;
+    const auto file = folder / path_of(std::string(native::kModInfoFile));
+    std::error_code error;
+    if (std::filesystem::exists(file, error)) {
+        std::fprintf(stderr, "%s is there already\n", utf8(file).c_str());
+        return 1;
+    }
+    const auto data = oe::editor::read_file(oe::editor::file_in_folder(folder, oe::codec::legacy::kLegacyModInfoFile), 1 << 20);
+    const auto info = data ? oe::codec::legacy::read_legacy_mod_info(*data)
+                           : oe::Result<oe::model::ModInfo>(data.error());
+    if (!info) {
+        std::fprintf(stderr, "e4mod.info: %s\n", info.error().message.c_str());
+        return 1;
+    }
+    const bool icon = std::filesystem::exists(oe::editor::file_in_folder(folder, "e4mod.dds"), error);
+    const std::string text = native::write_mod_info(native::port_mod_info(*info, icon));
+    if (auto saved = oe::editor::write_file_atomic(file, oe::Bytes(text.begin(), text.end())); !saved) {
+        std::fprintf(stderr, "%s: %s\n", utf8(file).c_str(), saved.error().message.c_str());
+        return 1;
+    }
+    std::fputs(text.c_str(), stdout);
+    return 0;
 }
 
 } // namespace
 
 int cmd_mod(const std::string& command, const std::vector<std::string>& args) {
+    if (command == "mod-toml") {
+        return args.size() == 1 && !args[0].starts_with("--") ? port_info(path_of(args[0])) : usage();
+    }
     oe::bake::ModBakeOptions options;
-    std::string base, report_file;
+    std::string base, report_file, renderer;
+    bool pictures = true;
     std::vector<std::filesystem::path> lower;
     std::vector<std::string> positional;
     for (std::size_t i = 0; i < args.size(); ++i) {
@@ -40,6 +83,10 @@ int cmd_mod(const std::string& command, const std::vector<std::string>& args) {
             report_file = args[++i];
         } else if (arg == "--threads" && value) {
             options.threads = static_cast<unsigned>(std::strtoul(args[++i].c_str(), nullptr, 10));
+        } else if (arg == "--renderer" && value) {
+            renderer = args[++i];
+        } else if (arg == "--no-pictures") {
+            pictures = false;
         } else if (arg == "--keep-unused") {
             options.keep_unused = true;
         } else if (arg == "--legacy-maps") {
@@ -62,6 +109,24 @@ int cmd_mod(const std::string& command, const std::vector<std::string>& args) {
     options.dry_run = dry;
     if (!dry) {
         options.out = path_of(positional[1]);
+    }
+    if (command == "mod-bake" && pictures) {
+#ifdef OE_TOOL_PICTURES
+        renderer = renderer.empty() ? oe::drivers::find_picture_program() : renderer;
+        if (!renderer.empty()) {
+            std::vector<std::string> folders;
+            for (const auto& folder : options.below) {
+                folders.push_back(utf8(folder));
+            }
+            folders.push_back(utf8(options.mod));
+            options.draw_map = [renderer, folders](const auto& picture, const auto& keep_going) {
+                return oe::drivers::draw_map_picture(renderer, folders, picture, keep_going);
+            };
+        }
+#endif
+        if (!options.draw_map) {
+            std::fputs("no menu pictures: neither oe-game nor oe-viewer was found (--renderer names one)\n", stderr);
+        }
     }
     std::size_t shown = 0;
     options.progress = [&shown](std::string_view stage, std::size_t done, std::size_t total) {
