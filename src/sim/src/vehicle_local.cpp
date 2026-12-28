@@ -114,7 +114,10 @@ Simulation::LaneProbe Simulation::probe_lane(const Mover& m, const LanePath& lan
     const float hl = std::max(m.params.length, 100.0f) * 0.5f;
     const float hw = std::max(m.params.width, 60.0f) * 0.5f;
     const float step = std::clamp(hl * 0.6f, 40.0f, 90.0f);
-    const float speed = std::max(std::abs(m.speed), 150.0f);
+    // With a siren, traffic is judged at the speed it wants to drive: behind a car it has slowed
+    // for, its own speed would never bring it there.
+    const bool responding = traffic_too && !m.chasing && m.siren_call();
+    const float speed = std::max({std::abs(m.speed), 150.0f, responding ? m.params.max_speed * 0.7f : 0.0f});
     const Vec3 my_fwd{std::cos(m.heading), std::sin(m.heading), 0};
     // The shift is reached gradually, over the distance drive() takes for it (lane_shift_slope),
     // so the body is angled to the lane by at most that much while it moves over.
@@ -140,8 +143,12 @@ Simulation::LaneProbe Simulation::probe_lane(const Mover& m, const LanePath& lan
         const float same = std::cos(o.heading - m.heading);
         const bool standing = std::abs(o.speed) < kStandingSpeed;
         // Followers and those beside it going the same way are the collision check's business;
-        // a queue ahead is followed (gap_ahead), not driven round.
-        if (same > 0.5f && (along < m.params.length * 0.5f || (o.queued && !o.actions.empty()))) {
+        // a queue ahead is followed (gap_ahead), not driven round, except on a siren call.
+        if (same > 0.5f && (along < m.params.length * 0.5f || (!responding && o.queued && !o.actions.empty()))) {
+            return;
+        }
+        // Crossing traffic is waited for, not swerved round.
+        if (responding && !standing && std::abs(same) < 0.5f) {
             return;
         }
         if (!standing && !traffic_too) {
@@ -244,13 +251,19 @@ void Simulation::choose_lane_shift(Mover& m, const LanePath& lane, float left, f
             }
         });
     }
+    // With a siren, moving and queued traffic steers the choice of shift, but only what stands
+    // sets the free way: a car ahead that cannot be passed is followed, not braked for as a wall.
+    const bool responding = traffic_too && !m.chasing && m.siren_call();
+    const auto free_way = [&](float shift, const LaneProbe& probe, float reach) {
+        return responding ? probe_lane(m, lane, shift, reach, false, touched).hard : probe.hard;
+    };
     const float keep = std::clamp(m.lane_target, -left, right);
     // Back to the lane itself once the hold is over and it is clear.
     if (keep != 0 && m.lane_hold <= 0) {
         const LaneProbe home = probe_lane(m, lane, 0, reach, traffic_too, touched);
         if (home.soft >= reach) {
             m.lane_target = 0;
-            m.lane_free = home.hard;
+            m.lane_free = free_way(0, home, reach);
             return;
         }
     }
@@ -297,7 +310,7 @@ void Simulation::choose_lane_shift(Mover& m, const LanePath& lane, float left, f
     }
     m.lane_target = best;
     m.lane_hold = best != 0 ? kShiftHold : 0;
-    m.lane_free = best_probe.hard;
+    m.lane_free = free_way(best, best_probe, reach);
 }
 
 bool Simulation::slide_step(const Mover& m, Vec3 pos, float& heading, Vec3& next, float direction,

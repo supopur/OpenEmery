@@ -301,7 +301,7 @@ void Menu::settings() {
         if (option_stepper("blue_lights_response", "Blue Lights Response",
                            p.blue_lights_full_response ? "Full" : "Lights Only", true,
                            "Blue lights in legacy mods also trigger siren driving (yielding, overtaking, "
-                           "middle lane). The host chooses for everyone in multiplayer.") != 0)
+                           "junction priority). The host chooses for everyone in multiplayer.") != 0)
             p.blue_lights_full_response = !p.blue_lights_full_response;
         if (option_stepper("walk_speed", "Walking Speed", p.squad_always_run ? "Run" : "Dynamic", true,
                            "Player units always run instead of only when alerted or hurt. The host "

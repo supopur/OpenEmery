@@ -688,3 +688,99 @@ TEST_CASE("local driving: full siren response drops on approach and restores on 
     sim.tick();
     CHECK(m->response == Response::LightsAndSiren);
 }
+
+TEST_CASE("local driving: a siren passes a row of slower cars without stopping behind them") {
+    auto map = test::flat_map();
+    test::add_street(map, {{-2000, 0, 0}, {2000, 0, 0}}, 250);
+    auto& path = map.entities.emplace_back();
+    path.kind = model::MapEntityKind::Path;
+    path.name = "lane";
+    path.points = {{-1900, 0, 0}, {1900, 0, 0}};
+    path.path_mode = 0;
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, 7, {-1850, -125, 0}));
+    for (std::uint32_t id : {8u, 9u}) {
+        auto car = placed(model::MapObjectKind::Vehicle, id, {id == 8 ? -1100.f : -700.f, -125, 0});
+        car.path = "lane";
+        map.objects.push_back(car);
+    }
+    SimSetup setup;
+    Simulation sim(map, setup);
+    const ObjectId siren{7};
+    sim.submit(cmd::SetOwner{siren, PlayerId{1}});
+    sim.submit(cmd::SetResponse{siren, Response::LightsAndSiren});
+    // The cars ahead do not pull over: the siren has to find its own way.
+    sim.submit(cmd::SetData{DataOwner::of(siren), "oe.response.yield", data_bool(false)});
+    sim.submit(cmd::SetMaxSpeed{ObjectId{8}, 120});
+    sim.submit(cmd::SetMaxSpeed{ObjectId{9}, 120});
+    sim.submit(cmd::MoveTo{siren, {1700, -125, 0}});
+    CHECK(run_until_idle(sim, siren, 25));
+    CHECK(position_of(sim, siren).x > 1400);
+    CHECK(position_of(sim, siren).x > position_of(sim, ObjectId{9}).x);
+    CHECK(sim.driving_stats().vehicle_blocks == 0);
+}
+
+TEST_CASE("local driving: traffic pulls to the kerb and stops for a siren behind it, then drives on") {
+    auto map = test::flat_map();
+    test::add_street(map, {{-2000, 0, 0}, {2000, 0, 0}}, 250);
+    auto& path = map.entities.emplace_back();
+    path.kind = model::MapEntityKind::Path;
+    path.name = "lane";
+    path.points = {{-1900, 0, 0}, {1900, 0, 0}};
+    path.path_mode = 0;
+    auto car = placed(model::MapObjectKind::Vehicle, 8, {-1100, -125, 0});
+    car.path = "lane";
+    map.objects.push_back(car);
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, 7, {-1850, -125, 0}));
+    Simulation sim(map, {});
+    const ObjectId siren{7};
+    sim.submit(cmd::SetOwner{siren, PlayerId{1}});
+    sim.submit(cmd::SetResponse{siren, Response::LightsAndSiren});
+    sim.submit(cmd::MoveTo{siren, {1700, -125, 0}});
+    bool stopped = false;
+    float furthest_right = 0;
+    sim.tick(); // the order is taken
+    for (int i = 0; i < 25 * 20 && !sim.world().mover(siren)->actions.empty(); ++i) {
+        sim.tick();
+        stopped = stopped || sim.world().mover(ObjectId{8})->making_way;
+        furthest_right = std::min(furthest_right, position_of(sim, ObjectId{8}).y);
+    }
+    CHECK(stopped);
+    CHECK(furthest_right < -160);
+    CHECK(position_of(sim, siren).x > 1400);
+    CHECK_FALSE(sim.world().mover(ObjectId{8})->making_way);
+}
+
+TEST_CASE("local driving: a siren takes a junction without waiting for crossing traffic") {
+    auto map = test::flat_map();
+    test::add_street(map, {{-1900, 0, 0}, {0, 0, 0}, {1900, 0, 0}}, 170);
+    test::add_street(map, {{0, -1900, 0}, {0, 0, 0}, {0, 1900, 0}}, 170, "cross");
+    auto& path = map.entities.emplace_back();
+    path.kind = model::MapEntityKind::Path;
+    path.name = "north";
+    path.points = {{0, -1700, 0}, {0, 0, 0}, {0, 1800, 0}};
+    path.path_mode = 0;
+    auto car = placed(model::MapObjectKind::Vehicle, 8, {170, -650, 0});
+    car.rotation = rotation_z(1.5707963f);
+    car.path = "north";
+    map.objects.push_back(car);
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, 7, {-1200, -170, 0}));
+    Simulation sim(map, {});
+    const ObjectId siren{7};
+    sim.submit(cmd::SetOwner{siren, PlayerId{1}});
+    sim.submit(cmd::SetResponse{siren, Response::LightsAndSiren});
+    sim.submit(cmd::SetMaxSpeed{ObjectId{8}, 200}); // it reaches the junction first
+    sim.submit(cmd::MoveTo{siren, {1700, -170, 0}});
+    float slowest = 1e9f, off_lane = 0;
+    for (int i = 0; i < 25 * 20; ++i) {
+        sim.tick();
+        const Vec3 at = position_of(sim, siren);
+        if (at.x > -800 && at.x < 500) {
+            slowest = std::min(slowest, std::abs(sim.world().mover(siren)->speed));
+            off_lane = std::max(off_lane, std::abs(at.y + 170));
+        }
+    }
+    CHECK(position_of(sim, siren).x > 1400);
+    CHECK(slowest > 80);
+    CHECK(off_lane < 70); // it keeps its lane, not the middle of the road
+    CHECK(sim.driving_stats().vehicle_blocks == 0);
+}

@@ -27,7 +27,7 @@ constexpr float kSpeedShare = 0.5f; // of the top speed: what a good trip averag
 double d(float v) { return static_cast<double>(v); }
 
 struct Trip {
-    float distance = 0, reversed = 0, seconds = 0, standing = 0, off_road = 0;
+    float distance = 0, reversed = 0, seconds = 0, standing = 0, off_road = 0, crawling = 0;
     int shunts = 0; // changes between forwards and backwards
     int plans = 0;
     float end = 0;  // from the target when it stopped
@@ -216,6 +216,7 @@ int trip_check(const model::Map& map, sim::SimSetup setup, const TripCheckOption
             const float moved = distance_xy(p, last);
             trip.distance += moved;
             if (std::abs(m->speed) < 20) trip.standing += dt;
+            if (std::abs(m->speed) < top / 3) trip.crawling += dt; // held up: traffic, corners, ends
             if (m->speed < -5) trip.reversed += moved;
             const int now = m->speed > 5 ? 1 : m->speed < -5 ? -1 : 0;
             if (now != 0 && gear != 0 && now != gear) ++trip.shunts;
@@ -277,12 +278,13 @@ int trip_check(const model::Map& map, sim::SimSetup setup, const TripCheckOption
         s.tick();
     }
     std::vector<float> detours, slowness;
-    float stood = 0, seconds = 0, reversed = 0, distance = 0;
+    float crawled = 0, stood = 0, seconds = 0, reversed = 0, distance = 0;
     int shunts = 0;
     for (const Trip& t : trips) {
         detours.push_back(t.distance / std::max(1.f, t.ideal));
         slowness.push_back(t.ideal / std::max(1.f, t.seconds));
         stood += t.standing;
+        crawled += t.crawling;
         seconds += t.seconds;
         reversed += t.reversed;
         distance += t.distance;
@@ -291,9 +293,9 @@ int trip_check(const model::Map& map, sim::SimSetup setup, const TripCheckOption
     const int total = arrived + refused + short_of + stuck;
     const auto& st = s.driving_stats();
     std::printf("\n%d trips: %d arrived, %d stopped short, %d refused, %d stuck\n", total, arrived, short_of, refused, stuck);
-    std::printf("arrived: median way %.2fx the shortest, %.0f units/s made good, stood %.1f%%, reversed %.1f%%, "
+    std::printf("arrived: median way %.2fx the shortest, %.0f units/s made good, stood %.1f%%, below a third of top speed %.1f%%, reversed %.1f%%, "
                 "%.2f shunts a trip\n",
-                d(median(detours)), d(median(slowness)), d(100 * stood / std::max(1.f, seconds)),
+                d(median(detours)), d(median(slowness)), d(100 * stood / std::max(1.f, seconds)), d(100 * crawled / std::max(1.f, seconds)),
                 d(100 * reversed / std::max(1.f, distance)),
                 static_cast<double>(shunts) / std::max<double>(1, static_cast<double>(trips.size())));
     if (!planning.empty()) {

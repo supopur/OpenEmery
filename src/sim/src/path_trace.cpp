@@ -78,9 +78,7 @@ PathLive Simulation::path_live(bool polygons) {
     // The green line shows the intended lane. The plan retains the road graph
     // coordinates for comparison. Keep one point per waypoint for live.next.
     const auto& route = m->route;
-    const bool evading = !m->actions.empty() && m->actions.front().type == Action::Type::Evade;
-    const bool use_centre = (m->chasing && !evading) || m->response == Response::LightsAndSiren;
-    const float lane = m->overtake_time > 0 ? -0.5f : use_centre ? 0.0f : 0.5f;
+    const float lane = m->overtake_time > 0 ? -0.5f : kUsualLane;
     const auto offset = [&](std::size_t k) {
         return right_of(route[k].position, route[k + 1].position) * route[k].lane_distance(lane);
     };

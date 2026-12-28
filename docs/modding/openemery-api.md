@@ -372,7 +372,7 @@ void OnEvent(GameObject *Object, int Subscription, int User)
 - `ObjectCreated`, `ObjectRemoved` (`GetObject()`)
 - `FireStarted`, `FireExtinguished` (`GetObject()`, `GetInt()` = fire id)
 - `ResponseApproach` fires on automatic downgrade from lights and siren to lights. `GetFloat()` gives distance to destination. Set per-vehicle `OEData::SetFloat(v, "oe.response.approach", distance)` to override the default 2500 world units. Zero disables the approach slowdown and siren cutoff.
-- `ResponseBlocked` fires when a responding vehicle reaches one second of low speed while held by another vehicle outside the approach zone. `GetOther()` identifies the blocker. Set `OEData::SetBool(v, "oe.response.yield", false)` to disable ambient traffic pulling aside for this responder. Yielding defaults to enabled.
+- `ResponseBlocked` fires when a responding vehicle reaches one second of low speed while held by another vehicle outside the approach zone. `GetOther()` identifies the blocker. Set `OEData::SetBool(v, "oe.response.yield", false)` to disable ambient traffic making way (pulling over and stopping, both directions) for this responder. Yielding defaults to enabled.
 - `ResponseInterrupted` signals a stop, cleared actions, replacement of a responding move by a different action, hiding or switching off the blue light via SetLight.
 - `SoundEnded` reports an attached sample by handle in `GetInt()`. `GetInt2()` is 1 on natural completion or 0 on explicit stop. Handle comparisons protect replacement sounds from delayed notifications.
 - `Arrived` (`GetObject()` finished `Move`, `FollowPath`, or `FlyTo`; `GetInt()` = 1 on success)

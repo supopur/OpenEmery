@@ -1851,6 +1851,18 @@ part of its results. It shares the index's cell arithmetic (`cell_coord`, `cell_
   with siren, whatever holds it up. It lasts until the overtaken vehicle is behind,
   unless traffic comes within 500. Queued vehicles are never overtaken by normal traffic:
   queues stay single file.
+- **On a siren call** (`Mover::siren_call`, the approach included) a vehicle overtakes anything
+  slower than 0.6 of its top speed within 800, queued or not, without first slowing down for
+  it, when nothing comes within 900; it stays out while there is another slow one to pass on
+  its right, so a whole queue is passed at once. Never across a median.
+- **A siren does not wait its turn at junctions:** it takes the next junction from braking
+  distance + 400 (from at most 700 away), so the others stop before it, unless another siren
+  holds it or something on its own approach is still ahead. It keeps to its right-hand lane
+  like everyone else (2026-12-28; before, sirens and chasers drove the middle of the road).
+- **Traffic makes way** for a siren (or a chase) coming up to 900 behind it, or towards it:
+  an unowned vehicle moves over to the kerb and stops once there, if that leaves the siren
+  room to pass, outside junctions, for at most 20 s; else it creeps on at 60
+  (`Mover::making_way`). `oe.response.yield` = false on the responder turns this off.
 - Junctions (three or more streets meet; nodes close together count as one): one
   vehicle at a time. A vehicle claims the next junction on its route when it is
   within braking distance + 150 of its edge and the road up to it is clear (so a
@@ -2091,7 +2103,10 @@ what stands in it without bumping into it.
   is clear. The local probe can disregard an initial contact to look for a way out.
   The final collision check requires each overlapping shape to become less deeply embedded.
   Vehicles behind or beside it going the same way,
-  queued ones, its towed load and its quarry in a chase are left out.
+  queued ones, its towed load and its quarry in a chase are left out. On a siren call moving
+  and queued vehicles going the same or the opposite way count in the choice of shift (as
+  seen driving at 0.7 of the top speed or more), but not in the free way, so a car ahead that
+  cannot be passed is followed rather than braked for as a wall. Crossing traffic is waited for.
 - **The free way** (`Mover::lane_free`): what the best shift leaves, counted down as the
   vehicle drives between checks. The vehicle is never faster than it can stop in it (25 units
   short), and creeps on at 60 when it is gone, so the collision check (sliding, backing off,
@@ -3116,7 +3131,7 @@ panel prints `path: unit ... pos x y, heading d deg`) is reproduced without the 
 (`apps/oe-sim/trip_check.cpp`): each trip puts a random vehicle of the map in a lane or beside a
 street (`*` in its line), orders it to another such place, both of which an exhaustive search finds
 connected to a street, and reports whether it arrived, stopped short, refused or got stuck, the way
-driven against the shortest, time standing and off the road, shunts (changes of direction) and the
+driven against the shortest, time standing, below a third of top speed (summary only) and off the road, shunts (changes of direction) and the
 time to plan. `--trips N`, `--seed N`, `--traffic`, `--siren`, `--strict` (no driving through
 others), `--vehicle <e4p>`, `--run N` only that trip with its searches in words, `--verbose` with
 its state every half second. Without a filter it also picks what cannot drive a road (trains,

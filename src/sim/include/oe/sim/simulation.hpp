@@ -158,7 +158,7 @@ struct SimSetup {
     // Never through walls or water.
     bool unstuck_player_vehicles = false;
     // Enabling blue lights (legacy EnableBlueLights) sets Response::LightsAndSiren instead of
-    // Response::Lights, so legacy mods get yielding, overtaking and centre-lane driving.
+    // Response::Lights, so legacy mods get yielding, overtaking and junction priority.
     bool blue_lights_full_response = false;
     // NPC traffic: the map's spawn points make vehicles and persons that follow
     // their path and are removed at its end (docs/sim.md, "Traffic").
@@ -1721,7 +1721,8 @@ class Simulation {
     bool step_free(const Mover& m, Vec3 from, float from_heading, Vec3 to, float to_heading,
                    const PlanView& view) const;
     // The lane a vehicle that drives by itself keeps: 0 the middle, 0.5 the right-hand lane.
-    static float usual_lane(const Mover& m);
+    // Every road vehicle keeps to its right-hand lane, emergency ones too (Waypoint::lane_distance).
+    static constexpr float kUsualLane = 0.5f;
     bool sweep_free(const Mover& m, Vec3 a, Vec3 b, const ObstacleSet& standing,
                     const std::vector<ObjectId>& ignore) const;
     void plan_path(Mover& m, const MapPath& path);

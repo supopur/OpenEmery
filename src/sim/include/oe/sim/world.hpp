@@ -244,6 +244,11 @@ struct Mover {
     float heading = 0; // radians around +Z, 0 along +X
     Response response = Response::None;
     bool response_approached = false; // dropped from LightsAndSiren on approach; restored on next trip
+    // Traffic: pulled over and standing for a siren, and for how long on this stop.
+    bool making_way = false;
+    float making_way_time = 0;
+    // On a siren call (also on its approach): overtakes and plans round moving and queued traffic.
+    bool siren_call() const { return response == Response::LightsAndSiren || response_approached; }
 
     std::vector<Action> actions; // front: the current action
     // An action kept going while the person walks (docs/sim.md "Move keeps the action"): a

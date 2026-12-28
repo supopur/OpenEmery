@@ -160,11 +160,6 @@ bool Simulation::footprint_free(const Mover& m, Vec3 position, float heading, co
     return true;
 }
 
-float Simulation::usual_lane(const Mover& m) {
-    const bool evading = !m.actions.empty() && m.actions.front().type == Action::Type::Evade;
-    return (m.chasing && !evading) || m.response == Response::LightsAndSiren ? 0.0f : 0.5f;
-}
-
 int Simulation::ground_points(const Mover& m, Vec3 position, float heading) const {
     constexpr int kAlong = 2, kAcross = 1;
     const float c = std::cos(heading), s = std::sin(heading);
@@ -655,7 +650,7 @@ bool Simulation::search_recovery(Mover& m, PathPlan* plan, const PlanView& view,
     // given 12 tries before moving on to the next leg. A player unit can spend the
     // whole 48-sample budget on a single queue.
     float ahead = departing ? std::max(250.0f, m.params.length) : std::max(1000.0f, 3 * m.params.length);
-    float lane = usual_lane(m);
+    float lane = kUsualLane;
     int leg_samples = 12, samples = 48;
     Vec3 a = view.here;
     std::size_t next = m.next;
@@ -820,7 +815,7 @@ std::optional<Vec3> Simulation::clear_road(Mover& m, PathPlan* plan, const PlanV
         return std::nullopt;
     }
     static const std::vector<ObjectId> kNothing;
-    const float lane = usual_lane(m);
+    const float lane = kUsualLane;
     float passed = -1; // along the route: up to here a shift within the lane gets by
 
     for (int stretch = 0; stretch <= kMaxStretches; ++stretch) {
@@ -923,7 +918,7 @@ std::optional<Vec3> Simulation::clear_road(Mover& m, PathPlan* plan, const PlanV
                 if (leg.half_width > 0) {
                     const float centre = leg.lane_distance(lane);
                     right = std::max(10.0f, leg.half_width - centre - body);
-                    left = std::max(10.0f, centre - body + (leg.divided ? 0.0f : leg.half_width * (lane == 0 ? 1.0f : 0.35f)));
+                    left = std::max(10.0f, centre - body + (leg.divided ? 0.0f : leg.half_width * (m.siren_call() || m.chasing ? 1.0f : 0.35f)));
                 }
                 const Vec3 side{std::sin(s.heading), -std::cos(s.heading), 0};
                 const auto& ignore = distance_xy(s.at, view.here) < std::max(m.params.length, 100.0f) ? view.touched : kNothing;
@@ -1104,7 +1099,7 @@ void Simulation::detour(Mover& m, Vec3 target, PathPlan* plan, const PlanView& v
     // in a straight line. Interpolate so a long street edge does not lose its whole length.
     std::size_t keep = 0;
     Vec3 centre{}; // of the street beside request.start
-    const float lane = usual_lane(m);
+    const float lane = kUsualLane;
     VehiclePlanRequest request;
     request.start = view.here;
     request.heading = m.heading;

@@ -169,6 +169,7 @@ constexpr float kTurnRadius = 180;      // every vehicle's turning circle (ours:
 constexpr float kGiveUpTime = 4;         // seconds hardly moving near the goal before giving up there
 constexpr float kGiveUpMin = 400;        // "near the goal": 1.5 vehicle lengths, at least this
 constexpr float kGiveUpMax = 800;        // and at most this
+constexpr float kMakeWayLimit = 20;      // seconds traffic stands for a siren before creeping on
 constexpr float kGhostTime = 3;          // seconds of passing through a driving blocker
 constexpr float kMaxOffroad = 1500;      // vehicles leave the road for targets at most this far from it
 constexpr std::uint8_t kEntryLane = 1; // Move action mode for the map's approach lane
@@ -4730,7 +4731,7 @@ bool Simulation::search_vehicle(Mover& m, Vec3 from, Vec3 target, bool direct_ok
         // A narrow pontoon can replace the full road: centre the route over it before a lane
         // offset steers over the edge.
         const bool driven = m.id && !m.traffic && !m.chasing && !water;
-        if (driven) centre_over_narrow_decks(m.route, usual_lane(m));
+        if (driven) centre_over_narrow_decks(m.route, kUsualLane);
         auto in_the_way = clear_road(m, plan, view);
         if (in_the_way && !streets.empty()) {
             note("Retries the street route with live traffic avoidance while driving.");
@@ -4741,7 +4742,7 @@ bool Simulation::search_vehicle(Mover& m, Vec3 from, Vec3 target, bool direct_ok
             fixed.touched = view.touched;
             fixed.spent = view.spent;
             detour(m, target, plan, fixed);
-            if (driven) centre_over_narrow_decks(m.route, usual_lane(m));
+            if (driven) centre_over_narrow_decks(m.route, kUsualLane);
             in_the_way = clear_road(m, plan, fixed);
             view.spent = fixed.spent;
         }
@@ -5232,7 +5233,8 @@ float Simulation::junction_limit(Mover& m, Vec3 pos, float free_ahead) {
         // A holder that cannot move on (blocked inside) gives up its claim, so the
         // others can clear the way for it.
         const Mover* h = world_.mover(j.holder);
-        return !h || h->blocked_time > 4;
+        // A siren takes the junction from anyone without one.
+        return !h || h->blocked_time > 4 || (m.siren_call() && !h->siren_call());
     };
     const bool on_path = !m.actions.empty() && m.actions.front().type == Action::Type::FollowPath;
     // The junction the vehicle is in: keep it until out.
@@ -5256,6 +5258,14 @@ float Simulation::junction_limit(Mover& m, Vec3 pos, float free_ahead) {
                 return 1e30f;
             }
             const float braking = m.speed * m.speed / (2 * m.params.deceleration);
+            // A siren does not wait its turn: it takes the junction early, so the others stop,
+            // once nothing on its own approach is still ahead of it.
+            if (m.siren_call() && is_free(j)) {
+                if (to_edge < braking + 400 && free_ahead > to_edge) {
+                    claim(j);
+                }
+                return 1e30f;
+            }
             // Claim when close, and only if the road up to the junction is clear (so a
             // vehicle queued behind others does not hold the junction they wait for).
             if (to_edge < braking + 150 && free_ahead > to_edge && is_free(j)) {
@@ -5449,6 +5459,7 @@ bool Simulation::oncoming_clear(const Mover& m, float distance, float half_width
                 return;
             }
             const bool coming = std::abs(o.speed) > 10 && std::cos(o.heading - m.heading) < 0.3f;
+            if (o.making_way && !coming) return; // pulled over for this siren
             clear = !coming && ahead > 600; // something standing in the other lane, close: not now
         });
     }
@@ -5673,7 +5684,7 @@ bool Simulation::manoeuvre(Mover& m) {
         if (on.gear == 0 && on.half_width > 0) {
             // It stands in its lane already: the road's middle is that much to the left. Taking
             // this point for the middle steered it a lane further right, over the kerb.
-            on.position = on.position - right_of(on.position, m.route[m.next].position) * on.lane_distance(usual_lane(m));
+            on.position = on.position - right_of(on.position, m.route[m.next].position) * on.lane_distance(kUsualLane);
             m.lane_offset = m.lane_target = 0;
         }
     }
@@ -5827,7 +5838,7 @@ bool Simulation::drive(Mover& m) {
 
     // Lane: right-hand lane normally (also a car on the run), the middle when responding with
     // siren or pursuing, the oncoming lane while overtaking.
-    float lane = usual_lane(m);
+    float lane = kUsualLane;
     // Overtaking lasts until the overtaken vehicle is behind, unless traffic comes the other way.
     if (m.overtake_time > 0 && m.overtaken) {
         if (const Mover* o = world_.mover(m.overtaken); o && o->slot < world_.size()) {
@@ -5837,6 +5848,26 @@ bool Simulation::drive(Mover& m) {
                 oncoming_clear(m, 500, r[std::clamp<std::size_t>(m.next, 1, r.size() - 1) - 1].half_width, o->id)) {
                 m.overtake_time = std::max(m.overtake_time, 0.5f);
             }
+        }
+    }
+    // A siren stays out while there is another slow one to pass on its right: the whole queue.
+    if (m.overtake_time > 0 && m.siren_call() && !m.chasing && m.next > 0 && m.next < r.size()) {
+        const float half_width = r[m.next - 1].half_width;
+        ObjectId next_one;
+        float nearest = 600;
+        for_each_vehicle_near(pos, [&](const Mover& o) {
+            const Vec3 rel = world_.position(o.slot) - pos;
+            const float along = rel.x * std::cos(m.heading) + rel.y * std::sin(m.heading);
+            const float side = rel.x * std::sin(m.heading) - rel.y * std::cos(m.heading); // + right
+            if (o.id != m.id && !tows(m, o.id) && along > 0 && along < nearest && side > 0 && side <= half_width &&
+                std::abs(o.speed) < p.max_speed * 0.6f && std::cos(o.heading - m.heading) > 0.7f) {
+                nearest = along;
+                next_one = o.id;
+            }
+        });
+        if (next_one && oncoming_clear(m, 500, half_width, next_one)) {
+            m.overtaken = next_one;
+            m.overtake_time = std::max(m.overtake_time, 0.5f);
         }
     }
     if (m.overtake_time > 0) {
@@ -6183,14 +6214,16 @@ bool Simulation::drive(Mover& m) {
                 nudging = true;
             }
         }
-        // Traffic pulls over to let a siren behind it through.
-        bool making_way = false;
+        // Traffic pulls over to let a siren through: one coming up behind it, or towards it.
+        bool making_way = false, stopped_for_siren = false;
+        float passer_width = 0;
         if (!chasing && m.response == Response::None && world_.owner(m.slot) == kNoPlayer &&
             !trails_.contains(m.id.value)) {
             const Vec3 forward{std::cos(m.heading), std::sin(m.heading), 0};
             for_each_vehicle_near(pos, [&](const Mover& o) {
-                if (o.id == m.id || std::abs(o.speed) < 50 ||
-                    (o.response != Response::LightsAndSiren && !o.chasing)) {
+                const bool driving = std::abs(o.speed) >= 50 ||
+                                     (!o.actions.empty() && o.actions.front().type == Action::Type::Move);
+                if (o.id == m.id || !driving || (!o.siren_call() && !o.chasing)) {
                     return;
                 }
                 bool yield = true;
@@ -6201,8 +6234,13 @@ bool Simulation::drive(Mover& m) {
                 const Vec3 rel = world_.position(o.slot) - pos;
                 const float ahead = rel.x * forward.x + rel.y * forward.y;
                 const float side = rel.x * forward.y - rel.y * forward.x;
-                making_way = making_way || (ahead < 0 && ahead > -900 && std::abs(side) < 250 &&
-                                            std::cos(o.heading - m.heading) > 0.5f);
+                const float same = std::cos(o.heading - m.heading);
+                const bool behind = same > 0.5f && ahead < 0 && ahead > -900 && std::abs(side) < 250;
+                const bool oncoming = same < -0.5f && ahead > 0 && ahead < 900 && std::abs(side) < 400;
+                if (behind || oncoming) {
+                    making_way = true;
+                    passer_width = std::max(passer_width, o.params.width);
+                }
             });
         }
         std::uint32_t waiting_area = 0;
@@ -6267,10 +6305,16 @@ bool Simulation::drive(Mover& m) {
             }
         }
         if (making_way) {
-            const float spare = r[seg].half_width - r[seg].lane_distance(lane) - p.width * 0.5f;
-            m.lane_target = std::min(r[seg].half_width * 0.35f, std::max(0.f, spare));
+            const float centre = r[seg].lane_distance(lane);
+            m.lane_target = std::max(0.f, r[seg].half_width - centre - p.width * 0.5f); // to the kerb
             m.lane_hold = 1.5f;
-            target = std::min(target, 60.0f);
+            // Over at the side it stops, where that leaves the siren room to get by. Not in a
+            // junction, and not for ever: a siren that stays put behind it must not lock both.
+            const float beside = centre + m.lane_offset - p.width * 0.5f + (r[seg].divided ? 0 : r[seg].half_width);
+            stopped_for_siren = r[seg].half_width > 0 && std::abs(m.lane_target - m.lane_offset) <= 20 &&
+                                beside >= passer_width + 30 && m.making_way_time < kMakeWayLimit &&
+                                junction_at(pos, 1.0f) == kNoJunction;
+            target = std::min(target, stopped_for_siren ? 0.0f : 60.0f);
         } else if (local) {
             // The room either side of the lane: the road, less the body, plus a little of the
             // kerb. A chase and a siren may use the whole road; others their own lane and a bit
@@ -6282,16 +6326,19 @@ bool Simulation::drive(Mover& m) {
                 const float centre = r[seg].lane_distance(lane); // the lane's place right of the road's middle
                 // Up to the kerb, not over it: what stands on the pavement is no way round.
                 right = hw - centre - body;
-                const float opposite = chasing || m.response == Response::LightsAndSiren ? hw : hw * 0.35f;
+                const float opposite = chasing || m.siren_call() ? hw : hw * 0.35f;
                 left = centre - body + (r[seg].divided ? 0 : opposite);
             }
-            choose_lane_shift(m, lane_path, std::max(left, 10.0f), std::max(right, 10.0f), chasing);
+            choose_lane_shift(m, lane_path, std::max(left, 10.0f), std::max(right, 10.0f),
+                              chasing || m.siren_call());
             // Brake in time for what is on the lane and cannot be passed, then creep up to it:
             // the collision check decides at the last moment (slide past, back off, recover).
             if (m.lane_free < 1e29f) {
                 target = std::min(target, std::max(kCreep, std::sqrt(2 * decel * std::max(0.0f, m.lane_free - 25))));
             }
         }
+        m.making_way = stopped_for_siren;
+        m.making_way_time = !making_way ? 0 : m.making_way_time + (stopped_for_siren ? dt : 0);
         m.lane_hold = std::max(0.0f, m.lane_hold - dt);
         if (m.lane_hold <= 0 && !local) {
             m.lane_target = 0;
@@ -6355,12 +6402,14 @@ bool Simulation::drive(Mover& m) {
         const bool same_way = std::cos(gap.heading - m.heading) > 0.7f;
         const bool slow = gap.distance < 300 && same_way && gap.speed > 5 && gap.speed < top * 0.6f && !gap.queued;
         m.follow_time = slow && held ? m.follow_time + dt : 0.0f;
-        const bool siren = m.response == Response::LightsAndSiren && !approaching && !chasing;
+        const bool siren = m.siren_call() && !chasing;
+        // With a siren, anything slower ahead going the same way, queued or not, is passed at once.
+        const bool in_way = siren && same_way && gap.id && gap.distance < 800 && gap.speed < top * 0.6f;
         const bool want = !r[seg].divided && r[seg].half_width > 0 && m.overtake_time <= 0 && !nudging &&
-                          gap.distance < 400 && to_end > p.length + 400 && m.yield_time <= 0 &&
-                          ((standing && !gap.queued && m.blocked_time > 1.5f) || m.follow_time > 3 ||
-                           (siren && held && same_way && m.blocked_time > 0.5f));
-        if (want && oncoming_clear(m, 1200, r[seg].half_width, gap.id)) {
+                          to_end > p.length + 400 && m.yield_time <= 0 &&
+                          (in_way || (gap.distance < 400 &&
+                                      ((standing && !gap.queued && m.blocked_time > 1.5f) || m.follow_time > 3)));
+        if (want && oncoming_clear(m, siren ? 900.0f : 1200.0f, r[seg].half_width, gap.id)) {
             m.overtake_time = 2;
             m.overtaken = gap.id;
             m.blocked_time = 0;
@@ -6370,13 +6419,13 @@ bool Simulation::drive(Mover& m) {
         if (m.yield_time <= 0 && (priority || passing || (nudging && gap.distance > 20))) {
             target = std::max(target, passing ? 120.0f : 60.0f); // creep on; the collision check has the last word
         }
-        // Waiting at a light, it claims no junction: the others need it.
-        if (m.ghost_time <= 0 && !chasing && !at_light) {
+        // Waiting at a light or for a siren, it claims no junction: the others need it.
+        if (m.ghost_time <= 0 && !chasing && !at_light && !stopped_for_siren) {
             const float junction = junction_limit(m, pos, gap.distance);
             held = held || junction < target;
             target = std::min(target, junction);
         }
-        m.queued = held || at_light;
+        m.queued = held || at_light || stopped_for_siren;
         if (held) {
             traffic_blocker = gap.id;
         }
@@ -6393,7 +6442,7 @@ bool Simulation::drive(Mover& m) {
     // Only the actual stop line holds a commandable unit. In single player a unit
     // may have no owner and still need to manoeuvre around a queue on patrol.
     const bool unit = ordered || (following_path && !m.traffic && is_player_unit(m.id));
-    if (at_light || (m.waiting_area && !m.ignore_area) || (m.yield_time > 0 && !unit) ||
+    if (at_light || m.making_way || (m.waiting_area && !m.ignore_area) || (m.yield_time > 0 && !unit) ||
         (!chasing && m.queued && !unit && world_.owner(m.slot) == kNoPlayer && signal_wait_at(pos) > 0 &&
          !occupied_getaway(*this, m))) {
         m.jam_time = 0;
@@ -8276,7 +8325,9 @@ void Simulation::retire_traffic() {
     // Two crossing streams can each see the other as the next car ahead. Once
     // both have exhausted their chance to back out, remove just one of the pair.
     const auto deadlocked = [&](const Mover& m) {
-        if (!m.blocker || m.blocked_time < kDeadlockWait || m.waiting_area || m.halted_time > 0) return false;
+        if (!m.blocker || m.blocked_time < kDeadlockWait || m.waiting_area || m.making_way || m.halted_time > 0) {
+            return false;
+        }
         const auto* other = world_.mover(m.blocker);
         // The driver with priority may creep a few units every time it tries again.
         return other && other->traffic && other->blocker == m.id && other->idle_time >= kDeadlockWait &&
