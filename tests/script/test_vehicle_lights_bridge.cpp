@@ -219,3 +219,31 @@ TEST_CASE("sim: blue lights mean responding, and the response sets the blue ligh
     const Response r = sim.world().mover(veh)->response;
     CHECK((r == Response::Lights || r == Response::None || r == Response::LightsAndSiren));
 }
+
+TEST_CASE("script: OELights::HasGroup reads the prototype's light groups") {
+    SimSetup setup;
+    model::UnitPrototype unit;
+    unit.light_groups = {"ta_left", "ta_right"};
+    setup.units["mod:prototypes/bar.e4p"] = unit;
+    Simulation sim(std::move(setup));
+    spawn(sim, ObjectKind::Vehicle, "mod:Prototypes/bar.e4p", "car", Vec3{100, 100, 0});
+    vfs::Vfs vfs;
+    auto host_res = LegacyScriptHost::create(vfs);
+    REQUIRE(host_res);
+    LegacyScriptHost& host = **host_res;
+    host.set_simulation(&sim);
+    auto sid = host.load_source("light_groups_test.script", R"(
+int Groups()
+{
+    GameObjectList l("car");
+    GameObject* v = l.GetObject(0);
+    int mask = 0;
+    if (OELights::HasGroup(v, "ta_left")) mask |= 1;
+    if (OELights::HasGroup(v, "ta_center")) mask |= 2;
+    if (OELights::HasGroup(v, "ta_right")) mask |= 4;
+    return mask;
+}
+)");
+    REQUIRE_MESSAGE(sid, sid.error().message);
+    CHECK(call_int(host, *sid, "Groups") == 5);
+}

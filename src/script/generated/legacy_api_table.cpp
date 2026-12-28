@@ -5,7 +5,7 @@
 
 namespace oe::legacy_api {
 
-const std::size_t kFunctionCount = 1715;
+const std::size_t kFunctionCount = 1716;
 
 const FunctionInfo kFunctions[] = {
     {"", "snprintf", "int snprintf(char*, unsigned int, const char*, ...)", true},
@@ -1518,6 +1518,7 @@ const FunctionInfo kFunctions[] = {
     {"OEFire", "GetFireClass", "OEFire::FireClass OEFire::GetFireClass(Actor*)", true},
     {"OELights", "SetResponse", "void OELights::SetResponse(GameObject*, bool, bool)", true},
     {"OELights", "SetGroup", "void OELights::SetGroup(GameObject*, const char*, bool)", true},
+    {"OELights", "HasGroup", "bool OELights::HasGroup(GameObject*, const char*)", true},
     {"OELights", "IsGroupOn", "bool OELights::IsGroupOn(GameObject*, const char*)", true},
     {"OELights", "AllOff", "void OELights::AllOff(GameObject*)", true},
     {"OELights", "SetBeaconSweep", "void OELights::SetBeaconSweep(GameObject*, float, float, const char*)", true},
@@ -2265,7 +2266,7 @@ const ConstantInfo kConstants[] = {
     {"OEUI", "INFO_BAR"},
 };
 
-std::uint64_t g_call_counts[1715] = {};
+std::uint64_t g_call_counts[1716] = {};
 
 void* neutral_object(std::string_view class_name)
 {

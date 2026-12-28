@@ -54,6 +54,12 @@ void SetGroup(GameObject* obj, const char* group, bool on) {
     }
 }
 
+bool HasGroup(GameObject* obj, const char* group) {
+    const sim::ObjectId id = object_id(obj);
+    const model::UnitPrototype* unit = id ? bridge::simulation()->unit(id) : nullptr;
+    return unit && std::binary_search(unit->light_groups.begin(), unit->light_groups.end(), name_of(group));
+}
+
 bool IsGroupOn(GameObject* obj, const char* group) {
     const sim::ObjectId id = object_id(obj);
     if (!id) {

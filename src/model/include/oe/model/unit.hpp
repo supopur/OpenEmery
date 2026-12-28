@@ -173,6 +173,9 @@ struct UnitPrototype {
     std::string siren;
     // Relative voice bank for spoken orders. Empty for units without a voice.
     std::string command_voice;
+    // Names of the light groups of a vehicle and its parts that start on (light sidecar or native
+    // prototype), sorted. What OELights::HasGroup finds.
+    std::vector<std::string> light_groups;
 
     bool flying() const { return mover_class == MoverClass::Airplane; }
     std::optional<AerialRig> aerial;

@@ -1855,6 +1855,7 @@ OEFire::FireClass GetFireClass(Actor*);
 namespace OELights {
 void SetResponse(GameObject*, bool, bool);
 void SetGroup(GameObject*, const char*, bool = true);
+bool HasGroup(GameObject*, const char*);
 bool IsGroupOn(GameObject*, const char*);
 void AllOff(GameObject*);
 void SetBeaconSweep(GameObject*, float, float, const char* = nullptr);

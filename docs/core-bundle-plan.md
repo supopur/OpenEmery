@@ -3,8 +3,11 @@
 Status: **plan**, not built. Written 2026-12-16. Research and docs only: nothing was built, run
 or written under `reference/`.
 
-**Repository:** a local repository `OpenEmery-Core` beside this one (no remote yet). The skeleton
-and module 1 (core utils) exist there since 2026-12-16; the other modules are description stubs.
+**Repository:** a local repository `OpenEmery-Core` beside this one (no remote yet). By
+2026-12-21 (`52251a3`) it holds core utils, config tables, lights and siren, vehicle commands,
+crew and equipment and water in whole or part; its README lists what is planned. The "Phases"
+table below is the original order, not the status. Lights and siren against KH:
+[core/specs/lights-siren.md](core/specs/lights-siren.md).
 
 **OpenEmery Core** (working name) is a set of command and utility scripts that mod
 developers start from instead of copy-pasting the community frameworks (the `VCmd*` vehicle

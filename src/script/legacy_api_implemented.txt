@@ -1088,6 +1088,7 @@ OEEvent::GetDirection()
 
 # Light groups and beacons of a vehicle's sidecar (api/oe_lights.cpp, api/openemery/lights.json)
 OELights::SetGroup(GameObject*,const char*,bool)
+OELights::HasGroup(GameObject*,const char*)
 OELights::IsGroupOn(GameObject*,const char*)
 OELights::AllOff(GameObject*)
 OELights::SetBeaconSweep(GameObject*,float,float,const char*)

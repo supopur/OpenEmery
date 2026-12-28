@@ -722,6 +722,7 @@ Vector Station(GameObject*, bool);
 ```cpp
 void SetResponse(GameObject*, bool, bool);
 void SetGroup(GameObject*, const char*, bool = true);
+bool HasGroup(GameObject*, const char*);
 bool IsGroupOn(GameObject*, const char*);
 void AllOff(GameObject*);
 void SetBeaconSweep(GameObject*, float, float, const char* = NULL);
@@ -2085,7 +2086,7 @@ patterns = ["double"]
 
 | Function | What it does |
 |---|---|
-| `SetGroup(o, name, on = true)`, `IsGroupOn(o, name)`, `AllOff(o)` | switch a group, read it, all groups off |
+| `SetGroup(o, name, on = true)`, `HasGroup(o, name)`, `IsGroupOn(o, name)`, `AllOff(o)` | switch a group, read it, all groups off |
 | `SetBeaconSweep(o, from, to, beacon = NULL)` | back and forth between two angles; `NULL`: all beacons |
 | `SetBeaconSpeed(o, rpm, beacon = NULL)`, `SetBeaconAngle(o, degrees, beacon = NULL)` | turning speed; hold at an angle |
 | `FreezeBeacon(o, frozen = true, beacon = NULL)`, `ResetBeacon(o, beacon = NULL)` | stop it; back to the file's values |

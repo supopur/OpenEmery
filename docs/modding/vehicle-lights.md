@@ -204,6 +204,7 @@ the lit polygon of the lamps it follows (their coronas stay).
 | Function | What it does |
 |---|---|
 | `SetGroup(o, name, on = true)` | switches a group |
+| `HasGroup(o, name)` | whether the vehicle or an attached part defines the group |
 | `IsGroupOn(o, name)` | whether it is on |
 | `AllOff(o)` | every group off (the original's blue switch and the beacon settings stay) |
 | `SetBeaconSweep(o, from, to, beacon = NULL)` | back and forth between two angles |

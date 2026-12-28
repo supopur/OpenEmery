@@ -15,6 +15,10 @@
           {"type": "const char*", "default": null},
           {"type": "bool", "default": "true"}
         ]},
+        {"name": "HasGroup", "returns": "bool", "params": [
+          {"type": "GameObject*", "default": null},
+          {"type": "const char*", "default": null}
+        ]},
         {"name": "IsGroupOn", "returns": "bool", "params": [
           {"type": "GameObject*", "default": null},
           {"type": "const char*", "default": null}

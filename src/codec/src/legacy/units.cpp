@@ -7,6 +7,7 @@
 #include "oe/codec/legacy/fire.hpp"
 #include "oe/codec/legacy/v3o.hpp"
 #include "oe/codec/legacy/xml.hpp"
+#include "oe/codec/native/lights.hpp"
 #include "oe/core/parallel.hpp"
 #include "oe/model/vehicle_type.hpp"
 
@@ -747,6 +748,24 @@ Vec3 mul_point(const Mat4& m, Vec3 p) {
             m.m[2][0] * p.x + m.m[2][1] * p.y + m.m[2][2] * p.z + m.m[2][3]};
 }
 
+void add_light_group(std::vector<std::string>& groups, const std::string& name) {
+    const auto it = std::lower_bound(groups.begin(), groups.end(), name);
+    if (it == groups.end() || *it != name) groups.insert(it, name);
+}
+
+// The light groups a prototype's own file defines: a native one embeds them, a legacy one has them
+// in the sidecar next to it.
+void read_light_groups(const FileReader& read, const std::string& path, model::UnitPrototype& out) {
+    model::LightSetup setup;
+    if (auto source = read_prototype_source(read, path); source && source->native) {
+        setup = std::move(source->setup);
+    } else if (const auto data = read(native::light_setup_path(path))) {
+        const std::string_view text(reinterpret_cast<const char*>(data->data()), data->size());
+        if (auto file = native::read_light_setup(text)) setup = std::move(file->setup);
+    }
+    for (const auto& group : setup.groups) add_light_group(out.light_groups, group.name);
+}
+
 // An attached prototype, parsed once however many vehicles and places hold it (wheels).
 struct ChildProto {
     model::PropertyDocument doc;
@@ -778,6 +797,7 @@ const ChildProto* child_prototype(const FileReader& read, const std::string& fil
     std::shared_ptr<const ChildProto> made;
     if (auto doc = read_prototype_tree(read, file)) {
         model::UnitPrototype unit = unit_prototype(*doc);
+        read_light_groups(read, file, unit);
         made = std::make_shared<const ChildProto>(ChildProto{std::move(*doc), std::move(unit)});
     }
     const std::scoped_lock lock(cache.mutex);
@@ -905,6 +925,9 @@ void merge_children_recursive(const FileReader& read, const model::PropertyNode&
                 for (const Vec3& conn : cu.connectors) {
                     out.connectors.push_back(mul_point(xf, conn));
                 }
+                for (const std::string& group : cu.light_groups) {
+                    add_light_group(out.light_groups, group);
+                }
             }
             visiting.push_back(key);
             merge_children_recursive(read, *child_proto, xf, depth + 1, att, target_child, on, out, visiting,
@@ -937,6 +960,7 @@ model::PrototypeData prototype_data(const FileReader& read, const std::string& p
         return out;
     }
     out.unit = unit_prototype(*doc);
+    if (!out.unit->person && (out.unit->wheels > 0 || out.unit->flying())) read_light_groups(read, path, *out.unit);
     ChildCache children(rotor);
     merge_child_unit_prototypes(read, *doc, path, *out.unit, children);
     if (out.unit->flying()) out.airframe = collision_shapes(*doc);
@@ -982,6 +1006,7 @@ unit_prototypes(const FileReader& read, const model::Map& map,
             u.doors.empty() && u.animations.empty() && u.surface_terrain.empty()) {
             return; // plain scenery: nothing a unit uses
         }
+        if (!u.person && (u.wheels > 0 || u.flying())) read_light_groups(read, *w.path, u);
         apply_seats(u, seats, w.key);
         w.unit = std::move(u);
     };
