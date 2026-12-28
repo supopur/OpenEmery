@@ -60,6 +60,7 @@
 #include <vector>
 
 namespace oe::viewer {
+class LoadingHost;
 
 // Where this user's mod settings are saved (OEConfig); empty if there is no such folder.
 std::filesystem::path mod_settings_folder();
@@ -102,6 +103,8 @@ class SimView {
     std::unique_ptr<server::GameServer> take_map_change();
     // The player left the multiplayer loading screen: start() failed for no other reason.
     bool load_cancelled() const { return load_cancelled_; }
+    // Before start(): the screen to keep moving meanwhile.
+    void set_loading(LoadingHost* host) { loading_ = host; }
     net::Lan* lan() const { return lan_.get(); }
     bool disconnected() const { return lost_; }
     bool online() const { return online_; }
@@ -501,6 +504,7 @@ class SimView {
     // player cancelled or closed the window.
     Result<bool> wait_loading(drivers::Renderer& renderer, const vfs::Vfs& files,
                               const std::function<bool(SetupProgress&)>& poll);
+    LoadingHost* loading_ = nullptr;
     Session* session_ = nullptr; // set by prepare_lobby; outlives the view
     bool load_window_ = false, load_cancelled_ = false;
     std::int32_t catalog_mission_ = 0;

@@ -1,12 +1,9 @@
 #include "background.hpp"
 #include "game.hpp"
 #include "loading_art.hpp"
-#include "oe/codec/legacy/ui.hpp"
-#include "oe/codec/legacy/units.hpp"
 #include "oe/codec/image/dds.hpp"
 #include "oe/codec/image/image.hpp"
 #include "oe/vfs/path.hpp"
-#include "oe/model/vehicle_type.hpp"
 #include "system_font.hpp"
 
 #include <algorithm>
@@ -25,28 +22,11 @@ constexpr auto kShadow = IM_COL32(0, 12, 38, 220);
 constexpr auto kWindow = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
                          ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBackground |
                          ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBringToFrontOnFocus;
-constexpr std::size_t kMaxDeployment = 64; // vehicles sent in at the start of a mission
 // The text page over the campaign's background, on the menu's 1024 x 768 layout, and its gradient.
 constexpr float kReportLeft = 236, kReportTop = 252, kReportRight = 788, kReportBottom = 486;
 constexpr auto kReportTopLeft = IM_COL32(19, 90, 142, 255), kReportTopRight = IM_COL32(14, 86, 139, 255);
 constexpr auto kReportBottomRight = IM_COL32(7, 45, 80, 255), kReportBottomLeft = IM_COL32(9, 54, 91, 255);
 
-// The vehicles the deployment page may offer. The server refuses at the start what needs a target
-// (server.cpp call_unit): units called to a target, and water bombers.
-std::vector<const model::UnitEntry*> deployable(const model::UnitCatalog& catalog,
-                                                const codec::legacy::FileReader& read) {
-    std::vector<const model::UnitEntry*> out;
-    for (const auto& u : catalog.units) {
-        if (!u.vehicle || u.hidden || u.target_only || u.prototype.empty()) continue;
-        const auto data = codec::legacy::prototype_data(read, u.prototype);
-        if (data.unit && data.unit->type == model::vehicle_type::kLf &&
-            data.unit->mover_class == model::MoverClass::Airplane) {
-            continue;
-        }
-        out.push_back(&u);
-    }
-    return out;
-}
 } // namespace
 
 void style() {
@@ -508,40 +488,6 @@ bool Screen::option_text(const char* id, const char* title, std::string& text, c
     return changed;
 }
 
-void Menu::previous() {
-    if (pending) {
-        pending.reset();
-        if (!listing)
-            return;
-    }
-    if (!game.message.empty()) {
-        game.message.clear();
-        return;
-    }
-    switch (game.page) {
-    case Page::Debriefing:
-    case Page::Briefing:
-        game.page = Page::Campaign;
-        break;
-    case Page::Home:
-        game.page = Page::Quit;
-        break;
-    case Page::Host:
-    case Page::Direct:
-        join_mode = Joining::Lan;
-        password.clear();
-        address.clear();
-        pin.clear();
-        game.page = Page::Network;
-        break;
-    case Page::Setup:
-        game.quit = true;
-        break;
-    default:
-        game.page = Page::Home;
-    }
-}
-
 void Menu::main_page() {
     image("MainMenu/mm_background");
     label("Main Menu", 192, 190, 640, 30, 16.f, kCyan, 0);
@@ -588,15 +534,7 @@ void Menu::main_page() {
                 password.clear();
                 code.clear();
                 pin.clear();
-                for (std::size_t i = 0; i < game.maps.size(); ++i) {
-                    auto k = vfs::fold_case(game.maps[i]);
-                    if (k.starts_with("maps/multiplayer.")) {
-                        network_map = i;
-                        break;
-                    }
-                    if (k.starts_with("maps/freeplay."))
-                        network_map = i;
-                }
+                default_network_map();
                 refresh();
             }
             if (item.page == Page::Mods)
@@ -617,31 +555,6 @@ void Menu::main_page() {
     if (game.active != 0)
         footer += "  -  " + game.mods[game.active].info.name;
     label(footer, 234, 502, 557, 30, 12.f, kBlue, 0);
-}
-
-void Menu::install_mod(const std::string& archive) {
-    const fs::path folder = Game::user_mods_folder();
-    if (folder.empty()) {
-        install_note = "There is no folder to install mods into.";
-        return;
-    }
-    install_note.clear();
-    installing = std::async(std::launch::async, [file = path_of(archive), folder] {
-        return codec::legacy::install_e4mod(file, folder);
-    });
-}
-
-void Menu::finish_install() {
-    if (!installing.valid() || installing.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
-        return;
-    const auto done = installing.get();
-    if (!done) {
-        install_note = "Not installed: " + done.error().message;
-        return;
-    }
-    chosen = game.add_mod(done->folder);
-    install_note = done->previous.empty() ? "Installed " + done->mod_name + "."
-                                          : "Updated " + done->mod_name + "; the old copy is kept.";
 }
 
 // The last row of the mod list: it looks like a mod and installs one.
@@ -677,17 +590,9 @@ void Menu::install_row() {
 
 void Menu::run() {
     style();
-    Background background(*this);
+    Background background(game, gpu);
     // Pick a sensible default multiplayer map even when jumping straight to Host/Direct via --page.
-    for (std::size_t i = 0; i < game.maps.size(); ++i) {
-        auto k = vfs::fold_case(game.maps[i]);
-        if (k.starts_with("maps/multiplayer.")) {
-            network_map = i;
-            break;
-        }
-        if (k.starts_with("maps/freeplay."))
-            network_map = i;
-    }
+    default_network_map();
     if (game.page == Page::Direct)
         join_mode = Joining::Direct;
     mission = game.operation;
@@ -702,8 +607,6 @@ void Menu::run() {
             text.replace(pos, 2, 1, '\n');
         ImGui::TextWrapped("%s", text.c_str());
     };
-    std::optional<model::UnitCatalog> deployment;
-    std::vector<const model::UnitEntry*> deployment_choices; // into *deployment
     bool scroll_to_mission = true;
     bool playing_film = false;
     int shot_frame = 0;
@@ -714,23 +617,8 @@ void Menu::run() {
             game.quit = true;
             break;
         }
-        if (auto folder = gpu.take_chosen_folder()) {
-            if (game.page == Page::Setup) {
-                game.discover(path_of(*folder));
-                if (game.page == Page::Home)
-                    game.save_preferences();
-            } else if (game.page == Page::Mods) {
-                // The answer of either dialog: a folder to add, or an archive to install.
-                const fs::path answer = path_of(*folder);
-                std::error_code ec;
-                if (fs::is_regular_file(answer, ec) && vfs::fold_case(utf8(answer.extension())) == ".e4mod") {
-                    if (!installing.valid())
-                        install_mod(*folder);
-                } else {
-                    chosen = game.add_mod(answer);
-                }
-            }
-        }
+        if (auto folder = gpu.take_chosen_folder())
+            take_folder(*folder);
         finish_install();
         if (game.show_loading) {
             loading("Endless Game");
@@ -749,12 +637,28 @@ void Menu::run() {
         }
         begin();
         if (playing_film) {
-            playing_film = !background.film(game.missions[mission].briefing_video);
+            const bool over = background.film(game.missions[mission].briefing_video, ImGui::GetTime());
+            const auto size = ImGui::GetIO().DisplaySize;
+            auto* draw = ImGui::GetWindowDrawList();
+            draw->AddRectFilled({}, size, IM_COL32_BLACK);
+            if (background.texture()) {
+                const float width = background.width(), height = background.height();
+                const float k = std::min(size.x / width, size.y / height);
+                const ImVec2 pad{(size.x - width * k) / 2, (size.y - height * k) / 2};
+                draw->AddImage(gpu.stream_ui_image(background.texture()), pad, {size.x - pad.x, size.y - pad.y});
+            }
+            playing_film = !(over || ImGui::IsKeyPressed(ImGuiKey_Escape, false) ||
+                             ImGui::IsKeyPressed(ImGuiKey_Space, false) ||
+                             pda_button("Skip", 844, 618, 100, 30));
             end();
             continue;
         }
-        if (game.screenshot.empty())
-            background.update();
+        if (game.screenshot.empty()) {
+            background.update(ImGui::GetTime(), true);
+            if (background.texture() && game.page != Page::Setup)
+                ImGui::GetBackgroundDrawList()->AddImage(gpu.stream_ui_image(background.texture()), {},
+                                                         ImGui::GetIO().DisplaySize);
+        }
         if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !ImGui::IsAnyItemActive()) {
             if (deployment) deployment.reset();
             else if (!installing.valid()) previous();
@@ -986,19 +890,7 @@ void Menu::run() {
             if (!m.briefing_video.empty() && pda_button("Replay film", 630, 448, 142, 25))
                 playing_film = true;
             if (ok(m.deployment_budget > 0 ? "Plan" : "Start")) {
-                game.deployment.clear();
-                if (m.deployment_budget > 0) {
-                    const auto read = [&](const std::string& path) -> std::optional<Bytes> {
-                        auto bytes = game.files.read(path);
-                        if (!bytes) return std::nullopt;
-                        return std::move(*bytes);
-                    };
-                    deployment = codec::legacy::load_unit_catalog(game.files.list(), read, nullptr, m.index);
-                    deployment_choices = deployable(*deployment, read);
-                } else {
-                    game.operation = mission;
-                    game.play(m.map);
-                }
+                begin_mission();
             }
             if (back())
                 previous();

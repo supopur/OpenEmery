@@ -1,0 +1,558 @@
+#include "frontend.hpp"
+
+#include "engine_data.hpp"
+#include "oe/codec/image/dds.hpp"
+#include "oe/codec/image/image.hpp"
+#include "oe/codec/image/truetype.hpp"
+#include "oe/vfs/path.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <fstream>
+#include <random>
+
+namespace oe::game {
+namespace {
+
+using ui::Face;
+using ui::HAlign;
+using ui::Look;
+using ui::Text;
+using ui::UiRect;
+using ui::VAlign;
+namespace color = ui::color;
+
+constexpr std::size_t kMaxFile = 64 * 1024 * 1024;
+
+Bytes read_file(const fs::path& path) {
+    std::ifstream in(path, std::ios::binary | std::ios::ate);
+    const auto size = in ? static_cast<std::int64_t>(in.tellg()) : 0;
+    if (size <= 0 || size > static_cast<std::int64_t>(kMaxFile)) {
+        return {};
+    }
+    Bytes data(static_cast<std::size_t>(size));
+    in.seekg(0);
+    in.read(reinterpret_cast<char*>(data.data()), static_cast<std::streamsize>(data.size()));
+    return in ? data : Bytes{};
+}
+
+std::optional<model::Image> decode(const Bytes& data) {
+    if (data.size() >= 4 && std::string_view(reinterpret_cast<const char*>(data.data()), 4) == "DDS ") {
+        if (const auto texture = codec::image::read_dds(data)) {
+            if (auto pixels = codec::image::decode_level(*texture, 2048)) {
+                return std::move(*pixels);
+            }
+        }
+        return std::nullopt;
+    }
+    auto picture = codec::image::read_image(data);
+    return picture ? std::optional(std::move(*picture)) : std::nullopt;
+}
+
+} // namespace
+
+// --- Assets
+
+void FrontendAssets::bind(drivers::Renderer& renderer) {
+    fonts_.clear();
+    pictures_.clear();
+    icons_ = 0;
+    gpu_ = &renderer;
+}
+
+void FrontendAssets::release() {
+    if (!gpu_) {
+        return;
+    }
+    for (const auto& [key, font] : fonts_) {
+        if (font.texture) {
+            gpu_->destroy_texture(font.texture);
+        }
+    }
+    if (icons_) {
+        gpu_->destroy_texture(icons_);
+    }
+    forget_pictures();
+    fonts_.clear();
+    icons_ = 0;
+    gpu_ = nullptr;
+}
+
+void FrontendAssets::forget_pictures() {
+    for (const auto& [path, picture] : pictures_) {
+        if (picture) {
+            gpu_->destroy_texture(picture->texture);
+        }
+    }
+    pictures_.clear();
+}
+
+void FrontendAssets::forget_picture(const std::string& path) {
+    if (const auto it = pictures_.find(path); it != pictures_.end()) {
+        if (it->second) {
+            gpu_->destroy_texture(it->second->texture);
+        }
+        pictures_.erase(it);
+    }
+}
+
+const render::UiFont* FrontendAssets::font(Face face, int pixels) {
+    const auto [it, fresh] = fonts_.try_emplace({face, pixels});
+    if (!fresh) {
+        return it->second.font.get();
+    }
+    static constexpr const char* kFiles[] = {"SofiaSansSemiCondensed-Regular.ttf",
+                                             "SofiaSansSemiCondensed-SemiBold.ttf",
+                                             "SofiaSansExtraCondensed-Bold.ttf"};
+    static_assert(std::size(kFiles) == static_cast<std::size_t>(Face::Count));
+    const auto index = static_cast<std::size_t>(face);
+    if (faces_[index].empty()) {
+        faces_[index] = read_file(viewer::engine_data_dir() / "OpenEmery/UI/Fonts" / kFiles[index]);
+        if (faces_[index].empty()) {
+            std::fprintf(stderr, "Menus: font %s is missing from the engine's data folder\n", kFiles[index]);
+        }
+    }
+    // Sofia Sans: ascent 0.9, descent 0.3 and capitals 0.655 of the em.
+    const auto em = static_cast<float>(pixels);
+    codec::image::TrueTypeCells cells;
+    cells.height = static_cast<std::uint32_t>(std::ceil(em * 1.2f));
+    cells.baseline = std::round(em * 0.9f);
+    cells.cap_height = em * 0.655f;
+    cells.padding = 2;
+    auto baked = codec::image::read_truetype(faces_[index], cells);
+    if (!baked || !baked->atlas) {
+        return nullptr;
+    }
+    const auto width = baked->atlas->width, height = baked->atlas->height;
+    const auto texture = gpu_->create_texture(*baked->atlas, false);
+    if (!texture) {
+        return nullptr;
+    }
+    baked->atlas.reset();
+    it->second.texture = *texture;
+    it->second.font = std::make_unique<render::UiFont>(std::move(*baked), *texture, width, height);
+    return it->second.font.get();
+}
+
+std::uint32_t FrontendAssets::icons() {
+    if (!icons_) {
+        if (const auto atlas = decode(read_file(viewer::engine_data_dir() / "OpenEmery/UI/icons.png"))) {
+            if (const auto texture = gpu_->create_texture(*atlas, false)) {
+                icons_ = *texture;
+            }
+        }
+    }
+    return icons_;
+}
+
+const oe::ui::UiImage* FrontendAssets::image(const std::string& path) {
+    const auto [it, fresh] = pictures_.try_emplace(path);
+    if (!fresh) {
+        return it->second.get();
+    }
+    Bytes data;
+    if (path.starts_with("file:")) {
+        data = read_file(path_of(path.substr(5)));
+    } else if (path.starts_with("icon#")) {
+        const auto i = static_cast<std::size_t>(std::atoi(path.c_str() + 5));
+        if (i < game_.mods.size()) {
+            data = game_.mods[i].icon;
+        }
+    } else if (auto read = game_.files.read(path)) {
+        data = std::move(*read);
+    }
+    const auto pixels = data.empty() ? std::nullopt : decode(data);
+    if (!pixels) {
+        return nullptr;
+    }
+    const auto texture = gpu_->create_texture(*pixels, false);
+    if (!texture) {
+        return nullptr;
+    }
+    auto picture = std::make_unique<oe::ui::UiImage>();
+    picture->texture = *texture;
+    picture->width = static_cast<int>(pixels->width);
+    picture->height = static_cast<int>(pixels->height);
+    return (it->second = std::move(picture)).get();
+}
+
+// --- Frontend
+
+void Frontend::bind(drivers::Renderer& renderer) {
+    gpu_ = &renderer;
+    assets.bind(renderer);
+    renderer.set_debug_ui_visible(false);
+    left_was_ = right_was_ = false;
+}
+
+void Frontend::release() {
+    if (gpu_) {
+        gpu_->set_text_input(false);
+        assets.release();
+        gpu_ = nullptr;
+    }
+}
+
+double Frontend::now() const {
+    static const auto start = std::chrono::steady_clock::now();
+    return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+}
+
+bool Frontend::begin() {
+    drivers::InputFrame in;
+    gpu_->poll_input(in);
+    if (in.quit) {
+        game.quit = true;
+        return false;
+    }
+    using drivers::Key;
+    const auto typed = [&](Key k) { return in.typed[static_cast<std::size_t>(k)]; };
+    const bool command = in.is_held(Key::Cmd) || in.is_held(Key::Ctrl);
+    input_ = {};
+    input_.mouse_x = in.mouse_x;
+    input_.mouse_y = in.mouse_y;
+    input_.wheel = in.wheel;
+    input_.double_click = in.left_double_clicked;
+    input_.left_down = in.left_button;
+    input_.right_down = in.right_button;
+    input_.left_pressed = in.left_pressed;
+    input_.right_pressed = in.right_pressed;
+    // A quick click can go down and up between two frames.
+    input_.left_released = !in.left_button && (left_was_ || in.left_pressed);
+    input_.right_released = !in.right_button && (right_was_ || in.right_pressed);
+    left_was_ = in.left_button;
+    right_was_ = in.right_button;
+    using In = ui::Input;
+    const bool shift = in.is_held(Key::Shift);
+    input_.keys[In::Next] = typed(Key::Tab) && !shift;
+    input_.keys[In::Previous] = typed(Key::Tab) && shift;
+    constexpr std::pair<In::Key, Key> kKeys[] = {
+        {In::Up, Key::Up},         {In::Down, Key::Down},   {In::Left, Key::Left},
+        {In::Right, Key::Right},   {In::Space, Key::Space}, {In::Backspace, Key::Backspace},
+        {In::Delete, Key::Delete}, {In::Home, Key::Home},   {In::End, Key::End}};
+    for (const auto& [to, from] : kKeys) {
+        input_.keys[to] = typed(from);
+    }
+    input_.keys[In::Enter] = in.was_pressed(Key::Enter) || in.was_pressed(Key::KeypadEnter);
+    input_.keys[In::Escape] = in.was_pressed(Key::Escape);
+    if (command) {
+        input_.keys[In::SelectAll] = typed(Key::A);
+        input_.keys[In::Copy] = typed(Key::C);
+        input_.keys[In::Cut] = typed(Key::X);
+        input_.keys[In::Paste] = typed(Key::V);
+        if (input_.keys[In::Paste]) {
+            input_.clipboard = gpu_->clipboard();
+        }
+    } else {
+        input_.text = in.text;
+    }
+    if (game.screenshot.empty()) {
+        gpu_->drawable_size(width_, height_);
+    } else {
+        width_ = static_cast<std::uint32_t>(game.prefs.width);
+        height_ = static_cast<std::uint32_t>(game.prefs.height);
+        input_ = {};
+    }
+    width_ = std::max(1u, width_);
+    height_ = std::max(1u, height_);
+    kit.begin(assets, input_, static_cast<float>(width_), static_cast<float>(height_), now());
+    return true;
+}
+
+void Frontend::end(const render::FrameParams& scene, const render::DrawList& list,
+                   const render::ShadowFrame* shadows) {
+    kit.end();
+    if (!kit.copied().empty()) {
+        gpu_->set_clipboard(kit.copied());
+    }
+    gpu_->set_text_input(kit.typing());
+    render::FrameParams frame = scene;
+    frame.ui = &kit.list();
+    if (auto drawn = gpu_->draw(frame, list, shadows); !drawn) {
+        std::fprintf(stderr, "Menus: %s\n", drawn.error().message.c_str());
+        std::this_thread::sleep_for(std::chrono::milliseconds(16));
+    }
+}
+
+Result<model::Image> Frontend::capture(const render::FrameParams& scene, const render::DrawList& list,
+                                       const render::ShadowFrame* shadows) {
+    kit.end();
+    render::FrameParams frame = scene;
+    frame.ui = &kit.list();
+    return gpu_->draw_to_image(frame, list, width_, height_, shadows);
+}
+
+Result<void> Frontend::save(const model::Image& picture) const {
+    const auto png = codec::image::write_png(picture);
+    if (!png) {
+        return make_error(png.error().message);
+    }
+    std::ofstream out(path_of(game.screenshot), std::ios::binary);
+    out.write(reinterpret_cast<const char*>(png->data()), static_cast<std::streamsize>(png->size()));
+    if (!out.good()) {
+        return make_error("cannot write " + game.screenshot);
+    }
+    return {};
+}
+
+// Very wide windows keep the page's lines readable: it stays in the middle.
+float Frontend::left() const {
+    return std::max(64.0f, (kit.width() - 1900) * 0.5f);
+}
+float Frontend::right() const {
+    return kit.width() - left();
+}
+
+bool Frontend::header(std::string_view title) {
+    const float x = left();
+    const bool back = kit.icon_button("Back", {x, 40, x + 44, 84}, ui::Icon::Back);
+    kit.text({x + 68, 34, right(), 90}, title, {.size = 54, .face = Face::Title});
+    return back || (!kit.typing() && kit.escape());
+}
+
+UiRect Frontend::footer_button(float& x, float width) const {
+    const UiRect r{x, kit.height() - 86, x + width, kit.height() - 36};
+    x += width + 12;
+    return r;
+}
+
+void Frontend::message() {
+    if (!game.message.empty()) {
+        const float y = kit.height() - 86;
+        kit.text({kit.width() * 0.5f, y, right(), y + 50}, game.message,
+                 {.size = 19, .color = color::kBad, .h = HAlign::Right, .wrap = true});
+    }
+}
+
+int Frontend::question(std::string_view title, std::string_view text, const char* yes, const char* no) {
+    kit.fill(kit.screen(), ui::rgb(0x0b0e10, 190), 0);
+    const float w = 620, inner = w - 72;
+    const float words = text.empty() ? 0 : kit.text_height(text, inner, {.size = 20, .wrap = true}) + 24;
+    const float h = 190 + words;
+    const float x = (kit.width() - w) * 0.5f, y = (kit.height() - h) * 0.5f;
+    kit.fill({x, y, x + w, y + h}, color::kPanel);
+    kit.text({x + 36, y + 28, x + w - 36, y + 78}, title, {.size = 40, .face = Face::Title});
+    kit.text({x + 36, y + 92, x + w - 36, y + 92 + words}, text,
+             {.size = 20, .color = color::kInk2, .v = VAlign::Top, .wrap = true});
+    const float by = y + h - 86;
+    const bool sure = kit.button(yes, {x + 36, by, x + 216, by + 50}, Look::Main);
+    const bool not_so = kit.button(no, {x + 228, by, x + 408, by + 50}) || kit.escape();
+    return sure ? 1 : not_so ? 0 : -1;
+}
+
+void Frontend::loading_page(const viewer::SetupProgress& progress) {
+    const float w = kit.width(), h = kit.height();
+    kit.gradient({0, h - 330, w, h}, ui::rgb(0x0f1214, 0), ui::rgb(0x0f1214, 235), true);
+    kit.text({64, h - 154, w * 0.7f, h - 86}, game.loading_title, {.size = 64, .face = Face::Title});
+    const std::string sub = !progress.detail.empty()         ? progress.detail
+                            : game.active < game.mods.size() ? game.mods[game.active].info.name
+                                                             : std::string();
+    kit.text({64, h - 82, w * 0.7f, h - 46}, sub, {.size = 21, .color = color::kInk2});
+    kit.text({w * 0.7f, h - 82, w - 64, h - 46}, progress.status,
+             {.size = 21, .color = color::kInk2, .h = HAlign::Right});
+    kit.fill({0, h - 7, w, h}, color::kWell, 0);
+    if (progress.fraction >= 0) {
+        shown_ = std::max(shown_, std::min(1.0f, progress.fraction));
+        kit.fill({0, h - 7, w * shown_, h}, color::kSignal, 0);
+    } else { // nobody knows how long
+        const float at = static_cast<float>(std::fmod(now() * 0.45, 1.3)) - 0.3f;
+        kit.fill({w * std::max(0.0f, at), h - 7, w * std::min(1.0f, at + 0.3f), h}, color::kSignal, 0);
+    }
+}
+
+// --- Backdrops
+
+std::string Backdrops::get(const std::string& map, View view) {
+    if (map.empty() || map == "flat" || game_.program.empty()) {
+        return {};
+    }
+    const std::string key = vfs::fold_case(map) + "#" + std::to_string(static_cast<int>(view)) + "#" +
+                            std::to_string(game_.active);
+    auto it = files_.find(key);
+    if (it == files_.end()) {
+        // Named by what is in the map, so that an edited map gets a new picture.
+        std::string file;
+        const auto folder = drivers::preferences_folder("oe-game");
+        if (const auto data = game_.files.read(map); data && folder) {
+            std::uint64_t hash = 14695981039346656037u + 2; // + the pictures' own version, see update()
+            const auto add = [&](std::uint8_t byte) { hash = (hash ^ byte) * 1099511628211u; };
+            for (const std::uint8_t byte : *data) {
+                add(byte);
+            }
+            for (const char c : utf8(game_.mods[game_.active].path)) {
+                add(static_cast<std::uint8_t>(c));
+            }
+            char name[40];
+            std::snprintf(name, sizeof name, "%016llx-%d.png", static_cast<unsigned long long>(hash),
+                          static_cast<int>(view));
+            std::error_code ec;
+            const fs::path dir = path_of(*folder) / "backdrops";
+            fs::create_directories(dir, ec);
+            file = utf8(dir / name);
+        }
+        it = files_.emplace(key, file).first;
+    }
+    if (it->second.empty()) {
+        return {};
+    }
+    std::error_code ec;
+    if (fs::exists(path_of(it->second), ec)) {
+        return "file:" + it->second;
+    }
+    if (!running_ || running_->file != it->second) {
+        if (!wanted_ || wanted_->file != it->second) {
+            wanted_ = Want{map, it->second, view};
+        }
+    }
+    return {};
+}
+
+void Backdrops::update(double now) {
+    if (helper_) {
+        const auto code = helper_->exit_code();
+        if (!code) {
+            return;
+        }
+        helper_.reset();
+        std::error_code ec;
+        const fs::path done = path_of(running_->file), made = path_of(running_->file + ".new.png");
+        if (*code == 0) {
+            fs::rename(made, done, ec);
+        }
+        if (*code != 0 || ec) { // not again in this run
+            for (auto& [key, file] : files_) {
+                if (file == running_->file) {
+                    file.clear();
+                }
+            }
+        }
+        running_.reset();
+    }
+    if (!wanted_) {
+        return;
+    }
+    if (wanted_->since < 0) {
+        wanted_->since = now;
+    }
+    if (now - wanted_->since < 0.3) { // skipping through a list makes nothing
+        return;
+    }
+    const bool top = wanted_->view == View::Top;
+    std::vector<std::string> args{utf8(game_.program),
+                                  "--render",
+                                  "--screenshot",
+                                  wanted_->file + ".new.png",
+                                  "--size",
+                                  top ? "1600x1100" : "1920x1080",
+                                  "--graphics",
+                                  "high",
+                                  "--map-view",
+                                  top ? "top" : "start"};
+    if (wanted_->view == View::Night) {
+        args.insert(args.end(),
+                    {"--time-of-day", "23:30", "--style", "photographic", "--colour", "photoreal"});
+    } else {
+        args.insert(args.end(), {"--time-of-day", "12:00"});
+    }
+    args.push_back(utf8(game_.base));
+    if (game_.active) {
+        args.push_back(utf8(game_.mods[game_.active].path));
+    }
+    args.push_back(wanted_->map);
+    if (auto started = drivers::BackgroundProcess::start(args)) {
+        helper_ = std::move(*started);
+        running_ = std::move(wanted_);
+    } else {
+        std::fprintf(stderr, "Menus: no picture of %s: %s\n", wanted_->map.c_str(),
+                     started.error().message.c_str());
+        game_.program.clear();
+    }
+    wanted_.reset();
+}
+
+// --- Loading
+
+void ModernLoading::open(drivers::Renderer& renderer, viewer::AssetLoader& loader, viewer::GpuAssets& gpu) {
+    ui_.bind(renderer);
+    ui_.shown_ = 0;
+    view_.reset();
+    draw({"Starting", {}, 0.02f});
+    static std::uint32_t pick = std::random_device{}();
+    const std::string vehicle = viewer::LoadingView::choose(loader, pick);
+    pick += 7;
+    if (!vehicle.empty()) {
+        view_ = std::make_unique<viewer::LoadingView>();
+        if (auto opened = view_->open(loader, gpu, renderer, vehicle); !opened) {
+            std::fprintf(stderr, "Loading screen: %s: %s\n", vehicle.c_str(), opened.error().message.c_str());
+            view_.reset();
+        }
+    }
+    start_ = last_ = ui_.now();
+}
+
+void ModernLoading::show(const viewer::SetupProgress& progress, bool may_cancel) {
+    cancelled_ = false;
+    if (!ui_.gpu_ || !ui_.begin()) {
+        return;
+    }
+    auto& kit = ui_.kit;
+    if (!view_) {
+        kit.fill(kit.screen(), ui::rgb(0x0f1214), 0);
+    }
+    ui_.loading_page(progress);
+    if (may_cancel) {
+        cancelled_ = kit.button("Cancel", {kit.width() - 204, 40, kit.width() - 64, 84}) || kit.escape();
+    }
+    if (!view_) {
+        ui_.end();
+        return;
+    }
+    const double now = ui_.now();
+    const auto frame = view_->frame(now - start_, now - last_, ui_.shown_ >= 0.45f, ui_.width_, ui_.height_);
+    last_ = now;
+    ui_.end(frame, view_->list(), view_->shadows());
+}
+
+void ModernLoading::draw(const viewer::SetupProgress& progress) {
+    show(progress, false);
+}
+
+void ModernLoading::close() {
+    view_.reset();
+    ui_.release();
+}
+
+Result<model::Image> ModernLoading::capture(const viewer::SetupProgress& progress, double seconds) {
+    if (!ui_.begin()) {
+        return make_error("closed");
+    }
+    if (!view_) {
+        ui_.kit.fill(ui_.kit.screen(), ui::rgb(0x0f1214), 0);
+    }
+    ui_.loading_page(progress);
+    if (!view_) {
+        return ui_.capture();
+    }
+    // Shadows are built over a few frames.
+    for (int i = 40; i > 0; --i) {
+        const auto frame = view_->frame(seconds - i * 0.016, 0.016, false, ui_.width_, ui_.height_);
+        (void)ui_.gpu_->draw_to_image(frame, view_->list(), ui_.width_, ui_.height_, view_->shadows());
+    }
+    const auto frame = view_->frame(seconds, 0.016, ui_.shown_ >= 0.45f, ui_.width_, ui_.height_);
+    return ui_.capture(frame, view_->list(), view_->shadows());
+}
+
+bool ModernLoading::wait(const std::function<bool(viewer::SetupProgress&)>& poll) {
+    viewer::SetupProgress progress;
+    while (poll(progress)) {
+        show(progress, true);
+        if (cancelled_ || ui_.game.quit) {
+            return false;
+        }
+        progress = {};
+    }
+    return true;
+}
+
+} // namespace oe::game

@@ -9,6 +9,7 @@ add_library(oe_ui
   src/hud_callouts.cpp
   src/hud_purchase.cpp
   src/supervisor.cpp
+  src/modern/kit.cpp
 )
 add_library(oe::ui ALIAS oe_ui)
 target_include_directories(oe_ui PUBLIC include)

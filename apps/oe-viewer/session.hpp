@@ -34,6 +34,8 @@ struct CampaignReport {
     std::int32_t funds = 0;
 };
 
+class LoadingHost; // loading_host.hpp
+
 // A standalone run owns its window. A front end can lend one for a single session.
 // The server, client, renderer, script host and workers all die before run returns.
 struct Session {
@@ -49,6 +51,8 @@ struct Session {
     // Shows a native confirmation dialog when gameplay files differ from the host.
     // Returns true if the player accepts the risk and wants to proceed anyway.
     std::function<bool(drivers::Renderer&, const std::string&)> confirm_mismatch;
+    // The front end's loading screen, alive until run returns; null: the window waits as it is.
+    LoadingHost* loading = nullptr;
     net::OnlineBridge bridge;
     std::function<Result<void>(std::uint16_t, const std::string&, const std::string&)> publish;
     bool quit = false;

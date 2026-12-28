@@ -1,4 +1,5 @@
 #include "sim_view.hpp"
+#include "loading_host.hpp"
 #include "pick_shapes.hpp"
 #include "flat_map.hpp"
 #include "session.hpp"
@@ -153,7 +154,8 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
         }
     }
     // The view's own copy of the map: the ground for picking, roads for the overlay.
-    auto map = read_map(loader, map_path);
+    Result<model::Map> map = make_error("not read");
+    run_loading(loading_, {"Building the city", {}, 0.45f}, [&] { map = read_map(loader, map_path); });
     if (!map) {
         return map.error();
     }
@@ -176,8 +178,11 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
     }
     const codec::legacy::FileReader read = [&loader](const std::string& p) { return loader.read(p); };
     callable_.clear();
-    for (const auto& u :
-         codec::legacy::load_unit_catalog(loader.vfs().list(), read, nullptr, catalog_mission_).units) {
+    model::UnitCatalog catalog;
+    run_loading(loading_, {"Getting the units ready", {}, 0.55f}, [&] {
+        catalog = codec::legacy::load_unit_catalog(loader.vfs().list(), read, nullptr, catalog_mission_);
+    });
+    for (const auto& u : catalog.units) {
         if (!u.prototype.empty()) {
             callable_.push_back({u.id, u.prototype, u.service, u.vehicle, u.price});
         }
@@ -188,7 +193,10 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
         }
     }
     minimap_bounds_ = server::playable_bounds(*map);
-    sim::MapGeometry geometry = sim::MapGeometry::build(*map, terrain_types ? &*terrain_types : nullptr);
+    sim::MapGeometry geometry;
+    run_loading(loading_, {"Getting the units ready", {}, 0.65f}, [&] {
+        geometry = sim::MapGeometry::build(*map, terrain_types ? &*terrain_types : nullptr);
+    });
 
     if (!lan.endpoint.empty()) {
         link_ = std::make_unique<GameLink>(lobby_->take_host(), std::move(geometry), lan.player);
@@ -223,7 +231,9 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
         if (continuing) {
             server_ = std::move(continuing);
         } else {
-            auto server = server::GameServer::create(loader.vfs(), std::move(options));
+            Result<std::unique_ptr<server::GameServer>> server = make_error("not started");
+            run_loading(loading_, {"Starting the game", {}, 0.75f},
+                        [&] { server = server::GameServer::create(loader.vfs(), std::move(options)); });
             if (!server) return server.error();
             server_ = std::move(*server);
         }
@@ -265,6 +275,9 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
     } else {
         SetupProgress unused;
         while (wait_for_state(unused)) {
+            if (loading_) {
+                loading_->draw({"Starting the game", {}, 0.95f});
+            }
         }
     }
     if (!waiting) return waiting.error();

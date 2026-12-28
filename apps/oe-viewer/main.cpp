@@ -5,6 +5,8 @@
 //
 // See usage() for the options and controls.
 
+#include "engine_data.hpp"
+#include "loading_host.hpp"
 #include "assets.hpp"
 #include "audio.hpp"
 #include "debug_hud.hpp"
@@ -252,6 +254,7 @@ R"(  --lan-host               host a four-player LAN game (implies --sim)
   --squad                  with --sim: a test squad near the camera (fire engine, ambulance,
                            rescue helicopter, two firefighters, two paramedics)
   --no-hud                 with --sim: without the game's interface
+  --map-view <view>        start: the map's own first view without --sim; top: all of it from above
   --ui-scale <x>           with --sim: the interface's size, 0.5 to 2 (1: the panels as high,
                            relative to the window, as the original's; they keep their shape and
                            sit at the window's edges, the world takes the rest)
@@ -331,29 +334,6 @@ bool parse_floats(const std::string& s, std::vector<float>& out) {
 
 std::filesystem::path to_path(const std::string& utf8) {
     return std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(utf8.data()), utf8.size()));
-}
-
-// The engine's own data folder (data/engine of the source tree: D-123), which holds what the base
-// game lacks, such as the thunder recordings. OE_ENGINE_DATA names one; else the `engine` folder
-// installed with the program (beside it, or in the app bundle's Resources); else, in a developer
-// build, the source tree's. Empty if there is none.
-std::filesystem::path engine_data_dir() {
-    std::error_code ec;
-    if (const char* env = std::getenv("OE_ENGINE_DATA"); env && *env) {
-        const std::filesystem::path dir = to_path(env);
-        return std::filesystem::is_directory(dir, ec) ? dir : std::filesystem::path{};
-    }
-    if (const std::string base = oe::drivers::base_path(); !base.empty()) {
-        const std::filesystem::path installed = to_path(base) / "engine";
-        if (std::filesystem::is_directory(installed, ec)) return installed;
-    }
-#ifdef OE_ENGINE_DATA_DIR
-    if (const std::filesystem::path source = to_path(OE_ENGINE_DATA_DIR);
-        std::filesystem::is_directory(source, ec)) {
-        return source;
-    }
-#endif
-    return {};
 }
 
 bool ends_with_ci(const std::string& s, const std::string& suffix) {
@@ -803,6 +783,7 @@ struct Options {
     bool lan_list = false;
     bool sim_traffic = false;    // send every vehicle and person somewhere at the start
     bool hud = true;             // with --sim: the game's interface
+    std::string map_view;        // start: the map's own first view without --sim; top: all of it from above
     bool debug_hud = false;      // --debug-hud: start with the developer debug overlay visible
     bool debug_buttons = false;
     bool debug_overlay = false;  // --debug-overlay: the original's frame rate and script log lines
@@ -1446,6 +1427,13 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             opt.sim = opt.challenge = true;
         } else if (a == "--hose-stress") {
             opt.hose_stress = static_cast<std::uint32_t>(std::max(0, std::atoi(next().c_str())));
+        } else if (a == "--map-view") {
+            const std::string v = next();
+            if (v != "start" && v != "top") {
+                std::fprintf(stderr, "--map-view takes start or top\n");
+                return 2;
+            }
+            opt.map_view = v;
         } else if (a == "--no-hud") {
             opt.hud = false;
         } else if (a == "--debug-buttons") {
@@ -1667,6 +1655,11 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
     }
 
     oe::viewer::SimView sim_view;
+    oe::viewer::LoadingHost* const loading = opt.screenshot.empty() ? session.loading : nullptr;
+    if (loading) {
+        loading->open(gpu, loader, assets);
+        sim_view.set_loading(loading);
+    }
     if (opt.lan.host || joining) {
         opt.lan.challenge = opt.challenge;
         auto ready = sim_view.prepare_lobby(loader, gpu, path, opt.lan, config.debug_ui,session);
@@ -1699,13 +1692,39 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             loaded = found.error();
         }
     } else {
-        opt.view.use_map_camera = opt.sim && !opt.view.camera;
-        loaded = is_map ? stream.start(loader, assets, gpu, path, opt.view, scene)
-                        : oe::viewer::load_model_view(loader, assets, gpu, path, opt.view, scene);
+        opt.view.use_map_camera = (opt.sim || opt.map_view == "start") && !opt.view.camera;
+        if (is_map && loading) {
+            std::optional<oe::model::TerrainTexture> floor;
+            oe::Result<oe::model::Map> map = oe::make_error("not read");
+            oe::viewer::run_loading(loading, {"Reading the map", {}, 0.08f},
+                                    [&] { map = oe::server::read_map(vfs, path, &floor); });
+            loading->draw({"Building the city", {}, 0.25f});
+            if (map) {
+                loaded = stream.start(loader, assets, gpu, *map, path, opt.view, scene, floor ? &*floor : nullptr);
+            } else {
+                loaded = map.error();
+            }
+            loading->draw({"Building the city", {}, 0.4f});
+        } else {
+            loaded = is_map ? stream.start(loader, assets, gpu, path, opt.view, scene)
+                            : oe::viewer::load_model_view(loader, assets, gpu, path, opt.view, scene);
+        }
     }
     if (!loaded) {
         std::fprintf(stderr, "%s: %s\n", path.c_str(), loaded.error().message.c_str());
         return 1;
+    }
+    if (is_map && opt.map_view == "top") {
+        if (const auto map = oe::server::read_map(vfs, path)) { // the played part, seen from above
+            const auto b = oe::server::playable_bounds(*map);
+            const float aspect = static_cast<float>(opt.width) / static_cast<float>(std::max(1u, opt.height));
+            const float half = std::min((b[3] - b[1]) * 0.5f, (b[2] - b[0]) * 0.5f / aspect);
+            scene.camera.fov = 0.2f;
+            scene.camera.look_along(0, 1.55f);
+            scene.camera.pivot = {(b[0] + b[2]) * 0.5f, (b[1] + b[3]) * 0.5f, scene.camera.pivot.z};
+            scene.camera.distance = half / std::tan(scene.camera.fov * 0.5f);
+            opt.distance_fog = false;
+        }
     }
     std::array<std::unique_ptr<oe::viewer::ScreenVideo>, oe::sim::kMaxScreenVideos> screen_videos;
     oe::viewer::HudView hud;
@@ -1797,6 +1816,13 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             if (!hud.open(part)) {
                 std::fprintf(stderr, "--hud-open: unknown part %s\n", part.c_str());
             }
+        }
+    }
+    if (loading) {
+        loading->draw({"Ready", {}, 1.0f});
+        loading->close();
+        if (loading->quit()) {
+            return 0;
         }
     }
     oe::viewer::LightStress stress;
@@ -2417,7 +2443,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
         load_all();
     }
     // Declared after the renderer, so it closes first (the renderer's SDL_Quit ends all of SDL).
-    const auto audio = opt.audio && is_map ? oe::viewer::ViewerAudio::start(vfs, path, engine_data_dir())
+    const auto audio = opt.audio && is_map ? oe::viewer::ViewerAudio::start(vfs, path, oe::viewer::engine_data_dir())
                                                   : nullptr;
     // The supervisor window's clips speak through the voice bus. The HUD lives longer than the audio: this
     // guard, made after it, lets go of the engine before it closes.
@@ -3039,6 +3065,25 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
 }
 
 } // namespace
+
+std::filesystem::path engine_data_dir() {
+    std::error_code ec;
+    if (const char* env = std::getenv("OE_ENGINE_DATA"); env && *env) {
+        const std::filesystem::path dir = to_path(env);
+        return std::filesystem::is_directory(dir, ec) ? dir : std::filesystem::path{};
+    }
+    if (const std::string base = oe::drivers::base_path(); !base.empty()) {
+        const std::filesystem::path installed = to_path(base) / "engine";
+        if (std::filesystem::is_directory(installed, ec)) return installed;
+    }
+#ifdef OE_ENGINE_DATA_DIR
+    if (const std::filesystem::path source = to_path(OE_ENGINE_DATA_DIR);
+        std::filesystem::is_directory(source, ec)) {
+        return source;
+    }
+#endif
+    return {};
+}
 
 int run(std::span<const std::string> argv, Session& session) {
     MapSequence sequence;

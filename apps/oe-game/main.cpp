@@ -1,3 +1,4 @@
+#include "frontend.hpp"
 #include "game.hpp"
 #include "oe/codec/image/image.hpp"
 #include "oe/codec/legacy/asset_refs.hpp"
@@ -268,8 +269,21 @@ void Game::play(std::string target, std::vector<std::string> extra) {
     launch.push_back(std::move(target));
 }
 
+// Pictures for the menus (Backdrops): this program once more, as oe-viewer without a window.
+int render_picture(int argc, char** argv) {
+    viewer::Session session;
+    const std::vector<std::string> arguments(argv + 2, argv + argc);
+    return viewer::run(arguments, session);
+}
+
 int start(int argc, char** argv) {
+    if (argc > 2 && std::string_view(argv[1]) == "--render")
+        return render_picture(argc, argv);
     Game game;
+    game.program = path_of(argv[0]);
+    std::error_code program_error; // a bare name is found again the way it was found now
+    if (game.program.has_parent_path())
+        game.program = fs::absolute(game.program, program_error);
     game.load_preferences();
 #ifdef _WIN32
     // Explorer launches the game without a console. Keep one log beside the preferences.
@@ -284,10 +298,12 @@ int start(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         std::string_view a = argv[i];
         if (a == "--help" || a == "-h") {
-            std::puts("oe-game [--screenshot <file.png>] [--page <name>] [game directory [mod folders...]]");
+            std::puts("oe-game [--legacy-ui] [--screenshot <file.png>] [--page <name>] [game directory [mod folders...]]");
             return 0;
         }
-        if (a == "--screenshot" && i + 1 < argc) {
+        if (a == "--legacy-ui") {
+            game.legacy_ui = true;
+        } else if (a == "--screenshot" && i + 1 < argc) {
             game.screenshot = argv[++i];
         } else if (a == "--page" && i + 1 < argc) {
             page_arg = argv[++i];
@@ -332,7 +348,7 @@ int start(int argc, char** argv) {
         drivers::RendererConfig config;
         config.window = true;
         config.hidden_window = true;
-        config.debug_ui = true;
+        config.debug_ui = game.legacy_ui;
         config.msaa_samples = 1;
         config.width = static_cast<std::uint32_t>(game.prefs.width);
         config.height = static_cast<std::uint32_t>(game.prefs.height);
@@ -340,6 +356,25 @@ int start(int argc, char** argv) {
         if (!gpu) {
             std::fprintf(stderr, "%s\n", gpu.error().message.c_str());
             return 1;
+        }
+        if (!game.legacy_ui) {
+            Frontend frontend(game);
+            if (game.show_loading) {
+                viewer::AssetLoader loader(game.files, 2);
+                viewer::GpuAssets assets(**gpu, loader);
+                ModernLoading loading(frontend);
+                loading.open(**gpu, loader, assets);
+                game.loading_title = "Free play";
+                const auto picture = loading.capture({"Placing the units", {}, 0.75f}, 1.2);
+                loading.close();
+                const auto saved = picture ? frontend.save(*picture) : Result<void>(make_error(picture.error().message));
+                if (!saved)
+                    std::fprintf(stderr, "%s\n", saved.error().message.c_str());
+                return saved ? 0 : 1;
+            }
+            frontend.bind(**gpu);
+            modern_menu(frontend);
+            return game.quit ? 0 : 1;
         }
         Menu menu(game, **gpu);
         menu.draft = game.prefs;
@@ -353,17 +388,23 @@ int start(int argc, char** argv) {
     game.window = *window;
     if (game.prefs.fullscreen)
         drivers::configure_window(**window, true, 0, 0);
+    Frontend frontend(game);
     while (!game.quit) {
         {
             drivers::RendererConfig config;
             config.shared_window = game.window;
-            config.debug_ui = true;
+            config.debug_ui = game.legacy_ui;
             config.msaa_samples = 1;
             auto gpu = drivers::Renderer::create(config);
             if (!gpu)
                 return startup_error(gpu.error().message);
-            Menu menu(game, **gpu);
-            menu.run();
+            if (game.legacy_ui) {
+                Menu(game, **gpu).run();
+            } else {
+                frontend.bind(**gpu);
+                modern_menu(frontend);
+                frontend.release();
+            }
         }
         if (game.quit || game.launch.empty())
             continue;
@@ -378,15 +419,26 @@ int start(int argc, char** argv) {
         session.master = game.prefs.master;
         session.volume = game.prefs.volume;
         session.doppler = game.prefs.doppler;
-        session.lobby = [&game](auto& renderer, auto& client, auto& lan) {
-            return lobby(game, renderer, client, lan);
-        };
-        session.wait_setup = [&game](auto& renderer, const auto& poll) {
-            return wait_setup(game, renderer, poll);
-        };
-        session.confirm_mismatch = [&game](auto& renderer, const std::string& reason) {
-            return confirm_mismatch(game, renderer, reason);
-        };
+        ModernLoading loading(frontend);
+        if (game.legacy_ui) {
+            session.lobby = [&game](auto& renderer, auto& client, auto& lan) {
+                return lobby(game, renderer, client, lan);
+            };
+            session.wait_setup = [&game](auto& renderer, const auto& poll) {
+                return wait_setup(game, renderer, poll);
+            };
+            session.confirm_mismatch = [&game](auto& renderer, const std::string& reason) {
+                return confirm_mismatch(game, renderer, reason);
+            };
+        } else {
+            // The viewer opens the loading screen first: it lends the frontend its renderer.
+            session.loading = &loading;
+            session.lobby = [&frontend](auto&, auto& client, auto& lan) { return modern_lobby(frontend, client, lan); };
+            session.wait_setup = [&loading](auto&, const auto& poll) { return loading.wait(poll); };
+            session.confirm_mismatch = [&frontend](auto&, const std::string& reason) {
+                return modern_confirm(frontend, reason);
+            };
+        }
         if (game.internet.helper) {
             session.bridge = game.internet.bridge;
             session.publish = [&game](std::uint16_t port, const std::string& pin, const std::string& map) {

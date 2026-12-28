@@ -13,42 +13,20 @@ constexpr auto kBlue = IM_COL32(185, 234, 255, 255);
 constexpr auto kGold = IM_COL32(255, 230, 124, 255);
 } // namespace
 
-void Menu::refresh() {
-    if (scan.valid())
-        return;
-    hosts.clear();
-    address.clear();
-    scan = std::async(std::launch::async, [] { return net::discover_lan(); });
-}
-
 void Menu::network() {
     const bool hosting = game.page == Page::Host;
     const bool direct = join_mode == Joining::Direct;
     const bool code_mode = join_mode == Joining::Code;
-    const bool internet = hosting ? (hosting_mode == Hosting::Public || hosting_mode == Hosting::Private)
-                                  : (join_mode == Joining::Public || code_mode);
-    if (pending) {
-        if (auto status = read_online(); !status) {
-            game.message = status.error().message;
-            pending.reset();
-        }
-        if (!game.launch.empty())
-            return;
-    }
+    const bool internet = this->internet();
+    poll_network();
+    if (!game.launch.empty())
+        return;
     const bool busy = pending && !listing;
     ImGui::BeginDisabled(busy);
     panel(hosting                 ? "Multiplayer/createserver_bg"
           : (direct || code_mode) ? "Multiplayer/matchmaking_directip_bg"
                                   : "Multiplayer/matchmaking_bg",
           "Multiplayer");
-
-    if (scan.valid() && scan.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
-        auto result = scan.get();
-        if (result)
-            hosts = std::move(*result);
-        else
-            game.message = result.error().message;
-    }
 
     // Top tabs: Join Game (385, 186, 135x37) and Host Game (520, 186, 135x37).
     if (sprite_button("##mp_tab_join", "Multiplayer/mp_client", 385, 186, 135, 37, true, !hosting, "_off",
@@ -255,32 +233,7 @@ void Menu::network() {
                       : "Join",
             !pending && !game.prefs.player.empty() && !game.maps.empty() && (hosting || chosen_room)))
         return;
-    if (!internet) {
-        launch_network(address, pin);
-        return;
-    }
-    const std::string mode = relay ? "relay" : "auto";
-    if (hosting) {
-        std::string mods = "Base game";
-        if (game.active) {
-            const auto& info = game.mods[game.active].info;
-            mods = info.name + " " + info.version;
-        }
-        request_online({"host", mode, hosting_mode == Hosting::Private ? "private" : "public",
-                        password.empty() ? "open" : "locked",
-                        server_name.empty() ? game.prefs.player : server_name, mods});
-    } else if (code_mode) {
-        request_online({"join", code, "", mode});
-    } else {
-        for (const auto& room : rooms)
-            if (room.id == selected_room) {
-                if (room.locked && password.empty())
-                    game.message = "Enter the room password.";
-                else
-                    request_online({"join", room.id, room.pin, mode});
-                break;
-            }
-    }
+    submit_network();
 }
 
 bool lobby(Game& game, drivers::Renderer& gpu, net::Lobby& client, net::Lan& lan) {

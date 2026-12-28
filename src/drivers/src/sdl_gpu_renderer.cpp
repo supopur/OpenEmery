@@ -489,6 +489,9 @@ class SdlGpuRenderer final : public Renderer {
     void release_scene() override;
     Result<std::uint64_t> create_ui_image(const model::Image& image) override;
     void destroy_ui_image(std::uint64_t image) override;
+    void set_text_input(bool on) override;
+    std::string clipboard() override;
+    void set_clipboard(const std::string& text) override;
     void choose_folder(const std::string& start) override;
     void choose_file(const std::string& start, const char* kind, const char* extension) override;
     std::optional<std::string> take_chosen_folder() override;
@@ -1955,6 +1958,23 @@ Result<void> SdlGpuRenderer::ensure_target(Target& t, std::uint32_t width, std::
     return {};
 }
 
+void SdlGpuRenderer::set_text_input(bool on) {
+    if (window_ && on != SDL_TextInputActive(window_)) {
+        on ? SDL_StartTextInput(window_) : SDL_StopTextInput(window_);
+    }
+}
+
+std::string SdlGpuRenderer::clipboard() {
+    char* text = SDL_GetClipboardText();
+    std::string out = text ? text : "";
+    SDL_free(text);
+    return out;
+}
+
+void SdlGpuRenderer::set_clipboard(const std::string& text) {
+    SDL_SetClipboardText(text.c_str());
+}
+
 void SdlGpuRenderer::poll_input(InputFrame& input) {
     input = {};
     static constexpr SDL_Scancode kScancodes[] = {
@@ -2047,13 +2067,15 @@ void SdlGpuRenderer::poll_input(InputFrame& input) {
             }
             break;
         case SDL_EVENT_KEY_DOWN:
-            if (!e.key.repeat) {
-                for (std::size_t k = 0; k < std::size(kScancodes); ++k) {
-                    if (e.key.scancode == kScancodes[k]) {
-                        input.pressed[k] = true;
-                    }
+            for (std::size_t k = 0; k < std::size(kScancodes); ++k) {
+                if (e.key.scancode == kScancodes[k]) {
+                    input.typed[k] = true;
+                    input.pressed[k] = input.pressed[k] || !e.key.repeat;
                 }
             }
+            break;
+        case SDL_EVENT_TEXT_INPUT:
+            input.text += e.text.text;
             break;
         default:
             break;

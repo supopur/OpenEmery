@@ -113,7 +113,7 @@ original game behaves, sounds and docs all count.
 ## License
 
 [GPL-3.0-or-later](LICENSE). The engine's own data in [`data/engine`](data/engine/README.md)
-is CC0.
+is CC0, except the Sofia Sans font (SIL Open Font License).
 
 _Emergency 4_ and _911: First Responders_ are trademarks of their respective owners. This
 project is not affiliated with them and contains none of their files.
