@@ -67,11 +67,13 @@ TEST_CASE("person pose: the clip follows what the person does") {
     in.speed = 75;
     CHECK(clips(in).front() == "walk");
     in.speed = 300;
+    in.running = true;
     CHECK(clips(in).front() == "run");
     in.equipment = model::kEquipFireHose;
     CHECK(clips(in).front() == "runequipped");
     CHECK(clips(in).back() == "walk"); // a model without the equipped clips still walks
     in.speed = 0;
+    in.running = false;
     CHECK(clips(in).front() == "idleequipped");
     in.activity = PersonActivity::Extinguish;
     CHECK(clips(in).front() == "usehose");
@@ -103,16 +105,11 @@ TEST_CASE("person pose: the clip follows what the person does") {
     CHECK(clips(on_stretcher).front() == "layingwounded02");
 }
 
-TEST_CASE("person pose: equipment in the hand and clip rates") {
+TEST_CASE("person pose: equipment in the hand") {
     CHECK(equipment_prototype(0, false).empty());
     CHECK(equipment_prototype(model::kEquipFireHose, false).ends_with("firehose01.e4p"));
     CHECK(equipment_prototype(model::kEquipFireHose, true).ends_with("firehose02.e4p"));
     CHECK(equipment_prototype(model::kEquipFireAxe, false).ends_with("fireaxe.e4p"));
-    CHECK(person_clip_rate("walk", 75) == doctest::Approx(1));
-    CHECK(person_clip_rate("walk", 0) == 1); // explicitly played by a script
-    CHECK(person_clip_rate("walkinjured", 100) == doctest::Approx(2));
-    CHECK(person_clip_rate("runequipped", 220) == doctest::Approx(220.0 / 132));
-    CHECK(person_clip_rate("idle", 500) == 1);
 }
 
 TEST_CASE("person pose: a scripted one-shot clip holds its last frame until the person moves on") {
@@ -149,6 +146,7 @@ TEST_CASE("person pose: weapons, aiming and kneeling riflemen") {
     CHECK(clips(in).front() == "walkgun");
     CHECK(person_upper_clip(in) == "pistoltarget"); // shooting while moving: layered
     in.speed = 300;
+    in.running = true;
     CHECK(clips(in).front() == "rungun");
     CHECK(clips(in).back() == "walk"); // models without the gun clips still move
 
@@ -212,7 +210,6 @@ TEST_CASE("person pose: police orders, arrests, fights and crowds") {
     CHECK(clips(officer).front() == "arrestidle");
     officer.speed = 75;
     CHECK(clips(officer).front() == "arrest");
-    CHECK(person_clip_rate("arrest", 75) == doctest::Approx(1));
     // The held person walks and stands as itself, also with a weapon taken off it or not.
     PersonPoseInput held;
     held.led = true;
@@ -229,7 +226,8 @@ TEST_CASE("person pose: police orders, arrests, fights and crowds") {
     PersonPoseInput scared;
     scared.panic = true;
     CHECK(clips(scared).front() == "panic");
-    scared.speed = 300; // fleeing runs
+    scared.speed = 300;
+    scared.running = true; // fleeing runs
     CHECK(clips(scared).front() == "run");
 }
 
@@ -263,7 +261,7 @@ TEST_CASE("person animator: a shot, a hit, going down") {
     f = a.update(in, c, 300, lib); // 600 ms: played once, aiming again, faded in
     CHECK(f.body.name == "pistoltarget");
     CHECK(f.fade_from.name == "pistolshoot");
-    f = a.update(in, c, 200, lib);
+    f = a.update(in, c, 250, lib);
     CHECK(f.fade_from.name.empty());
 
     // Shooting while walking: the legs walk, the upper body shoots.
@@ -290,11 +288,39 @@ TEST_CASE("person animator: a shot, a hit, going down") {
     CHECK(f.body.name == "layingwounded01");
 }
 
+TEST_CASE("person animator: gait follows the movement decision and keeps clip time through acceleration") {
+    FakeClips lib;
+    PersonAnimator animator;
+    PersonPoseInput in;
+    in.speed = 150; // fast walking path
+    CHECK(animator.update(in, {}, 0, lib).body.name == "walk");
+    CHECK(animator.update(in, {}, 998, lib).body.time_ms == 998);
+    CHECK(animator.update(in, {}, 1, lib).body.time_ms == 0);
+
+    in.speed = 20;
+    in.running = true;
+    CHECK(animator.update(in, {}, 0, lib).body.name == "run");
+    CHECK(animator.update(in, {}, 300, lib).body.time_ms == 300);
+    in.speed = 200;
+    CHECK(animator.update(in, {}, 498, lib).body.time_ms == 798);
+    CHECK(animator.update(in, {}, 1, lib).body.time_ms == 0);
+
+    animator.update(in, {}, 315, lib);
+    in.running = false;
+    CHECK(animator.update(in, {}, 0, lib).body.time_ms == 315);
+    animator.update(in, {}, 600, lib);
+    in.running = true;
+    CHECK(animator.update(in, {}, 0, lib).body.time_ms == 116); // 915 ms wraps into the 799 ms run
+    in.equipment = model::kEquipPistol;
+    CHECK(animator.update(in, {}, 0, lib).body.time_ms == 116);
+}
+
 TEST_CASE("person animator: a signal replaces running and stale upper-body aim until cancelled") {
     const FakeClips lib;
     PersonAnimator animator;
     PersonPoseInput in;
     in.speed = 220;
+    in.running = true;
     in.aim = true;
     in.equipment = model::kEquipPistol;
     PoseCounters counters;
@@ -302,7 +328,7 @@ TEST_CASE("person animator: a signal replaces running and stale upper-body aim u
     ++counters.shots;
     auto frame = animator.update(in, counters, 60, lib);
     CHECK(frame.body.name == "rungun");
-    CHECK(frame.body.time_ms == doctest::Approx(100));
+    CHECK(frame.body.time_ms == doctest::Approx(60));
     CHECK(frame.upper.name == "pistolshoot");
 
     in.activity = PersonActivity::SendVehicle;
@@ -311,10 +337,10 @@ TEST_CASE("person animator: a signal replaces running and stale upper-body aim u
     CHECK(frame.fade_from.name == "rungun");
     CHECK(frame.upper.name.empty());
     CHECK_FALSE(frame.aim_upper);
-    frame = animator.update(in, counters, 75, lib);
+    frame = animator.update(in, counters, 125, lib);
     CHECK(frame.fade == doctest::Approx(0.5));
     frame = animator.update(in, counters, 0, lib); // paused
-    CHECK(frame.body.time_ms == 75);
+    CHECK(frame.body.time_ms == 125);
     CHECK(frame.fade == doctest::Approx(0.5));
     in.speed = 0;
     in.activity = PersonActivity::HaltPersons;
@@ -483,7 +509,18 @@ TEST_CASE("person pose: hand attachment offset aligns Z-up props with hand_r") {
     axe.speed = 75;
     CHECK(clips(axe).front() == "walkequipped2");
     axe.speed = 300;
+    axe.running = true;
     CHECK(clips(axe).front() == "runequipped2");
+    PersonPoseInput tool;
+    tool.speed = 75;
+    tool.equipment = model::kEquipShears;
+    CHECK(clips(tool).front() == "walkequipped3");
+    tool.equipment = model::kEquipChainsaw;
+    tool.running = true;
+    CHECK(clips(tool).front() == "runequipped3");
+    CHECK(clips(tool)[1] == "runequipped5");
+    tool.equipment = model::kEquipFireExtinguisher;
+    CHECK(clips(tool).front() == "runequipped2");
 
     // Stretcher team lifting, carrying, and unloading.
     PersonPoseInput stretcher;
@@ -494,5 +531,6 @@ TEST_CASE("person pose: hand attachment offset aligns Z-up props with hand_r") {
     CHECK(clips(stretcher).front() == "paramedicput");
     stretcher.activity = PersonActivity::None;
     stretcher.speed = 250;
+    stretcher.running = true;
     CHECK(clips(stretcher)[1] == "paramedicrun2");
 }

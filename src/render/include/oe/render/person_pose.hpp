@@ -46,6 +46,7 @@ struct PersonPoseInput {
     float speed = 0;            // world units per second along the heading
     std::uint32_t equipment = 0; // model::Equipment bits held
     PersonActivity activity = PersonActivity::None;
+    bool running = false; // selected by movement, independent of current speed
     bool injured = false, dead = false;
     bool carried = false;  // carried by another person
     bool carrying = false; // carrying a person
@@ -159,7 +160,7 @@ public:
                        const ClipSource& clips);
 
     // Milliseconds a clip change blends over.
-    static constexpr double kFadeMs = 150;
+    static constexpr double kFadeMs = 250;
 
 private:
     struct Shot {
@@ -185,9 +186,6 @@ private:
     double upper_ms_ = 0;
 };
 
-// How fast to play a walk or run clip at `speed`, so the feet roughly keep up.
-float person_clip_rate(std::string_view clip, float speed);
-
 // Times (ms) in a fist fight clip where a fist lands (the hand furthest ahead; read from
 // adult_anim.vmo, likely), empty for other clips. A blow of the simulation moves the clip to the
 // next of them, so the fists meet the hits.
@@ -209,9 +207,6 @@ std::string_view equipment_prototype(std::uint32_t equipment, bool hose_connecte
 // match `hand_r` and return identity (docs/legacy/animations.md).
 // Pass the held equipment for model-specific grip corrections, zero for a script prop.
 Mat4 hand_attachment_offset(std::string_view clip, std::uint32_t equipment = 0);
-
-// Above this a moving person runs (world units per second; walking is 75, running 132).
-inline constexpr float kPersonRunSpeed = 100;
 
 // Where a held (arrested or linked) person is drawn: this far straight ahead of the officer who
 // holds it, with the officer's heading. The officer's arrest clips reach 31 units ahead with both

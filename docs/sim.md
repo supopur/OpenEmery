@@ -103,7 +103,7 @@ What the legacy `GameObject::PushAction…` calls of command scripts become
 | Enter, leave a house | `EnterHouse`, `LeaveHouse` | Entering walks through the first marked entrance after checking reach, lock and space (waiting for room), then updates membership and `kInHouse`; leaving never strands anybody. Ladder entry is separate. Inside, people route on the open house's interior floor/wall meshes when loaded (`SimSetup::interior_meshes`), or walk straight lines without one. See [open houses](legacy/open-houses.md). |
 | Return to base | `ReturnToBase` | Drives, walks or flies to `SimSetup::base`, then leaves the game with its passengers (`Removed` events). Without a base (today: no map gives one) it leaves at once. |
 | Delete | `DeleteOwner` | Leaves the game when the action is reached; any object. |
-| Animation | `SwitchAnim` | Records the animation name (`Simulation::animation_name`); snapshots carry it with the held equipment and the current action (`ObjectState::animation`, `equipment`, `action`), from which the viewer picks the clip ([legacy/animations.md](legacy/animations.md)). A positive `duration` interrupts for that many seconds. Zero interrupts for one pass of a known shared person clip, including its speed multiplier. For an unknown duration or a plain switch the action records the new name immediately. `kPoseActionClip` marks a temporary clip owned by the current action. The recorded name survives the interruption. `ObjectState::pose` (`PoseState`) adds the other person (target, opponent, leader, led), pose bits (led, leading, aiming, kneeling, hostage, panic, police, gangster), the front action's mode, agent and phase, and counters of shots, blows, hits, throws and animation switches, so the client plays each one-shot clip once even when it misses snapshots. |
+| Animation | `SwitchAnim` | Records the animation name (`Simulation::animation_name`); snapshots carry it with the held equipment and the current action (`ObjectState::animation`, `equipment`, `action`), from which the viewer picks the clip ([legacy/animations.md](legacy/animations.md)). A positive `duration` interrupts for that many seconds. Zero interrupts for one pass of a known shared person clip, including its speed multiplier. For an unknown duration or a plain switch the action records the new name immediately. `kPoseActionClip` marks a temporary clip owned by the current action. The recorded name survives the interruption. `ObjectState::pose` (`PoseState`) adds the other person (target, opponent, leader, led), pose bits (running, led, leading, aiming, kneeling, hostage, panic, police, gangster), the front action's mode, agent and phase, and counters of shots, blows, hits, throws and animation switches, so the client plays each one-shot clip once even when it misses snapshots. |
 | Animation | `PlaceInRightHand` | A model shown in a person's right hand (`Person::PlaceObjectInRightHand`; empty takes it away); in `ObjectState::hand_model`. |
 
 ### Vehicle doors
@@ -1365,13 +1365,13 @@ command, draw and shoot at the shooter until it is down. Busy units (any queued 
 player's order, a treatment) keep to it.
 
 **Context-aware running** (`BehaviourRules::alert_running`; project decision, 2026-12-17): a walking
-person runs (`run_factor` 132/75 times its speed, the speed the run clip is animated for) while `PersonState::alert_until`
+person runs at twice its walking speed (`run_factor`) while `PersonState::alert_until`
 lies ahead, or while its health is below `low_health` (0.4) of the most. `Simulation::update_alerts`
 sets it every tick: for `fight_memory` (60 s) the shooter, the target and the hit person of a shot
 and both sides of a fist blow; for `shot_alert_time` (10 s) everyone within `shot_alert_range`
 (2000) of where a shot was fired and half that of where it landed; and, at the scan interval,
 everyone within `danger_range` (1500) of an armed gangster. A person that shoots or sprays while it
-walks (a kept action), carries, is carried, led, arrested or injured never runs. **Not yet:** fire
+walks (a kept action), carries, leads, is carried, led, arrested or injured never runs. **Not yet:** fire
 as danger.
 
 **Not yet:** houses and objects do not break from shots, flash grenade effect, the stone as an
@@ -2437,9 +2437,10 @@ large synthetic map; `oe-sim bench --lod-camera [--no-lod]` does it on a real ma
 
 Until the vehicle specs and prototypes are read for movement, defaults stand in:
 vehicles (class Car) 500 units/s top speed, 220 acceleration, 500 deceleration,
-turning radius 120 (300 at first: far too wide in a play test), footprint from the map's bounds; persons 75 units/s (the speed the walk clip is animated for,
-[legacy/animations.md](legacy/animations.md)). These are
-guesses that look right in the viewer, not the original's values.
+turning radius 120 (300 at first: far too wide in a play test), footprint from the map's bounds.
+These vehicle values are estimates. Ordinary people walk at 100 world units/s and run at
+200. [Walking and running](legacy/animations.md#playback-in-openemery) lists the equipment
+and pulling modifiers. The viewer takes the chosen gait from the snapshot (`kPoseRunning`).
 `Specs/vehicles.xml` has a `speed` attribute (NEF 120, RTW 100, ITW 80, RHC 160)
 whose unit is **unknown**; a person in KH is about 113 units tall, so a unit is
 probably about 1.6 cm.

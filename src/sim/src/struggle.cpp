@@ -621,6 +621,7 @@ void Simulation::update_struggles() {
         world_.set_position(ps, at);
         world_.set_rotation(ps, world_.rotation(om->slot));
         pm->heading = om->heading;
+        pm->running = false;
         pm->speed = om->speed; // walks as fast as it is led (views animate the legs)
         if (pm->house != om->house) { // through a door with its officer
             pm->house = om->house;

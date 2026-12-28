@@ -70,12 +70,17 @@ int count_tags(const Simulation& sim, ObjectId id, const std::string& tag) {
 } // namespace
 
 TEST_CASE("orders: giving a traffic signal interrupts a running officer on the first tick") {
-    Simulation sim(order_setup());
+    auto setup = order_setup();
+    setup.units["cop.e4p"].person.emplace().role = static_cast<std::int32_t>(PersonRole::Squad);
+    Simulation sim(setup);
     const ObjectId cop = spawn(sim, ObjectKind::Person, "cop.e4p", {}, PlayerId{1});
-    sim.execute(cmd::SetMaxSpeed{cop, 220});
     sim.execute(cmd::MoveTo{cop, {1200, 0, 0}, ActionInsert::NewList});
     run(sim, 1);
-    REQUIRE(sim.world().mover(cop)->speed > 190);
+    Snapshot snapshot;
+    sim.write_snapshot(snapshot);
+    REQUIRE(snapshot.find(cop));
+    REQUIRE(snapshot.find(cop)->speed == 200);
+    REQUIRE((snapshot.find(cop)->pose.bits & kPoseRunning) != 0);
     const auto at = pos(sim, cop);
     auto signal = order(cop, OrderKind::Halt);
     signal.value = 250;
@@ -90,7 +95,6 @@ TEST_CASE("orders: giving a traffic signal interrupts a running officer on the f
         expected = "sendvehicle";
     }
     sim.execute(signal);
-    Snapshot snapshot;
     for (int tick = 0; tick < 10; ++tick) {
         sim.tick();
         sim.write_snapshot(snapshot);
@@ -98,6 +102,7 @@ TEST_CASE("orders: giving a traffic signal interrupts a running officer on the f
         REQUIRE(officer);
         CHECK(officer->position == at);
         CHECK(officer->speed == 0);
+        CHECK((officer->pose.bits & kPoseRunning) == 0);
         CHECK(officer->action == static_cast<int>(Action::Type::Order) + 1);
         CHECK(officer->pose.mode == static_cast<std::uint8_t>(signal.kind));
         CHECK(officer->pose.agent == signal.halt_type);

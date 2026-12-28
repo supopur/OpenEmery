@@ -14,9 +14,9 @@ scripts of the base game and BFERF, person and equipment prototypes).
   comes first (aliens, BFERF's `FF_saw.vmo`/`FM_saw.vmo`, which repeat the same 187 clips).
   Paramedic teams carrying a casualty are one model with extra bones (`Dummy02`,
   `anchor01…`).
-- **The engine picks most clips itself (likely).** Scripts never ask for walking,
-  running or using equipment; they only add clips by name: `PushActionSwitchAnim`,
-  `PushActionInterruptAnim`, `SetAnimation`, and test with `HasAnimation` (`bark` marks a
+- **The engine selects walking and running clips (confirmed).** Scripts can request
+  clips by name with `PushActionSwitchAnim`, `PushActionInterruptAnim` and
+  `SetAnimation`, and test with `HasAnimation` (`bark` marks a
   rescue dog) and `IsCurrentAnimation`. BFERF uses them a lot (`kneeldown`, `gape`,
   `case_give` when taking equipment, `idleequipped`, `holdobj2` for the jump pad).
 - **Which clip fits which situation** (from the names; **likely** unless marked):
@@ -24,7 +24,7 @@ scripts of the base game and BFERF, person and equipment prototypes).
 | Situation | Clip |
 |---|---|
 | standing | `idle` (confirmed in scripts); women `idlefemale`; variants `idle02`…`idle11` |
-| walking / running | `walk` / `run` (`run` confirmed); `walkfemale`, `runfemale` |
+| walking / running | `walk` / `run` (both confirmed), `walkfemale`, `runfemale` |
 | holding equipment | `idleequipped` (confirmed in BFERF), `walkequipped`, `runequipped` (+`2`, `3` variants) |
 | heavy object | `idleheavyobj`, `dragheavyobj` |
 | hose, extinguisher | `usehose`, `useextinguis` |
@@ -117,8 +117,8 @@ that pick these clips: [sim.md](../sim.md) "Arrests and fights" (`ObjectState::s
 `render/person_pose.hpp` chooses the clip from what a person does (moving, running,
 equipment held, the action at the front of its list, injured, dead, carried or
 carrying, the last `SwitchAnim`), trying names in order so that models without the
-equipped clips still walk. Walk and run clips play faster with speed. The viewer gives
-each skinned person its own bone palette and draws the equipment prototype at the posed
+equipped clips still walk. The viewer gives each skinned person its own bone palette
+and draws the equipment prototype at the posed
 `hand_r` (the nozzle while its hose is connected). Snapshots carry what this needs
 (`ObjectState::equipment`, `animation`, `action`, `Snapshot::animation_names`).
 
@@ -126,15 +126,37 @@ The viewer advances clips and cross-fades by the interpolated simulation time us
 positions. A pause or a stalled playout clock holds the pose. A part reused for a different
 person starts with fresh playback state.
 
-**Gait estimates.** Composing the left foot's transforms up to the anchor in the base
-`adult_anim.vmo` gives these positions along X during ground contact (**confirmed**).
-In `run` the foot moves from 17.24 at 533 ms to −0.37 at 666 ms, about 132 units/s
-backwards. In `walk` it moves from 1.06 at 0 ms to −18.18 at 266 ms, about 72 units/s.
-`walkinjured` moves from 22.04 to 2.88 over the first 366 ms. OpenEmery uses approximate
-reference speeds of 132, 75 and 50 respectively. People walk at 75 and run at 132, so the
-base clips play at their own rate; other movement (fleeing, chasing, map paths) is shown by scaling the gait by the ratio of movement
-speed to reference speed. These are estimates for reducing foot sliding. The original's
-playback rates and the best fit for custom skeletons remain unknown.
+**Walking and running.**
+
+**Confirmed in 911.** The gait decision selects a clip. Playback uses the clip speed
+from `Specs/animationinfo.xml` multiplied by `e4_animspeed` (default 1). The base
+`walk` and `run` both loop at 1×. One cycle takes 999 ms for `walk` and 799 ms for
+`run` in the shared adult set. The default skeletal transition takes 250 ms
+(`e4_animtranstime`). OpenEmery uses those global defaults and the mounted clip settings.
+
+Ordinary person travel starts from a running speed of 4 and halves it for walking.
+The [route scale](behaviour.md#movement-and-shooting-distances) gives the following
+targets before acceleration or obstacles. Shears and chainsaws apply a factor of
+0.75. Pulling an object applies a further factor of 0.5.
+
+| Person | Walking (world units/s) | Running (world units/s) |
+|---|---:|---:|
+| Unladen | 100 | 200 |
+| With shears or chainsaw | 75 | 150 |
+| Pulling an object | 50 | 100 |
+| Pulling with either tool | 37.5 | 75 |
+
+The simulation sends `kPoseRunning` with the pose. A runner starts the run clip on
+the first moving tick, even below walking speed. Changes in travel speed leave the
+clip clock alone. Switching between `walk…` and `run…` clips carries the elapsed time
+into the new cycle, wrapping at its duration. For example, 915 ms into a walk becomes
+116 ms into a run. Special orders can set their own pace. The rules for when a squad
+member or civilian decides to run are [OpenEmery settings](../sim.md#behaviour-and-fleeing).
+
+An axe, extinguisher or starter flag uses `walkequipped2` and `runequipped2`.
+A jump pad or jackhammer uses the pair ending in `3`. Shears and chainsaws request
+`walkequipped2` or `runequipped5` followed immediately by the pair ending in `3`.
+OpenEmery picks the final request first and keeps the earlier one as a fallback.
 
 The first visible skinned part with a right hand supplies the grip for the whole
 person. The main mesh comes first. Montana's `mpfd_ff` has a second firefighter
@@ -245,7 +267,7 @@ and switched to Halt and then HaltVehicle. The officer's feet stayed planted dur
 signals while the arms continued to move.
 
 **One-shot clips** (`render::PersonAnimator`) play once over the base clip and fade back
-(150 ms cross-fade on every clip change). When two arrive together the stronger one plays:
+(250 ms cross-fade on clip changes). When two arrive together the stronger one plays:
 falling over kneeling over throwing over shooting over being hit. Walking off cuts a
 whole-body one-shot, except the fall. `throwgrenade01` is stretched to 800 ms so the arm comes
 forward when the thing leaves the hand. A blow moves the fight clip to its next strike (60 ms

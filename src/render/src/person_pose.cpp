@@ -14,6 +14,10 @@ bool moving(float speed) {
     return speed > 1 || speed < -1;
 }
 
+bool gait(std::string_view clip) {
+    return clip.starts_with("walk") || clip.starts_with("run");
+}
+
 bool signalling(PersonActivity activity) {
     return activity == PersonActivity::HaltPersons || activity == PersonActivity::HaltVehicles ||
            activity == PersonActivity::SendVehicle || activity == PersonActivity::SendPeople;
@@ -48,7 +52,7 @@ std::span<const std::string_view> person_clips(const PersonPoseInput& in, std::s
         }
     };
     const bool move = moving(in.speed) && !signalling(in.activity);
-    const bool run = in.speed > kPersonRunSpeed;
+    const bool run = in.running;
     const bool equipped = in.equipment != model::kEquipNone;
     const bool pistol = has(in.equipment, model::kEquipPistol);
     const bool rifle = has(in.equipment, model::kEquipRifle);
@@ -87,10 +91,17 @@ std::span<const std::string_view> person_clips(const PersonPoseInput& in, std::s
             add(run ? "rungun" : "walkgun");
         } else if (rifle) {
             add(run ? "runrifle" : "walkrifle");
-        } else if (has(in.equipment, model::kEquipFireAxe)) {
-            add(run ? "runequipped2" : "walkequipped2");
-            add(run ? "runequipped" : "walkequipped");
         } else if (equipped) {
+            const bool cutting_tool = has(in.equipment, model::kEquipShears | model::kEquipChainsaw);
+            if (cutting_tool || has(in.equipment, model::kEquipJumppad | model::kEquipJackhammer)) {
+                add(run ? "runequipped3" : "walkequipped3");
+                if (cutting_tool) {
+                    add(run ? "runequipped5" : "walkequipped2");
+                }
+            } else if (has(in.equipment, model::kEquipFireAxe | model::kEquipFireExtinguisher |
+                                             model::kEquipStarterFlag)) {
+                add(run ? "runequipped2" : "walkequipped2");
+            }
             add(run ? "runequipped" : "walkequipped");
         }
         add(run ? "run" : "walk");
@@ -336,21 +347,6 @@ std::string_view ScriptedClip::update(std::string_view scripted, bool loops, dou
     return name_; // a one-shot clip past its end holds its last frame
 }
 
-float person_clip_rate(std::string_view clip, float speed) {
-    const float s = speed < 0 ? -speed : speed;
-    // Approximate backward speed of the planted foot in the shared clips (world units/s).
-    // A stationary script playing a gait explicitly still gets normal playback.
-    if (!moving(speed)) return 1;
-    if (clip.starts_with("walk") || clip == "arrest") {
-        const float stride_speed = clip.starts_with("walkinjured") ? 50.0f : model::kPersonWalkClipSpeed;
-        return std::clamp(s / stride_speed, 0.4f, 2.5f);
-    }
-    if (clip.starts_with("run")) {
-        return std::clamp(s / model::kPersonRunClipSpeed, 0.5f, 2.5f);
-    }
-    return 1;
-}
-
 // --- PersonAnimator --------------------------------------------------------------------
 
 std::string_view PersonAnimator::pick(std::span<const std::string_view> names,
@@ -463,10 +459,12 @@ PersonFrame PersonAnimator::update(const PersonPoseInput& input, PoseCounters co
             fade_ms_ = body_ms_;
             fade_left_ = kFadeMs;
         }
+        // Carry elapsed clip time across gait changes, even when the new cycle is shorter.
+        const double cycle = !restart && gait(body_) && gait(base) ? clips.clip_length(base) : 0;
+        body_ms_ = cycle > 0 ? std::fmod(body_ms_, cycle) : 0;
         body_.assign(base);
-        body_ms_ = 0;
     } else if (!body_.empty()) {
-        double rate = person_clip_rate(body_, in.speed) * clips.clip_speed(body_);
+        double rate = clips.clip_speed(body_);
         const double length = clips.clip_length(body_);
         if (in.activity == PersonActivity::Throw && body_ == "throwgrenade01" && length > 0) {
             rate = length / kThrowWindupMs; // the release comes when the thing lands

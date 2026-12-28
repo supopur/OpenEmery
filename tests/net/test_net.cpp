@@ -355,7 +355,7 @@ TEST_CASE("net: a state arrives whole and then as its changes") {
     second.snapshot.tick = 8;
     second.snapshot.objects[0] = mover(3, 11);                          // moved
     second.snapshot.objects[0].pose.other = sim::ObjectId{1000};        // shoots at it
-    second.snapshot.objects[0].pose.bits = sim::kPoseAimAt | sim::kPosePolice;
+    second.snapshot.objects[0].pose.bits = sim::kPoseAimAt | sim::kPosePolice | sim::kPoseRunning;
     second.snapshot.objects[0].pose.shots = 255;
     second.snapshot.objects[0].pose.anim_serial = 3;
     second.snapshot.objects[0].vehicle_type = 24;

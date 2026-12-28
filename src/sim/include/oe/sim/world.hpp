@@ -10,7 +10,6 @@
 // else reads snapshots.
 
 #include "oe/core/math.hpp"
-#include "oe/model/animation.hpp"
 #include "oe/model/terrain_types.hpp"
 #include "oe/sim/mod_config.hpp"
 #include "oe/sim/script_ui.hpp"
@@ -217,7 +216,7 @@ struct Waypoint {
 // Movement parameters (world units, seconds, radians).
 struct MoverParams {
     MoverClass mover_class = MoverClass::Civilian;
-    float max_speed = model::kPersonWalkClipSpeed; // vehicles set their own
+    float max_speed = 100; // walking at 2 speed units × 50 world units/s, vehicles set their own
     float acceleration = 400;
     float deceleration = 600;
     float turn_rate = 10;     // people: radians per second
@@ -340,6 +339,7 @@ struct Mover {
     bool rotor_animation = false; // only the rotor controller may replace its own clip
     bool airborne = false;            // flying units: off the ground
     std::uint32_t animation = 0;      // last SwitchAnim (Simulation::animation_name); 0: none
+    bool running = false; // chosen gait for the current walk step, including acceleration
     // For drawing (PoseState): counters of shots fired, fist hits dealt, hits taken, things thrown
     // and clips scripts started. They wrap.
     std::uint8_t pose_shots = 0, pose_blows = 0, pose_hits = 0, pose_throws = 0, anim_serial = 0;

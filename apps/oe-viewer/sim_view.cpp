@@ -1855,8 +1855,8 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
             const std::string_view clip = (*latest.animation_names)[person.acting->clip];
             // They lift or carry with both hands (`dragheavyobj`, `walkinjured`).
             const auto has = [&](std::string_view part) {
-                return !std::ranges::search(clip, part, [](char a, char b) {
-                            return (a >= 'A' && a <= 'Z' ? static_cast<char>(a - 'A' + 'a') : a) == b;
+                return !std::ranges::search(clip, part, [](char ch, char expected) {
+                            return (ch >= 'A' && ch <= 'Z' ? static_cast<char>(ch - 'A' + 'a') : ch) == expected;
                         }).empty();
             };
             if (has("heavyobj") || has("injured")) {
@@ -2138,6 +2138,7 @@ std::optional<Mat4> SimView::animate_part(drivers::Renderer& renderer, Scene& sc
     // What the person does.
     render::PersonPoseInput in;
     in.speed = context.speed;
+    in.running = (state.pose.bits & sim::kPoseRunning) != 0;
     in.equipment = state.equipment;
     in.injured = (state.flags & sim::kInjured) != 0;
     in.dead = (state.flags & sim::kDead) != 0;

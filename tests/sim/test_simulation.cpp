@@ -2320,7 +2320,24 @@ TEST_CASE("simulation: squad_always_run and unit speed scaling") {
     sim.execute(cmd::Spawn{ObjectKind::Person, "", "civ", {0, 200, 0}, 0, kNoPlayer});
     sim.execute(cmd::MoveTo{sq, {1000, 0, 0}});
     sim.execute(cmd::MoveTo{civ, {1000, 200, 0}});
-    for (int i = 0; i < 20; ++i) sim.tick();
-    CHECK(sim.world().mover(civ)->speed == doctest::Approx(75.0f));
-    CHECK(sim.world().mover(sq)->speed == doctest::Approx(always_run ? 132.0f : 75.0f));
+    sim.tick();
+    Snapshot snap;
+    sim.write_snapshot(snap);
+    REQUIRE(snap.find(sq));
+    REQUIRE(snap.find(civ));
+    CHECK(snap.find(sq)->speed > 0);
+    CHECK(snap.find(sq)->speed < 100);
+    CHECK(((snap.find(sq)->pose.bits & kPoseRunning) != 0) == always_run);
+    CHECK((snap.find(civ)->pose.bits & kPoseRunning) == 0);
+    for (int i = 1; i < 20; ++i) sim.tick();
+    CHECK(sim.world().mover(civ)->speed == doctest::Approx(100.0f));
+    CHECK(sim.world().mover(sq)->speed == doctest::Approx(always_run ? 200.0f : 100.0f));
+
+    sim.execute(cmd::SetEquipment{sq, model::kEquipShears});
+    sim.execute(cmd::SetEquipment{civ, model::kEquipChainsaw});
+    sim.tick();
+    sim.write_snapshot(snap);
+    CHECK(snap.find(civ)->speed == doctest::Approx(75.0f));
+    CHECK(snap.find(sq)->speed == doctest::Approx(always_run ? 150.0f : 75.0f));
+    CHECK(((snap.find(sq)->pose.bits & kPoseRunning) != 0) == always_run);
 }

@@ -76,6 +76,7 @@ TEST_CASE("towing: a person drags an object behind and lets go") {
     REQUIRE(sim.world().mover(ff)->pulling == plank);
     sim.execute(cmd::MoveTo{ff, {1000, 500, 0}, ActionInsert::NewList});
     run(sim, 6);
+    CHECK(sim.world().mover(ff)->speed == doctest::Approx(100)); // half a squad member's run
     CHECK(pos(sim, ff).x > 500);
     CHECK(distance_xy(pos(sim, plank), pos(sim, ff)) < 200);
     CHECK(pos(sim, plank).x < pos(sim, ff).x); // behind a person walking +x

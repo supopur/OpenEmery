@@ -299,7 +299,8 @@ bool Simulation::runs_now(const Mover& m) const {
         return false;
     }
     const PersonState* p = persons_.find(m.id);
-    if (!p || p->dead || p->injured || p->carried_by || p->carrying || p->led_by || p->arrested) {
+    if (!p || p->dead || p->injured || p->carried_by || p->carrying || p->leading || p->led_by ||
+        p->arrested) {
         return false;
     }
     if (r.squad_always_run && p->role == PersonRole::Squad) {

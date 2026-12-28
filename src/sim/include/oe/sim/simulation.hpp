@@ -125,8 +125,7 @@ struct BehaviourRules {
     // health is below `low_health` of the most, or near an armed hostile (`danger_range`).
     bool alert_running = true;
     bool squad_always_run = true;  // player squad persons always run unless carrying/leading/injured/shooting
-    // Times the walking speed (the run clip plays above render::kPersonRunSpeed).
-    float run_factor = model::kPersonRunClipSpeed / model::kPersonWalkClipSpeed;
+    float run_factor = 2; // ordinary walking uses half the running speed
     float fight_memory = 60;
     float shot_alert_range = 2000; // about 32 m
     float shot_alert_time = 10;
@@ -325,8 +324,9 @@ enum PoseBit : std::uint16_t {
     kPosePolice = 1u << 6,  // a police squad member (its own fist fight clip)
     kPoseGangster = 1u << 7,
     kPoseLightGun = 1u << 8, // its rifle is a light long gun (LongGun::Smg, Carbine): aims standing
-    kPoseActionClip = 1u << 10, // animation belongs to the current action, overriding the idle pose
     kPoseStretcher = 1u << 9, // carried lying on a paramedic team's stretcher (Simulation::begin_stretcher)
+    kPoseActionClip = 1u << 10, // animation belongs to the current action, overriding the idle pose
+    kPoseRunning = 1u << 11, // run even during the first steps below walking speed
 };
 // Counters only grow (they wrap at 256): a view plays one clip per new shot, blow, hit or throw
 // even when it skips snapshots, and restarts a script's clip when the same one is set again.

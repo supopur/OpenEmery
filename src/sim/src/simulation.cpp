@@ -5706,6 +5706,7 @@ bool Simulation::vessel_must_wait(Mover& m, Vec3 to, float old_heading) {
 }
 
 bool Simulation::drive(Mover& m) {
+    m.running = false;
     if (m.planning) {
         m.speed = 0; // its route is still being searched
         return false;
@@ -6789,8 +6790,16 @@ bool Simulation::walk(Mover& m, float factor) {
     Vec3 pos = world_.position(m.slot);
     const MoverParams& p = m.params;
     const float dt = dt_;
-    if (factor >= 1.0f && factor < setup_.behaviour.run_factor && runs_now(m)) {
-        factor = setup_.behaviour.run_factor; // in danger, hurt or just fought: run
+    const bool run = factor >= 1 && runs_now(m);
+    m.running = run || factor > 1; // fleeing, chasing or catching up can request a faster pace
+    if (run) {
+        factor = std::max(factor, setup_.behaviour.run_factor);
+    }
+    if (m.equipment == model::kEquipShears || m.equipment == model::kEquipChainsaw) {
+        factor *= 0.75f;
+    }
+    if (m.pulling) {
+        factor *= 0.5f;
     }
     m.speed = std::min(p.max_speed * factor, m.speed + p.acceleration * dt);
     float step = m.speed * dt;
@@ -8408,6 +8417,9 @@ void Simulation::write_pose(const Mover& m, ObjectState& s) const {
     pose.hits = m.pose_hits;
     pose.throws = m.pose_throws;
     pose.anim_serial = m.anim_serial;
+    if (m.running && m.speed > 0) {
+        set_bit(pose, kPoseRunning);
+    }
     if (!m.actions.empty()) {
         const Action& a = m.actions.front();
         pose.other = a.other;
