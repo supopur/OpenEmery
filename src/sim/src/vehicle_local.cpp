@@ -254,8 +254,8 @@ void Simulation::choose_lane_shift(Mover& m, const LanePath& lane, float left, f
     // With a siren, moving and queued traffic steers the choice of shift, but only what stands
     // sets the free way: a car ahead that cannot be passed is followed, not braked for as a wall.
     const bool responding = traffic_too && !m.chasing && m.siren_call();
-    const auto free_way = [&](float shift, const LaneProbe& probe, float reach) {
-        return responding ? probe_lane(m, lane, shift, reach, false, touched).hard : probe.hard;
+    const auto free_way = [&](float shift, const LaneProbe& probe, float length) {
+        return responding ? probe_lane(m, lane, shift, length, false, touched).hard : probe.hard;
     };
     const float keep = std::clamp(m.lane_target, -left, right);
     // Back to the lane itself once the hold is over and it is clear.

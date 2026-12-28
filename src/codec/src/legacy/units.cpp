@@ -7,7 +7,9 @@
 #include "oe/codec/legacy/fire.hpp"
 #include "oe/codec/legacy/v3o.hpp"
 #include "oe/codec/legacy/xml.hpp"
+#include "oe/codec/native/baked.hpp"
 #include "oe/codec/native/lights.hpp"
+#include "oe/codec/native/prototype.hpp"
 #include "oe/core/parallel.hpp"
 #include "oe/model/vehicle_type.hpp"
 
@@ -757,8 +759,9 @@ void add_light_group(std::vector<std::string>& groups, const std::string& name) 
 // in the sidecar next to it.
 void read_light_groups(const FileReader& read, const std::string& path, model::UnitPrototype& out) {
     model::LightSetup setup;
-    if (auto source = read_prototype_source(read, path); source && source->native) {
-        setup = std::move(source->setup);
+    // Only a native one is read again: the caller has the tree of a legacy file already.
+    if (read(native::baked_prototype_path(path)) || read(native::native_prototype_path(path))) {
+        if (auto source = read_prototype_source(read, path)) setup = std::move(source->setup);
     } else if (const auto data = read(native::light_setup_path(path))) {
         const std::string_view text(reinterpret_cast<const char*>(data->data()), data->size());
         if (auto file = native::read_light_setup(text)) setup = std::move(file->setup);

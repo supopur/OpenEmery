@@ -1556,7 +1556,7 @@ void EditorApp::viewport_panel(double time, float dt) {
         nav_.draw(*draw, scene.camera);
         draw->ChannelsSetCurrent(0);
         // What is going on, on dark plates: at the top what the tool wants, at the bottom what was said.
-        const float pad = ImGui::GetStyle().ItemSpacing.x + ImGui::GetFrameHeight() * 1.6f * (tools_ && tools_->roads().active() ? 2 : 1) + 14;
+        const float pad = ImGui::GetStyle().ItemSpacing.x + ImGui::GetFrameHeight() * 1.6f * (tools_ && tools_->roads().active() ? 2.0f : 1.0f) + 14;
         float line = from.y + 8;
         const std::string state =
             !view_path_.empty() && !view_->loaded() ? "Loading " + view_path_ : std::string();

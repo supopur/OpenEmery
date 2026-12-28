@@ -144,7 +144,7 @@ void Kit::frame(const UiRect& r, std::uint32_t c, float thickness) {
 }
 
 void Kit::icon(const UiRect& r, Icon which, std::uint32_t c) {
-    if (which == Icon::None) {
+    if (which == Icon::None || assets_->icons() == 0) { // no picture beats a white box
         return;
     }
     const float side = std::min(r.width(), r.height()) * scale_;

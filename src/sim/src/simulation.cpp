@@ -6391,9 +6391,9 @@ bool Simulation::drive(Mover& m) {
                 const float ahead = rel.x * forward.x + rel.y * forward.y;
                 const float side = rel.x * forward.y - rel.y * forward.x;
                 const float same = std::cos(o.heading - m.heading);
-                const bool behind = same > 0.5f && ahead < 0 && ahead > -900 && std::abs(side) < 250;
+                const bool coming_up = same > 0.5f && ahead < 0 && ahead > -900 && std::abs(side) < 250;
                 const bool oncoming = same < -0.5f && ahead > 0 && ahead < 900 && std::abs(side) < 400;
-                if (behind || oncoming) {
+                if (coming_up || oncoming) {
                     making_way = true;
                     passer_width = std::max(passer_width, o.params.width);
                 }

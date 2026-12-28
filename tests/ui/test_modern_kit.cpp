@@ -10,7 +10,7 @@ namespace {
 
 struct NoAssets : Assets {
     const oe::render::UiFont* font(Face, int) override { return nullptr; }
-    std::uint32_t icons() override { return 0; }
+    std::uint32_t icons() override { return 1; }
     const oe::ui::UiImage* image(const std::string&) override { return nullptr; }
 };
 
