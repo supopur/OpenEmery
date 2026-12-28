@@ -1596,11 +1596,14 @@ fast, and what a blow means (injury, trapped people, wrecks, sounds) are scripts
 - **States:** registered (stands or drives by orders), launched, dynamic (a rigid body). While launched
   or dynamic a vehicle's orders are dropped, its heading follows the body and a trapped person goes
   with it.
-- **What gets hit:** every registered vehicle, moving or not, and every other ground vehicle that stands
-  there: visible, not loaded, not in the air, with collision, speed 0 and no order to move. Such a parked
-  car or old wreck is given a default body the tick before it would be touched and is shoved, released and
-  reported like the others (a scene on it is cancelled). Unregistered vehicles that are on their way are
-  never touched. Only vehicles near a launched or dynamic body are tested.
+- **What gets hit:** every registered vehicle and every other ground vehicle, parked or driving: visible, not
+  loaded, not in the air, with collision. It is given a default body the tick before it would be touched
+  and is shoved, released and reported like the others (a scene on it is cancelled). One that was driving
+  loses its orders and stays where it came to rest; both events say so (`driving`), so that a script can
+  decide what becomes of it. Traffic keeps its orders if the two meet at less than 120 units/s
+  (`struck_speed`) or overlapped already. The side or end of it that faces the other gives way as far as
+  the other's bodywork does, less if they meet more slowly than that one was sent off. Only vehicles near
+  a launched or dynamic body are tested.
 - **Refused:** a missing object, not a vehicle, aircraft, hidden or unplaced, loaded on another, not on
   the ground (bodies), a bad number, launching one that is still rolling.
 - **Size and mass:** length and width default to the footprint. Height is the top of the prototype's
@@ -1613,9 +1616,14 @@ fast, and what a blow means (injury, trapped people, wrecks, sounds) are scripts
 - **Hand over:** a launched or dynamic vehicle looks 2 ticks ahead. It and whatever vehicle it would
   overlap become dynamic bodies with their speeds; a launched one also when it would run into a static
   obstacle more than 25 units high. Obstacles within 1900 units of a new body become fixed boxes, shared
-  between bodies and removed with the last that needs them. Bridge decks do not: the bodies rest on the
-  terrain. About 62.5 units are a metre, but `physics.cpp` counts a unit as a centimetre, so gravity is
+  between bodies and removed with the last that needs them. About 62.5 units are a metre, but `physics.cpp` counts a unit as a centimetre, so gravity is
   1.6 times too strong at this scale. The bodies hardly rub on the ground (friction 0.01).
+- **Bridges:** the bodies' ground is the bare terrain, so before the first launch every street that runs
+  above it becomes a fixed surface (`add_bridge_decks`): between the cell centres of the walk grid, one
+  cell wider than the street, as high as the nearest map path up to 40 units above it (maps draw some
+  streets a little under the bridge one sees). An edge with a drop of 60 units or more gets a rail 50
+  units high, whether the map shows one or not. Made again after a ladder adds a bridge. A vehicle more
+  than 100 units under a deck is under the bridge and stays on the terrain there.
 - **Tyres:** once it touched something (or after 0.3 s), each of the four wheels of an upright vehicle
   pushes against its motion over the ground, up to the grip (1 g is 613 units/s2). On its side or roof
   there are no tyres and friction is 0.4.

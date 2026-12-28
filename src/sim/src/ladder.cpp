@@ -388,6 +388,7 @@ void Simulation::ladder_step(Mover& m, Action& a) {
                 const float half_width = point->half_width > 0 ? point->half_width : kBridgeHalfWidth;
                 wait_for_routes();
                 grid_.install_bridge(start, end, half_width);
+                drop_bridge_decks();
                 const auto side = Vec3{start.y - end.y, end.x - start.x, 0} * (half_width / length);
                 const std::array deck{start + side, end + side, end - side, start - side};
                 if (!nav_mesh_.empty() && !nav_mesh_.set_area_terrain(deck, "Road")) nav_mesh_ = {};

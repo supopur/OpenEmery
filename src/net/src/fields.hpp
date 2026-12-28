@@ -296,10 +296,10 @@ template <class A> void fields(A& a, sim::event::Contact& e) {
     a(e.a, e.b);
 }
 template <class A> void fields(A& a, sim::event::VehicleImpact& e) {
-    a(e.vehicle, e.other, e.point, e.direction, e.delta_v);
+    a(e.vehicle, e.other, e.point, e.direction, e.delta_v, e.driving);
 }
 template <class A> void fields(A& a, sim::event::VehicleAtRest& e) {
-    a(e.vehicle, e.settled);
+    a(e.vehicle, e.settled, e.driving);
 }
 template <class A> void fields(A& a, sim::event::VehicleDebris& e) {
     a(e.vehicle, e.point, e.out, e.strength);

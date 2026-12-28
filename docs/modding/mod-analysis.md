@@ -1219,8 +1219,9 @@ void OnEvent(GameObject *Object, int Subscription, int User)
 - `ArrestFailed` (`GetObject()` = suspect, `GetOther()` = officer, `GetInt()` = `ARRESTFAIL_*` reason)
 - `GaveUp` (`GetObject()` = the person, `GetOther()` = who beat it, if anyone)
 - `VehicleImpact` (`GetObject()` = a vehicle with a body (`OEPhysics`) that was struck, `GetOther()` = the other vehicle, invalid for scenery;
-  `GetFloat()` = change of its speed in units per second, at least 60; `GetPoint()`, `GetDirection()`). At most one per vehicle and other in one tick.
-- `VehicleAtRest` (`GetObject()` = a vehicle the engine let go of, `GetInt()` = 1 if it came to rest, 0 if time ran out)
+  `GetFloat()` = change of its speed in units per second, at least 60; `GetPoint()`, `GetDirection()`; `GetText()` = `driving` if it was on its way by its own orders when it was drawn in (they are gone), else empty). At most one per vehicle and other in one tick.
+- `VehicleAtRest` (`GetObject()` = a vehicle the engine let go of, `GetInt()` = 1 if it came to rest, 0 if time ran out,
+  `GetText()` as in `VehicleImpact`). A car that was `driving` stays there without orders: give it new ones or remove it.
 - `ScenePhase` (`GetObject()` = vehicle, `GetText()` = scene, `GetInt()` = phase), `SceneDone` and `SceneCancelled` (`GetObject()` = vehicle,
   `GetText()` = scene), and `SceneEvent` (`GetObject()` = vehicle, `GetText()` = the `event` of a phase of `scenes.toml`, `GetInt()` = phase),
   raised at the end of that phase
@@ -2120,7 +2121,7 @@ units per second (62.5 units are a metre).
 | Function | What it does |
 |---|---|
 | `SetBody(v, length = 0, width = 0, height = 0, mass = 0, centreHeight = 0, crumpleEnds = 0, crumpleSides = 0)` | gives the vehicle a body and stops it. A value of 0 or less is worked out from the vehicle; mass is in kg; `crumpleEnds` (front and rear) and `crumpleSides` (0 to 45, at most a quarter of the length or width) are how far the bodywork gives way: pass the depth of the dents you will make, where you will make them, so that dented vehicles touch. `false` while it moves |
-| `Launch(v, speed)` | drives it straight ahead along its heading at constant speed (0 to 2500), ignoring roads and orders, until it is about to touch another body or something higher than a kerb; then both become rigid bodies with their speeds. Gives a default body if there is none |
+| `Launch(v, speed)` | drives it straight ahead along its heading at constant speed (0 to 2500), ignoring roads and orders, until it is about to touch another vehicle, parked or driving, or something higher than a kerb; then both become rigid bodies with their speeds. Gives a default body if there is none |
 | `SetGrip(v, along, across)` | how hard the tyres hold, units/s2 (default 640 and 1000; 0, 0: not at all); gives a default body if there is none |
 | `Release(v)` | back to ordinary driving now; `false` without a body |
 | `HasBody(v)` | it was given a body and not released |
@@ -2133,7 +2134,7 @@ units per second (62.5 units are a metre).
   an aircraft) gives `false` or zero.
 - A launched vehicle that meets nothing is let go after 10 s. A rigid body is let go when it and all moving bodies within 1000 units
   stood still for 0.75 s, or 12 s after it started.
-- Vehicles without a body are not touched. Orders to a moving vehicle are dropped; a trapped person travels with it.
+- Vehicles without a body are given one when they are struck, also traffic, unless it is touched gently. Streets on bridges are solid, with a rail at the edges. Orders to a moving vehicle are dropped; a trapped person travels with it.
 
 ### OEDamage: dents, doors and debris
 

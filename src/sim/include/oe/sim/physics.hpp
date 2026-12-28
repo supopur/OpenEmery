@@ -142,6 +142,9 @@ class PhysicsSystem {
     bool set_shape(World& world, const model::Heightfield& terrain, ObjectId id, const BodyShape& shape);
     // Adds fixed boxes; returns a handle for remove_static_boxes (0: none added). Bad boxes are skipped.
     std::uint32_t add_static_boxes(std::span<const StaticBox> boxes);
+    // A fixed surface of triangles (world units, three indices each, solid from the side they run
+    // counter-clockwise on). Returns a handle for remove_static_boxes (0: none added).
+    std::uint32_t add_static_mesh(std::span<const Vec3> points, std::span<const std::uint32_t> triangles);
     void remove_static_boxes(std::uint32_t handle);
 
     // One fixed step. Writes dynamic bodies back into `world`. `terrain` is the ground (flat at

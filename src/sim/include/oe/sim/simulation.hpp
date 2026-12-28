@@ -1264,11 +1264,20 @@ class Simulation {
     VehicleBody& register_vehicle_body(ObjectId id); // with a default body if it has none
     void release_vehicle_body(ObjectId id);          // back to ordinary driving, silently
     void update_vehicle_bodies(); // before the physics step: launched ones drive, hand over to bodies
-    // Gives a body to the parked vehicles a launched or rolling one is about to touch.
-    template <class Motion> void register_parked_ahead(float horizon, const Motion& motion);
+    // Gives a body to the vehicles, parked or driving, that a launched or rolling one is about to touch.
+    template <class Motion> void register_struck_ahead(float horizon, const Motion& motion);
     void take_vehicle_impacts();  // after it: blows, settling
     void make_body_dynamic(VehicleBody& body, Vec3 velocity);
     void add_body_scenery(VehicleBody& body);
+    void add_bridge_decks(); // once, before the first rigid body: the terrain has no bridges
+    struct BridgeDecks;
+    // Whether the square between the centres of four cells, from this one on, is deck.
+    bool deck_square(const BridgeDecks& decks, std::int64_t column, std::int64_t row) const;
+    // Height of the bridge deck that rigid bodies rest on, if there is one here.
+    std::optional<float> bridge_deck_at(float x, float y) const;
+    // What a body at `at` rests on: the deck, or the terrain for one that is under the bridge.
+    float body_ground(Vec3 at) const;
+    void drop_bridge_decks(); // the streets changed: made again for the next crash
     void apply_grip(const VehicleBody& body); // the tyres of a rigid body, for this tick
     void report_impact(const VehicleBody& body, const Impact& impact, float delta_v);
     void carry_enclosed();
@@ -1921,6 +1930,12 @@ class Simulation {
     };
     VehicleBodyRules body_rules_;
     std::vector<VehicleBody> bodies_;               // sorted by id
+    struct BridgeDecks {
+        std::uint32_t handle = 0;  // PhysicsSystem::add_static_mesh, 0: the map has no bridges
+        std::vector<float> top;    // per cell of the walk grid: the surface at its centre, NaN: none
+        std::vector<bool> raised;  // per cell: a street above the terrain
+    };
+    std::optional<BridgeDecks> bridge_decks_;
     std::map<std::uint32_t, SceneryBox> scenery_;   // by the obstacle's index in static_obstacles_
     std::vector<VehicleDents> dents_;               // sorted by id
     std::vector<model::SceneDef> scenes_;

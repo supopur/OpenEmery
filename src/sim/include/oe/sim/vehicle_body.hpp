@@ -22,11 +22,13 @@ struct VehicleImpact {
     ObjectId vehicle, other; // other: none for scenery
     Vec3 point, direction;
     float delta_v = 0; // how much the hit changed its velocity, world units per second
+    bool driving = false; // it was on its way by its own orders when it was drawn in
 };
 // The simulation let go of a vehicle it moved: it came to rest (`settled`) or time ran out.
 struct VehicleAtRest {
     ObjectId vehicle;
     bool settled = false;
+    bool driving = false; // as in VehicleImpact: its orders are gone
 };
 // Pieces flying off a vehicle (cmd::ThrowDebris): drawn once by every client.
 struct VehicleDebris {
@@ -62,10 +64,11 @@ struct VehicleBody {
     float centre_height = 0; // of the centre of mass above the bottom, world units
     Vec2 crumple{};          // the rigid body is this much smaller at each end (x) and side (y)
     float grip_along = 0, grip_across = 0; // of the tyres, world units per second squared
-    float speed = 0;                       // Launched
+    float speed = 0;                       // Launched; struck: how fast the other one came
     float seconds = 0;                     // in this state
     float still = 0;                       // Dynamic: seconds it has stood (almost) still
     bool hit = false;                      // Dynamic: it touched something
+    bool driving = false;                  // Dynamic: it was on its way by its own orders
     // Dynamic, before this tick's physics step: for delta_v and for where a blow landed.
     Vec3 velocity_before{};
     Vec3 position_before{};
@@ -103,6 +106,9 @@ struct VehicleBodyRules {
     float scenery_radius = 1900;  // units: obstacles this near a new body become solid
     float kerb = 25;              // units: lower obstacles are driven over
     float impact_delta_v = 60;    // units/s: softer blows are not reported
+    float struck_speed = 120;     // units/s: traffic met more gently than this keeps its orders
+    float rail_drop = 60;         // units: a bridge deck this far above what is beside it has a rail
+    float rail_height = 50;       // units
 };
 
 } // namespace oe::sim

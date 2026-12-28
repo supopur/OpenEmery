@@ -18,20 +18,23 @@ constexpr float kGripSeconds = 0.3f;  // tyres hold from this on even before a c
 constexpr float kParkedMargin = 500;  // beyond the indexed reach of a vehicle, for its footprint
 
 constexpr float kOnWheels = 0.6f;  // the up axis above this: the car is on its wheels
+constexpr float kUnderDeck = 100;  // lower than a bridge deck by more than this: under the bridge
 constexpr float kOffGround = 10;   // higher above the ground than this: no tyres touch it
 
 Vec3 velocity_of(const Mover& m, float speed) {
     return {std::cos(m.heading) * speed, std::sin(m.heading) * speed, 0};
 }
 
-// A ground vehicle that simply stands there: what a launched or rolling one can shove.
-bool stands_parked(const World& world, const Mover& m) {
-    if (!m.ground_vehicle() || !m.collides || m.airborne || m.loaded_on || m.speed != 0 ||
-        world.kind(m.slot) != ObjectKind::Vehicle ||
-        (world.flags(m.slot) & (kHidden | kUnplaced | kAirborne | kInVehicle | kInHouse))) {
-        return false;
-    }
-    return std::ranges::none_of(m.actions, [](const Action& a) {
+// A ground vehicle on the road: what a launched or rolling one can shove.
+bool can_be_struck(const World& world, const Mover& m) {
+    return m.ground_vehicle() && m.collides && !m.airborne && !m.loaded_on &&
+           world.kind(m.slot) == ObjectKind::Vehicle &&
+           !(world.flags(m.slot) & (kHidden | kUnplaced | kAirborne | kInVehicle | kInHouse));
+}
+
+// On its way by its own orders, also while it waits at a light; else it is parked.
+bool on_its_way(const Mover& m) {
+    return m.speed != 0 || std::ranges::any_of(m.actions, [](const Action& a) {
         using T = Action::Type;
         return a.type == T::Move || a.type == T::FollowPath || a.type == T::Flee || a.type == T::Fly ||
                a.type == T::MoveWithHose || a.type == T::ReturnToBase || a.type == T::DeleteOwner ||
@@ -210,6 +213,7 @@ const char* Simulation::launch_vehicle(const cmd::LaunchVehicle& c) {
     Mover& m = *world_.mover(c.object);
     m.speed = c.speed;
     m.slide = 0;
+    add_bridge_decks();
     VehicleBody& body = register_vehicle_body(c.object);
     body.state = VehicleBodyState::Launched;
     body.speed = c.speed;
@@ -254,6 +258,8 @@ void Simulation::release_vehicle_body(ObjectId id) {
 }
 
 void Simulation::make_body_dynamic(VehicleBody& body, Vec3 velocity) {
+    add_bridge_decks();
+    body.driving = body.state == VehicleBodyState::Registered && on_its_way(*world_.mover(body.id));
     apply(CommandMessage{kSystemPlayer, cmd::ClearActions{body.id}});
     world_.mover(body.id)->speed = 0;
     physics_.set(world_, terrain_, body.id, PhysicsValue::Enabled, 1, {});
@@ -267,6 +273,186 @@ void Simulation::make_body_dynamic(VehicleBody& body, Vec3 velocity) {
     body.seconds = 0;
     body.still = 0;
     body.hit = false;
+}
+
+void Simulation::drop_bridge_decks() {
+    if (bridge_decks_ && bridge_decks_->handle != 0) {
+        physics_.remove_static_boxes(bridge_decks_->handle);
+    }
+    bridge_decks_.reset();
+}
+
+bool Simulation::deck_square(const BridgeDecks& decks, std::int64_t c, std::int64_t r) const {
+    const std::int64_t w = grid_.width(), h = grid_.height();
+    if (c < 0 || r < 0 || c + 1 >= w || r + 1 >= h) {
+        return false;
+    }
+    const auto a = static_cast<std::size_t>(r * w + c), up = a + static_cast<std::size_t>(w);
+    const std::array<std::size_t, 4> corners{a, a + 1, up + 1, up};
+    return std::ranges::any_of(corners, [&](std::size_t k) { return decks.raised[k]; }) &&
+           std::ranges::none_of(corners, [&](std::size_t k) { return std::isnan(decks.top[k]); });
+}
+
+std::optional<float> Simulation::bridge_deck_at(float x, float y) const {
+    if (!bridge_decks_ || bridge_decks_->handle == 0) {
+        return std::nullopt;
+    }
+    const float fx = (x - grid_.origin().x) / grid_.cell_size() - 0.5f;
+    const float fy = (y - grid_.origin().y) / grid_.cell_size() - 0.5f;
+    if (!(fx >= 0 && fy >= 0 && fx < static_cast<float>(grid_.width()) && fy < static_cast<float>(grid_.height()))) {
+        return std::nullopt;
+    }
+    const auto c = static_cast<std::int64_t>(fx), r = static_cast<std::int64_t>(fy);
+    if (!deck_square(*bridge_decks_, c, r)) {
+        return std::nullopt;
+    }
+    const float u = fx - static_cast<float>(c), v = fy - static_cast<float>(r);
+    const auto a = static_cast<std::size_t>(r * std::int64_t{grid_.width()} + c), up = a + grid_.width();
+    const std::vector<float>& top = bridge_decks_->top;
+    return (top[a] * (1 - u) + top[a + 1] * u) * (1 - v) + (top[up] * (1 - u) + top[up + 1] * u) * v;
+}
+
+float Simulation::body_ground(Vec3 at) const {
+    const float ground = bridge_deck_at(at.x, at.y).value_or(ground_height(at.x, at.y));
+    return ground - at.z > kUnderDeck ? terrain_height(at.x, at.y) : ground;
+}
+
+// The physics' ground is the bare terrain. Where a street runs above it, its deck becomes a surface
+// between the centres of the grid's cells, one cell wider than the street, with a rail along every
+// edge that has a drop beside it. Maps draw some streets a little under the bridge one sees and the
+// paths of the traffic on it: the deck is as high as the nearest path.
+void Simulation::add_bridge_decks() {
+    if (bridge_decks_) {
+        return;
+    }
+    BridgeDecks& decks = bridge_decks_.emplace();
+    const std::uint32_t w = grid_.width(), h = grid_.height();
+    if (grid_.empty() || w < 2 || h < 2 || terrain_.width < 2) {
+        return;
+    }
+    constexpr std::uint32_t kNone = std::numeric_limits<std::uint32_t>::max();
+    constexpr float kNo = std::numeric_limits<float>::quiet_NaN();
+    std::vector<float>& top = decks.top;
+    top.assign(std::size_t{w} * h, kNo);
+    decks.raised.assign(top.size(), false);
+    std::vector<std::uint32_t> raised;
+    for (std::uint32_t cell = 0; cell < w * h; ++cell) {
+        const Vec3 at = grid_.cell_center(cell);
+        if (!grid_.deck_height(at.x, at.y)) {
+            continue;
+        }
+        top[cell] = ground_height(at.x, at.y);
+        if (top[cell] > terrain_height(at.x, at.y) + 1) {
+            raised.push_back(cell);
+            decks.raised[cell] = true;
+        }
+    }
+    if (raised.empty()) {
+        return;
+    }
+    constexpr float kPathAbove = 40; // units: a path higher than this over the street is another road
+    std::vector<float> lift(top.size(), kNo);
+    std::vector<std::uint32_t> spread;
+    for (const MapPath& path : paths_) {
+        for (std::size_t i = 0; i + 1 < path.points.size(); ++i) {
+            const Vec3 a = path.points[i], b = path.points[i + 1];
+            const float length = distance_xy(a, b);
+            if (!(length < 100000)) {
+                continue;
+            }
+            const int steps = 1 + static_cast<int>(length / (grid_.cell_size() * 0.5f));
+            for (int k = 0; k <= steps; ++k) {
+                const Vec3 p = a + (b - a) * (static_cast<float>(k) / static_cast<float>(steps));
+                const auto cell = grid_.cell_at(p.x, p.y);
+                if (!cell || !decks.raised[*cell]) {
+                    continue;
+                }
+                const float above = p.z - top[*cell];
+                if (above < 0 || above > kPathAbove) {
+                    continue;
+                }
+                if (std::isnan(lift[*cell])) {
+                    spread.push_back(*cell);
+                    lift[*cell] = above;
+                } else {
+                    lift[*cell] = std::max(lift[*cell], above);
+                }
+            }
+        }
+    }
+    // One cell more on every side: pavements are often outside the street.
+    std::vector<std::pair<std::uint32_t, float>> beside;
+    const auto around = [&](std::uint32_t cell, const auto& fn) {
+        const std::uint32_t c = cell % w, r = cell / w;
+        for (std::uint32_t y = r > 0 ? r - 1 : 0; y <= std::min(r + 1, h - 1); ++y) {
+            for (std::uint32_t x = c > 0 ? c - 1 : 0; x <= std::min(c + 1, w - 1); ++x) {
+                fn(y * w + x);
+            }
+        }
+    };
+    for (std::size_t i = 0; i < spread.size(); ++i) { // from the paths over the rest of the deck
+        const float above = lift[spread[i]];
+        around(spread[i], [&](std::uint32_t n) {
+            if (decks.raised[n] && std::isnan(lift[n])) {
+                lift[n] = above;
+                spread.push_back(n);
+            }
+        });
+    }
+    for (const std::uint32_t cell : spread) {
+        top[cell] += lift[cell];
+    }
+    for (const std::uint32_t cell : raised) {
+        around(cell, [&](std::uint32_t n) {
+            const Vec3 at = grid_.cell_center(n);
+            if (std::isnan(top[n])) {
+                beside.emplace_back(n, std::max(top[cell], terrain_height(at.x, at.y)));
+            }
+        });
+    }
+    for (const auto& [cell, z] : beside) {
+        top[cell] = std::isnan(top[cell]) ? z : std::max(top[cell], z);
+    }
+    std::vector<Vec3> points;
+    std::vector<std::uint32_t> triangles, index(top.size(), kNone);
+    const auto point = [&](std::uint32_t cell) {
+        if (index[cell] == kNone) {
+            Vec3 p = grid_.cell_center(cell);
+            p.z = top[cell];
+            index[cell] = static_cast<std::uint32_t>(points.size());
+            points.push_back(p);
+        }
+        return index[cell];
+    };
+    const auto solid = [&](std::int64_t c, std::int64_t r) { return deck_square(decks, c, r); };
+    // From `a` to `b` with the deck on the left; solid from the deck's side.
+    const auto rail = [&](std::uint32_t a, std::uint32_t b) {
+        const Vec3 pa = grid_.cell_center(a), pb = grid_.cell_center(b);
+        if (top[a] - terrain_height(pa.x, pa.y) < body_rules_.rail_drop ||
+            top[b] - terrain_height(pb.x, pb.y) < body_rules_.rail_drop) {
+            return;
+        }
+        const std::uint32_t low_a = point(a), low_b = point(b);
+        const auto high = static_cast<std::uint32_t>(points.size());
+        points.push_back({pa.x, pa.y, top[a] + body_rules_.rail_height});
+        points.push_back({pb.x, pb.y, top[b] + body_rules_.rail_height});
+        triangles.insert(triangles.end(), {low_b, low_a, high, low_b, high, high + 1});
+    };
+    for (std::uint32_t r = 0; r + 1 < h; ++r) {
+        for (std::uint32_t c = 0; c + 1 < w; ++c) {
+            if (!solid(c, r)) {
+                continue;
+            }
+            const std::uint32_t a = r * w + c, b = a + 1, d = a + w, e = d + 1;
+            const std::uint32_t pa = point(a), pb = point(b), pd = point(d), pe = point(e);
+            triangles.insert(triangles.end(), {pa, pb, pe, pa, pe, pd});
+            if (!solid(c, std::int64_t{r} - 1)) rail(a, b);
+            if (!solid(std::int64_t{c} + 1, r)) rail(b, e);
+            if (!solid(c, std::int64_t{r} + 1)) rail(e, d);
+            if (!solid(std::int64_t{c} - 1, r)) rail(d, a);
+        }
+    }
+    decks.handle = physics_.add_static_mesh(points, triangles);
 }
 
 // Makes the scenery around a new body solid. A box is shared by all bodies near it and removed
@@ -324,7 +510,7 @@ void Simulation::apply_grip(const VehicleBody& body) {
     const bool upright = rotation.m[2][2] > kOnWheels;
     physics_.set(world_, terrain_, body.id, PhysicsValue::Friction,
                  upright ? body_rules_.friction : body_rules_.roof_friction, {});
-    if (!upright || at.z - ground_height(at.x, at.y) > kOffGround ||
+    if (!upright || at.z - body_ground(at) > kOffGround ||
         (body.grip_along <= 0 && body.grip_across <= 0)) {
         return;
     }
@@ -365,9 +551,10 @@ void Simulation::carry_enclosed() {
     }
 }
 
-// Standing vehicles are solid even without a body: those a launched or rolling one is about to
-// touch get the default one, and are handed over with it.
-template <class Motion> void Simulation::register_parked_ahead(float horizon, const Motion& motion) {
+// Vehicles are solid even without a body: those a launched or rolling one is about to touch get the
+// default one, and are handed over with it. The bodywork of a struck one gives way where it is struck
+// as far as that of the other, less if they meet more slowly than that one was sent off.
+template <class Motion> void Simulation::register_struck_ahead(float horizon, const Motion& motion) {
     std::vector<ObjectId> near;
     for (const VehicleBody& body : bodies_) {
         if (body.state == VehicleBodyState::Registered) {
@@ -388,25 +575,41 @@ template <class Motion> void Simulation::register_parked_ahead(float horizon, co
     std::vector<VehicleBody> struck;
     for (const ObjectId id : near) {
         const Mover* m = world_.mover(id);
-        if (!m || has_vehicle_body(id) || !stands_parked(world_, *m)) {
+        if (!m || has_vehicle_body(id) || !can_be_struck(world_, *m)) {
             continue;
         }
-        VehicleBody parked = make_vehicle_body(*m, cmd::SetVehicleBody{id});
-        const Vec3 at = world_.position(m->slot);
-        const bool reached = std::ranges::any_of(bodies_, [&](const VehicleBody& body) {
+        VehicleBody met = make_vehicle_body(*m, cmd::SetVehicleBody{id});
+        const bool driving = on_its_way(*m);
+        const Vec3 at = world_.position(m->slot), own = velocity_of(*m, m->speed);
+        const auto by = std::ranges::find_if(bodies_, [&](const VehicleBody& body) {
             if (body.state == VehicleBodyState::Registered) {
                 return false;
             }
             const Mover& other = *world_.mover(body.id);
             const Vec3 from = world_.position(other.slot), velocity = motion(body);
-            return about_to_touch(
-                horizon,
-                [&](float t) { return footprint(world_, other, from + velocity * t, body.half.z * 2); },
-                [&](float) { return footprint(world_, *m, at, parked.half.z * 2); });
+            const auto theirs = [&](float t) {
+                return footprint(world_, other, from + velocity * t, body.half.z * 2);
+            };
+            const auto its = [&](float t) { return footprint(world_, *m, at + own * t, met.half.z * 2); };
+            // Traffic that is touched gently drives on; nor is it torn out of a car set down on it.
+            if (driving && (length_xy(velocity - own) < body_rules_.struck_speed || about_to_touch(0, theirs, its))) {
+                return false;
+            }
+            return about_to_touch(horizon, theirs, its);
         });
-        if (reached) {
-            struck.push_back(std::move(parked));
+        if (by == bodies_.end()) {
+            continue;
         }
+        met.speed = length_xy(motion(*by) - own);
+        const float share = by->speed > 0 ? std::min(1.0f, met.speed / by->speed) : 1.0f;
+        const float give = std::max(by->crumple.x, by->crumple.y) * share;
+        const Vec3 side = to_local(world_.rotation(m->slot), world_.position(world_.slot(by->id)) - at);
+        if (std::abs(side.x) * met.half.y > std::abs(side.y) * met.half.x) {
+            met.crumple.x = std::min(give, 0.5f * met.half.x);
+        } else {
+            met.crumple.y = std::min(give, 0.5f * met.half.y);
+        }
+        struck.push_back(std::move(met));
     }
     for (VehicleBody& body : struck) {
         const auto it = std::ranges::lower_bound(bodies_, body.id, {}, &VehicleBody::id);
@@ -432,7 +635,7 @@ void Simulation::update_vehicle_bodies() {
     }
     for (const ObjectId id : expired) {
         release_vehicle_body(id);
-        events_.push_back(event::VehicleAtRest{id, false});
+        events_.push_back(event::VehicleAtRest{id, false, false});
     }
     if (std::ranges::none_of(bodies_, [](const VehicleBody& b) { return b.state != VehicleBodyState::Registered; })) {
         return;
@@ -454,7 +657,7 @@ void Simulation::update_vehicle_bodies() {
         physics_.linear_velocity(body.id, v);
         return v;
     };
-    register_parked_ahead(horizon, motion);
+    register_struck_ahead(horizon, motion);
 
     // Who is about to touch what, from where everybody is now.
     const std::size_t count = bodies_.size();
@@ -521,8 +724,16 @@ void Simulation::update_vehicle_bodies() {
             Mover& m = *world_.mover(body.id);
             m.speed = body.speed;
             if (m.speed != 0) {
-                set_on_ground(m, at[i] + velocity_of(m, m.speed) * dt_, m.heading,
-                              std::numeric_limits<float>::quiet_NaN(), 0);
+                const Vec3 to = at[i] + velocity_of(m, m.speed) * dt_;
+                const Vec3 ahead = velocity_of(m, body.half.x);
+                const float ground = body_ground(to);
+                // The wheels find the height by themselves, but neither the deck nor what is under it.
+                float road = std::numeric_limits<float>::quiet_NaN(), slope = 0;
+                if (bridge_deck_at(to.x, to.y) || ground_height(to.x, to.y) - ground > kUnderDeck) {
+                    road = ground;
+                    slope = (body_ground(to + ahead) - ground) / body.half.x;
+                }
+                set_on_ground(m, to, m.heading, road, slope);
             }
             body.seconds += dt_;
         } else if (body.state == VehicleBodyState::Dynamic) {
@@ -571,7 +782,7 @@ void Simulation::report_impact(const VehicleBody& body, const Impact& impact, fl
     const std::uint32_t slot = world_.slot(body.id);
     const Mat3 rotation = world_.rotation(slot);
     events_.push_back(event::VehicleImpact{body.id, other, world_.position(slot) + to_world(rotation, point),
-                                           to_world(rotation, direction), delta_v});
+                                           to_world(rotation, direction), delta_v, body.driving});
 }
 
 void Simulation::take_vehicle_impacts() {
@@ -613,13 +824,13 @@ void Simulation::take_vehicle_impacts() {
     carry_enclosed();
 
     // Bodies close together are let go together.
-    std::vector<std::pair<ObjectId, bool>> done;
+    std::vector<event::VehicleAtRest> done;
     for (const VehicleBody& body : bodies_) {
         if (body.state != VehicleBodyState::Dynamic) {
             continue;
         }
         if (body.seconds >= body_rules_.dynamic_timeout) {
-            done.emplace_back(body.id, false);
+            done.push_back({body.id, false, body.driving});
             continue;
         }
         const Vec3 here = world_.position(world_.slot(body.id));
@@ -628,12 +839,12 @@ void Simulation::take_vehicle_impacts() {
                    distance_xy(here, world_.position(world_.slot(b.id))) > body_rules_.together;
         });
         if (all_stand) {
-            done.emplace_back(body.id, true);
+            done.push_back({body.id, true, body.driving});
         }
     }
-    for (const auto& [id, settled] : done) {
-        release_vehicle_body(id);
-        events_.push_back(event::VehicleAtRest{id, settled});
+    for (const event::VehicleAtRest& rest : done) {
+        release_vehicle_body(rest.vehicle);
+        events_.push_back(rest);
     }
 }
 

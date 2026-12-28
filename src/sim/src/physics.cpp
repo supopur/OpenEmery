@@ -17,6 +17,7 @@
 #include <Jolt/Physics/Collision/ContactListener.h>
 #include <Jolt/Physics/Collision/Shape/BoxShape.h>
 #include <Jolt/Physics/Collision/Shape/HeightFieldShape.h>
+#include <Jolt/Physics/Collision/Shape/MeshShape.h>
 #include <Jolt/Physics/Collision/Shape/OffsetCenterOfMassShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/PhysicsSystem.h>
@@ -646,6 +647,44 @@ std::uint32_t PhysicsSystem::add_static_boxes(std::span<const StaticBox> boxes) 
     }
     const std::uint32_t handle = impl_->next_static++;
     impl_->static_boxes.emplace(handle, std::move(added));
+    return handle;
+}
+
+std::uint32_t PhysicsSystem::add_static_mesh(std::span<const Vec3> points,
+                                             std::span<const std::uint32_t> triangles) {
+    if (triangles.size() < 3 || !std::ranges::all_of(points, [](Vec3 p) { return finite(p); }) ||
+        !std::ranges::all_of(triangles, [&](std::uint32_t i) { return i < points.size(); })) {
+        return 0;
+    }
+    if (!impl_) {
+        ensure_runtime();
+        impl_ = std::make_unique<Impl>();
+    }
+    JPH::VertexList vertices;
+    vertices.reserve(points.size());
+    for (const Vec3& p : points) {
+        vertices.push_back(JPH::Float3(p.x * kToJolt, p.y * kToJolt, p.z * kToJolt));
+    }
+    JPH::IndexedTriangleList faces;
+    faces.reserve(triangles.size() / 3);
+    for (std::size_t i = 0; i + 2 < triangles.size(); i += 3) {
+        faces.push_back(JPH::IndexedTriangle(triangles[i], triangles[i + 1], triangles[i + 2], 0));
+    }
+    JPH::MeshShapeSettings mesh(std::move(vertices), std::move(faces));
+    const auto shape = mesh.Create();
+    if (!shape.IsValid()) {
+        return 0;
+    }
+    JPH::BodyCreationSettings bcs(shape.Get(), JPH::RVec3::sZero(), JPH::Quat::sIdentity(),
+                                  JPH::EMotionType::Static, kGround);
+    bcs.mFriction = 0.8f; // as the ground
+    bcs.mRestitution = 0.1f;
+    const JPH::BodyID body = impl_->system.GetBodyInterface().CreateAndAddBody(bcs, JPH::EActivation::DontActivate);
+    if (body.IsInvalid()) {
+        return 0;
+    }
+    const std::uint32_t handle = impl_->next_static++;
+    impl_->static_boxes.emplace(handle, std::vector<JPH::BodyID>{body});
     return handle;
 }
 

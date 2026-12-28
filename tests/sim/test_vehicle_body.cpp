@@ -250,17 +250,133 @@ TEST_CASE("vehicle body: a launched car shoves a parked one nobody registered") 
     CHECK_FALSE(sim.has_vehicle_body(b));
 }
 
-TEST_CASE("vehicle body: moving traffic is not touched") {
+TEST_CASE("vehicle body: driving traffic is struck and loses its orders") {
     Simulation sim{body_setup()};
     const ObjectId a = spawn_car(sim, {-600, 0, 0}, 0);
     const ObjectId b = spawn_car(sim, {0, 0, 0}, 0);
     sim.execute(cmd::MoveTo{b, {1800, 0, 0}});
-    sim.execute(cmd::LaunchVehicle{a, 868});
+    sim.execute(cmd::LaunchVehicle{a, 1400});
     Seen seen;
-    seen.run(sim, 1.5f);
+    seen.run(sim, 20);
+    REQUIRE(seen.struck(a));
+    REQUIRE(seen.struck(b));
+    CHECK(std::ranges::all_of(seen.impacts, [&](const auto& i) { return i.driving == (i.vehicle == b); }));
+    CHECK(std::ranges::any_of(seen.rests, [&](const auto& r) { return r.vehicle == b && r.settled && r.driving; }));
+    CHECK(sim.world().mover(b)->actions.empty());
+    CHECK(pos(sim, a).x < pos(sim, b).x);
+    CHECK(pos(sim, b).x < 1700); // it did not drive on
+}
+
+TEST_CASE("vehicle body: traffic met gently drives on") {
+    Simulation sim{body_setup()};
+    const ObjectId a = spawn_car(sim, {-200, 0, 0}, 0);
+    const ObjectId b = spawn_car(sim, {0, 0, 0}, 0);
+    sim.execute(cmd::MoveTo{b, {1800, 0, 0}});
+    sim.execute(cmd::LaunchVehicle{a, 60});
+    Seen seen;
+    seen.run(sim, 3);
     CHECK_FALSE(sim.has_vehicle_body(b));
-    CHECK(pos(sim, a).x > pos(sim, b).x);
     CHECK(seen.impacts.empty());
+    CHECK_FALSE(sim.world().mover(b)->actions.empty());
+}
+
+TEST_CASE("vehicle body: a struck car gives way where it is struck") {
+    const auto apart = [](float give) {
+        Simulation sim{body_setup()};
+        const ObjectId a = spawn_car(sim, {-600, 0, 0}, 0);
+        const ObjectId b = spawn_car(sim, {0, 0, 0}, 0);
+        cmd::SetVehicleBody size{a};
+        size.crumple_ends = give;
+        sim.execute(size);
+        sim.execute(cmd::LaunchVehicle{a, 1400});
+        Seen seen;
+        float nearest = 1e9f;
+        for (int i = 0; i < 40; ++i) {
+            seen.tick(sim);
+            nearest = std::min(nearest, ground_distance(pos(sim, a), pos(sim, b)));
+        }
+        CHECK(seen.struck(b));
+        return nearest;
+    };
+    // Both ends give way, not only that of the launched car.
+    CHECK(apart(40) < apart(0) - 60);
+}
+
+namespace {
+// A street that climbs to a bridge 300 units above flat ground, along X.
+model::Map bridge_map() {
+    model::Map map = test::flat_map();
+    test::add_street(map, {{-1900, 0, 0}, {-1100, 0, 300}, {1100, 0, 300}, {1900, 0, 0}}, 150, "bridge");
+    return map;
+}
+} // namespace
+
+TEST_CASE("vehicle body: cars slide on a bridge deck, not through it") {
+    Simulation sim{bridge_map(), body_setup()};
+    REQUIRE(sim.ground_height(0, 0) == doctest::Approx(300));
+    const ObjectId a = spawn_car(sim, {-900, 0, 300}, 0);
+    const ObjectId b = spawn_car(sim, {-200, 20, 300}, 0);
+    sim.execute(cmd::LaunchVehicle{a, 1200});
+    Seen seen;
+    float lowest = 1e9f;
+    for (int i = 0; i < 200; ++i) {
+        seen.tick(sim);
+        lowest = std::min({lowest, pos(sim, a).z, pos(sim, b).z});
+    }
+    CHECK(seen.struck(b));
+    CHECK(seen.settled(a));
+    CHECK(seen.settled(b));
+    CHECK(lowest > 290);
+}
+
+TEST_CASE("vehicle body: a crash under a bridge stays under it") {
+    Simulation sim{bridge_map(), body_setup()};
+    const ObjectId a = spawn_car(sim, {0, -700, 0}, kHalfTurn / 2);
+    const ObjectId b = spawn_car(sim, {0, 20, 0}, kHalfTurn / 2);
+    sim.execute(cmd::SetPosition{b, {0, 20, 0}});
+    REQUIRE(pos(sim, b).z < 10);
+    sim.execute(cmd::LaunchVehicle{a, 1200});
+    Seen seen;
+    float highest = 0;
+    for (int i = 0; i < 200; ++i) {
+        seen.tick(sim);
+        highest = std::max({highest, pos(sim, a).z, pos(sim, b).z});
+    }
+    CHECK(seen.struck(b));
+    CHECK(highest < 60);
+}
+
+TEST_CASE("vehicle body: a bridge deck is as high as the traffic's path on it") {
+    model::Map map = bridge_map();
+    auto& path = map.entities.emplace_back();
+    path.kind = model::MapEntityKind::Path;
+    path.name = "over";
+    path.points = {{-1000, 0, 318}, {1000, 0, 318}};
+    Simulation sim{map, body_setup()};
+    const ObjectId a = spawn_car(sim, {-700, 0, 318}, 0);
+    const ObjectId b = spawn_car(sim, {-100, 0, 318}, 0);
+    sim.execute(cmd::LaunchVehicle{a, 1000});
+    Seen seen;
+    seen.run(sim, 10);
+    CHECK(seen.struck(b));
+    CHECK(pos(sim, a).z == doctest::Approx(318).epsilon(0.02));
+    CHECK(pos(sim, b).z == doctest::Approx(318).epsilon(0.02));
+}
+
+TEST_CASE("vehicle body: a bridge has a rail") {
+    Simulation sim{bridge_map(), body_setup()};
+    const ObjectId a = spawn_car(sim, {0, -110, 300}, kHalfTurn / 2);
+    const ObjectId b = spawn_car(sim, {0, 60, 300}, 0);
+    sim.execute(cmd::SetVehicleGrip{b, 0, 0}); // nothing but the rail stops it
+    sim.execute(cmd::LaunchVehicle{a, 1400});
+    Seen seen;
+    float lowest = 1e9f;
+    for (int i = 0; i < 260; ++i) {
+        seen.tick(sim);
+        lowest = std::min(lowest, pos(sim, b).z);
+    }
+    CHECK(seen.struck(b));
+    CHECK(lowest > 280);
 }
 
 TEST_CASE("vehicle body: a second crash hits a released wreck") {

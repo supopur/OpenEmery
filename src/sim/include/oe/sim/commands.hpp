@@ -1160,9 +1160,8 @@ struct SetVehicleBody {
     float crumple_ends = 0, crumple_sides = 0;
 };
 // Drives straight along its heading, on the ground, at constant speed (0 to 2500), ignoring roads
-// and orders, until it is about to touch another body, a standing vehicle (which is then given a
-// body and shoved) or something higher than a kerb. Moving traffic is ignored. It gets a default
-// body if it has none.
+// and orders, until it is about to touch another vehicle (which is then given a body, whether it
+// stands or drives) or something higher than a kerb. It gets a default body if it has none.
 struct LaunchVehicle {
     ObjectId object;
     float speed = 0;
