@@ -471,7 +471,7 @@ bool wait_setup(Game& game, drivers::Renderer& gpu,
             break;
         }
         ui.begin();
-        if (game.files.exists("base:UI/Game/Loading/bg_multiplayer.dds"))
+        if (game.files.exists("mod:UI/Game/Loading/bg_multiplayer.dds"))
             ui.image("Loading/bg_multiplayer");
         else
             ui.image("Loading/bg_freeplay");

@@ -933,3 +933,38 @@ TEST_CASE("persons: animal damage drains maximum life and spends one update in c
     sim.tick();
     CHECK(count_events<event::PersonDied>(sim, deer) == 0);
 }
+
+TEST_CASE("persons: getting out never leaves a person inside a vehicle") {
+    SimSetup setup = person_setup();
+    model::UnitPrototype van = setup.units["rtw.e4p"];
+    // The door lies well inside the body: the usual 60 units outward do not clear it.
+    van.doors = {{{80, -10, 60}, model::DoorUse::Person, false}};
+    setup.units["van.e4p"] = van;
+    setup.vehicle_sizes["van.e4p"] = {300, 200};
+    const model::Map map = test::flat_map();
+    Simulation sim(setup);
+    sim.load(map);
+    const ObjectId car = spawn(sim, ObjectKind::Vehicle, "van.e4p", {0, 0, 0});
+    std::vector<ObjectId> cars = {car};
+    bool neighbour = false;
+    SUBCASE("on its own") {}
+    SUBCASE("with a vehicle parked close by the door") {
+        neighbour = true;
+    }
+    const ObjectId doctor = spawn(sim, ObjectKind::Person, "doctor.e4p", {80, -200, 0});
+    sim.execute(cmd::EnterVehicle{doctor, car});
+    run(sim, 10);
+    REQUIRE(sim.world().mover(doctor)->vehicle == car);
+    if (neighbour) {
+        cars.push_back(spawn(sim, ObjectKind::Vehicle, "van.e4p", {0, -230, 0}));
+    }
+    sim.execute(cmd::LeaveVehicle{doctor});
+    run(sim, 1);
+    REQUIRE_FALSE(sim.world().mover(doctor)->vehicle);
+    const Vec3 at = pos(sim, doctor);
+    for (const ObjectId id : cars) {
+        const Vec3 c = pos(sim, id);
+        const bool inside = std::abs(at.x - c.x) < 150 && std::abs(at.y - c.y) < 100;
+        CHECK_FALSE(inside);
+    }
+}

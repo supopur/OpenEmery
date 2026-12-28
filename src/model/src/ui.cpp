@@ -118,6 +118,23 @@ std::string UnitCatalog::portrait_image(std::string_view prototype) const {
     return u->portraits.front().second;
 }
 
+std::array<std::string, 3> UnitCatalog::seat_images(std::string_view prototype) const {
+    std::string variant;
+    const UnitEntry* u = for_prototype(prototype, &variant);
+    if (!u) {
+        return {};
+    }
+    if (u->seat_images.empty()) {
+        return u->icon_images;
+    }
+    for (const auto& [v, images] : u->seat_images) {
+        if (equal_ci(v, variant)) {
+            return images;
+        }
+    }
+    return u->seat_images.front().second;
+}
+
 const EquipmentEntry* UnitCatalog::find_equipment(std::string_view id) const {
     for (const auto& e : equipment) {
         if (equal_ci(e.id, id)) {

@@ -276,6 +276,12 @@ UiState Panel::state_of(int i, bool hovered, bool held) const {
 
 Panel::Look Panel::look(const Node& n, UiState state, const std::string* image_override) const {
     Look out;
+    // A button that says nothing about alignment centres its text (the navigator's group
+    // numbers in the original); other elements start at the top left.
+    if (n.element->kind == UiKind::Button || n.element->kind == UiKind::ToggleButton) {
+        out.halign = model::UiHAlign::Center;
+        out.valign = model::UiVAlign::Center;
+    }
     auto apply = [&out](const model::UiLook& l) {
         if (l.image) {
             out.image = &*l.image;

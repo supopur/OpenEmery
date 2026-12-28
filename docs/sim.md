@@ -775,6 +775,8 @@ built, at `Spawn` and for traffic people:
   on a nearby road. It runs Lift and EnterVehicle, presses `VcmdToHospital` and
   checks arrival, handoff and reboarding. The return must reach a station bay
   with an empty queue or begin the mod's patrol route when directed to patrol.
+  Whoever gets out stands clear of every vehicle's footprint: a door set into the body is moved
+  out to the nearest side, and if a neighbour is in the way the other side is tried.
   Stretcher teams and people in a transport place get in and out at the
   vehicle's rear (`Special`) door where it has one (`uses_rear_door`; **likely**: BFERF's `entercar`
   and `emptycar` send its teams to the rear point `POS_G2`).

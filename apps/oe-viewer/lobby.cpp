@@ -1,6 +1,7 @@
 #include "oe/codec/image/dds.hpp"
 #include "oe/codec/image/image.hpp"
 #include "oe/core/text.hpp"
+#include "loading_art.hpp"
 #include "session.hpp"
 #include "sim_view.hpp"
 
@@ -56,12 +57,15 @@ class NativeLoadingArt {
             if (!pic.id)
                 return;
             if (file.starts_with("Loading/bg_")) {
-                draw->AddImage(pic.id, {}, size, {}, {1.f, 0.75f}, IM_COL32(110, 110, 110, 255));
+                // The scene behind the PDA, once, over the whole window.
+                const auto [uv0, uv1] = loading_backdrop_uv(size);
+                draw->AddImage(pic.id, {}, size, uv0, uv1);
+                return;
             }
             const ImVec2 uv{std::min(1.f, w / pic.w), std::min(1.f, h / pic.h)};
             draw->AddImage(pic.id, pt(x, y), pt(x + w, y + h), {}, uv);
         };
-        if (vfs_.exists("base:UI/Game/Loading/bg_multiplayer.dds"))
+        if (vfs_.exists("mod:UI/Game/Loading/bg_multiplayer.dds"))
             draw_image("Loading/bg_multiplayer", 0, 0, 1024, 768);
         else
             draw_image("Loading/bg_freeplay", 0, 0, 1024, 768);
@@ -192,7 +196,8 @@ class NativeLoadingArt {
         auto [it, added] = images_.try_emplace(file);
         if (!added)
             return it->second;
-        auto data = vfs_.read("base:UI/Game/" + file + ".dds");
+        auto data = vfs_.read((file.starts_with("Loading/") ? "mod:UI/Game/" : "base:UI/Game/") +
+                              file + ".dds");
         if (!data)
             return it->second;
         auto tex = codec::image::read_dds(*data);

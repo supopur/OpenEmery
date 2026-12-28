@@ -4185,9 +4185,23 @@ bool Simulation::start_action(Mover& m, Action& a) {
         }
         const Vec3 vp = world_.position(v->slot);
         Vec3 door = vehicle_door(*v, vp, uses_rear_door(m));
+        constexpr float kBodyGap = 20; // a person's centre stays this far off a vehicle
+        const auto in_body = [&](const Mover& o, Vec3 spot) {
+            const Vec3 op = world_.position(o.slot);
+            const float cos_h = std::cos(o.heading), sin_h = std::sin(o.heading);
+            const float local_x = (spot.x - op.x) * cos_h + (spot.y - op.y) * sin_h;
+            const float local_y = -(spot.x - op.x) * sin_h + (spot.y - op.y) * cos_h;
+            return std::abs(op.z - spot.z) <= 300 && std::abs(local_x) < o.params.length * 0.5f + kBodyGap &&
+                   std::abs(local_y) < o.params.width * 0.5f + kBodyGap;
+        };
+        // A door set well into the body puts its spot inside it: out across the nearest side.
+        if (in_body(*v, door)) {
+            door = approach_point(m.vehicle, door, kBodyGap + 10);
+        }
         // People getting out one after another stand side by side along the vehicle, in
-        // further rows where there is no room. Spots are compared after snapping to walkable
-        // ground, which can bring several to one place.
+        // further rows where there is no room, and on the other side if a neighbour is in the
+        // way. Spots are compared after snapping to walkable ground, which can bring several
+        // to one place and does not know about vehicles.
         const Vec3 along{std::cos(v->heading), std::sin(v->heading), 0};
         const float out_x = door.x - vp.x, out_y = door.y - vp.y;
         const float out_len = std::max(1.0f, std::hypot(out_x, out_y));
@@ -4200,15 +4214,24 @@ bool Simulation::start_action(Mover& m, Action& a) {
         };
         const auto taken = [&](Vec3 spot) {
             return std::any_of(world_.movers().begin(), world_.movers().end(), [&](const Mover& o) {
-                return o.id != m.id && !o.vehicle && !o.vehicle_like() &&
-                       distance_xy(world_.position(o.slot), spot) < kPersonSpacing;
+                if (o.vehicle_like()) {
+                    return in_body(o, spot);
+                }
+                return o.id != m.id && !o.vehicle && distance_xy(world_.position(o.slot), spot) < kPersonSpacing;
             });
         };
+        // The door's mirror image in the vehicle's long axis, for the other side.
+        const float ahead = out_x * along.x + out_y * along.y;
+        const Vec3 mirrored{vp.x + 2 * ahead * along.x - out_x, vp.y + 2 * ahead * along.y - out_y, door.z};
+        const Vec3 mirrored_away = along * (2 * (away.x * along.x + away.y * along.y)) - away;
         Vec3 stand = walkable(door);
-        for (int k = 0; k < 36 && taken(stand); ++k) {
+        for (int k = 0; k < 72 && taken(stand); ++k) {
+            const bool other_side = k >= 36;
             const float shift = static_cast<float>((k % 12 + 1) / 2) * kPersonSpacing * (k % 2 == 1 ? 1.0f : -1.0f);
-            const float row = static_cast<float>(k / 12) * kPersonSpacing;
-            if (const Vec3 spot = walkable(door + along * shift + away * row); !taken(spot)) {
+            const float row = static_cast<float>(k % 36 / 12) * kPersonSpacing;
+            const Vec3 from_door = other_side ? mirrored : door;
+            const Vec3 outward = other_side ? mirrored_away : away;
+            if (const Vec3 spot = walkable(from_door + along * shift + outward * row); !taken(spot)) {
                 stand = spot;
             }
         }

@@ -794,6 +794,17 @@ model::UnitCatalog load_unit_catalog(const std::vector<std::string>& files, cons
             if (!unit->portraits.empty()) {
                 unit->portrait = unit->portraits.front().second;
             }
+            for (const auto& [name, big] : unit->portraits) {
+                std::array<std::string, 3> seat;
+                for (std::size_t i = 0; i < seat.size(); ++i) {
+                    const std::string file = name + "_" + kButtonStates[i] + ".dds";
+                    seat[i] = picture("portr_" + file);
+                    if (seat[i].empty()) {
+                        seat[i] = picture("icon_" + file);
+                    }
+                }
+                unit->seat_images.emplace_back(name, std::move(seat));
+            }
         }
         catalog.units.push_back(std::move(*unit));
     }

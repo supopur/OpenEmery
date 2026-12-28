@@ -1086,12 +1086,12 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
                             seat.person = id.value;
                             seat.name = info->name;
                             if (const auto* unit = catalog_->for_prototype(info->prototype)) {
-                                seat.images = unit->icon_images;
+                                seat.images = catalog_->seat_images(info->prototype);
                                 if (seat.name.empty()) seat.name = unit->id;
                             }
                             const auto it = catalog_->portraits.find(model::unit_prototype_key(info->prototype));
                             if (it != catalog_->portraits.end() && !it->second.text.empty())
-                                seat.name = it->second.text;
+                                seat.name = resources_->strings().text(it->second.text);
                         }
                     }
                     seat.health = person->health;

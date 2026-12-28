@@ -22,7 +22,8 @@ Pictures in the folder:
 | `browser_on/ov/cl/dis.dds` | the list button: normal, under the pointer, pressed, not available | likely |
 | `big.dds` | the selected unit's portrait (vehicles) | likely |
 | `big_<variant>.dds`, `browser_<variant>_<state>.dds` | persons, per look (`male`, `fem_up`, …) | likely |
-| `icon_*.dds` | small icons | unknown |
+| `icon_*.dds` | small icons; persons: `icon_<variant>_<state>` | likely |
+| `portr_<variant>_<state>.dds` | persons: the picture in a vehicle's seat cell, with a slot at the right for the health bar | likely |
 
 `Specs/vehicles.xml` names `UI/Game/vehicleimg`, which does not exist; the pictures come
 from the unit folders. **confirmed**

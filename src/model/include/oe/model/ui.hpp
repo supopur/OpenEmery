@@ -175,6 +175,9 @@ struct UnitEntry {
     std::string portrait; // the big picture of the selected unit (vehicles)
     // Persons: big pictures by variant ("male", "fem_up", ...), file paths.
     std::vector<std::pair<std::string, std::string>> portraits;
+    // Persons: pictures for a vehicle's seat cells by the same variants (normal, highlighted,
+    // pressed). The `portr_*` files leave room for the health bar; `icon_*` where a unit has none.
+    std::vector<std::pair<std::string, std::array<std::string, 3>>> seat_images;
 };
 
 // Which unit and picture belong to a prototype (for the selected unit's portrait).
@@ -204,6 +207,8 @@ struct UnitCatalog {
     const UnitEntry* for_prototype(std::string_view prototype, std::string* variant = nullptr) const;
     // The picture that shows a unit of this prototype, or an empty string.
     std::string portrait_image(std::string_view prototype) const;
+    // The seat cell pictures of a person of this prototype; empty strings if there are none.
+    std::array<std::string, 3> seat_images(std::string_view prototype) const;
     // The equipment with this id (ASCII case ignored), or nullptr.
     const EquipmentEntry* find_equipment(std::string_view id) const;
 

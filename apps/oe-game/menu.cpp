@@ -1,5 +1,6 @@
 #include "background.hpp"
 #include "game.hpp"
+#include "loading_art.hpp"
 #include "oe/codec/legacy/ui.hpp"
 #include "oe/codec/legacy/units.hpp"
 #include "oe/codec/image/dds.hpp"
@@ -130,7 +131,7 @@ void Screen::begin() {
 void Screen::loading(const std::string& title) {
     begin();
     const auto key = vfs::fold_case(utf8(path_of(vfs::parse(game.loading_map).path).stem()));
-    if (game.files.exists("base:UI/Game/Loading/bg_" + key + ".dds"))
+    if (game.files.exists("mod:UI/Game/Loading/bg_" + key + ".dds"))
         image("Loading/bg_" + key);
     else
         image("Loading/bg_freeplay");
@@ -178,7 +179,9 @@ void Screen::image(const std::string& file, float x, float y, float w, float h, 
     if (added) {
         Bytes data;
         if (!bytes) {
-            auto result = game.files.read("base:UI/Game/" + file + ".dds");
+            // Mods bring their own loading pictures; the menu stays the base game's.
+            auto result = game.files.read((file.starts_with("Loading/") ? "mod:UI/Game/" : "base:UI/Game/") +
+                                          file + ".dds");
             if (!result)
                 return;
             data = std::move(*result);
@@ -211,9 +214,10 @@ void Screen::image(const std::string& file, float x, float y, float w, float h, 
             draw->AddRectFilled({left, point(0, 768).y}, {right, std::max(size.y, point(0, 768).y)}, fade);
         }
         if (file.starts_with("Loading/bg_")) {
-            // Keep the cutout aligned with the PDA and extend the scene at the edges.
-            draw->AddImage(pic.id, {}, ImGui::GetIO().DisplaySize, {}, {1, 0.75f},
-                           IM_COL32(110, 110, 110, 255));
+            // The scene behind the PDA, once, over the whole window.
+            const auto [uv0, uv1] = viewer::loading_backdrop_uv(ImGui::GetIO().DisplaySize);
+            draw->AddImage(pic.id, {}, ImGui::GetIO().DisplaySize, uv0, uv1);
+            return;
         }
         ImVec2 uv = whole ? ImVec2(1, 1) : ImVec2(std::min(1.f, w / pic.w), std::min(1.f, h / pic.h));
         draw->AddImage(pic.id, point(x, y), point(x + w, y + h), {}, uv);

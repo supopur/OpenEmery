@@ -143,7 +143,9 @@ TEST_CASE("ui xml: the unit catalogue from the Units folders and portraits") {
         "Units/Vehicles/Fire Department/02LF/unit.xml", "Units/Vehicles/Fire Department/02LF/browser_on.dds",
         "Units/Vehicles/Fire Department/02LF/big.dds",  "Units/Vehicles/Fire Department/01ELW/unit.xml",
         "Units/Personnel/Ambulance/01Doc/unit.xml",     "Units/Personnel/Ambulance/01Doc/big_male.dds",
-        "Units/Personnel/Ambulance/01Doc/browser_male_on.dds"};
+        "Units/Personnel/Ambulance/01Doc/browser_male_on.dds",
+        "Units/Personnel/Ambulance/01Doc/big_fem.dds",  "Units/Personnel/Ambulance/01Doc/portr_male_on.dds",
+        "Units/Personnel/Ambulance/01Doc/icon_male_on.dds", "Units/Personnel/Ambulance/01Doc/icon_fem_on.dds"};
     const auto c = load_unit_catalog(list, read);
     REQUIRE(c.units.size() == 3);
     CHECK(c.units[0].id == "ELW"); // folder name order
@@ -163,10 +165,13 @@ TEST_CASE("ui xml: the unit catalogue from the Units folders and portraits") {
     CHECK(c.units[1].button_images[0] == "mod:Units/Vehicles/Fire Department/02LF/browser_on.dds");
     CHECK(c.units[2].service == model::Service::Ambulance);
     CHECK_FALSE(c.units[2].vehicle);
-    CHECK(c.units[2].button_images[0] == "mod:Units/Personnel/Ambulance/01Doc/browser_male_on.dds");
+    CHECK(c.units[2].button_images[0].empty()); // the list shows the first variant, "fem"
     CHECK(c.portrait_image("mod:Prototypes/Vehicles/lf.e4p") == "mod:Units/Vehicles/Fire Department/02LF/big.dds");
     CHECK(c.portrait_image("doc.e4p") == "mod:Units/Personnel/Ambulance/01Doc/big_male.dds");
     CHECK(c.portrait_image("nothing.e4p").empty());
+    // The seat picture is the person's own variant, with room for the health bar if there is one.
+    CHECK(c.seat_images("doc.e4p")[0] == "mod:Units/Personnel/Ambulance/01Doc/portr_male_on.dds");
+    CHECK(c.seat_images("nothing.e4p")[0].empty());
 }
 
 TEST_CASE("ui: credits decode headings and retain incomplete markup") {
