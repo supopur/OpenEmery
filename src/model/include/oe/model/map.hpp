@@ -144,6 +144,19 @@ enum class MapEntityKind : std::uint8_t {
     Decal,
 };
 
+// How a detail polygon lies on the ground: stored as a u32 at byte 12 of its "b20" record
+// (docs/formats/e4m.md, "Detail polygons").
+enum class DetailBlend : std::uint32_t {
+    Blend = 0,    // a picture over the ground, by its alpha
+    Detail = 1,   // multiplied, twice: mid grey changes nothing
+    Modulate = 2, // multiplied, once: only darkens
+};
+inline constexpr std::size_t kDetailBlendAt = 12;
+// Values no map is known to have are drawn as the usual mode.
+constexpr DetailBlend detail_blend(std::uint32_t stored) {
+    return stored <= 2 ? static_cast<DetailBlend>(stored) : DetailBlend::Detail;
+}
+
 struct MapSpawnChoice {
     std::string prototype;
     float weight = 0;

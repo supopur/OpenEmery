@@ -3,7 +3,7 @@
 // or the complete image for models. The basis follows mirrored and skinned UVs.
 layout(set = 3, binding = 1) uniform Material {
     vec4 material_color;
-    vec4 material_params; // cutoff, unlit, legacy shine, glass
+    vec4 material_params; // cutoff, unlit, legacy shine, glass (detail.frag: modulate once)
     vec4 material_extra;  // liquid scroll velocities
     vec4 map_uv;         // scale.xy, offset.zw
     vec4 map_flags;      // x: surface map bound, y: response map bound, z: relief (texels), w: 1 to clamp UVs

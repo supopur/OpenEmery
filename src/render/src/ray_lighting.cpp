@@ -330,7 +330,7 @@ struct RayTracer::Impl {
                 continue;
             }
             const Material& material = mesh.materials[sub.material];
-            if (material.shading == Shading::Detail) continue;
+            if (material.shading == Shading::Detail || material.shading == Shading::Modulate) continue;
             const bool pane = material.shading == Shading::Glass || material.shading == Shading::Water;
             // Blended surfaces are decals and effects lying on something else.
             if (!pane && material.alpha == AlphaMode::Blend) continue;

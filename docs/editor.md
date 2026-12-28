@@ -446,7 +446,7 @@ for each kind with the same batch select, hide, lock and delete.
 | Virtual object | F5 | name, terrain type (`Specs/terrain.xml`), height |
 | Liquid | F4 | effect (`Liquid0` to `Liquid8`, `River0`/`2`/`4`), level (flat at first; it keeps its level when moved) |
 | Ambient sound | Shift+F5 | sound file |
-| Detail polygon | Shift+F4 | texture, repeat; the triangles are made from the outline |
+| Detail polygon | Shift+F4 | texture, repeat, blend; the triangles are made from the outline |
 | Decal | Add menu | texture, width, length, angle; one quad laid on the ground |
 | Burning object | F6 | material, inner and outer radius |
 | Path | F7 | name, how it is followed (forward, backward, loop, ping-pong) |
@@ -487,7 +487,9 @@ Fields that need more than their name (hints in the editor are two words at most
   stage, whose size is about 6 m.
 - *Liquid:* `Liquid0` to `Liquid8` are lakes and sea, `River0`/`2`/`4` flow. **Level** moves every point; for a
   sloping stream move the points one by one.
-- *Detail polygon:* **Repeat** counts over 2048 units (about 41 m), usually 4 to 12.
+- *Detail polygon:* **Repeat** counts over 2048 units (about 41 m), usually 4 to 12. **Blend** is how it lies on
+  the ground: *Blend* covers it with the texture as a picture, by its alpha (the `blend_*` textures);
+  *Detail*, the usual one, darkens and lightens the ground, which stays visible; *Modulate* only darkens it.
 - *Decal:* setting a size lays a new flat surface in place of the original's triangles. The angle of an
   original decal works only after its size was set once.
 - *Entry, exit:* units arrive at an entry and leave at an exit, so a map needs both. **Distance** is

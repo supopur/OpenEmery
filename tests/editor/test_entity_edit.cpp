@@ -678,6 +678,25 @@ TEST_CASE("entity edit: a detail polygon is cut to the ground, fades at its edge
     CHECK(repeat->number(e) == doctest::Approx(8));
     CHECK(editor::set_field(e, *repeat, "9"));
 
+    // The blend mode is the u32 at byte 12; the bytes around it, the unknown flag too, stay.
+    const auto* blend = editor::find_field(K::DetailPolygon, "blend");
+    REQUIRE(blend);
+    CHECK(blend->number(e) == 1); // Detail
+    e.extra.set("b20", std::string("000016430000803f0100000001000000") + "00001041");
+    CHECK(editor::set_field(e, *blend, "0"));
+    CHECK(e.extra.get_string("b20") == "000016430000803f010000000000000000001041");
+    CHECK(blend->number(e) == 0);
+    CHECK(editor::set_field(e, *blend, "2"));
+    CHECK(e.extra.get_string("b20") == "000016430000803f010000000200000000001041");
+    CHECK(repeat->number(e) == doctest::Approx(9));
+    // A value no map has reads as the usual mode; a polygon without the record gets a whole one.
+    e.extra.set("b20", std::string("000016430000803f010000000700000000001041"));
+    CHECK(blend->number(e) == 1);
+    model::MapEntity bare;
+    bare.kind = K::DetailPolygon;
+    CHECK(editor::set_field(bare, *blend, "0"));
+    CHECK(bare.extra.get_string("b20") == "000016430000803f000000000000000000008040");
+
     // Finished again with the same outline, the triangles stay (a rename must not replace them).
     model::MapEntity before = e;
     e.mesh->vertices[0].position.z += 7; // as if the original had it so

@@ -3,6 +3,20 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-185 — 2026-12-28 — Detail polygons keep their own blend mode
+
+Refines D-031, which multiplied every detail polygon onto the ground. The mode stored per polygon
+([formats/e4m.md](formats/e4m.md) "Detail polygons") now decides, and the editor can set it:
+
+- **Blend** goes through the overlay pass as a lit picture, on the layer of replacement materials:
+  above multiplied polygons, below roads and decals.
+- **Detail** stays as it was (twice, mid grey changes nothing).
+- **Modulate** is `Shading::Modulate`: the same pass and shader, multiplied once.
+- A replacement material wins over the mode. Unknown values are drawn as Detail and kept in the file.
+
+**Rejected:** guessing the mode from the texture's name or alpha (the map says it); drawing polygons
+in the map's order (it would break the batches by texture, and the original's order is not known).
+
 ## D-184 — 2026-12-28 — OEHook: a mod is asked before the engine decides
 
 Supersedes the rejection in D-100 of handlers at the moment of the change, for this one narrow

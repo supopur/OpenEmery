@@ -3518,7 +3518,7 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
                 if (!frame.overlays) {
                     continue;
                 }
-                if (mat.shading == render::Shading::Detail) {
+                if (mat.shading == render::Shading::Detail || mat.shading == render::Shading::Modulate) {
                     detail_items_.push_back(item);
                     stats_.triangles += std::uint64_t{sm.index_count / 3} * range.count;
                     continue;
@@ -4309,7 +4309,9 @@ void SdlGpuRenderer::draw_items(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* c
             MaterialUniforms mu{{mat.color.x, mat.color.y, mat.color.z, mat.color.w},
                                 {matte ? kMatteCutoff : alpha_cutoff, mat.unlit ? 1.0f : 0.0f,
                                  mat.reflective ? 1.0f : 0.0f,
-                                 mat.shading == render::Shading::Glass ? 1.0f : 0.0f},
+                                 mat.shading == render::Shading::Glass || mat.shading == render::Shading::Modulate
+                                     ? 1.0f
+                                     : 0.0f},
                                 {mat.scroll.x, mat.scroll.y, mat.scroll.z, mat.scroll.w}};
             if (maps != MapBindings::None) {
                 // Surface map and response map; where they are bound depends on the shader. A mesh's

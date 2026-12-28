@@ -746,6 +746,34 @@ void place_decal(MapEntity& e, const model::Heightfield& terrain) {
 // A detail polygon's repeat of its texture: the last float of the 20 bytes after its outline.
 constexpr std::size_t kDetailRepeatAt = 16;
 
+// Sets floats of those 20 bytes. A new record is as the original writes it (docs/formats/e4m.md): 150,
+// 1.0, a flag byte, three zeros, the blend mode and the texture repeat.
+void patch_detail(MapEntity& e, std::initializer_list<std::pair<std::size_t, float>> values) {
+    patch_floats(e, "b20", 20, values, [](Bytes& b) {
+        put_f32(b, 0, 150.0f);
+        put_f32(b, 4, 1.0f);
+        put_u32(b, model::kDetailBlendAt, static_cast<std::uint32_t>(model::DetailBlend::Detail));
+        put_f32(b, kDetailRepeatAt, 4.0f);
+    });
+}
+
+model::DetailBlend blend_of(const MapEntity& e) {
+    const Bytes b = decode_hex(e.extra.get_string("b20").value_or(""));
+    if (b.size() < model::kDetailBlendAt + 4) {
+        return model::DetailBlend::Detail;
+    }
+    std::uint32_t stored = 0;
+    std::memcpy(&stored, b.data() + model::kDetailBlendAt, 4);
+    return model::detail_blend(stored);
+}
+
+void set_blend(MapEntity& e, model::DetailBlend blend) {
+    patch_detail(e, {}); // a whole record to write into
+    Bytes b = decode_hex(e.extra.get_string("b20").value_or(""));
+    put_u32(b, model::kDetailBlendAt, static_cast<std::uint32_t>(blend));
+    e.extra.set("b20", encode_hex(b));
+}
+
 void make_detail_mesh(MapEntity& e, const model::Heightfield& terrain) {
     const std::string texture = e.mesh && !e.mesh->materials.empty() ? e.mesh->materials[0].texture : std::string();
     e.mesh = polygon_surface(e.area ? e.area->points : std::vector<Vec3>{}, terrain, 64, 1);
@@ -809,9 +837,7 @@ MapEntity new_entity(MapEntityKind kind, std::vector<Vec3> points, std::uint32_t
         break;
     }
     case K::DetailPolygon:
-        // The 20 bytes after the outline, as the original writes them (docs/formats/e4m.md): 150, 1.0,
-        // a flag byte, three zeros, u32 1 and the texture repeat.
-        patch_floats(e, "b20", 20, {{0, 150.0f}, {4, 1.0f}, {16, 4.0f}}, [](Bytes& b) { put_u32(b, 12, 1); });
+        patch_detail(e, {});
         break;
     case K::Decal:
         put_f(e, "oe_width", 4 * kUnit);
@@ -1144,7 +1170,11 @@ std::vector<EntityField> make_fields(MapEntityKind kind) {
         out.push_back(number_field(
             "repeat", "Repeat", "",
             FieldType::Number, 0.1, 100, [](const MapEntity& e) { return static_cast<double>(float_of(e, "b20", kDetailRepeatAt, 1)); },
-            [](MapEntity& e, double v) { patch_floats(e, "b20", 20, {{kDetailRepeatAt, static_cast<float>(v)}}); }));
+            [](MapEntity& e, double v) { patch_detail(e, {{kDetailRepeatAt, static_cast<float>(v)}}); }));
+        out.push_back(choice_field( // in the order of model::DetailBlend
+            "blend", "Blend", "", {"Blend", "Detail", "Modulate"},
+            [](const MapEntity& e) { return static_cast<double>(blend_of(e)); },
+            [](MapEntity& e, double v) { set_blend(e, model::detail_blend(static_cast<std::uint32_t>(v))); }));
         break;
     case K::Decal:
         out.push_back(text_field(

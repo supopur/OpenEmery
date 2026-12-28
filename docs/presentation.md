@@ -1147,7 +1147,8 @@ edge is a world-space noise, so it swims while the vehicle drives (it is melting
   or planar) and refraction as higher quality levels, a real sky to reflect.
 - Decals and detail polygons: built (D-031), batched by texture, blended (decals and
   [replacement materials](modding/materials.md#replacing-the-painted-ground-with-a-material),
-  lit and shadowed) or multiplied (legacy detail polygons), pulled
+  lit and shadowed, as are detail polygons in the *Blend* mode, D-185) or multiplied (the other
+  detail polygons: twice in the *Detail* mode, once in *Modulate*), pulled
   towards the camera by a fraction of their distance so they never fight the
   surface under them. Use a constant scale on clip-space Z across each triangle.
   The old minimum pull could double Z behind the eye, making large clipped floor

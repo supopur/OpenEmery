@@ -95,7 +95,8 @@ silhouettes, shadow geometry and ray intersections still use the mesh.
 
 ## Replacing the painted ground with a material
 
-A detail polygon normally multiplies the floor by a grayscale image. To
+A detail polygon normally multiplies the floor by a grayscale image (its
+*Blend* setting in the [editor](../editor.md) can change that). To
 replace its color and light it as a surface, append `.material` to the
 detail texture name in `Textures/Detailpoly/`. For a polygon referencing
 `paving.dds`, create `Textures/Detailpoly/paving.dds.material` even if

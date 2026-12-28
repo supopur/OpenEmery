@@ -383,16 +383,26 @@ Studied on KH `freeplay` (474 polygons, 483,432 triangles) and base `freeplay`
   (**confirmed**; `Elberfeld06.dds` has alpha 1). The shader library's `DetailPoly` shader takes its blend function and
   its texture scale as parameters per polygon (`blendmode`, `texscale2`); it does
   not write depth and has a depth offset of −20 (**confirmed** in the file).
-  With alpha-0 textures only a multiplying blend shows anything, so detail
-  polygons multiply the terrain by twice the texture ("modulate 2x": mid grey
+  With alpha-0 textures only a multiplying blend shows anything, so polygons in the
+  usual mode multiply the terrain by twice the texture ("modulate 2x": mid grey
   changes nothing), faded by the vertex alpha (**likely**; drawn that way the KH
   roads, paths and beach look right, while blending them as colors paints the
   ground grey).
 - `28B` head: zeros and `258` in KH (**unknown**).
 - `20B` after the polygon: `f32` (150, or 8, 60 in a few), `f32 1.0`, `u8` flag
-  (0 or 1; 1 on 122 of 474 KH polygons, mostly sidewalk stones), three zero
-  bytes, `u32 1`, `f32` texture scale (5.6, 6.8, 5.0, 4.0, 12.0, …)
+  (0 or 1; 1 on 122 of 474 KH polygons, mostly sidewalk stones and curbs; **unknown**, perhaps
+  an open (line) polygon or its drawing order), three zero bytes, `u32` blend mode (below), `f32` texture scale (5.6, 6.8, 5.0, 4.0, 12.0, …)
   (**likely**: the scale gives tiles of a plausible size).
+- **Blend mode**: only 0, 1 and 2 occur. The original's editor has three modes, *blend*,
+  *modulate* and *detail* ([editor manual](../legacy/editor-manual.md)). Counts over the maps of the
+  base game and all test mods, copies of maps included:
+  - `0` (101 polygons): *blend*, the texture as a picture over the ground by its alpha. Mostly
+    `blend_*` textures, nearly all DXT3 with an alpha channel (`blend_512_asphalt10`,
+    `blend_256_waste01`, `blend_256_crash01`); base `m03`, `m04`, `m10`, `m11` have some (**likely**).
+  - `1` (8,274): *detail*, all of KH `freeplay` (**likely**).
+  - `2` (20): *modulate*, by elimination (**likely**); base `freeplay` and `campaign` have one each.
+    In `freeplay` it is asphalt on the planted strip at (12093, 12379), which it makes much darker;
+    not yet compared with the original.
 - Texture coordinates: world `xy / 2048` for 85% of the vertices (**confirmed** for
   KH); the texture repeats `scale` times over that.
 

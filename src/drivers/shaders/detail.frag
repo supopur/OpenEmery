@@ -2,7 +2,8 @@
 #extension GL_GOOGLE_include_directive : require
 // Detail polygons (D-031): a grey detail texture multiplied onto the surface under
 // it, as the original's "modulate 2x" (twice the texture's color, so mid grey
-// changes nothing), faded out by the vertex alpha at the polygon's edges. The
+// changes nothing) or "modulate" (once: white changes nothing, all else darkens),
+// faded out by the vertex alpha at the polygon's edges. The
 // base is already lit. A surface map adds only the change in sunlight from its normal.
 // Blend: destination times (2 x output): src DST_COLOR, dst SRC_COLOR.
 
@@ -49,11 +50,13 @@ layout(set = 2, binding = 5) uniform sampler2D response_map;
 #define MODULATE2X_LINEAR 4.59
 
 void main() {
+    // Modulate once in gamma space is the linear texture value itself.
+    float strength = material_params.w > 0.5 ? 1.0 : MODULATE2X_LINEAR;
     vec3 factor;
     if (material_mapped()) {
         vec3 n = normalize(in_normal);
         MapSample maps = sample_material(in_uv, in_world, n, eye.xyz);
-        factor = min(textureGrad(albedo_map, maps.uv, dFdx(in_uv), dFdy(in_uv)).rgb * MODULATE2X_LINEAR,
+        factor = min(textureGrad(albedo_map, maps.uv, dFdx(in_uv), dFdy(in_uv)).rgb * strength,
                      vec3(4.0));
         if (map_flags.x > 0.5 && light_count.x > 0u && lights[0].position.w == 0.0) {
             vec3 to_sun = -lights[0].position.xyz;
@@ -70,7 +73,7 @@ void main() {
         }
         factor *= maps.response.g + maps.response.b;
     } else {
-        factor = min(texture(albedo_map, in_uv).rgb * MODULATE2X_LINEAR, vec3(4.0));
+        factor = min(texture(albedo_map, in_uv).rgb * strength, vec3(4.0));
     }
     float span = max(fog_range.y - fog_range.x, 1e-3);
     float fog = clamp((distance(eye.xyz, in_world) - fog_range.x) / span, 0.0, 1.0);

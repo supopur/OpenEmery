@@ -61,6 +61,17 @@ std::optional<float> extra_float(const model::PropertyNode& extra, const char* k
     return std::isfinite(f) ? std::optional<float>(f) : std::nullopt;
 }
 
+// How a detail polygon is blended, from its record.
+model::DetailBlend blend_of(const model::PropertyNode& extra) {
+    const auto bytes = from_hex(extra.get_string("b20").value_or(""));
+    if (!bytes || bytes->size() < model::kDetailBlendAt + 4) {
+        return model::DetailBlend::Detail;
+    }
+    std::uint32_t stored = 0;
+    std::memcpy(&stored, bytes->data() + model::kDetailBlendAt, 4);
+    return model::detail_blend(stored);
+}
+
 std::vector<float> parse_floats(const std::string& s) {
     std::vector<float> out;
     const char* p = s.c_str();
@@ -373,8 +384,13 @@ MapSurfaceCounts add_map_surfaces(AssetLoader& loader, GpuAssets& gpu, drivers::
             const auto tex = replacement ? replacement->texture : texture_of(path, "Textures/" + name);
             // The last float of the 20-byte block: how often the texture repeats (likely).
             const float repeat = extra_float(e.extra, "b20", 4).value_or(1);
-            // Layer 0 multiplies legacy detail, 1 draws lit replacement color, 2 and 3 are roads, 4 draws decals.
-            overlays.add(*e.mesh, {}, tex, replacement ? 1 : 0, repeat > 0 && repeat < 1000 ? repeat : 1,
+            // Layer 0 multiplies the ground twice, 1 draws lit color (the Blend mode and replacements), 2 and 3
+            // are roads, 4 draws decals. kModulateLayer multiplies once, together with layer 0.
+            const auto blend = blend_of(e.extra);
+            const std::uint8_t layer = replacement || blend == model::DetailBlend::Blend ? 1
+                                       : blend == model::DetailBlend::Modulate           ? kModulateLayer
+                                                                                         : 0;
+            overlays.add(*e.mesh, {}, tex, layer, repeat > 0 && repeat < 1000 ? repeat : 1,
                          replacement ? &replacement->material : nullptr, &map.terrain);
             if (replacement) ++replaced;
             ++counts.details;
@@ -401,6 +417,8 @@ MapSurfaceCounts add_map_surfaces(AssetLoader& loader, GpuAssets& gpu, drivers::
         if (auto it = maps.find(material.texture); it != maps.end()) material.maps = it->second;
         if (batch.materials[0].layer == 0) {
             batch.materials[0].shading = render::Shading::Detail;
+        } else if (batch.materials[0].layer == kModulateLayer) {
+            batch.materials[0].shading = render::Shading::Modulate;
         }
         counts.overlay_batches += add_mesh(batch, "overlay batch") ? 1 : 0;
     }

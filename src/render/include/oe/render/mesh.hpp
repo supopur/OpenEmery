@@ -56,6 +56,7 @@ enum class Shading : std::uint8_t {
     Water,   // the water shader (water.frag): waves, Fresnel, sky, sun, depth from the terrain
     Detail,  // with AlphaMode::Blend: a detail texture multiplied onto what is under it, twice
              // the texture's color (mid grey changes nothing), faded by the vertex alpha
+    Modulate, // as Detail, but multiplied once: white changes nothing, all else darkens
 };
 
 // What a surface looks like, independent of the source format: legacy material
