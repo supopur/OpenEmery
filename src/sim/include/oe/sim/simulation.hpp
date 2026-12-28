@@ -1027,6 +1027,8 @@ class Simulation {
     bool vehicle_body_moving(ObjectId vehicle) const; // launched or a rigid body
     // Length, width and height as its body has them or would get them; zero if it is not a vehicle.
     Vec3 vehicle_size(ObjectId vehicle) const;
+    // The tyres' grip along and across (units/s2); zeros without a body.
+    std::pair<float, float> vehicle_grip(ObjectId vehicle) const;
     // --- Vehicle damage (vehicle_damage.cpp; docs/sim.md "Vehicle damage") ---
     const std::vector<VehicleDents>& vehicle_dents() const { return dents_; }
     const std::vector<Dent>* dents(ObjectId vehicle) const; // nullptr: none

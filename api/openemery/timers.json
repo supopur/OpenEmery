@@ -33,7 +33,8 @@
         {"name": "SetPaused", "returns": "void", "params": [
           {"type": "int", "default": null},
           {"type": "bool", "default": null}
-        ]}
+        ]},
+        {"name": "IsPaused", "returns": "bool", "params": [{"type": "int", "default": null}]}
       ]
     }
   ]

@@ -176,6 +176,8 @@ struct UnitPrototype {
     // Names of the light groups of a vehicle and its parts that start on (light sidecar or native
     // prototype), sorted. What OELights::HasGroup finds.
     std::vector<std::string> light_groups;
+    // Ids of the rotating beacons, as OELights names them ("c0/name" on an attached part), sorted.
+    std::vector<std::string> beacons;
 
     bool flying() const { return mover_class == MoverClass::Airplane; }
     std::optional<AerialRig> aerial;

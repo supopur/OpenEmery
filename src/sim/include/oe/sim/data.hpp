@@ -186,6 +186,10 @@ class DataStore {
 
     // The key names, which are tags' names too (tags.hpp). Names are never freed.
     std::uint32_t key_id(std::string_view key) const; // 0: not known
+    // The name of a key id, "" if unknown.
+    std::string_view name_of_key(std::uint32_t id) const {
+        return id >= 1 && id <= key_names_.size() ? std::string_view(*key_names_[id - 1]) : std::string_view();
+    }
     std::uint32_t intern_key(std::string_view key);   // the caller checked the limits
     std::size_t key_count() const { return key_names_.size(); }
     bool is_private_id(std::uint32_t id) const { return id >= 1 && id <= private_.size() && private_[id - 1]; }

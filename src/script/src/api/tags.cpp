@@ -166,5 +166,26 @@ GameObjectList FindAll(const char* tags_csv) {
     return list_of(std::move(found));
 }
 
+int TagCount(GameObject* o) {
+    const sim::Simulation* s = bridge::simulation();
+    const sim::ObjectId id = object_of(o);
+    return s && id ? static_cast<int>(s->world().tags().size(id)) : 0;
+}
+
+// The object's tags in alphabetical order.
+const char* GetTag(GameObject* o, int index) {
+    const sim::Simulation* s = bridge::simulation();
+    const sim::ObjectId id = object_of(o);
+    std::vector<std::string_view> names;
+    if (s && id) {
+        for (const std::uint32_t tag : s->world().tags().of(id)) {
+            names.push_back(s->world().data().name_of_key(tag));
+        }
+        std::sort(names.begin(), names.end());
+    }
+    const bool there = index >= 0 && static_cast<std::size_t>(index) < names.size();
+    return bridge::intern_name(there ? names[index] : std::string_view());
+}
+
 } // namespace OETags
 } // namespace oe::legacy_api

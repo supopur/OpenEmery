@@ -764,6 +764,7 @@ void read_light_groups(const FileReader& read, const std::string& path, model::U
         if (auto file = native::read_light_setup(text)) setup = std::move(file->setup);
     }
     for (const auto& group : setup.groups) add_light_group(out.light_groups, group.name);
+    for (const auto& beacon : setup.beacons) add_light_group(out.beacons, beacon.id);
 }
 
 // An attached prototype, parsed once however many vehicles and places hold it (wheels).
@@ -850,9 +851,21 @@ void read_rotor_times(const FileReader& read, const model::PropertyNode& proto, 
 void merge_children_recursive(const FileReader& read, const model::PropertyNode& proto, const Mat4& parent_xf,
                               int depth, const std::string& root_attachment, model::UnitChild* root_child,
                               bool instantiated, model::UnitPrototype& out,
-                              std::vector<std::string>& visiting, ChildCache& cache, int& budget) {
+                              std::vector<std::string>& visiting, ChildCache& cache, int& budget,
+                              const std::string& scope) {
     if (depth > 4) {
         return;
+    }
+    // A part's place among all attached children in file order: assets scopes its light ids so
+    // ("c0/name", model::merge_child_light_setup).
+    std::unordered_map<const model::PropertyNode*, std::size_t> ordinals;
+    for (const auto& list : proto.children) {
+        for (const auto& c : list.children) {
+            if (c.name == "Child" && !c.get_string("Filename").value_or("").empty()) {
+                const std::size_t ord = ordinals.size();
+                ordinals.emplace(&c, ord);
+            }
+        }
     }
     std::size_t child_index = 0;
     for (const char* list_name : {"Children", "Wheels", "Doors", "Superstructures"}) {
@@ -929,9 +942,17 @@ void merge_children_recursive(const FileReader& read, const model::PropertyNode&
                     add_light_group(out.light_groups, group);
                 }
             }
+            const auto ordinal = ordinals.find(&c);
+            const std::string child_scope = (scope.empty() ? std::string() : scope + "/") + "c" +
+                                            std::to_string(ordinal != ordinals.end() ? ordinal->second : 0);
+            if (on) {
+                for (const std::string& beacon : cu.beacons) {
+                    add_light_group(out.beacons, child_scope + "/" + beacon);
+                }
+            }
             visiting.push_back(key);
             merge_children_recursive(read, *child_proto, xf, depth + 1, att, target_child, on, out, visiting,
-                                     cache, budget);
+                                     cache, budget, child_scope);
             visiting.pop_back();
         }
     }
@@ -946,7 +967,7 @@ void merge_child_unit_prototypes(const FileReader& read, const model::PropertyDo
     if (out.flying()) read_rotor_times(read, *proto, out, cache);
     std::vector<std::string> visiting{lower(path)};
     int budget = kMaxAttached;
-    merge_children_recursive(read, *proto, Mat4::identity(), 0, {}, nullptr, true, out, visiting, cache, budget);
+    merge_children_recursive(read, *proto, Mat4::identity(), 0, {}, nullptr, true, out, visiting, cache, budget, {});
 }
 
 } // namespace

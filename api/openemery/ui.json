@@ -199,7 +199,9 @@
         {"name": "ShowSupervisor", "returns": "void", "params": [
           {"type": "const char*", "default": null},
           {"type": "float", "default": "-1.0f"}
-        ]}
+        ]},
+        {"name": "IsVisible", "returns": "bool", "params": [{"type": "int", "default": null}]},
+        {"name": "IsEnabled", "returns": "bool", "params": [{"type": "int", "default": null}]}
       ]
     }
   ]

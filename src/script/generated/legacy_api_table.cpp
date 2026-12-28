@@ -5,7 +5,7 @@
 
 namespace oe::legacy_api {
 
-const std::size_t kFunctionCount = 1716;
+const std::size_t kFunctionCount = 1766;
 
 const FunctionInfo kFunctions[] = {
     {"", "snprintf", "int snprintf(char*, unsigned int, const char*, ...)", true},
@@ -1422,6 +1422,13 @@ const FunctionInfo kFunctions[] = {
     {"OECallout", "SetUrgency", "void OECallout::SetUrgency(int, int)", true},
     {"OECallout", "RemoveSpawned", "void OECallout::RemoveSpawned(int, float)", true},
     {"OECallout", "RemoveSpawnedOutOfView", "void OECallout::RemoveSpawnedOutOfView(int)", true},
+    {"OECallout", "GetActive", "int OECallout::GetActive(int)", true},
+    {"OECallout", "GetTitle", "const char* OECallout::GetTitle(int)", true},
+    {"OECallout", "GetWorth", "int OECallout::GetWorth(int)", true},
+    {"OECallout", "GetTarget", "GameObject* OECallout::GetTarget(int)", true},
+    {"OECallout", "GetUrgency", "int OECallout::GetUrgency(int)", true},
+    {"OECallout", "IsCategoryEnabled", "bool OECallout::IsCategoryEnabled(const char*)", true},
+    {"OECallout", "IsRegistered", "bool OECallout::IsRegistered(const char*)", true},
     {"OECamera", "SetTargetPlayer", "void OECamera::SetTargetPlayer(int)", true},
     {"OECamera", "GetTargetPlayer", "int OECamera::GetTargetPlayer()", true},
     {"OECamera", "ClearTargetPlayer", "void OECamera::ClearTargetPlayer()", true},
@@ -1516,6 +1523,7 @@ const FunctionInfo kFunctions[] = {
     {"OEFire", "CloseGasValve", "void OEFire::CloseGasValve(Actor*)", true},
     {"OEFire", "SetFireClass", "void OEFire::SetFireClass(Actor*, OEFire::FireClass)", true},
     {"OEFire", "GetFireClass", "OEFire::FireClass OEFire::GetFireClass(Actor*)", true},
+    {"OEFire", "IsLive", "bool OEFire::IsLive(Actor*)", true},
     {"OELights", "SetResponse", "void OELights::SetResponse(GameObject*, bool, bool)", true},
     {"OELights", "SetGroup", "void OELights::SetGroup(GameObject*, const char*, bool)", true},
     {"OELights", "HasGroup", "bool OELights::HasGroup(GameObject*, const char*)", true},
@@ -1527,12 +1535,19 @@ const FunctionInfo kFunctions[] = {
     {"OELights", "FreezeBeacon", "void OELights::FreezeBeacon(GameObject*, bool, const char*)", true},
     {"OELights", "ResetBeacon", "void OELights::ResetBeacon(GameObject*, const char*)", true},
     {"OELights", "SetSync", "void OELights::SetSync(GameObject*, bool)", true},
+    {"OELights", "HasBeacon", "bool OELights::HasBeacon(GameObject*, const char*)", true},
+    {"OELights", "GroupCount", "int OELights::GroupCount(GameObject*)", true},
+    {"OELights", "GroupName", "const char* OELights::GroupName(GameObject*, int)", true},
+    {"OELights", "GetBeaconSpeed", "float OELights::GetBeaconSpeed(GameObject*, const char*)", true},
+    {"OELights", "IsBeaconFrozen", "bool OELights::IsBeaconFrozen(GameObject*, const char*)", true},
+    {"OELights", "GetSync", "int OELights::GetSync(GameObject*)", true},
     {"OELook", "Set", "void OELook::Set(const char*, float, float)", true},
     {"OELook", "SetColor", "void OELook::SetColor(const char*, float, float, float, float)", true},
     {"OELook", "Clear", "void OELook::Clear(const char*, float)", true},
     {"OELook", "ClearAll", "void OELook::ClearAll(float)", true},
     {"OELook", "IsSet", "bool OELook::IsSet(const char*)", true},
     {"OELook", "Get", "float OELook::Get(const char*)", true},
+    {"OELook", "GetColor", "Vector OELook::GetColor(const char*)", true},
     {"OEMarkers", "Count", "int OEMarkers::Count(GameObject*)", true},
     {"OEMarkers", "Name", "const char* OEMarkers::Name(GameObject*, int)", true},
     {"OEMarkers", "Find", "int OEMarkers::Find(GameObject*, const char*)", true},
@@ -1556,6 +1571,8 @@ const FunctionInfo kFunctions[] = {
     {"OEPhysics", "ApplyImpulse", "bool OEPhysics::ApplyImpulse(GameObject*, const Vector&, const Vector&)", true},
     {"OEPhysics", "GetVelocity", "Vector OEPhysics::GetVelocity(GameObject*)", true},
     {"OEPhysics", "GetSpin", "Vector OEPhysics::GetSpin(GameObject*)", true},
+    {"OEPhysics", "GetGripAlong", "float OEPhysics::GetGripAlong(GameObject*)", true},
+    {"OEPhysics", "GetGripAcross", "float OEPhysics::GetGripAcross(GameObject*)", true},
     {"OEPolice", "Escape", "void OEPolice::Escape(GameObject*, float)", true},
     {"OEPolice", "SetVest", "void OEPolice::SetVest(Person*, float)", true},
     {"OEPolice", "GetVest", "float OEPolice::GetVest(Person*)", true},
@@ -1571,6 +1588,8 @@ const FunctionInfo kFunctions[] = {
     {"OEPolice", "GiveUp", "void OEPolice::GiveUp(GameObject*, float)", true},
     {"OEPolice", "HasGivenUp", "bool OEPolice::HasGivenUp(GameObject*)", true},
     {"OEPolice", "GetStruggle", "int OEPolice::GetStruggle(GameObject*)", true},
+    {"OEPolice", "IsEscaping", "bool OEPolice::IsEscaping(GameObject*)", true},
+    {"OEPolice", "GetArrestOutcome", "int OEPolice::GetArrestOutcome(GameObject*)", true},
     {"OEPolice", "SetActiveShooter", "void OEPolice::SetActiveShooter(GameObject*, bool, float, float, bool)", true},
     {"OEPolice", "IsActiveShooter", "bool OEPolice::IsActiveShooter(GameObject*)", true},
     {"OEPolice", "GetShooterState", "int OEPolice::GetShooterState(GameObject*)", true},
@@ -1600,6 +1619,17 @@ const FunctionInfo kFunctions[] = {
     {"OEPolice", "RiotCrowd", "void OEPolice::RiotCrowd(int, int)", true},
     {"OEPolice", "CalmCrowd", "void OEPolice::CalmCrowd(int)", true},
     {"OEPolice", "DisperseCrowd", "void OEPolice::DisperseCrowd(int, const Vector&, float)", true},
+    {"OEPolice", "IsRioter", "bool OEPolice::IsRioter(GameObject*)", true},
+    {"OEPolice", "GetRiotKind", "int OEPolice::GetRiotKind(GameObject*)", true},
+    {"OEPolice", "IsCrowdRioting", "bool OEPolice::IsCrowdRioting(int)", true},
+    {"OEPolice", "GetShooterSightAngle", "float OEPolice::GetShooterSightAngle(GameObject*)", true},
+    {"OEPolice", "GetCrowdMoodRate", "float OEPolice::GetCrowdMoodRate(int)", true},
+    {"OEPolice", "GetCrowdRecruitRadius", "float OEPolice::GetCrowdRecruitRadius(int)", true},
+    {"OEPolice", "GetCrowdRecruitMax", "int OEPolice::GetCrowdRecruitMax(int)", true},
+    {"OEPolice", "GetCrowdRecruitRiot", "int OEPolice::GetCrowdRecruitRiot(int)", true},
+    {"OEPolice", "IsCrowdBrawl", "bool OEPolice::IsCrowdBrawl(int)", true},
+    {"OEPolice", "GetCrowdMolotovChance", "float OEPolice::GetCrowdMolotovChance(int)", true},
+    {"OEPolice", "GetCrowdMolotovInterval", "float OEPolice::GetCrowdMolotovInterval(int)", true},
     {"OEQuery", "NearestRoadPoint", "Vector OEQuery::NearestRoadPoint(const Vector&)", true},
     {"OEQuery", "InRadius", "GameObjectList OEQuery::InRadius(const Vector&, float, int, const char*, int)", true},
     {"OEQuery", "Nearest", "GameObject* OEQuery::Nearest(const Vector&, float, int, const char*, GameObject*, int)", true},
@@ -1631,6 +1661,8 @@ const FunctionInfo kFunctions[] = {
     {"OETags", "FindFirst", "GameObject* OETags::FindFirst(const char*)", true},
     {"OETags", "Count", "int OETags::Count(const char*)", true},
     {"OETags", "FindAll", "GameObjectList OETags::FindAll(const char*)", true},
+    {"OETags", "TagCount", "int OETags::TagCount(GameObject*)", true},
+    {"OETags", "GetTag", "const char* OETags::GetTag(GameObject*, int)", true},
     {"OETimer", "After", "int OETimer::After(float, const char*, GameObject*, int)", true},
     {"OETimer", "Every", "int OETimer::Every(float, const char*, GameObject*, int, float)", true},
     {"OETimer", "Cancel", "void OETimer::Cancel(int)", true},
@@ -1638,9 +1670,12 @@ const FunctionInfo kFunctions[] = {
     {"OETimer", "IsActive", "bool OETimer::IsActive(int)", true},
     {"OETimer", "Remaining", "float OETimer::Remaining(int)", true},
     {"OETimer", "SetPaused", "void OETimer::SetPaused(int, bool)", true},
+    {"OETimer", "IsPaused", "bool OETimer::IsPaused(int)", true},
     {"OETrapped", "Put", "bool OETrapped::Put(GameObject*, Person*)", true},
     {"OETrapped", "Get", "Person OETrapped::Get(GameObject*)", true},
     {"OETrapped", "Free", "bool OETrapped::Free(GameObject*)", true},
+    {"OETrapped", "HasPerson", "bool OETrapped::HasPerson(GameObject*)", true},
+    {"OETrapped", "IsTrapped", "bool OETrapped::IsTrapped(Person*)", true},
     {"OEUI", "Panel", "int OEUI::Panel(int, const char*, int, GameObject*)", true},
     {"OEUI", "Row", "int OEUI::Row(int)", true},
     {"OEUI", "Column", "int OEUI::Column(int)", true},
@@ -1681,6 +1716,17 @@ const FunctionInfo kFunctions[] = {
     {"OEUI", "DestroyAll", "void OEUI::DestroyAll()", true},
     {"OEUI", "GetPlayer", "int OEUI::GetPlayer()", true},
     {"OEUI", "ShowSupervisor", "void OEUI::ShowSupervisor(const char*, float)", true},
+    {"OEUI", "IsVisible", "bool OEUI::IsVisible(int)", true},
+    {"OEUI", "IsEnabled", "bool OEUI::IsEnabled(int)", true},
+    {"OEUnit", "IsHeadLightOn", "bool OEUnit::IsHeadLightOn(GameObject*)", true},
+    {"OEUnit", "IsSelectable", "bool OEUnit::IsSelectable(GameObject*)", true},
+    {"OEUnit", "IsHighlighted", "bool OEUnit::IsHighlighted(GameObject*)", true},
+    {"OEUnit", "GetMaxPassengers", "int OEUnit::GetMaxPassengers(GameObject*)", true},
+    {"OEUnit", "GetMaxTransports", "int OEUnit::GetMaxTransports(GameObject*)", true},
+    {"OEUnit", "GetSirenFile", "const char* OEUnit::GetSirenFile(GameObject*)", true},
+    {"OEUnit", "GetShootRange", "float OEUnit::GetShootRange(Person*)", true},
+    {"OEUnit", "GetShootPower", "float OEUnit::GetShootPower(Person*)", true},
+    {"OEUnit", "GetShootFrequency", "float OEUnit::GetShootFrequency(Person*)", true},
     {"OEWater", "Configure", "void OEWater::Configure(GameObject*, float, float, float, float)", true},
     {"OEWater", "Litres", "float OEWater::Litres(GameObject*)", true},
     {"OEWater", "Capacity", "float OEWater::Capacity(GameObject*)", true},
@@ -1713,6 +1759,10 @@ const FunctionInfo kFunctions[] = {
     {"OEWater", "Foam", "float OEWater::Foam(GameObject*)", true},
     {"OEWater", "Intake", "float OEWater::Intake(GameObject*)", true},
     {"OEWater", "Charged", "bool OEWater::Charged(GameObject*)", true},
+    {"OEWater", "HasTank", "bool OEWater::HasTank(GameObject*)", true},
+    {"OEWater", "HasPort", "bool OEWater::HasPort(GameObject*, const char*)", true},
+    {"OEWater", "HasSupply", "bool OEWater::HasSupply(GameObject*)", true},
+    {"OEWater", "IsLinked", "bool OEWater::IsLinked(GameObject*, GameObject*)", true},
     {"OEWeather", "SetRain", "void OEWeather::SetRain(float, float)", true},
     {"OEWeather", "SetSnow", "void OEWeather::SetSnow(float, float)", true},
     {"OEWeather", "SetStorm", "void OEWeather::SetStorm(float, float)", true},
@@ -1726,7 +1776,7 @@ const FunctionInfo kFunctions[] = {
     {"OEWeather", "GetSnowCover", "float OEWeather::GetSnowCover(float, float)", true},
 };
 
-const std::size_t kScopeCount = 61;
+const std::size_t kScopeCount = 62;
 const ScopeInfo kScopes[] = {
     {"Actor", "class", ""},
     {"Audio", "namespace", ""},
@@ -1787,6 +1837,7 @@ const ScopeInfo kScopes[] = {
     {"OETimer", "namespace", ""},
     {"OETrapped", "namespace", ""},
     {"OEUI", "namespace", ""},
+    {"OEUnit", "namespace", ""},
     {"OEWater", "namespace", ""},
     {"OEWeather", "namespace", ""},
 };
@@ -2266,7 +2317,7 @@ const ConstantInfo kConstants[] = {
     {"OEUI", "INFO_BAR"},
 };
 
-std::uint64_t g_call_counts[1716] = {};
+std::uint64_t g_call_counts[1766] = {};
 
 void* neutral_object(std::string_view class_name)
 {

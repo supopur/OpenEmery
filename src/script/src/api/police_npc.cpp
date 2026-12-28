@@ -49,6 +49,15 @@ void behaviour(sim::ObjectId id, sim::cmd::BehaviourSetting what, float value, b
     bridge::execute(sim::cmd::SetPersonBehaviour{id, what, value, flag, {}});
 }
 
+// The RiotKind of a rioting person, -1 for anybody else.
+int rioting(const sim::Simulation& s, sim::ObjectId id) {
+    const sim::PersonState* p = s.persons().find(id);
+    const auto it = s.npc().memory.find(id.value);
+    return p && !p->dead && !p->arrested && p->role == sim::PersonRole::Gangster && it != s.npc().memory.end()
+               ? it->second.riot
+               : -1;
+}
+
 int riot_kind(int kind) {
     return std::clamp(kind, 0, 3);
 }
@@ -112,6 +121,23 @@ void CalmRioter(GameObject* person) {
     if (const sim::ObjectId id = person_id(person)) {
         crowd_op(0, sim::cmd::CrowdOp::Calm, id);
     }
+}
+
+int GetRiotKind(GameObject* person) {
+    const sim::Simulation* s = bridge::simulation();
+    const sim::ObjectId id = person_id(person);
+    return id ? rioting(*s, id) : -1;
+}
+
+bool IsRioter(GameObject* person) {
+    return GetRiotKind(person) >= 0;
+}
+
+float GetShooterSightAngle(GameObject* person) {
+    const sim::Simulation* s = bridge::simulation();
+    const sim::ObjectId id = person_id(person);
+    const sim::ActiveShooter* a = id ? s->npc().shooter(id) : nullptr;
+    return a ? a->sight_angle : 0.0f;
 }
 
 // --- Crowds ---------------------------------------------------------------------------------
@@ -271,6 +297,48 @@ void DisperseCrowd(int crowd, const Vector& from, float range) {
         const oe::Vec3 point = bridge::vec_from_legacy(from);
         crowd_op(crowd, sim::cmd::CrowdOp::Disperse, sim::kNoObject, range, 0, false, point);
     }
+}
+
+bool IsCrowdRioting(int crowd) {
+    const sim::Crowd* c = crowd_of(crowd);
+    return c && std::any_of(c->members.begin(), c->members.end(),
+                            [](sim::ObjectId m) { return rioting(*bridge::simulation(), m) >= 0; });
+}
+
+float GetCrowdMoodRate(int crowd) {
+    const sim::Crowd* c = crowd_of(crowd);
+    return c ? c->mood_rate : 0.0f;
+}
+
+float GetCrowdRecruitRadius(int crowd) {
+    const sim::Crowd* c = crowd_of(crowd);
+    return c ? c->recruit_radius : 0.0f;
+}
+
+int GetCrowdRecruitMax(int crowd) {
+    const sim::Crowd* c = crowd_of(crowd);
+    return c ? c->recruit_max : 0;
+}
+
+int GetCrowdRecruitRiot(int crowd) {
+    const sim::Crowd* c = crowd_of(crowd);
+    return c ? c->recruit_riot : -1;
+}
+
+bool IsCrowdBrawl(int crowd) {
+    const sim::Crowd* c = crowd_of(crowd);
+    return c && c->brawl;
+}
+
+float GetCrowdMolotovChance(int crowd) {
+    const sim::Crowd* c = crowd_of(crowd);
+    return c ? c->molotov_fire_chance : 0.0f;
+}
+
+// 0: the engine's own interval.
+float GetCrowdMolotovInterval(int crowd) {
+    const sim::Crowd* c = crowd_of(crowd);
+    return c ? c->molotov_interval : 0.0f;
 }
 
 } // namespace oe::legacy_api::OEPolice

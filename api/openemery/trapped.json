@@ -14,7 +14,9 @@
         ]},
         {"name": "Free", "returns": "bool", "params": [
           {"type": "GameObject*", "default": null}
-        ]}
+        ]},
+        {"name": "HasPerson", "returns": "bool", "params": [{"type": "GameObject*", "default": null}]},
+        {"name": "IsTrapped", "returns": "bool", "params": [{"type": "Person*", "default": null}]}
       ]
     }
   ]

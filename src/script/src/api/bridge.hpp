@@ -22,6 +22,8 @@ namespace oe::legacy_api::bridge {
 // its plane at 80, people walk at 1.7-2.0, cars drive 6-9, BFERF and KH set 6-13); the
 // simulation works in world units per second. docs/sim.md "Script speeds".
 inline constexpr float kUnitsPerScriptSpeed = 50.0f; // route distance per speed unit per second
+// World units per metre of a script's shooting range (**likely**).
+inline constexpr float kShootRangeScale = 50.0f;
 
 enum HandleKind : std::uint32_t {
     kNone = 0,

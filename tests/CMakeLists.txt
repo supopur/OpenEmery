@@ -204,6 +204,7 @@ oe_add_tests(script
     script/test_message_texts_bridge.cpp
     script/test_query_bridge.cpp
     script/test_look_bridge.cpp
+    script/test_query_calls_bridge.cpp
     script/test_tags_bridge.cpp
     script/test_timers_bridge.cpp
     script/test_weather_bridge.cpp

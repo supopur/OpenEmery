@@ -1274,6 +1274,48 @@ and a blow from above or below is refused. The engine does not decide that a doo
 It is the same state as the original `Vehicle::SetEnclosedPerson` and `HasEnclosedPerson`. The
 engine does not decide who is injured or whether a trapped person can get out: the mod does.
 
+## Asking: Has, Is and Get calls
+
+These read what a script, a prototype or the game has set. They change nothing. A null, removed or
+wrong object, and a number that does not exist, give `false`, 0, `""` or the value named below.
+
+| Call | Gives |
+|---|---|
+| `OEPolice::IsRioter(p)`, `GetRiotKind(p)` | whether `MakeRioter` (or a riot among a crowd) made them a rioter; the `RIOT_*` kind, else -1. A dead, arrested or calmed person is none, and so is one given another behaviour |
+| `OEPolice::IsCrowdRioting(crowd)` | at least one member is a rioter |
+| `OEPolice::GetCrowdMoodRate`, `GetCrowdRecruitRadius`, `GetCrowdRecruitMax`, `GetCrowdRecruitRiot` (-1: recruits only join), `IsCrowdBrawl`, `GetCrowdMolotovChance`, `GetCrowdMolotovInterval` (0: the engine's) | what the matching `SetCrowd*` holds |
+| `OEPolice::GetShooterSightAngle(p)` | degrees an active shooter sees ahead; 0: all round, or no shooter |
+| `OEPolice::IsEscaping(car)` | an `Escape` is waiting or under way |
+| `OEPolice::GetArrestOutcome(p)` | what `SetArrestOutcome` holds for the next arrest; `ARREST_ROLL` when nothing does |
+| `OEFire::IsLive(target)` | powered electrics or an open gas valve (what `CutPower` and `CloseGasValve` end) |
+| `OECallout::GetActive(i)` | the number of the i-th running call, oldest first; 0 past the last |
+| `OECallout::GetTitle`, `GetWorth`, `GetTarget`, `GetUrgency` (-1: no such call or not listed yet) | what the call holds |
+| `OECallout::IsCategoryEnabled(category)`, `IsRegistered(name)` | the matching rule or call type |
+| `OETrapped::HasPerson(v)`, `IsTrapped(p)` | somebody is inside the vehicle; this person is inside one |
+| `OELights::GroupCount(v)`, `GroupName(v, i)` | the light groups of the vehicle and its parts that start on, by name |
+| `OELights::HasBeacon(v, name)` | it has that beacon, named as `SetBeacon*` takes it (`"c0/name"` on an attached part); `""`: any |
+| `OELights::GetBeaconSpeed(v, name)`, `IsBeaconFrozen(v, name)` | what a script set for it or for all beacons; 0 when no script set a speed (the light file's applies) |
+| `OELights::GetSync(v)` | `SetSync`'s setting: -1 as the light file says, 0 off, 1 on |
+| `OEWater::HasTank(v)`, `HasPort(v, name)`, `HasSupply(v)`, `IsLinked(a, b)` | a configured tank, a port of that name, a supply node; a feed or stream between the two either way |
+| `OETags::TagCount(o)`, `GetTag(o, i)` | the object's tags, alphabetical |
+| `OEUI::IsVisible(e)`, `IsEnabled(e)` | the element's own setting; a hidden parent does not show here |
+| `OETimer::IsPaused(timer)` | the timer is paused |
+| `OELook::GetColor(setting)` | r, g, b in x, y, z; `Get`'s value in all three when no script holds it |
+| `OEPhysics::GetGripAlong(v)`, `GetGripAcross(v)` | the body's tyre grip; 0 without a body |
+
+## OEUnit: reading what the original API only sets
+
+| Call | Gives |
+|---|---|
+| `IsHeadLightOn(o)` | switched on by a script (`EnableHeadLights`) or by the night |
+| `IsSelectable(o)`, `IsHighlighted(o)` | what `SetSelectable` and `SetHighlighted` hold |
+| `GetMaxPassengers(v)`, `GetMaxTransports(v)` | seats and transport places |
+| `GetSirenFile(v)` | the siren sound of the prototype or an active part |
+| `GetShootRange(p)`, `GetShootPower(p)`, `GetShootFrequency(p)` | metres, power and milliseconds as set by `SetShoot*`; 0 when nothing set it and the engine's default applies |
+
+For a vehicle's role use the original `Vehicle::GetVehicleType`. `SetSightAngle`, `SetSpreadAngle`
+and `SetSirenFile` do nothing in OpenEmery yet, so there is no call that reads them.
+
 ## OEScene: people working on a vehicle together
 
 Joint scenes come from a mod's `OpenEmery/scenes.toml` ([extraction.md](extraction.md)): for

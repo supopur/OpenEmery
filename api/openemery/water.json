@@ -496,7 +496,11 @@
               "default": null
             }
           ]
-        }
+        },
+        {"name": "HasTank", "returns": "bool", "params": [{"type": "GameObject*", "default": null}]},
+        {"name": "HasPort", "returns": "bool", "params": [{"type": "GameObject*", "default": null}, {"type": "const char*", "default": null}]},
+        {"name": "HasSupply", "returns": "bool", "params": [{"type": "GameObject*", "default": null}]},
+        {"name": "IsLinked", "returns": "bool", "params": [{"type": "GameObject*", "default": null}, {"type": "GameObject*", "default": null}]}
       ]
     }
   ]

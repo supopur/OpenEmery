@@ -10,7 +10,6 @@
 namespace oe::legacy_api {
 namespace {
 
-constexpr float kShootRangeScale = 50; // world units per metre of a script's shooting range (likely)
 
 sim::ObjectId target_id(Actor* target) {
     return bridge::valid_ptr(target) ? bridge::as_object(*target) : sim::kNoObject;
@@ -109,7 +108,9 @@ int Person::GetAimTargetID() const {
 }
 
 void Person::SetShootRange(float metres) {
-    if (GetRole() == ROLE_GANGSTER) set_combat(*this, sim::CombatValue::Range, metres * kShootRangeScale);
+    if (GetRole() == ROLE_GANGSTER) {
+        set_combat(*this, sim::CombatValue::Range, metres * bridge::kShootRangeScale);
+    }
 }
 
 void Person::SetShootPower(float power) {

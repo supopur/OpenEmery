@@ -54,7 +54,13 @@
         {"name": "SetSync", "returns": "void", "params": [
           {"type": "GameObject*", "default": null},
           {"type": "bool", "default": null}
-        ]}
+        ]},
+        {"name": "HasBeacon", "returns": "bool", "params": [{"type": "GameObject*", "default": null}, {"type": "const char*", "default": null}]},
+        {"name": "GroupCount", "returns": "int", "params": [{"type": "GameObject*", "default": null}]},
+        {"name": "GroupName", "returns": "const char*", "params": [{"type": "GameObject*", "default": null}, {"type": "int", "default": null}]},
+        {"name": "GetBeaconSpeed", "returns": "float", "params": [{"type": "GameObject*", "default": null}, {"type": "const char*", "default": null}]},
+        {"name": "IsBeaconFrozen", "returns": "bool", "params": [{"type": "GameObject*", "default": null}, {"type": "const char*", "default": null}]},
+        {"name": "GetSync", "returns": "int", "params": [{"type": "GameObject*", "default": null}]}
       ]
     }
   ]

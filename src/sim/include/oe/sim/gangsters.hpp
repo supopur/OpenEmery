@@ -135,6 +135,8 @@ struct GangsterMemory {
     // missions place gangsters that wait for their script (**likely**; the original's default
     // is not known).
     bool behaviour_set = false;
+    // The RiotKind MakeRioter gave it; -1: not a rioter (calmed, or given another behaviour).
+    std::int8_t riot = -1;
     // It started a fight by itself (Simulation::engage): when it stops being a hostile gangster
     // (a script makes it a civilian or calm), that fight ends with it.
     bool engaged = false;

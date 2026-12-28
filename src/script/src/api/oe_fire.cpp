@@ -186,4 +186,17 @@ OEFire::FireClass GetFireClass(Actor* target) {
     return OEFire::FIRECLASS_SOLID;
 }
 
+bool IsLive(Actor* target) {
+    sim::Simulation* s = bridge::simulation();
+    if (!s || !bridge::valid_ptr(target)) {
+        return false;
+    }
+    if (const sim::FireId fid = bridge::as_fire(*target)) {
+        const auto info = s->fire().fire(fid);
+        return info && info->live;
+    }
+    const sim::ObjectId oid = bridge::as_object(*target);
+    return oid && s->fire().is_live(oid);
+}
+
 } // namespace oe::legacy_api::OEFire

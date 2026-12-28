@@ -127,6 +127,17 @@ std::size_t TagStore::size(ObjectId object) const {
     return it == objects_.end() ? 0 : it->second.size();
 }
 
+std::vector<std::uint32_t> TagStore::of(ObjectId object) const {
+    std::vector<std::uint32_t> out;
+    if (const auto it = objects_.find(object.value); it != objects_.end()) {
+        out.reserve(it->second.size());
+        for (const Ref& ref : it->second) {
+            out.push_back(ref.tag);
+        }
+    }
+    return out;
+}
+
 std::span<const ObjectId> TagStore::with(std::uint32_t tag) const {
     const auto it = sets_.find(tag);
     return it == sets_.end() ? std::span<const ObjectId>{} : std::span<const ObjectId>{it->second};

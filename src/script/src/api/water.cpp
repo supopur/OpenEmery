@@ -1,6 +1,7 @@
 #include "api/bridge.hpp"
 #include "legacy_api.hpp"
 #include "oe/sim/simulation.hpp"
+#include <algorithm>
 #include <cmath>
 
 namespace oe::legacy_api::OEWater {
@@ -238,4 +239,31 @@ bool Charged(GameObject* v) {
     auto* n = node(v);
     return n && n->charged;
 }
+bool HasTank(GameObject* v) {
+    return tank(v) != nullptr;
+}
+bool HasPort(GameObject* v, const char* name) {
+    const auto* t = tank(v);
+    return t && name && std::ranges::any_of(t->ports, [&](const sim::WaterPort& p) { return p.name == name; });
+}
+bool HasSupply(GameObject* v) {
+    return node(v) != nullptr;
+}
+// A feed or a stream runs between the two, either way round (what Unlink removes).
+bool IsLinked(GameObject* a, GameObject* b) {
+    const auto* s = bridge::simulation();
+    const auto first = id(a), second = id(b);
+    if (!s || !first || !second)
+        return false;
+    const auto& net = s->water_network();
+    auto runs = [&](sim::ObjectId from, sim::ObjectId to) {
+        if (const auto it = net.streams.find(to); it != net.streams.end() && it->second.source == from)
+            return true;
+        const auto n = net.nodes.find(to);
+        return n != net.nodes.end() &&
+               std::ranges::any_of(n->second.inputs, [&](const sim::FeedLine& f) { return f.source == from; });
+    };
+    return runs(first, second) || runs(second, first);
+}
+
 } // namespace oe::legacy_api::OEWater

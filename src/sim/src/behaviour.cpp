@@ -53,6 +53,7 @@ void Simulation::apply_behaviour(const cmd::SetPersonBehaviour& c) {
         {
             GangsterMemory& mem = npc_.memory[c.person.value];
             mem.behaviour_set = true;
+            mem.riot = -1;
             mem.has_post = false; // a guard guards where it is now
         }
         break;

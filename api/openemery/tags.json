@@ -28,7 +28,9 @@
         ]},
         {"name": "FindAll", "returns": "GameObjectList", "params": [
           {"type": "const char*", "default": null}
-        ]}
+        ]},
+        {"name": "TagCount", "returns": "int", "params": [{"type": "GameObject*", "default": null}]},
+        {"name": "GetTag", "returns": "const char*", "params": [{"type": "GameObject*", "default": null}, {"type": "int", "default": null}]}
       ]
     }
   ]

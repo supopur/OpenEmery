@@ -5,6 +5,8 @@
 
 #include "legacy_api.hpp"
 
+#include <algorithm>
+
 namespace oe::legacy_api::OETrapped {
 namespace {
 
@@ -53,6 +55,22 @@ bool Free(GameObject* v) {
         return false;
     }
     return bridge::try_execute(sim::cmd::FreeEnclosedPerson{vehicle});
+}
+
+bool HasPerson(GameObject* v) {
+    const sim::ObjectId person = enclosed_in(vehicle_ref(v));
+    return person && bridge::simulation()->world().exists(person);
+}
+
+bool IsTrapped(Person* who) {
+    const sim::ObjectId person = person_ref(who);
+    if (!person) {
+        return false;
+    }
+    const sim::World& world = bridge::simulation()->world();
+    const auto movers = world.movers();
+    return std::any_of(movers.begin(), movers.end(),
+                       [&](const sim::Mover& m) { return m.enclosed_person == person; });
 }
 
 } // namespace oe::legacy_api::OETrapped

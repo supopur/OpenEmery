@@ -99,7 +99,8 @@
           "params": [
             {"type": "Actor*", "default": null}
           ]
-        }
+        },
+        {"name": "IsLive", "returns": "bool", "params": [{"type": "Actor*", "default": null}]}
       ]
     }
   ]

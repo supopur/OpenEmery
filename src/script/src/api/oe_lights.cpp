@@ -35,6 +35,26 @@ void beacon(const GameObject* obj, sim::BeaconOp op, const char* name, float a =
     }
 }
 
+// What a script set for this beacon, or else for all of them, that has `flag`.
+const model::BeaconControl* beacon_control(const GameObject* obj, const char* name,
+                                           bool model::BeaconControl::*flag) {
+    const sim::ObjectId id = object_id(obj);
+    if (!id) {
+        return nullptr;
+    }
+    const std::string wanted = name_of(name);
+    const model::BeaconControl* all = nullptr;
+    for (const model::BeaconControl& c : bridge::simulation()->world().lights(id).beacons) {
+        if (c.beacon == wanted) {
+            return c.*flag ? &c : nullptr;
+        }
+        if (c.beacon.empty() && c.*flag) {
+            all = &c;
+        }
+    }
+    return all;
+}
+
 } // namespace
 
 namespace OELights {
@@ -99,6 +119,47 @@ void SetSync(GameObject* obj, bool sync) {
     if (const sim::ObjectId id = object_id(obj)) {
         bridge::execute(sim::cmd::SetLightSync{id, sync});
     }
+}
+
+// `name` as SetBeacon* takes it; NULL or "": any beacon at all.
+bool HasBeacon(GameObject* obj, const char* name) {
+    const sim::ObjectId id = object_id(obj);
+    const model::UnitPrototype* unit = id ? bridge::simulation()->unit(id) : nullptr;
+    if (!unit) {
+        return false;
+    }
+    const std::string n = name_of(name);
+    return n.empty() ? !unit->beacons.empty()
+                     : std::binary_search(unit->beacons.begin(), unit->beacons.end(), n);
+}
+
+int GroupCount(GameObject* obj) {
+    const sim::ObjectId id = object_id(obj);
+    const model::UnitPrototype* unit = id ? bridge::simulation()->unit(id) : nullptr;
+    return unit ? static_cast<int>(unit->light_groups.size()) : 0;
+}
+
+const char* GroupName(GameObject* obj, int index) {
+    const sim::ObjectId id = object_id(obj);
+    const model::UnitPrototype* unit = id ? bridge::simulation()->unit(id) : nullptr;
+    const bool there = unit && index >= 0 && static_cast<std::size_t>(index) < unit->light_groups.size();
+    return bridge::intern_name(there ? std::string_view(unit->light_groups[index]) : std::string_view());
+}
+
+// Turns a minute a script set; 0 when none did (the sidecar's own speed then applies).
+float GetBeaconSpeed(GameObject* obj, const char* name) {
+    const model::BeaconControl* c = beacon_control(obj, name, &model::BeaconControl::has_rpm);
+    return c ? c->rpm : 0.0f;
+}
+
+bool IsBeaconFrozen(GameObject* obj, const char* name) {
+    return beacon_control(obj, name, &model::BeaconControl::frozen) != nullptr;
+}
+
+// SetSync's setting: -1 as the sidecar says, 0 off, 1 on.
+int GetSync(GameObject* obj) {
+    const sim::ObjectId id = object_id(obj);
+    return id ? static_cast<int>(bridge::simulation()->world().lights(id).sync) - 1 : -1;
 }
 
 } // namespace OELights

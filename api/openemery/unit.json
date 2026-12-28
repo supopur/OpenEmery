@@ -1,0 +1,20 @@
+{
+  "note": "OpenEmery extensions to the script API: reading what the original API can only set (docs/modding/openemery-api.md). Scripts that also run in the original guard calls with #ifdef OPENEMERY.",
+  "scopes": [
+    {
+      "kind": "namespace",
+      "name": "OEUnit",
+      "functions": [
+        {"name": "IsHeadLightOn", "returns": "bool", "params": [{"type": "GameObject*", "default": null}]},
+        {"name": "IsSelectable", "returns": "bool", "params": [{"type": "GameObject*", "default": null}]},
+        {"name": "IsHighlighted", "returns": "bool", "params": [{"type": "GameObject*", "default": null}]},
+        {"name": "GetMaxPassengers", "returns": "int", "params": [{"type": "GameObject*", "default": null}]},
+        {"name": "GetMaxTransports", "returns": "int", "params": [{"type": "GameObject*", "default": null}]},
+        {"name": "GetSirenFile", "returns": "const char*", "params": [{"type": "GameObject*", "default": null}]},
+        {"name": "GetShootRange", "returns": "float", "params": [{"type": "Person*", "default": null}]},
+        {"name": "GetShootPower", "returns": "float", "params": [{"type": "Person*", "default": null}]},
+        {"name": "GetShootFrequency", "returns": "float", "params": [{"type": "Person*", "default": null}]}
+      ]
+    }
+  ]
+}

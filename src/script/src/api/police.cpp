@@ -360,4 +360,19 @@ int GetStruggle(GameObject* person) {
     return id ? static_cast<int>(bridge::simulation()->struggle_of(id)) : 0;
 }
 
+// An Escape is waiting or under way (it is the car's evade action).
+bool IsEscaping(GameObject* car) {
+    const sim::Simulation* s = bridge::simulation();
+    const sim::ObjectId id = s && bridge::valid_ptr(car) ? bridge::as_object(*car) : sim::kNoObject;
+    const sim::Mover* m = id ? s->world().mover(id) : nullptr;
+    return m && std::any_of(m->actions.begin(), m->actions.end(),
+                            [](const sim::Action& a) { return a.type == sim::Action::Type::Evade; });
+}
+
+// What SetArrestOutcome holds for its next arrest; ARREST_ROLL (0) when nothing does.
+int GetArrestOutcome(GameObject* person) {
+    const sim::PersonState* p = person_state(person);
+    return p ? static_cast<int>(p->next_outcome) : 0;
+}
+
 } // namespace oe::legacy_api::OEPolice

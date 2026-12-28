@@ -1738,6 +1738,13 @@ void SetEscalation(int, bool, float = 1);
 void SetUrgency(int, int);
 void RemoveSpawned(int, float = 0);
 void RemoveSpawnedOutOfView(int);
+int GetActive(int);
+const char* GetTitle(int);
+int GetWorth(int);
+GameObject* GetTarget(int);
+int GetUrgency(int);
+bool IsCategoryEnabled(const char*);
+bool IsRegistered(const char*);
 }
 
 namespace OECamera {
@@ -1850,6 +1857,7 @@ void CutPower(Actor*);
 void CloseGasValve(Actor*);
 void SetFireClass(Actor*, OEFire::FireClass);
 OEFire::FireClass GetFireClass(Actor*);
+bool IsLive(Actor*);
 }
 
 namespace OELights {
@@ -1864,6 +1872,12 @@ void SetBeaconAngle(GameObject*, float, const char* = nullptr);
 void FreezeBeacon(GameObject*, bool = true, const char* = nullptr);
 void ResetBeacon(GameObject*, const char* = nullptr);
 void SetSync(GameObject*, bool);
+bool HasBeacon(GameObject*, const char*);
+int GroupCount(GameObject*);
+const char* GroupName(GameObject*, int);
+float GetBeaconSpeed(GameObject*, const char*);
+bool IsBeaconFrozen(GameObject*, const char*);
+int GetSync(GameObject*);
 }
 
 namespace OELook {
@@ -1873,6 +1887,7 @@ void Clear(const char*, float = 0.0f);
 void ClearAll(float = 0.0f);
 bool IsSet(const char*);
 float Get(const char*);
+Vector GetColor(const char*);
 }
 
 namespace OEMarkers {
@@ -1905,6 +1920,8 @@ Vector GetSize(GameObject*);
 bool ApplyImpulse(GameObject*, const Vector&, const Vector&);
 Vector GetVelocity(GameObject*);
 Vector GetSpin(GameObject*);
+float GetGripAlong(GameObject*);
+float GetGripAcross(GameObject*);
 }
 
 namespace OEPolice {
@@ -1923,6 +1940,8 @@ GameObject* GetArrestingOfficer(GameObject*);
 void GiveUp(GameObject*, float = 10.0f);
 bool HasGivenUp(GameObject*);
 int GetStruggle(GameObject*);
+bool IsEscaping(GameObject*);
+int GetArrestOutcome(GameObject*);
 void SetActiveShooter(GameObject*, bool = true, float = 3000.0f, float = -1.0f, bool = false);
 bool IsActiveShooter(GameObject*);
 int GetShooterState(GameObject*);
@@ -1952,6 +1971,17 @@ void SetCrowdMolotovInterval(int, float);
 void RiotCrowd(int, int = RIOT_FISTS);
 void CalmCrowd(int);
 void DisperseCrowd(int, const Vector&, float = 0.0f);
+bool IsRioter(GameObject*);
+int GetRiotKind(GameObject*);
+bool IsCrowdRioting(int);
+float GetShooterSightAngle(GameObject*);
+float GetCrowdMoodRate(int);
+float GetCrowdRecruitRadius(int);
+int GetCrowdRecruitMax(int);
+int GetCrowdRecruitRiot(int);
+bool IsCrowdBrawl(int);
+float GetCrowdMolotovChance(int);
+float GetCrowdMolotovInterval(int);
 }
 
 namespace OEQuery {
@@ -1992,6 +2022,8 @@ GameObjectList Find(const char*);
 GameObject* FindFirst(const char*);
 int Count(const char*);
 GameObjectList FindAll(const char*);
+int TagCount(GameObject*);
+const char* GetTag(GameObject*, int);
 }
 
 namespace OETimer {
@@ -2002,12 +2034,15 @@ void CancelAll(GameObject*);
 bool IsActive(int);
 float Remaining(int);
 void SetPaused(int, bool);
+bool IsPaused(int);
 }
 
 namespace OETrapped {
 bool Put(GameObject*, Person*);
 Person Get(GameObject*);
 bool Free(GameObject*);
+bool HasPerson(GameObject*);
+bool IsTrapped(Person*);
 }
 
 namespace OEUI {
@@ -2051,6 +2086,20 @@ void Destroy(int);
 void DestroyAll();
 int GetPlayer();
 void ShowSupervisor(const char*, float = -1.0f);
+bool IsVisible(int);
+bool IsEnabled(int);
+}
+
+namespace OEUnit {
+bool IsHeadLightOn(GameObject*);
+bool IsSelectable(GameObject*);
+bool IsHighlighted(GameObject*);
+int GetMaxPassengers(GameObject*);
+int GetMaxTransports(GameObject*);
+const char* GetSirenFile(GameObject*);
+float GetShootRange(Person*);
+float GetShootPower(Person*);
+float GetShootFrequency(Person*);
 }
 
 namespace OEWater {
@@ -2086,6 +2135,10 @@ void RemoveSupply(GameObject*);
 float Foam(GameObject*);
 float Intake(GameObject*);
 bool Charged(GameObject*);
+bool HasTank(GameObject*);
+bool HasPort(GameObject*, const char*);
+bool HasSupply(GameObject*);
+bool IsLinked(GameObject*, GameObject*);
 }
 
 namespace OEWeather {

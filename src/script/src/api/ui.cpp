@@ -360,6 +360,16 @@ float GetValue(int element) {
     return w ? w->value : 0.0f;
 }
 
+// The element's own settings: a hidden or disabled parent does not show here.
+bool IsVisible(int element) {
+    const model::Widget* w = widget(element);
+    return w && w->visible;
+}
+bool IsEnabled(int element) {
+    const model::Widget* w = widget(element);
+    return w && w->enabled;
+}
+
 void Destroy(int element) {
     if (find(element)) {
         bridge::execute(sim::cmd::DestroyWidget{static_cast<std::uint32_t>(element), 0});

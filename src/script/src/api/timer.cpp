@@ -134,6 +134,11 @@ void SetPaused(int timer, bool paused) {
     }
 }
 
+bool IsPaused(int timer) {
+    const sim::Timer* t = find(timer);
+    return t && t->paused;
+}
+
 } // namespace OETimer
 } // namespace oe::legacy_api
 

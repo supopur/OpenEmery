@@ -91,4 +91,14 @@ Vector GetSpin(GameObject* v) {
     return bridge::vec_to_legacy(spin);
 }
 
+float GetGripAlong(GameObject* v) {
+    const sim::ObjectId id = vehicle_ref(v);
+    return id ? bridge::simulation()->vehicle_grip(id).first : 0.0f;
+}
+
+float GetGripAcross(GameObject* v) {
+    const sim::ObjectId id = vehicle_ref(v);
+    return id ? bridge::simulation()->vehicle_grip(id).second : 0.0f;
+}
+
 } // namespace oe::legacy_api::OEPhysics

@@ -234,6 +234,11 @@ const char* Simulation::set_vehicle_grip(const cmd::SetVehicleGrip& c) {
     return nullptr;
 }
 
+std::pair<float, float> Simulation::vehicle_grip(ObjectId vehicle) const {
+    const VehicleBody* body = find_vehicle_body(vehicle);
+    return body ? std::pair{body->grip_along, body->grip_across} : std::pair{0.0f, 0.0f};
+}
+
 void Simulation::release_vehicle_body(ObjectId id) {
     const auto it = std::ranges::lower_bound(bodies_, id, {}, &VehicleBody::id);
     if (it == bodies_.end() || it->id != id) {

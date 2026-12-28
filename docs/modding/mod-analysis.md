@@ -198,6 +198,7 @@ From reading the engine's code on 2026-12-27:
 | `OEPhysics` | vehicles as rigid bodies that are launched and hit each other and the scenery, with impact events | scripted crashes and wrecks that are only placed | ordinary driving. The engine decides nothing about injuries, trapping or jammed doors: that stays in script |
 | `OEDamage` | dents in vehicle bodywork, pushed-in doors, thrown debris | swapping in damaged models or child objects to show damage (**likely**) | rules of the damage: the script applies its own |
 | `OETrapped` | putting a person inside a vehicle and letting them out | | the same state as `Vehicle::SetEnclosedPerson`, which the original also has |
+| `OEUnit` | reading what the original API only sets: headlights, selectable, seats, siren, shooting values | script variables or dummy commands that remember what was last set | values the original can already read |
 | `OEScene` | several people working on a vehicle in step, from a file of the mod: a door or roof cut off | command scripts that time several people's animations against each other | work on anything but vehicles. The original shears command keeps working |
 
 OpenEmery's maintainer has tested `OETags` and `OEUI` and reports that they work well.
@@ -361,7 +362,7 @@ print("\nfixed PushActionWait times:", ", ".join(f"{t} s: {n}x" for t, n in wait
 
 ## 9. Every native function
 
-Taken from the API definition on 2026-12-27. A name that is not here does not exist. Parameters are given by type; section 10
+Taken from the API definition on 2026-12-28. A name that is not here does not exist. Parameters are given by type; section 10
 says what they mean. `= value` marks one that can be left out.
 
 **`OEData`**
@@ -432,6 +433,8 @@ GameObjectList Find(const char*);
 GameObject* FindFirst(const char*);
 int Count(const char*);
 GameObjectList FindAll(const char*);
+int TagCount(GameObject*);
+const char* GetTag(GameObject*, int);
 ```
 
 **`OETimer`**
@@ -444,6 +447,7 @@ void CancelAll(GameObject*);
 bool IsActive(int);
 float Remaining(int);
 void SetPaused(int, bool);
+bool IsPaused(int);
 ```
 
 **`OEEvent`**
@@ -545,6 +549,8 @@ void Destroy(int);
 void DestroyAll();
 int GetPlayer();
 void ShowSupervisor(const char*, float = -1.0f);
+bool IsVisible(int);
+bool IsEnabled(int);
 ```
 
 **`OECallout`**
@@ -586,6 +592,13 @@ void SetEscalation(int, bool, float = 1);
 void SetUrgency(int, int);
 void RemoveSpawned(int, float = 0);
 void RemoveSpawnedOutOfView(int);
+int GetActive(int);
+const char* GetTitle(int);
+int GetWorth(int);
+GameObject* GetTarget(int);
+int GetUrgency(int);
+bool IsCategoryEnabled(const char*);
+bool IsRegistered(const char*);
 ```
 
 **`OEPolice`**
@@ -641,6 +654,19 @@ void SetCrowdMolotovInterval(int, float);
 void RiotCrowd(int, int = RIOT_FISTS);
 void CalmCrowd(int);
 void DisperseCrowd(int, const Vector&, float = 0.0f);
+bool IsEscaping(GameObject*);
+int GetArrestOutcome(GameObject*);
+bool IsRioter(GameObject*);
+int GetRiotKind(GameObject*);
+bool IsCrowdRioting(int);
+float GetShooterSightAngle(GameObject*);
+float GetCrowdMoodRate(int);
+float GetCrowdRecruitRadius(int);
+int GetCrowdRecruitMax(int);
+int GetCrowdRecruitRiot(int);
+bool IsCrowdBrawl(int);
+float GetCrowdMolotovChance(int);
+float GetCrowdMolotovInterval(int);
 ```
 
 **`OEFire`**
@@ -657,6 +683,7 @@ void CutPower(Actor*);
 void CloseGasValve(Actor*);
 void SetFireClass(Actor*, FireClass);
 FireClass GetFireClass(Actor*);
+bool IsLive(Actor*);
 ```
 
 **`OEWater`**
@@ -694,6 +721,10 @@ void RemoveSupply(GameObject*);
 float Foam(GameObject*);
 float Intake(GameObject*);
 bool Charged(GameObject*);
+bool HasTank(GameObject*);
+bool HasPort(GameObject*, const char*);
+bool HasSupply(GameObject*);
+bool IsLinked(GameObject*, GameObject*);
 ```
 
 **`OEAerial`**
@@ -731,6 +762,12 @@ void SetBeaconAngle(GameObject*, float, const char* = NULL);
 void FreezeBeacon(GameObject*, bool = true, const char* = NULL);
 void ResetBeacon(GameObject*, const char* = NULL);
 void SetSync(GameObject*, bool);
+bool HasBeacon(GameObject*, const char*);
+int GroupCount(GameObject*);
+const char* GroupName(GameObject*, int);
+float GetBeaconSpeed(GameObject*, const char*);
+bool IsBeaconFrozen(GameObject*, const char*);
+int GetSync(GameObject*);
 ```
 
 **`OEMarkers`**
@@ -781,6 +818,7 @@ void Clear(const char*, float = 0.0f);
 void ClearAll(float = 0.0f);
 bool IsSet(const char*);
 float Get(const char*);
+Vector GetColor(const char*);
 ```
 
 **`OECamera`**
@@ -804,6 +842,8 @@ Vector GetSize(GameObject*);
 bool ApplyImpulse(GameObject*, const Vector&, const Vector&);
 Vector GetVelocity(GameObject*);
 Vector GetSpin(GameObject*);
+float GetGripAlong(GameObject*);
+float GetGripAcross(GameObject*);
 ```
 
 **`OEDamage`**
@@ -823,6 +863,8 @@ bool ThrowDebris(GameObject*, const Vector&, const Vector&, float);
 bool Put(GameObject*, Person*);
 Person Get(GameObject*);
 bool Free(GameObject*);
+bool HasPerson(GameObject*);
+bool IsTrapped(Person*);
 ```
 
 **`OEScene`**
@@ -836,6 +878,20 @@ bool IsRunning(GameObject*);
 bool IsDone(GameObject*, const char*);
 int GetPhase(GameObject*);
 bool HasPartRemoved(GameObject*, const char*);
+```
+
+**`OEUnit`**
+
+```cpp
+bool IsHeadLightOn(GameObject*);
+bool IsSelectable(GameObject*);
+bool IsHighlighted(GameObject*);
+int GetMaxPassengers(GameObject*);
+int GetMaxTransports(GameObject*);
+const char* GetSirenFile(GameObject*);
+float GetShootRange(Person*);
+float GetShootPower(Person*);
+float GetShootFrequency(Person*);
 ```
 
 ## 10. What the functions do
@@ -2161,6 +2217,48 @@ units per second (62.5 units are a metre).
 
 It is the same state as the original `Vehicle::SetEnclosedPerson` and `HasEnclosedPerson`. The engine does not decide who is injured or
 whether a trapped person can get out: the mod does.
+
+### Asking: Has, Is and Get calls
+
+These read what a script, a prototype or the game has set. They change nothing. A null, removed or
+wrong object, and a number that does not exist, give `false`, 0, `""` or the value named below.
+
+| Call | Gives |
+|---|---|
+| `OEPolice::IsRioter(p)`, `GetRiotKind(p)` | whether `MakeRioter` (or a riot among a crowd) made them a rioter; the `RIOT_*` kind, else -1. A dead, arrested or calmed person is none, and so is one given another behaviour |
+| `OEPolice::IsCrowdRioting(crowd)` | at least one member is a rioter |
+| `OEPolice::GetCrowdMoodRate`, `GetCrowdRecruitRadius`, `GetCrowdRecruitMax`, `GetCrowdRecruitRiot` (-1: recruits only join), `IsCrowdBrawl`, `GetCrowdMolotovChance`, `GetCrowdMolotovInterval` (0: the engine's) | what the matching `SetCrowd*` holds |
+| `OEPolice::GetShooterSightAngle(p)` | degrees an active shooter sees ahead; 0: all round, or no shooter |
+| `OEPolice::IsEscaping(car)` | an `Escape` is waiting or under way |
+| `OEPolice::GetArrestOutcome(p)` | what `SetArrestOutcome` holds for the next arrest; `ARREST_ROLL` when nothing does |
+| `OEFire::IsLive(target)` | powered electrics or an open gas valve (what `CutPower` and `CloseGasValve` end) |
+| `OECallout::GetActive(i)` | the number of the i-th running call, oldest first; 0 past the last |
+| `OECallout::GetTitle`, `GetWorth`, `GetTarget`, `GetUrgency` (-1: no such call or not listed yet) | what the call holds |
+| `OECallout::IsCategoryEnabled(category)`, `IsRegistered(name)` | the matching rule or call type |
+| `OETrapped::HasPerson(v)`, `IsTrapped(p)` | somebody is inside the vehicle; this person is inside one |
+| `OELights::GroupCount(v)`, `GroupName(v, i)` | the light groups of the vehicle and its parts that start on, by name |
+| `OELights::HasBeacon(v, name)` | it has that beacon, named as `SetBeacon*` takes it (`"c0/name"` on an attached part); `""`: any |
+| `OELights::GetBeaconSpeed(v, name)`, `IsBeaconFrozen(v, name)` | what a script set for it or for all beacons; 0 when no script set a speed (the light file's applies) |
+| `OELights::GetSync(v)` | `SetSync`'s setting: -1 as the light file says, 0 off, 1 on |
+| `OEWater::HasTank(v)`, `HasPort(v, name)`, `HasSupply(v)`, `IsLinked(a, b)` | a configured tank, a port of that name, a supply node; a feed or stream between the two either way |
+| `OETags::TagCount(o)`, `GetTag(o, i)` | the object's tags, alphabetical |
+| `OEUI::IsVisible(e)`, `IsEnabled(e)` | the element's own setting; a hidden parent does not show here |
+| `OETimer::IsPaused(timer)` | the timer is paused |
+| `OELook::GetColor(setting)` | r, g, b in x, y, z; `Get`'s value in all three when no script holds it |
+| `OEPhysics::GetGripAlong(v)`, `GetGripAcross(v)` | the body's tyre grip; 0 without a body |
+
+### OEUnit: reading what the original API only sets
+
+| Call | Gives |
+|---|---|
+| `IsHeadLightOn(o)` | switched on by a script (`EnableHeadLights`) or by the night |
+| `IsSelectable(o)`, `IsHighlighted(o)` | what `SetSelectable` and `SetHighlighted` hold |
+| `GetMaxPassengers(v)`, `GetMaxTransports(v)` | seats and transport places |
+| `GetSirenFile(v)` | the siren sound of the prototype or an active part |
+| `GetShootRange(p)`, `GetShootPower(p)`, `GetShootFrequency(p)` | metres, power and milliseconds as set by `SetShoot*`; 0 when nothing set it and the engine's default applies |
+
+For a vehicle's role use the original `Vehicle::GetVehicleType`. `SetSightAngle`, `SetSpreadAngle`
+and `SetSirenFile` do nothing in OpenEmery yet, so there is no call that reads them.
 
 ### OEScene: people working on a vehicle together
 

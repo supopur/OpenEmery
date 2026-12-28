@@ -10,6 +10,7 @@
 #include "legacy_api.hpp"
 #include "oe/script/legacy_dispatch.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -315,6 +316,65 @@ Vector GetPlace(int call) {
 const char* GetType(int call) {
     const sim::Callout* c = call_of(call);
     return bridge::intern_name(c ? std::string_view(c->type) : std::string_view());
+}
+
+// The number of the index-th running call, oldest first; 0 past the last.
+int GetActive(int index) {
+    sim::Simulation* s = bridge::simulation();
+    if (s && index >= 0) {
+        for (const auto& [id, call] : s->callouts().calls()) {
+            if (call.active() && index-- == 0) {
+                return static_cast<int>(id);
+            }
+        }
+    }
+    return 0;
+}
+
+const char* GetTitle(int call) {
+    const sim::Callout* c = call_of(call);
+    return bridge::intern_name(c ? std::string_view(c->title) : std::string_view());
+}
+
+int GetWorth(int call) {
+    const sim::Callout* c = call_of(call);
+    return c ? c->worth : 0;
+}
+
+GameObject* GetTarget(int call) {
+    const sim::Callout* c = call_of(call);
+    return bridge::borrow_game_object(c ? c->target : sim::kNoObject);
+}
+
+// What the players' list shows, or what SetUrgency holds; -1: no such call, or not listed.
+int GetUrgency(int call) {
+    const sim::Callout* c = call_of(call);
+    if (!c) {
+        return -1;
+    }
+    if (c->urgency_override >= 0) {
+        return c->urgency_override;
+    }
+    for (const sim::CalloutInfo& info : *bridge::simulation()->callouts().view()) {
+        if (info.id == c->id) {
+            return static_cast<int>(info.urgency);
+        }
+    }
+    return -1;
+}
+
+bool IsCategoryEnabled(const char* category) {
+    sim::Simulation* s = bridge::simulation();
+    if (!s || !category) {
+        return false;
+    }
+    const auto& off = s->callouts().rules().off_categories;
+    return std::find(off.begin(), off.end(), category) == off.end();
+}
+
+bool IsRegistered(const char* name) {
+    sim::Simulation* s = bridge::simulation();
+    return s && name && s->callouts().type(name);
 }
 
 } // namespace OECallout

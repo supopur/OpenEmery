@@ -152,6 +152,7 @@ void Simulation::make_rioter(ObjectId person, RiotKind kind) {
     p->behaviour = static_cast<std::int32_t>(b);
     GangsterMemory& mem = npc_.memory[person.value];
     mem.behaviour_set = true;
+    mem.riot = static_cast<std::int8_t>(kind);
     mem.has_post = false;
     if (kind == RiotKind::Gun) {
         arm(*m);
@@ -168,6 +169,9 @@ void Simulation::calm_rioter(ObjectId person) {
     }
     p->role = PersonRole::Civilian;
     p->behaviour = 0; // BEHAVIOUR_CIVILIAN_NORMAL
+    if (const auto it = npc_.memory.find(person.value); it != npc_.memory.end()) {
+        it->second.riot = -1;
+    }
     if (!m) {
         return;
     }

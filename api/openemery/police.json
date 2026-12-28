@@ -141,7 +141,9 @@
           "params": [
             {"type": "GameObject*", "default": null}
           ]
-        }
+        },
+        {"name": "IsEscaping", "returns": "bool", "params": [{"type": "GameObject*", "default": null}]},
+        {"name": "GetArrestOutcome", "returns": "int", "params": [{"type": "GameObject*", "default": null}]}
       ],
       "enums": [
         {

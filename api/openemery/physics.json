@@ -46,7 +46,9 @@
         ]},
         {"name": "GetSpin", "returns": "Vector", "params": [
           {"type": "GameObject*", "default": null}
-        ]}
+        ]},
+        {"name": "GetGripAlong", "returns": "float", "params": [{"type": "GameObject*", "default": null}]},
+        {"name": "GetGripAcross", "returns": "float", "params": [{"type": "GameObject*", "default": null}]}
       ]
     }
   ]

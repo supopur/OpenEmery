@@ -29,7 +29,8 @@
         ]},
         {"name": "Get", "returns": "float", "params": [
           {"type": "const char*", "default": null}
-        ]}
+        ]},
+        {"name": "GetColor", "returns": "Vector", "params": [{"type": "const char*", "default": null}]}
       ]
     }
   ]

@@ -69,5 +69,14 @@ float Get(const char* setting) {
     return param ? model::kLookParamInfo[static_cast<std::size_t>(*param)].initial : 0.0f;
 }
 
+// r, g, b in x, y, z; the built-in value (as Get) when no script holds the setting.
+Vector GetColor(const char* setting) {
+    if (const model::LookOverride* o = held(setting)) {
+        return Vector(o->to[0], o->to[1], o->to[2]);
+    }
+    const float v = Get(setting);
+    return Vector(v, v, v);
+}
+
 } // namespace OELook
 } // namespace oe::legacy_api

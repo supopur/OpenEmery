@@ -69,6 +69,8 @@ class TagStore {
     bool has(ObjectId object, std::uint32_t tag) const;
     // How many tags the object has.
     std::size_t size(ObjectId object) const;
+    // The object's tags (name ids), sorted by id.
+    std::vector<std::uint32_t> of(ObjectId object) const;
     // The objects with the tag, in no particular order; valid until the next write.
     std::span<const ObjectId> with(std::uint32_t tag) const;
     // (object, tag) pairs in the whole world.

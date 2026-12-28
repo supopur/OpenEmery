@@ -122,7 +122,18 @@
           {"type": "int", "default": null},
           {"type": "const Vector&", "default": null},
           {"type": "float", "default": "0.0f"}
-        ]}
+        ]},
+        {"name": "IsRioter", "returns": "bool", "params": [{"type": "GameObject*", "default": null}]},
+        {"name": "GetRiotKind", "returns": "int", "params": [{"type": "GameObject*", "default": null}]},
+        {"name": "IsCrowdRioting", "returns": "bool", "params": [{"type": "int", "default": null}]},
+        {"name": "GetShooterSightAngle", "returns": "float", "params": [{"type": "GameObject*", "default": null}]},
+        {"name": "GetCrowdMoodRate", "returns": "float", "params": [{"type": "int", "default": null}]},
+        {"name": "GetCrowdRecruitRadius", "returns": "float", "params": [{"type": "int", "default": null}]},
+        {"name": "GetCrowdRecruitMax", "returns": "int", "params": [{"type": "int", "default": null}]},
+        {"name": "GetCrowdRecruitRiot", "returns": "int", "params": [{"type": "int", "default": null}]},
+        {"name": "IsCrowdBrawl", "returns": "bool", "params": [{"type": "int", "default": null}]},
+        {"name": "GetCrowdMolotovChance", "returns": "float", "params": [{"type": "int", "default": null}]},
+        {"name": "GetCrowdMolotovInterval", "returns": "float", "params": [{"type": "int", "default": null}]}
       ]
     }
   ]
