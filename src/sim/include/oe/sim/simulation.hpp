@@ -1933,7 +1933,7 @@ class Simulation {
     struct BridgeDecks {
         std::uint32_t handle = 0;  // PhysicsSystem::add_static_mesh, 0: the map has no bridges
         std::vector<float> top;    // per cell of the walk grid: the surface at its centre, NaN: none
-        std::vector<bool> raised;  // per cell: a street above the terrain
+        std::vector<bool> raised;  // per cell: the surface is above the terrain
     };
     std::optional<BridgeDecks> bridge_decks_;
     std::map<std::uint32_t, SceneryBox> scenery_;   // by the obstacle's index in static_obstacles_

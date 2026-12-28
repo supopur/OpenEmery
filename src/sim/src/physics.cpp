@@ -383,6 +383,7 @@ struct PhysicsSystem::Impl {
         bcs.mRestitution = shaped ? 0.1f : 0.2f;
         if (shaped) {
             bcs.mMotionQuality = JPH::EMotionQuality::LinearCast; // swept: no tunnelling
+            bcs.mEnhancedInternalEdgeRemoval = true; // not stopped by the seams of terrain and decks
         }
         bcs.mIsSensor = s.no_response || (s.collision_mode & kCollideNoResponse) != 0;
         bcs.mUserData = id.value | (shaped ? kShapedBit : std::uint64_t{0});

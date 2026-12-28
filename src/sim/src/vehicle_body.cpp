@@ -289,8 +289,17 @@ bool Simulation::deck_square(const BridgeDecks& decks, std::int64_t c, std::int6
     }
     const auto a = static_cast<std::size_t>(r * w + c), up = a + static_cast<std::size_t>(w);
     const std::array<std::size_t, 4> corners{a, a + 1, up + 1, up};
-    return std::ranges::any_of(corners, [&](std::size_t k) { return decks.raised[k]; }) &&
-           std::ranges::none_of(corners, [&](std::size_t k) { return std::isnan(decks.top[k]); });
+    float low = std::numeric_limits<float>::max(), high = std::numeric_limits<float>::lowest();
+    bool raised = false;
+    for (const std::size_t k : corners) {
+        if (std::isnan(decks.top[k])) {
+            return false;
+        }
+        raised = raised || decks.raised[k];
+        low = std::min(low, decks.top[k]);
+        high = std::max(high, decks.top[k]);
+    }
+    return raised && high - low <= grid_.cell_size(); // steeper: a street that passes beside or below
 }
 
 std::optional<float> Simulation::bridge_deck_at(float x, float y) const {
@@ -402,6 +411,42 @@ void Simulation::add_bridge_decks() {
     for (const std::uint32_t cell : spread) {
         top[cell] += lift[cell];
     }
+    // Streets are drawn with holes, often between a bridge and its bank: where the same height goes on
+    // behind a short one, so does the deck.
+    constexpr int kHole = 4; // cells
+    std::vector<std::pair<std::uint32_t, float>> filled;
+    for (const std::uint32_t cell : raised) {
+        const auto c = static_cast<std::int64_t>(cell % w), r = static_cast<std::int64_t>(cell / w);
+        for (const auto& [dx, dy] : {std::pair{1, 0}, std::pair{-1, 0}, std::pair{0, 1}, std::pair{0, -1}}) {
+            for (int n = 1; n <= kHole + 1; ++n) {
+                const std::int64_t x = c + dx * n, y = r + dy * n;
+                if (x < 0 || y < 0 || x >= w || y >= h) {
+                    break;
+                }
+                const auto far = static_cast<std::uint32_t>(y * w + x);
+                const Vec3 at = grid_.cell_center(far);
+                const float ground = std::isnan(top[far]) ? terrain_height(at.x, at.y) : top[far];
+                if (std::abs(ground - top[cell]) < body_rules_.rail_drop) {
+                    for (int k = 1; k < n; ++k) {
+                        const float share = static_cast<float>(k) / static_cast<float>(n);
+                        filled.emplace_back(static_cast<std::uint32_t>((r + dy * k) * w + c + dx * k),
+                                            top[cell] + (ground - top[cell]) * share);
+                    }
+                    break;
+                }
+                if (!std::isnan(top[far])) {
+                    break; // a street far above or below
+                }
+            }
+        }
+    }
+    for (const auto& [cell, z] : filled) {
+        if (std::isnan(top[cell])) {
+            raised.push_back(cell);
+        }
+        top[cell] = std::isnan(top[cell]) ? z : std::max(top[cell], z);
+        decks.raised[cell] = true;
+    }
     for (const std::uint32_t cell : raised) {
         around(cell, [&](std::uint32_t n) {
             const Vec3 at = grid_.cell_center(n);
@@ -412,6 +457,8 @@ void Simulation::add_bridge_decks() {
     }
     for (const auto& [cell, z] : beside) {
         top[cell] = std::isnan(top[cell]) ? z : std::max(top[cell], z);
+        const Vec3 at = grid_.cell_center(cell);
+        decks.raised[cell] = top[cell] > terrain_height(at.x, at.y) + 1; // reaches on to the bank
     }
     std::vector<Vec3> points;
     std::vector<std::uint32_t> triangles, index(top.size(), kNone);
@@ -430,6 +477,11 @@ void Simulation::add_bridge_decks() {
         const Vec3 pa = grid_.cell_center(a), pb = grid_.cell_center(b);
         if (top[a] - terrain_height(pa.x, pa.y) < body_rules_.rail_drop ||
             top[b] - terrain_height(pb.x, pb.y) < body_rules_.rail_drop) {
+            return;
+        }
+        // The end of the bridge is no edge: there the bank or the street goes on, one cell further out.
+        const float x = (pa.x + pb.x) * 0.5f + (pb.y - pa.y), y = (pa.y + pb.y) * 0.5f - (pb.x - pa.x);
+        if (std::min(top[a], top[b]) - ground_height(x, y) < body_rules_.rail_drop) {
             return;
         }
         const std::uint32_t low_a = point(a), low_b = point(b);

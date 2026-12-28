@@ -1621,8 +1621,9 @@ fast, and what a blow means (injury, trapped people, wrecks, sounds) are scripts
 - **Bridges:** the bodies' ground is the bare terrain, so before the first launch every street that runs
   above it becomes a fixed surface (`add_bridge_decks`): between the cell centres of the walk grid, one
   cell wider than the street, as high as the nearest map path up to 40 units above it (maps draw some
-  streets a little under the bridge one sees). An edge with a drop of 60 units or more gets a rail 50
-  units high, whether the map shows one or not. Made again after a ladder adds a bridge. A vehicle more
+  streets a little under the bridge one sees). An edge with a drop of 60 units or more beside it gets a rail
+  50 units high, whether the map shows one or not. Holes of up to 4 cells in the streets (maps have them
+  where a bridge meets its bank) are closed when the same height goes on behind them. Made again after a ladder adds a bridge. A vehicle more
   than 100 units under a deck is under the bridge and stays on the terrain there.
 - **Tyres:** once it touched something (or after 0.3 s), each of the four wheels of an upright vehicle
   pushes against its motion over the ground, up to the grip (1 g is 613 units/s2). On its side or roof

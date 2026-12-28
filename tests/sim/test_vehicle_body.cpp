@@ -363,6 +363,39 @@ TEST_CASE("vehicle body: a bridge deck is as high as the traffic's path on it") 
     CHECK(pos(sim, b).z == doctest::Approx(318).epsilon(0.02));
 }
 
+TEST_CASE("vehicle body: a car slides off the end of a bridge onto the bank") {
+    model::Map map = test::flat_map();
+    for (std::size_t row = 0; row < 65; ++row) { // a ditch with steep banks, -400 to 400
+        for (std::size_t col = 26; col <= 38; ++col) {
+            map.terrain.heights[row * 65 + col] = -300;
+        }
+    }
+    SUBCASE("one street") { test::add_street(map, {{-1900, 0, 0}, {1900, 0, 0}}, 150, "bridge"); }
+    SUBCASE("a hole in the streets over the bank") {
+        test::add_street(map, {{-1900, 0, 0}, {330, 0, 0}}, 150, "bridge");
+        test::add_street(map, {{520, 0, 0}, {1900, 0, 0}}, 150, "bank");
+    }
+    Simulation sim{map, body_setup()};
+    const ObjectId a = spawn_car(sim, {-1300, 0, 0}, 0);
+    const ObjectId b = spawn_car(sim, {-900, 0, 0}, 0);
+    sim.execute(cmd::SetVehicleGrip{b, 0, 0});
+    sim.execute(cmd::LaunchVehicle{a, 2400});
+    Seen seen;
+    float lowest = 0, furthest = -1e9f;
+    for (int i = 0; i < 120; ++i) {
+        seen.tick(sim);
+        const Vec3 at = pos(sim, b);
+        lowest = std::min(lowest, at.z);
+        furthest = std::max(furthest, at.x);
+        if (furthest > 700) {
+            break;
+        }
+    }
+    CHECK(seen.struck(b));
+    CHECK(furthest > 700); // over the ditch and past both banks
+    CHECK(lowest > -20);
+}
+
 TEST_CASE("vehicle body: a bridge has a rail") {
     Simulation sim{bridge_map(), body_setup()};
     const ObjectId a = spawn_car(sim, {0, -110, 300}, kHalfTurn / 2);
