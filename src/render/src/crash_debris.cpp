@@ -201,13 +201,13 @@ CrashDebris::CrashDebris(const CrashHit& hit, const RenderMesh& body, const Mat4
             add(s, plain, 0.3f, 0.8f);
         }
     };
-    splinters(many(hit.end ? 45 : 70), 1.6f, 4.0f, 0.78f, 0.90f, 0.88f);
+    splinters(many(hit.end ? 45.0f : 70.0f), 1.6f, 4.0f, 0.78f, 0.90f, 0.88f);
     if (hit.end) {
         splinters(many(9), 2.0f, 5.0f, 1.0f, 0.42f, 0.05f); // indicators
         splinters(many(9), 2.0f, 6.0f, 0.95f, 0.95f, 0.92f); // headlamps
     }
     // Broken plastic: mounts, grille, trim.
-    for (int i = 0; i < many(hit.end ? 18 : 10); ++i) {
+    for (int i = 0; i < many(hit.end ? 18.0f : 10.0f); ++i) {
         const float dark = random(0.05f, 0.13f);
         Shape s;
         const float yaw = random(0, kPi);
