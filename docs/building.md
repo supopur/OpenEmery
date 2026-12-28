@@ -81,6 +81,10 @@ Install **Visual Studio 2022** (or its Build Tools) with the *Desktop developmen
 workload, which includes CMake and Ninja, and [Git](https://git-scm.com/download/win).
 Run all build commands in the **x64 Native Tools Command Prompt for VS 2022**.
 
+If several files fail with MSVC `C1060` (out of heap space), retry the same
+`cmake --build` command with `--parallel 3` to limit memory use. Ninja reuses
+the object files that compiled successfully.
+
 #### Internet multiplayer
 
 With Go on PATH at configure time, the `oe-game` target also builds the adjacent
