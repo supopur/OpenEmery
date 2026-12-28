@@ -214,9 +214,8 @@ void Screen::image(const std::string& file, float x, float y, float w, float h, 
             draw->AddRectFilled({left, point(0, 768).y}, {right, std::max(size.y, point(0, 768).y)}, fade);
         }
         if (file.starts_with("Loading/bg_")) {
-            // The scene behind the PDA, once, over the whole window.
-            const auto [uv0, uv1] = viewer::loading_backdrop_uv(ImGui::GetIO().DisplaySize);
-            draw->AddImage(pic.id, {}, ImGui::GetIO().DisplaySize, uv0, uv1);
+            viewer::draw_loading_backdrop(*draw, pic.id, ImGui::GetIO().DisplaySize, point(x, y),
+                                          point(x + w, y + h));
             return;
         }
         ImVec2 uv = whole ? ImVec2(1, 1) : ImVec2(std::min(1.f, w / pic.w), std::min(1.f, h / pic.h));

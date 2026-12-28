@@ -4185,7 +4185,7 @@ bool Simulation::start_action(Mover& m, Action& a) {
         }
         const Vec3 vp = world_.position(v->slot);
         Vec3 door = vehicle_door(*v, vp, uses_rear_door(m));
-        constexpr float kBodyGap = 20; // a person's centre stays this far off a vehicle
+        constexpr float kBodyGap = 8; // closer to a body than this counts as in it; gaps are narrow
         const auto in_body = [&](const Mover& o, Vec3 spot) {
             const Vec3 op = world_.position(o.slot);
             const float cos_h = std::cos(o.heading), sin_h = std::sin(o.heading);
@@ -4196,7 +4196,7 @@ bool Simulation::start_action(Mover& m, Action& a) {
         };
         // A door set well into the body puts its spot inside it: out across the nearest side.
         if (in_body(*v, door)) {
-            door = approach_point(m.vehicle, door, kBodyGap + 10);
+            door = approach_point(m.vehicle, door, 30);
         }
         // People getting out one after another stand side by side along the vehicle, in
         // further rows where there is no room, and on the other side if a neighbour is in the

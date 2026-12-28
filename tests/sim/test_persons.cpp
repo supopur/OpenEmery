@@ -942,8 +942,7 @@ TEST_CASE("persons: getting out never leaves a person inside a vehicle") {
     setup.units["van.e4p"] = van;
     setup.vehicle_sizes["van.e4p"] = {300, 200};
     const model::Map map = test::flat_map();
-    Simulation sim(setup);
-    sim.load(map);
+    Simulation sim(map, setup);
     const ObjectId car = spawn(sim, ObjectKind::Vehicle, "van.e4p", {0, 0, 0});
     std::vector<ObjectId> cars = {car};
     bool neighbour = false;

@@ -266,6 +266,8 @@ For the viewer's behavior see [Purchase](../sim.md#purchase).
    greyed while a game runs (`090658`). Version at the bottom left ("v1.3f - us").
 2. Free Play → Endless Game (or Challenge) → **loading screen** (`090702`: "Loading … /
    Loading: Endless Game" on the PDA over a view of the map).
+   Ours: `Loading/bg_*` comes from the mod and is drawn in the handheld's layout (it has a black
+   hole the handheld covers); a wider window gets the scene mirrored outward and faded to dark.
 3. **Start** (`090708`): the messages panel open with the first event, the supervisor video, the ticker;
    money 75.000, score 100, 07:3x.
 4. Open a service tab → pick a vehicle → buy if needed → choose crew and quantity →

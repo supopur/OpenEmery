@@ -57,9 +57,7 @@ class NativeLoadingArt {
             if (!pic.id)
                 return;
             if (file.starts_with("Loading/bg_")) {
-                // The scene behind the PDA, once, over the whole window.
-                const auto [uv0, uv1] = loading_backdrop_uv(size);
-                draw->AddImage(pic.id, {}, size, uv0, uv1);
+                draw_loading_backdrop(*draw, pic.id, size, pt(x, y), pt(x + w, y + h));
                 return;
             }
             const ImVec2 uv{std::min(1.f, w / pic.w), std::min(1.f, h / pic.h)};
