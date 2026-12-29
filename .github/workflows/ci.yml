@@ -100,6 +100,16 @@ jobs:
               while IFS= read -r line; do echo "::error::${line}"; done
           fi
 
+      # Before the tests, and even if a test program did not build: that marks the run, but the
+      # installer is there to download.
+      - name: Upload the Windows installer
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ matrix.artifact }}
+          if-no-files-found: error
+          archive: false
+
       - name: Run tests without proprietary data
         shell: bash
         run: |
@@ -216,6 +226,7 @@ jobs:
           tar -czf "OpenEmery-$GITHUB_REF_NAME-linux-x86_64.tar.gz" -C dist OpenEmery
 
       - name: Upload ${{ matrix.name }} build
+        if: runner.os == 'Linux'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           path: ${{ matrix.artifact }}

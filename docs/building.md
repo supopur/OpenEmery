@@ -110,7 +110,7 @@ set "OE_GAME_DIR=C:\path\to\911 - First Responders"
 ctest --preset check -L "^(net|server)$"
 ```
 
-The installer lands in `build/check/OpenEmery-0.1.1-alpha.1-win64-setup.exe`.
+The installer lands in `build/check/OpenEmery-0.1.2-alpha.1-win64-setup.exe`.
 It offers OpenEmery Editor by default. Building with `-DOE_BUILD_EDITOR=OFF`
 omits the editor and its checkbox entirely.
 Distribute the matching source alongside it. The installer is unsigned. See
@@ -173,8 +173,9 @@ and distributing the matching source are separate steps.
 Version tags require every test to pass or skip. Developer previews also run
 the whole suite. The [seven existing gameplay failures](../.github/preview-failures.txt)
 observed on both Windows and Linux appear in the run summary as warnings for
-preview tags only. Remove each entry when fixed. Any other failure, including
-the multiplayer or installer checks, blocks that platform's upload.
+preview tags only. Remove each entry when fixed. Any other failure fails the run.
+It blocks the Linux upload, but the Windows installer is uploaded as soon as it is
+built, before the tests and the installer check: look at the run before giving it to players.
 
 ## Compile
 
