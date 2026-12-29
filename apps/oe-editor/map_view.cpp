@@ -465,12 +465,24 @@ bool MapView::static_instance(const Visual& v, const viewer::Scene::Part& part) 
     return !v.mover && !(v.prototype && v.prototype->movable) && !(part.model && part.model->skinned);
 }
 
+// Whether the object's part `i` is there: not a child the map leaves off or a burnt-only one.
+bool MapView::part_drawn(const Visual& v, std::size_t i) {
+    return i >= v.parts.size() || (v.parts[i].child_on && v.parts[i].burn_visible);
+}
+
+void MapView::show_parts(const Visual& v, bool visible) {
+    for (std::size_t i = 0; i < v.parts.size(); ++i) {
+        scene_.instances.set_visible(v.parts[i].id, visible && part_drawn(v, i));
+    }
+}
+
 void MapView::set_local_box(std::size_t slot) {
     Visual& v = visuals_[slot];
     v.local = empty_box();
     if (v.prototype && v.prototype->status == assets::Prototype::Status::Ok) {
-        for (const auto& part : v.prototype->parts) {
-            if (part.model->render.indices.size() < 3) {
+        for (std::size_t i = 0; i < v.prototype->parts.size(); ++i) {
+            const auto& part = v.prototype->parts[i];
+            if (part.model->render.indices.size() < 3 || !part_drawn(v, i)) {
                 continue;
             }
             for (const Vec3& p : corners(part.model->render.bounds, part.transform)) {
@@ -526,8 +538,9 @@ void MapView::add_pick_shapes(std::size_t slot) const {
     }
     const model::MapObject& stored = document_->map().objects[e.index];
     if (v.prototype && v.has_local) {
-        for (const auto& part : v.prototype->parts) {
-            if (part.model->render.indices.size() >= 3) {
+        for (std::size_t i = 0; i < v.prototype->parts.size(); ++i) {
+            const auto& part = v.prototype->parts[i];
+            if (part.model->render.indices.size() >= 3 && part_drawn(v, i)) {
                 shapes_.add_mesh(e.id, part.model->render, v.world * part.transform);
             }
         }
@@ -647,12 +660,12 @@ void MapView::build(std::size_t slot, std::shared_ptr<const viewer::Prototype> p
         return; // stays a mark
     }
     v.prototype = std::move(prototype);
-    set_local_box(slot);
     if (const auto p = document_->placement(e.id)) {
         v.world = editor::object_matrix(*p);
     }
     if (v.prototype->status == Status::Ok) {
-        scene_.place(assets_, *v.prototype, v.world, v.mover, &v.parts);
+        const auto hidden = viewer::children_left_off(*v.prototype, stored.kind, stored.children);
+        scene_.place(assets_, *v.prototype, v.world, v.mover, &v.parts, &hidden);
     } else { // a box where the map says it is
         const viewer::GpuModel box = assets_.placeholder(stored.bounds);
         const auto id = scene_.instances.add(box.mesh, box.local, box.bounds, 0,
@@ -660,9 +673,8 @@ void MapView::build(std::size_t slot, std::shared_ptr<const viewer::Prototype> p
         v.parts.push_back(
             {id, render::inverse_rigid(render::affine(stored.rotation, stored.position)) * box.local});
     }
-    for (const auto& part : v.parts) {
-        scene_.instances.set_visible(part.id, visible(e));
-    }
+    set_local_box(slot);
+    show_parts(v, visible(e));
     add_shapes(slot);
     if (!v.prototype->lights.empty() && !v.lit) {
         v.lit = true;
@@ -716,8 +728,8 @@ void MapView::refresh(std::size_t slot) {
         if (turned) {
             scene_.instances.set_transform(part.id, world * part.offset);
         }
-        scene_.instances.set_visible(part.id, visible(e));
     }
+    show_parts(v, visible(e));
     if (v.dragged) { // the pick shape follows when it is let go
         Shape& shape = overlay_[slot];
         if (shape.has_box) {
@@ -890,9 +902,7 @@ void MapView::set_shown(MapLayer layer, bool shown) {
     const auto& elements = document_->elements();
     for (std::size_t i = 0; i < std::min(elements.size(), visuals_.size()); ++i) {
         if (elements[i].layer == layer) {
-            for (const auto& part : visuals_[i].parts) {
-                scene_.instances.set_visible(part.id, visible(elements[i]));
-            }
+            show_parts(visuals_[i], visible(elements[i]));
         }
     }
     ++lamp_revision_;
@@ -1115,14 +1125,17 @@ bool MapView::show_ghost(const std::string& path) {
             if (fresh) {
                 const auto p = prototype(path);
                 if (p && p->status == assets::Prototype::Status::Ok) {
-                    scene_.place(assets_, *p, Mat4{}, true, &at->second);
+                    const auto kind = p->movable && !p->vehicle ? model::MapObjectKind::Person
+                                                                : model::MapObjectKind::Object;
+                    const auto hidden = viewer::children_left_off(*p, kind, {});
+                    scene_.place(assets_, *p, Mat4{}, true, &at->second, &hidden);
                     for (const auto& part : at->second) {
                         scene_.instances.set_casts_shadow(part.id, false);
                     }
                 }
             }
             for (const auto& part : at->second) {
-                scene_.instances.set_visible(part.id, true);
+                scene_.instances.set_visible(part.id, part.child_on && part.burn_visible);
             }
         }
     }
@@ -1253,9 +1266,7 @@ void MapView::set_all_visible(bool all) {
     const auto& elements = document_->elements();
     const auto on = [&](const editor::MapElement& e) { return all ? !e.removed : visible(e); };
     for (std::size_t i = 0; i < std::min(elements.size(), visuals_.size()); ++i) {
-        for (const auto& part : visuals_[i].parts) {
-            scene_.instances.set_visible(part.id, on(elements[i]));
-        }
+        show_parts(visuals_[i], on(elements[i]));
     }
     for (const auto& [slot, surface] : surfaces_) {
         for (std::size_t i = 0; i < surface.handles.size(); ++i) {

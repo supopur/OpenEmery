@@ -11,7 +11,7 @@
 namespace oe::editor {
 namespace {
 
-constexpr std::uint64_t kVersion = 1; // raise when thumbnails are drawn differently
+constexpr std::uint64_t kVersion = 2; // raise when thumbnails are drawn differently
 
 void mix(std::uint64_t& h, std::uint64_t v) {
     for (int i = 0; i < 8; ++i) {

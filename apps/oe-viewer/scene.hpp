@@ -57,6 +57,11 @@ struct ViewOptions {
     bool simulated = false;
 };
 
+// Per part of `p`: whether a map object of `kind` that lists `children` leaves it off
+// (model::child_on_at_start). Empty: every part is there.
+std::vector<bool> children_left_off(const Prototype& p, model::MapObjectKind kind,
+                                    const std::vector<std::uint32_t>& children);
+
 class Scene {
   public:
     render::Camera camera;

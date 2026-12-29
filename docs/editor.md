@@ -236,6 +236,10 @@ holds the tools and their settings.
 The scale of an object is kept by the editor and saved in a native map; the original's map format
 has none.
 
+Optional parts of an object (`Instantiate 0` entries of its `Children` list) show only if the map
+switches them on, as in the game ([e4m.md](formats/e4m.md#object-children)). Hidden ones are not
+outlined or picked. The placement preview and thumbnails show the object without them.
+
 Limits: the Outliner groups by kind (not by map group or chunk); the selection is shown as boxes drawn
 over everything (the first 400, then one box around all); changing a prototype of placed objects,
 person traits, and objects carried by others are not edited; a moved person or vehicle does not take

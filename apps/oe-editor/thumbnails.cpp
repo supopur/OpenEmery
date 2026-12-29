@@ -174,7 +174,14 @@ std::optional<model::Image> Thumbnails::draw(const assets::Prototype& p) {
     std::vector<std::uint32_t> meshes;
     std::unordered_map<const assets::CpuTexture*, std::uint32_t> textures;
     Vec3 low{1e30f, 1e30f, 1e30f}, high{-1e30f, -1e30f, -1e30f};
-    for (const auto& part : p.parts) {
+    // As the object looks when it is first put on a map: no optional children.
+    const auto kind = p.movable && !p.vehicle ? model::MapObjectKind::Person : model::MapObjectKind::Object;
+    const auto left_off = viewer::children_left_off(p, kind, {});
+    for (std::size_t k = 0; k < p.parts.size(); ++k) {
+        const assets::PrototypePart& part = p.parts[k];
+        if ((!left_off.empty() && left_off[k]) || !(part.burn_states & 1)) {
+            continue;
+        }
         const assets::CpuModel& m = *part.model;
         render::RenderMesh mesh = m.render;
         mesh.skinned_vertices.clear(); // the vertices are already in the bind pose

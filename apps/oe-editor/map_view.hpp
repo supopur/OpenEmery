@@ -204,6 +204,9 @@ class MapView {
     void flush_shapes(double budget_ms = 1e9) const;
     bool visible(const editor::MapElement& e) const;
     bool static_instance(const Visual& v, const viewer::Scene::Part& part) const;
+    static bool part_drawn(const Visual& v, std::size_t part);
+    // Shows or hides an object; children the map leaves off stay hidden.
+    void show_parts(const Visual& v, bool visible);
 
     drivers::Renderer& renderer_;
     const vfs::Vfs& files_;

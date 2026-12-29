@@ -190,6 +190,20 @@ void Scene::ray_register(std::uint32_t mesh, render::RenderMesh&& posed, const C
                                                 ray_materials(model), std::move(textures)));
 }
 
+std::vector<bool> children_left_off(const Prototype& p, model::MapObjectKind kind,
+                                    const std::vector<std::uint32_t>& children) {
+    std::vector<bool> off;
+    for (std::size_t i = 0; i < p.parts.size(); ++i) {
+        const PrototypePart& part = p.parts[i];
+        if (part.child >= 0 && !model::child_on_at_start(kind, children, static_cast<std::uint32_t>(part.child),
+                                                         part.child_instantiated, p.squad_member)) {
+            off.resize(p.parts.size(), false);
+            off[i] = true;
+        }
+    }
+    return off;
+}
+
 std::optional<render::InstanceSet::Id> Scene::place(GpuAssets& gpu, const Prototype& p, const Mat4& world,
                                                     bool dynamic, std::vector<Part>* parts,
                                                     const std::vector<bool>* hidden, bool acquired) {
@@ -1425,17 +1439,13 @@ void MapStream::place_object(std::uint32_t index, const std::shared_ptr<const Pr
         ++placeholders_;
     } else if (p.status == Prototype::Status::Ok) {
         // Children the map leaves off (KH's closed hydrants: no open lid).
-        std::vector<bool> hidden;
         const auto kind = obj.person ? model::MapObjectKind::Person : model::MapObjectKind::Object;
+        std::vector<bool> hidden = children_left_off(p, kind, obj.children);
+        // Named controls in open houses get their own placement for picking.
+        const auto& controls = obj.separate_controls;
         for (std::size_t i = 0; i < p.parts.size(); ++i) {
-            const PrototypePart& part = p.parts[i];
-            // Named controls in open houses get their own placement for picking.
-            const auto& controls = obj.separate_controls;
-            const bool separate = std::find(controls.begin(), controls.end(), part.child) != controls.end();
-            if (part.child >= 0 &&
-                (separate || !model::child_on_at_start(kind, obj.children,
-                                                      static_cast<std::uint32_t>(part.child),
-                                                      part.child_instantiated, p.squad_member))) {
+            if (p.parts[i].child >= 0 &&
+                std::find(controls.begin(), controls.end(), p.parts[i].child) != controls.end()) {
                 hidden.resize(p.parts.size(), false);
                 hidden[i] = true;
             }
