@@ -48,8 +48,8 @@ its `Data` directory. You can also give the path on the command line.
 The first argument takes precedence over `OE_GAME_DIR`, then the Windows preview's
 installer selection, then the path remembered by the in-game picker.
 The installation supplies the music, films and game data. `--legacy-ui` starts the game with the
-original's menus ([menu art](legacy/ui.md), PDA and background movie) instead of the new ones; the
-interface in play is the same with both. The menus use English labels and the US string tables. OpenEmery writes preferences
+original's menus ([menu art](legacy/ui.md), PDA and background movie) and its Esc menu instead of the
+new ones; the interface in play is the same with both. The menus use English labels and the US string tables. OpenEmery writes preferences
 outside the installation.
 
 ## Main menu
@@ -93,7 +93,7 @@ have its own picture or video there ([mod.toml](formats/native-mod.md)). The key
   goes into the field at the top. **Host a game** asks who can join: the local network, players with
   your address, everybody, or players with a code.
   Load the same mod on all machines before joining.
-- Press **Esc** during play for **Continue**, **Main Menu** or **Quit to Desktop**.
+- Press **Esc** during play for **Continue**, **Main menu** or **Quit to desktop**.
   The menu pauses single-player. Other players keep playing in a network session.
   Returning to the menu ends your session and keeps the selected mod. A host leaving ends
   the game for everyone. Without a HUD, Esc returns directly to the menu.

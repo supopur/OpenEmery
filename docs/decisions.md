@@ -18,7 +18,8 @@ storing the turning vehicle as a video (large, and drawing it takes no waiting).
 The menus, the lobby and the loading screen of `oe-game` have a look of their own, drawn with a small kit of ours
 (`oe::ui::modern::Kit`, `src/ui`): it makes a `render::UiDrawList` like the HUD does, knows no GPU and is unit tested.
 What the pages do is `MenuLogic` (`apps/oe-game/menu_logic.cpp`), shared with the original's look, which
-`--legacy-ui` brings back unchanged. The interface in play is not touched.
+`--legacy-ui` brings back unchanged. The interface in play is not touched, except the Esc menu (2026-12-29): the
+viewer asks the front end for its picture (`viewer::GameMenu`) and lays it over the HUD.
 Text is Sofia Sans (SIL OFL 1.1, three files in `data/engine/OpenEmery/UI/Fonts`): one look on every system, with
 Czech and Cyrillic letters. This reverses D-092's "no font file" for the menus only; the HUD keeps the system's fonts.
 Pictures behind the menus are the installed game's own maps, rendered once by a hidden run of the same program and kept

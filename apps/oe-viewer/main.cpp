@@ -6,6 +6,7 @@
 // See usage() for the options and controls.
 
 #include "engine_data.hpp"
+#include "game_menu.hpp"
 #include "loading_host.hpp"
 #include "assets.hpp"
 #include "audio.hpp"
@@ -2530,11 +2531,28 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             std::fprintf(stderr, "--debug-panel: no panel %s\n", opt.debug_panel.c_str());
         }
     }
-    const bool has_exit_panel = session.window && config.debug_ui && hud.load_exit_panel(loader);
+    // The Esc menu: the front end's own, or the original's.
+    oe::viewer::GameMenu* const own_menu = session.menu && hud.loaded() ? session.menu : nullptr;
+    const bool has_exit_panel =
+        session.window && config.debug_ui && (own_menu || hud.load_exit_panel(loader));
+    // However this ends, the menu gives its textures back before the renderer goes.
+    struct CloseMenu {
+        oe::viewer::GameMenu* menu;
+        ~CloseMenu() {
+            if (menu) menu->close();
+        }
+    } const close_menu{own_menu};
     std::uint32_t menu_requests = 0;
     bool exit_open = false, resume_on_continue = false;
     auto toggle_exit = [&] {
         exit_open = !exit_open;
+        if (own_menu) {
+            if (exit_open) {
+                own_menu->open(gpu, sim_view.lan() != nullptr);
+            } else {
+                own_menu->close();
+            }
+        }
         if (auto* game = sim_view.game(); game && !sim_view.lan()) {
             if (exit_open) {
                 resume_on_continue = !game->paused();
@@ -2711,8 +2729,22 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             in = hud.frame(in, sim_view, scene, hw, hh, seconds);
             if (exit_open) {
                 using Exit = oe::viewer::HudView::Exit;
-                const auto action = hud.exit_panel(menu_input, static_cast<float>(hw),
-                                                   static_cast<float>(hh), seconds);
+                auto action = Exit::Open;
+                if (own_menu) {
+                    using Choice = oe::viewer::GameMenu::Choice;
+                    const Choice choice = own_menu->frame(menu_input, hw, hh);
+                    if (choice == Choice::None) { // else its textures may go before this frame is drawn
+                        hud.draw_over(own_menu->list());
+                    }
+                    gpu.show_cursor(true);
+                    action = choice == Choice::Continue  ? Exit::Continue
+                             : choice == Choice::Menu    ? Exit::Menu
+                             : choice == Choice::Desktop ? Exit::Desktop
+                                                         : Exit::Open;
+                } else {
+                    action = hud.exit_panel(menu_input, static_cast<float>(hw), static_cast<float>(hh),
+                                            seconds);
+                }
                 sim_view.set_pointer_over_world(false);
                 if (action == Exit::Continue) {
                     toggle_exit();

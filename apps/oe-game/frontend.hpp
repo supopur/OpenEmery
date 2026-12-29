@@ -2,6 +2,7 @@
 // The modern menus' ground (D-186): a renderer, the kit's fonts and pictures, and what every page shares.
 
 #include "game.hpp"
+#include "game_menu.hpp"
 #include "loading_host.hpp"
 #include "loading_view.hpp"
 #include "oe/drivers/background_process.hpp"
@@ -58,6 +59,8 @@ class Frontend {
     drivers::Renderer& gpu() const { return *gpu_; }
     // A new frame; false: the window was closed (game.quit is set).
     bool begin();
+    // A new frame of a page the viewer draws (PauseMenu): it has read the input and shows the list.
+    void begin(const drivers::InputFrame& in, std::uint32_t width, std::uint32_t height);
     // Shows it, over `scene` if there is one.
     void end(const render::FrameParams& scene = {}, const render::DrawList& list = {},
              const render::ShadowFrame* shadows = nullptr);
@@ -75,6 +78,8 @@ class Frontend {
     float bottom() const { return kit.height() - 112; }
     bool header(std::string_view title); // true: back
     ui::UiRect footer_button(float& x, float width) const;
+    // A line of a menu in the title's type, yellow under the pointer. True when it was chosen.
+    bool menu_line(const char* name, float x, float y);
     // game.message, over the footer.
     void message();
     // A question over the page: 1 yes, 0 no, -1 not yet.
@@ -82,6 +87,7 @@ class Frontend {
     void loading_page(const viewer::SetupProgress& progress);
 
   private:
+    void read(const drivers::InputFrame& in); // into input_
     drivers::Renderer* gpu_ = nullptr;
     ui::Input input_;
     bool left_was_ = false, right_was_ = false;
@@ -134,6 +140,20 @@ class ModernLoading final : public viewer::LoadingHost {
     std::string image_; // the mod's own picture, in place of the vehicle
     double start_ = 0, last_ = 0;
     bool cancelled_ = false;
+};
+
+// The Esc menu over the game.
+class PauseMenu final : public viewer::GameMenu {
+  public:
+    explicit PauseMenu(Frontend& frontend) : ui_(frontend) {}
+    void open(drivers::Renderer& renderer, bool network) override;
+    Choice frame(const drivers::InputFrame& input, std::uint32_t width, std::uint32_t height) override;
+    const render::UiDrawList& list() const override { return ui_.kit.list(); }
+    void close() override;
+
+  private:
+    Frontend& ui_;
+    bool open_ = false, network_ = false;
 };
 
 void modern_menu(Frontend& frontend);

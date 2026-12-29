@@ -233,3 +233,21 @@ TEST_CASE("ui: line segments clip to the viewport") {
         CHECK(v.y <= 20);
     }
 }
+
+TEST_CASE("ui draw list: a menu laid over the HUD keeps both lists' rectangles") {
+    const render::UiRect screen{0, 0, 100, 100};
+    render::UiDrawList hud, menu;
+    hud.quad({0, 0, 10, 10}, {}, 1, 0xffffffffu, screen);
+    menu.quad({20, 20, 30, 30}, {}, 2, 0xffffffffu, screen);
+    menu.quad({40, 40, 50, 50}, {}, 3, 0xffffffffu, screen);
+    const auto before = hud.vertices.size();
+    hud.append(menu);
+    REQUIRE(hud.batches.size() == 3);
+    CHECK(hud.indices.size() == 18);
+    CHECK(hud.batches[2].texture == 3);
+    CHECK(hud.batches[1].first_index == 6);
+    CHECK(hud.batches[2].first_index == 12);
+    CHECK(hud.vertices[hud.indices[6]].x >= 20);
+    CHECK(hud.vertices[hud.indices[12]].x >= 40);
+    CHECK(hud.vertices.size() == before + menu.vertices.size());
+}

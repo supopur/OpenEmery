@@ -400,18 +400,9 @@ void ModernMenu::title() {
     constexpr std::pair<const char*, Page> kItems[] = {
         {"Free play", Page::Freeplay}, {"Campaign", Page::Campaign}, {"Multiplayer", Page::Network},
         {"Mods", Page::Mods},          {"Settings", Page::Settings}, {"Quit", Page::Quit}};
-    const Text style{.size = 46, .face = Face::Title};
     float y = 286;
     for (const auto& [name, to] : kItems) {
-        const UiRect r{x - 16, y, x + kit_.text_width(name, style) + 18, y + 54};
-        const auto h = kit_.hit(name, r);
-        const bool on = h.over || h.focused;
-        if (on) {
-            kit_.fill(r, color::kSignal, 2);
-        }
-        kit_.text({x, y, x + 500, y + 54}, name,
-                  {.size = 46, .color = on ? color::kDark : color::kInk, .face = Face::Title});
-        if (h.clicked) {
+        if (ui_.menu_line(name, x, y)) {
             if (to == Page::Quit) {
                 game.message.clear();
             }

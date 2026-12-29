@@ -441,6 +441,7 @@ int start(int argc, char** argv) {
         session.volume = game.prefs.volume;
         session.doppler = game.prefs.doppler;
         ModernLoading loading(frontend);
+        PauseMenu pause(frontend);
         if (game.legacy_ui) {
             session.lobby = [&game](auto& renderer, auto& client, auto& lan) {
                 return lobby(game, renderer, client, lan);
@@ -454,6 +455,7 @@ int start(int argc, char** argv) {
         } else {
             // The viewer opens the loading screen first: it lends the frontend its renderer.
             session.loading = &loading;
+            session.menu = &pause;
             session.lobby = [&frontend](auto&, auto& client, auto& lan) { return modern_lobby(frontend, client, lan); };
             session.wait_setup = [&loading](auto&, const auto& poll) { return loading.wait(poll); };
             session.confirm_mismatch = [&frontend](auto&, const std::string& reason) {

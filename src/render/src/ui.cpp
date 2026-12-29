@@ -16,6 +16,20 @@ void UiDrawList::clear() {
     batches.clear();
 }
 
+void UiDrawList::append(const UiDrawList& other) {
+    const auto vertex = static_cast<std::uint32_t>(vertices.size());
+    const auto index = static_cast<std::uint32_t>(indices.size());
+    vertices.insert(vertices.end(), other.vertices.begin(), other.vertices.end());
+    indices.reserve(indices.size() + other.indices.size());
+    for (const std::uint32_t i : other.indices) {
+        indices.push_back(vertex + i);
+    }
+    for (UiBatch batch : other.batches) {
+        batch.first_index += index;
+        batches.push_back(batch);
+    }
+}
+
 void UiDrawList::button_outline(const UiRect& screen, const UiRect& clip, bool hovered) {
     const auto r = screen.intersect(clip);
     if (!(r.width() > 0 && r.height() > 0)) return;

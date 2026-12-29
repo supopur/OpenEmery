@@ -58,6 +58,8 @@ struct UiDrawList {
     void line(float x, float y, float end_x, float end_y, float width, std::uint32_t color, const UiRect& clip);
     void quad(const UiRect& rect, const UiRect& uv, std::uint32_t texture, std::uint32_t color, const UiRect& clip,
               bool repeat = false);
+    // Everything of `other`, over what is here.
+    void append(const UiDrawList& other);
 };
 
 // A bitmap font ready to draw: glyphs, its texture and a fast table for Latin-1.

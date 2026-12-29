@@ -211,6 +211,28 @@ bool Frontend::begin() {
         game.quit = true;
         return false;
     }
+    read(in);
+    if (game.screenshot.empty()) {
+        gpu_->drawable_size(width_, height_);
+    } else {
+        width_ = static_cast<std::uint32_t>(game.prefs.width);
+        height_ = static_cast<std::uint32_t>(game.prefs.height);
+        input_ = {};
+    }
+    width_ = std::max(1u, width_);
+    height_ = std::max(1u, height_);
+    kit.begin(assets, input_, static_cast<float>(width_), static_cast<float>(height_), now());
+    return true;
+}
+
+void Frontend::begin(const drivers::InputFrame& in, std::uint32_t width, std::uint32_t height) {
+    read(in);
+    width_ = std::max(1u, width);
+    height_ = std::max(1u, height);
+    kit.begin(assets, input_, static_cast<float>(width_), static_cast<float>(height_), now());
+}
+
+void Frontend::read(const drivers::InputFrame& in) {
     using drivers::Key;
     const auto typed = [&](Key k) { return in.struck[static_cast<std::size_t>(k)]; };
     const bool command = in.is_held(Key::Cmd) || in.is_held(Key::Ctrl);
@@ -246,7 +268,7 @@ bool Frontend::begin() {
         input_.keys[In::Copy] = typed(Key::C);
         input_.keys[In::Cut] = typed(Key::X);
         input_.keys[In::Paste] = typed(Key::V);
-        if (input_.keys[In::Paste]) {
+        if (input_.keys[In::Paste] && gpu_) {
             input_.clipboard = gpu_->clipboard();
         }
     } else {
@@ -256,17 +278,6 @@ bool Frontend::begin() {
             }
         }
     }
-    if (game.screenshot.empty()) {
-        gpu_->drawable_size(width_, height_);
-    } else {
-        width_ = static_cast<std::uint32_t>(game.prefs.width);
-        height_ = static_cast<std::uint32_t>(game.prefs.height);
-        input_ = {};
-    }
-    width_ = std::max(1u, width_);
-    height_ = std::max(1u, height_);
-    kit.begin(assets, input_, static_cast<float>(width_), static_cast<float>(height_), now());
-    return true;
 }
 
 void Frontend::end(const render::FrameParams& scene, const render::DrawList& list,
@@ -324,6 +335,19 @@ UiRect Frontend::footer_button(float& x, float width) const {
     const UiRect r{x, kit.height() - 86, x + width, kit.height() - 36};
     x += width + 12;
     return r;
+}
+
+bool Frontend::menu_line(const char* name, float x, float y) {
+    const float wide = kit.text_width(name, {.size = 46, .face = Face::Title});
+    const UiRect r{x - 16, y, x + wide + 18, y + 54};
+    const auto h = kit.hit(name, r);
+    const bool on = h.over || h.focused;
+    if (on) {
+        kit.fill(r, color::kSignal, 2);
+    }
+    kit.text({x, y, x + wide + 60, y + 54}, name,
+             {.size = 46, .color = on ? color::kDark : color::kInk, .face = Face::Title});
+    return h.clicked;
 }
 
 void Frontend::message() {
@@ -468,6 +492,45 @@ void Backdrops::update(double now) {
         game_.program.clear();
     }
     wanted_.reset();
+}
+
+// --- The Esc menu
+
+void PauseMenu::open(drivers::Renderer& renderer, bool network) {
+    ui_.assets.bind(renderer); // not the frontend: the viewer keeps the window and the input
+    network_ = network;
+    open_ = true;
+}
+
+void PauseMenu::close() {
+    if (open_) {
+        ui_.assets.release();
+        open_ = false;
+    }
+}
+
+viewer::GameMenu::Choice PauseMenu::frame(const drivers::InputFrame& input, std::uint32_t width,
+                                          std::uint32_t height) {
+    ui_.begin(input, width, height);
+    auto& kit = ui_.kit;
+    kit.fill(kit.screen(), ui::rgb(0x0f1214, 130), 0);
+    kit.gradient({0, 0, kit.width() * 0.55f, kit.height()}, ui::rgb(0x0f1214, 225), ui::rgb(0x0f1214, 0));
+    const float x = 96;
+    kit.text({x, 86, x + 900, 196}, network_ ? "Menu" : "Paused", {.size = 92, .face = Face::Title});
+    kit.text({x, 200, x + 900, 232}, network_ ? "The game goes on for everyone." : ui_.game.loading_title,
+             {.size = 22, .color = color::kInk2});
+    Choice choice = Choice::None;
+    constexpr std::pair<const char*, Choice> kLines[] = {
+        {"Continue", Choice::Continue}, {"Main menu", Choice::Menu}, {"Quit to desktop", Choice::Desktop}};
+    float y = 286;
+    for (const auto& [name, what] : kLines) {
+        if (ui_.menu_line(name, x, y)) {
+            choice = what;
+        }
+        y += 58;
+    }
+    kit.end();
+    return choice;
 }
 
 // --- Loading

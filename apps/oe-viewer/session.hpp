@@ -35,6 +35,7 @@ struct CampaignReport {
 };
 
 class LoadingHost; // loading_host.hpp
+class GameMenu;    // game_menu.hpp
 
 // A standalone run owns its window. A front end can lend one for a single session.
 // The server, client, renderer, script host and workers all die before run returns.
@@ -53,6 +54,8 @@ struct Session {
     std::function<bool(drivers::Renderer&, const std::string&)> confirm_mismatch;
     // The front end's loading screen, alive until run returns; null: the window waits as it is.
     LoadingHost* loading = nullptr;
+    // The front end's Esc menu, alive until run returns; null: the original's.
+    GameMenu* menu = nullptr;
     net::OnlineBridge bridge;
     std::function<Result<void>(std::uint16_t, const std::string&, const std::string&)> publish;
     bool quit = false;

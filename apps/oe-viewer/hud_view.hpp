@@ -68,6 +68,9 @@ class HudView {
     bool load_exit_panel(AssetLoader& loader);
     Exit exit_panel(const drivers::InputFrame& input, float width, float height, double time);
 
+    // Lays a front end's own menu over the HUD of the last frame().
+    void draw_over(const render::UiDrawList& menu) { list_.append(menu); }
+
     // A text field a script made has the keyboard (as of the last frame()).
     bool text_focused() const { return text_focused_; }
     bool options_open() const { return options_open_; }
