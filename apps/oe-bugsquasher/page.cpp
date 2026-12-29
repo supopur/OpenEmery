@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
+#include <random>
 #include <string_view>
 
 namespace oe::bugsquasher {
@@ -15,6 +17,17 @@ using ui::modern::Text;
 using ui::modern::UiRect;
 namespace color = ui::modern::color;
 
+// Only in the window, never in the report.
+constexpr std::string_view kLines[] = {
+    "You had a fire so big that even the game burnt down.",
+    "For best results, check that your computer is switched on.",
+    "Why does this always happen after the best gameplay session?",
+    "Look at you, thinking you could play OE without issues.",
+    "OpenEmery, show me Code 4.",
+    "Advanced diagnostics identified a skill issue.",
+    "This is not meant to happen.",
+};
+
 constexpr float kLeft = 44, kRight = kWidth - 44, kTape = 20;
 
 std::string_view fact(const crash::Report& report, std::string_view key) {
@@ -27,6 +40,9 @@ std::string_view fact(const crash::Report& report, std::string_view key) {
 }
 
 } // namespace
+
+Page::Page(crash::Report& report, Assets& assets)
+    : report_(report), assets_(assets), line_(kLines[std::random_device{}() % std::size(kLines)]) {}
 
 void begin(Kit& kit, Assets& assets, const ui::modern::Input& input, int width, int height, double time) {
     const auto w = static_cast<float>(width), h = static_cast<float>(height);
@@ -97,17 +113,18 @@ Action Page::summary(Kit& kit) {
     }
     kit.text({kLeft, 18, kRight, 112}, title, big);
     const auto mod = fact(report_, "Mod"), map = fact(report_, "Map");
-    std::string where = mod.empty() ? "Version " + report_.version : std::string(mod);
-    if (!map.empty()) {
-        where += ", " + std::string(map);
+    std::string about(mod);
+    for (const std::string_view more : {map, std::string_view(report_.detail)}) {
+        about += about.empty() || more.empty() ? "" : ", ";
+        about += more;
     }
-    kit.text({kLeft, 114, kRight, 142}, where, {.size = 19, .color = color::kInk2});
+    kit.text({kLeft, 114, kRight, 142}, line_, {.size = 19, .color = color::kInk2});
     tape(kit, 160);
 
     const UiRect box{kLeft, 208, kRight, 284};
     kit.fill(box, color::kWell);
     kit.text({box.x0 + 20, 216, box.x1 - 180, 246}, report_.reason, {.size = 20, .face = Face::Strong});
-    kit.text({box.x0 + 20, 246, box.x1 - 180, 274}, report_.detail, {.size = 16, .color = color::kInk2});
+    kit.text({box.x0 + 20, 246, box.x1 - 180, 274}, about, {.size = 16, .color = color::kInk2});
     if (kit.button("Show report", {box.x1 - 164, 222, box.x1 - 14, 270})) {
         show_report(true);
     }

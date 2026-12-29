@@ -6,6 +6,7 @@
 #include "oe/ui/modern/kit.hpp"
 
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace oe::bugsquasher {
@@ -16,7 +17,7 @@ enum class Action : std::uint8_t { None, Close, Restart, Copy, Folder };
 
 class Page {
   public:
-    Page(crash::Report& report, Assets& assets) : report_(report), assets_(assets) {}
+    Page(crash::Report& report, Assets& assets);
     // Between the kit's begin and end.
     Action draw(ui::modern::Kit& kit);
     void show_report(bool on);
@@ -30,6 +31,7 @@ class Page {
 
     crash::Report& report_;
     Assets& assets_;
+    std::string_view line_; // under the title, one per window
     bool details_ = false;
     std::vector<std::string> lines_; // of the report, while it is shown
     double copied_until_ = 0;

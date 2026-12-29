@@ -71,7 +71,8 @@ llvm-symbolizer --obj=oe-game.debug --relative-address 0xab1d20
 ## The window
 
 It follows the installer: the title on Front, the warning tape, the page on Panel, the main action in
-yellow at the bottom right (`page.cpp`). It is drawn with `oe::ui::modern::Kit`; fonts and icons are inside the program.
+yellow at the bottom right (`page.cpp`). Under the title is a joke, one of `kLines` at random (the
+maintainer's choice, an exception to the design rule of no jokes in errors); the report has none. It is drawn with `oe::ui::modern::Kit`; fonts and icons are inside the program.
 Esc goes back from the report and closes the window from the first page.
 
 ## Checking
