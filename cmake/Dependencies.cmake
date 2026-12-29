@@ -327,6 +327,18 @@ FetchContent_Declare(RmlUi
   SYSTEM)
 FetchContent_MakeAvailable(RmlUi)
 
+# LunaSVG with its PlutoVG (MIT): oe-editor's icons, which are SVG files (D-191). It reads the <style>
+# classes that Illustrator writes.
+if(OE_BUILD_VIEWER AND OE_BUILD_EDITOR)
+  set(LUNASVG_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+  set(LUNASVG_DISABLE_LOAD_SYSTEM_FONTS ON CACHE BOOL "" FORCE)
+  FetchContent_Declare(lunasvg
+    URL https://github.com/sammycage/lunasvg/archive/refs/tags/v3.5.0.tar.gz
+    URL_HASH SHA256=1abf1472ee6c4d19797916e8cc3c2e4b628e0d81178ffac60bdb0d457e32c690
+    SYSTEM)
+  FetchContent_MakeAvailable(lunasvg)
+endif()
+
 # QuickJS-ng (MIT): the pages' JavaScript. The engine alone, without its files, processes and
 # threads (quickjs-libc).
 FetchContent_Declare(quickjs

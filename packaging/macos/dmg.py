@@ -69,9 +69,9 @@ def bundle(stage, build, symbols, version, revision, editor=False):
         executable(folder / "oe-online", mac / "oe-online")
         # SDL_GetBasePath returns Resources in an app bundle.
         (resources / "oe-online").symlink_to("../MacOS/oe-online")
-        # The engine's own data (D-123), found there at run time.
-        shutil.copytree(ROOT / "data/engine", resources / "engine",
-                        ignore=shutil.ignore_patterns(".*"))
+    # The engine's own data (D-123), found there at run time. The editor needs only its icons.
+    part = "OpenEmery/UI/Editor" if editor else "."
+    shutil.copytree(ROOT / "data/engine" / part, resources / "engine" / part, ignore=shutil.ignore_patterns(".*"))
     (app / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
     run("codesign", "--force", "--sign", "-", app)
     run("codesign", "--verify", "--deep", "--strict", app)
@@ -102,9 +102,11 @@ def notices(stage, build, cache):
                           stb="LICENSE", sdl3="LICENSE.txt", imgui="LICENSE.txt", joltphysics="LICENSE",
                           recastnavigation="License.txt", cgltf="LICENSE", minimp3="LICENSE",
                           libressl="COPYING", mdns="LICENSE", freetype="docs/FTL.TXT",
-                          rmlui="LICENSE.txt", quickjs="LICENSE").items():
+                          rmlui="LICENSE.txt", quickjs="LICENSE", lunasvg="LICENSE").items():
         source = cache.get("FETCHCONTENT_SOURCE_DIR_" + dep.upper()) or build / "_deps" / (dep + "-src")
         shutil.copyfile(Path(source) / file, licenses / (dep + ".txt"))
+        if dep == "lunasvg":
+            shutil.copyfile(Path(source) / "plutovg/LICENSE", licenses / "plutovg.txt")
     run("cmake", "-DGO=" + cache["OE_GO"], f"-DOUTPUT={licenses / 'Online.txt'}",
         "-P", HERE.parent / "windows/OnlineNotices.cmake", cwd=ROOT / "online")
 

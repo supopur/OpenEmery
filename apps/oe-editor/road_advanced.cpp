@@ -342,13 +342,13 @@ void RoadTools::lane_table() {
             strip_ = static_cast<int>(to);
         };
         ImGui::BeginDisabled(i == 0);
-        if (ImGui::ArrowButton("##left", ImGuiDir_Left)) move(i - 1);
+        if (icon_button("##left", Icon::Left)) move(i - 1);
         ImGui::EndDisabled();
         ui_mark(mark("moveleft", i));
         tip("Move left");
         ImGui::SameLine(0, 1);
         ImGui::BeginDisabled(i + 1 >= lanes.size());
-        if (ImGui::ArrowButton("##right", ImGuiDir_Right)) move(i + 1);
+        if (icon_button("##right", Icon::Right)) move(i + 1);
         ImGui::EndDisabled();
         ui_mark(mark("moveright", i));
         tip("Move right");

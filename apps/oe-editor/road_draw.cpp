@@ -385,16 +385,16 @@ void RoadTools::draw_signs(ImDrawList& d) const {
             const float r = picked ? 14.0f : 11.0f;
             d.AddLine({p->x, p->y + r}, {p->x, p->y + r + 10}, IM_COL32(200, 200, 200, 255), 2);
             if (picked) d.AddCircle({p->x, p->y}, r + 3, kPicked, 0, 2.5f);
+            disc(d, *p, r, IM_COL32(48, 50, 56, 240), kShadow);
             if (s.signs[i].kind == model::RoadSignKind::Speed) {
-                d.AddCircleFilled({p->x, p->y}, r, IM_COL32(222, 62, 56, 255));
-                d.AddCircleFilled({p->x, p->y}, r * 0.76f, IM_COL32(245, 245, 245, 255));
+                d.AddCircle({p->x, p->y}, r, kWhiteInk, 0, 1.5f);
                 char text[16];
                 std::snprintf(text, sizeof text, "%.0f", s.signs[i].value);
                 const float px = r * 0.95f;
                 const ImVec2 size = ImGui::GetFont()->CalcTextSizeA(px, 1e9f, 0, text);
-                d.AddText(ImGui::GetFont(), px, {p->x - size.x / 2, p->y - size.y / 2}, IM_COL32(28, 28, 30, 255), text);
+                d.AddText(ImGui::GetFont(), px, {p->x - size.x / 2, p->y - size.y / 2}, kWhiteInk, text);
             } else {
-                draw_road_icon(d, icon_of(s.signs[i].kind), {p->x, p->y}, r, kWhiteInk);
+                draw_road_icon(d, icon_of(s.signs[i].kind), {p->x, p->y}, r * 0.75f, kWhiteInk);
             }
         }
     }

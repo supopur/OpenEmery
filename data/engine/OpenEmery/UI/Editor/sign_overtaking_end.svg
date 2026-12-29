@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 91.63 91.63">
+  <defs>
+    <style>
+      .cls-1 {
+        fill: none;
+        stroke: #000;
+        stroke-linejoin: round;
+        stroke-width: 5px;
+      }
+    </style>
+  </defs>
+  <circle class="cls-1" cx="45.81" cy="45.81" r="33.24"/>
+  <mask id="gap"><rect width="91.63" height="91.63" fill="#fff"/><line x1="69.3" y1="22.33" x2="22.33" y2="69.3" stroke="#000" stroke-width="15"/></mask>
+  <g mask="url(#gap)"><polygon points="27 34 40 34 43 44 43 57 24 57 24 44"/><polygon points="51.6 34 64.6 34 67.6 44 67.6 57 48.6 57 48.6 44"/></g>
+  <line class="cls-1" x1="69.3" y1="22.33" x2="22.33" y2="69.3"/>
+</svg>

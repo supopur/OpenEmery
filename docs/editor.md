@@ -249,7 +249,7 @@ what the map attached to it along.
 
 ## Terrain
 
-Open a map and click the **Terrain** icon (two hills) in the tool column. The brush appears in **Properties → Selection**.
+Open a map and click the **Terrain** icon (two peaks) in the tool column. The brush appears in **Properties → Selection**.
 Drag on the ground to preview a stroke, release to commit one undo step. Escape cancels a stroke,
 or leaves terrain mode when idle. **[** and **]** resize the brush. The rings show radius and
 the full-strength core. The outer band fades smoothly. A second pass in the same drag does
@@ -1022,6 +1022,7 @@ water, bloom, fog light, wet roads of the viewport); a `--hidden` or `--config-d
 | `apps/oe-editor/map_panels.cpp` | the map's Outliner and Inspector, the Environment popup, the search |
 | `apps/oe-editor/landscape_tools.cpp`, `src/editor/src/landscape.cpp` | terrain brushes, import, road alignment, lane and roadside tools |
 | `apps/oe-editor/road_tools.{hpp,cpp}`, `road_draw.cpp`, `road_panel.cpp`, `road_icons.{hpp,cpp}`, `traffic_models.{hpp,cpp}` | the road tools: input, what they draw over the picture, their panels, pictograms, the preview's vehicles |
+| `apps/oe-editor/icons.{hpp,cpp}` | draws the icons, which are SVG files in `data/engine/OpenEmery/UI/Editor` (style rules in its [README](../data/engine/OpenEmery/UI/Editor/README.md), D-191) |
 | `src/roads/` (`oe::roads`) | roads without an interface: geometry, presets, edits, layout, surfaces, the traffic preview, `expand` (`tests/roads/`) |
 | `apps/oe-editor/map_tools.{hpp,cpp}` | the tools on a map: selection, gizmos, placing, ruler, grid, what keys do |
 | `apps/oe-editor/map_view.{hpp,cpp}` | what the viewport shows (a model or a map): loading, following the document's changes, pick shapes, layers, lights, the lines and marks over the picture |

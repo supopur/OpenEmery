@@ -336,6 +336,8 @@ from the system when present, otherwise CMake fetches a pinned version
 - When a selector would be easier to use, always use one instead of a text box. Choose files
   from the mounted assets and offer search for long lists. Keep text entry for free-form values
   such as names, and as a filter inside pickers.
+- Icons are SVG files in `data/engine/OpenEmery/UI/Editor`; follow the style rules in its
+  [README](data/engine/OpenEmery/UI/Editor/README.md) and never draw one in code.
 - Tools and actions are pictogram buttons. A button's hint is its name, two words at most; explanations
   belong in docs/editor.md.
 - Show boolean properties as checkboxes, enums such as TerrainClass as dropdowns, and flag

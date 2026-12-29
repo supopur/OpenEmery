@@ -3,6 +3,15 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-191 — 2026-12-29 — The editor's icons are SVG files in one style, drawn by LunaSVG
+
+Every pictogram of `oe-editor` is a file in `data/engine/OpenEmery/UI/Editor`, in the style of the maintainer's own
+drawings (rules in its README). LunaSVG 3.5.0 with PlutoVG (MIT) draws each once per size, at the display's
+resolution, into Dear ImGui's texture. Only `apps/oe-editor/icons.cpp` includes it. **Why:** icons drawn by C++ calls had no common style
+and only a programmer could change them. **Rejected:** NanoSVG (ignores the `<style>` classes that Illustrator
+writes); a baked picture atlas as in D-186 (blurred at the editor's many sizes, and a step to forget); an icon font
+(the same step); traffic colours on signs (they broke the set's single colour).
+
 ## D-190 — 2026-12-29 — Crash reports: a program that watches, and a window right after the crash
 
 The game and the editor start `oe-bugsquasher`, which sleeps until they end. After a crash it saves a report and opens

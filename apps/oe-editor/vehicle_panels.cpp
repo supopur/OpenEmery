@@ -705,7 +705,7 @@ void LightTools::vehicle_root() {
                     std::none_of(command_choices_.begin(), command_choices_.end(),
                                  [&](const auto& candidate) { return vfs::fold_case(candidate) == folded; });
                 ImGui::BeginDisabled(i == 0);
-                const bool up = ImGui::ArrowButton("up", ImGuiDir_Up);
+                const bool up = icon_button("up", Icon::Up);
                 ImGui::EndDisabled();
                 tip("Move earlier");
                 ImGui::SameLine();

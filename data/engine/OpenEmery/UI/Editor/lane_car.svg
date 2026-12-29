@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 91.63 91.63">
+  <defs>
+    <style>
+      .cls-1, .cls-3 {
+        fill: none;
+        stroke: #000;
+        stroke-linejoin: round;
+        stroke-width: 5px;
+      }
+
+      .cls-3 {
+        stroke-width: 10px;
+      }
+    </style>
+  </defs>
+  <rect class="cls-1" x="12.4" y="40.5" width="66.8" height="25.5"/>
+  <polyline class="cls-1" points="21.5 40.5 29.5 17.5 62.1 17.5 70.1 40.5"/>
+  <circle cx="25.5" cy="53.2" r="4.5"/>
+  <circle cx="66.1" cy="53.2" r="4.5"/>
+  <line class="cls-3" x1="23" y1="66" x2="23" y2="79"/>
+  <line class="cls-3" x1="68.6" y1="66" x2="68.6" y2="79"/>
+</svg>

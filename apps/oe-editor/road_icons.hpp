@@ -1,6 +1,5 @@
 #pragma once
-// The pictograms of the road tools: drawn with lines and shapes, like widgets.hpp's icons. Signs have
-// the colours they have on the road.
+// The pictograms of the road tools, each an SVG file (icons.hpp).
 
 #include "oe/model/road.hpp"
 #include "oe/roads/lanes.hpp"
@@ -24,7 +23,7 @@ enum class RoadIcon {
     // Strips
     Car, Bus, Emergency, Bike, Parking, AngledParking, Shoulder, Median, Verge, Sidewalk,
     // Changes of a road
-    OneWay, LeftHand, Reverse, Mirror, Minus, Plus, Delete, Advanced, Reset, Copy, Pick, AddPoint, Convert, Keys,
+    OneWay, LeftHand, Reverse, Minus, Plus, Delete, Advanced, Reset, Copy, Pick, Keys,
     // Control of junctions
     Auto, NoControl, RightHand, Priority, AllWay, Signals,
     // Rules of an approach

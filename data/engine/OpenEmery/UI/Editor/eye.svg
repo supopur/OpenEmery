@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 91.63 91.63">
+  <defs>
+    <style>
+      .cls-1 {
+        fill: none;
+        stroke: #000;
+        stroke-linejoin: round;
+        stroke-width: 5px;
+      }
+    </style>
+  </defs>
+  <path class="cls-1" d="M10.5,45.81C20.5,30.5,32.5,22.8,45.81,22.8S71.1,30.5,81.1,45.81C71.1,61.1,59.1,68.8,45.81,68.8S20.5,61.1,10.5,45.81Z"/>
+  <circle class="cls-1" cx="45.81" cy="45.81" r="9.5"/>
+</svg>

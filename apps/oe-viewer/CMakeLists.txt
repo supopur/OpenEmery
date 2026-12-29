@@ -1,7 +1,7 @@
 find_package(Threads REQUIRED)
 
 # Showing game assets (scene.hpp), shared with oe-editor; loading them is in src/assets.
-add_library(oe_view STATIC scene.cpp map_surfaces.cpp road_surfaces.cpp view_lights.cpp night_windows.cpp look_view.cpp) # map_surfaces: water, decals (D-030, D-031); night_windows: lit house windows
+add_library(oe_view STATIC scene.cpp map_surfaces.cpp road_surfaces.cpp view_lights.cpp night_windows.cpp look_view.cpp engine_data.cpp) # map_surfaces: water, decals (D-030, D-031); night_windows: lit house windows
 target_include_directories(oe_view PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(oe_view PUBLIC oe::assets oe::roads oe::server Threads::Threads)
 oe_set_warnings(oe_view)
@@ -21,10 +21,10 @@ target_link_libraries(oe_gameplay PUBLIC oe::audio)
 
 # Thunderstorm: lightning schedule, storm sky and flash, thunder (graphics plan stage 3).
 target_sources(oe_gameplay PRIVATE storm_view.cpp)
-# The engine's own data folder (D-123): sounds the base game lacks. Packages install it as `engine` with
-# the program; developer builds fall back to the source tree. OE_ENGINE_DATA overrides both.
+# The engine's own data folder (D-123): sounds the base game lacks, the interfaces' icons. Packages install it
+# as `engine` with the program; developer builds fall back to the source tree. OE_ENGINE_DATA overrides both.
 if(NOT OE_WINDOWS_PREVIEW AND NOT OE_MACOS_PREVIEW)
-  target_compile_definitions(oe_gameplay PRIVATE OE_ENGINE_DATA_DIR="${PROJECT_SOURCE_DIR}/data/engine")
+  target_compile_definitions(oe_view PRIVATE OE_ENGINE_DATA_DIR="${PROJECT_SOURCE_DIR}/data/engine")
 endif()
 
 # Fire effects driven by hand (--fire, --fire-demo; D-070).

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 91.63 91.63">
+  <defs>
+    <style>
+      .cls-1, .cls-2 {
+        fill: none;
+        stroke: #000;
+        stroke-linejoin: round;
+        stroke-width: 5px;
+      }
+
+      .cls-2 {
+        stroke-dasharray: 6 4;
+      }
+    </style>
+  </defs>
+  <line class="cls-1" x1="22" y1="81.73" x2="22" y2="18.93"/>
+  <polygon points="22 9.9 32.63 20.53 11.37 20.53"/>
+  <line class="cls-1" x1="69.6" y1="9.9" x2="69.6" y2="72.7"/>
+  <polygon points="69.6 81.73 58.97 71.1 80.23 71.1"/>
+  <line class="cls-2" x1="45.81" y1="12.81" x2="45.81" y2="78.81"/>
+</svg>

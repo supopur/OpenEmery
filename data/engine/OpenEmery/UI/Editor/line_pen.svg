@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 91.63 91.63">
+  <defs>
+    <style>
+      .cls-1 {
+        fill: none;
+        stroke: #000;
+        stroke-linejoin: round;
+        stroke-width: 5px;
+      }
+    </style>
+  </defs>
+  <polygon class="cls-1" points="45.81 11.5 63.2 46 56.4 64 35.2 64 28.4 46"/>
+  <line class="cls-1" x1="45.81" y1="14" x2="45.81" y2="44"/>
+  <circle cx="45.81" cy="46" r="6"/>
+  <line class="cls-1" x1="31" y1="77.6" x2="60.6" y2="77.6"/>
+</svg>

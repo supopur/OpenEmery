@@ -8,3 +8,5 @@ changed (cut, converted to Ogg Vorbis, normalised).
   `SofiaSansExtraCondensed-Bold.ttf`: https://github.com/lettersoup/Sofia-Sans, The Sofia Sans Project Authors,
   SIL Open Font License 1.1 (`OFL.txt` beside them), unchanged.
 - `OpenEmery/UI/icons.png`: drawn for OpenEmery (`tools/ui_icons`), CC0.
+- `OpenEmery/UI/Editor/*.svg`: drawn for OpenEmery. Ten are by the maintainer (named in the README beside them), the
+  others were made after them with Claude. CC0, like the rest of this folder.

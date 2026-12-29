@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 91.63 91.63">
+  <defs>
+    <style>
+      .cls-1 {
+        fill: none;
+        stroke: #000;
+        stroke-linejoin: round;
+        stroke-width: 5px;
+      }
+    </style>
+  </defs>
+  <rect class="cls-1" x="12.4" y="41" width="46" height="38"/>
+  <path class="cls-1" d="M47,41V28.4a15.8,15.8,0,0,1,31.62,0V41"/>
+  <line class="cls-1" x1="35.4" y1="53" x2="35.4" y2="67"/>
+</svg>

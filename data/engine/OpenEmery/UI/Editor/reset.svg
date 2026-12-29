@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 91.63 91.63">
+  <defs>
+    <style>
+      .cls-1 {
+        fill: none;
+        stroke: #000;
+        stroke-linejoin: round;
+        stroke-width: 5px;
+      }
+    </style>
+  </defs>
+  <g transform="translate(91.63) scale(-1 1)">
+  <path class="cls-1" d="M76.43,33.32c1.69,3.98,2.62,8.36,2.62,12.95,0,18.36-14.88,33.24-33.24,33.24S12.57,64.63,12.57,46.27,27.46,13.03,45.81,13.03"/>
+  <path d="M69.78,23.24c1.26,5.93,2,13.81,1.12,19.53l6.19-7.99,9.87-2.19C81.41,30.94,74.6,26.91,69.78,23.24Z"/>
+  </g>
+</svg>

@@ -1,5 +1,6 @@
 #include "widgets.hpp"
 
+#include "icons.hpp"
 #include "keymap.hpp"
 #include "ui_script.hpp"
 
@@ -20,116 +21,30 @@ namespace oe::editor_app {
 
 namespace {
 
-void draw_icon(ImDrawList& d, Icon icon, ImVec2 c, float r, ImU32 col) {
-    const float t = std::max(1.0f, r * 0.17f);
-    const auto p = [&](float x, float y) { return ImVec2(c.x + x * r, c.y + y * r); };
-    const auto line = [&](float x0, float y0, float x1, float y1) { d.AddLine(p(x0, y0), p(x1, y1), col, t); };
-    const auto box = [&](float x0, float y0, float x1, float y1) { d.AddRect(p(x0, y0), p(x1, y1), col, 0, 0, t); };
-    const auto head = [&](float x, float y, float dx, float dy) { // a filled arrow head pointing (dx, dy)
-        d.AddTriangleFilled(p(x + dx * 0.34f, y + dy * 0.34f), p(x - dy * 0.27f, y + dx * 0.27f),
-                            p(x + dy * 0.27f, y - dx * 0.27f), col);
-    };
+const char* file_of(Icon icon) {
     switch (icon) {
-    case Icon::Select: {
-        const ImVec2 q[] = {p(-0.5f, -0.85f), p(0.65f, 0.2f), p(0.05f, 0.25f), p(-0.5f, 0.75f)};
-        d.AddPolyline(q, 4, col, ImDrawFlags_Closed, t);
-        line(0.05f, 0.25f, 0.4f, 0.85f);
-        break;
+    case Icon::Select: return "select_tool";
+    case Icon::Move: return "move_tool";
+    case Icon::Rotate: return "rotate_tool";
+    case Icon::Scale: return "scale_tool";
+    case Icon::Measure: return "ruler_tool";
+    case Icon::Add: return "add";
+    case Icon::Snap: return "magnet";
+    case Icon::Follow: return "follow_terrain";
+    case Icon::Grid: return "grid";
+    case Icon::Environment: return "enviroment";
+    case Icon::Eye: return "eye";
+    case Icon::EyeOff: return "eye_off";
+    case Icon::Lock: return "lock";
+    case Icon::Unlock: return "unlock";
+    case Icon::Dropdown: return "dropdown";
+    case Icon::Terrain: return "terrain_tool";
+    case Icon::Road: return "road_tool";
+    case Icon::Up: return "up_arrow";
+    case Icon::Left: return "left_arrow";
+    case Icon::Right: return "right_arrow";
     }
-    case Icon::Move:
-        line(-0.65f, 0, 0.65f, 0), line(0, -0.65f, 0, 0.65f);
-        head(0.65f, 0, 1, 0), head(-0.65f, 0, -1, 0), head(0, 0.65f, 0, 1), head(0, -0.65f, 0, -1);
-        break;
-    case Icon::Rotate:
-        d.PathArcTo(c, r * 0.7f, -0.6f, 4.4f, 24);
-        d.PathStroke(col, 0, t);
-        head(0.58f, -0.4f, 0.55f, 0.83f);
-        break;
-    case Icon::Scale:
-        box(-0.8f, 0.05f, -0.05f, 0.8f);
-        line(-0.05f, 0.05f, 0.6f, -0.6f);
-        head(0.55f, -0.55f, 0.71f, -0.71f);
-        break;
-    case Icon::Measure:
-        d.AddQuad(p(-0.9f, 0.4f), p(0.4f, -0.9f), p(0.9f, -0.4f), p(-0.4f, 0.9f), col, t);
-        for (int i = 0; i < 3; ++i) {
-            const float x = -0.45f + 0.4f * static_cast<float>(i);
-            line(x, -x - 0.45f, x + 0.22f, -x - 0.23f);
-        }
-        break;
-    case Icon::Add:
-        line(-0.7f, 0, 0.7f, 0), line(0, -0.7f, 0, 0.7f);
-        break;
-    case Icon::Snap: // a magnet
-        d.PathArcTo(p(0, 0.1f), r * 0.6f, 0, 3.1416f, 16);
-        d.PathStroke(col, 0, t * 1.8f);
-        d.AddLine(p(-0.6f, 0.12f), p(-0.6f, -0.7f), col, t * 1.8f);
-        d.AddLine(p(0.6f, 0.12f), p(0.6f, -0.7f), col, t * 1.8f);
-        break;
-    case Icon::Follow: // an object sitting on a hill
-        d.AddBezierCubic(p(-0.9f, 0.7f), p(-0.3f, 0.0f), p(0.3f, 0.0f), p(0.9f, 0.7f), col, t);
-        box(-0.3f, -0.6f, 0.3f, 0.05f);
-        break;
-    case Icon::Grid:
-        for (int i = -1; i <= 1; ++i) {
-            const float v = 0.42f * static_cast<float>(i);
-            line(v, -0.75f, v, 0.75f), line(-0.75f, v, 0.75f, v);
-        }
-        break;
-    case Icon::Environment: // the sun
-        d.AddCircle(c, r * 0.36f, col, 16, t);
-        for (int i = 0; i < 8; ++i) {
-            const float a = 0.7854f * static_cast<float>(i);
-            line(std::cos(a) * 0.6f, std::sin(a) * 0.6f, std::cos(a) * 0.9f, std::sin(a) * 0.9f);
-        }
-        break;
-    case Icon::Eye:
-    case Icon::EyeOff:
-        d.AddBezierQuadratic(p(-0.9f, 0), p(0, -0.95f), p(0.9f, 0), col, t);
-        d.AddBezierQuadratic(p(-0.9f, 0), p(0, 0.95f), p(0.9f, 0), col, t);
-        d.AddCircleFilled(c, r * 0.22f, col);
-        if (icon == Icon::EyeOff) {
-            line(-0.7f, 0.7f, 0.7f, -0.7f);
-        }
-        break;
-    case Icon::Lock:
-    case Icon::Unlock:
-        d.AddRectFilled(p(-0.55f, -0.05f), p(0.55f, 0.75f), col, r * 0.1f);
-        d.PathArcTo(p(icon == Icon::Lock ? 0.0f : 0.45f, -0.3f), r * 0.34f, 3.1416f, 6.2832f, 12);
-        d.PathStroke(col, 0, t);
-        line(icon == Icon::Lock ? -0.34f : 0.11f, -0.3f, icon == Icon::Lock ? -0.34f : 0.11f, -0.05f);
-        if (icon == Icon::Lock) {
-            line(0.34f, -0.3f, 0.34f, -0.05f);
-        }
-        break;
-    case Icon::Object:
-        box(-0.6f, -0.6f, 0.6f, 0.6f);
-        line(-0.85f, -0.35f, -0.85f, -0.85f), line(-0.85f, -0.85f, -0.35f, -0.85f);
-        line(0.85f, 0.35f, 0.85f, 0.85f), line(0.85f, 0.85f, 0.35f, 0.85f);
-        break;
-    case Icon::Map: {
-        const ImVec2 q[] = {p(-0.85f, -0.6f), p(-0.28f, -0.8f), p(0.28f, -0.55f), p(0.85f, -0.75f),
-                            p(0.85f, 0.6f),   p(0.28f, 0.8f),   p(-0.28f, 0.55f), p(-0.85f, 0.75f)};
-        d.AddPolyline(q, 8, col, ImDrawFlags_Closed, t);
-        line(-0.28f, -0.8f, -0.28f, 0.55f), line(0.28f, -0.55f, 0.28f, 0.8f);
-        break;
-    }
-    case Icon::Terrain: // two hills
-        line(-0.9f, 0.55f, -0.3f, -0.45f), line(-0.3f, -0.45f, 0.1f, 0.2f);
-        line(0.1f, 0.2f, 0.4f, -0.2f), line(0.4f, -0.2f, 0.9f, 0.55f), line(-0.9f, 0.55f, 0.9f, 0.55f);
-        break;
-    case Icon::Road: // two kerbs running away, and the middle line
-        line(-0.85f, 0.85f, -0.35f, -0.85f), line(0.85f, 0.85f, 0.35f, -0.85f);
-        line(0, -0.75f, 0, -0.45f), line(0, -0.15f, 0, 0.2f), line(0, 0.5f, 0, 0.85f);
-        break;
-    case Icon::History:
-        d.AddCircle(c, r * 0.75f, col, 24, t);
-        line(0, -0.45f, 0, 0), line(0, 0, 0.35f, 0.2f);
-        break;
-    case Icon::Dropdown:
-        d.AddTriangleFilled(p(-0.45f, -0.2f), p(0.45f, -0.2f), p(0, 0.35f), col);
-        break;
-    }
+    return "";
 }
 
 } // namespace
@@ -143,7 +58,7 @@ bool icon_button(const char* id, Icon icon, bool on, float size) {
                           : ImGui::IsItemHovered()    ? ImGuiCol_ButtonHovered
                                                       : ImGuiCol_Button;
     d.AddRectFilled(at, ImVec2(at.x + side, at.y + side), ImGui::GetColorU32(fill), ImGui::GetStyle().FrameRounding);
-    draw_icon(d, icon, ImVec2(at.x + side / 2, at.y + side / 2), side * 0.34f, ImGui::GetColorU32(ImGuiCol_Text));
+    draw_svg_icon(d, file_of(icon), ImVec2(at.x + side / 2, at.y + side / 2), side * 0.34f, ImGui::GetColorU32(ImGuiCol_Text));
     return pressed;
 }
 

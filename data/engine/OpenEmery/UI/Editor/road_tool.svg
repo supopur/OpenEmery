@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg id="Layer_1" data-name="Layer 1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 91.63 91.63">
+  <defs>
+    <style>
+      .cls-1, .cls-2 {
+        fill: none;
+        stroke: #000;
+        stroke-linejoin: round;
+        stroke-width: 5px;
+      }
+
+      .cls-2 {
+        stroke-dasharray: 6 4;
+      }
+    </style>
+  </defs>
+  <polyline class="cls-1" points="35.86 82.42 35.86 55.89 9.35 55.89"/>
+  <polyline class="cls-1" points="81.98 55.76 55.45 55.76 55.45 82.28"/>
+  <polyline class="cls-1" points="55.33 9.65 55.33 36.17 81.84 36.17"/>
+  <polyline class="cls-1" points="9.21 36.3 35.73 36.3 35.73 9.78"/>
+  <line class="cls-2" x1="9.35" y1="46.03" x2="35.73" y2="46.03"/>
+  <line class="cls-2" x1="45.59" y1="82.28" x2="45.59" y2="55.89"/>
+  <line class="cls-2" x1="81.84" y1="46.03" x2="55.45" y2="46.03"/>
+  <line class="cls-2" x1="45.59" y1="9.78" x2="45.59" y2="36.17"/>
+</svg>

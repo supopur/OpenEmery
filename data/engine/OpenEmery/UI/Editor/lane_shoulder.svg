@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 91.63 91.63">
+  <defs>
+    <style>
+      .cls-1 {
+        fill: none;
+        stroke: #000;
+        stroke-linejoin: round;
+        stroke-width: 5px;
+      }
+    </style>
+  </defs>
+  <line class="cls-1" x1="18" y1="9.9" x2="18" y2="81.73"/>
+  <line class="cls-1" x1="30" y1="35.5" x2="73.6" y2="13.5"/>
+  <line class="cls-1" x1="30" y1="57.5" x2="73.6" y2="35.5"/>
+  <line class="cls-1" x1="30" y1="79.5" x2="73.6" y2="57.5"/>
+</svg>
