@@ -10,9 +10,9 @@
 //      level with moving casters;
 //   3. scene pass into a linear HDR target (packed RGB or RGBA16F, multisampled if possible):
 //      a depth pre-pass of the opaque draws (RendererConfig::depth_prepass), then
-//      draws sorted into four buckets (static/skinned x opaque/alpha-tested), each
-//      (mesh, material) pair one instanced draw; then overlays (decals, blended,
-//      pulled towards the camera, by layer) and water (premultiplied blending,
+//      terrain and roads with their map overlays, then objects sorted into four buckets
+//      (static/skinned x opaque/alpha-tested), each (mesh, material) pair one instanced draw;
+//      then object overlays and water (premultiplied blending,
 //      reading the terrain's heights and a wave normal map);
 //      then, with FrameParams::bloom, the bloom's passes (gpu_bloom.hpp);
 //   4. tone-mapping pass from the resolved HDR target into the swapchain (window)
@@ -312,6 +312,7 @@ struct GpuMesh {
     std::uint32_t vertices_taken = 0, indices_taken = 0; // of the block, levels of detail included
     bool skinned = false;
     bool dynamic = false;
+    bool ground = false;
     // All submeshes opaque and contiguous: shadow passes draw the mesh in one call.
     bool shadow_whole = false;
     bool has_glass = false;
@@ -832,6 +833,8 @@ class SdlGpuRenderer final : public Renderer {
     std::uint32_t bones_dirty_begin_ = 0, bones_dirty_end_ = 0; // in bones
     bool bones_reupload_ = false;
     std::vector<DrawItem> buckets_[kBucketCount];
+    std::vector<DrawItem> ground_items_; // opaque terrain and roads
+    std::vector<DrawItem> ground_overlays_;
     std::vector<DepthItem> depth_items_[2];                 // static, skinned
     render::LodList scene_detail_, highlight_detail_;       // the frame's instances by level of detail
     std::vector<DrawItem> highlight_buckets_[kBucketCount]; // the target highlight's, the same buckets
@@ -2967,6 +2970,7 @@ Result<std::uint32_t> SdlGpuRenderer::create_mesh(const render::RenderMesh& give
     GpuMesh g;
     g.skinned = skinned;
     g.dynamic = dynamic && !skinned;
+    g.ground = mesh.ground;
     g.vertex_count = static_cast<std::uint32_t>(mesh.vertices.size());
     g.submeshes = mesh.submeshes;
     g.materials = mesh.materials;
@@ -3499,6 +3503,8 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
     for (auto& d : depth_items_) {
         d.clear();
     }
+    ground_items_.clear();
+    ground_overlays_.clear();
     glass_items_.clear();
     overlay_items_.clear();
     detail_items_.clear();
@@ -3541,12 +3547,13 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
                     stats_.triangles += std::uint64_t{sm.index_count / 3} * range.count;
                     continue;
                 }
-                overlay_items_.push_back(item);
+                (m.ground ? ground_overlays_ : overlay_items_).push_back(item);
                 overlay_layers = std::max<std::uint8_t>(
                     overlay_layers, static_cast<std::uint8_t>(std::min(mat.layer, kMaxOverlayLayers) + 1));
             } else {
                 const bool alpha = mat.alpha == render::AlphaMode::Test;
-                auto& bucket = buckets_[(alpha ? kStaticAlpha : kStaticOpaque) + (m.skinned ? 1 : 0)];
+                const int kind = (alpha ? kStaticAlpha : kStaticOpaque) + (m.skinned ? 1 : 0);
+                auto& bucket = kind == kStaticOpaque && m.ground ? ground_items_ : buckets_[kind];
                 bucket.push_back(item);
                 bucket.back().order = std::uint64_t{m.block} << 32 | mat.texture;
                 if (!alpha) {
@@ -3802,7 +3809,8 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
     };
     if (prepass) {
         for (int bucket : {kStaticOpaque, kSkinnedOpaque, kStaticAlpha, kSkinnedAlpha}) {
-            if (buckets_[bucket].empty() || !in_prepass(bucket)) {
+            const bool empty = buckets_[bucket].empty() && (bucket != kStaticOpaque || ground_items_.empty());
+            if (empty || !in_prepass(bucket)) {
                 continue;
             }
             SDL_BindGPUGraphicsPipeline(pass, scene_.prepass_pipelines[bucket]);
@@ -3823,10 +3831,9 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
         }
     }
 
-    for (int bucket : {kStaticOpaque, kSkinnedOpaque, kStaticAlpha, kSkinnedAlpha}) {
-        const auto& items = buckets_[bucket];
+    const auto draw_surfaces = [&](int bucket, const std::vector<DrawItem>& items) {
         if (items.empty()) {
-            continue;
+            return;
         }
         const bool skinned = bucket == kSkinnedOpaque || bucket == kSkinnedAlpha;
         const bool tested = bucket == kStaticAlpha || bucket == kSkinnedAlpha;
@@ -3840,7 +3847,8 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
             SDL_BindGPUVertexStorageBuffers(pass, 0, &bones_, 1);
         }
         draw_items(pass, cmd, items, true, !tested ? 0 : in_prepass(bucket) ? kMatteCutoff : kAlphaCutoff);
-    }
+    };
+    draw_surfaces(kStaticOpaque, ground_items_);
 
     // The sky, on the pixels that are still empty. An orthographic camera sees none.
     if (sky_ready_ && frame.projection.m[3][3] == 0) {
@@ -3862,16 +3870,25 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
         draw_items(pass, cmd, detail_items_, true, 0, -1, MapBindings::Detail);
         stats_.overlay_draws += stats_.draws - before;
     }
-    if (!overlay_items_.empty()) {
+    const auto draw_overlays = [&](const std::vector<DrawItem>& items) {
+        if (items.empty()) return;
         SDL_BindGPUGraphicsPipeline(pass, scene_.overlay_pipeline[surfaces]);
         push_frame();
         bind_shadow_maps(pass, shadows);
         const std::uint32_t before = stats_.draws;
         for (int layer = 0; layer < overlay_layers; ++layer) {
-            draw_items(pass, cmd, overlay_items_, true, kOverlayAlphaCutoff, layer);
+            draw_items(pass, cmd, items, true, kOverlayAlphaCutoff, layer);
         }
         stats_.overlay_draws += stats_.draws - before;
+    };
+    draw_overlays(ground_overlays_);
+
+    // Ground paint never writes depth. Every object competes with the actual ground,
+    // independent of the paint's authored height, depth bias and the depth pre-pass.
+    for (int bucket : {kStaticOpaque, kSkinnedOpaque, kStaticAlpha, kSkinnedAlpha}) {
+        draw_surfaces(bucket, buckets_[bucket]);
     }
+    draw_overlays(overlay_items_); // Object overlays such as lit windows.
 
     if (!glass_items_.empty()) {
         SDL_BindGPUGraphicsPipeline(pass, scene_.overlay_pipeline[surfaces]);

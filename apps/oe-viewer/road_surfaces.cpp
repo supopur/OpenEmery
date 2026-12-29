@@ -54,6 +54,7 @@ RoadSurfaces::meshes(const std::vector<const std::vector<roads::SurfacePiece>*>&
     }
     for (auto& [key, mesh] : solid) {
         render::RenderMesh m = render::build_render_mesh(mesh);
+        m.ground = true;
         for (auto& material : m.materials) {
             material.texture = texture(key.second);
             material.alpha = key.first ? render::AlphaMode::Blend : render::AlphaMode::Opaque;

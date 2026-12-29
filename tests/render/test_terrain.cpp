@@ -28,6 +28,7 @@ TEST_CASE("terrain chunks run from +Y down, columns from -X") {
     CHECK(partial->at(1).vertices[0].normal == chunks->at(1).vertices[0].normal);
     CHECK_FALSE(render::build_terrain(f, {1, 1}, dirty));
     for (const auto& c : *chunks) {
+        CHECK(c.ground);
         CHECK(c.vertices.size() == 9);
         CHECK(c.submeshes.size() == 1);
         CHECK(c.materials.size() == 1);

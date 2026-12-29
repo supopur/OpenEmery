@@ -52,10 +52,8 @@ vec3 pbr_neutral(vec3 color) {
 #define AO_RADIUS 24.0
 #define AO_MIN_RADIUS 0.002 // of the frame's height
 #define AO_MAX_RADIUS 0.014 // of the frame's height
-#define AO_RANGE_NEAR 45.0  // a depth step up to this counts in full
-#define AO_RANGE_FAR 170.0  // and from this not at all
 #define AO_BIAS 0.13
-#define AO_STRENGTH 0.19
+#define AO_STRENGTH 0.11
 #define AO_FADE_NEAR 4200.0
 #define AO_FADE_FAR 12000.0
 
@@ -65,7 +63,10 @@ float horizon(vec2 uv, vec2 delta, float depth, float span) {
     vec2 h = depth - vec2(textureLod(scene_distance, uv + delta, 0.0).r,
                           textureLod(scene_distance, uv - delta, 0.0).r);
     vec2 slope = h * inversesqrt(h * h + vec2(span * span));
-    float range = 1.0 - smoothstep(AO_RANGE_NEAR, AO_RANGE_FAR, max(abs(h.x), abs(h.y)));
+    // At close zoom the screen radius cap makes each tap cover less world space.
+    // Scale depth rejection with that footprint, including the shorter diagonal taps.
+    float reach = min(span, AO_RADIUS);
+    float range = 1.0 - smoothstep(0.75 * reach, 2.0 * reach, max(abs(h.x), abs(h.y)));
     return clamp(slope.x + slope.y - AO_BIAS, 0.0, 1.0) * range;
 }
 

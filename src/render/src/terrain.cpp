@@ -39,6 +39,7 @@ std::optional<std::vector<RenderMesh>> build_terrain(const model::Heightfield& f
         for (std::uint32_t ccol = 0; ccol < size.x; ++ccol) {
             if (!dirty.empty() && !dirty[std::size_t{crow} * size.x + ccol]) continue;
             RenderMesh& mesh = chunks[std::size_t{crow} * size.x + ccol];
+            mesh.ground = true;
             mesh.materials.resize(1);
             // Chunk row 0 is at +Y: the highest sample rows of the heightfield.
             const std::uint32_t row1 = (h - 1) - crow * cells_y; // +Y edge

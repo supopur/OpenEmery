@@ -34,11 +34,13 @@ TEST_CASE("overlays are batched by layer, texture and cell") {
     b.add(square(10, 10, 10), {}, 7, 0);          // another layer
     b.add(square(1500, 10, 10), {0, 0, 5}, 7, 1); // another cell
     const auto batches = b.build();
+    CHECK_FALSE(render::build_render_mesh(square(0, 0, 10)).ground);
     CHECK(batches.size() == 4);
     CHECK(b.pieces() == 103);
     CHECK(b.triangles() == 206);
     std::size_t biggest = 0;
     for (const auto& m : batches) {
+        CHECK(m.ground);
         REQUIRE(m.materials.size() == 1);
         CHECK(m.materials[0].alpha == render::AlphaMode::Blend);
         REQUIRE(m.submeshes.size() == 1);

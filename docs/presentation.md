@@ -1236,12 +1236,23 @@ state unchanged. Dark paving can be classified as asphalt.
 
 The tone pass estimates contact shading from four opposing sample pairs in
 the resolved camera-distance buffer before adding fog light and bloom. It
-rejects large depth jumps, so some contacts near screen edges or behind
+fades each pair out as the depth jump grows from 0.75 to twice its sample
+span (span capped at 24 world units). This keeps the ground behind a
+person from picking up a dark outline at close zoom. Some contacts near screen edges or behind
 foreground objects can be missed. Bright pixels (lamps, fire) are not darkened.
 The display curve (`photographic_curve`, D-161) is a camera's: a soft toe, middle grey (0.18) lifted to
 0.20, a long shoulder to white at 6. Each channel bends by itself, so bright light fades towards white, and
 part of the hue is kept for coloured beacons. The interface is drawn afterwards.
 No new full-resolution render targets or mod assets are required.
+
+## Map markings and object depth
+
+Terrain chunks, road surfaces and map overlay batches set `RenderMesh::ground`.
+The scene pass draws opaque ground, detail polygons and layered map paint before
+shading objects. Paint writes no depth, so rigid and skinned objects test against
+the road itself even when the map author raised a marking above it. The optional
+depth pre-pass still covers both ground and objects. Object overlays such as
+lit windows follow the objects.
 
 ## Looks
 

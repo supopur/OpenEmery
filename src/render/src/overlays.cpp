@@ -282,6 +282,7 @@ std::vector<RenderMesh> OverlayBatcher::build() const {
     out.reserve(batches_.size());
     for (const auto& [key, batch] : batches_) {
         RenderMesh m = batch;
+        m.ground = true;
         m.materials.resize(1);
         m.materials[0].texture = std::get<1>(key);
         m.materials[0].alpha = AlphaMode::Blend;
