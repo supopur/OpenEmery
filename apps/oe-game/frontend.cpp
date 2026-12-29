@@ -337,6 +337,13 @@ UiRect Frontend::footer_button(float& x, float width) const {
     return r;
 }
 
+UiRect Frontend::row_button(const UiRect& row, int i, int n) {
+    constexpr float kGap = 12;
+    const float w = (row.x1 - row.x0 - kGap * static_cast<float>(n - 1)) / static_cast<float>(n);
+    const float x = row.x0 + (w + kGap) * static_cast<float>(i);
+    return {x, row.y0, x + w, row.y1};
+}
+
 bool Frontend::menu_line(const char* name, float x, float y) {
     const float wide = kit.text_width(name, {.size = 46, .face = Face::Title});
     const UiRect r{x - 16, y, x + wide + 18, y + 54};
@@ -368,9 +375,9 @@ int Frontend::question(std::string_view title, std::string_view text, const char
     kit.text({x + 36, y + 28, x + w - 36, y + 78}, title, {.size = 40, .face = Face::Title});
     kit.text({x + 36, y + 92, x + w - 36, y + 92 + words}, text,
              {.size = 20, .color = color::kInk2, .v = VAlign::Top, .wrap = true});
-    const float by = y + h - 86;
-    const bool sure = kit.button(yes, {x + 36, by, x + 216, by + 50}, Look::Main);
-    const bool not_so = kit.button(no, {x + 228, by, x + 408, by + 50}) || kit.escape();
+    const UiRect row{x + 36, y + h - 86, x + w - 36, y + h - 36};
+    const bool sure = kit.button(yes, row_button(row, 0, 2), Look::Main);
+    const bool not_so = kit.button(no, row_button(row, 1, 2)) || kit.escape();
     return sure ? 1 : not_so ? 0 : -1;
 }
 

@@ -378,16 +378,17 @@ void ModernMenu::setup() {
               "Choose the folder of your Emergency 4 or 911: First Responders installation.",
               {.size = 22, .color = color::kInk2, .v = VAlign::Top, .wrap = true});
     const bool entered = kit_.field("folder", {x, 384, x + 720, 434}, folder_path, "Folder", 1024);
-    if (kit_.button("Open", {x, 456, x + 150, 506}, Look::Main, !folder_path.empty()) || entered) {
+    const UiRect row{x, 456, x + 720, 506};
+    if (kit_.button("Open", Frontend::row_button(row, 0, 3), Look::Main, !folder_path.empty()) || entered) {
         game.discover(path_of(folder_path));
         if (game.page == Page::Home) {
             game.save_preferences();
         }
     }
-    if (kit_.button("Browse", {x + 162, 456, x + 312, 506})) {
+    if (kit_.button("Browse", Frontend::row_button(row, 1, 3))) {
         gpu.choose_folder(folder_path);
     }
-    if (kit_.button("Quit", {x + 324, 456, x + 474, 506})) {
+    if (kit_.button("Quit", Frontend::row_button(row, 2, 3))) {
         game.quit = true;
     }
     kit_.text({x, 530, x + 900, 600}, game.message,

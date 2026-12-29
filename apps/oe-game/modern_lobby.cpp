@@ -221,7 +221,7 @@ bool modern_lobby(Frontend& front, net::Lobby& client, net::Lan& lan) {
                 kit.pop_id();
                 gy += 50;
             }
-            if (kit.button("Close", {in, py + h - 76, in + 140, py + h - 28}, Look::Main) || kit.escape()) {
+            if (kit.button("Close", {in, py + h - 86, out, py + h - 36}, Look::Main) || kit.escape()) {
                 details = false;
             }
         }

@@ -78,6 +78,8 @@ class Frontend {
     float bottom() const { return kit.height() - 112; }
     bool header(std::string_view title); // true: back
     ui::UiRect footer_button(float& x, float width) const;
+    // The i-th of n equal buttons that together fill a row, as in a popup.
+    static ui::UiRect row_button(const ui::UiRect& row, int i, int n);
     // A line of a menu in the title's type, yellow under the pointer. True when it was chosen.
     bool menu_line(const char* name, float x, float y);
     // game.message, over the footer.
