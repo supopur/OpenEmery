@@ -412,3 +412,13 @@ TEST_CASE("open house: enabled named controls have their own actor and world tra
     CHECK(panel.prototype == "mod:panel.e4p");
     CHECK(panel.position == Vec3{30, 90, 0});
 }
+
+TEST_CASE("open house floors are known by their folder and name") {
+    using oe::codec::legacy::is_open_house_floor;
+    CHECK(is_open_house_floor("mod:Models/OpenHouses/factory03/floor.v3o"));
+    CHECK(is_open_house_floor("mod:Models\\OpenHouses\\fitness01\\Fitness01_Floor.V3O"));
+    CHECK_FALSE(is_open_house_floor("mod:Models/OpenHouses/factory03/walls.v3o"));
+    CHECK_FALSE(is_open_house_floor("mod:Models/OpenHouses/floor_shop/walls.v3o"));
+    CHECK_FALSE(is_open_house_floor("mod:Models/Vehicles/Train/floor.v3o"));
+    CHECK_FALSE(is_open_house_floor("floor.v3o"));
+}

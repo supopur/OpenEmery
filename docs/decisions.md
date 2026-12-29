@@ -2192,8 +2192,10 @@ are copied into world-space vertex buffers at load, grouped by layer, texture an
 8192-unit cell (`render::OverlayBatcher`): KH freeplay's 308 decals and 474 detail
 polygons (496,000 triangles) become 291 meshes, one instanced draw each, culled by
 cell. No draw per decal and no projection at run time.
-- **Decals** blend by alpha over everything opaque, lit and shadowed like other
-  surfaces, without writing depth.
+- **Decals** blend by alpha over the ground, lit and shadowed like other
+  surfaces, without writing depth. Changed on 2026-12-29: they are drawn before the objects, not over
+  everything opaque, because they lie about 8 units above the ground and covered feet, tyres and flat
+  objects ([presentation.md](presentation.md) "Map markings and object depth").
 - **Detail polygons** are detail maps: they multiply what is under them by twice
   their texture (mid grey changes nothing), faded by the vertex alpha (blend
   destination color times source color; no lighting of their own since the surface

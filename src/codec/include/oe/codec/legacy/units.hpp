@@ -108,4 +108,7 @@ struct InteriorMesh {
 // Prototype-local floor and wall meshes of an open-house prototype (for interior navigation).
 std::vector<InteriorMesh> open_house_meshes(const FileReader& read, const model::PropertyDocument& doc);
 
+// Whether the model file is the floor of an open house, by its folder and name. Maps lay decals on them.
+bool is_open_house_floor(std::string_view model_path);
+
 } // namespace oe::codec::legacy

@@ -1183,4 +1183,12 @@ std::vector<InteriorMesh> open_house_meshes(const FileReader& read, const model:
     return out;
 }
 
+bool is_open_house_floor(std::string_view model_path) {
+    std::string path = lower(std::string(model_path));
+    std::replace(path.begin(), path.end(), '\\', '/');
+    const auto slash = path.rfind('/');
+    return slash != std::string::npos && path.find("openhouses/") < slash &&
+           path.find("floor", slash) != std::string::npos;
+}
+
 } // namespace oe::codec::legacy

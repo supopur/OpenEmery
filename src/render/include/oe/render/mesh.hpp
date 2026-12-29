@@ -111,7 +111,7 @@ struct RenderMesh {
     // Set by prepare_mesh (mesh_lod.hpp), on a loader's thread: the renderer then does neither the ordering
     // nor the levels again. Whoever changes the vertices, indices or submeshes afterwards clears it.
     std::shared_ptr<const MeshLods> lods;
-    bool ground = false; // Terrain, road surfaces and their map overlays form the ground pass.
+    bool ground = false; // Terrain, road surfaces, building floors and map overlays form the ground pass.
 };
 
 // Two-sided triangle hit on a rigid instance. Returns limit when the ray misses.

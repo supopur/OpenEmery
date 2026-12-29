@@ -10,7 +10,7 @@
 //      level with moving casters;
 //   3. scene pass into a linear HDR target (packed RGB or RGBA16F, multisampled if possible):
 //      a depth pre-pass of the opaque draws (RendererConfig::depth_prepass), then
-//      terrain and roads with their map overlays, then objects sorted into four buckets
+//      terrain, roads and building floors with the map overlays, then objects sorted into four buckets
 //      (static/skinned x opaque/alpha-tested), each (mesh, material) pair one instanced draw;
 //      then object overlays and water (premultiplied blending,
 //      reading the terrain's heights and a wave normal map);
@@ -833,7 +833,7 @@ class SdlGpuRenderer final : public Renderer {
     std::uint32_t bones_dirty_begin_ = 0, bones_dirty_end_ = 0; // in bones
     bool bones_reupload_ = false;
     std::vector<DrawItem> buckets_[kBucketCount];
-    std::vector<DrawItem> ground_items_; // opaque terrain and roads
+    std::vector<DrawItem> ground_items_; // opaque terrain, roads and building floors
     std::vector<DrawItem> ground_overlays_;
     std::vector<DepthItem> depth_items_[2];                 // static, skinned
     render::LodList scene_detail_, highlight_detail_;       // the frame's instances by level of detail
@@ -3570,11 +3570,15 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
         }
     }
     // Their order does not show: the depth test sorts them. Few changes of texture save the driver work.
-    for (auto& b : buckets_) {
-        std::sort(b.begin(), b.end(), [](const DrawItem& x, const DrawItem& y) {
+    const auto sort_items = [](std::vector<DrawItem>& items) {
+        std::sort(items.begin(), items.end(), [](const DrawItem& x, const DrawItem& y) {
             return x.order != y.order ? x.order < y.order : x.first_instance < y.first_instance;
         });
+    };
+    for (auto& b : buckets_) {
+        sort_items(b);
     }
+    sort_items(ground_items_);
     for (auto& d : depth_items_) {
         std::stable_sort(d.begin(), d.end(), [this](const DepthItem& x, const DepthItem& y) {
             return meshes_[x.mesh].block < meshes_[y.mesh].block;
@@ -3871,7 +3875,9 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
         stats_.overlay_draws += stats_.draws - before;
     }
     const auto draw_overlays = [&](const std::vector<DrawItem>& items) {
-        if (items.empty()) return;
+        if (items.empty()) {
+            return;
+        }
         SDL_BindGPUGraphicsPipeline(pass, scene_.overlay_pipeline[surfaces]);
         push_frame();
         bind_shadow_maps(pass, shadows);

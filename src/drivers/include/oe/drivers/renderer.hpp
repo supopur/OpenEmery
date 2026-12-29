@@ -12,8 +12,8 @@
 // renderer draws its rectangles into the cached and dynamic shadow maps before the
 // scene and samples them in the scene's lighting.
 // Order within the scene pass: a depth pre-pass of the opaque surfaces (optional),
-// opaque and alpha-tested surfaces, overlays (materials with AlphaMode::Blend, by
-// layer), then water (Shading::Water), which reads the terrain's heights. The scene
+// the ground (RenderMesh::ground) and its overlays (materials with AlphaMode::Blend, by
+// layer), the other opaque and alpha-tested surfaces and their overlays, then water (Shading::Water), which reads the terrain's heights. The scene
 // pass also writes each pixel's distance from the eye; after it, particles
 // (FrameParams::particles: fire, smoke, explosions) are drawn into the resolved
 // image with soft edges against that distance, plus heat haze offsets that the

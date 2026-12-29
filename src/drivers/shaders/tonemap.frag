@@ -53,7 +53,7 @@ vec3 pbr_neutral(vec3 color) {
 #define AO_MIN_RADIUS 0.002 // of the frame's height
 #define AO_MAX_RADIUS 0.014 // of the frame's height
 #define AO_BIAS 0.13
-#define AO_STRENGTH 0.11
+#define AO_STRENGTH 0.19
 #define AO_FADE_NEAR 4200.0
 #define AO_FADE_FAR 12000.0
 

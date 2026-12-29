@@ -1247,7 +1247,9 @@ No new full-resolution render targets or mod assets are required.
 
 ## Map markings and object depth
 
-Terrain chunks, road surfaces and map overlay batches set `RenderMesh::ground`.
+Terrain chunks, road surfaces, map overlay batches and the floors of open houses (models in
+`OpenHouses/` with "floor" in their name) set `RenderMesh::ground`. Maps lay decals on such floors
+(dirt in AUBMP's `factory03`), which are models and would otherwise be drawn over them.
 The scene pass draws opaque ground, detail polygons and layered map paint before
 shading objects. Paint writes no depth, so rigid and skinned objects test against
 the road itself even when the map author raised a marking above it. The optional

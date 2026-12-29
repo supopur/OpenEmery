@@ -9,6 +9,7 @@
 #include "oe/codec/legacy/fire.hpp"
 #include "oe/codec/legacy/lights.hpp"
 #include "oe/codec/legacy/prototype_source.hpp"
+#include "oe/codec/legacy/units.hpp"
 #include "oe/codec/legacy/v3o.hpp"
 #include "oe/codec/legacy/vmo.hpp"
 #include "oe/codec/native/baked.hpp"
@@ -1064,6 +1065,7 @@ std::shared_ptr<const CpuModel> AssetLoader::load_model(const std::string& path,
             out->render.lods = std::make_shared<const render::MeshLods>(
                 render::build_mesh_lods(out->render, render::casts_whole(out->render)));
         }
+        out->render.ground = codec::legacy::is_open_house_floor(path);
         out->cards = render::add_object_cards(out->render, [&](std::size_t material) {
             const auto* t = out->textures[material].get();
             if (!t || !t->ok()) {
