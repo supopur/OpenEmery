@@ -13,6 +13,8 @@ Choose your own Emergency 4 or 911: First Responders installation folder
 or its Data folder. The game and editor remember their selections separately.
 No original game files or mods are included.
 
+The Extras folder holds the licences and the Mod SDK for people who make mods.
+
 This is an experimental build. Keep backups before editing mods.
 For multiplayer, use the same build and game data on all computers.
 Allow local network access for LAN play.

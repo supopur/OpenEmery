@@ -1,5 +1,8 @@
 cmake_minimum_required(VERSION 3.25)
 project(OpenEmery VERSION 0.1.4 LANGUAGES C CXX)
+if(APPLE)
+  enable_language(OBJCXX) # here, not in src/drivers: the programs that link the Metal code need it too
+endif()
 
 # Reuse object files across builds and git worktrees when ccache is installed (set
 # OE_USE_CCACHE=OFF to opt out). Worktrees share hits if ccache's base_dir is the repository

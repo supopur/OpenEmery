@@ -7,7 +7,8 @@ On an Apple Silicon Mac running macOS 26 or later, open the DMG and drag
 Eject the disk image and launch each app from Applications. Choose your
 own Emergency 4 or 911: First Responders installation or its `Data` folder.
 The apps remember their choices separately. Allow local network access
-for LAN play. The game includes the internet multiplayer helper.
+for LAN play. The game includes the internet multiplayer helper. The **Extras** folder
+holds the licences and the Mod SDK.
 
 The preview is ad-hoc signed and has no Apple notarization. If macOS blocks
 a downloaded copy, verify its source and checksum before using **Open Anyway**

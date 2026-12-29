@@ -30,6 +30,23 @@
       }
     },
     {
+      "name": "macos-release",
+      "inherits": "release",
+      "displayName": "Release for the macOS disk image (packaging/macos/dmg.py)",
+      "binaryDir": "${sourceDir}/build/macos",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Darwin"
+      },
+      "cacheVariables": {
+        "CMAKE_OSX_DEPLOYMENT_TARGET": "26.0",
+        "OE_MACOS_PREVIEW": "ON",
+        "OE_BUILD_ONLINE": "ON",
+        "OE_BUILD_TESTS": "OFF"
+      }
+    },
+    {
       "name": "asan",
       "displayName": "Debug with AddressSanitizer and UndefinedBehaviorSanitizer (Clang/GCC)",
       "generator": "Ninja",
@@ -60,6 +77,11 @@
     {
       "name": "release",
       "configurePreset": "release"
+    },
+    {
+      "name": "macos-release",
+      "configurePreset": "macos-release",
+      "targets": ["oe-game", "oe-editor"]
     },
     {
       "name": "asan",

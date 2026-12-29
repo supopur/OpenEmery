@@ -1,4 +1,10 @@
-"""Package an Apple Silicon preview from an OE_MACOS_PREVIEW Release build."""
+"""Build OpenEmery for Apple Silicon and package it as a disk image.
+
+    python3 -I packaging/macos/dmg.py                      build with the macos-release preset, then package
+    python3 -I packaging/macos/dmg.py <build directory>    package a finished OE_MACOS_PREVIEW Release build
+
+The disk image and its checksum go into out/macos/. layout.py makes the look of its window.
+"""
 import hashlib
 import plistlib
 import shutil
@@ -9,6 +15,11 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
+VOLUME = "OpenEmery"  # the background is found by this name, see layout.py
+# What ends up in the package. Other changed files do not make it "-dirty".
+SOURCES = ("CMakeLists.txt", "CMakePresets.json", "cmake", "src", "apps", "third_party", "online", "data",
+           "packaging", "LICENSE", "tools/compile_mod_shaders.py", "tools/compile_shaders.py",
+           "docs/modding/graphics.md")
 
 
 def output(*args):
@@ -34,12 +45,15 @@ def executable(source, dest):
 def bundle(stage, build, version, revision, editor=False):
     name = "OpenEmery Editor" if editor else "OpenEmery"
     binary = "oe-editor" if editor else "oe-game"
+    icon = name.replace(" ", "") + ".icns"
     app = stage / (name + ".app")
     mac = app / "Contents/MacOS"
     resources = app / "Contents/Resources"
     mac.mkdir(parents=True)
     resources.mkdir()
+    shutil.copyfile(HERE / icon, resources / icon)
     info = dict(CFBundleName=name, CFBundleDisplayName=name, CFBundleExecutable=binary,
+                CFBundleIconFile=icon,
                 CFBundleIdentifier="org.openemery." + ("editor" if editor else "game"),
                 CFBundlePackageType="APPL", CFBundleVersion=version,
                 CFBundleShortVersionString=version, LSMinimumSystemVersion="26.0",
@@ -67,10 +81,8 @@ def mod_sdk(stage):
     for name in ("compile_mod_shaders.py", "compile_shaders.py"):
         shutil.copyfile(ROOT / "tools" / name, sdk / name)
     shutil.copytree(ROOT / "src/drivers/shaders", sdk / "shaders", ignore=shutil.ignore_patterns(".*"))
-    # The header some shaders include, where compile_shaders.py looks for it.
-    (sdk / "shaders/oe/render").mkdir(parents=True)
-    shutil.copyfile(ROOT / "src/render/include/oe/render/ray_shared.h", sdk / "shaders/oe/render/ray_shared.h")
-    header = "oe/render/ray_shared.h"  # included by the shaders, shared with C++
+    # Included by some shaders and shared with C++, where compile_shaders.py looks for it.
+    header = "oe/render/ray_shared.h"
     (sdk / "shaders/oe/render").mkdir(parents=True)
     shutil.copyfile(ROOT / "src/render/include" / header, sdk / "shaders" / header)
     shutil.copyfile(ROOT / "docs/modding/graphics.md", sdk / "graphics.md")
@@ -86,14 +98,19 @@ def notices(stage, build, cache):
     for dep, file in dict(utf8proc="LICENSE.md", pugixml="LICENSE.md", tomlplusplus="LICENSE",
                           stb="LICENSE", sdl3="LICENSE.txt", imgui="LICENSE.txt", joltphysics="LICENSE",
                           recastnavigation="License.txt", cgltf="LICENSE", minimp3="LICENSE",
-                          libressl="COPYING", mdns="LICENSE").items():
+                          libressl="COPYING", mdns="LICENSE", freetype="docs/FTL.TXT",
+                          rmlui="LICENSE.txt", quickjs="LICENSE").items():
         source = cache.get("FETCHCONTENT_SOURCE_DIR_" + dep.upper()) or build / "_deps" / (dep + "-src")
         shutil.copyfile(Path(source) / file, licenses / (dep + ".txt"))
     run("cmake", "-DGO=" + cache["OE_GO"], f"-DOUTPUT={licenses / 'Online.txt'}",
         "-P", HERE.parent / "windows/OnlineNotices.cmake", cwd=ROOT / "online")
 
 
-def main(build):
+def main(build=None):
+    if not build:
+        build = ROOT / "build/macos"
+        run("tools/heavy.sh", "cmake", "--preset", "macos-release")
+        run("tools/heavy.sh", "cmake", "--build", "--preset", "macos-release")
     cache = {}
     for line in (build / "CMakeCache.txt").read_text().splitlines():
         if line and not line.startswith(("#", "//")) and "=" in line:
@@ -105,22 +122,28 @@ def main(build):
             sys.exit(f"Expected {key}={expected} in {build}")
     commit = output("git", "rev-parse", "HEAD")
     # A package of uncommitted changes must not pass for the commit.
-    dirty = "-dirty" if output("git", "status", "--porcelain") else ""
+    dirty = "-dirty" if output("git", "status", "--porcelain", "--", *SOURCES) else ""
     revision = commit + dirty
-    out = ROOT / "out" / ("DevPreview-" + commit[:7] + dirty)
+    version = cache["CMAKE_PROJECT_VERSION"]
+    out = ROOT / "out/macos"
     out.mkdir(parents=True, exist_ok=True)
-    dmg = out / f"OpenEmery-{out.name}-macOS-arm64.dmg"
+    dmg = out / f"OpenEmery-{version}-{commit[:7]}{dirty}-macOS-arm64.dmg"
     with tempfile.TemporaryDirectory(dir=build) as temp:
         stage = Path(temp) / "volume"
         stage.mkdir()
         for editor in (False, True):
-            bundle(stage, build, cache["CMAKE_PROJECT_VERSION"], revision, editor)
-        notices(stage, build, cache)
-        mod_sdk(stage)
+            bundle(stage, build, version, revision, editor)
+        extras = stage / "Extras"
+        extras.mkdir()
+        notices(extras, build, cache)
+        mod_sdk(extras)
+        (stage / ".background").mkdir()
+        shutil.copyfile(HERE / "background.tiff", stage / ".background/background.tiff")
+        shutil.copyfile(HERE / "DS_Store", stage / ".DS_Store")
         (stage / "Applications").symlink_to("/Applications")
-        (stage / "ReadMe.txt").write_text((HERE / "ReadMe.txt").read_text() + f"\nSource revision {revision}\n")
+        (stage / "ReadMe.txt").write_text((HERE / "ReadMe.txt").read_text() + f"\nVersion {version}\nSource revision {revision}\n")
         image = Path(temp) / dmg.name
-        run("hdiutil", "create", "-volname", "OpenEmery Preview", "-fs", "HFS+", "-format", "UDZO",
+        run("hdiutil", "create", "-volname", VOLUME, "-fs", "HFS+", "-format", "UDZO",
             "-srcfolder", stage, image)
         run("hdiutil", "verify", image)
         image.replace(dmg)
@@ -130,6 +153,6 @@ def main(build):
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        sys.exit("Usage: python3 packaging/macos/dmg.py <build directory>")
-    main(Path(sys.argv[1]).resolve())
+    if len(sys.argv) > 2 or sys.argv[1:2] in (["-h"], ["--help"]):
+        sys.exit(__doc__)
+    main(Path(sys.argv[1]).resolve() if len(sys.argv) == 2 else None)

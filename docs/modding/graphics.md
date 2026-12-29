@@ -7,7 +7,7 @@ preset or manifest to select: the files are the mod. The player's graphics prefe
 
 You need `glslangValidator` and `spirv-cross` on PATH (the Vulkan SDK has both) and Python 3.
 No source checkout is needed: the game ships the tools and the engine's sources in its
-**Mod SDK** folder (macOS disk image), `modsdk` (Windows install folder, Linux archive). In a
+**Mod SDK** folder (in **Extras** on the macOS disk image), `modsdk` (Windows install folder, Linux archive). In a
 checkout they are `tools/` and `src/drivers/shaders/`.
 
 ```sh
