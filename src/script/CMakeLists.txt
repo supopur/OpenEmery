@@ -54,6 +54,7 @@ add_library(oe_script
   src/api/oe_profile.cpp
   src/api/oe_damage.cpp
   src/api/oe_effect.cpp
+  src/api/oe_hose.cpp
   src/api/oe_trapped.cpp
   src/api/oe_look.cpp
   src/api/oe_map.cpp

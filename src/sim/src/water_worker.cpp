@@ -25,7 +25,7 @@ float discharge(WaterDemand& r, float bar) {
                             (seconds_per_minute * density * area);
     const double friction =
         friction_factor * r.length / r.diameter * density * velocity * velocity / (2 * pascals_per_bar);
-    const float head = bar - density * gravity * r.elevation / pascals_per_bar;
+    const float head = bar - r.loss - density * gravity * r.elevation / pascals_per_bar;
     const double denom = r.nozzle.bar + friction;
     const double fraction = (denom > 0 && head > 0) ? std::min(head / denom, 1.0) : 0;
     r.delivered = static_cast<float>(r.nozzle.litres_per_minute * std::sqrt(fraction));

@@ -363,7 +363,7 @@ print("\nfixed PushActionWait times:", ", ".join(f"{t} s: {n}x" for t, n in wait
 
 ## 9. Every native function
 
-Taken from the API definition on 2026-12-28. A name that is not here does not exist. Parameters are given by type; section 10
+Taken from the API definition on 2026-12-29. A name that is not here does not exist. Parameters are given by type; section 10
 says what they mean. `= value` marks one that can be left out.
 
 **`OEData`**
@@ -963,6 +963,55 @@ bool SetUnitAvailable(const char*, bool);
 bool IsUnitAvailable(const char*);
 bool EndFreeplay();
 bool IsFreeplayOver();
+```
+
+**`OEHose`**
+
+```cpp
+int Of(GameObject*);
+int At(GameObject*, int = 0);
+int Count();
+int Get(int);
+bool Exists(int);
+GameObject* GetHolder(int);
+GameObject* GetSource(int);
+int Create(const Vector&, const Vector&);
+int CreateBetween(GameObject*, GameObject*);
+bool Attach(int, int, GameObject*, const Vector&);
+bool MoveEnd(int, int, const Vector&);
+bool Remove(int);
+int GetPointCount(int);
+Vector GetPoint(int, int);
+bool AddPoint(int, const Vector&, bool = true);
+bool InsertPoint(int, int, const Vector&, bool = true);
+bool MovePoint(int, int, const Vector&, bool = true);
+bool RemovePoint(int, int);
+bool ClearPoints(int);
+bool SetPinned(int, int, bool);
+bool IsPinned(int, int);
+bool SetManual(int, bool);
+bool IsManual(int);
+bool Smooth(int, float = 0.5f, int = 1);
+bool Resample(int, float);
+bool RouteTo(int, const Vector&);
+bool Avoid(int);
+float GetLength(int);
+float GetMaxLength(int);
+bool SetMaxLength(int, float);
+bool Set(int, const char*, float);
+float GetSetting(int, const char*);
+bool Has(const char*);
+bool Reset(int, const char* = "");
+int GetSegmentCount(int);
+int SegmentAt(int, const Vector&);
+bool SetSegment(int, int, const char*, float);
+float GetSegment(int, int, const char*);
+bool ResetSegment(int, int = -1);
+float GetPressure(int, int);
+float GetNozzlePressure(int);
+float GetFill(int);
+bool IsCharged(int);
+float GetFlow(int);
 ```
 
 **`OEEffect`**
@@ -2858,6 +2907,105 @@ Rules and limits:
 - A path a spawner of yours uses cannot be removed; remove the spawner first.
 - At once: 256 areas, 256 paths of 512 points, 64 spawners of 32 prototypes. In one game at most
   4096 areas, 4096 paths and 1024 spawners can be made.
+
+### OEHose: shape, pressure and points of hoses
+
+Everything about a hose that a mod may want to change. The starting values are the `[hose]` rules of the mod's
+`OpenEmery/rules.toml`; a script changes them for one hose, or for one piece of it. With no
+rule set and no call, hoses are as in the original.
+
+```toml
+# OpenEmery/rules.toml
+[hose]
+point_spacing = 60      # finer points along the walk
+draw_spacing = 12       # finer drawing near the camera
+tube_sides = 12
+pressure = true         # water runs along the hose; an empty hose lies flat
+kink_angle = 100
+surge = true            # the water rushing in jerks the hose and pulls it straighter
+collide = true          # hoses lie round objects and standing vehicles
+```
+
+A hose goes by a number. Its **points** 0 to `GetPointCount(h) - 1` lie between its two ends. Its **pieces** (segments) are
+what lies between them: piece `i` ends at point `i`, the last one ends at the holder, so there is one piece more than points.
+
+| Call | Does |
+|---|---|
+| `int Of(GameObject* holder)` | The hose a person holds, 0 if none |
+| `int At(GameObject* source, int index = 0)` | The hoses that start at a hydrant or vehicle |
+| `int Count()`, `int Get(int index)`, `bool Exists(int h)` | All hoses of the game |
+| `GameObject* GetHolder(int h)`, `GameObject* GetSource(int h)` | What its ends are at; may be `NULL` |
+| `int Create(const Vector& from, const Vector& to)` | A loose hose without a holder; at most 256. Its points are only the ones you add |
+| `int CreateBetween(GameObject* from, GameObject* to)` | The same between two objects; it goes when one of them does |
+| `bool Attach(int h, int end, GameObject* object, const Vector& offset)`, `bool MoveEnd(int h, int end, const Vector& position)` | Moves end 0 or 1 of a loose hose |
+| `bool Remove(int h)` | Takes any hose away |
+| `int GetPointCount(int h)`, `Vector GetPoint(int h, int index)` | Its points |
+| `bool AddPoint(int h, const Vector& p, bool onGround = true)` | A point at the end; `InsertPoint(h, index, p, onGround)` before point `index`, `MovePoint(h, index, p, onGround)`. `onGround` false keeps the height given |
+| `bool RemovePoint(int h, int index)`, `bool ClearPoints(int h)` | Fewer points |
+| `bool SetPinned(int h, int index, bool)`, `bool IsPinned(int h, int index)` | A pinned point is not pulled, smoothed or pushed |
+| `bool SetManual(int h, bool)`, `bool IsManual(int h)` | A manual hose gets no points from its holder's walk |
+| `bool Smooth(int h, float amount = 0.5f, int passes = 1)` | Draws every point towards the middle of its neighbours |
+| `bool Resample(int h, float spacing)` | Even steps along the same way; pinned points stay |
+| `bool RouteTo(int h, const Vector& p)` | Adds the way a person would walk from the last point to `p` |
+| `bool Avoid(int h)` | Leads it round obstacles once, without switching collisions on |
+| `float GetLength(int h)`, `float GetMaxLength(int h)`, `bool SetMaxLength(int h, float)` | Laid length; how far the holder can take it |
+| `bool Set(int h, const char* name, float)`, `float GetSetting(int h, const char* name)`, `bool Has(const char* name)`, `bool Reset(int h, const char* name = "")` | Any setting of `[hose]` from `point_spacing` on, for this hose, by its name without `hose.`; `""` resets all |
+| `int GetSegmentCount(int h)`, `int SegmentAt(int h, const Vector& p)` | Pieces; the one nearest to a place |
+| `bool SetSegment(int h, int piece, const char* name, float)`, `float GetSegment(...)`, `bool ResetSegment(int h, int piece = -1)` | One piece, see below; -1 resets all |
+| `float GetPressure(int h, int piece)`, `float GetNozzlePressure(int h)` | Bar |
+| `float GetFill(int h)`, `bool IsCharged(int h)` | How much of it holds water, 0 to 1; whether water stands at the nozzle |
+| `float GetFlow(int h)` | Litres a minute out of the nozzle |
+
+Values of a piece (-1: as the hose):
+
+| Name | Range | Meaning |
+|---|---|---|
+| `width` | 0 to 100 | Units; 0: as the hose |
+| `roundness` | 0 to 1, -1 | 0 flat, 1 round; -1: by its pressure |
+| `pressure` | 0 to 100, -1 | Bar held in this piece, and what the next one gets |
+| `valve` | 0 to 1 | 1 open, 0 shut |
+| `loss` | 0 to 100 | Bar lost here, for example in a leak or a coupling |
+| `friction` | 0 to 100, -1 | Factor on the real friction |
+| `straighten` | 0 to 1, -1 | How hard the water rushing in pulls this piece straight |
+| `jerk` | 0 to 200, -1 | How far that throws it sideways, units at 8 bar; looks only |
+| `color` | 0 to 0xffffff, -1 | Plain colour instead of the hose's picture |
+| `collide` | 0, 1, -1 | Collisions of this piece |
+
+```cpp
+#ifdef OPENEMERY
+// Lays the reserve of a hose out in bays beside an engine.
+void LayBays(GameObject *engine, Vector corner)
+{
+    int h = OEHose::CreateBetween(engine, engine);
+    OEHose::MoveEnd(h, 1, corner + Vector(0.0f, 600.0f, 0.0f));
+    for (int bay = 0; bay < 6; bay++)
+    {
+        float near = (bay % 2) ? 800.0f : 0.0f;
+        OEHose::AddPoint(h, corner + Vector(near, 100.0f * bay, 0.0f));
+        OEHose::AddPoint(h, corner + Vector(800.0f - near, 100.0f * bay, 0.0f));
+    }
+    OEHose::Resample(h, 80.0f);
+    OEHose::Smooth(h, 0.5f, 3);
+    OEHose::Avoid(h);
+}
+#endif
+```
+
+Rules and limits:
+- Pressure, kink, `surge` and `nozzle_bar` settings count only with `pressure` on. `valve`, `loss`, `friction` and
+  `pressure` of a piece need `pressure` on as well.
+- **A `valve` and a `loss` sit where their piece begins.** When a point is added in the piece, only the part nearer the source keeps
+  them; when the piece's end point is removed, the next piece takes them over. The other values go to both parts.
+- **Collisions add points** at the corners a hose passes, so numbers of points and pieces shift while they are on. Look a piece up
+  with `SegmentAt` instead of keeping its number, or call `Avoid` once. A corner you move, pin or set a value on becomes a point of its own.
+- Collisions are with what the map and its objects block and with **standing** vehicles, not with people or moving vehicles.
+- A hose has at most 512 points. A hose held by a person still pulls straight when it gets too short, unless it is manual.
+- A hose at rest costs next to nothing; one that a script changes every tick is laid, sent and drawn again every tick. Change
+  hoses when something happens, not in a loop.
+- **Surge:** where the front of the water passes, the hose jerks and its bends relax into rounder, flatter ones, for `surge_seconds`; more with
+  more pressure, fully at 8 bar. It ends up shorter than it was laid (`GetLength`), while its reach (`GetMaxLength`) stays. Pinned points do
+  not move. It happens each time an empty piece fills.
+- Several clients see the same hose; only the jerking itself is made up by each.
 
 ### OEEffect: smoke, sparks and lights a script places
 

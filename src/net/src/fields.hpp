@@ -410,8 +410,15 @@ template <class A> void fields(A& a, sim::BurnAmount& b) {
 template <class A> void fields(A& a, sim::IgnitionProgress& p) {
     a(p.fire, p.object, p.position, p.dose);
 }
+template <class A> void fields(A& a, sim::HoseLook& l) {
+    a(l.width, l.spacing, l.samples, l.sides, l.curve, l.flat_height);
+}
+template <class A> void fields(A& a, sim::HoseSegmentLook& s) {
+    a(s.width, s.round, s.sway, s.color);
+}
 template <class A> void fields(A& a, sim::Snapshot::HoseLine& h) {
-    a(h.id, h.holder, h.source, h.connector, h.from, h.to, h.path, h.in_hand, h.size, h.color);
+    a(h.id, h.holder, h.source, h.connector, h.from, h.to, h.path, h.in_hand, h.size, h.color, h.look, h.segments,
+      h.version);
 }
 template <class A> void fields(A& a, sim::WaterPort& p) {
     a(p.name, p.local, p.size, p.direction, p.open, p.pending, p.holder, p.flow, p.pressure);

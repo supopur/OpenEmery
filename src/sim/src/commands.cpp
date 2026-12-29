@@ -225,6 +225,9 @@ template <class A> void fields(A& a, cmd::ConnectHose& c) {
 template <class A> void fields(A& a, cmd::DisconnectHose& c) {
     a(c.person);
 }
+template <class A> void fields(A& a, cmd::HoseOrder& c) {
+    a(c.operation, c.hose, c.index, c.object, c.point, c.other, c.name, c.value, c.flag);
+}
 template <class A> void fields(A& a, cmd::MoveWithHose& c) {
     a(c.object, c.target, c.insert, c.keep_action);
 }
@@ -879,6 +882,7 @@ constexpr std::uint8_t max_enum(Agent) {
     return static_cast<std::uint8_t>(Agent::Count) - 1;
 }
 constexpr std::uint8_t max_enum(WaterOperation) { return static_cast<std::uint8_t>(WaterOperation::RemoveSupply); }
+constexpr std::uint8_t max_enum(HoseOperation) { return static_cast<std::uint8_t>(HoseOperation::ResetSegment); }
 constexpr std::uint8_t max_enum(HoseSize) { return static_cast<std::uint8_t>(HoseSize::D); }
 constexpr std::uint8_t max_enum(PortDirection) { return static_cast<std::uint8_t>(PortDirection::Reversible); }
 constexpr std::uint8_t max_enum(ExtinguishMode) {
@@ -1520,6 +1524,10 @@ std::string describe(const Command& command) {
             return "ConnectHose " + id_text(c.person) + " to " + id_text(c.source);
         }
         std::string operator()(const cmd::DisconnectHose& c) const { return "DisconnectHose " + id_text(c.person); }
+        std::string operator()(const cmd::HoseOrder& c) const {
+            return "HoseOrder " + std::to_string(static_cast<int>(c.operation)) + " on hose " +
+                   std::to_string(c.hose) + (c.name.empty() ? "" : " " + c.name);
+        }
         std::string operator()(const cmd::MoveWithHose& c) const {
             return "MoveWithHose " + id_text(c.object) + " " + vec_text(c.target);
         }

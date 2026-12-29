@@ -202,7 +202,8 @@ void Simulation::sustained_step(Mover& m) {
         end_sustained(m, false); // the hose came off, the extinguisher is empty
         return;
     }
-    const float rate = a.value > 0.0f ? a.value : 20.0f * fp.legacy_flow_per_energy;
+    if (!nozzle_ready(m)) return; // the water is still on its way through the hose
+    const float rate = (a.value > 0.0f ? a.value : 20.0f * fp.legacy_flow_per_energy) * nozzle_share(m);
     add_jet(m, ExtinguishMode::Hand, agent, rate, goal, burning);
     if (a.type == Action::Type::Extinguish) {
         fire_.extinguish(a.fire ? kNoObject : a.other, a.fire, agent, rate * dt_, &pos, m.id, fire_events_);

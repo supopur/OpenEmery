@@ -5,6 +5,7 @@
 //                                        orders every vehicle and person somewhere and measures the ticks
 //   oe-sim fire [options] <game> [mods...] <map>
 //                                        sets fires and reports how they grow and spread (docs/fire.md)
+//   oe-sim hose-bench                             kilometres of hose: cost per tick and snapshot
 //   oe-sim query-bench [<game> [mods...] <map>]   spatial and route query costs
 //   oe-sim drive-check [--runs N] [--seconds S] [--seed N] [--traffic] [--getaway <e4p>] [--police <e4p>]
 //          [--verbose] <game> [mods...] <map>    chases on random streets: how the cars drive
@@ -20,6 +21,7 @@
 #include "drive_check.hpp"
 #include "fire_tools.hpp"
 #include "lod_bench.hpp"
+#include "hose_bench.hpp"
 #include "net_bench.hpp"
 #include "oe/codec/legacy/prototype_source.hpp"
 #include "oe/server/map_source.hpp"
@@ -78,6 +80,7 @@ void usage() {
         "       oe-sim net-bench [--ticks N] <game> [mods...] <map>\n"
         "       oe-sim incident-profile <game> [mods...] <map>\n"
         "       oe-sim incident-bench [--ticks N] [--seed N] <game> [mods...] <map>\n"
+        "       oe-sim hose-bench\n"
         "       oe-sim query-bench [<game> [mods...] <map>]\n"
         "       oe-sim trip-check [--trips N] [--seed N] [--traffic] [--siren] [--strict] [--vehicle <e4p>] [--run N [--verbose]] "
         "<game> [mods...] <map>\n"
@@ -953,6 +956,9 @@ int main(int argc, char** argv) {
     }
     if (command == "net-bench" && positional.size() >= 2) {
         return simtool::net_bench({positional.begin(), positional.end() - 1}, positional.back(), bo.ticks);
+    }
+    if (command == "hose-bench") {
+        return simtool::hose_bench();
     }
     if (command == "query-bench" && positional.size() < 2) {
         return simtool::query_bench();

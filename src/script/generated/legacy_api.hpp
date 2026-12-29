@@ -1936,6 +1936,53 @@ void Deny();
 void SetAmount(float);
 }
 
+namespace OEHose {
+int Of(GameObject*);
+int At(GameObject*, int = 0);
+int Count();
+int Get(int);
+bool Exists(int);
+GameObject* GetHolder(int);
+GameObject* GetSource(int);
+int Create(const Vector&, const Vector&);
+int CreateBetween(GameObject*, GameObject*);
+bool Attach(int, int, GameObject*, const Vector&);
+bool MoveEnd(int, int, const Vector&);
+bool Remove(int);
+int GetPointCount(int);
+Vector GetPoint(int, int);
+bool AddPoint(int, const Vector&, bool = true);
+bool InsertPoint(int, int, const Vector&, bool = true);
+bool MovePoint(int, int, const Vector&, bool = true);
+bool RemovePoint(int, int);
+bool ClearPoints(int);
+bool SetPinned(int, int, bool);
+bool IsPinned(int, int);
+bool SetManual(int, bool);
+bool IsManual(int);
+bool Smooth(int, float = 0.5f, int = 1);
+bool Resample(int, float);
+bool RouteTo(int, const Vector&);
+bool Avoid(int);
+float GetLength(int);
+float GetMaxLength(int);
+bool SetMaxLength(int, float);
+bool Set(int, const char*, float);
+float GetSetting(int, const char*);
+bool Has(const char*);
+bool Reset(int, const char* = "");
+int GetSegmentCount(int);
+int SegmentAt(int, const Vector&);
+bool SetSegment(int, int, const char*, float);
+float GetSegment(int, int, const char*);
+bool ResetSegment(int, int = -1);
+float GetPressure(int, int);
+float GetNozzlePressure(int);
+float GetFill(int);
+bool IsCharged(int);
+float GetFlow(int);
+}
+
 namespace OEInput {
 bool Bind(const char*, const char*, const char* = "", const char* = "");
 bool Unbind(const char*);

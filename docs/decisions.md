@@ -3,6 +3,15 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-189 — 2026-12-29 — Hoses: rules, per-piece values and an `OEHose` API, built for kilometres
+
+Mods set resolution, pressure, the surge of water rushing in, and collisions in `[hose]` of `OpenEmery/rules.toml` and change them per hose and per piece from
+scripts, which can also place the points or lay hoses without a holder. Everything is off by default. Work follows changes: a hose at rest costs
+nothing in the simulation, on the wire or on the GPU upload, and drawing goes by parts with their own level of detail. **Why:** a large incident
+has several kilometres of hose. **Rejected:** a rope simulation in the physics engine (hundreds of bodies per hose, hard to replicate, no
+control for scripts); keeping the exact length while a surge straightens the hose (tight bays fold over themselves); a file of its own for hose settings (`rules.toml` already does this, with ranges and defaults); solving pressure per piece
+in the water network (its nodes are pumps and splitters; the hose only reports what it loses).
+
 ## D-188 — 2026-12-29 — HTML interfaces of mods: RmlUi, FreeType and QuickJS
 
 A mod's script opens an HTML page for a player (`OEUI::Document`, docs/modding/html-ui.md). RmlUi 6.3 (MIT) lays it

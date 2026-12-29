@@ -200,6 +200,7 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::PlaceEffect{5, ObjectId{507}, {4, 5, 6}, {0.5f, 0.25f, 1}, true, 80, 0.5f, 3},
         cmd::ChangeEffect{7, 2, {0.1f, 0.2f, 0.3f}},
         cmd::StopEffect{7, ObjectId{507}},
+        cmd::HoseOrder{HoseOperation::SetSegment, 4, 2, ObjectId{507}, {1, 2, 3}, {4, 5, 6}, "valve", 0.5f, true},
         cmd::FreeEnclosedPerson{ObjectId{508}},
         cmd::JoinScene{ObjectId{509}, "door_removal", ObjectId{510}},
         cmd::CancelScene{ObjectId{511}},

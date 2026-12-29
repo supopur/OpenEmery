@@ -31,6 +31,7 @@
 #include "oe/sim/mission.hpp"
 #include "oe/sim/nav_grid.hpp"
 #include "oe/sim/nav_mesh.hpp"
+#include "oe/sim/hose.hpp"
 #include "oe/sim/obstacles.hpp"
 #include "oe/sim/path_trace.hpp"
 #include "oe/sim/persons.hpp"
@@ -108,6 +109,8 @@ struct HoseRules {
     // farther than hose_pull_off hose lengths) (true), or cannot move (false; play
     // observation, 2026-12-15).
     bool vehicle_drives_with_hoses = false;
+    // Shape, look, pressure, surge and collisions, which the original has not (hose.hpp).
+    HoseTuning line;
 };
 
 // How people behave where the original is not known or can be done better (docs/sim.md,
@@ -278,6 +281,33 @@ struct Hose {
     // Where it lies: ground points between the source and the holder, as the holder walked.
     // Pulled straighter when the way along them is longer than the hose (HoseRules).
     std::vector<Vec3> path;
+
+    // What mods add (hose.hpp; docs/sim.md "Hose shape, pressure and collisions").
+    std::vector<HoseSegment> segments; // path.size() + 1, once Simulation::sync_segments ran
+    std::vector<std::pair<std::uint8_t, float>> overrides; // settings of this hose only
+    bool manual = false;  // scripts place the points, not the holder's walk
+    bool shaped = false;  // scripts or collisions changed the points: they may lie close together
+    bool loose = false;   // no holder and no source: it lies between `ends`
+    std::array<HoseEnd, 2> ends;
+    // What was worked out, so that a hose at rest costs nothing (docs/performance.md "Hoses").
+    HoseTuning tuning;       // the rules with `overrides`
+    bool part_collides = false; // a segment has collisions switched on
+    bool dirty = true;       // points or settings changed: all of it is laid again
+    bool restless = true;    // the last pass still moved points
+    int tries = 0;           // passes since an end, point or setting last changed
+    bool steady = false;     // pressure, flow and shape are as in the last tick
+    Vec3 laid_from, laid_to; // the ends when it was laid
+    std::size_t settled = 0; // points before this one lie clear of obstacles for good
+    Aabb around;             // of its points
+    float last_bar = 0, last_flow = 0; // what the steady pressure came from
+    std::uint32_t version = 1; // of what clients see besides the ends
+    HoseLook look;
+    std::vector<HoseSegmentLook> looks; // empty: all plain
+    float lost_bar = 0;   // in valves, kinks and losses, not friction
+    float flow = 0;       // litres a minute out of the nozzle, this tick
+    bool charged = false; // water has reached the end
+    bool surging = false; // water is rushing in, or only just did
+    float surge_spacing = 0; // mean distance of its points when that began
 };
 
 namespace event {
@@ -577,6 +607,15 @@ struct SnapshotBase {
         bool in_hand = true;
         HoseSize size{};
         std::uint32_t color = 0;
+        HoseLook look{};
+        std::vector<HoseSegmentLook> segments{}; // path.size() + 1; empty: all as the hose
+        std::uint32_t version = 0; // another one: path, look or segments changed
+        // Two states of one hose, without walking through its points.
+        bool same(const HoseLine& o) const {
+            return id == o.id && version == o.version && holder == o.holder && source == o.source &&
+                   connector == o.connector && from == o.from && to == o.to && in_hand == o.in_hand &&
+                   size == o.size && color == o.color;
+        }
         bool operator==(const HoseLine&) const = default;
     };
     SnapshotList<HoseLine> hoses;
@@ -1355,6 +1394,11 @@ class Simulation {
     const std::vector<Hose>& hoses() const { return hoses_; }
     const Hose* hose_of(ObjectId holder) const;  // the connected hose the person holds
     const Hose* hose_at(ObjectId source) const;  // the first hose on a hydrant or vehicle
+    const Hose* hose(std::uint32_t id) const;    // also loose ones
+    std::uint32_t last_hose() const { return last_hose_; } // the last one cmd::HoseOrder made
+    float hose_reach(const Hose& hose) const;              // how far it can be taken, world units
+    float hose_laid(const Hose& hose) const;               // length along its points
+    std::optional<Vec3> hose_end(const Hose& hose) const;  // the holder or a loose hose's far end
     std::size_t connector_count(ObjectId vehicle) const;
     std::size_t used_connectors(ObjectId vehicle) const;
     bool connector_free(ObjectId vehicle, std::int32_t connector) const;
@@ -1564,7 +1608,36 @@ class Simulation {
     // After movement: hose holders stop where the hose ends; hoses whose holder or source is
     // gone, inside a vehicle or too far come off.
     void update_hoses();
-    void lay_hose(Hose& hose, Vec3 start, Vec3 holder, float length);
+    // The first point that changed, or kNoHosePoint.
+    std::size_t lay_hose(Hose& hose, Vec3 start, Vec3 holder, float length);
+    // hose.cpp: what mods add to hoses.
+    void tune_hose(Hose& hose) const; // after its settings or the rules changed
+    void shape_hose(Hose& hose, Vec3 start, Vec3 end, float length);
+    static void measure_hose(Hose& hose, Vec3 start, Vec3 end, std::size_t from);
+    Vec3 settle_hose(Vec3 was, Vec3 now) const; // moves a point; one on the ground stays on it
+    // From point `from` on; true if it moved or added points.
+    bool collide_hose(Hose& hose, Vec3 start, Vec3 end, std::size_t from, bool all);
+    void hose_obstacles(const Hose& hose, Vec3 a, Vec3 b, bool first, std::vector<Obstacle>& out) const;
+    void refresh_hose_vehicles();
+    void hose_pressure(Hose& hose);
+    float hose_source_bar(const Hose& hose) const;
+    void surge_hose(Hose& hose); // the water rushing in opens its bends
+    bool update_loose_hose(Hose& hose); // false: an object it hung on is gone
+    bool hose_order(const cmd::HoseOrder& c);
+    // Water has reached the nozzle with enough pressure (always, without `pressure`).
+    bool hose_ready(const Hose& hose) const;
+    bool nozzle_ready(const Mover& m) const;
+    float nozzle_share(const Mover& m) const; // of the full flow, by the pressure at the nozzle
+    static void dress_hose(Hose& hose); // look and looks
+    static void sync_segments(Hose& hose);
+    static void insert_hose_point(Hose& hose, std::size_t index, Vec3 point);
+    static void erase_hose_points(Hose& hose, std::size_t from, std::size_t to);
+    static bool drop_corners(Hose& hose, std::size_t from = 0); // whether there were any
+    ObstacleSet hose_vehicles_; // standing vehicles, looked at every few ticks
+    std::vector<Obstacle> hose_boxes_, hose_near_;
+    std::vector<Vec3> surge_points_; // kept for its memory
+    std::vector<float> surge_give_;
+    mutable SnapshotList<Snapshot::HoseLine> hose_lines_; // the last snapshot's
     // Script data commands (data.cpp); false if the command is another one.
     bool apply_data(const CommandMessage& message);
     // Tag commands (tags.cpp); false if the command is another one.
@@ -1764,7 +1837,7 @@ class Simulation {
     std::uint64_t route_cache_tick_ = 0;
     Mover route_probe_;
     std::vector<QueryHit> road_candidates_;
-    void write_hoses(std::vector<Snapshot::HoseLine>& out) const;
+    void write_hoses(SnapshotList<Snapshot::HoseLine>& out) const;
     std::vector<Hose> hoses_;
     // Ordered: iterating them raises script events, whose order must not depend on the compiler.
     std::map<ObjectId, WaterTank> water_tanks_;
@@ -1803,7 +1876,7 @@ class Simulation {
     void write_pose(const Mover& m, ObjectState& s) const;
     void write_person_pose(const PersonState& p, PoseState& pose) const;
     std::vector<NumberedEvent> recent_combat_events_;
-    std::uint32_t next_hose_ = 1;
+    std::uint32_t next_hose_ = 1, last_hose_ = 0;
     std::unordered_map<ObjectId, std::uint32_t> object_flags_;
     std::unordered_map<ObjectId, ObjectId> attached_; // object -> the person whose equipment location it is at
     std::unordered_map<std::uint64_t, std::int32_t> handed_out_; // (object << 32 | item): count // set by SetObjectFlags

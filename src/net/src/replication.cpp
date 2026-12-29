@@ -38,9 +38,10 @@ template <class T, class Key> bool sorted_strictly(const std::vector<T>& v, Key 
     return true;
 }
 
-// `same(a, b)`: two entries with one key need not be sent again.
-template <class T, class Key, class Same>
-void write_keyed(Writer& w, const std::vector<T>* base, const std::vector<T>& next, Key key, Same same) {
+// `same(a, b)`: two entries with one key need not be sent again. `put(item, old)` writes a changed
+// entry; `old` is the base's with its key, or nullptr.
+template <class T, class Key, class Same, class Put>
+void write_keyed(Writer& w, const std::vector<T>* base, const std::vector<T>& next, Key key, Same same, Put put) {
     if (base && base->size() == next.size() && std::equal(next.begin(), next.end(), base->begin(), same)) {
         w.u8(kUnchanged);
         return;
@@ -52,7 +53,7 @@ void write_keyed(Writer& w, const std::vector<T>* base, const std::vector<T>& ne
     }
     using K = std::remove_cvref_t<decltype(key(next.front()))>;
     std::vector<K> removed;
-    std::vector<const T*> changed;
+    std::vector<std::pair<const T*, const T*>> changed;
     std::size_t b = 0;
     for (const T& item : next) {
         while (b < base->size() && key((*base)[b]) < key(item)) {
@@ -60,11 +61,11 @@ void write_keyed(Writer& w, const std::vector<T>* base, const std::vector<T>& ne
         }
         if (b < base->size() && !(key(item) < key((*base)[b]))) {
             if (!same(item, (*base)[b])) {
-                changed.push_back(&item);
+                changed.push_back({&item, &(*base)[b]});
             }
             ++b;
         } else {
-            changed.push_back(&item);
+            changed.push_back({&item, nullptr});
         }
     }
     for (; b < base->size(); ++b) {
@@ -73,15 +74,19 @@ void write_keyed(Writer& w, const std::vector<T>* base, const std::vector<T>& ne
     w.u8(kChanges);
     w(removed);
     w.varint(changed.size());
-    for (const T* item : changed) {
-        w(*item);
+    for (const auto& [item, old] : changed) {
+        put(*item, old);
     }
+}
+template <class T, class Key, class Same>
+void write_keyed(Writer& w, const std::vector<T>* base, const std::vector<T>& next, Key key, Same same) {
+    write_keyed(w, base, next, key, same, [&](const T& item, const T*) { w(item); });
 }
 
 // Applies what write_keyed wrote to `list`, which holds the base. `touched` gets the
-// keys that are new, different or gone.
-template <class T, class Key, class Touched>
-void read_keyed_mode(Reader& r, std::vector<T>& list, Key key, Touched touched, std::uint8_t mode) {
+// keys that are new, different or gone. `get(changed)` reads the changed entries.
+template <class T, class Key, class Touched, class Get>
+void read_keyed_mode(Reader& r, std::vector<T>& list, Key key, Touched touched, std::uint8_t mode, Get get) {
     switch (mode) {
     case kUnchanged:
         return;
@@ -98,7 +103,8 @@ void read_keyed_mode(Reader& r, std::vector<T>& list, Key key, Touched touched, 
         using K = std::remove_cvref_t<decltype(key(std::declval<const T&>()))>;
         std::vector<K> removed;
         std::vector<T> changed;
-        r(removed, changed);
+        r(removed);
+        get(changed);
         if (!r.ok()) {
             return;
         }
@@ -136,6 +142,11 @@ void read_keyed_mode(Reader& r, std::vector<T>& list, Key key, Touched touched, 
 }
 
 template <class T, class Key, class Touched>
+void read_keyed_mode(Reader& r, std::vector<T>& list, Key key, Touched touched, std::uint8_t mode) {
+    read_keyed_mode(r, list, key, touched, mode, [&](std::vector<T>& changed) { r(changed); });
+}
+
+template <class T, class Key, class Touched>
 void read_keyed(Reader& r, std::vector<T>& list, Key key, Touched touched) {
     read_keyed_mode(r, list, key, touched, r.u8());
 }
@@ -146,6 +157,88 @@ template <class T, class Key> void read_shared_list(Reader& r, sim::SnapshotList
     if (mode == kUnchanged) return;
     auto& entries = mode == kAll ? list.refill() : list.write();
     read_keyed_mode(r, entries, key, [](const auto&) {}, mode);
+}
+
+// --- Hoses ---------------------------------------------------------------------------
+
+// A hose may have hundreds of points of which only the last ones move: what stands between the
+// beginning and the end that are as in the base.
+template <class T> void write_middle(Writer& w, const std::vector<T>& base, const std::vector<T>& next) {
+    const std::size_t most = std::min(base.size(), next.size());
+    std::size_t head = 0, tail = 0;
+    while (head < most && base[head] == next[head]) ++head;
+    while (tail < most - head && base[base.size() - 1 - tail] == next[next.size() - 1 - tail]) ++tail;
+    w.varint(head);
+    w.varint(tail);
+    w(std::vector<T>(next.begin() + static_cast<std::ptrdiff_t>(head),
+                     next.end() - static_cast<std::ptrdiff_t>(tail)));
+}
+template <class T> void read_middle(Reader& r, const std::vector<T>& base, std::vector<T>& out) {
+    const std::uint64_t head = r.varint(), tail = r.varint();
+    std::vector<T> middle;
+    r(middle);
+    if (!r.ok()) return;
+    if (head > base.size() || tail > base.size() - head) {
+        r.fail("hose without its base");
+        return;
+    }
+    out.assign(base.begin(), base.begin() + static_cast<std::ptrdiff_t>(head));
+    out.insert(out.end(), middle.begin(), middle.end());
+    out.insert(out.end(), base.end() - static_cast<std::ptrdiff_t>(tail), base.end());
+}
+template <class A> void hose_head(A& a, Snapshot::HoseLine& h) {
+    a(h.holder, h.source, h.connector, h.from, h.to, h.in_hand, h.size, h.color, h.version);
+}
+
+void write_hoses(Writer& w, const std::vector<Snapshot::HoseLine>* base,
+                 const std::vector<Snapshot::HoseLine>& next) {
+    using Line = Snapshot::HoseLine;
+    write_keyed(
+        w, base, next, [](const Line& v) { return v.id; }, [](const Line& a, const Line& b) { return a.same(b); },
+        [&](const Line& item, const Line* old) {
+            static const Line nothing;
+            const Line& was = old ? *old : nothing;
+            w(item.id);
+            hose_head(w, const_cast<Line&>(item)); // lists members for writing and reading alike
+            const bool laid = !old || item.version != old->version;
+            w(laid);
+            if (laid) {
+                w(item.look);
+                write_middle(w, was.path, item.path);
+                write_middle(w, was.segments, item.segments);
+            }
+        });
+}
+
+void read_hoses(Reader& r, sim::SnapshotList<Snapshot::HoseLine>& list) {
+    using Line = Snapshot::HoseLine;
+    const auto mode = r.u8();
+    if (mode == kUnchanged) return;
+    auto& entries = mode == kAll ? list.refill() : list.write();
+    read_keyed_mode(
+        r, entries, [](const Line& v) { return v.id; }, [](const auto&) {}, mode, [&](std::vector<Line>& changed) {
+            static const Line nothing;
+            const std::size_t n = r.count();
+            for (std::size_t i = 0; i < n && r.ok(); ++i) {
+                Line line;
+                r(line.id);
+                const auto at = std::ranges::lower_bound(entries, line.id, {}, &Line::id);
+                const Line& was = at != entries.end() && at->id == line.id ? *at : nothing;
+                hose_head(r, line);
+                bool laid = false;
+                r(laid);
+                if (laid) {
+                    r(line.look);
+                    read_middle(r, was.path, line.path);
+                    read_middle(r, was.segments, line.segments);
+                } else {
+                    line.look = was.look;
+                    line.path = was.path;
+                    line.segments = was.segments;
+                }
+                changed.push_back(std::move(line));
+            }
+        });
 }
 
 // A list sent whole whenever anything in it changed.
@@ -784,7 +877,7 @@ void write_shared(const SharedState* base, const SharedState& next, Bytes& out) 
         w, was ? &was->ignition_progress : nullptr, s.ignition_progress, [](const auto& v) { return v.fire; },
         equal);
     write_keyed(w, was ? &was->water_tanks : nullptr, s.water_tanks, [](const auto& v) { return v.vehicle.value; }, equal);
-    write_keyed(w, was ? &was->hoses.read() : nullptr, s.hoses.read(), [](const auto& v) { return v.id; }, equal);
+    write_hoses(w, was ? &was->hoses.read() : nullptr, s.hoses.read());
     write_keyed(w, was ? &was->sounds : nullptr, s.sounds, [](const auto& v) { return v.id; }, equal);
     // An event with a number never changes.
     write_keyed(
@@ -953,7 +1046,7 @@ Result<void> read_state(ByteView payload, bool full, SharedState& state, sim::Na
     read_keyed(r, s.burn_amounts, [](const auto& v) { return v.object; }, ignore);
     read_keyed(r, s.ignition_progress, [](const auto& v) { return v.fire; }, ignore);
     read_keyed(r, s.water_tanks, [](const auto& v) { return v.vehicle.value; }, ignore);
-    read_shared_list(r, s.hoses, [](const auto& v) { return v.id; });
+    read_hoses(r, s.hoses);
     read_keyed(r, s.sounds, [](const auto& v) { return v.id; }, ignore);
     read_keyed(r, s.recent_fire_events, [](const auto& v) { return v.seq; }, ignore);
     read_if_changed(r, s.agent_jets);

@@ -1543,7 +1543,9 @@ void Simulation::apply(const CommandMessage& msg) {
     msg.command.visit(
         [&](const auto& c) {
             using T = std::decay_t<decltype(c)>;
-            if constexpr (std::is_same_v<T, cmd::AerialOrder>) {
+            if constexpr (std::is_same_v<T, cmd::HoseOrder>) {
+                if (system_only() && !hose_order(c)) reject("no such hose or point, or a bad value");
+            } else if constexpr (std::is_same_v<T, cmd::AerialOrder>) {
                 if (system_only() && !aerial_order(c)) rejection_ = "aerial order refused";
             } else if constexpr (std::is_same_v<T, cmd::WaterOrder>) {
                 if (!system_only()) return;
@@ -7858,7 +7860,8 @@ void Simulation::extinguish_step(Mover& m, Action& a) {
     const float fallback = mode == ExtinguishMode::Cannon && !fire_.original()
                                ? fire_.params().legacy_cannon_flow
                                : energy * fire_.params().legacy_flow_per_energy;
-    const float rate = a.value > 0.0f ? a.value : fallback;
+    if (!nozzle_ready(m)) return; // the water is still on its way through the hose
+    const float rate = (a.value > 0.0f ? a.value : fallback) * nozzle_share(m);
     bool burning = a.fire ? fire_.fire(a.fire).value_or(FireSystem::FireInfo{}).heat_release > 0.0f
                           : fire_.is_burning(a.other);
     add_jet(m, mode, agent, rate, a.target, burning);
@@ -9484,7 +9487,7 @@ void Simulation::write_snapshot(Snapshot& out) const {
     out.script_events = world_.events().view();
     out.config = world_.config().view();
     out.callouts = callouts_.view();
-    write_hoses(out.hoses.refill());
+    write_hoses(out.hoses);
     out.water_tanks.clear();
     for (const auto& [id, tank] : water_tanks_) out.water_tanks.push_back(tank);
     std::ranges::sort(out.water_tanks, {}, &WaterTank::vehicle);

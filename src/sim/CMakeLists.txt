@@ -21,6 +21,7 @@ add_library(oe_sim
   src/vehicle_local.cpp
   src/behaviour.cpp
   src/equipment.cpp
+  src/hose.cpp
   src/water.cpp
   src/aerial.cpp
   src/water_worker.cpp

@@ -1,7 +1,7 @@
 // Fire hoses: one long hose (no couplings in between, the European way) along the way its
-// holder walked, from the source's coupling to the nozzle in the hand. A tube near the
-// camera, a flat strip far away; a hose is rebuilt only when it moves
-// (docs/presentation.md, "Hoses").
+// holder walked, from the source's coupling to the nozzle in the hand. It is drawn in parts of
+// some 25 m that are culled, coarsened by distance and rebuilt each by itself, so that
+// kilometres of hose cost little (docs/presentation.md, "Hoses").
 #pragma once
 
 #include "scene.hpp"
@@ -13,6 +13,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -39,37 +40,68 @@ public:
     std::string summary() const;
 
 private:
-    static constexpr std::size_t kLods = 3;
+    static constexpr std::size_t kLods = 4; // fine tube, coarse tube, strip, coarse strip
 
+    // A mesh from the pool, for parts of one shape.
     struct Slot {
         std::uint32_t mesh = 0;
         render::InstanceSet::Id instance = 0;
-        std::uint32_t color = 0;
+        std::uint32_t sides = 0, samples = 0;
+        std::uint32_t color = 0; // 0: the picture; kPlain: only the vertices' colours
+    };
+    struct Part {
+        std::size_t lod = kLods; // none yet
+        std::optional<Slot> slot;
+        std::uint64_t signature = 0;
+        Aabb bounds;
+        bool sways = false;
     };
     struct Shown {
-        std::size_t lod = kLods; // none yet
-        Slot slot;
-        std::uint64_t signature = 0;
+        std::vector<Part> parts;
+        std::uint32_t version = 0;
+        Vec3 from, to, end; // as last drawn
+        bool in_hand = false, built = false;
+        std::vector<Vec3> path; // as last drawn
+        bool easing = false;    // on its way to the points of the simulation (a surge)
         std::optional<Scene::Part> coupling, nozzle; // at the source and at the far end
         bool seen = false;
     };
 
-    render::HoseShape shape(std::size_t lod) const;
-    std::optional<Slot> take_slot(drivers::Renderer& renderer, Scene& scene, std::size_t lod, std::uint32_t color);
+    static constexpr std::uint32_t kPlain = 0x1000000;
+
+    std::size_t wanted_lod(const Part& part, Vec3 eye) const;
+    render::HoseShape shape(const sim::HoseLook& look, float width, std::size_t lod) const;
+    std::optional<Slot> take_slot(drivers::Renderer& renderer, Scene& scene, std::uint32_t sides,
+                                  std::uint32_t samples, std::uint32_t color);
+    void give_back(Scene& scene, Part& part);
+    void trace(const sim::Snapshot::HoseLine& line, const std::vector<Vec3>& path, float width, Vec3 from, Vec3 end);
+    void build(drivers::Renderer& renderer, Scene& scene, const sim::Snapshot::HoseLine& line, float width,
+               Part& part, std::size_t first, std::size_t last);
+    void fittings(Scene& scene, MapStream& stream, Shown& shown, Vec3 from);
+    bool ease(Shown& shown, const sim::Snapshot::HoseLine& line) const;
     void add_stress(Vec3 centre);
     void one(drivers::Renderer& renderer, Scene& scene, MapStream& stream, const sim::Snapshot::HoseLine& line,
              const std::unordered_map<std::uint32_t, Vec3>& hands, Vec3 eye);
 
     Style style_ = Style::Auto;
     std::uint32_t texture_ = render::kNoTexture;
-    std::array<std::vector<Slot>, kLods> free_;
+    std::vector<Slot> free_;
     std::unordered_map<std::uint32_t, Shown> shown_; // by hose id
-    std::vector<Vec3> control_, samples_;
+    // The hose being drawn: its points, the piece (HoseLine::segments) that leads to each, and the
+    // length up to each.
+    std::vector<Vec3> control_, points_;
+    std::vector<std::uint32_t> piece_;
+    std::vector<float> laid_;
+    std::vector<render::HoseSample> samples_;
+    std::vector<render::HoseCross> cross_;
     std::vector<render::Vertex> vertices_;
     std::uint32_t stress_ = 0;
     std::function<float(float, float)> ground_;
     std::vector<sim::Snapshot::HoseLine> stress_lines_;
     std::uint64_t frames_ = 0, rebuilds_ = 0;
+    std::uint32_t lod_changes_ = 0; // in this frame
+    float clock_ = 0;               // seconds, for swaying
+    float step_ = 0;                // since the last frame
     double micros_ = 0;
 };
 

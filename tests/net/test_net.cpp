@@ -1204,6 +1204,40 @@ TEST_CASE("net: incremental object tables stay sorted and preserve earlier snaps
     CHECK(rebuilt->front().position.x == 599);
 }
 
+TEST_CASE("net: a long hose that moves at its end sends only the end") {
+    auto first = sample();
+    auto& hose = first.snapshot.hoses.write().front();
+    hose.path.clear();
+    for (int i = 0; i < 400; ++i) hose.path.push_back({static_cast<float>(i) * 120, static_cast<float>(i % 7), 0});
+    hose.segments.assign(401, {0, 128, 0, -1});
+    hose.version = 5;
+    auto second = first;
+    ++second.snapshot.tick;
+    auto& moved = second.snapshot.hoses.write().front();
+    moved.path.back().y += 10;
+    moved.path.push_back({48000, 5, 0});
+    moved.segments.push_back({12, 255, 3, 0xff0000});
+    moved.version = 6;
+    auto third = second; // only the holder
+    ++third.snapshot.tick;
+    third.snapshot.hoses.write().front().to.x += 4;
+
+    sim::NavigatorState nav;
+    SharedState state;
+    const auto whole_state = payload(nullptr, first, nullptr, first.snapshot, nav);
+    REQUIRE(read_state(whole_state, true, state, nav));
+    const auto end = payload(&first, second, &first.snapshot, second.snapshot, nav);
+    CHECK(whole_state.size() > 5000);
+    CHECK(end.size() < 400);
+    auto previous = std::move(state.snapshot);
+    REQUIRE(read_state(end, false, state, nav, nullptr, &previous));
+    CHECK(state.snapshot.hoses == second.snapshot.hoses);
+    previous = std::move(state.snapshot);
+    REQUIRE(read_state(payload(&second, third, &second.snapshot, third.snapshot, nav), false, state, nav, nullptr,
+                       &previous));
+    CHECK(state.snapshot.hoses == third.snapshot.hoses);
+}
+
 TEST_CASE("net: pooled deltas share unchanged lists and preserve previous frames") {
     const auto first = sample();
     auto second = first;

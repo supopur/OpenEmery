@@ -65,7 +65,9 @@ namespace oe::net {
 // 67: more control for mods: command numbers are 16 bits, Snapshot::effects, units out of service
 //     in the fleet, the action of a mod (OEAction), and the interface parts of OEUI and OEInput.
 // 68: HTML documents of mods: ScriptUiView::rows and notes, cmd::UiAction.
-inline constexpr std::uint32_t kProtocolVersion = 68;
+// 69: look and pieces of hoses (HoseLine::look, segments), only the changed points of a hose
+//     (replication.cpp), cmd::HoseOrder.
+inline constexpr std::uint32_t kProtocolVersion = 69;
 inline constexpr std::uint8_t kMaxLobbySeats = 16;
 
 // One team per frozen seat. Zero is private, including between two zeroes.

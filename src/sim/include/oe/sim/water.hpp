@@ -58,6 +58,7 @@ struct WaterDemand {
     float length = 0, elevation = 0, diameter = 0;
     Nozzle nozzle{};
     float delivered = 0, pressure = 0;
+    float loss = 0; // bar, in valves and kinks (hose.hpp)
 };
 struct PumpWork {
     ObjectId vehicle;

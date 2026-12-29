@@ -301,6 +301,7 @@ void Simulation::water_step(Mover& m, Action& a) {
         h.source = a.other;
         h.holder = m.id;
         h.connector = c.port;
+        tune_hose(h);
         hoses_.push_back(std::move(h));
         p.holder = m.id;
         world_.events().raise({"HoseConnected", a.other, m.id, c.port, 0, 0, p.name, 0});
@@ -467,6 +468,8 @@ bool Simulation::water_attack(Mover& m, Action& a, bool walking) {
     }
     if (!water_available(*h))
         return stop(false);
+    if (!hose_ready(*h))
+        return true; // the water is still on its way through the hose
     Nozzle n = h->nozzle;
     const float distance = distance_xy(at, goal) * scale;
     if (n.automatic) {
@@ -488,7 +491,7 @@ bool Simulation::water_attack(Mover& m, Action& a, bool walking) {
     }
     const float diameter = h->size == HoseSize::B ? 0.075f : h->size == HoseSize::D ? 0.025f : 0.042f;
     job->requests.push_back({h->source, m.id, a.other, aimed, goal, cooling, h->metres,
-                             (at.z - origin.z) * scale, diameter, n});
+                             (at.z - origin.z) * scale, diameter, n, 0, 0, h->lost_bar});
     if (!cooling)
         a.timer += dt_;
     if (cooling)
@@ -509,7 +512,7 @@ void Simulation::monitor_work() {
         }
         const auto source = hose_start(*h);
         const auto* tank = water_tank(h->source);
-        if (!source || !tank) continue;
+        if (!source || !tank || !hose_ready(*h)) continue;
         auto job = std::ranges::find(water_work_, h->source, &PumpWork::vehicle);
         if (job == water_work_.end()) {
             water_work_.push_back({h->source, tank->litres, tank->capacity, 0,
@@ -524,7 +527,7 @@ void Simulation::monitor_work() {
         const float pipe = (r.boom + r.extension * a.pose.extension + std::hypot(r.jib, r.bend)) * scale;
         job->requests.push_back({h->source, id, a.fire, aimed, point, false, h->metres + pipe,
                                  (a.nozzle.z - source->z) * scale, .075f,
-                                 {r.monitor_flow, tank->pressure, 0, false}});
+                                 {r.monitor_flow, tank->pressure, 0, false}, 0, 0, h->lost_bar});
     }
 }
 bool Simulation::supply_order(const cmd::WaterOrder& c) {
@@ -690,8 +693,11 @@ bool Simulation::supply_attack(Mover& m, Action& a, bool walking) {
     }
     if (!walking)
         m.speed = 0;
+    if (hand && !hose_ready(*hose))
+        return true;
     stream.demand = {source, m.id, a.other, aimed, point, cooling, length * scale,
-                     (at.z - origin.z) * scale, hand ? .042f : .075f, nozzle};
+                     (at.z - origin.z) * scale, hand ? .042f : .075f, nozzle, 0, 0,
+                     hand ? hose->lost_bar : 0};
     if (cooling)
         ++a.path;
     else

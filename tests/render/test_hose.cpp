@@ -58,3 +58,53 @@ TEST_CASE("hose mesh: fixed size, strip faces up, tube faces out") {
         CHECK(faces > 20);
     }
 }
+
+TEST_CASE("hose parts: two that meet share their ring, and straight stretches need no samples") {
+    const std::vector<Vec3> control{{0, 0, 0}, {120, 0, 0}, {240, 40, 0}, {330, 130, 0}, {340, 260, 0}, {340, 400, 0}};
+    HoseShape shape;
+    shape.sides = 8;
+    shape.samples = 32;
+    const auto part = [&](std::size_t first, std::size_t last) {
+        std::vector<HoseSample> samples;
+        sample_hose_part(control, first, last, shape, false, samples);
+        std::vector<Vec3> at;
+        for (const auto& s : samples) at.push_back(s.at);
+        std::vector<Vertex> out(hose_vertex_count(shape));
+        build_hose(at, {}, {hose_way(control, first), hose_way(control, last), 0, 1}, shape, out);
+        return out;
+    };
+    const auto a = part(0, 3), b = part(3, 5);
+    for (std::size_t r = 0; r < hose_ring(shape); ++r) {
+        CHECK(length(a[a.size() - hose_ring(shape) + r].position - b[r].position) < 0.01f);
+    }
+    std::vector<HoseSample> samples;
+    const std::vector<Vec3> line{{0, 0, 0}, {500, 0, 0}, {1000, 0, 0}, {1500, 0, 0}};
+    sample_hose_part(line, 0, 3, shape, false, samples);
+    CHECK(samples.size() == 4);
+    sample_hose_part(line, 0, 3, shape, true, samples);
+    CHECK(samples.size() > 20);
+}
+
+TEST_CASE("hose cross: without pressure it is flat, wide and still on the ground") {
+    HoseShape shape;
+    shape.sides = 16;
+    shape.samples = 2;
+    shape.width = 10;
+    const std::vector<Vec3> way{{0, 0, 5}, {100, 0, 5}};
+    const auto extent = [&](float round) {
+        const std::vector<HoseCross> cross(2, {10, round, 0xffffffff});
+        std::vector<Vertex> out(hose_vertex_count(shape));
+        build_hose(way, cross, {}, shape, out);
+        Vec3 low{1e9f, 1e9f, 1e9f}, high{-1e9f, -1e9f, -1e9f};
+        for (const Vertex& v : out) {
+            low = {0, std::min(low.y, v.position.y), std::min(low.z, v.position.z)};
+            high = {0, std::max(high.y, v.position.y), std::max(high.z, v.position.z)};
+        }
+        CHECK(low.z == doctest::Approx(0).epsilon(0.01));
+        return high - low;
+    };
+    const Vec3 full = extent(1), empty = extent(0);
+    CHECK(full.z == doctest::Approx(10).epsilon(0.01));
+    CHECK(empty.z == doctest::Approx(3).epsilon(0.02));
+    CHECK(empty.y > full.y * 1.3f);
+}

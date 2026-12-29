@@ -20,6 +20,7 @@
 #include "oe/sim/fire.hpp"
 #include "oe/sim/fleet.hpp"
 #include "oe/sim/hooks.hpp"
+#include "oe/sim/hose.hpp"
 #include "oe/sim/ids.hpp"
 #include "oe/sim/lights.hpp"
 #include "oe/sim/ladder.hpp"
@@ -712,6 +713,18 @@ struct ConnectHose {
 // Takes the person's hose off what it is connected to, now; the game only.
 struct DisconnectHose {
     ObjectId person;
+};
+// Changes the points, settings or ends of a hose (`namespace OEHose`); hose.hpp says which fields
+// each operation reads. The game only.
+struct HoseOrder {
+    HoseOperation operation{};
+    std::uint32_t hose = 0;
+    std::int32_t index = 0;
+    ObjectId object{};
+    Vec3 point{}, other{};
+    std::string name;
+    float value = 0;
+    bool flag = false;
 };
 // Like MoveTo, dragging a connected hose (EActionMoveWithHose). Any walk of a hose holder
 // stops where the hose ends.
@@ -2013,7 +2026,7 @@ using CommandTypes = detail::TypeList<
     cmd::ReleaseVehicleBody, cmd::DentVehicle, cmd::RepairVehicle, cmd::ThrowDebris,
     cmd::PlaceEffect, cmd::ChangeEffect, cmd::StopEffect, cmd::FreeEnclosedPerson,
     cmd::JoinScene, cmd::CancelScene, cmd::SetUiField, cmd::RemoveUiRows, cmd::SetUiAction,
-    cmd::SendUiNote, cmd::UiAction>;
+    cmd::SendUiNote, cmd::UiAction, cmd::HoseOrder>;
 
 // A command: one of the alternatives of CommandTypes. Works like a std::variant of them
 // (index(), get_if, holds, get, visit), except that its code lives in commands.cpp.

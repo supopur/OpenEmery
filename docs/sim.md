@@ -740,6 +740,31 @@ weight, each from one state to another over a span of sim time) and replicates t
 snapshot; it reads none of them. Clients blend them over their own look files at the snapshot's time,
 so a late joiner sees the same and a paused game holds the fade.
 
+## Hose shape, pressure and collisions
+
+`src/sim/src/hose.cpp`, `hose.hpp`; for modders `OEHose` in [openemery-api.md](modding/openemery-api.md#oehose-shape-pressure-and-points-of-hoses)
+and the `hose.*` rules. All of it is off by default: a hose then works as in "Equipment and hoses".
+
+- **Data.** `Hose::path` holds the points, `Hose::segments` one piece more. `HoseTuning` is the rules with the hose's own
+  settings laid over them (`tune_hose`). `cmd::HoseOrder` makes every change; only the game may send it.
+- **Points** come from the holder's walk (`lay_hose`), from scripts (`Hose::manual`) or from collisions (`HoseSegment::corner`). Corners
+  are thrown away and found again whenever the piece they belong to is laid again.
+- **Collisions** use the static obstacles of the map and a set of the standing vehicles, looked at every 10 ticks. Points inside an
+  obstacle go out over its nearest side; a way through one goes round it by the shorter side.
+- **Pressure** runs from the source along the pieces: height, Darcy-Weisbach friction from the nozzle's flow, valves, losses and kinks.
+  Water fills the hose at `fill_speed`. What the pieces lose is taken from the native water network's nozzle too (`WaterDemand::loss`).
+- **Surge** (`surge_hose`, with `pressure`). `HoseSegment::surge` is 1 while water runs into a piece, then falls to 0 in `surge_seconds`. Times
+  `surge_straighten` and the pressure (full at 8 bar) it diffuses the points like heat, so tight bends go first and nothing folds; the rate
+  does not depend on the spacing of the points. The slack is taken up: the hose gets shorter. Moved points go through collisions in the next tick.
+  `surge_jerk` goes to the clients as the piece's sway, which draws the whip and eases the points between ticks.
+- **A valve or a loss** belongs to the beginning of its piece: a cut leaves it on the first part, a removed point hands it to the next piece.
+- **Loose hoses** have two `HoseEnd`s in place of source and holder.
+
+**Cost.** A hose is laid, collided and measured again only if a point, setting or end changed or a vehicle came to stand on it or left; while its
+holder walks, only from the last settled point on. Pressure stops being worked out once it stands still. `Hose::version` counts what clients
+see: `write_hoses` shares its list between snapshots while no version or end changes, and the network sends only the points and pieces between
+the unchanged beginning and end of a hose. Numbers: [performance.md](performance.md) "Hoses".
+
 ## Script effects
 
 `OEEffect` (effects.hpp, effects.cpp; D-179) keeps at most `kMaxEffects` (256) effects: kind (smoke,

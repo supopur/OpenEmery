@@ -1,0 +1,359 @@
+// OpenEmery example, CC0: a hose in bays, with pressure and the surge of the water rushing in (OEHose,
+// docs/modding/openemery-api.md). README.md says how to play it.
+
+const char* kHydrant = "mod:Prototypes/Objects/Street/hydrant01.e4p";
+const char* kFirefighter = "mod:Prototypes/Persons/Fire Department/firefighternorm.e4p";
+const char* kFuel = "mod:Prototypes/Objects/Misc/doghouse.e4p";
+
+const float kBefore = 720.0f;     // free ground from the middle back to the hydrant
+const float kBehind = 720.0f;     // and on to the fire
+const float kQuiet = 700.0f;      // this far from a street no traffic comes by
+const int kBays = 5;
+const float kBayStep = 90.0f;     // between two bays
+const float kBayDepth = 170.0f;   // to each side
+const float kBarStep = 2.0f;
+const float kEnergy = 20.0f;      // what the original gives a hose: about 200 litres a minute
+
+int g_hose = 0;
+bool g_laid = false;              // the bays are laid and the fire burns
+float g_bar = 8.0f;
+bool g_attack = false;            // the fire still waits for water
+int g_window = 0;
+int g_state = 0;
+int g_gauge = 0;
+int g_bar_label = 0;
+int g_water = 0;
+int g_surge = 0;
+int g_ticks = 0;
+
+Vector OnGround(float x, float y)
+{
+	Vector p(x, y, Game::GetGroundHeight(x, y));
+	return p;
+}
+
+// The point the camera looks at.
+Vector CameraPoint()
+{
+	Vector eye = Camera::Get();
+	float x = 0;
+	float y = 0;
+	float z = 0;
+	Camera::GetDirection(x, y, z);
+	if (z > -0.1f)
+		return OnGround(eye.x, eye.y);
+	float t = (eye.z - Game::GetGroundHeight(eye.x, eye.y)) / -z;
+	return OnGround(eye.x + x * t, eye.y + y * t);
+}
+
+// Whether a house stands on the strip: IsClearRun sees walls, not the room between them.
+bool InHouse(const Vector& from, const Vector& dir, float length)
+{
+	GameObjectList houses = OEQuery::InRadius(from, length + 4000.0f, OEQuery::HOUSES);
+	for (int i = 0; i < houses.GetNumObjects(); i++)
+	{
+		GameObject* house = houses.GetObject(i);
+		Vector at = house->GetPosition();
+		float x = at.x - from.x;
+		float y = at.y - from.y;
+		float along = x * dir.x + y * dir.y;
+		if (along < 0.0f)
+			along = 0.0f;
+		if (along > length)
+			along = length;
+		x = x - dir.x * along;
+		y = y - dir.y * along;
+		float reach = house->GetBoundingRadiusXY() * 0.7f + kBayDepth;
+		if (x * x + y * y < reach * reach)
+			return true;
+	}
+	return false;
+}
+
+// Free ground for the scene near the camera: a strip without walls, big objects, slopes or water,
+// off the streets if there is one. `dir` is the way from the hydrant to the fire.
+bool FreePlace(Vector& place, Vector& dir)
+{
+	Vector middle = CameraPoint();
+	bool found = false;
+	for (int ring = 0; ring < 45; ring++)
+	{
+		for (int k = 0; k < 12; k++)
+		{
+			float angle = k * 0.5236f;
+			Vector p = OnGround(middle.x + Math::cos(angle) * ring * 350.0f, middle.y + Math::sin(angle) * ring * 350.0f);
+			Vector road = OEQuery::NearestRoadPoint(p);
+			float x = road.x - p.x;
+			float y = road.y - p.y;
+			bool quiet = x * x + y * y > kQuiet * kQuiet;
+			if (found && !quiet)
+				continue;
+			for (int turn = 0; turn < 4; turn++)
+			{
+				Vector d(Math::cos(turn * 0.7854f), Math::sin(turn * 0.7854f), 0.0f);
+				Vector from(p.x - d.x * kBefore, p.y - d.y * kBefore, p.z);
+				Vector to(p.x + d.x * kBehind, p.y + d.y * kBehind, p.z);
+				if (!OEQuery::IsClearRun(from, to, 2.0f * kBayDepth + 60.0f)
+				    || InHouse(from, d, kBefore + kBehind))
+					continue;
+				place = p;
+				dir = d;
+				found = true;
+				if (quiet)
+					return true;
+				break;
+			}
+		}
+	}
+	return found;
+}
+
+void Say(const char* text)
+{
+	OEUI::SetText(g_state, text);
+}
+
+void ShowBar()
+{
+	char text[32];
+	snprintf(text, 32, "%d bar", (int)g_bar);
+	OEUI::SetText(g_bar_label, text);
+}
+
+void Clear()
+{
+	OEHose::Remove(g_hose);
+	g_hose = 0;
+	g_laid = false;
+	GameObjectList made = OETags::Find("hoses.made");
+	for (int i = made.GetNumObjects() - 1; i >= 0; i--)
+		Game::RemoveObject(made.GetObject(i));
+}
+
+// Lays the hose from the hydrant to the firefighter in bays. What lies in them is the reserve:
+// it is pulled out as the firefighter walks away.
+void LayBays()
+{
+	GameObject* hydrant = OEHose::GetSource(g_hose);
+	GameObject* holder = OEHose::GetHolder(g_hose);
+	if (!hydrant || !holder)
+		return;
+	Vector from = hydrant->GetPosition();
+	Vector to = holder->GetPosition();
+	float x = to.x - from.x;
+	float y = to.y - from.y;
+	float way = Math::sqrt(x * x + y * y);
+	if (way < kBayStep * (kBays + 2))
+	{
+		Say("Too close");
+		return;
+	}
+	x = x / way;
+	y = y / way;
+	OEHose::ClearPoints(g_hose);
+	float side = kBayDepth;
+	for (int bay = 0; bay < kBays; bay++)
+	{
+		float along = kBayStep * (bay + 1.5f);
+		float cx = from.x + x * along;
+		float cy = from.y + y * along;
+		OEHose::AddPoint(g_hose, Vector(cx - y * side, cy + x * side, 0.0f));
+		OEHose::AddPoint(g_hose, Vector(cx + y * side, cy - x * side, 0.0f));
+		side = -side;
+	}
+	OEHose::Resample(g_hose, 60.0f);
+	OEHose::Smooth(g_hose, 0.5f, 2);
+	OEHose::SetMaxLength(g_hose, OEHose::GetLength(g_hose) + 100.0f);
+}
+
+// The valve at the hydrant is that of the first piece.
+void SetWater(bool open)
+{
+	OEHose::SetSegment(g_hose, 0, "valve", open ? 1.0f : 0.0f);
+}
+
+void Light()
+{
+	g_attack = true;
+	GameObjectList fuel = OETags::Find("hoses.fuel");
+	for (int i = 0; i < fuel.GetNumObjects(); i++)
+		fuel.GetObject(i)->Burn();
+}
+
+// Sends the firefighter at whatever burns, once: after that they are yours to command.
+void Attack()
+{
+	GameObject* holder = OEHose::GetHolder(g_hose);
+	if (!holder)
+		return;
+	g_attack = false;
+	holder->PushActionWait(ACTION_NEWLIST, 0.1f); // instead of what they do now
+	GameObjectList fuel = OETags::Find("hoses.fuel");
+	for (int i = 0; i < fuel.GetNumObjects(); i++)
+	{
+		if (fuel.GetObject(i)->IsBurning())
+			holder->PushActionExtinguish(ACTION_APPEND, fuel.GetObject(i), kEnergy);
+	}
+	// Then on and on, until another order: time to try the pressure.
+	if (fuel.GetNumObjects() > 1)
+		holder->PushActionCool(ACTION_APPEND, fuel.GetObject(1));
+}
+
+void Start()
+{
+	Clear();
+	Vector p;
+	Vector d;
+	if (!FreePlace(p, d))
+	{
+		Say("No room here");
+		return;
+	}
+	GameObject hydrant = Game::CreateObject(kHydrant, "hoses_hydrant");
+	Person holder = Game::CreatePerson(kFirefighter, "hoses_holder");
+	if (!hydrant.IsValid() || !holder.IsValid())
+	{
+		Say("Not possible");
+		return;
+	}
+	OETags::Add(&hydrant, "hoses.made");
+	OETags::Add(&holder, "hoses.made");
+	hydrant.SetPosition(OnGround(p.x - d.x * 620.0f, p.y - d.y * 620.0f));
+	holder.SetPosition(OnGround(p.x - d.x * 560.0f, p.y - d.y * 560.0f));
+	holder.SetPlayerMP(Game::IsMultiplayer() ? 0 : 1);
+	for (int i = 0; i < 3; i++)
+	{
+		GameObject fuel = Game::CreateObject(kFuel, "hoses_fuel");
+		float side = 100.0f * (i - 1);
+		fuel.SetPosition(OnGround(p.x + d.x * 620.0f - d.y * side, p.y + d.y * 620.0f + d.x * side));
+		OETags::Add(&fuel, "hoses.made");
+		OETags::Add(&fuel, "hoses.fuel");
+	}
+	holder.SetEquipment(EQUIP_FIREHOSE);
+	holder.PushActionUseEquipment(ACTION_NEWLIST, &hydrant, 0, 1.0f);
+	holder.PushActionMove(ACTION_APPEND, OnGround(p.x + d.x * 50.0f, p.y + d.y * 50.0f));
+	Vector eye(p.x + d.y * 480.0f, p.y - d.x * 480.0f, p.z + 1500.0f);
+	Camera::LookAt(eye, p);
+	Say("Connecting");
+}
+
+// Four times a second: finds the new hose, then shows what it does.
+void OnTick(GameObject* owner, int timer, int user)
+{
+	if (!OEHose::Exists(g_hose))
+	{
+		g_hose = 0;
+		OEUI::SetValue(g_gauge, 0.0f);
+		GameObjectList holders = Game::GetGameObjects("hoses_holder");
+		if (holders.GetNumObjects() == 0)
+			return;
+		g_hose = OEHose::Of(holders.GetObject(0));
+		if (g_hose == 0)
+			return;
+		OEHose::Set(g_hose, "source_bar", g_bar);
+		OEHose::Set(g_hose, "surge", OEUI::IsChecked(g_surge) ? 1.0f : 0.0f);
+		SetWater(false);
+	}
+	if (!g_laid)
+	{
+		Say("Laying out");
+		if (!OEHose::GetHolder(g_hose)->IsIdle())
+			return;
+		g_laid = true;
+		LayBays();
+		SetWater(OEUI::IsChecked(g_water));
+		Light();
+		System::Log("hoses: %d points, %d units", OEHose::GetPointCount(g_hose), (int)OEHose::GetLength(g_hose));
+	}
+	if (g_attack && OEHose::IsCharged(g_hose))
+		Attack();
+	float bar = OEHose::GetNozzlePressure(g_hose);
+	OEUI::SetValue(g_gauge, bar / 16.0f);
+	char text[64];
+	if (!OEHose::IsCharged(g_hose))
+		snprintf(text, 64, "Filled %d %%", (int)(OEHose::GetFill(g_hose) * 100.0f));
+	else
+		snprintf(text, 64, "%d bar, %d m", (int)(bar + 0.5f), (int)(OEHose::GetLength(g_hose) * 0.016f));
+	Say(text);
+	g_ticks++;
+	if (g_ticks % 8 == 0)
+		System::Log("hoses: %s", text);
+}
+
+void OnStart(GameObject* owner, int element, int user)
+{
+	Start();
+}
+
+void OnClear(GameObject* owner, int element, int user)
+{
+	Clear();
+	Say("Press Start");
+}
+
+void OnWater(GameObject* owner, int element, int user)
+{
+	SetWater(OEUI::IsChecked(g_water));
+}
+
+void OnSurge(GameObject* owner, int element, int user)
+{
+	OEHose::Set(g_hose, "surge", OEUI::IsChecked(g_surge) ? 1.0f : 0.0f);
+}
+
+void OnBar(GameObject* owner, int element, int user)
+{
+	g_bar = g_bar + kBarStep * user;
+	if (g_bar < 2.0f)
+		g_bar = 2.0f;
+	if (g_bar > 16.0f)
+		g_bar = 16.0f;
+	OEHose::Set(g_hose, "source_bar", g_bar);
+	ShowBar();
+}
+
+void OnBays(GameObject* owner, int element, int user)
+{
+	LayBays();
+	SetWater(OEUI::IsChecked(g_water)); // the pieces are new ones
+}
+
+void OnFire(GameObject* owner, int element, int user)
+{
+	Light();
+}
+
+// Without clicking: --script-event hoses.start,<bar>
+void OnStartEvent(GameObject* object, int sub, int user)
+{
+	if (OEEvent::GetInt() > 0)
+		g_bar = OEEvent::GetInt();
+	ShowBar();
+	OEUI::SetChecked(g_water, true);
+	Start();
+}
+
+void OnLoad()
+{
+	int strip = OEUI::Panel(OEUI::COMMAND_BAR);
+	g_window = OEUI::Panel(OEUI::LEFT, "Hoses");
+	OEUI::Tab(strip, "Hoses", g_window, "Hose, pressure and surge");
+	int row = OEUI::Row(g_window);
+	OEUI::Button(row, "Start", "OnStart", "A firefighter with a hose, a hydrant and a fire near the camera");
+	OEUI::Button(row, "Clear", "OnClear", "Remove all of it");
+	g_water = OEUI::CheckBox(g_window, "Water", false, "OnWater", "The valve at the hydrant");
+	g_surge = OEUI::CheckBox(g_window, "Surge", true, "OnSurge", "The water rushing in jerks the hose and pulls it straighter");
+	row = OEUI::Row(g_window);
+	OEUI::Button(row, "-", "OnBar", "Less pressure", -1);
+	g_bar_label = OEUI::Label(row, "", "Pressure at the hydrant");
+	OEUI::Button(row, "+", "OnBar", "More pressure: a stronger surge", 1);
+	row = OEUI::Row(g_window);
+	OEUI::Button(row, "Bays", "OnBays", "Lay the hose out in bays again; with Water off, then on, it surges again");
+	OEUI::Button(row, "Fire", "OnFire", "Light the fire again");
+	g_gauge = OEUI::ProgressBar(g_window, 0.0f, "Pressure at the nozzle, up to 16 bar");
+	g_state = OEUI::Label(g_window, "Press Start", "The hose now");
+	ShowBar();
+	OEEvent::Subscribe("hoses.start", "OnStartEvent");
+	OETimer::Every(0.25f, "OnTick");
+	System::Log("hoses: ready");
+}

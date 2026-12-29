@@ -5,7 +5,7 @@
 
 namespace oe::legacy_api {
 
-const std::size_t kFunctionCount = 1930;
+const std::size_t kFunctionCount = 1974;
 
 const FunctionInfo kFunctions[] = {
     {"", "snprintf", "int snprintf(char*, unsigned int, const char*, ...)", true},
@@ -1574,6 +1574,50 @@ const FunctionInfo kFunctions[] = {
     {"OEHook", "Player", "int OEHook::Player()", true},
     {"OEHook", "Deny", "void OEHook::Deny()", true},
     {"OEHook", "SetAmount", "void OEHook::SetAmount(float)", true},
+    {"OEHose", "Of", "int OEHose::Of(GameObject*)", true},
+    {"OEHose", "At", "int OEHose::At(GameObject*, int)", true},
+    {"OEHose", "Count", "int OEHose::Count()", true},
+    {"OEHose", "Get", "int OEHose::Get(int)", true},
+    {"OEHose", "Exists", "bool OEHose::Exists(int)", true},
+    {"OEHose", "GetHolder", "GameObject* OEHose::GetHolder(int)", true},
+    {"OEHose", "GetSource", "GameObject* OEHose::GetSource(int)", true},
+    {"OEHose", "Create", "int OEHose::Create(const Vector&, const Vector&)", true},
+    {"OEHose", "CreateBetween", "int OEHose::CreateBetween(GameObject*, GameObject*)", true},
+    {"OEHose", "Attach", "bool OEHose::Attach(int, int, GameObject*, const Vector&)", true},
+    {"OEHose", "MoveEnd", "bool OEHose::MoveEnd(int, int, const Vector&)", true},
+    {"OEHose", "Remove", "bool OEHose::Remove(int)", true},
+    {"OEHose", "GetPointCount", "int OEHose::GetPointCount(int)", true},
+    {"OEHose", "GetPoint", "Vector OEHose::GetPoint(int, int)", true},
+    {"OEHose", "AddPoint", "bool OEHose::AddPoint(int, const Vector&, bool)", true},
+    {"OEHose", "InsertPoint", "bool OEHose::InsertPoint(int, int, const Vector&, bool)", true},
+    {"OEHose", "MovePoint", "bool OEHose::MovePoint(int, int, const Vector&, bool)", true},
+    {"OEHose", "RemovePoint", "bool OEHose::RemovePoint(int, int)", true},
+    {"OEHose", "ClearPoints", "bool OEHose::ClearPoints(int)", true},
+    {"OEHose", "SetPinned", "bool OEHose::SetPinned(int, int, bool)", true},
+    {"OEHose", "IsPinned", "bool OEHose::IsPinned(int, int)", true},
+    {"OEHose", "SetManual", "bool OEHose::SetManual(int, bool)", true},
+    {"OEHose", "IsManual", "bool OEHose::IsManual(int)", true},
+    {"OEHose", "Smooth", "bool OEHose::Smooth(int, float, int)", true},
+    {"OEHose", "Resample", "bool OEHose::Resample(int, float)", true},
+    {"OEHose", "RouteTo", "bool OEHose::RouteTo(int, const Vector&)", true},
+    {"OEHose", "Avoid", "bool OEHose::Avoid(int)", true},
+    {"OEHose", "GetLength", "float OEHose::GetLength(int)", true},
+    {"OEHose", "GetMaxLength", "float OEHose::GetMaxLength(int)", true},
+    {"OEHose", "SetMaxLength", "bool OEHose::SetMaxLength(int, float)", true},
+    {"OEHose", "Set", "bool OEHose::Set(int, const char*, float)", true},
+    {"OEHose", "GetSetting", "float OEHose::GetSetting(int, const char*)", true},
+    {"OEHose", "Has", "bool OEHose::Has(const char*)", true},
+    {"OEHose", "Reset", "bool OEHose::Reset(int, const char*)", true},
+    {"OEHose", "GetSegmentCount", "int OEHose::GetSegmentCount(int)", true},
+    {"OEHose", "SegmentAt", "int OEHose::SegmentAt(int, const Vector&)", true},
+    {"OEHose", "SetSegment", "bool OEHose::SetSegment(int, int, const char*, float)", true},
+    {"OEHose", "GetSegment", "float OEHose::GetSegment(int, int, const char*)", true},
+    {"OEHose", "ResetSegment", "bool OEHose::ResetSegment(int, int)", true},
+    {"OEHose", "GetPressure", "float OEHose::GetPressure(int, int)", true},
+    {"OEHose", "GetNozzlePressure", "float OEHose::GetNozzlePressure(int)", true},
+    {"OEHose", "GetFill", "float OEHose::GetFill(int)", true},
+    {"OEHose", "IsCharged", "bool OEHose::IsCharged(int)", true},
+    {"OEHose", "GetFlow", "float OEHose::GetFlow(int)", true},
     {"OEInput", "Bind", "bool OEInput::Bind(const char*, const char*, const char*, const char*)", true},
     {"OEInput", "Unbind", "bool OEInput::Unbind(const char*)", true},
     {"OEInput", "IsBound", "bool OEInput::IsBound(const char*)", true},
@@ -1940,7 +1984,7 @@ const FunctionInfo kFunctions[] = {
     {"OEWeather", "GetSnowCover", "float OEWeather::GetSnowCover(float, float)", true},
 };
 
-const std::size_t kScopeCount = 74;
+const std::size_t kScopeCount = 75;
 const ScopeInfo kScopes[] = {
     {"Actor", "class", ""},
     {"Audio", "namespace", ""},
@@ -1994,6 +2038,7 @@ const ScopeInfo kScopes[] = {
     {"OEEvent", "namespace", ""},
     {"OEFire", "namespace", ""},
     {"OEHook", "namespace", ""},
+    {"OEHose", "namespace", ""},
     {"OEInput", "namespace", ""},
     {"OELights", "namespace", ""},
     {"OELook", "namespace", ""},
@@ -2511,7 +2556,7 @@ const ConstantInfo kConstants[] = {
     {"OEUI", "INFO_BAR"},
 };
 
-std::uint64_t g_call_counts[1930] = {};
+std::uint64_t g_call_counts[1974] = {};
 
 void* neutral_object(std::string_view class_name)
 {

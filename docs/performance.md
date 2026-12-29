@@ -481,6 +481,25 @@ The shared part is encoded once per tick however many clients there are; each fu
 adds its own part and a copy of the bytes. 5.5 KB a tick is 110 KB/s for each client, fine on a
 LAN; quantizing positions and headings is the first thing to do for slower links.
 
+### Hoses (D-189)
+
+2026-12-29, reference laptop, Release. `oe-sim hose-bench`: hoses of 104 points across 400 standing cars, `hose.pressure` and
+`hose.collide` on; median per tick (1 unit = 1.6 cm).
+
+| | Tick | Snapshot |
+|---|---|---|
+| No hoses | 14.0 µs | 23 µs |
+| 200 hoses, 44 km, at rest | 17.2 µs | 27 µs |
+| the same, 20 of them laid again from end to end every tick | 452 µs | 46 µs |
+| the same, all 200 laid again every tick (worst case) | 4.4 ms | 68 µs |
+| 50 hoses, 10.5 km, features off, all laid again every tick | 55 µs | 29 µs |
+
+Water rushing in (`hose.surge`) costs about 7 µs a tick for each hose of 104 points while it fills, nothing after that.
+
+Drawing (`oe-viewer --sim --benchmark`, base freeplay map): 100 loose hoses of about 190 m (20 km, 1135 parts) with both features cost
+0.31 ms of CPU a frame while they filled and the camera moved, and the frame time stayed at 8.4 ms (with one hose: 8.3 ms). `--hose-stress 200`,
+every end moving in every frame: 1.3 ms for hoses of 6000 units; before the parts it was 3.1 ms for hoses of 2400 units.
+
 ### Spatial queries (E4)
 
 Budgets of [script-extensions-plan.md](script-extensions-plan.md); measured 2026-12-16 on the

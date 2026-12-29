@@ -1944,11 +1944,16 @@ holder's hand.
 
 - **Look:** `mod:Textures/firehose.dds`, one width (9 units), lifted to lie on the ground;
   the coupling model `Prototypes/Objects/Equipment/firehose_connector01.e4p` at the source.
-- **Levels of detail** by the distance of the nearest path point from the camera: under 2500
-  a tube of 8 sides (up to 128 samples), under 6000 a tube of 4 sides, else a flat strip
-  (80 samples). `--hose flat|tube|auto` forces one.
-- **Cost:** at most about 2000 triangles a hose (8 sides, 128 samples); a mesh is rebuilt
-  only when its path or end moves. Not yet measured: `--benchmark` with `--hose-stress <n>`.
+- **Parts.** A hose is drawn in parts of about 1500 units, each a mesh with its own bounds, so what is off the screen is culled. Neighbours
+  share the direction at the point where they meet, so no seam shows. Meshes come from a pool by sides, rings (16 to 256) and colour.
+- **Levels of detail** by the distance of each part from the camera: under 2500 a tube of `tube_sides` (8), under 6000 half of them and rings
+  1.8 times as far apart, then a flat strip (3 times), beyond 14000 a coarse one (6 times). A part changes only when the camera is 10% past the
+  border, and at most 8 parts a frame change only for that. Straight stretches get no rings in between. `--hose flat|tube|auto` forces one.
+- **Pressure and pieces** ([sim.md](sim.md) "Hose shape, pressure and collisions"): an empty piece is a flat, wider ellipse on the ground; width and
+  roundness blend between pieces. A piece with a colour is drawn plain. Pieces that jerk because water rushes in
+  are rebuilt every frame near the camera, and their points ease from tick to tick.
+- **Cost:** a part is rebuilt only when its points, look or level change; a hose at rest is skipped by its version. `--benchmark` with
+  `--hose-stress <n>` (6000 units a hose, ends moving) measures it, numbers in [performance.md](performance.md) "Hoses".
 - **Water:** a hand line's jet starts at the nozzle in the holder's hands.
 - **Missing:** floors inside houses (the simulation has none yet: a holder indoors is hidden
   and the hose ends at the door).

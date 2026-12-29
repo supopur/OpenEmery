@@ -254,6 +254,35 @@ Equipment and hoses (docs/legacy/behaviour.md).
 | `hose.cool_seconds` | 0 | s | 0 to 100000 | Cooling stops by itself after this long (0: never). |
 | `hose.enter_vehicle_with_equipment` | 1 | 0/1 | 0 or 1 | A person with equipment may get into a vehicle. |
 | `hose.vehicle_drives_with_hoses` | 0 | 0/1 | 0 or 1 | A vehicle with connected hoses can drive. |
+| `hose.point_spacing` | 120 | units | 20 to 1000 | Distance between the recorded points of a hose: smaller follows the walk more closely. |
+| `hose.max_points` | 64 | points | 4 to 512 (whole) | Recorded points of a hose at most. |
+| `hose.smoothing` | 0 | share | 0 to 1 | How far each new point draws the one before it straight. |
+| `hose.width` | 9 | units | 1 to 60 | Width of a legacy hose or native C line; B and D lines in proportion. |
+| `hose.draw_spacing` | 25 | units | 4 to 200 | Distance between the rings of the drawn hose near the camera: smaller is smoother. |
+| `hose.draw_samples` | 128 | rings | 8 to 256 (whole) | Rings at most in each part (about 1500 units) of a drawn hose. |
+| `hose.tube_sides` | 8 | sides | 3 to 32 (whole) | Sides of the drawn tube near the camera. |
+| `hose.curve` | 1 | share | 0 to 1 | 0: straight from point to point; 1: a smooth curve. |
+| `hose.flat_height` | 0.3 | share | 0.05 to 1 | Height of an empty hose as a share of a full one. |
+| `hose.round_bar` | 3 | bar | 0.1 to 50 | Pressure at which a hose is fully round. |
+| `hose.pressure` | 0 | 0/1 | 0 or 1 | Water runs along the hose with pressure; 0: a connected hose is full at once. |
+| `hose.source_bar` | 8 | bar | 0 to 50 | Pressure of hydrants and vehicles without native water. |
+| `hose.fill_speed` | 1500 | units/s | 10 to 100000 | How fast water runs into an empty hose. |
+| `hose.drain_seconds` | 5 | s | 0 to 3600 | A hose without supply empties in this time. |
+| `hose.friction` | 1 | factor | 0 to 100 | Friction loss along the hose against the real one. |
+| `hose.kink_angle` | 0 | degrees | 0 to 180 | A bend sharper than this is a kink (0: never). |
+| `hose.kink_loss` | 1 | bar | 0 to 50 | Pressure lost in a kink. |
+| `hose.nozzle_bar` | 1 | bar | 0 to 50 | No water comes out below this pressure. |
+| `hose.surge` | 0 | 0/1 | 0 or 1 | Water rushing in jerks the hose and pulls it straighter; needs `hose.pressure`. |
+| `hose.surge_straighten` | 0.5 | share | 0 to 1 | How hard the filling hose pulls its bends open. |
+| `hose.surge_jerk` | 12 | units | 0 to 200 | How far the water throws the hose sideways at 8 bar. |
+| `hose.surge_seconds` | 1 | s | 0 to 60 | Time until the hose lies still behind the front of the water. |
+| `hose.collide` | 0 | 0/1 | 0 or 1 | Hoses lie round buildings and solid objects. |
+| `hose.collide_vehicles` | 1 | 0/1 | 0 or 1 | With `hose.collide`: also round standing vehicles. |
+| `hose.collide_margin` | 8 | units | 0 to 100 | Distance a hose keeps from obstacles. |
+| `hose.collide_height` | 60 | units | 0 to 1000 | Hoses pass under things that begin higher above them. |
+
+The rules from `point_spacing` on can also be set for one hose (`OEHose::Set`) and, in part, for a
+piece of it (`OEHose::SetSegment`): [OEHose](openemery-api.md#oehose-shape-pressure-and-points-of-hoses).
 
 ## ladder
 

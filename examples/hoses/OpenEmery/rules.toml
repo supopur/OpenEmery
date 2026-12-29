@@ -1,0 +1,18 @@
+# OpenEmery example, CC0. Hoses with pressure, surge and collisions (docs/modding/rules.md "hose").
+[hose]
+point_spacing = 80      # follows the walk more closely than 120
+draw_spacing = 12       # smoother near the camera
+tube_sides = 12
+
+pressure = true         # water runs along the hose; an empty one lies flat
+source_bar = 8
+fill_speed = 900        # units a second: slow enough to watch
+drain_seconds = 2       # empty again soon after the valve is shut
+kink_angle = 120
+
+surge = true            # the water rushing in jerks the hose and pulls it straighter
+surge_straighten = 0.5
+surge_jerk = 14
+surge_seconds = 1
+
+collide = true          # lies round objects and standing vehicles

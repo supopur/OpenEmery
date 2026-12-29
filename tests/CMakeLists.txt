@@ -216,6 +216,7 @@ oe_add_tests(script
     script/test_physics_api_bridge.cpp
     script/test_vehicle_bridge.cpp
     script/test_effect_bridge.cpp
+    script/test_hose_bridge.cpp
     script/test_rules_bridge.cpp
     script/test_api_cleanup_bridge.cpp
     script/test_traffic_bridge.cpp
@@ -319,6 +320,7 @@ oe_add_tests(sim
     sim/test_towing.cpp
     sim/test_lod.cpp
     sim/test_equipment.cpp
+    sim/test_hose.cpp
     sim/test_water_supply.cpp
     sim/test_persons.cpp
     sim/test_behaviour.cpp
