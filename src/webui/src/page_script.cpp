@@ -61,6 +61,11 @@ constexpr const char* kPrelude = R"js(
     every: (s, f) => timer(s, f, true),
     cancel: id => timers.delete(id),
     log: say,
+    play(file, options) {
+      const o = options || {}, v = o.volume === undefined ? 1 : Number(o.volume);
+      return native.play(String(file), v >= 0 ? Math.min(v, 1) : 0, !!o.loop);
+    },
+    stop: id => native.stop(Number(id) || 0),
     send(name, args) {
       const flat = [];
       for (const [k, v] of Object.entries(args || {})) {
@@ -174,6 +179,8 @@ bool operator==(const Value& a, const Value& b) {
 struct PageScript::Impl {
     Log log;
     Send send;
+    Play play;
+    Stop stop;
     JSRuntime* runtime = nullptr;
     JSContext* context = nullptr;
     JSValue api = JS_UNDEFINED;
@@ -364,6 +371,21 @@ struct PageScript::Impl {
         }
         return JS_UNDEFINED;
     }
+    static JSValue native_play(JSContext* c, JSValueConst, int argc, JSValueConst* argv) {
+        double volume = 0;
+        if (argc < 3 || JS_ToFloat64(c, &volume, argv[1]) < 0) {
+            return JS_UNDEFINED;
+        }
+        Impl& s = self(c);
+        return JS_NewUint32(c, s.play(s.text(argv[0]), static_cast<float>(volume), JS_ToBool(c, argv[2]) > 0));
+    }
+    static JSValue native_stop(JSContext* c, JSValueConst, int argc, JSValueConst* argv) {
+        std::uint32_t sound = 0;
+        if (argc > 0 && JS_ToUint32(c, &sound, argv[0]) == 0) {
+            self(c).stop(sound);
+        }
+        return JS_UNDEFINED;
+    }
     static JSValue native_send(JSContext* c, JSValueConst, int argc, JSValueConst* argv) {
         Impl& s = self(c);
         std::int32_t request = 0;
@@ -405,10 +427,12 @@ struct PageScript::Impl {
     }
 };
 
-PageScript::PageScript(Log log, Send send) : impl_(std::make_unique<Impl>()) {
+PageScript::PageScript(Log log, Send send, Play play, Stop stop) : impl_(std::make_unique<Impl>()) {
     Impl& s = *impl_;
     s.log = std::move(log);
     s.send = std::move(send);
+    s.play = std::move(play);
+    s.stop = std::move(stop);
     s.runtime = JS_NewRuntime();
     JS_SetMemoryLimit(s.runtime, kScriptMemory);
     JS_SetMaxStackSize(s.runtime, kScriptStack);
@@ -440,6 +464,8 @@ PageScript::PageScript(Log log, Send send) : impl_(std::make_unique<Impl>()) {
     JSValue native = JS_NewObject(c);
     JS_SetPropertyStr(c, native, "log", JS_NewCFunction(c, Impl::native_log, "log", 1));
     JS_SetPropertyStr(c, native, "send", JS_NewCFunction(c, Impl::native_send, "send", 3));
+    JS_SetPropertyStr(c, native, "play", JS_NewCFunction(c, Impl::native_play, "play", 3));
+    JS_SetPropertyStr(c, native, "stop", JS_NewCFunction(c, Impl::native_stop, "stop", 1));
     s.api = JS_Call(c, make, JS_UNDEFINED, 1, &native);
     if (JS_IsException(s.api)) {
         s.report();

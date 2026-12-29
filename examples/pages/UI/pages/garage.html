@@ -5,17 +5,30 @@
     .window { left: 24px; top: 90px; width: 560px; }
     .cards { display: flex; flex-wrap: wrap; gap: 8px; max-height: 440px; overflow-y: auto; }
     .card { width: 166px; box-sizing: border-box; padding: 10px; background-color: #2a2e33; }
+    .card img { display: block; width: 146px; height: 80px; margin-bottom: -10px; }
     .card.poor { opacity: 0.45; }
     .price { color: #f2c230; margin: 4px 0; }
     input.text { width: 100%; box-sizing: border-box; margin-bottom: 10px; }
   </style>
   <script>
+    // The game's own pictures, by its files: mod: is the game with all mods over it.
+    const folders = {
+      NEF: "Ambulance/010NEF", RTW: "Ambulance/020RTW", RHF: "Ambulance/030RHF", ITW: "Ambulance/040ITW",
+      RHC: "Ambulance/050RHC", RW: "Fire Department/010RW", GTF: "Fire Department/020GTF",
+      TLF: "Fire Department/030TLF", DLK: "Fire Department/040DLK", LPF: "Fire Department/050LPF",
+      DEKON: "Fire Department/060DEKON", FMB: "Fire Department/070FMB", TFMB: "Fire Department/080TFMB",
+      FLB: "Fire Department/090FLB", LF: "Fire Department/100LF", STW: "Police/010STW", MTW: "Police/020MTW",
+      SW: "Police/030SW", WAW: "Police/040WAW", GTW: "Police/050GTW", PHC: "Police/060PHC",
+      FLIGHT: "Police/070FLIGHT", FGRI: "TEC/010FGRI", ASF: "TEC/020ASF", FGRR: "TEC/030FGRR",
+      FGRB: "TEC/040FGRB", FGRT: "TEC/050FGRT", RL: "TEC/060RL", TRL: "TEC/070TRL",
+    };
+    const picture = name => folders[name] ? "mod:Units/Vehicles/" + folders[name] + "/big.dds" : "";
     const fleet = oe.table("fleet");
     const ui = oe.state({
       open: false, search: "", message: "",
       shown: oe.computed(() => fleet
         .filter(u => u.name.toLowerCase().includes(ui.search.toLowerCase()))
-        .map(u => ({ ...u, poor: u.price > oe.data.money }))
+        .map(u => ({ ...u, poor: u.price > oe.data.money, picture: picture(u.name) }))
         .sort((a, b) => a.price - b.price)),
     });
     function toggle() { ui.open = !ui.open; }
@@ -24,6 +37,7 @@
     async function buy(unit) {
       const answer = await oe.send("buy", { unit });
       ui.message = answer.ok ? answer.text : answer.error;
+      oe.play(answer.ok ? "mod:Audio/FX/misc/Buttonklick01.wav" : "mod:Audio/FX/misc/error.wav");
     }
   </script>
 </head>
@@ -33,6 +47,7 @@
     <input type="text" data-value="search">
     <div class="cards">
       <div class="card" data-for="u : shown" data-class-poor="u.poor">
+        <img data-if="u.picture" data-attr-src="u.picture">
         <b>{{u.name}}</b>
         <div class="price">{{u.price}}</div>
         <div class="quiet">{{u.owned}} owned, {{u.out}} out</div>

@@ -400,6 +400,9 @@ HudView::Exit HudView::exit_panel(const drivers::InputFrame& input, float width,
 
 void HudView::set_audio(audio::Engine* engine) {
     audio_ = engine;
+    if (pages_) {
+        pages_->set_audio(engine);
+    }
     if (supervisor_) {
         supervisor_->set_audio(engine);
     }
@@ -484,6 +487,7 @@ void HudView::load(AssetLoader& loader, drivers::Renderer& renderer, const std::
         return d ? std::optional(std::move(*d)) : std::nullopt;
     });
     pages_ = std::make_unique<PageView>(loader, renderer);
+    pages_->set_audio(audio_);
     supervisor_ = std::make_unique<SupervisorView>(loader, renderer, *resources_, warnings);
     if (!supervisor_->loaded()) {
         supervisor_.reset();

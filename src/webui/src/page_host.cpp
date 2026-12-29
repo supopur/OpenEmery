@@ -58,7 +58,7 @@ struct Files final : Rml::FileInterface {
         if (!data) {
             return 0;
         }
-        std::string text = path.ends_with("css") ? scale_pixels(*data) : std::move(*data);
+        std::string text = path.ends_with("css") ? translate_css(*data) : std::move(*data);
         return reinterpret_cast<Rml::FileHandle>(new Opened{std::move(text), 0});
     }
     void Close(Rml::FileHandle f) override { delete file(f); }
@@ -92,6 +92,7 @@ struct Painter final : Rml::RenderInterface {
     struct Geometry {
         std::vector<render::UiVertex> vertices;
         std::vector<int> indices;
+        bool repeat = false; // a tiled picture: texture coordinates beyond 0..1
     };
     const PageServices* services = nullptr;
     render::UiDrawList* list = nullptr;
@@ -108,6 +109,8 @@ struct Painter final : Rml::RenderInterface {
                                         static_cast<std::uint32_t>(unmultiply(v.colour.green, a)) << 8 |
                                         static_cast<std::uint32_t>(unmultiply(v.colour.blue, a)) << 16 | a << 24;
             g->vertices.push_back({v.position.x, v.position.y, v.tex_coord.x, v.tex_coord.y, color});
+            g->repeat = g->repeat || v.tex_coord.x > 1.001f || v.tex_coord.y > 1.001f || v.tex_coord.x < -0.001f ||
+                        v.tex_coord.y < -0.001f;
         }
         g->indices.assign(indices.begin(), indices.end());
         return reinterpret_cast<Rml::CompiledGeometryHandle>(g);
@@ -157,8 +160,9 @@ struct Painter final : Rml::RenderInterface {
         if (count == 0) {
             return;
         }
-        if (list->batches.empty() || list->batches.back().texture != id || list->batches.back().repeat) {
-            list->batches.push_back({id, false, static_cast<std::uint32_t>(first), 0});
+        if (list->batches.empty() || list->batches.back().texture != id ||
+            list->batches.back().repeat != g.repeat) {
+            list->batches.push_back({id, g.repeat, static_cast<std::uint32_t>(first), 0});
         }
         list->batches.back().index_count += count;
     }
@@ -331,6 +335,9 @@ void differences(const Value& was, const Value& now, std::vector<std::string>& p
     }
 }
 
+constexpr int kSoundsPerSecond = 10;      // of a page
+constexpr std::size_t kSoundsAtOnce = 16; // of a page
+
 bool g_running = false; // RmlUi's state is global
 
 } // namespace
@@ -346,6 +353,9 @@ struct Page {
     std::map<std::string, std::unique_ptr<Value>> variables; // what the HTML sees, by name ("data" too)
     std::map<std::string, Value> known;                       // the same as the script last gave it
     std::vector<model::UiRow> rows;
+    std::vector<std::uint32_t> sounds; // the last ones started, stopped with the page
+    double sound_second = -1;          // sounds started since then
+    int sound_count = 0;
     std::unordered_set<std::string> late; // state added after the page was loaded, reported once
     bool visible = false;
     bool data_changed = false;
@@ -364,6 +374,7 @@ struct PageHost::Impl {
     std::vector<PageAction>* out = nullptr;
     std::shared_ptr<const model::ScriptUiView> seen;
     std::uint32_t last_note = 0;
+    std::uint32_t next_sound = 1;
     bool left = false, right = false, away = false;
     PageStats stats;
 
@@ -505,6 +516,12 @@ struct PageHost::Impl {
                 if (out) {
                     out->push_back({id, request, std::move(name), std::move(arguments)});
                 }
+            },
+            [this, &page](const std::string& file, float volume, bool loop) { return play(page, file, volume, loop); },
+            [this, &page](std::uint32_t sound) {
+                if (services.stop && std::erase(page.sounds, sound) > 0) {
+                    services.stop(sound);
+                }
             });
         page.script->tick(seconds);
         page.variables["data"] = std::make_unique<Value>();
@@ -544,10 +561,32 @@ struct PageHost::Impl {
         pages.emplace(w.id, std::move(made));
     }
 
+    // The number of the sound, 0 if it does not start.
+    std::uint32_t play(Page& page, const std::string& file, float volume, bool loop) {
+        if (system.seconds >= page.sound_second + 1) {
+            page.sound_second = system.seconds;
+            page.sound_count = 0;
+        }
+        if (!services.play || ++page.sound_count > kSoundsPerSecond) {
+            return 0;
+        }
+        const std::uint32_t sound = next_sound++;
+        if (page.sounds.size() >= kSoundsAtOnce) { // the oldest has most likely ended
+            services.stop(page.sounds.front());
+            page.sounds.erase(page.sounds.begin());
+        }
+        page.sounds.push_back(sound);
+        services.play(sound, resolve_path(page.path, file), volume, loop);
+        return sound;
+    }
+
     void unload(std::uint32_t id) {
         const auto it = pages.find(id);
         if (it == pages.end()) {
             return;
+        }
+        for (const std::uint32_t sound : it->second->sounds) {
+            services.stop(sound);
         }
         context->RemoveDataModel(it->second->model); // before the values it points to
         context->UnloadDocument(it->second->document);

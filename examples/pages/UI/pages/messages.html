@@ -12,6 +12,7 @@
     const ui = oe.state({ list: [] });
     oe.on("message", (kind, text) => {
       const id = next++;
+      oe.play("mod:Audio/FX/misc/points.wav", { volume: kind === 1 ? 1 : 0.5 });
       ui.list.push({ id, text, alarm: kind === 1 });
       if (ui.list.length > 5) ui.list.shift();
       oe.after(6, () => { ui.list = ui.list.filter(m => m.id !== id); });

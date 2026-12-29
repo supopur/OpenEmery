@@ -23,7 +23,9 @@ class PageScript {
   public:
     using Log = std::function<void(const std::string&)>;
     using Send = std::function<void(std::uint32_t request, std::string name, std::vector<model::UiField> arguments)>;
-    PageScript(Log log, Send send);
+    using Play = std::function<std::uint32_t(const std::string& file, float volume, bool loop)>;
+    using Stop = std::function<void(std::uint32_t sound)>;
+    PageScript(Log log, Send send, Play play, Stop stop);
     ~PageScript();
     PageScript(const PageScript&) = delete;
     PageScript& operator=(const PageScript&) = delete;

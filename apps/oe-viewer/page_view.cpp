@@ -43,9 +43,64 @@ PageView::~PageView() {
         say("script", script_ms_);
         say("layout", layout_ms_);
         say("draw", draw_ms_);
-        std::fprintf(stderr, "pages: %zu loaded, scripts hold %.2f MB\n", host_->size(),
-                     static_cast<double>(script_bytes_) / (1 << 20));
+        std::fprintf(stderr, "pages: %zu loaded, scripts hold %.2f MB, %zu sounds played\n", host_->size(),
+                     static_cast<double>(script_bytes_) / (1 << 20), sounds_played_);
     }
+    host_.reset(); // stops its sounds, which are members here
+}
+
+void PageView::set_audio(audio::Engine* engine) {
+    if (audio_ && audio_ != engine) {
+        for (const Sound& s : sounds_) {
+            audio_->stop(s.voice);
+        }
+        sounds_.clear();
+    }
+    audio_ = engine;
+}
+
+void PageView::play(std::uint32_t id, const std::string& path, float volume, bool loop) {
+    if (!audio_) {
+        return;
+    }
+    if (!library_) {
+        library_ = std::make_shared<audio::SoundLibrary>(
+            loader_.vfs(), [](const std::string& line) { std::fprintf(stderr, "page: %s\n", line.c_str()); });
+    }
+    Sound s;
+    s.id = id;
+    s.volume = volume;
+    s.loop = loop;
+    s.file = std::make_shared<Sound::File>();
+    loader_.run([file = s.file, library = library_, path] {
+        file->clip = library->clip("mod:" + path);
+        file->ready.store(true, std::memory_order_release);
+    });
+    sounds_.push_back(std::move(s));
+}
+
+void PageView::stop(std::uint32_t id) {
+    for (const Sound& s : sounds_) {
+        if (s.id == id && audio_) {
+            audio_->stop(s.voice);
+        }
+    }
+    std::erase_if(sounds_, [id](const Sound& s) { return s.id == id; });
+}
+
+void PageView::update_sounds() {
+    for (Sound& s : sounds_) {
+        if (audio_ && s.file && s.file->ready.load(std::memory_order_acquire)) {
+            audio::VoiceParams params;
+            params.bus = audio::Bus::Interface;
+            params.volume = s.volume;
+            params.loop = s.loop;
+            s.voice = audio_->play(s.file->clip, params);
+            s.file.reset();
+            sounds_played_ += s.voice.valid() ? 1 : 0;
+        }
+    }
+    std::erase_if(sounds_, [this](const Sound& s) { return !s.file && (!audio_ || !audio_->playing(s.voice)); });
 }
 
 void PageView::draw(render::UiDrawList& list) {
@@ -82,6 +137,10 @@ void PageView::open() {
         return made ? *made : 0u;
     };
     services.destroy_texture = [this](std::uint32_t texture) { renderer_.destroy_texture(texture); };
+    services.play = [this](std::uint32_t id, const std::string& path, float volume, bool loop) {
+        play(id, path, volume, loop);
+    };
+    services.stop = [this](std::uint32_t id) { stop(id); };
     services.log = [this](const std::string& line) {
         std::fprintf(stderr, "page: %s\n", line.c_str());
         loader_.warn("page: " + line);
@@ -118,6 +177,7 @@ void PageView::frame(const std::shared_ptr<const model::ScriptUiView>& view, con
     in.keys = std::move(keys);
     const double seconds =
         std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    update_sounds();
     actions_.clear();
     host_->update(view, in, width, height, scale, seconds, actions_);
     if (verbose()) {

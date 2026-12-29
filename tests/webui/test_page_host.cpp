@@ -25,6 +25,8 @@ struct Fixture {
     std::map<std::string, std::string> files;
     std::string log;
     int textures = 0;
+    std::vector<std::string> pictures, sounds; // asked for
+    std::vector<std::uint32_t> stopped;
     double seconds = 100;
     std::shared_ptr<model::ScriptUiView> view = std::make_shared<model::ScriptUiView>();
     std::unique_ptr<webui::PageHost> host;
@@ -38,7 +40,21 @@ struct Fixture {
             const auto it = files.find(p);
             return it != files.end() ? std::optional(it->second) : std::nullopt;
         };
-        s.picture = [](const std::string&) { return std::optional<model::Image>(); };
+        s.picture = [this](const std::string& path) -> std::optional<model::Image> {
+            pictures.push_back(path);
+            if (!path.ends_with(".png") && !path.ends_with(".dds")) {
+                return std::nullopt;
+            }
+            model::Image image;
+            image.width = 40;
+            image.height = 20;
+            image.rgba.assign(40 * 20 * 4, 255);
+            return image;
+        };
+        s.play = [this](std::uint32_t id, const std::string& path, float volume, bool loop) {
+            sounds.push_back(std::to_string(id) + " " + path + (volume < 1 ? " quiet" : "") + (loop ? " loop" : ""));
+        };
+        s.stop = [this](std::uint32_t id) { stopped.push_back(id); };
         s.create_texture = [this](std::uint32_t, std::uint32_t, std::span<const std::uint8_t>) {
             return static_cast<std::uint32_t>(++textures);
         };
@@ -178,7 +194,7 @@ TEST_CASE("webui: text from players is never markup") {
 TEST_CASE("webui: broken pages say so and do not crash") {
     for (const char* html : {"", "<", "<div", "<div><p></div>", "</p></p>", "<p data-if=\"((\">x</p>",
                              "<script>let = ;</script>", "<div data-for=\"a : nothing.at.all\">{{a.b.c}}</div>",
-                             "<style>p { color: </style><p>x", "<img src=\"missing.png\">"}) {
+                             "<style>p { color: </style><p>x", "<img src=\"missing.gif\">", "<p style=\"background: url(\">x</p>"}) {
         Fixture f(html);
         f.frame();
         f.frame();
@@ -225,6 +241,53 @@ TEST_CASE("webui: every example page opens without a complaint") {
         CHECK_FALSE(f.draw().empty());
         CHECK_MESSAGE(f.log.empty(), f.log);
     }
+}
+
+TEST_CASE("webui: pictures come from mod: paths, beside the page and from data") {
+    Fixture f(R"html(<html><head><link rel="stylesheet" href="css/look.css"><style>
+        /* a comment; with } signs */
+        #a { width: 100px; height: 100px; background: #222 url('mod:Units/icon32px.png') center / cover no-repeat; }
+        #b { width: 100px; height: 100px; background-image: url(tile.png); border: 1px solid #fff; }
+      </style></head><body><img src="mod:UI/other/truck.png"><img src="near.png">
+      <img data-attr-src="data.photo"><div id="a"></div><div id="b"></div><div id="c"></div>
+      <div style="width: 10px; height: 10px; background-image: url(&quot;inline.png&quot;)"></div></body></html>)html");
+    f.files["UI/css/look.css"] = "@media (min-width: 1px) { #c { width: 9px; height: 9px;\n background: url(../up.png) } }";
+    f.row("", 0, {words("photo", "mod:Units/rtw.dds")});
+    f.frame();
+    f.frame();
+    const render::UiDrawList list = f.draw();
+    for (const char* path : {"UI/other/truck.png", "UI/near.png", "Units/rtw.dds", "Units/icon32px.png", "UI/tile.png",
+                             "UI/up.png", "UI/inline.png"}) {
+        CAPTURE(path);
+        CHECK(std::find(f.pictures.begin(), f.pictures.end(), path) != f.pictures.end());
+    }
+    // Only the tiled ones repeat: #b, #c and the inline one, whose rule names no size.
+    CHECK(std::any_of(list.batches.begin(), list.batches.end(), [](const auto& b) { return b.repeat; }));
+    CHECK(std::any_of(list.batches.begin(), list.batches.end(), [](const auto& b) { return !b.repeat && b.texture; }));
+    CHECK_MESSAGE(f.log.empty(), f.log);
+}
+
+TEST_CASE("webui: a page plays and stops sounds, a limited number") {
+    Fixture f(R"html(<p>x</p><script>
+        const id = oe.play("ring.ogg", { volume: 0.5, loop: true });
+        oe.play("mod:Audio/a.wav");
+        oe.on("stop", () => oe.stop(id));
+        oe.on("flood", () => { for (let i = 0; i < 1000; ++i) oe.play("a.wav"); });
+      </script>)html");
+    f.frame();
+    REQUIRE(f.sounds.size() == 2);
+    CHECK(f.sounds[0] == "1 UI/ring.ogg quiet loop");
+    CHECK(f.sounds[1] == "2 Audio/a.wav");
+    f.view->notes.push_back({1, 1, 0, true, "stop", "", 0});
+    f.frame();
+    CHECK(f.stopped == std::vector<std::uint32_t>{1});
+    f.view->notes.push_back({2, 1, 0, true, "flood", "", 0});
+    f.frame();
+    CHECK(f.sounds.size() <= 12);
+    f.view->widgets.clear(); // the page is closed: what it still plays ends
+    f.frame();
+    CHECK(f.stopped.size() == f.sounds.size());
+    CHECK_MESSAGE(f.log.empty(), f.log);
 }
 
 // Not run by ctest: oe_tests_webui --no-skip --test-case="webui: cost*"

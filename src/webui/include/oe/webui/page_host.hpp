@@ -29,6 +29,10 @@ struct PageServices {
     std::function<std::uint32_t(std::uint32_t width, std::uint32_t height, std::span<const std::uint8_t> rgba)>
         create_texture;
     std::function<void(std::uint32_t texture)> destroy_texture;
+    // Optional: plays the sound file at `path` under a number of the host's choice, until it ends or
+    // stop() is called with that number. Both or neither.
+    std::function<void(std::uint32_t sound, const std::string& path, float volume, bool loop)> play;
+    std::function<void(std::uint32_t sound)> stop;
     std::function<void(const std::string& line)> log; // errors of pages and their console.log
 };
 

@@ -83,13 +83,32 @@ Names are those of `oe.state`, and `data` for what the script on the server wrot
 - Give the first value of everything the HTML uses in `oe.state`. Names added later are not shown.
 - A `<script>` runs before the page is shown, wherever it stands. There is no `document` and no `window`.
 
+## Files
+
+`mod:UI/dispatch/truck.png` is a file of the game with all mods over it, as in scripts; a mod can use the
+original game's files and those of other mods this way. Without `mod:` a path is relative to the file it
+stands in. This is the same for pictures, sounds, style sheets and scripts. There are no web addresses.
+
+```html
+<img src="mod:Units/Vehicles/Ambulance/020RTW/big.dds">
+<img src="truck.png">
+<img data-if="u.picture" data-attr-src="u.picture">
+```
+
+Pictures are PNG, JPEG, DDS, TGA or BMP. Many of the original's pictures have an empty, transparent
+border at the right and bottom (`big.dds` is 128 × 128, its drawing about 110 × 95), which counts as part of the picture. There is no `<video>`, `<audio>` (use `oe.play`), `<svg>`, `<canvas>` or
+`<iframe>`, and GIFs do not play.
+
 ## The CSS
 
 Flexbox, `position`, percentages, `:hover`, transitions, `@keyframes` and media queries work.
 A `px` is a pixel at 1080 lines and grows with the interface. The font is `Sofia Sans`.
 
-Missing: grid, `calc()`, CSS variables, `transform`, web fonts, and borders with a style
-(`border: 1px #444`, not `1px solid #444`). What is not understood is reported in the log.
+Background pictures: `background: #222 url("mod:UI/a.png") center / cover no-repeat`, or the single properties, all
+**in the same rule**. Sizes are `cover`, `contain` and `100% 100%`, without one the picture has its own size;
+positions are `left`, `center`, `right`, `top` and `bottom`. One picture for an element.
+
+Missing: grid, `calc()`, CSS variables, `transform`, gradients, web fonts, and borders that are not solid. What is not understood is reported in the log.
 
 ## JavaScript
 
@@ -115,6 +134,8 @@ async function dispatch(unit) {
 | `oe.send(action, {name: value})` | asks the server. A promise of `{ok, text, error}`; after 10 s `ok` is false |
 | `oe.on(event, (value, text) => ...)` | an event of `OEUI::SendEvent` |
 | `oe.onKey(action, fn)` | a key the script bound with `OEInput::Bind` |
+| `oe.play(file, {volume, loop})` | plays a WAV or Ogg file for this player; returns its number. Both options may be left out |
+| `oe.stop(number)` | ends it. A page's sounds end with the page |
 | `oe.after(seconds, fn)`, `oe.every(seconds, fn)`, `oe.cancel(id)` | timers, 0.05 s at least |
 | `console.log(...)` | the game's log |
 
@@ -124,7 +145,7 @@ calls the page's script stays off.
 
 ## Limits
 
-8 pages for a player, 1024 rows in a page, 32 fields in a row, 16 arguments, 512 bytes of text, 30 actions
+8 pages for a player, 1024 rows in a page, 32 fields in a row, 16 arguments, 10 new sounds a second and 16 at once for a page, 512 bytes of text, 30 actions
 a second from a player. Names are letters, digits and `_`, 32 at most.
 
 ## What it costs

@@ -4,6 +4,7 @@
 #include <array>
 #include <cctype>
 #include <string_view>
+#include <utility>
 
 namespace oe::webui {
 namespace {
@@ -138,8 +139,11 @@ void write_tag(std::string& out, const Tag& tag) {
     out += tag.close ? "</" : "<";
     out += tag.name;
     for (const Attribute& a : tag.attributes) {
-        const char quote = a.value.find('"') != std::string::npos ? '\'' : '"';
-        out += ' ' + a.name + '=' + quote + a.value + quote;
+        std::string value; // it may hold both kinds of quotes
+        for (const char c : a.value) {
+            value += c == '"' ? std::string("&quot;") : std::string(1, c);
+        }
+        out += ' ' + a.name + "=\"" + value + '"';
     }
     out += tag.closed && !tag.close ? "/>" : ">";
 }
@@ -156,10 +160,63 @@ std::size_t find_close(const std::string& html, std::string_view name, std::size
 
 } // namespace
 
-std::string scale_pixels(const std::string& css) {
+namespace {
+
+// Where the quoted text or the url(...) that starts at css[i] ends; `i` itself if none does.
+std::size_t skip_literal(std::string_view css, std::size_t i) {
+    if (css[i] == '"' || css[i] == '\'') {
+        const std::size_t end = css.find(css[i], i + 1);
+        return end == std::string_view::npos ? css.size() : end + 1;
+    }
+    if (lower(css.substr(i, 4)) == "url(") {
+        const std::size_t quote = css.find_first_not_of(" \t", i + 4);
+        const bool quoted = quote != std::string_view::npos && (css[quote] == '"' || css[quote] == '\'');
+        const std::size_t end = css.find(')', quoted ? skip_literal(css, quote) : i);
+        return end == std::string_view::npos ? css.size() : end + 1;
+    }
+    return i;
+}
+
+// Splits at `separator` or, for ' ', at white space, but not inside quotes and brackets.
+std::vector<std::string> split_css(std::string_view css, char separator) {
+    std::vector<std::string> parts(1);
+    int depth = 0;
+    for (std::size_t i = 0; i < css.size();) {
+        if (const std::size_t end = skip_literal(css, i); end != i) {
+            parts.back() += css.substr(i, end - i);
+            i = end;
+            continue;
+        }
+        const char c = css[i++];
+        depth += c == '(' ? 1 : c == ')' ? -1 : 0;
+        const bool space = std::isspace(static_cast<unsigned char>(c)) != 0;
+        if (depth <= 0 && (separator == ' ' ? space : c == separator)) {
+            parts.emplace_back();
+        } else {
+            parts.back() += c;
+        }
+    }
+    if (separator == ' ') {
+        std::erase(parts, std::string());
+    }
+    return parts;
+}
+
+std::string trim(std::string_view s) {
+    const std::size_t from = s.find_first_not_of(" \t\r\n");
+    return from == std::string_view::npos ? std::string()
+                                          : std::string(s.substr(from, s.find_last_not_of(" \t\r\n") - from + 1));
+}
+
+std::string scale_pixels(std::string_view css) {
     std::string out;
     out.reserve(css.size());
     for (std::size_t i = 0; i < css.size(); ++i) {
+        if (const std::size_t end = skip_literal(css, i); end != i) { // icon32px.png stays
+            out += css.substr(i, end - i);
+            i = end - 1;
+            continue;
+        }
         const bool unit = i > 0 && i + 1 < css.size() && css[i] == 'p' && css[i + 1] == 'x' &&
                           (std::isdigit(static_cast<unsigned char>(css[i - 1])) || css[i - 1] == '.') &&
                           (i + 2 == css.size() || !is_name(css[i + 2]));
@@ -170,6 +227,133 @@ std::string scale_pixels(const std::string& css) {
         }
     }
     return out;
+}
+
+} // namespace
+
+std::string translate_declarations(const std::string& css) {
+    struct Declaration {
+        std::string text, name, value;
+    };
+    std::vector<Declaration> list;
+    bool picture = false;
+    for (std::string& text : split_css(scale_pixels(css), ';')) {
+        Declaration d;
+        if (const std::size_t colon = text.find(':'); colon != std::string::npos) {
+            d.name = lower(trim(std::string_view(text).substr(0, colon)));
+            d.value = trim(std::string_view(text).substr(colon + 1));
+        }
+        d.text = std::move(text);
+        picture = picture || ((d.name == "background" || d.name == "background-image") &&
+                              lower(d.value).find("url(") != std::string::npos);
+        list.push_back(std::move(d));
+    }
+    std::string out, file, color, size, repeat = "repeat", across, down;
+    const auto background = [&](const std::string& value) {
+        for (const std::string& layer_part : split_css(split_css(value, ',').front(), '/')) {
+            for (const std::string& word : split_css(layer_part, ' ')) {
+                const std::string w = lower(word);
+                if (w.starts_with("url(")) {
+                    file = trim(std::string_view(word).substr(4, word.size() - 4 - (word.ends_with(')') ? 1 : 0)));
+                    if (file.size() >= 2 && (file.front() == '"' || file.front() == '\'')) {
+                        file = file.substr(1, file.size() - 2);
+                    }
+                } else if (w == "cover" || w == "contain") {
+                    size = w;
+                } else if (w == "100%") {
+                    size = "fill";
+                } else if (w == "repeat" || w == "repeat-x" || w == "repeat-y") {
+                    repeat = w;
+                } else if (w == "no-repeat") {
+                    repeat = "scale-none";
+                } else if (w == "left" || w == "right") {
+                    across = w;
+                } else if (w == "top" || w == "bottom") {
+                    down = w;
+                } else if (w == "center") {
+                    across = across.empty() ? w : across;
+                    down = down.empty() ? w : down;
+                } else if (w[0] == '#' || w.starts_with("rgb") || std::isalpha(static_cast<unsigned char>(w[0]))) {
+                    color = word;
+                }
+            }
+        }
+    };
+    for (std::size_t i = 0; i < list.size(); ++i) {
+        const Declaration& d = list[i];
+        std::string text = d.text;
+        if (picture && (d.name == "background" || d.name == "background-image" || d.name == "background-size" ||
+                        d.name == "background-repeat" || d.name == "background-position")) {
+            background(d.value);
+            continue;
+        }
+        if (d.name == "background-image" && lower(d.value) == "none") {
+            text = "decorator: none";
+        } else if (d.name.starts_with("border") && !d.value.empty()) { // RmlUi's borders are all solid
+            std::string value;
+            for (const std::string& word : split_css(d.value, ' ')) {
+                const std::string w = lower(word);
+                if (w != "solid") {
+                    value += (value.empty() ? "" : " ") + (w == "none" ? "0" : word);
+                }
+            }
+            if (value != d.value) {
+                text = d.name + ": " + value;
+            }
+        }
+        out += text;
+        if (i + 1 < list.size()) {
+            out += ';';
+        }
+    }
+    if (picture) {
+        if (!trim(out).empty() && !trim(out).ends_with(';')) {
+            out += ';';
+        }
+        if (!color.empty()) {
+            out += " background-color: " + color + ";";
+        }
+        if (!file.empty()) {
+            out += " decorator: image(\"" + file + "\" none " + (size.empty() ? repeat : size) + " " +
+                   (across.empty() ? (down.empty() ? "left" : "center") : across) + " " +
+                   (down.empty() ? (across.empty() ? "top" : "center") : down) + ");";
+        }
+    }
+    return out;
+}
+
+std::string translate_css(const std::string& source) {
+    std::string css; // without comments, whose lines stay for the line numbers in messages
+    for (std::size_t i = 0; i < source.size();) {
+        if (const std::size_t literal = skip_literal(source, i); literal != i) {
+            css.append(source, i, literal - i);
+            i = literal;
+        } else if (source.compare(i, 2, "/*") == 0) {
+            const std::size_t end = std::min(source.find("*/", i + 2), source.size());
+            css.append(static_cast<std::size_t>(std::count(source.begin() + static_cast<std::ptrdiff_t>(i),
+                                                           source.begin() + static_cast<std::ptrdiff_t>(end), '\n')),
+                       '\n');
+            i = std::min(end + 2, source.size());
+        } else {
+            css += source[i++];
+        }
+    }
+    std::string out;
+    std::size_t at = 0; // what is before has been written
+    for (std::size_t i = 0; i < css.size();) {
+        if (const std::size_t literal = skip_literal(css, i); literal != i) {
+            i = literal;
+        } else if (css[i] == '{') { // another block may follow inside (@media, @keyframes)
+            out += scale_pixels(std::string_view(css).substr(at, i + 1 - at));
+            at = ++i;
+        } else if (css[i] == '}') {
+            out += translate_declarations(css.substr(at, i - at)) + '}';
+            at = ++i;
+        } else {
+            ++i;
+        }
+    }
+    return out + css.substr(at);
 }
 
 std::string resolve_path(const std::string& from, const std::string& path) {
@@ -274,14 +458,20 @@ PreparedPage prepare_page(const std::string& html, const std::string& path, cons
         }
         if (tag.name == "style" && !tag.close) {
             const std::size_t end = find_close(html, "style", at);
-            (in_head ? out : late) += "<style>" + scale_pixels(html.substr(at, end == std::string::npos ? end : end - at)) + "</style>";
+            (in_head ? out : late) += "<style>" + translate_css(html.substr(at, end == std::string::npos ? end : end - at)) + "</style>";
             Tag close;
             at = end != std::string::npos && read_tag(html, end, close) ? close.end : html.size();
             continue;
         }
         for (Attribute& a : tag.attributes) {
             if (a.name == "style") {
-                a.value = scale_pixels(a.value);
+                for (const auto& [entity, character] :
+                     {std::pair{"&quot;", "\""}, std::pair{"&apos;", "'"}, std::pair{"&#39;", "'"}}) {
+                    for (std::size_t i; (i = a.value.find(entity)) != std::string::npos;) {
+                        a.value.replace(i, std::string_view(entity).size(), character);
+                    }
+                }
+                a.value = translate_declarations(a.value);
             }
         }
         if (tag.name == "link" && !attribute(tag, "type")) {

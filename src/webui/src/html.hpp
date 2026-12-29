@@ -25,8 +25,11 @@ using ReadFile = std::function<std::optional<std::string>(const std::string&)>;
 PreparedPage prepare_page(const std::string& html, const std::string& path, const std::string& model,
                           const ReadFile& read);
 
-// CSS pixels become RmlUi's density-independent ones, so that pages grow with the interface.
-std::string scale_pixels(const std::string& css);
+// CSS as people write it for RmlUi: pixels become its density-independent ones, so that pages grow with
+// the interface; background pictures become its image decorator; borders lose their style. A style
+// sheet, and what stands between the braces of a rule or in style="".
+std::string translate_css(const std::string& css);
+std::string translate_declarations(const std::string& css);
 
 // `path` as written in the file `from`: relative to it, or from the mod's root with "mod:" or "/".
 // Never leaves the root.
