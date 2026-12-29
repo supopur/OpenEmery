@@ -479,7 +479,6 @@ std::size_t MapEdit::add_copies(std::vector<ObjectState> objects, Vec3 offset, c
     const auto taken = [&](const std::string& name) {
         return document_.name_count(name) > 0 || given.contains(vfs::fold_case(name));
     };
-    std::unordered_map<std::uint32_t, std::uint32_t> map_ids; // old -> new
     std::unordered_map<std::uint64_t, std::uint64_t> groups;
     // The copy of the active object is to be the active one.
     const auto active = std::find_if(objects.begin(), objects.end(), [this](const ObjectState& s) {
@@ -490,9 +489,7 @@ std::size_t MapEdit::add_copies(std::vector<ObjectState> objects, Vec3 offset, c
         do {
             s.id = document_.new_element_id();
         } while (document_.slot(s.id));
-        const std::uint32_t fresh = document_.new_map_id();
-        map_ids.emplace(s.object.id, fresh);
-        s.object.id = fresh;
+        s.object.id = document_.new_map_id();
         if (s.group != 0) {
             auto& group = groups[s.group];
             if (group == 0) {
@@ -520,16 +517,6 @@ std::size_t MapEdit::add_copies(std::vector<ObjectState> objects, Vec3 offset, c
             }
             given.insert(vfs::fold_case(s.object.name));
         }
-    }
-    // Attached objects: the copies of those that were copied too; the rest stay with the originals.
-    for (ObjectState& s : objects) {
-        std::vector<std::uint32_t> children;
-        for (const std::uint32_t c : s.object.children) {
-            if (const auto copy = map_ids.find(c); copy != map_ids.end()) {
-                children.push_back(copy->second);
-            }
-        }
-        s.object.children = std::move(children);
     }
     const std::size_t n = objects.size();
     history_.seal();

@@ -9,6 +9,7 @@
 #include "oe/editor/map_files.hpp"
 #include "oe/render/math.hpp"
 #include "oe/server/map_source.hpp"
+#include "oe/vfs/path.hpp"
 #include "oe/render/terrain.hpp"
 #include "oe/render/water.hpp"
 #include "oe/render/texture_decode.hpp"
@@ -580,6 +581,7 @@ void MapView::add_placed() {
         v.mover = object.mover;
         v.world = object.world;
         v.source = document_->map().objects[object.index].prototype;
+        v.children = document_->map().objects[object.index].children;
         v.path = viewer::asset_key(v.source);
         if (object.prototype) {
             auto& known = loaded_prototypes_[v.path];
@@ -664,6 +666,7 @@ void MapView::build(std::size_t slot, std::shared_ptr<const viewer::Prototype> p
         v.world = editor::object_matrix(*p);
     }
     if (v.prototype->status == Status::Ok) {
+        v.children = stored.children;
         const auto hidden = viewer::children_left_off(*v.prototype, stored.kind, stored.children);
         scene_.place(assets_, *v.prototype, v.world, v.mover, &v.parts, &hidden);
     } else { // a box where the map says it is
@@ -728,6 +731,14 @@ void MapView::refresh(std::size_t slot) {
         if (turned) {
             scene_.instances.set_transform(part.id, world * part.offset);
         }
+    }
+    if (v.prototype && v.prototype->status == assets::Prototype::Status::Ok && v.children != stored.children) {
+        v.children = stored.children;
+        const auto off = viewer::children_left_off(*v.prototype, stored.kind, stored.children);
+        for (std::size_t i = 0; i < v.parts.size(); ++i) {
+            v.parts[i].child_on = off.empty() || !off[i];
+        }
+        set_local_box(slot);
     }
     show_parts(v, visible(e));
     if (v.dragged) { // the pick shape follows when it is let go
@@ -1109,6 +1120,39 @@ std::vector<std::string> MapView::prototype_commands(const std::string& path) co
         return {};
     }
     return codec::legacy::unit_prototype(*doc).commands;
+}
+
+std::vector<MapView::OptionalPart> MapView::optional_parts(const std::string& path) {
+    std::vector<OptionalPart> out;
+    const auto p = prototype(path);
+    if (p && p->movable && !p->vehicle && !p->squad_member) {
+        return out;
+    }
+    const auto doc = codec::legacy::read_prototype_tree(
+        [this](const std::string& file) { return loader_.read(file); }, path);
+    const model::PropertyNode* root = doc ? doc->root.child("Prototype") : nullptr;
+    if (!root) {
+        return out;
+    }
+    for (const auto& list : root->children) {
+        if (vfs::fold_case(list.name) != "children") {
+            continue;
+        }
+        for (const auto& child : list.children) {
+            const auto id = child.get_int("ID");
+            const std::string file = child.name == "Child" ? child.get_string("Filename").value_or("") : "";
+            if (file.empty() || !id || *id < 0 || child.get_int("Instantiate").value_or(1) != 0) {
+                continue;
+            }
+            std::string name = child.get_string("Name").value_or("");
+            if (name.empty() || vfs::fold_case(name) == "unnamed") {
+                name = file.substr(file.find_last_of("/\\:") + 1);
+                name = name.substr(0, name.rfind('.'));
+            }
+            out.push_back({static_cast<std::uint32_t>(*id), std::move(name)});
+        }
+    }
+    return out;
 }
 
 bool MapView::show_ghost(const std::string& path) {

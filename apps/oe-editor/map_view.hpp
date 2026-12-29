@@ -152,6 +152,13 @@ class MapView {
     std::shared_ptr<const viewer::Prototype> prototype(const std::string& path);
     // The commands of the prototype's file (what a new object starts with).
     std::vector<std::string> prototype_commands(const std::string& path) const;
+    // The entries of a prototype's Children list that a map switches on (Instantiate 0).
+    struct OptionalPart {
+        std::uint32_t id = 0;
+        std::string name; // the entry's, else its file's
+    };
+    // Empty where the map's list means nothing: persons other than squad members.
+    std::vector<OptionalPart> optional_parts(const std::string& path);
 
     // The frame's parameters for the preview: daylight, lamps, lit lights and weather.
     render::FrameParams frame_params(const Environment& environment, float aspect, std::uint32_t height,
@@ -181,6 +188,7 @@ class MapView {
         std::shared_ptr<const viewer::Prototype> prototype; // null: not loaded, or no model
         std::string path;                                   // the prototype's, "" : not asked for
         std::string source;                                 // and as the map names it
+        std::vector<std::uint32_t> children;                // the map's list the parts were set from
         Aabb local{};
         bool has_local = false, mover = false, dragged = false, lit = false;
         Mat4 world;

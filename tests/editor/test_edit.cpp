@@ -395,11 +395,11 @@ TEST_CASE("editor align and distribute") {
     CHECK(f.history.size() == 2);
 }
 
-TEST_CASE("editor copy and paste: new ids and names, groups and attachments of the copies") {
+TEST_CASE("editor copy and paste: new ids and names, groups of the copies, parts kept") {
     model::Map map = row_of(3);
     map.objects[0].name = "Engine";
     map.objects[1].name = "Engine_2";
-    map.objects[0].children = {map.objects[1].id, map.objects[2].id};
+    map.objects[0].children = {7, 9}; // entries of its prototype's Children list
     Fixture f(map);
     f.select({0, 1});
     REQUIRE(f.edit.group_selected());
@@ -432,10 +432,8 @@ TEST_CASE("editor copy and paste: new ids and names, groups and attachments of t
     CHECK(copies[0].group != 0);
     CHECK(copies[0].group == copies[1].group);
     CHECK(copies[0].group != originals->group);
-    const auto& with_child = copies[0].object.children.empty() ? copies[1] : copies[0];
-    REQUIRE(with_child.object.children.size() == 1); // the one that was copied too
-    const auto& child = &with_child == &copies[0] ? copies[1] : copies[0];
-    CHECK(with_child.object.children[0] == child.object.id);
+    const auto& with_parts = copies[0].object.children.empty() ? copies[1] : copies[0];
+    CHECK(with_parts.object.children == std::vector<std::uint32_t>{7, 9});
     // Their middle at the place pasted to, the lowest on it.
     CHECK((copies[0].object.position.x + copies[1].object.position.x) / 2 == doctest::Approx(1000));
     CHECK(std::min(copies[0].object.position.z, copies[1].object.position.z) == doctest::Approx(30));

@@ -332,6 +332,7 @@ class EditorApp {
     bool euler_active_ = false;
     float turn_edit_ = 0;
     std::unordered_map<std::string, std::vector<std::string>> prototype_commands_; // by folded path
+    std::unordered_map<std::string, std::vector<MapView::OptionalPart>> optional_parts_;
     std::uint64_t outliner_revision_ = 0;
     std::unique_ptr<editor::Project> next_project_; // becomes the workspace's at the next frame
     bool switch_pending_ = false;

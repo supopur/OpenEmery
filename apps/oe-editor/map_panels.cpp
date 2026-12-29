@@ -502,6 +502,73 @@ void EditorApp::object_fields(editor::MapDocument& document, ElementId primary, 
         ui_mark("inspector.Path");
     }
 
+    // Optional parts, where all selected are of one prototype.
+    const std::string shared = vfs::fold_case(document.map_object(primary)->prototype);
+    const bool alike = std::all_of(all.begin(), all.end(), [&](ElementId id) {
+        const model::MapObject* o = document.map_object(id);
+        return o && vfs::fold_case(o->prototype) == shared;
+    });
+    if (alike) {
+        auto parts = optional_parts_.find(shared);
+        if (parts == optional_parts_.end()) {
+            parts = optional_parts_
+                        .emplace(shared, view_->optional_parts(document.map_object(primary)->prototype))
+                        .first;
+        }
+        if (!parts->second.empty() && section("Parts")) {
+            const auto set = [&](std::span<const MapView::OptionalPart> changed, bool on, const std::string& label) {
+                edit.set_objects(
+                    all,
+                    [&](model::MapObject& o) {
+                        for (const MapView::OptionalPart& part : changed) {
+                            const auto at = std::find(o.children.begin(), o.children.end(), part.id);
+                            if (on && at == o.children.end()) {
+                                o.children.push_back(part.id);
+                            } else if (!on && at != o.children.end()) {
+                                o.children.erase(at);
+                            }
+                        }
+                    },
+                    label);
+            };
+            if (ImGui::SmallButton("All")) {
+                set(parts->second, true, "Show all parts");
+            }
+            tip("Show all");
+            ImGui::SameLine();
+            if (ImGui::SmallButton("None")) {
+                set(parts->second, false, "Hide all parts");
+            }
+            tip("Hide all");
+            // A house lists hundreds: scrolled, and only the rows in sight drawn.
+            const float row = ImGui::GetFrameHeightWithSpacing();
+            const float height = row * std::min(static_cast<float>(parts->second.size()), 10.0f);
+            if (ImGui::BeginChild("parts", {0, height})) {
+                ImGuiListClipper clipper;
+                clipper.Begin(static_cast<int>(parts->second.size()), row);
+                while (clipper.Step()) {
+                    for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i) {
+                        const MapView::OptionalPart& part = parts->second[static_cast<std::size_t>(i)];
+                        std::size_t on = 0;
+                        for (const ElementId id : all) {
+                            const model::MapObject* o = document.map_object(id);
+                            on += o && std::find(o->children.begin(), o->children.end(), part.id) != o->children.end();
+                        }
+                        int state = (on > 0 ? 1 : 0) | (on == all.size() ? 2 : 0); // 1 alone: mixed
+                        ImGui::PushID(i);
+                        if (ImGui::CheckboxFlags(part.name.c_str(), &state, 3)) {
+                            const bool show = state == 3;
+                            set({&part, 1}, show, (show ? "Show " : "Hide ") + part.name);
+                        }
+                        ui_mark("inspector.part." + part.name);
+                        ImGui::PopID();
+                    }
+                }
+            }
+            ImGui::EndChild();
+        }
+    }
+
     // Commands: the prototype's unless the map says otherwise. Added and removed for all selected.
     const std::string key = vfs::fold_case(document.map_object(primary)->prototype);
     auto defaults = prototype_commands_.find(key);

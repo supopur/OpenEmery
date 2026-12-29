@@ -851,7 +851,7 @@ std::vector<MapProperty> MapDocument::properties(ElementId id) const {
         }
         add("Commands", commands);
         if (!o.children.empty()) {
-            add("Attached", std::to_string(o.children.size()) + " objects");
+            add("Parts on", std::to_string(o.children.size()));
         }
         if (o.kind == model::MapObjectKind::Person) {
             if (const auto traits = codec::legacy::person_traits(o)) {

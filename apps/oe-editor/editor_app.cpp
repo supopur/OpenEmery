@@ -194,6 +194,7 @@ void EditorApp::load_view() {
     outliner_shows_ = {};
     text_field_ = 0;
     prototype_commands_.clear();
+    optional_parts_.clear();
     outliner_open_.fill(false);
     if (view_path_.empty()) {
         return;
