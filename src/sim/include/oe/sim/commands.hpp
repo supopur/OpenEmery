@@ -63,15 +63,24 @@ template <typename... Ts> struct ListInfo<TypeList<Ts...>> {
     }
 };
 
-template <std::size_t I, typename L> struct TypeAt;
-template <std::size_t I, typename T, typename... Ts> struct TypeAt<I, TypeList<T, Ts...>> : TypeAt<I - 1, TypeList<Ts...>> {};
-template <typename T, typename... Ts> struct TypeAt<0, TypeList<T, Ts...>> { using type = T; };
+// Flat on purpose: a recursive lookup names a shorter list at every step, and with this many commands
+// MSVC ran out of memory (C1060).
+template <std::size_t I, typename T> struct Numbered { using type = T; };
+template <typename Numbers, typename... Ts> struct NumberedList;
+template <std::size_t... I, typename... Ts>
+struct NumberedList<std::index_sequence<I...>, Ts...> : Numbered<I, Ts>... {};
+template <std::size_t I, typename T> Numbered<I, T> numbered(const Numbered<I, T>&);
+template <typename L> struct Numbering;
+template <typename... Ts> struct Numbering<TypeList<Ts...>> {
+    using type = NumberedList<std::make_index_sequence<sizeof...(Ts)>, Ts...>;
+};
 
 template <typename L> inline constexpr std::size_t list_size = ListInfo<L>::size;
 template <typename L> inline constexpr std::size_t max_size = ListInfo<L>::max_size;
 template <typename L> inline constexpr std::size_t max_align = ListInfo<L>::max_align;
 template <typename T, typename L> inline constexpr std::size_t index_of = ListInfo<L>::template index_of<T>();
-template <std::size_t I, typename L> using type_at = typename TypeAt<I, L>::type;
+template <std::size_t I, typename L>
+using type_at = typename decltype(numbered<I>(std::declval<const typename Numbering<L>::type&>()))::type;
 
 } // namespace detail
 

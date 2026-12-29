@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(OpenEmery VERSION 0.1.2 LANGUAGES C CXX)
+project(OpenEmery VERSION 0.1.3 LANGUAGES C CXX)
 
 # Reuse object files across builds and git worktrees when ccache is installed (set
 # OE_USE_CCACHE=OFF to opt out). Worktrees share hits if ccache's base_dir is the repository

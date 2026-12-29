@@ -89,7 +89,12 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          cmake --build --preset check --target ${{ matrix.target }} oe-tool oe_tests -- -k 0 2>&1 | tee build.log
+          build() {
+            cmake --build --preset check --target ${{ matrix.target }} oe-tool oe_tests "$@" -- -k 0 2>&1 | tee build.log
+          }
+          # Large files compiled side by side can use up the runner's memory (MSVC C1060). What failed is
+          # tried once more, one at a time; a real error fails again at once.
+          build --parallel 4 || build --parallel 1
 
       - name: Annotate compiler errors
         if: failure()

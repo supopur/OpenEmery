@@ -83,7 +83,7 @@ Run all build commands in the **x64 Native Tools Command Prompt for VS 2022**.
 
 If several files fail with MSVC `C1060` (out of heap space), retry the same
 `cmake --build` command with `--parallel 3` to limit memory use. Ninja reuses
-the object files that compiled successfully.
+the object files that compiled successfully. The tagged builds do this by themselves.
 
 #### Internet multiplayer
 
