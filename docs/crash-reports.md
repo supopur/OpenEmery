@@ -1,0 +1,96 @@
+# Crash reports
+
+When `oe-game` or `oe-editor` crashes, a window opens at once: **OpenEmery Bug Squasher**. It says what
+happened, asks what the player was doing, and restarts the program. The report is a text file. Nothing is
+sent anywhere; sending to our own server, reports of script errors and a bug report from inside the game
+are later steps (D-190).
+
+## How it works
+
+| Part | What it does |
+|---|---|
+| `src/crash` (`oe::crash`) | in the game: writes what it is doing into the session record and catches the crash. In the window's program: reads the record, makes and saves the report |
+| `apps/oe-bugsquasher` | the window; a program of its own, because a crashed program cannot be trusted to draw one |
+| `src/render` `soft_ui.hpp` | draws the interface without a GPU: the graphics driver may be what crashed |
+| `src/drivers` `soft_window.hpp` | the window itself, clipboard, opening a folder, starting a program |
+
+1. `crash::install` makes `crashes/session-<pid>.bin`, a fixed structure mapped into memory (`record.hpp`),
+   and starts `oe-bugsquasher --watch <record>`. It sleeps until the game ends.
+2. While the game runs, `crash::context("Map", ...)` and `crash::note(line)` write into the record. It is
+   shared memory, so it survives the crash.
+3. A crash writes the reason, the call stack and the running scripts. On macOS and Linux a signal handler
+   does that inside the game; on Windows the watching program reads the stack from outside and also
+   writes a minidump.
+4. The watching program saves the report, then opens the window. A normal end removes the record.
+5. If the window could not open, the next start of the program opens it for the record that was left.
+
+The window stays on top until its first click or key: macOS does not let a program that just appeared
+come to the front by itself.
+
+`oe-game --render`, `--screenshot` and `--help` and a hidden editor report nothing.
+
+## Files
+
+In the preference folder of the program (`%APPDATA%\OpenEmery\oe-game`,
+`~/Library/Application Support/OpenEmery/oe-game`, `~/.local/share/OpenEmery/oe-game`; the editor's is `oe-editor`):
+
+| File | Content |
+|---|---|
+| `crashes/crash-<time>.txt` | a report; the last 20 are kept |
+| `crashes/crash-<time>.dmp` | Windows: the minidump of the same crash |
+| `crashes/session-<pid>.bin` | the record of a running program, or of a crash whose window is open |
+| `OpenEmery.log` | the game's log. On macOS and Linux only when it was not started from a terminal |
+| `OpenEmery.1.log` ... `.5.log` | logs of the last starts, 1 is the newest |
+
+A report holds the version and commit, time, reason, mod, map, graphics driver, system, processor, memory,
+running script functions, call stack, last log lines and the player's own words. The home folder, user name,
+computer name and IPv4 addresses are replaced (`crash::scrub`). **A minidump is not cleaned**: it holds
+memory of the program and may contain names and paths, so it never leaves the computer by itself.
+
+## In code
+
+- State worth seeing in a report: `crash::context(key, value)`; an empty value removes it.
+- A new thread that runs scripts or deep recursion: `crash::prepare_thread()` first, or a stack overflow
+  on it is not caught on macOS and Linux.
+- What runs inside the signal handler must not allocate or lock (`capture_posix.cpp`).
+
+## Symbols
+
+A frame is `<module>+<offset>`, with a function name where the program still has one. The offset becomes a line only with
+the symbols of that very build:
+
+- `packaging/macos/dmg.py` puts them into `out/macos/<image name>-symbols`. **Keep that folder** with every image given to players.
+- Tagged builds upload `symbols-Windows` and `symbols-Linux`. GitHub deletes artifacts after a while: download them for a release.
+- Other Release builds: configure with `-DOE_RELEASE_SYMBOLS=ON`.
+
+```bash
+atos -o oe-game.dSYM/Contents/Resources/DWARF/oe-game -offset 0xab1d20
+llvm-symbolizer --obj=oe-game.debug --relative-address 0xab1d20
+```
+
+## The window
+
+It follows the installer: the title on Front, the warning tape, the page on Panel, the main action in
+yellow at the bottom right (`page.cpp`). It is drawn with `oe::ui::modern::Kit`; fonts and icons are inside the program.
+Esc goes back from the report and closes the window from the first page.
+
+## Checking
+
+`OE_CRASH_TEST=memory|stack|abort|exception|thread` crashes the game or editor in that way right after its
+start (`thread` is a stack overflow on another thread):
+
+```bash
+OE_CRASH_TEST=memory ./build/check/apps/oe-game/oe-game
+```
+
+`oe-bugsquasher --screenshot out.png <record> [--details] [--large]` writes a page as a picture. Tests: `oe_tests_crash`.
+
+State on 2026-12-29: all five kinds, a normal end, the game and the editor were checked on macOS. **The Windows
+and Linux code has not been compiled or run yet.**
+
+## Limits
+
+- A program that is killed (`SIGKILL`, Force Quit, out of memory on Linux) looks like a normal end on macOS and Linux and
+  gives no report. Neither does one that hangs.
+- The macOS call stack follows frame pointers; a library built without them shortens it.
+- `oe-viewer`, `oe-sim` and `oe-tool` do not use it.

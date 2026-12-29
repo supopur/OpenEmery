@@ -4,7 +4,6 @@
 //
 // The last mod dir is the open mod (a project, or a legacy mod folder to look through).
 
-#include "crash_log.hpp"
 #include "editor_app.hpp"
 #include "log.hpp"
 #include "ui_script.hpp"
@@ -46,7 +45,7 @@ A model or prototype path (including .oeproto.toml) is shown in the viewport.
 
 options:
   --size <w>x<h>         window size (default: as last closed)
-  --config-dir <dir>     keep the layout, preferences and crash log there, not in the user's folder
+  --config-dir <dir>     keep the layout, preferences and crash reports there, not in the user's folder
   --frames <n>           quit after n frames
   --hidden               show no window; keeps nothing unless --config-dir is given
   --test-document <file> open (or start) a test document: a list of markers, to try editing, undo
@@ -499,7 +498,12 @@ int main(int argc, char** argv) {
     }
     editor::Preferences preferences;
     if (!config.empty()) {
-        editor_app::install_crash_log(config / "crash.log");
+        if (!opt.hidden) {
+            crash::install({.name = "OpenEmery Editor",
+                            .folder = config / "crashes",
+                            .log = {},
+                            .arguments = {argv, argv + argc}});
+        }
         preferences = editor::load_preferences(config / "preferences.ini");
     }
 
@@ -593,6 +597,7 @@ int main(int argc, char** argv) {
         app.restore_session();
     }
     app.start();
+    crash::test_point();
     if (restore) {
         app.restore_view();
     }

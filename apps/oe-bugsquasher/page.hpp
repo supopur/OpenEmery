@@ -1,0 +1,44 @@
+#pragma once
+// What the window shows, after the installer's design (docs/crash-reports.md "The window").
+
+#include "assets.hpp"
+#include "oe/crash/report.hpp"
+#include "oe/ui/modern/kit.hpp"
+
+#include <string>
+#include <vector>
+
+namespace oe::bugsquasher {
+
+inline constexpr int kWidth = 860, kHeight = 504; // layout units, without the title bar
+
+enum class Action : std::uint8_t { None, Close, Restart, Copy, Folder };
+
+class Page {
+  public:
+    Page(crash::Report& report, Assets& assets) : report_(report), assets_(assets) {}
+    // Between the kit's begin and end.
+    Action draw(ui::modern::Kit& kit);
+    void show_report(bool on);
+    void copied(double now) { copied_until_ = now + 2; }
+    void failed(std::string message) { message_ = std::move(message); }
+
+  private:
+    Action summary(ui::modern::Kit& kit);
+    Action details(ui::modern::Kit& kit);
+    void tape(ui::modern::Kit& kit, float y);
+
+    crash::Report& report_;
+    Assets& assets_;
+    bool details_ = false;
+    std::vector<std::string> lines_; // of the report, while it is shown
+    double copied_until_ = 0;
+    std::string message_;
+    std::uint32_t tape_ = 0;
+    int tape_width_ = 0;
+};
+
+// Makes the kit's layout units those of this window.
+void begin(ui::modern::Kit& kit, Assets& assets, const ui::modern::Input& input, int width, int height, double time);
+
+} // namespace oe::bugsquasher

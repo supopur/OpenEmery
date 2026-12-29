@@ -55,6 +55,13 @@ oe_add_tests(core
     core/test_parallel.cpp
 )
 
+oe_add_tests(crash
+  LIBS oe::crash
+  SOURCES
+    crash/test_report.cpp
+)
+target_include_directories(oe_tests_crash PRIVATE "${PROJECT_SOURCE_DIR}/src/crash/src")
+
 oe_add_tests(vfs
   LIBS oe::vfs ZLIB::ZLIB
   SOURCES
@@ -135,6 +142,7 @@ oe_add_tests(image
 oe_add_tests(render
   LIBS oe::render oe::codec oe::vfs
   SOURCES
+    render/test_soft_ui.cpp
     render/test_render_math.cpp
     render/test_camera.cpp
     render/test_model_streaming.cpp

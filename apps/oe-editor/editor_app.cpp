@@ -201,6 +201,8 @@ void EditorApp::load_view() {
     }
     camera_pending_ = remember_ && !preferences_.camera(view_path_).empty();
     Result<void> r;
+    crash::context(view_is_map_ ? "Map" : "Asset", view_path_);
+    crash::context(view_is_map_ ? "Asset" : "Map", "");
     if (view_is_map_ && editor::is_native_map(view_path_)) {
         const std::filesystem::path folder = native_map_folder(view_path_);
         if (folder.empty()) {

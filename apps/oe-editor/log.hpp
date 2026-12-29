@@ -1,7 +1,7 @@
 #pragma once
 // What the Log panel shows; also written to stderr and remembered for a crash report.
 
-#include "crash_log.hpp"
+#include "oe/crash/crash.hpp"
 
 #include <cstdio>
 #include <string>
@@ -20,7 +20,7 @@ class Log {
     // Only for the panel: details nobody has to act on now.
     void note(std::string line) {
         std::fprintf(stderr, "%s\n", line.c_str());
-        crash_log_note(line);
+        crash::note(line);
         lines_.push_back(std::move(line));
     }
     const std::vector<std::string>& lines() const { return lines_; }

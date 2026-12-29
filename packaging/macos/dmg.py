@@ -3,7 +3,7 @@
     python3 -I packaging/macos/dmg.py                      build with the macos-release preset, then package
     python3 -I packaging/macos/dmg.py <build directory>    package a finished OE_MACOS_PREVIEW Release build
 
-The disk image and its checksum go into out/macos/. layout.py makes the look of its window.
+The disk image, its checksum and the symbols for crash reports (keep them) go into out/macos/. layout.py makes the look of its window.
 """
 import hashlib
 import plistlib
@@ -30,7 +30,7 @@ def run(*args, cwd=ROOT):
     subprocess.run(args, cwd=cwd, check=True)
 
 
-def executable(source, dest):
+def executable(source, dest, symbols=None):
     if output("lipo", "-archs", source) != "arm64":
         sys.exit(f"Expected arm64 binary at {source}")
     for line in output("otool", "-L", source).splitlines()[1:]:
@@ -38,11 +38,13 @@ def executable(source, dest):
             sys.exit(f"Unbundled dependency in {source}: {line}")
     shutil.copyfile(source, dest)
     dest.chmod(0o755)
+    if symbols:  # for crash reports
+        run("dsymutil", source, "-o", symbols / (source.name + ".dSYM"))
     run("strip", "-x", dest)
     run("codesign", "--force", "--sign", "-", dest)
 
 
-def bundle(stage, build, version, revision, editor=False):
+def bundle(stage, build, symbols, version, revision, editor=False):
     name = "OpenEmery Editor" if editor else "OpenEmery"
     binary = "oe-editor" if editor else "oe-game"
     icon = name.replace(" ", "") + ".icns"
@@ -59,7 +61,8 @@ def bundle(stage, build, version, revision, editor=False):
                 CFBundleShortVersionString=version, LSMinimumSystemVersion="26.0",
                 NSHighResolutionCapable=True, OpenEmeryRevision=revision)
     folder = build / "apps" / binary
-    executable(folder / binary, mac / binary)
+    executable(folder / binary, mac / binary, symbols)
+    executable(build / "apps/oe-bugsquasher/oe-bugsquasher", mac / "oe-bugsquasher", symbols)
     if not editor:
         info["NSBonjourServices"] = ["_openemery._tcp"]
         info["NSLocalNetworkUsageDescription"] = "Find and join OpenEmery games on your network."
@@ -128,11 +131,14 @@ def main(build=None):
     out = ROOT / "out/macos"
     out.mkdir(parents=True, exist_ok=True)
     dmg = out / f"OpenEmery-{version}-{commit[:7]}{dirty}-macOS-arm64.dmg"
+    symbols = out / (dmg.stem + "-symbols")
+    shutil.rmtree(symbols, ignore_errors=True)
+    symbols.mkdir()
     with tempfile.TemporaryDirectory(dir=build) as temp:
         stage = Path(temp) / "volume"
         stage.mkdir()
         for editor in (False, True):
-            bundle(stage, build, version, revision, editor)
+            bundle(stage, build, symbols, version, revision, editor)
         extras = stage / "Extras"
         extras.mkdir()
         notices(extras, build, cache)

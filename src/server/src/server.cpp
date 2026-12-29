@@ -4,10 +4,12 @@
 #include "session.hpp"
 
 #include "oe/core/text.hpp"
+#include "oe/crash/crash.hpp"
 #include "oe/model/vehicle_type.hpp"
 #include "oe/net/protocol.hpp"
 #include "oe/script/legacy_command_dispatch.hpp"
 #include "oe/script/legacy_dispatch.hpp"
+#include "oe/script/script_report.hpp"
 #include "oe/sim/vec.hpp"
 
 #include <algorithm>
@@ -1496,6 +1498,8 @@ struct GameServer::Impl {
     // late is not followed by a burst to catch up (the clients play the ticks out at an even
     // pace, so a burst would only bunch their arrivals); game time is lost instead.
     void run() {
+        crash::prepare_thread();
+        crash::set_script_stack(script::running_functions);
         // MSVC keeps rand()'s state per thread; scripts run on this one from here on.
         std::srand(session->random_seed ^ 0x5EEDu);
         auto next = Clock::now();

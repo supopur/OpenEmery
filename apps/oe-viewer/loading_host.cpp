@@ -1,5 +1,7 @@
 #include "loading_host.hpp"
 
+#include "oe/crash/crash.hpp"
+
 #include <atomic>
 
 #ifdef _WIN32
@@ -25,6 +27,7 @@ struct Work {
     const std::function<void()>& job;
     std::atomic<bool> done{false};
     void run() {
+        crash::prepare_thread();
         job();
         done = true;
     }

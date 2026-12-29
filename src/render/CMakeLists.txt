@@ -32,6 +32,7 @@ add_library(oe_render
   src/crash_debris.cpp
   src/loose_wheel.cpp
   src/ui.cpp
+  src/soft_ui.cpp
   src/lights.cpp
   src/beacons.cpp
   src/emergency_shadows.cpp

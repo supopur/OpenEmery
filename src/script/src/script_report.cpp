@@ -261,6 +261,10 @@ void report_partial(std::string_view what) {
     }
 }
 
+void running_functions(char* out, int size) {
+    G__oe_script_stack(out, size);
+}
+
 void finish_report() {
     if (g_calls.file) {
         write_repeats();

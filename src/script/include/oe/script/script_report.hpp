@@ -23,6 +23,8 @@ void report_partial(std::string_view what);
 // pattern: a call from a new place, its first few different arguments, or a rare one coming back
 // after 10 s. With `all`, every call, one repeated at once counted on its line.
 void start_call_log(const std::string& path, bool all);
+// The script functions running now, outermost first: "A > C::B". Usable from a crash handler.
+void running_functions(char* out, int size);
 // Appends the counts and closes the files.
 void finish_report();
 

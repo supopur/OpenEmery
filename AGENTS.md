@@ -74,6 +74,7 @@ original game.
 | [docs/fire-research.md](docs/fire-research.md) | Real-world fire research with sources, the fire model, balance values and calibration targets |
 | [docs/fire-visual-plan.md](docs/fire-visual-plan.md) | How burning buildings and vehicles should look (reference photos) and what of it is built |
 | [docs/graphics-plan.md](docs/graphics-plan.md) | Graphics plan (2026-12-17): MSAA + SMAA without TAA, weather (rain, storm, snow overlay, OEWeather), lit windows at night, SSR, probe bounce light, quality tiers and per-effect settings; stages for sessions |
+| [docs/crash-reports.md](docs/crash-reports.md) | Crash reports and the window after a crash (`oe-bugsquasher`, D-190): how it works, files, symbols, `OE_CRASH_TEST`, limits |
 | [docs/shadows.md](docs/shadows.md) | Sun shadows: run-time static cache plus dynamic layer (D-016) |
 | [docs/debug-hud.md](docs/debug-hud.md) | Debug HUD (Dear ImGui, F12 in oe-viewer): architecture, panel rules, which panels exist (D-086) |
 | [docs/sim.md](docs/sim.md) | Simulation: world, commands, ticks, road graph and walk grid, costs, navmesh plan |
@@ -149,6 +150,7 @@ Self-test: `python3 -I tests/tools/test_rename_commands.py`.
 | `src/codec/video/` | MPEG-1 videos (`.mpg`): pictures through pl_mpeg, sound through minimp3, `MpegPlayer` decodes ahead on a worker (D-137, [docs/formats/mpeg.md](docs/formats/mpeg.md)) |
 | `src/codec/native/` | Our own text formats: TOML read and the canonical writer (D-097), light sidecars, mods' `oeconfig.toml`, native maps ([docs/formats/native-map.md](docs/formats/native-map.md)) |
 | `src/assets/` | `AssetLoader` and `GpuAssets`: models, prototypes and textures from the VFS to the GPU; used by the viewer and the editor |
+| `src/crash/` | `oe::crash`: the session record, catching crashes per platform, the report and hiding personal data. `crash::context` and `crash::note` say what the program is doing |
 | `src/audio/` | Sound without a device: the mixer (voices, priorities, positional sound, Doppler, streaming), `SoundLibrary`, map ambience areas (D-020), fire sounds (D-075), combat sounds (shots, impacts, fists) |
 | `src/codec/audio/` | WAV and Ogg Vorbis ⇄ `model::SoundClip` / `SoundStream` (not legacy formats) |
 | `src/render/` | Rendering without a GPU: meshes for drawing, instance set and culling, animation and skinning, terrain, cameras, lights, fire particles (D-071), combat effects (blood, bullet holes, muzzle flashes; docs/presentation.md "Combat") |
@@ -163,7 +165,7 @@ Self-test: `python3 -I tests/tools/test_rename_commands.py`.
 | `src/script/` | Legacy script host (`LegacyScriptHost::set_simulation(sim::Simulation*)`): CINT, script preprocessing, the legacy API + `OEFire`, command scripts by name without case and their settings (`find_command`, `legacy_commands.hpp`). `generated/` is written by `tools/gen_legacy_bindings.py` (do not edit); real API implementations in `src/api/`, listed in `legacy_api_implemented.txt` |
 | `third_party/cint/` | CINT 5.18, vendored and patched; its README lists every change. Only `src/script` includes it. **Changing CINT is welcome**: when it is the problem (speed, a bug, a dialect gap), fix it there instead of working around it, and add the change to its README |
 | `data/engine/` | The engine's own CC0 data (thunder recordings, ...), looked up after the game's and mods' files so a mod can replace them (D-123, [data/engine/README.md](data/engine/README.md)) |
-| `apps/` | Executables (`oe-tool`, `oe-viewer`, `oe-editor`, `oe-sound`, `oe-sim` now; `openemery`, `oe-server` later) |
+| `apps/` | Executables (`oe-tool`, `oe-viewer`, `oe-editor`, `oe-sound`, `oe-sim`, `oe-bugsquasher` now; `openemery`, `oe-server` later) |
 | `tests/` | Unit tests (doctest), one folder per module |
 | `spikes/` | Throwaway experiments that settled a decision; not part of the build |
 
@@ -194,7 +196,7 @@ A full debug build with all tests takes many GB and minutes.
   ctest --preset check -L sim                             # only the sim tests
   ```
   Each folder `tests/<module>/` is a program `oe_tests_<module>` and a CTest label `<module>`:
-  `core`, `vfs`, `model`, `codec`, `image`, `render`, `audio`, `script`, `sim`, `ui`, `webui`, `net`,
+  `core`, `crash`, `vfs`, `model`, `codec`, `image`, `render`, `audio`, `script`, `sim`, `ui`, `webui`, `net`,
   `server`, `editor`, `roads`, and `drivers` (built with the viewer). The label `tools` runs the Python
 tool tests (`tests/tools/`, needs Python 3; the shader one also glslang and spirv-cross). Several at once:
   `--target oe_tests_sim oe_tests_script` and

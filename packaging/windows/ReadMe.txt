@@ -44,8 +44,10 @@ Allow OpenEmery on your trusted private network if Windows asks. There is
 no password. Anyone who can reach the game port can try to join. Keep it
 off the public internet. The original game's multiplayer is incompatible.
 
-If you hit a problem, note the map, mod, steps and what happened. Before
-relaunching, review %APPDATA%\OpenEmery\oe-game\OpenEmery.log for details.
+If you hit a problem, note the map, mod, steps and what happened. After a
+crash a window shows a report. Reports are in the crashes folder of
+%APPDATA%\OpenEmery\oe-game, beside OpenEmery.log and the logs of the
+last starts. Nothing is sent.
 Keep %APPDATA%\OpenEmery\lan\identity.pem private.
 
 Uninstall OpenEmery through Windows Settings > Apps. Your game, mods,

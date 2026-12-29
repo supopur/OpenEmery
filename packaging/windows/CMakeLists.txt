@@ -10,6 +10,7 @@ function(preview_app target description)
 endfunction()
 
 preview_app(oe-game "OpenEmery")
+preview_app(oe-bugsquasher "OpenEmery Bug Squasher")
 if(TARGET oe-editor)
   preview_app(oe-editor "OpenEmery Editor")
   # Keep the console for developer builds of the editor only.
@@ -64,6 +65,7 @@ file(GLOB shader_sources CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/src/drivers/sh
 add_custom_target(oe-windows-installer
   COMMAND "${OE_MAKENSIS}" /V2 /WX "/DOUTPUT=$<SHELL_PATH:${installer}>"
           "/DGAME=$<SHELL_PATH:$<TARGET_FILE:oe-game>>" "/DNOTICES=$<SHELL_PATH:${notices}>"
+          "/DSQUASHER=$<SHELL_PATH:$<TARGET_FILE:oe-bugsquasher>>"
           "/DENGINE=$<SHELL_PATH:${PROJECT_SOURCE_DIR}/data/engine>"
           "/DSHADERS=$<SHELL_PATH:${PROJECT_SOURCE_DIR}/src/drivers/shaders>"
           "/DMODTOOLS=$<SHELL_PATH:${PROJECT_SOURCE_DIR}/tools>"

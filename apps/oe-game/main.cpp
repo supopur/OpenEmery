@@ -6,6 +6,7 @@
 #include "oe/codec/legacy/ui.hpp"
 #include "oe/codec/native/mod_info.hpp"
 #include "oe/codec/native/toml.hpp"
+#include "oe/crash/crash.hpp"
 #include "oe/server/mod_config.hpp"
 #include "oe/vfs/container.hpp"
 #include "oe/vfs/pack.hpp"
@@ -20,6 +21,10 @@
 
 #ifdef OE_WINDOWS_PREVIEW
 #include "installed_game.hpp"
+#endif
+#ifndef _WIN32
+#include <sys/stat.h>
+#include <unistd.h>
 #endif
 
 namespace oe::game {
@@ -255,6 +260,7 @@ bool Game::mount(std::size_t index) {
                                         [](const auto& s) { std::fprintf(stderr, "%s\n", s.c_str()); });
     files = std::move(next);
     active = index;
+    crash::context("Mod", index ? mods[index].info.name + " " + mods[index].info.version : std::string());
     page = Page::Home;
     message.clear();
     return true;
@@ -297,6 +303,27 @@ int render_picture(int argc, char** argv) {
     return viewer::run(arguments, session);
 }
 
+// Started from Explorer, the Finder or a menu, stderr goes nowhere: then it gets a log file beside the
+// preferences. The logs of the last starts are kept.
+fs::path open_log(const fs::path& folder) {
+    const auto log = folder / "OpenEmery.log";
+#ifdef _WIN32
+    crash::rotate_log(log);
+    const bool opened = _wfreopen(log.c_str(), L"w", stderr) != nullptr;
+#else
+    struct stat out{}, nowhere{};
+    if (fstat(STDERR_FILENO, &out) == 0 &&
+        (stat("/dev/null", &nowhere) != 0 || !S_ISCHR(out.st_mode) || out.st_rdev != nowhere.st_rdev))
+        return {};
+    crash::rotate_log(log);
+    const bool opened = std::freopen(log.c_str(), "w", stderr) != nullptr;
+#endif
+    if (!opened)
+        return {};
+    std::setvbuf(stderr, nullptr, _IONBF, 0);
+    return log;
+}
+
 int start(int argc, char** argv) {
     if (argc > 2 && std::string_view(argv[1]) == "--render")
         return render_picture(argc, argv);
@@ -306,14 +333,6 @@ int start(int argc, char** argv) {
     if (game.program.has_parent_path())
         game.program = fs::absolute(game.program, program_error);
     game.load_preferences();
-#ifdef _WIN32
-    // Explorer launches the game without a console. Keep one log beside the preferences.
-    if (!game.file.empty()) {
-        const auto log = game.file.parent_path() / "OpenEmery.log";
-        if (_wfreopen(log.c_str(), L"w", stderr))
-            std::setvbuf(stderr, nullptr, _IONBF, 0);
-    }
-#endif
     std::string page_arg;
     std::vector<std::string> positional;
     for (int i = 1; i < argc; ++i) {
@@ -331,6 +350,13 @@ int start(int argc, char** argv) {
         } else {
             positional.emplace_back(a);
         }
+    }
+    if (!game.file.empty() && game.screenshot.empty()) {
+        const auto folder = game.file.parent_path();
+        crash::install({.name = "OpenEmery",
+                        .folder = folder / "crashes",
+                        .log = open_log(folder),
+                        .arguments = {argv, argv + argc}});
     }
     if (!positional.empty())
         game.base = path_of(positional[0]);
@@ -410,6 +436,7 @@ int start(int argc, char** argv) {
     if (game.prefs.fullscreen)
         drivers::configure_window(**window, true, 0, 0);
     Frontend frontend(game);
+    crash::test_point();
     while (!game.quit) {
         {
             drivers::RendererConfig config;
@@ -429,6 +456,7 @@ int start(int argc, char** argv) {
         }
         if (game.quit || game.launch.empty())
             continue;
+        crash::context("Map", game.launch.back());
         viewer::Session session;
         game.report = {};
         if (game.page == Page::Briefing) {
@@ -474,6 +502,7 @@ int start(int argc, char** argv) {
             game.message = session.error.empty() ? "Could not start. Check the game folder and settings."
                                                  : session.error;
         }
+        crash::context("Map", "");
         game.internet.drain = {}; // stop reading before the helper is destroyed
         game.internet = {};
         game.quit = game.quit || session.quit;

@@ -177,6 +177,7 @@ Section "OpenEmery"
   SetRegView 64
   SetOutPath "$INSTDIR"
   File "/oname=oe-game.exe" "${GAME}"
+  File "/oname=oe-bugsquasher.exe" "${SQUASHER}"
 !ifdef EDITOR
   ${If} $InstallEditor == ${BST_CHECKED}
     File "/oname=oe-editor.exe" "${EDITOR}"
@@ -234,6 +235,7 @@ Section "Uninstall"
     Abort
   Delete "$SMPROGRAMS\OpenEmery.lnk"
   Delete "$INSTDIR\oe-online.exe"
+  Delete "$INSTDIR\oe-bugsquasher.exe"
   Delete "$INSTDIR\OnlineNotices.txt"
   Delete "$INSTDIR\ReadMe.txt"
   Delete "$INSTDIR\LICENSE.txt"

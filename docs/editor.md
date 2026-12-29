@@ -40,7 +40,7 @@ the asset browser shows the last remembered game, or nothing on the first start.
 | Option | Effect |
 |---|---|
 | `--size <w>x<h>` | window size (default: as last closed, at first 1600x900) |
-| `--config-dir <dir>` | keep layout, preferences and crash log there instead of the user's folder |
+| `--config-dir <dir>` | keep layout, preferences and crash reports there instead of the user's folder |
 | `--frames <n>` | quit after n frames |
 | `--hidden` | no window; draws offscreen and remembers nothing unless `--config-dir` is given |
 | `--screenshot <png>` | `--hidden`, then save the whole window after the frames (default 5) once the viewport's shadows are complete |
@@ -998,7 +998,7 @@ on Linux `~/.local/share/OpenEmery/oe-editor/`):
 | `layout.ini` | Dear ImGui's window positions and docking; written every few seconds and at exit |
 | `preferences.ini` | window size, which panels are shown, the game folder, recent mods, the last session (above); `key = value` lines (a `writable_legacy_mod` line of an older editor is ignored) |
 | `cache/` | asset index and thumbnails of the base game and of legacy mods |
-| `crash.log` | after a crash: what happened, the last log lines and, on macOS and Linux, the call stack |
+| `crashes/` | reports of crashes ([crash-reports.md](crash-reports.md)) |
 
 A damaged preferences file gives defaults; delete `layout.ini` (or Reset layout) for the default
 docking.
@@ -1034,7 +1034,6 @@ water, bloom, fog light, wet roads of the viewport); a `--hidden` or `--config-d
 | `apps/oe-editor/new_prototype_dialog.{hpp,cpp}` | the "New prototype" window |
 | `apps/oe-editor/thumbnails.{hpp,cpp}` | loading, drawing and keeping thumbnails |
 | `apps/oe-editor/keymap.hpp` | the hotkey table |
-| `apps/oe-editor/crash_log.{hpp,cpp}` | the crash report |
 | `src/editor/` (`oe::editor`) | logic without SDL, GPU or ImGui, unit-tested (`tests/editor/`): see below |
 | `src/assets/` (`oe::assets`) | loading models, prototypes and textures and uploading them; shared with the viewer |
 | `apps/oe-viewer/` (CMake target `oe_view`) | the `Scene` and the lights (`ViewLights`), shared with the viewer |

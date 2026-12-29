@@ -1239,4 +1239,4 @@ oe-sim fire-bench [--no-lod | --lod-camera | --lod-corner] <game> <mod> Maps/fre
   `asan` preset) before releases and after risky changes.
 - Script errors and endless loops in mod scripts are contained: a watchdog stops
   the script and reports it, the game continues.
-- Crashes write a report with a stack trace (later: crash handler per platform).
+- Crashes write a report with a stack trace and open a window ([crash-reports.md](crash-reports.md)).

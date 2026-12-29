@@ -28,7 +28,7 @@ add_library(oe_drivers
 )
 add_library(oe::drivers ALIAS oe_drivers)
 target_include_directories(oe_drivers PUBLIC include)
-target_link_libraries(oe_drivers PUBLIC oe::core oe::model oe::render PRIVATE oe::vfs SDL3::SDL3 oe_imgui)
+target_link_libraries(oe_drivers PUBLIC oe::core oe::model oe::render PRIVATE oe::crash oe::vfs SDL3::SDL3 oe_imgui)
 oe_set_warnings(oe_drivers)
 
 # Audio output (SDL3 audio streams), D-020.
@@ -46,3 +46,10 @@ else()
   target_sources(oe_drivers PRIVATE src/ray_vulkan.cpp)
   target_link_libraries(oe_drivers PRIVATE Vulkan::Headers)
 endif()
+
+# The window of oe-bugsquasher, drawn without a GPU.
+add_library(oe_soft_window src/soft_window.cpp)
+add_library(oe::soft_window ALIAS oe_soft_window)
+target_include_directories(oe_soft_window PUBLIC include)
+target_link_libraries(oe_soft_window PUBLIC oe::core oe::model PRIVATE SDL3::SDL3)
+oe_set_warnings(oe_soft_window)

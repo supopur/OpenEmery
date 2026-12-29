@@ -1,0 +1,77 @@
+#pragma once
+// The session record: written by the running program and its crash handler, read by oe-bugsquasher.
+// Plain fixed memory, so that a handler needs neither malloc nor locks. Both sides are the same build.
+
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <filesystem>
+#include <string_view>
+#include <type_traits>
+
+namespace oe::crash {
+
+inline constexpr std::uint32_t kRecordMagic = 0x51534245, kRecordVersion = 1;
+inline constexpr std::size_t kFacts = 24, kLogLines = 64, kFrames = 64, kRestartArguments = 32;
+
+enum class State : std::uint32_t { Running, Crashed, Shown };
+enum class Reason : std::uint32_t { Unknown, Memory, Stack, Abort, Exception, Arithmetic, Instruction };
+
+struct Record {
+    std::uint32_t magic, version;
+    std::atomic<std::uint32_t> state;
+    std::uint32_t reason;
+    std::uint64_t pid;
+    std::int64_t crashed_at; // seconds since 1970
+    char name[64], program_version[64];
+    char log_file[1024];
+    char restart[kRestartArguments][512]; // ends at an empty one
+    struct {
+        char key[32], value[256];
+    } facts[kFacts];
+    std::atomic<std::uint32_t> next_line;
+    char log[kLogLines][256];
+    char detail[512];
+    char script[1024];
+    std::uint32_t frame_count;
+    std::uint64_t addresses[kFrames];
+    struct {
+        char module[128];
+        std::uint64_t offset;
+        char symbol[256];
+    } frames[kFrames];
+    // Windows: what the watcher needs to look into the crashed process.
+    std::uint32_t thread;
+    std::uint64_t exception;
+};
+static_assert(std::atomic<std::uint32_t>::is_always_lock_free);
+static_assert(std::is_standard_layout_v<Record>);
+
+template <std::size_t N> void put(char (&to)[N], std::string_view from) {
+    const std::size_t n = from.size() < N ? from.size() : N - 1;
+    std::memcpy(to, from.data(), n);
+    std::memset(to + n, 0, N - n);
+}
+template <std::size_t N> std::string_view get(const char (&from)[N]) {
+    std::size_t n = 0;
+    while (n < N && from[n] != 0) {
+        ++n;
+    }
+    return {from, n};
+}
+
+// The record in a file, shared with it. Null when it cannot be made or is not one of ours.
+Record* map_record(const std::filesystem::path& file, bool create);
+void unmap_record(Record* record);
+bool process_alive(std::uint64_t pid);
+
+// Per system: the handlers, the watcher's start and this program's own path.
+extern Record* g_record;
+extern void (*g_script_stack)(char* out, int size);
+void install_handlers();
+bool start_squasher(const std::filesystem::path& squasher, const std::filesystem::path& record, bool watch);
+std::filesystem::path program_path();
+std::uint64_t process_id();
+
+} // namespace oe::crash

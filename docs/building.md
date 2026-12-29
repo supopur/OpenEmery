@@ -70,7 +70,8 @@ The script checks arm64 and system-only
 dynamic links, copies `data/engine` into the game's `Contents/Resources/engine` (the Windows installer
 puts it beside `oe-game.exe`), marks a package of uncommitted sources `-dirty`,
 signs both apps and the internet helper ad hoc, verifies the
-signatures and checks the disk image. SDL resolves the helper through a link
+signatures and checks the disk image. Keep the folder `...-symbols` it writes beside every
+image given to players: crash reports are read with it ([crash-reports.md](crash-reports.md)). SDL resolves the helper through a link
 in the game's `Contents/Resources` to `Contents/MacOS/oe-online`.
 
 The disk image window comes from two files in `packaging/macos/`: `background.tiff` and
@@ -165,14 +166,15 @@ The tag selects the source. The Windows version comes from the packaging
 files in that commit.
 
 Open the run's **Artifacts** section for the unsigned x64 Windows NSIS
-installer and the Linux x86-64 `.tar.gz` archive. Each job builds the game,
+installer, the Linux x86-64 `.tar.gz` archive and the symbols of both for
+[crash reports](crash-reports.md#symbols). Each job builds the game,
 `oe-tool` and the test suite in Release mode with the `check` preset and
 runs CTest without game data. Both packages include `oe-online` and its notices.
 The workflow selects Go from `online/go.mod` and runs the multiplayer helper tests.
 The Linux package keeps the normal Release
 warning severity because GCC 13 reports a spurious overflow in the optimized
 MPEG frame allocation. Windows also checks silent installation with and without
-the editor, both Start menu shortcuts, the GUI subsystem of all three installed
+the editor, both Start menu shortcuts, the GUI subsystem of all four installed
 executables and uninstall. The separate viewer's command-line helper keeps its console.
 On Linux, extract the archive and run
 `./OpenEmery/oe-game` on Ubuntu 24.04 or a compatible system with Vulkan.

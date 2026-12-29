@@ -3,6 +3,17 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-190 — 2026-12-29 — Crash reports: a program that watches, and a window right after the crash
+
+The game and the editor start `oe-bugsquasher`, which sleeps until they end. After a crash it saves a report and opens
+its window at once ([crash-reports.md](crash-reports.md)). Reports stay on the computer for now; later they go to
+the maintainer's own server, with limits on both ends so that one broken mod cannot flood it. **Why:** a crashed
+program cannot be trusted to draw a window or allocate memory, and Windows reads a stack best from outside. The
+window is drawn without a GPU because the driver may be the cause. **Rejected:** asking at the next start (players
+have forgotten what they did); Crashpad or Breakpad (large builds, minidumps only, and still no window or script
+stack); a hosted service (reports hold mod code); automatic updates of the game (unsigned programs that download
+programs look like malware, and nobody pays for signing).
+
 ## D-189 — 2026-12-29 — Hoses: rules, per-piece values and an `OEHose` API, built for kilometres
 
 Mods set resolution, pressure, the surge of water rushing in, and collisions in `[hose]` of `OpenEmery/rules.toml` and change them per hose and per piece from

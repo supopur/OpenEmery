@@ -33,6 +33,8 @@
 
 #include "sdl_gpu_renderer.hpp"
 
+#include "oe/crash/crash.hpp"
+
 #include "imgui_impl_sdl3.h"
 #include "imgui_impl_sdlgpu3.h"
 
@@ -206,6 +208,17 @@ Result<void> SdlGpuRenderer::init(const RendererConfig& config) {
     if (!device_) {
         return make_error(sdl_error("SDL_CreateGPUDevice"));
     }
+    std::string gpu = SDL_GetGPUDeviceDriver(device_);
+#ifdef SDL_PROP_GPU_DEVICE_NAME_STRING
+    const auto about = SDL_GetGPUDeviceProperties(device_);
+    for (const char* key : {SDL_PROP_GPU_DEVICE_NAME_STRING, SDL_PROP_GPU_DEVICE_DRIVER_NAME_STRING,
+                            SDL_PROP_GPU_DEVICE_DRIVER_VERSION_STRING, SDL_PROP_GPU_DEVICE_DRIVER_INFO_STRING}) {
+        if (const char* value = SDL_GetStringProperty(about, key, nullptr); value && *value) {
+            gpu += std::string(", ") + value;
+        }
+    }
+#endif
+    crash::context("Graphics", gpu);
     allow_open_files();
     const SDL_GPUBufferCreateInfo dummy{SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, 16, 0};
     ray_dummy_ = SDL_CreateGPUBuffer(device_, &dummy);
