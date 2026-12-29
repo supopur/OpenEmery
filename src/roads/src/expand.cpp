@@ -162,7 +162,8 @@ class Expansion {
         const float out = std::max(shape.line.length() * 0.7f, std::min(shape.end, shape.line.length() - kMetre));
         // The end of a single lane lies beside the node.
         std::vector<Vec2> points{roads_.node(s.a)->position};
-        for (const Vec2 p : shape.line.part(in, out, line).points()) {
+        const Line middle = shape.line.part(in, out, line); // named: the loop reads its points
+        for (const Vec2 p : middle.points()) {
             points.push_back(p);
         }
         points.push_back(roads_.node(s.b)->position);

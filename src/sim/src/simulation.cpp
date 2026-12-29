@@ -2093,10 +2093,6 @@ void Simulation::apply(const CommandMessage& msg) {
                     a.value = c.kind == cmd::WaitKind::Nop ? 0.0f : std::max(0.0f, c.seconds);
                     push_action(c.object, a, c.insert);
                 }
-            } else if constexpr (std::is_same_v<T, cmd::ReceivePersonEnergy>) {
-                if (system_only() && check(c.person)) {
-                    fire_.receive_person_energy(c.person, c.is_water, c.amount, fire_events_);
-                }
             } else if constexpr (std::is_same_v<T, cmd::RotateTarget>) {
                 if (system_only() && check(c.object) && check(c.target) && std::isfinite(c.seconds) &&
                     std::isfinite(c.radians.x) && std::isfinite(c.radians.y) && std::isfinite(c.radians.z)) {
@@ -2130,10 +2126,6 @@ void Simulation::apply(const CommandMessage& msg) {
                     a.value = std::isfinite(c.speed) ? std::max(0.0f, c.speed) : 0.0f;
                     push_action(c.object, a, c.insert);
                 }
-            } else if constexpr (std::is_same_v<T, cmd::ReceivePersonEnergy>) {
-                if (system_only() && check(c.person)) {
-                    fire_.receive_person_energy(c.person, c.is_water, c.amount, fire_events_);
-                }
             } else if constexpr (std::is_same_v<T, cmd::EnterVehicle>) {
                 if (check_mover(c.person)) {
                     const std::uint32_t ps = world_.slot(c.person), vs = world_.slot(c.vehicle);
@@ -2156,10 +2148,6 @@ void Simulation::apply(const CommandMessage& msg) {
                     a.target = c.from;
                     a.value = std::max(0.0f, c.radius);
                     push_action(c.object, a, c.insert);
-                }
-            } else if constexpr (std::is_same_v<T, cmd::ReceivePersonEnergy>) {
-                if (system_only() && check(c.person)) {
-                    fire_.receive_person_energy(c.person, c.is_water, c.amount, fire_events_);
                 }
             } else if constexpr (std::is_same_v<T, cmd::ClearActions>) {
                 if (check_mover(c.object)) {
@@ -2673,10 +2661,6 @@ void Simulation::apply(const CommandMessage& msg) {
                     a.mode = static_cast<std::uint8_t>(c.mode);
                     a.plain_order = c.plain_order;
                     push_action(c.object, a, c.insert);
-                }
-            } else if constexpr (std::is_same_v<T, cmd::ReceivePersonEnergy>) {
-                if (system_only() && check(c.person)) {
-                    fire_.receive_person_energy(c.person, c.is_water, c.amount, fire_events_);
                 }
             } else if constexpr (std::is_same_v<T, cmd::FlyTo>) {
                 if (check_mover(c.object)) {

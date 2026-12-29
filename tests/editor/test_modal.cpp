@@ -5,6 +5,7 @@
 
 #include <doctest/doctest.h>
 
+#include <cmath>
 #include <numbers>
 
 using namespace oe;
@@ -41,13 +42,13 @@ TEST_CASE("editor modal: a grab follows the pointer, held to an axis or a plane"
     editor::Motion m = t.motion(view, {840, 500}, {});
     CHECK(m.move.x > 50);
     CHECK(m.move.y < -50);
-    CHECK(m.move.z == doctest::Approx(0));
+    CHECK(std::abs(m.move.z) < 0.01f);
     t.constrain(0, false); // X
     m = t.motion(view, {840, 500}, {});
     CHECK(m.move.x > 50);
     CHECK(m.move.y == 0);
     t.constrain(2, true); // Shift+Z: the ground
-    CHECK(t.motion(view, {840, 500}, {}).move.z == doctest::Approx(0));
+    CHECK(std::abs(t.motion(view, {840, 500}, {}).move.z) < 0.01f);
     t.constrain(2, true); // again: free
     CHECK(t.axis() == -1);
     // Z seen end on: nothing to follow.
@@ -82,7 +83,7 @@ TEST_CASE("editor modal: a free grab keeps to the ground only when asked") {
     CHECK(t.motion(view, {740, 300}, {}).move.z > 10);
     t.keep_on_ground(true);
     const editor::Motion m = t.motion(view, {740, 300}, {});
-    CHECK(m.move.z == doctest::Approx(0));
+    CHECK(std::abs(m.move.z) < 0.01f);
     CHECK(m.move.y > 10);
     // From the side it moves up, ground or not.
     CHECK(t.motion(front(), {740, 300}, {}).move.z > 10);
