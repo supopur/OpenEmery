@@ -11,7 +11,7 @@ are later steps (D-190).
 |---|---|
 | `src/crash` (`oe::crash`) | in the game: writes what it is doing into the session record and catches the crash. In the window's program: reads the record, makes and saves the report |
 | `apps/oe-bugsquasher` | the window; a program of its own, because a crashed program cannot be trusted to draw one |
-| `src/render` `soft_ui.hpp` | draws the interface without a GPU: the graphics driver may be what crashed |
+| `src/render` `soft_ui.hpp` | draws the interface without a GPU: the graphics driver may be what crashed. Only macOS and Wayland need the GPU to bring the finished picture onto the screen |
 | `src/drivers` `soft_window.hpp` | the window itself, clipboard, opening a folder, starting a program |
 
 1. `crash::install` makes `crashes/session-<pid>.bin`, a fixed structure mapped into memory (`record.hpp`),
@@ -83,7 +83,8 @@ start (`thread` is a stack overflow on another thread):
 OE_CRASH_TEST=memory ./build/check/apps/oe-game/oe-game
 ```
 
-`oe-bugsquasher --screenshot out.png <record> [--details] [--large]` writes a page as a picture. Tests: `oe_tests_crash`.
+`oe-bugsquasher --screenshot out.png <record> [--details] [--large]` writes a page as a picture.
+That skips the real window, so also look at one after changing `soft_window.cpp`. Tests: `oe_tests_crash`.
 
 State on 2026-12-29: all five kinds, a normal end, the game and the editor were checked on macOS. **The Windows
 and Linux code has not been compiled or run yet.**

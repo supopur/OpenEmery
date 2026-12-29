@@ -86,12 +86,13 @@ int screenshot(crash::Report& report, const std::string& file, bool details, int
     return out ? 0 : 1;
 }
 
-int run(crash::Report& report) {
+int run(crash::Report& report, const fs::path& record) {
     auto window = drivers::SoftWindow::create("OpenEmery Bug Squasher", kWidth, kHeight);
     if (!window) {
         std::fprintf(stderr, "%s\n", window.error().message.c_str());
         return 1;
     }
+    crash::mark_shown(record); // without a window the next start of the program tries again
     Assets assets;
     Page page(report, assets);
     Kit kit;
@@ -189,10 +190,10 @@ int start(int argc, char** argv) {
         return screenshot(*report, file, details, scale);
     }
     // In the file before the window: whatever happens next, the report is there.
-    if (crash::save(*report)) {
-        crash::mark_shown(record);
+    if (const auto saved = crash::save(*report); !saved) {
+        std::fprintf(stderr, "%s\n", saved.error().message.c_str());
     }
-    const int result = run(*report);
+    const int result = run(*report, record);
     if (result == 0) {
         fs::remove(record, ec);
     }

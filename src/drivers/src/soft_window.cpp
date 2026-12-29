@@ -8,27 +8,40 @@
 namespace oe::drivers {
 
 Result<std::unique_ptr<SoftWindow>> SoftWindow::create(const std::string& title, int width, int height) {
-    SDL_SetHint(SDL_HINT_FRAMEBUFFER_ACCELERATION, "0");
-    if (!SDL_Init(SDL_INIT_VIDEO)) {
-        return make_error(std::string("SDL_Init: ") + SDL_GetError());
-    }
-    // Where window sizes are pixels, a large display needs a larger window.
-    float scale = 1;
-#ifndef __APPLE__
-    scale = std::clamp(SDL_GetDisplayContentScale(SDL_GetPrimaryDisplay()), 1.0f, 4.0f);
+    // Without the graphics driver where the system can (Windows, X11): it may be what crashed. macOS and
+    // Wayland cannot. SDL reads the hint once per start, so every try starts it anew.
+#ifdef __APPLE__
+    constexpr const char* kTries[] = {"1"};
+#else
+    constexpr const char* kTries[] = {"0", "1"};
 #endif
-    std::unique_ptr<SoftWindow> window(new SoftWindow);
-    window->window_ = SDL_CreateWindow(title.c_str(), static_cast<int>(std::lround(static_cast<float>(width) * scale)),
-                                       static_cast<int>(std::lround(static_cast<float>(height) * scale)),
-                                       SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_ALWAYS_ON_TOP);
-    if (!window->window_) {
-        return make_error(std::string("SDL_CreateWindow: ") + SDL_GetError());
+    std::string problem;
+    for (const char* accelerated : kTries) {
+        SDL_SetHint(SDL_HINT_FRAMEBUFFER_ACCELERATION, accelerated);
+        if (!SDL_Init(SDL_INIT_VIDEO)) {
+            return make_error(std::string("SDL_Init: ") + SDL_GetError());
+        }
+        // Where window sizes are pixels, a large display needs a larger window.
+        float scale = 1;
+#ifndef __APPLE__
+        scale = std::clamp(SDL_GetDisplayContentScale(SDL_GetPrimaryDisplay()), 1.0f, 4.0f);
+#endif
+        std::unique_ptr<SoftWindow> window(new SoftWindow); // its end also ends SDL
+        window->window_ =
+            SDL_CreateWindow(title.c_str(), static_cast<int>(std::lround(static_cast<float>(width) * scale)),
+                             static_cast<int>(std::lround(static_cast<float>(height) * scale)),
+                             SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_ALWAYS_ON_TOP);
+        if (!window->window_ || !SDL_GetWindowSurface(window->window_)) {
+            problem = SDL_GetError();
+            continue;
+        }
+        // The system may not let a program that just appeared take the keyboard, and reports the focus all
+        // the same (macOS). So it stays on top until it is first used.
+        SDL_RaiseWindow(window->window_);
+        SDL_FlashWindow(window->window_, SDL_FLASH_UNTIL_FOCUSED);
+        return window;
     }
-    // The system may not let a program that just appeared take the keyboard, and reports the focus all the
-    // same (macOS). So it stays on top until it is first used.
-    SDL_RaiseWindow(window->window_);
-    SDL_FlashWindow(window->window_, SDL_FLASH_UNTIL_FOCUSED);
-    return window;
+    return make_error("cannot open a window: " + problem);
 }
 
 SoftWindow::~SoftWindow() {
