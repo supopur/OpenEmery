@@ -1,0 +1,28 @@
+#desk {
+  position: absolute;
+  right: 24px;
+  top: 300px;
+  width: 420px;
+  padding: 14px;
+  background-color: #202326;
+  border: 1px #3a3f45;
+}
+header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+nav { display: flex; gap: 6px; margin-bottom: 10px; }
+nav button { flex: 1; }
+button.on { background-color: #f2c230; color: #16181a; }
+input.text { width: 100%; box-sizing: border-box; margin-bottom: 8px; }
+.list { max-height: 420px; overflow-y: auto; }
+.row { display: flex; align-items: center; gap: 8px; padding: 6px; border-bottom: 1px #2e3338; }
+.row:hover { background-color: #2a2e33; }
+.row.on { background-color: #4a4224; }
+.dot { width: 8px; height: 8px; border-radius: 4px; background-color: #58b368; }
+.dot.moving { background-color: #f2c230; }
+.name { flex: 1; }
+.call { color: #a0a6ad; }
+footer { height: 1.3em; margin-top: 10px; color: #a0a6ad; }
+footer.bad { color: #f07060; }
+
+@media (max-width: 900px) {
+  #desk { left: 10px; right: 10px; width: auto; }
+}

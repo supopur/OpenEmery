@@ -1,4 +1,6 @@
 #include "hud_view.hpp"
+
+#include "page_view.hpp"
 #include "supervisor_view.hpp"
 
 #include "oe/render/math.hpp"
@@ -481,6 +483,7 @@ void HudView::load(AssetLoader& loader, drivers::Renderer& renderer, const std::
         auto d = codec::legacy::read_ui_dialog(*bytes, read);
         return d ? std::optional(std::move(*d)) : std::nullopt;
     });
+    pages_ = std::make_unique<PageView>(loader, renderer);
     supervisor_ = std::make_unique<SupervisorView>(loader, renderer, *resources_, warnings);
     if (!supervisor_->loaded()) {
         supervisor_.reset();
@@ -1289,8 +1292,19 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
             return true;
         });
     }
+    // Pages of mods are above everything but the options menu. A CSS pixel is a pixel at 1080 lines.
+    pages_->frame(view.latest ? view.latest->script_ui : nullptr, input, !over_options, static_cast<float>(width),
+                  static_cast<float>(height), hud_->scale() * 768.0f / 1080.0f, sim.take_script_actions(), game);
+    const bool over_page = pages_->captures_mouse();
+    if (over_page) {
+        leave_mouse();
+    }
+    if (pages_->text_focused()) {
+        in.typed = {};
+    }
     update_script_ui(!over_options && input.was_pressed(drivers::Key::Escape));
-    const bool over_panel = over_options || script_ui_->captures_mouse();
+    text_focused_ = text_focused_ || pages_->text_focused();
+    const bool over_panel = over_options || over_page || script_ui_->captures_mouse();
     if (over_panel) {
         leave_mouse();
     }
@@ -1399,6 +1413,7 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
         supervisor_->draw(list_, time);
     }
     script_ui_->draw(list_);
+    pages_->draw(list_);
     if (options_open_) {
         options_->draw(list_, static_cast<float>(width), static_cast<float>(height), time);
     }

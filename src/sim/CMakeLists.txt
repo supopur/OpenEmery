@@ -56,6 +56,7 @@ add_library(oe_sim
   src/timers.cpp
   src/events.cpp
   src/hooks.cpp
+  src/ui_documents.cpp
   src/freeplay.cpp
   src/freeplay_hostages.cpp
   src/freeplay_driving.cpp

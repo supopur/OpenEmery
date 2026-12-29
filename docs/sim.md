@@ -534,6 +534,12 @@ which `GameServer` executes when a client joins or is dropped. It is not replica
 
 ## Script interface
 
+**HTML pages of mods** (`OEUI::Document`, [modding/html-ui.md](modding/html-ui.md), D-188) are script elements of the
+kind `Document`. `ScriptUiTable` (`ui_documents.cpp`) keeps their rows (`model::UiRow`; plain values are row 0 of the
+table `""`) and notes (`model::UiNote`: an event, or the answer to an action; dropped after 5 s). A player's view holds
+only the rows and notes of its own pages. `cmd::UiAction` is the one command a page causes: the server checks that
+the player has the page and that the script offers the action, limits it to 30 a second, and runs the callback.
+
 **Areas changed at run time.** `Actor::SetVirtualObjectTerrain(type)` repaints a virtual
 object's grid cells; a type that restricts nobody puts the ground and streets back (other
 areas overlapping it are not repainted). Road traffic without an owner stops before cells a script

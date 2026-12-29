@@ -1,0 +1,9 @@
+.window { position: absolute; background-color: #202326; border: 1px #3a3f45; padding: 14px; }
+header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.quiet { color: #a0a6ad; }
+.row { display: flex; align-items: center; gap: 10px; padding: 6px; border-bottom: 1px #2e3338; }
+.row:hover { background-color: #2a2e33; }
+.grow { flex: 1; }
+.list { max-height: 420px; overflow-y: auto; }
+button.main { background-color: #f2c230; color: #16181a; }
+button.main:hover { background-color: #ffd75a; }

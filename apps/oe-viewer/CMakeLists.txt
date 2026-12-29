@@ -8,9 +8,10 @@ oe_set_warnings(oe_view)
 
 add_library(oe_gameplay STATIC main.cpp ray_view.cpp fire_debug.cpp sim_view.cpp lobby.cpp sim_fire.cpp hud_view.cpp
   loading_host.cpp loading_view.cpp # the front end's loading screen
+  page_view.cpp # HTML pages of mods
   system_font.cpp input_script.cpp hose_view.cpp supervisor_view.cpp
   scene_parts.cpp roof_view.cpp) # joint scenes: parts off a vehicle, synced crews
-target_link_libraries(oe_gameplay PUBLIC oe_view oe::sim oe::net oe::ui)
+target_link_libraries(oe_gameplay PUBLIC oe_view oe::sim oe::net oe::ui oe::webui)
 oe_set_warnings(oe_gameplay)
 
 # --audio (D-020).

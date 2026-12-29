@@ -1,0 +1,45 @@
+<html>
+<head>
+  <link rel="stylesheet" href="window.css">
+  <style>
+    .window { left: 24px; top: 90px; width: 560px; }
+    .cards { display: flex; flex-wrap: wrap; gap: 8px; max-height: 440px; overflow-y: auto; }
+    .card { width: 166px; box-sizing: border-box; padding: 10px; background-color: #2a2e33; }
+    .card.poor { opacity: 0.45; }
+    .price { color: #f2c230; margin: 4px 0; }
+    input.text { width: 100%; box-sizing: border-box; margin-bottom: 10px; }
+  </style>
+  <script>
+    const fleet = oe.table("fleet");
+    const ui = oe.state({
+      open: false, search: "", message: "",
+      shown: oe.computed(() => fleet
+        .filter(u => u.name.toLowerCase().includes(ui.search.toLowerCase()))
+        .map(u => ({ ...u, poor: u.price > oe.data.money }))
+        .sort((a, b) => a.price - b.price)),
+    });
+    function toggle() { ui.open = !ui.open; }
+    oe.onKey("pages_garage", toggle);
+    oe.on("open", toggle);
+    async function buy(unit) {
+      const answer = await oe.send("buy", { unit });
+      ui.message = answer.ok ? answer.text : answer.error;
+    }
+  </script>
+</head>
+<body>
+  <div class="window" data-if="open">
+    <header><h2>Garage</h2><span class="price">{{data.money}}</span><button data-event-click="toggle()">Close</button></header>
+    <input type="text" data-value="search">
+    <div class="cards">
+      <div class="card" data-for="u : shown" data-class-poor="u.poor">
+        <b>{{u.name}}</b>
+        <div class="price">{{u.price}}</div>
+        <div class="quiet">{{u.owned}} owned, {{u.out}} out</div>
+        <button class="main" data-event-click="buy(u.id)">Buy</button>
+      </div>
+    </div>
+    <p class="quiet">{{message}}</p>
+  </div>
+</body>
+</html>

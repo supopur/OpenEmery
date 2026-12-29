@@ -1602,6 +1602,7 @@ class Simulation {
     // OEInput (key_bindings.cpp): its commands, and the event and callback of a key press.
     bool apply_key_bindings(const CommandMessage& message);
     void run_key_action(const WidgetInput& input);
+    bool apply_ui_documents(const CommandMessage& message); // ui_documents.cpp
     // Free play's fleet: buying, selling and sending in (fleet.cpp).
     bool apply_fleet(const CommandMessage& message);
     // Money, the fleet's script commands and profile values (economy.cpp).

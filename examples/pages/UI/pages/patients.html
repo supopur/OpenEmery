@@ -1,0 +1,38 @@
+<html>
+<head>
+  <link rel="stylesheet" href="window.css">
+  <style>
+    .window { right: 24px; top: 300px; width: 380px; }
+    .bar { width: 120px; height: 8px; background-color: #16181a; }
+    .life { height: 8px; background-color: #58b368; transition: width 0.6s cubic-out; }
+    .life.low { background-color: #e05040; }
+  </style>
+  <script>
+    const patients = oe.table("patients");
+    const ui = oe.state({
+      open: false,
+      // The worst first.
+      shown: oe.computed(() => patients
+        .map(p => ({ ...p, low: p.life < 35, state: p.dead ? "Dead" : p.treated ? "Treated" : "Waiting" }))
+        .sort((a, b) => a.life - b.life)),
+      waiting: oe.computed(() => patients.filter(p => !p.dead && !p.treated).length),
+    });
+    function toggle() { ui.open = !ui.open; }
+    oe.onKey("pages_patients", toggle);
+    oe.on("open", toggle);
+  </script>
+</head>
+<body>
+  <div class="window" data-if="open">
+    <header><h2>Patients</h2><span class="quiet">{{waiting}} waiting</span><button data-event-click="toggle()">Close</button></header>
+    <div class="list">
+      <div class="row" data-for="p : shown">
+        <span class="grow">{{p.name}}</span>
+        <div class="bar"><div class="life" data-class-low="p.low" data-style-width="p.life + '%'"></div></div>
+        <span class="quiet">{{p.state}}</span>
+      </div>
+    </div>
+    <p class="quiet" data-if="!shown.length">Nobody is hurt</p>
+  </div>
+</body>
+</html>

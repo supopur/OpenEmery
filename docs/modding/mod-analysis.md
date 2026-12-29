@@ -559,6 +559,26 @@ bool SetColor(int, float, float, float);
 Vector GetColor(int);
 bool SetPosition(int, const Vector&);
 Vector GetPosition(int);
+int Document(const char*, int = 0, GameObject* = NULL); // an HTML page (HTML, CSS, JavaScript) of the mod
+bool SetInt(int, const char*, int);
+bool SetFloat(int, const char*, float);
+bool SetBool(int, const char*, bool);
+bool SetString(int, const char*, const char*);
+bool SetRowInt(int, const char*, int, const char*, int);
+bool SetRowFloat(int, const char*, int, const char*, float);
+bool SetRowBool(int, const char*, int, const char*, bool);
+bool SetRowString(int, const char*, int, const char*, const char*);
+void RemoveRow(int, const char*, int);
+void ClearRows(int, const char*);
+bool OnAction(int, const char*, const char*);
+bool SendEvent(int, const char*, int = 0, const char* = "", int = 0);
+bool HasArg(const char*);
+int ArgInt(const char*, int = 0);
+float ArgFloat(const char*, float = 0.0f);
+bool ArgBool(const char*, bool = false);
+const char* ArgString(const char*, const char* = "");
+void Accept(const char* = "");
+void Reject(const char* = "");
 ```
 
 **`OECallout`**

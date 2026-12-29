@@ -1,0 +1,137 @@
+#include "page_view.hpp"
+
+#include "engine_data.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <iterator>
+#include <utility>
+
+namespace oe::viewer {
+namespace {
+
+std::vector<std::uint8_t> read_font(const char* name) {
+    std::ifstream in(engine_data_dir() / "OpenEmery/UI/Fonts" / name, std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+bool verbose() {
+    static const bool on = std::getenv("OE_VIEWER_VERBOSE") != nullptr;
+    return on;
+}
+
+void say(const char* what, std::vector<float>& ms) {
+    if (ms.empty()) {
+        return;
+    }
+    std::sort(ms.begin(), ms.end());
+    double sum = 0;
+    for (const float v : ms) {
+        sum += v;
+    }
+    std::fprintf(stderr, "pages: %-6s mean %.3f ms, median %.3f, 99%% %.3f, max %.3f (%zu frames)\n", what,
+                 sum / static_cast<double>(ms.size()), ms[ms.size() / 2], ms[ms.size() * 99 / 100], ms.back(), ms.size());
+}
+
+} // namespace
+
+PageView::~PageView() {
+    if (host_ && verbose()) {
+        say("script", script_ms_);
+        say("layout", layout_ms_);
+        say("draw", draw_ms_);
+        std::fprintf(stderr, "pages: %zu loaded, scripts hold %.2f MB\n", host_->size(),
+                     static_cast<double>(script_bytes_) / (1 << 20));
+    }
+}
+
+void PageView::draw(render::UiDrawList& list) {
+    if (!host_) {
+        return;
+    }
+    const auto start = std::chrono::steady_clock::now();
+    host_->draw(list);
+    if (verbose()) {
+        draw_ms_.push_back(std::chrono::duration<float, std::milli>(std::chrono::steady_clock::now() - start).count());
+    }
+}
+
+void PageView::open() {
+    webui::PageServices services;
+    services.read = [this](const std::string& path) -> std::optional<std::string> {
+        const auto bytes = loader_.read("mod:" + path);
+        return bytes ? std::optional(std::string(bytes->begin(), bytes->end())) : std::nullopt;
+    };
+    services.picture = [this](const std::string& path) -> std::optional<model::Image> {
+        const auto t = loader_.texture("mod:" + path);
+        if (!t || !t->ok()) {
+            return std::nullopt;
+        }
+        model::Image image = t->image ? *t->image : t->picture();
+        return image.valid() ? std::optional(std::move(image)) : std::nullopt;
+    };
+    services.create_texture = [this](std::uint32_t width, std::uint32_t height, std::span<const std::uint8_t> rgba) {
+        model::Image image;
+        image.width = width;
+        image.height = height;
+        image.rgba.assign(rgba.begin(), rgba.end());
+        const auto made = renderer_.create_texture(image, false);
+        return made ? *made : 0u;
+    };
+    services.destroy_texture = [this](std::uint32_t texture) { renderer_.destroy_texture(texture); };
+    services.log = [this](const std::string& line) {
+        std::fprintf(stderr, "page: %s\n", line.c_str());
+        loader_.warn("page: " + line);
+    };
+    std::vector<webui::PageFont> fonts;
+    fonts.push_back({"Sofia Sans", false, read_font("SofiaSansSemiCondensed-Regular.ttf")});
+    fonts.push_back({"Sofia Sans", true, read_font("SofiaSansSemiCondensed-SemiBold.ttf")});
+    fonts.push_back({"Sofia Sans Condensed", true, read_font("SofiaSansExtraCondensed-Bold.ttf")});
+    std::erase_if(fonts, [](const webui::PageFont& f) { return f.data.empty(); });
+    host_ = std::make_unique<webui::PageHost>(std::move(services), std::move(fonts));
+}
+
+void PageView::frame(const std::shared_ptr<const model::ScriptUiView>& view, const drivers::InputFrame& input,
+                     bool enabled, float width, float height, float scale, std::vector<std::string> keys,
+                     GameLink* game) {
+    if (!host_) {
+        if (!view || std::none_of(view->widgets.begin(), view->widgets.end(), [](const model::Widget& w) {
+                return w.kind == model::WidgetKind::Document;
+            })) {
+            return;
+        }
+        open();
+    }
+    webui::PageInput in;
+    in.mouse_x = input.mouse_x;
+    in.mouse_y = input.mouse_y;
+    in.left_down = input.left_button || input.left_pressed; // a tap goes down and up in one frame
+    in.right_down = input.right_button || input.right_pressed;
+    in.wheel = input.wheel;
+    in.enabled = enabled;
+    in.shift = input.is_held(drivers::Key::Shift);
+    in.ctrl = input.is_held(drivers::Key::Ctrl) || input.is_held(drivers::Key::Cmd);
+    in.typed = input.typed;
+    in.keys = std::move(keys);
+    const double seconds =
+        std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    actions_.clear();
+    host_->update(view, in, width, height, scale, seconds, actions_);
+    if (verbose()) {
+        script_ms_.push_back(static_cast<float>(host_->stats().script_ms));
+        layout_ms_.push_back(static_cast<float>(host_->stats().layout_ms));
+        if (script_ms_.size() % 256 == 0) {
+            script_bytes_ = host_->script_bytes();
+        }
+    }
+    for (webui::PageAction& a : actions_) {
+        if (game) {
+            game->command(sim::cmd::UiAction{a.document, a.request, std::move(a.name), std::move(a.arguments)});
+        }
+    }
+}
+
+} // namespace oe::viewer

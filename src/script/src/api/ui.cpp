@@ -100,7 +100,7 @@ int create(model::Widget widget, int parent, const char* callback, int user, int
     w.widget = std::move(widget);
     const std::uint32_t parent_id = parent > 0 ? static_cast<std::uint32_t>(parent) : 0;
     const bool root = w.widget.kind == model::WidgetKind::Panel || w.widget.kind == model::WidgetKind::WorldLabel ||
-                      w.widget.kind == model::WidgetKind::MapMarker;
+                      w.widget.kind == model::WidgetKind::MapMarker || w.widget.kind == model::WidgetKind::Document;
     if (!root && parent_id == 0) {
         report_once(sim::widget_status_text(sim::WidgetStatus::BadParent));
         return 0;
@@ -176,9 +176,197 @@ void item_op(int list, model::WidgetItemOp op, int index, const char* text = nul
                                             str(tooltip), user});
 }
 
+bool is_document(int element) {
+    const model::Widget* w = widget(element);
+    if (!w || w->kind != model::WidgetKind::Document) {
+        report_once("the element is not a document");
+        return false;
+    }
+    return true;
+}
+
+bool set_field(int document, const char* table, int row, model::UiField field) {
+    if (!is_document(document)) {
+        return false;
+    }
+    const std::string name = field.name;
+    if (!model::is_ui_name(name) || (table && *table && !model::is_ui_name(table))) {
+        report_once("a table or field name must be letters, digits and _, at most 32", name);
+        return false;
+    }
+    if (field.text.size() > model::kMaxUiText || !std::isfinite(field.number)) {
+        report_once("the value is too long or not a number", name);
+        return false;
+    }
+    const auto id = static_cast<std::uint32_t>(document);
+    const std::string where = str(table);
+    bridge::execute(sim::cmd::SetUiField{id, where, row, std::move(field)});
+    const model::UiRow* r = bridge::simulation()->world().script_ui().find_row(id, where, row);
+    if (!r || std::none_of(r->fields.begin(), r->fields.end(), [&](const auto& f) { return f.name == name; })) {
+        report_once("too many rows or fields in the document", name);
+        return false;
+    }
+    return true;
+}
+model::UiField int_field(const char* name, int v) {
+    return {str(name), model::UiValueType::Int, v, 0, {}};
+}
+model::UiField float_field(const char* name, float v) {
+    return {str(name), model::UiValueType::Float, 0, v, {}};
+}
+model::UiField bool_field(const char* name, bool v) {
+    return {str(name), model::UiValueType::Bool, v ? 1 : 0, 0, {}};
+}
+model::UiField text_field(const char* name, const char* v) {
+    return {str(name), model::UiValueType::Text, 0, 0, str(v)};
+}
+
+// The action whose callback runs now, or null.
+const sim::WidgetInput* action() {
+    const sim::Simulation* s = bridge::simulation();
+    const sim::WidgetInput* a = s ? s->world().script_ui().action() : nullptr;
+    if (!a) {
+        report_once("arguments and answers exist only in an action's callback");
+    }
+    return a;
+}
+const model::UiField* argument(const char* name) {
+    const sim::WidgetInput* a = action();
+    if (!a || !name) {
+        return nullptr;
+    }
+    const auto it =
+        std::find_if(a->arguments.begin(), a->arguments.end(), [&](const auto& f) { return f.name == name; });
+    return it != a->arguments.end() ? &*it : nullptr;
+}
+void answer(bool ok, const char* text) {
+    const sim::WidgetInput* a = action();
+    if (!a) {
+        return;
+    }
+    std::string said = str(text);
+    if (said.size() > model::kMaxUiText) {
+        report_once("the answer is too long");
+        said.clear();
+    }
+    bridge::execute(sim::cmd::SendUiNote{a->widget, a->player, a->request, ok, {}, std::move(said), 0});
+}
+
 } // namespace
 
 namespace OEUI {
+
+int Document(const char* path, int player, GameObject* owner) {
+    if (!path || !*path) {
+        report_once("Document: no path");
+        return 0;
+    }
+    model::Widget w = make(model::WidgetKind::Document);
+    w.icon = path;
+    return create(std::move(w), 0, nullptr, 0, player, owner);
+}
+
+bool SetInt(int document, const char* name, int value) {
+    return set_field(document, nullptr, 0, int_field(name, value));
+}
+bool SetFloat(int document, const char* name, float value) {
+    return set_field(document, nullptr, 0, float_field(name, value));
+}
+bool SetBool(int document, const char* name, bool value) {
+    return set_field(document, nullptr, 0, bool_field(name, value));
+}
+bool SetString(int document, const char* name, const char* value) {
+    return set_field(document, nullptr, 0, text_field(name, value));
+}
+bool SetRowInt(int document, const char* table, int row, const char* field, int value) {
+    return set_field(document, table, row, int_field(field, value));
+}
+bool SetRowFloat(int document, const char* table, int row, const char* field, float value) {
+    return set_field(document, table, row, float_field(field, value));
+}
+bool SetRowBool(int document, const char* table, int row, const char* field, bool value) {
+    return set_field(document, table, row, bool_field(field, value));
+}
+bool SetRowString(int document, const char* table, int row, const char* field, const char* value) {
+    return set_field(document, table, row, text_field(field, value));
+}
+void RemoveRow(int document, const char* table, int row) {
+    if (is_document(document)) {
+        bridge::execute(sim::cmd::RemoveUiRows{static_cast<std::uint32_t>(document), str(table), row, false});
+    }
+}
+void ClearRows(int document, const char* table) {
+    if (is_document(document)) {
+        bridge::execute(sim::cmd::RemoveUiRows{static_cast<std::uint32_t>(document), str(table), 0, true});
+    }
+}
+
+bool OnAction(int document, const char* action, const char* callback) {
+    if (!is_document(document)) {
+        return false;
+    }
+    if (!model::is_ui_name(str(action))) {
+        report_once("OnAction: a name must be letters, digits and _, at most 32", str(action));
+        return false;
+    }
+    if (callback && *callback) {
+        const sim::ScriptWidget* w = find(document);
+        if (const char* problem = oe::script::detail::callback_problem(w->script, callback)) {
+            report_once(problem, callback);
+            return false;
+        }
+    }
+    bridge::execute(sim::cmd::SetUiAction{static_cast<std::uint32_t>(document), str(action), str(callback)});
+    return true;
+}
+
+bool SendEvent(int document, const char* event, int value, const char* text, int player) {
+    if (!is_document(document)) {
+        return false;
+    }
+    if (!model::is_ui_name(str(event)) || str(text).size() > model::kMaxUiText || player < 0 ||
+        static_cast<std::uint32_t>(player) > sim::kMaxPlayerId) {
+        report_once("SendEvent: bad name, text or player", str(event));
+        return false;
+    }
+    bridge::execute(sim::cmd::SendUiNote{static_cast<std::uint32_t>(document),
+                                         sim::PlayerId{static_cast<std::uint32_t>(player)}, 0, true, str(event),
+                                         str(text), value});
+    return true;
+}
+
+bool HasArg(const char* name) {
+    return argument(name) != nullptr;
+}
+// Numbers convert into each other; a text is never read as a number.
+int ArgInt(const char* name, int fallback) {
+    const model::UiField* f = argument(name);
+    if (!f || f->type == model::UiValueType::Text) {
+        return fallback;
+    }
+    return f->type == model::UiValueType::Float ? static_cast<int>(std::clamp(f->number, -2e9f, 2e9f)) : f->integer;
+}
+float ArgFloat(const char* name, float fallback) {
+    const model::UiField* f = argument(name);
+    if (!f || f->type == model::UiValueType::Text) {
+        return fallback;
+    }
+    return f->type == model::UiValueType::Float ? f->number : static_cast<float>(f->integer);
+}
+bool ArgBool(const char* name, bool fallback) {
+    const model::UiField* f = argument(name);
+    return f && f->type == model::UiValueType::Bool ? f->integer != 0 : fallback;
+}
+const char* ArgString(const char* name, const char* fallback) {
+    const model::UiField* f = argument(name);
+    return f && f->type == model::UiValueType::Text ? bridge::intern_name(f->text) : bridge::intern_name(str(fallback));
+}
+void Accept(const char* text) {
+    answer(true, text);
+}
+void Reject(const char* reason) {
+    answer(false, reason);
+}
 
 int Panel(int anchor, const char* title, int player, GameObject* owner) {
     if (anchor < 0 || anchor >= model::kUiAnchorCount) {

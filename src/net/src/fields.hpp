@@ -110,6 +110,18 @@ template <class A> void fields(A& a, model::Widget& w) {
       w.checked, w.value, w.selected, w.text, w.tooltip, w.icon, w.items, w.pause, w.target, w.at_x, w.at_y,
       w.at_z, w.max_length, w.color);
 }
+template <class A> model::UiValueType enum_max(A&, model::UiValueType) {
+    return static_cast<model::UiValueType>(model::kUiValueTypeCount - 1);
+}
+template <class A> void fields(A& a, model::UiField& f) {
+    a(f.name, f.type, f.integer, f.number, f.text);
+}
+template <class A> void fields(A& a, model::UiRow& r) {
+    a(r.id, r.document, r.table, r.row, r.fields);
+}
+template <class A> void fields(A& a, model::UiNote& n) {
+    a(n.id, n.document, n.request, n.ok, n.name, n.text, n.value);
+}
 template <class A> void fields(A& a, model::KeyBinding& k) {
     a(k.action, k.key, k.label);
 }

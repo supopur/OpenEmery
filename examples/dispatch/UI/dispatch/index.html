@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Dispatch</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="dispatch.js"></script>
+</head>
+<body>
+  <div id="desk" data-if="open">
+    <header>
+      <h2>{{data.title}}</h2>
+      <button data-event-click="toggle()">Close</button>
+    </header>
+
+    <nav>
+      <button data-class-on="tab == 'units'" data-event-click="tab = 'units'">Units {{data.units.length}}</button>
+      <button data-class-on="tab == 'calls'" data-event-click="tab = 'calls'">Calls {{data.calls.length}}</button>
+    </nav>
+
+    <div data-if="tab == 'units'">
+      <input type="text" data-value="search">
+      <div class="list">
+        <div class="row" data-for="u : shown">
+          <span class="dot" data-class-moving="u.moving"></span>
+          <span class="name">{{u.name}}</span>
+          <span class="call">{{u.call}}</span>
+          <button data-if="!u.call" data-event-click="dispatch(u.id)">Send</button>
+          <button data-if="u.call" data-event-click="recall(u.id)">Recall</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="list" data-if="tab == 'calls'">
+      <div class="row" data-for="c : data.calls" data-class-on="c.id == call" data-event-click="call = c.id">
+        <span class="name">{{c.title}}</span>
+      </div>
+    </div>
+
+    <footer data-class-bad="failed">{{message}}</footer>
+  </div>
+</body>
+</html>

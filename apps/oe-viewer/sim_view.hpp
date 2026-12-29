@@ -57,6 +57,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace oe::viewer {
@@ -207,6 +208,8 @@ class SimView {
     // The keys scripts bound (OEInput): sends the pressed actions and takes those keys from the
     // game. Before InputFrame::bind_keys.
     void script_keys(drivers::InputFrame& input);
+    // The actions pressed since the last call, for the pages of mods.
+    std::vector<std::string> take_script_actions() { return std::exchange(script_actions_, {}); }
     bool running() const { return link_ != nullptr; }
     FireDebug& fire_debug() { return fire_debug_; }
     const FireDebug& fire_debug() const { return fire_debug_; }
@@ -607,6 +610,7 @@ class SimView {
     DebrisView debris_view_;
     LooseWheels loose_wheels_;
     ViewLights lights_;
+    std::vector<std::string> script_actions_; // take_script_actions()
     model::ControlMap bindings_;
     std::uint8_t inverted_wheel_ = 0; // model::kInvertWheel... bits from the last snapshot
     Vec3 entry_{};

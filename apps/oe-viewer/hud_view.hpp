@@ -37,6 +37,7 @@
 namespace oe::viewer {
 
 class HudResources;
+class PageView;
 class SupervisorView;
 
 // The options menu (the original's, with the mods' settings) before a map loads: editable, and
@@ -116,6 +117,7 @@ class HudView {
     std::unique_ptr<HudResources> resources_;
     std::unique_ptr<ui::Hud> hud_;
     std::unique_ptr<ui::ScriptUi> script_ui_; // the elements scripts made (OEUI)
+    std::unique_ptr<PageView> pages_; // HTML pages of mods (OEUI::Document)
     std::unique_ptr<SupervisorView> supervisor_; // the supervisor window (supervisor_view.hpp)
     audio::Engine* audio_ = nullptr;
     std::vector<ui::ScriptUiEvent> script_ui_events_;

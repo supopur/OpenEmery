@@ -6,6 +6,7 @@
 // Lengths are pixels of the original's 1024 x 768 layout (model/ui.hpp).
 
 #include "oe/model/key_binding.hpp"
+#include "oe/model/ui_document.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -30,8 +31,9 @@ enum class WidgetKind : std::uint8_t {
     Dialog,
     TextInput,  // one line the player types into; `text` is what was committed last
     MapMarker,  // a symbol on the minimap, on an object or a point; a root. `icon` is a picture path
+    Document,   // a mod's HTML page (ui_document.hpp); a root. `icon` is its path
 };
-inline constexpr std::uint8_t kWidgetKindCount = 13;
+inline constexpr std::uint8_t kWidgetKindCount = 14;
 
 // WidgetItem::user of a Dialog. An element id of "" is the whole dialog.
 inline constexpr std::int32_t kDialogHidden = 1;
@@ -134,6 +136,8 @@ struct Widget {
 struct ScriptUiView {
     std::vector<Widget> widgets;
     std::vector<KeyBinding> keys; // OEInput, the same for every player
+    std::vector<UiRow> rows;      // of the documents in `widgets`, by id
+    std::vector<UiNote> notes;    // to those documents, by id; each is kept a few seconds
     bool operator==(const ScriptUiView&) const = default;
 };
 

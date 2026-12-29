@@ -5,7 +5,7 @@
 
 namespace oe::legacy_api {
 
-const std::size_t kFunctionCount = 1910;
+const std::size_t kFunctionCount = 1930;
 
 const FunctionInfo kFunctions[] = {
     {"", "snprintf", "int snprintf(char*, unsigned int, const char*, ...)", true},
@@ -1844,6 +1844,26 @@ const FunctionInfo kFunctions[] = {
     {"OEUI", "GetColor", "Vector OEUI::GetColor(int)", true},
     {"OEUI", "SetPosition", "bool OEUI::SetPosition(int, const Vector&)", true},
     {"OEUI", "GetPosition", "Vector OEUI::GetPosition(int)", true},
+    {"OEUI", "Document", "int OEUI::Document(const char*, int, GameObject*)", true},
+    {"OEUI", "SetInt", "bool OEUI::SetInt(int, const char*, int)", true},
+    {"OEUI", "SetFloat", "bool OEUI::SetFloat(int, const char*, float)", true},
+    {"OEUI", "SetBool", "bool OEUI::SetBool(int, const char*, bool)", true},
+    {"OEUI", "SetString", "bool OEUI::SetString(int, const char*, const char*)", true},
+    {"OEUI", "SetRowInt", "bool OEUI::SetRowInt(int, const char*, int, const char*, int)", true},
+    {"OEUI", "SetRowFloat", "bool OEUI::SetRowFloat(int, const char*, int, const char*, float)", true},
+    {"OEUI", "SetRowBool", "bool OEUI::SetRowBool(int, const char*, int, const char*, bool)", true},
+    {"OEUI", "SetRowString", "bool OEUI::SetRowString(int, const char*, int, const char*, const char*)", true},
+    {"OEUI", "RemoveRow", "void OEUI::RemoveRow(int, const char*, int)", true},
+    {"OEUI", "ClearRows", "void OEUI::ClearRows(int, const char*)", true},
+    {"OEUI", "OnAction", "bool OEUI::OnAction(int, const char*, const char*)", true},
+    {"OEUI", "SendEvent", "bool OEUI::SendEvent(int, const char*, int, const char*, int)", true},
+    {"OEUI", "HasArg", "bool OEUI::HasArg(const char*)", true},
+    {"OEUI", "ArgInt", "int OEUI::ArgInt(const char*, int)", true},
+    {"OEUI", "ArgFloat", "float OEUI::ArgFloat(const char*, float)", true},
+    {"OEUI", "ArgBool", "bool OEUI::ArgBool(const char*, bool)", true},
+    {"OEUI", "ArgString", "const char* OEUI::ArgString(const char*, const char*)", true},
+    {"OEUI", "Accept", "void OEUI::Accept(const char*)", true},
+    {"OEUI", "Reject", "void OEUI::Reject(const char*)", true},
     {"OEUnit", "IsHeadLightOn", "bool OEUnit::IsHeadLightOn(GameObject*)", true},
     {"OEUnit", "IsSelectable", "bool OEUnit::IsSelectable(GameObject*)", true},
     {"OEUnit", "IsHighlighted", "bool OEUnit::IsHighlighted(GameObject*)", true},
@@ -2491,7 +2511,7 @@ const ConstantInfo kConstants[] = {
     {"OEUI", "INFO_BAR"},
 };
 
-std::uint64_t g_call_counts[1910] = {};
+std::uint64_t g_call_counts[1930] = {};
 
 void* neutral_object(std::string_view class_name)
 {

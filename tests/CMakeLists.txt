@@ -288,6 +288,7 @@ oe_add_tests(sim
     sim/test_rules.cpp
     sim/test_road_rules.cpp
     sim/test_script_ui.cpp
+    sim/test_ui_documents.cpp
     sim/test_callouts.cpp sim/test_mod_config.cpp
     sim/test_data.cpp
     sim/test_queries.cpp
@@ -357,6 +358,10 @@ oe_add_tests(ui
     ui/test_supervisor.cpp
     ui/test_modern_kit.cpp
 )
+
+oe_add_tests(webui LIBS oe::webui SOURCES webui/test_page_host.cpp)
+target_compile_definitions(oe_tests_webui PRIVATE OE_ENGINE_DATA_DIR="${PROJECT_SOURCE_DIR}/data/engine"
+  OE_EXAMPLES_DIR="${PROJECT_SOURCE_DIR}/examples")
 
 if(TARGET oe_drivers)
   oe_add_tests(drivers LIBS oe::drivers oe::vfs SOURCES drivers/test_controls.cpp drivers/test_ray_device.cpp

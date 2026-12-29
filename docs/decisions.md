@@ -3,6 +3,17 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-188 — 2026-12-29 — HTML interfaces of mods: RmlUi, FreeType and QuickJS
+
+A mod's script opens an HTML page for a player (`OEUI::Document`, docs/modding/html-ui.md). RmlUi 6.3 (MIT) lays it
+out, FreeType 2.14.3 (FTL) makes its letters and quickjs-ng 0.19.0 (MIT) runs its script. `src/webui` turns the result
+into the `render::UiDrawList` the HUD uses, so no renderer changed. The server keeps the page's data as typed rows and
+replicates changed rows only; a page can only show itself and send named actions, which the script on the server
+checks and answers. **Why:** modders know HTML, and large interfaces such as a dispatch desk are painful with `OEUI`'s
+elements, which stay for small ones. **Rejected:** the system's web view (a separate window over the game, three
+different browsers, missing on many Linux systems); Chromium (150 MB and more); Ultralight (proprietary); Lua (modders
+who write HTML know JavaScript); sending JSON (untyped data from clients). It does not replace the menus of D-186.
+
 ## D-187 — 2026-12-28 — `mod.toml` is read by the game, and baked mods bring their menu pictures
 
 The editor's `mod.toml` now describes any mod to the game too: everything `e4mod.info` holds, the icon, and what the

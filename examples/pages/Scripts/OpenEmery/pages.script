@@ -1,0 +1,109 @@
+// Four small HTML pages, each a different use (docs/modding/html-ui.md):
+//   Ctrl+G garage: buys vehicles       Ctrl+P patients: who is hurt, live
+//   Ctrl+E weather: sliders            messages: what happens, by itself
+// Try it:  oe-viewer --sim "<game>" examples/pages mod:Maps/freeplay.e4m
+
+int g_garage = 0;
+int g_patients = 0;
+int g_weather = 0;
+int g_messages = 0;
+
+void ListFleet()
+{
+	OEUI::SetInt(g_garage, "money", OEEconomy::GetMoney());
+	for (int i = 0; i < OEEconomy::UnitCount(); i++)
+	{
+		const char* unit = OEEconomy::UnitId(i);
+		OEUI::SetRowString(g_garage, "fleet", i, "name", unit);
+		OEUI::SetRowInt(g_garage, "fleet", i, "owned", OEEconomy::GetOwned(unit));
+		OEUI::SetRowInt(g_garage, "fleet", i, "out", OEEconomy::GetDeployed(unit));
+		OEUI::SetRowInt(g_garage, "fleet", i, "price", OEEconomy::GetPrice(unit));
+	}
+}
+
+void ListPatients()
+{
+	GameObjectList people = OEQuery::InRadius(Vector(0, 0, 0), 1000000.0f, OEQuery::PERSONS);
+	OEUI::ClearRows(g_patients, "patients");
+	int shown = 0;
+	for (int i = 0; i < people.GetNumObjects() && shown < 50; i++)
+	{
+		Person p(people.GetObject(i));
+		if (!p.IsInjured() && !p.IsDead())
+			continue;
+		shown++;
+		OEUI::SetRowString(g_patients, "patients", p.GetID(), "name", p.GetName());
+		OEUI::SetRowInt(g_patients, "patients", p.GetID(), "life", p.GetLife());
+		OEUI::SetRowBool(g_patients, "patients", p.GetID(), "dead", p.IsDead());
+		OEUI::SetRowBool(g_patients, "patients", p.GetID(), "treated", p.IsBeingHealed());
+	}
+}
+
+void OnRefresh(GameObject* owner, int timer, int user)
+{
+	ListFleet();
+	ListPatients();
+}
+
+void OnBuy(GameObject* owner, int page, int user)
+{
+	const char* unit = OEEconomy::UnitId(OEUI::ArgInt("unit", -1)); // "" for a wrong number
+	if (!OEEconomy::Buy(unit))
+	{
+		OEUI::Reject("Not possible");
+		return;
+	}
+	ListFleet();
+	OEUI::Accept("Bought");
+}
+
+void OnWeather(GameObject* owner, int page, int user)
+{
+	OEWeather::SetRain(OEUI::ArgFloat("rain"), 2.0f);
+	OEWeather::SetSnow(OEUI::ArgFloat("snow"), 2.0f);
+	OEWeather::SetStorm(OEUI::ArgFloat("storm"), 2.0f);
+}
+
+void OnFire(GameObject* object, int sub, int user)
+{
+	OEUI::SendEvent(g_messages, "message", 1, "Fire reported");
+}
+
+void OnBought(GameObject* object, int sub, int user)
+{
+	OEUI::SendEvent(g_messages, "message", 0, OEEvent::GetText());
+}
+
+// Opens a page without its key: --script-event pages.open,1
+void OnOpen(GameObject* object, int sub, int user)
+{
+	int page = g_garage;
+	if (OEEvent::GetInt() == 2)
+		page = g_patients;
+	if (OEEvent::GetInt() == 3)
+		page = g_weather;
+	OEUI::SendEvent(page, "open");
+}
+
+void OnSay(GameObject* object, int sub, int user)
+{
+	OEUI::SendEvent(g_messages, "message", OEEvent::GetInt(), OEEvent::GetText());
+}
+
+void OnLoad()
+{
+	g_garage = OEUI::Document("mod:UI/pages/garage.html");
+	g_patients = OEUI::Document("mod:UI/pages/patients.html");
+	g_weather = OEUI::Document("mod:UI/pages/weather.html");
+	g_messages = OEUI::Document("mod:UI/pages/messages.html");
+	OEUI::OnAction(g_garage, "buy", "OnBuy");
+	OEUI::OnAction(g_weather, "weather", "OnWeather");
+	OEInput::Bind("pages_garage", "Ctrl+G", "Garage");
+	OEInput::Bind("pages_patients", "Ctrl+P", "Patients");
+	OEInput::Bind("pages_weather", "Ctrl+E", "Weather");
+	OEEvent::Subscribe("FireStarted", "OnFire");
+	OEEvent::Subscribe("UnitBought", "OnBought");
+	OEEvent::Subscribe("pages.open", "OnOpen");
+	OEEvent::Subscribe("pages.say", "OnSay");
+	OETimer::Every(1.0f, "OnRefresh");
+}

@@ -1,0 +1,26 @@
+<html>
+<head>
+  <style>
+    #messages { position: absolute; left: 50%; margin-left: -170px; top: 70px; width: 340px; pointer-events: none; }
+    .message { padding: 10px 14px; margin-bottom: 6px; background-color: #202326; border-left: 4px #f2c230;
+               animation: 0.3s cubic-out arrive; }
+    .message.alarm { border-left-color: #e05040; }
+    @keyframes arrive { from { opacity: 0; margin-left: 40px; } to { opacity: 1; margin-left: 0px; } }
+  </style>
+  <script>
+    let next = 1;
+    const ui = oe.state({ list: [] });
+    oe.on("message", (kind, text) => {
+      const id = next++;
+      ui.list.push({ id, text, alarm: kind === 1 });
+      if (ui.list.length > 5) ui.list.shift();
+      oe.after(6, () => { ui.list = ui.list.filter(m => m.id !== id); });
+    });
+  </script>
+</head>
+<body>
+  <div id="messages">
+    <div class="message" data-for="m : list" data-class-alarm="m.alarm">{{m.text}}</div>
+  </div>
+</body>
+</html>

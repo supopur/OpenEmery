@@ -416,12 +416,19 @@ void write_script_ui(Writer& w, const model::ScriptUiView* base, const model::Sc
     write_keyed(w, &was.widgets, now.widgets, widget_key,
                 [](const model::Widget& a, const model::Widget& b) { return a == b; });
     w(now.keys); // few, and they change seldom
+    const auto same = [](const auto& a, const auto& b) { return a == b; };
+    const auto id = [](const auto& x) { return x.id; };
+    write_keyed(w, &was.rows, now.rows, id, same); // only the changed rows
+    write_keyed(w, &was.notes, now.notes, id, same);
 }
 
 void read_script_ui(Reader& r, std::shared_ptr<const model::ScriptUiView>& ui) {
     auto made = std::make_shared<model::ScriptUiView>(ui ? *ui : model::ScriptUiView{});
     read_keyed(r, made->widgets, widget_key, [](const auto&) {});
     r(made->keys);
+    const auto id = [](const auto& x) { return x.id; };
+    read_keyed(r, made->rows, id, [](const auto&) {});
+    read_keyed(r, made->notes, id, [](const auto&) {});
     if (made->keys.size() > model::kMaxKeyBindings) {
         r.fail("too many key bindings");
     }

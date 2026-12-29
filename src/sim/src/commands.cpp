@@ -814,6 +814,24 @@ template <class A> void fields(A& a, cmd::JoinScene& c) {
 template <class A> void fields(A& a, cmd::CancelScene& c) {
     a(c.vehicle);
 }
+template <class A> void fields(A& a, cmd::SetUiField& c) {
+    a(c.document, c.table, c.row, c.field);
+}
+template <class A> void fields(A& a, cmd::RemoveUiRows& c) {
+    a(c.document, c.table, c.row, c.all);
+}
+template <class A> void fields(A& a, cmd::SetUiAction& c) {
+    a(c.document, c.name, c.callback);
+}
+template <class A> void fields(A& a, cmd::SendUiNote& c) {
+    a(c.document, c.player, c.request, c.ok, c.name, c.text, c.value);
+}
+template <class A> void fields(A& a, cmd::UiAction& c) {
+    a(c.document, c.request, c.name, c.arguments);
+}
+constexpr std::uint8_t max_enum(model::UiValueType) {
+    return model::kUiValueTypeCount - 1;
+}
 
 constexpr std::uint8_t max_enum(model::WidgetKind) {
     return model::kWidgetKindCount - 1;
@@ -1004,6 +1022,19 @@ class Writer {
             put(id);
         }
     }
+    void put(const model::UiField& f) {
+        put(f.name);
+        put(f.type);
+        put(f.integer);
+        put(f.number);
+        put(f.text);
+    }
+    void put(const std::vector<model::UiField>& v) {
+        u32(static_cast<std::uint32_t>(v.size()));
+        for (const model::UiField& f : v) {
+            put(f);
+        }
+    }
     void put(const Fleet& f) {
         put(f.active);
         put(f.parking);
@@ -1091,6 +1122,28 @@ class Reader {
         v.resize(n);
         for (auto& id : v) {
             get(id);
+        }
+    }
+    void get(model::UiField& f) {
+        get(f.name);
+        get(f.type);
+        get(f.integer);
+        get(f.number);
+        get(f.text);
+    }
+    void get(std::vector<model::UiField>& v) {
+        std::uint32_t n = 0;
+        take(in_.u32(), n);
+        if (!ok()) {
+            return;
+        }
+        if (n > model::kMaxUiArguments) {
+            fail("too many arguments");
+            return;
+        }
+        v.resize(n);
+        for (model::UiField& f : v) {
+            get(f);
         }
     }
     void get(Fleet& f) {
@@ -1817,6 +1870,22 @@ std::string describe(const Command& command) {
         std::string operator()(const cmd::UiInput& c) const {
             return "UiInput " + std::to_string(c.widget) + " kind " + std::to_string(static_cast<int>(c.kind)) +
                    " = " + std::to_string(c.value);
+        }
+        std::string operator()(const cmd::SetUiField& c) const {
+            return "SetUiField " + std::to_string(c.document) + " " + c.table + "[" + std::to_string(c.row) + "]." +
+                   c.field.name;
+        }
+        std::string operator()(const cmd::RemoveUiRows& c) const {
+            return "RemoveUiRows " + std::to_string(c.document) + " " + c.table;
+        }
+        std::string operator()(const cmd::SetUiAction& c) const {
+            return "SetUiAction " + std::to_string(c.document) + " " + c.name;
+        }
+        std::string operator()(const cmd::SendUiNote& c) const {
+            return "SendUiNote " + std::to_string(c.document) + " " + c.name;
+        }
+        std::string operator()(const cmd::UiAction& c) const {
+            return "UiAction " + std::to_string(c.document) + " " + c.name;
         }
         std::string operator()(const cmd::RegisterCallout& c) const {
             return "RegisterCallout " + c.name;

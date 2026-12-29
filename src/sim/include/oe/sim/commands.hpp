@@ -1784,6 +1784,40 @@ struct UiInput {
     std::int32_t value = 0;
     std::string text{}; // UiInputKind::Text: the line typed
 };
+// Documents (ui_documents.cpp, docs/modding/html-ui.md). The game only, except UiAction.
+struct SetUiField {
+    std::uint32_t document = 0;
+    std::string table; // "": the document's plain values
+    std::int32_t row = 0;
+    model::UiField field;
+};
+struct RemoveUiRows {
+    std::uint32_t document = 0;
+    std::string table;
+    std::int32_t row = 0;
+    bool all = false; // the whole table
+};
+struct SetUiAction {
+    std::uint32_t document = 0;
+    std::string name;
+    std::string callback; // empty: no longer allowed
+};
+struct SendUiNote {
+    std::uint32_t document = 0;
+    PlayerId player;           // none: everybody who sees the document
+    std::uint32_t request = 0; // 0: an event, else the answer to that action
+    bool ok = true;
+    std::string name;
+    std::string text;
+    std::int32_t value = 0;
+};
+// A player's page asks for something; `request` is the page's own number for the answer.
+struct UiAction {
+    std::uint32_t document = 0;
+    std::uint32_t request = 0;
+    std::string name;
+    std::vector<model::UiField> arguments;
+};
 // Freeplay callouts (callouts.hpp, `namespace OECallout`): only the game and its scripts.
 struct RegisterCallout {
     std::uint32_t script = 0;
@@ -1978,7 +2012,8 @@ using CommandTypes = detail::TypeList<
     cmd::SetVehicleBody, cmd::LaunchVehicle, cmd::SetVehicleGrip, cmd::SetVehicleHandling,
     cmd::ReleaseVehicleBody, cmd::DentVehicle, cmd::RepairVehicle, cmd::ThrowDebris,
     cmd::PlaceEffect, cmd::ChangeEffect, cmd::StopEffect, cmd::FreeEnclosedPerson,
-    cmd::JoinScene, cmd::CancelScene>;
+    cmd::JoinScene, cmd::CancelScene, cmd::SetUiField, cmd::RemoveUiRows, cmd::SetUiAction,
+    cmd::SendUiNote, cmd::UiAction>;
 
 // A command: one of the alternatives of CommandTypes. Works like a std::variant of them
 // (index(), get_if, holds, get, visit), except that its code lives in commands.cpp.

@@ -794,6 +794,11 @@ Clicks work while the game is paused.
 - **Multiplayer:** the server keeps the elements; a player is sent only its own panels and
   everybody's, and can press only those. A panel of a player who left stays for their return.
 
+### HTML pages
+
+For larger interfaces, `OEUI::Document(path, player, owner)` opens a page of HTML, CSS and JavaScript with tables
+of data and actions the script answers: [html-ui.md](html-ui.md).
+
 ### Text fields
 
 ```cpp

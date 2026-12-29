@@ -110,6 +110,7 @@ void ScriptUi::measure(int i) {
     switch (w.kind) {
     case WidgetKind::Dialog: // a mod's own window: apply_dialog draws it
     case WidgetKind::MapMarker: // on the minimap (ui::Hud)
+    case WidgetKind::Document: // a mod's HTML page (oe::webui)
         break;
     case WidgetKind::TextInput:
         width = kFieldWidth;
@@ -651,6 +652,7 @@ void ScriptUi::draw_node(render::UiDrawList& list, int i) const {
     switch (w.kind) {
     case WidgetKind::Dialog: // a mod's own window: apply_dialog draws it
     case WidgetKind::MapMarker: // on the minimap (ui::Hud)
+    case WidgetKind::Document: // a mod's HTML page (oe::webui)
         break;
     case WidgetKind::TextInput: {
         const bool focused = focus_ == w.id;

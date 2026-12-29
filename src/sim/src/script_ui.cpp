@@ -59,7 +59,8 @@ WidgetStatus ScriptUiTable::check(const ScriptWidget& w, std::uint32_t parent) c
     }
     PlayerId player = w.player;
     if (v.kind == model::WidgetKind::Panel || v.kind == model::WidgetKind::WorldLabel ||
-        v.kind == model::WidgetKind::Dialog || v.kind == model::WidgetKind::MapMarker) {
+        v.kind == model::WidgetKind::Dialog || v.kind == model::WidgetKind::MapMarker ||
+        v.kind == model::WidgetKind::Document) {
         if (parent != 0) {
             return WidgetStatus::BadParent;
         }
@@ -69,6 +70,11 @@ WidgetStatus ScriptUiTable::check(const ScriptWidget& w, std::uint32_t parent) c
         if (v.kind == model::WidgetKind::Panel) {
             if (const auto it = panels_.find(player.value);
                 it != panels_.end() && it->second >= kMaxPanelsPerPlayer) {
+                return WidgetStatus::TooManyPanels;
+            }
+        } else if (v.kind == model::WidgetKind::Document) {
+            if (const auto it = document_count_.find(player.value);
+                it != document_count_.end() && it->second >= kMaxDocumentsPerPlayer) {
                 return WidgetStatus::TooManyPanels;
             }
         } else if ((v.kind == model::WidgetKind::WorldLabel || v.kind == model::WidgetKind::MapMarker) &&
@@ -109,6 +115,8 @@ std::uint32_t ScriptUiTable::add(ScriptWidget w, std::uint32_t parent) {
         p->second.children.push_back(id);
     } else if (w.widget.kind == model::WidgetKind::Panel) {
         ++panels_[w.player.value];
+    } else if (w.widget.kind == model::WidgetKind::Document) {
+        ++document_count_[w.player.value];
     }
     ++per_player_[w.player.value];
     widgets_.emplace(id, std::move(w));
@@ -131,6 +139,11 @@ void ScriptUiTable::erase_tree(std::uint32_t id) {
         if (--panels_[w.player.value] == 0) {
             panels_.erase(w.player.value);
         }
+    } else if (w.widget.kind == model::WidgetKind::Document) {
+        if (--document_count_[w.player.value] == 0) {
+            document_count_.erase(w.player.value);
+        }
+        forget_document(id);
     }
     if (--per_player_[w.player.value] == 0) {
         per_player_.erase(w.player.value);
@@ -186,6 +199,7 @@ std::size_t ScriptUiTable::destroy_player(PlayerId player) {
         return 0;
     }
     presses_.erase(player.value);
+    action_presses_.erase(player.value);
     std::vector<std::uint32_t> ids;
     for (const auto& [id, w] : widgets_) {
         if (w.player == player && w.widget.parent == 0) {
@@ -329,6 +343,7 @@ std::shared_ptr<const model::ScriptUiView> ScriptUiTable::view(PlayerId player) 
                 }
             }
         }
+        add_documents(*made, player);
         c.revision = revision_;
         c.view = c.view && *c.view == *made ? c.view : std::shared_ptr<const model::ScriptUiView>(std::move(made));
     }
@@ -338,7 +353,7 @@ std::shared_ptr<const model::ScriptUiView> ScriptUiTable::view(PlayerId player) 
 // --- Commands ------------------------------------------------------------------------
 
 bool Simulation::apply_script_ui(const CommandMessage& msg) {
-    if (apply_key_bindings(msg)) {
+    if (apply_key_bindings(msg) || apply_ui_documents(msg)) {
         return true;
     }
     const auto* create = msg.command.get_if<cmd::CreateWidget>();
@@ -550,6 +565,7 @@ bool Simulation::apply_script_ui(const CommandMessage& msg) {
 // the game is paused.
 void Simulation::run_ui_inputs() {
     world_.script_ui().count_tick();
+    world_.script_ui().expire_notes(static_cast<std::uint32_t>(std::max(1L, std::lround(1.0f / dt()))));
     if (pending_ui_.empty()) {
         return;
     }
@@ -558,6 +574,16 @@ void Simulation::run_ui_inputs() {
     for (const WidgetInput& in : inputs) {
         if (!in.action.empty()) {
             run_key_action(in);
+            continue;
+        }
+        if (in.request != 0) { // a page's action: no event, one answer
+            if (world_.script_ui().find(in.widget)) {
+                world_.script_ui().begin_action(in);
+                if (ui_handler_) {
+                    ui_handler_(in);
+                }
+                world_.script_ui().end_action();
+            }
             continue;
         }
         ScriptEvent ev{in.changed ? "UIChanged" : "UIClicked",

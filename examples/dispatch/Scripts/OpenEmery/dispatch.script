@@ -1,0 +1,103 @@
+// A small dispatch desk as an HTML page (docs/modding/html-ui.md). F9 opens and closes it.
+// Try it:  oe-viewer --sim "<game>" examples/dispatch mod:Maps/freeplay.e4m
+//
+// This side runs on the server: it fills the tables and decides. The page (UI/dispatch) only shows
+// them and asks.
+
+int g_page = 0;
+
+// The player's own vehicle with this number, or NULL: a page can send any number.
+GameObject* FindUnit(int id, int player)
+{
+	GameObjectList units = OEQuery::InRadius(Vector(0, 0, 0), 1000000.0f, OEQuery::VEHICLES, NULL, player);
+	for (int i = 0; i < units.GetNumObjects(); i++)
+	{
+		GameObject* o = units.GetObject(i);
+		if (o->GetID() == id)
+			return o;
+	}
+	return NULL;
+}
+
+// Once a second. Writing a value that did not change costs nothing.
+void OnRefresh(GameObject* owner, int timer, int user)
+{
+	for (int p = 0; p < OEPlayers::Count(); p++)
+	{
+		GameObjectList units = OEQuery::InRadius(Vector(0, 0, 0), 1000000.0f, OEQuery::VEHICLES, NULL, OEPlayers::Get(p));
+		for (int i = 0; i < units.GetNumObjects(); i++)
+		{
+			GameObject* o = units.GetObject(i);
+			OEUI::SetRowString(g_page, "units", o->GetID(), "name", o->GetName());
+			OEUI::SetRowBool(g_page, "units", o->GetID(), "moving", o->IsMoving());
+		}
+	}
+
+	OEUI::ClearRows(g_page, "calls");
+	for (int c = 0; c < OECallout::GetActiveCount(); c++)
+	{
+		int call = OECallout::GetActive(c);
+		if (OECallout::IsRevealed(call))
+			OEUI::SetRowString(g_page, "calls", call, "title", OECallout::GetTitle(call));
+	}
+}
+
+void OnRemoved(GameObject* object, int sub, int user)
+{
+	if (object)
+		OEUI::RemoveRow(g_page, "units", object->GetID());
+}
+
+void OnDispatch(GameObject* owner, int page, int user)
+{
+	GameObject* unit = FindUnit(OEUI::ArgInt("unit"), OEUI::GetPlayer());
+	int call = OEUI::ArgInt("call");
+	if (!unit)
+	{
+		OEUI::Reject("Not your unit");
+		return;
+	}
+	if (!OECallout::IsActive(call) || !OECallout::IsRevealed(call))
+	{
+		OEUI::Reject("The call is closed");
+		return;
+	}
+	Vehicle v(unit);
+	v.EnableBlueLights(true);
+	v.PushActionMove(ACTION_NEWLIST, OECallout::GetPlace(call));
+	OEUI::SetRowString(g_page, "units", v.GetID(), "call", OECallout::GetTitle(call));
+	OEUI::Accept("On its way");
+}
+
+void OnRecall(GameObject* owner, int page, int user)
+{
+	GameObject* unit = FindUnit(OEUI::ArgInt("unit"), OEUI::GetPlayer());
+	if (!unit)
+	{
+		OEUI::Reject("Not your unit");
+		return;
+	}
+	Vehicle v(unit);
+	v.EnableBlueLights(false);
+	v.ClearActions();
+	OEUI::SetRowString(g_page, "units", v.GetID(), "call", "");
+	OEUI::Accept("Recalled");
+}
+
+// Opens the desk without its key: --script-event dispatch.open
+void OnOpen(GameObject* object, int sub, int user)
+{
+	OEUI::SendEvent(g_page, "open");
+}
+
+void OnLoad()
+{
+	g_page = OEUI::Document("mod:UI/dispatch/index.html");
+	OEUI::SetString(g_page, "title", "Dispatch");
+	OEUI::OnAction(g_page, "dispatch", "OnDispatch");
+	OEUI::OnAction(g_page, "recall", "OnRecall");
+	OEInput::Bind("dispatch_toggle", "F9", "Dispatch desk");
+	OEEvent::Subscribe("ObjectRemoved", "OnRemoved");
+	OEEvent::Subscribe("dispatch.open", "OnOpen");
+	OETimer::Every(1.0f, "OnRefresh");
+}

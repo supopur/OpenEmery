@@ -138,6 +138,7 @@ Self-test: `python3 -I tests/tools/test_rename_commands.py`.
 | [docs/modding/packaging.md](docs/modding/packaging.md) | Baking a mod into a `.oemod`, exporting it without unused files, the report and the keep list |
 | `examples/` | Small example mods (CC0 or our own content only) |
 | [docs/modding/roads.md](docs/modding/roads.md) | Roads drawn in the editor: names of their textures (plain colours until a mod supplies them), of lamps and parking areas |
+| [docs/modding/html-ui.md](docs/modding/html-ui.md) | HTML, CSS and JavaScript interfaces of mods (`OEUI::Document`), example `examples/dispatch` |
 | [docs/modding/ground-texture.md](docs/modding/ground-texture.md) | A sharper map floor: `oe-tool floor-import`, the native floor folder beside a legacy `.eft` (D-127) |
 | `tools/` | Research scripts (Python) used to study formats |
 | `src/<module>/` | Engine libraries: `include/oe/<module>/*.hpp` public API, `src/*.cpp` implementation |
@@ -152,6 +153,7 @@ Self-test: `python3 -I tests/tools/test_rename_commands.py`.
 | `src/codec/audio/` | WAV and Ogg Vorbis ⇄ `model::SoundClip` / `SoundStream` (not legacy formats) |
 | `src/render/` | Rendering without a GPU: meshes for drawing, instance set and culling, animation and skinning, terrain, cameras, lights, fire particles (D-071), combat effects (blood, bullet holes, muzzle flashes; docs/presentation.md "Combat") |
 | `src/ui/` | Interface without a GPU (D-078): `Panel` lays out, draws and picks a legacy dialog; `Hud` is the in-game HUD (navigator, info bar, minimap, messages, vehicle list) fed by `HudData`, answering with `HudEvents`; `oe::ui::modern::Kit` draws `oe-game`'s menus and loading screen (D-186, `--legacy-ui` brings the original's back; icons: `tools/ui_icons.py`); `SupervisorWindow` the supervisor window and its clip queue |
+| `src/webui/` | HTML pages of mods without a GPU (`oe::webui`, D-188): `PageHost` lays pages out (RmlUi), runs their JavaScript (QuickJS, `PageScript`) and draws into a `UiDrawList`. The only code that includes RmlUi or QuickJS; the viewer's side is `apps/oe-viewer/page_view.cpp` |
 | `src/editor/` | The editor's logic without SDL, GPU or ImGui (`oe::editor`); the interface is `apps/oe-editor` (docs/editor.md) |
 | `src/roads/` | Roads drawn in the editor, without an interface (`oe::roads`, D-173): geometry, presets, edits, surfaces, traffic preview, and `expand`, which makes the game's streets, paths and rules from them |
 | `src/sim/` | Simulation without GPU: world, commands, navigation, spatial index and queries, fixed tick (docs/sim.md) |
@@ -192,7 +194,7 @@ A full debug build with all tests takes many GB and minutes.
   ctest --preset check -L sim                             # only the sim tests
   ```
   Each folder `tests/<module>/` is a program `oe_tests_<module>` and a CTest label `<module>`:
-  `core`, `vfs`, `model`, `codec`, `image`, `render`, `audio`, `script`, `sim`, `ui`, `net`,
+  `core`, `vfs`, `model`, `codec`, `image`, `render`, `audio`, `script`, `sim`, `ui`, `webui`, `net`,
   `server`, `editor`, `roads`, and `drivers` (built with the viewer). The label `tools` runs the Python
 tool tests (`tests/tools/`, needs Python 3; the shader one also glslang and spirv-cross). Several at once:
   `--target oe_tests_sim oe_tests_script` and

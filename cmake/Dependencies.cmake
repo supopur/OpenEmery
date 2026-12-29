@@ -297,3 +297,53 @@ if(NOT OE_MDNS_INCLUDE_DIR)
   FetchContent_MakeAvailable(mdns)
   set(OE_MDNS_INCLUDE_DIR "${mdns_SOURCE_DIR}")
 endif()
+
+find_package(Threads REQUIRED)
+
+# HTML interfaces of mods (D-188). Only src/webui includes these three.
+# FreeType (FTL): glyphs for RmlUi. Always our own static build: the system's pulls in PNG, Brotli
+# and HarfBuzz, which nothing here needs.
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+foreach(part ZLIB BZIP2 PNG HARFBUZZ BROTLI)
+  set(FT_DISABLE_${part} ON CACHE BOOL "" FORCE)
+endforeach()
+set(SKIP_INSTALL_ALL ON)
+FetchContent_Declare(Freetype
+  URL https://github.com/freetype/freetype/archive/refs/tags/VER-2-14-3.tar.gz
+  URL_HASH SHA256=dc49de6b01a266eef4876a4dd34d9842c475d3e28ff2eff63bd2fb760ab56261
+  SYSTEM OVERRIDE_FIND_PACKAGE)
+FetchContent_MakeAvailable(Freetype)
+if(NOT TARGET Freetype::Freetype)
+  add_library(Freetype::Freetype ALIAS freetype)
+endif()
+
+# RmlUi (MIT): lays out and paints HTML and CSS-like documents into triangles.
+set(RMLUI_PRECOMPILED_HEADERS OFF CACHE BOOL "" FORCE)
+set(RMLUI_COMPILER_OPTIONS OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(RmlUi
+  URL https://github.com/mikke89/RmlUi/archive/refs/tags/6.3.tar.gz
+  URL_HASH SHA256=d977298bb6147610e5984d5db85ddf284020d655a8713913f6982074f1dbdede
+  PATCH_COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_LIST_DIR}/PatchRmlUi.cmake
+  SYSTEM)
+FetchContent_MakeAvailable(RmlUi)
+
+# QuickJS-ng (MIT): the pages' JavaScript. The engine alone, without its files, processes and
+# threads (quickjs-libc).
+FetchContent_Declare(quickjs
+  URL https://github.com/quickjs-ng/quickjs/archive/refs/tags/v0.19.0.tar.gz
+  URL_HASH SHA256=99e20b45dc75293abad3a795957de1a5302e16bdbc707c93550aaf20c9891baf
+  SOURCE_SUBDIR oe-library-only)
+FetchContent_MakeAvailable(quickjs)
+add_library(oe_quickjs STATIC
+  "${quickjs_SOURCE_DIR}/dtoa.c" "${quickjs_SOURCE_DIR}/libregexp.c"
+  "${quickjs_SOURCE_DIR}/libunicode.c" "${quickjs_SOURCE_DIR}/quickjs.c")
+target_include_directories(oe_quickjs SYSTEM PUBLIC "${quickjs_SOURCE_DIR}")
+target_compile_definitions(oe_quickjs PRIVATE _GNU_SOURCE $<$<PLATFORM_ID:Windows>:WIN32_LEAN_AND_MEAN>
+  $<$<PLATFORM_ID:Windows>:_WIN32_WINNT=0x0601>)
+set_target_properties(oe_quickjs PROPERTIES C_STANDARD 11)
+if(MSVC)
+  target_compile_options(oe_quickjs PRIVATE /experimental:c11atomics /w)
+else()
+  target_compile_options(oe_quickjs PRIVATE -w -funsigned-char)
+  target_link_libraries(oe_quickjs PRIVATE m Threads::Threads)
+endif()

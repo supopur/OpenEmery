@@ -626,7 +626,7 @@ struct GameServer::Impl {
         sim::CommandMessage& message = m.message;
         using Guest =
             sim::CommandSet<sim::cmd::SetSelected, sim::cmd::SetGroup, sim::cmd::ReportCamera,
-                            sim::cmd::UiInput, sim::cmd::KeyPress, sim::cmd::BuyUnit, sim::cmd::SellUnit, sim::cmd::SetLight>;
+                            sim::cmd::UiInput, sim::cmd::UiAction, sim::cmd::KeyPress, sim::cmd::BuyUnit, sim::cmd::SellUnit, sim::cmd::SetLight>;
         if (!c.identity.empty() && !Guest::holds(message.command)) {
             return;
         }

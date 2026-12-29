@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -18,10 +19,15 @@
 
 namespace oe::sim {
 
+namespace cmd {
+struct UiAction;
+}
+
 // Limits. An element or row beyond one is refused.
 inline constexpr std::size_t kMaxWidgets = 4096;         // in a world
 inline constexpr std::size_t kMaxWidgetsPerPlayer = 256; // of one player, or of "everybody"
 inline constexpr std::size_t kMaxPanelsPerPlayer = 32;
+inline constexpr std::size_t kMaxDocumentsPerPlayer = 8;
 inline constexpr std::size_t kMaxWidgetCallbackLength = 128;
 
 enum class WidgetStatus : std::uint8_t {
@@ -62,6 +68,8 @@ struct WidgetInput {
     std::string text; // the element's (a list: the row's) text
     bool changed = false; // a list, checkbox or text field changed (else a button click)
     std::string action{}; // not empty: a bound key was pressed (OEInput); no element
+    std::uint32_t request = 0; // not 0: an action of a document (ui_documents.cpp), to be answered
+    std::vector<model::UiField> arguments{};
 };
 
 enum class KeyBindStatus : std::uint8_t {
@@ -85,6 +93,8 @@ struct ScriptKeyBinding {
 
 // The most presses of bound keys a player's client is heard for in one window of ticks.
 inline constexpr std::uint32_t kKeyPressesPerWindow = 10;
+// The same for actions of documents.
+inline constexpr std::uint32_t kUiActionsPerWindow = 30;
 
 class ScriptUiTable {
   public:
@@ -140,6 +150,22 @@ class ScriptUiTable {
     bool press(std::string_view action, PlayerId player, std::uint32_t window, WidgetInput& out);
     void count_tick() { ++ticks_; } // every tick, paused or not
 
+    // Documents (ui_documents.cpp): the values and rows scripts write, what is said to the page,
+    // and the actions players send through it.
+    bool is_document(std::uint32_t id) const;
+    const model::UiRow* find_row(std::uint32_t document, std::string_view table, std::int32_t row) const;
+    bool set_field(std::uint32_t document, const std::string& table, std::int32_t row, const model::UiField& field);
+    void remove_rows(std::uint32_t document, const std::string& table, std::int32_t row, bool all);
+    bool set_action(std::uint32_t document, const std::string& name, const std::string& callback); // empty: none
+    bool add_note(model::UiNote note, PlayerId player); // no player: everybody who sees the document
+    void expire_notes(std::uint32_t ticks_per_second);
+    // Checks a player's action; false if it is not to be run (the page may have been told why).
+    bool act(const cmd::UiAction& action, PlayerId player, std::uint32_t window, WidgetInput& out);
+    // The action whose callback runs now, or null. end_action() accepts it if the script did not answer.
+    void begin_action(const WidgetInput& input);
+    void end_action();
+    const WidgetInput* action() const { return action_ ? &*action_ : nullptr; }
+
     // Whether a visible panel `player` sees asks for the game to stand still.
     bool wants_pause(PlayerId player) const;
 
@@ -150,6 +176,8 @@ class ScriptUiTable {
     using Widgets = std::map<std::uint32_t, ScriptWidget>;
     void touch() { ++revision_; } // views are rebuilt on the next request: elements change seldom
     void erase_tree(std::uint32_t id);
+    void add_documents(model::ScriptUiView& view, PlayerId player) const;
+    void forget_document(std::uint32_t id);
 
     Widgets widgets_;
     std::unordered_map<std::uint32_t, std::size_t> per_player_; // by owner (0: everybody)
@@ -168,6 +196,22 @@ class ScriptUiTable {
     };
     std::unordered_map<std::uint32_t, Presses> presses_; // by player
     std::uint64_t ticks_ = 0;
+    struct Document {
+        std::map<std::pair<std::string, std::int32_t>, model::UiRow> rows; // by table and row
+        std::map<std::string, std::string> actions;                        // name: callback
+    };
+    struct KeptNote {
+        model::UiNote note;
+        PlayerId player;
+        std::uint64_t tick = 0;
+    };
+    std::map<std::uint32_t, Document> documents_;
+    std::unordered_map<std::uint32_t, std::size_t> document_count_; // by owner
+    std::vector<KeptNote> notes_;
+    std::unordered_map<std::uint32_t, Presses> action_presses_; // by player
+    std::optional<WidgetInput> action_;
+    bool action_answered_ = false;
+    std::uint32_t next_row_ = 1, next_note_ = 1;
 };
 
 } // namespace oe::sim

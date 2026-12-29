@@ -1,0 +1,39 @@
+<html>
+<head>
+  <link rel="stylesheet" href="window.css">
+  <style>
+    .window { left: 24px; bottom: 260px; width: 320px; }
+    .name { width: 60px; }
+    .value { width: 40px; text-align: right; }
+  </style>
+  <script>
+    const ui = oe.state({ open: false, rain: 0, snow: 0, storm: 0 });
+    function toggle() { ui.open = !ui.open; }
+    oe.onKey("pages_weather", toggle);
+    oe.on("open", toggle);
+    // While a slider moves, the server hears of it five times a second at most.
+    let waiting = 0;
+    function changed() {
+      if (waiting) return;
+      waiting = oe.after(0.2, () => {
+        waiting = 0;
+        oe.send("weather", { rain: ui.rain / 100, snow: ui.snow / 100, storm: ui.storm / 100 });
+      });
+    }
+  </script>
+</head>
+<body>
+  <div class="window" data-if="open">
+    <header><h2>Weather</h2><button data-event-click="toggle()">Close</button></header>
+    <div class="row"><span class="name">Rain</span>
+      <input class="grow" type="range" min="0" max="100" step="1" data-value="rain" data-event-change="changed()">
+      <span class="value">{{rain}}</span></div>
+    <div class="row"><span class="name">Snow</span>
+      <input class="grow" type="range" min="0" max="100" step="1" data-value="snow" data-event-change="changed()">
+      <span class="value">{{snow}}</span></div>
+    <div class="row"><span class="name">Storm</span>
+      <input class="grow" type="range" min="0" max="100" step="1" data-value="storm" data-event-change="changed()">
+      <span class="value">{{storm}}</span></div>
+  </div>
+</body>
+</html>

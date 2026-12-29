@@ -231,7 +231,27 @@
           {"type": "int", "default": null},
           {"type": "const Vector&", "default": null}
         ]},
-        {"name": "GetPosition", "returns": "Vector", "params": [{"type": "int", "default": null}]}
+        {"name": "GetPosition", "returns": "Vector", "params": [{"type": "int", "default": null}]},
+        {"name": "Document", "returns": "int", "params": [{"type": "const char*", "default": null}, {"type": "int", "default": "0"}, {"type": "GameObject*", "default": "NULL"}]},
+        {"name": "SetInt", "returns": "bool", "params": [{"type": "int", "default": null}, {"type": "const char*", "default": null}, {"type": "int", "default": null}]},
+        {"name": "SetFloat", "returns": "bool", "params": [{"type": "int", "default": null}, {"type": "const char*", "default": null}, {"type": "float", "default": null}]},
+        {"name": "SetBool", "returns": "bool", "params": [{"type": "int", "default": null}, {"type": "const char*", "default": null}, {"type": "bool", "default": null}]},
+        {"name": "SetString", "returns": "bool", "params": [{"type": "int", "default": null}, {"type": "const char*", "default": null}, {"type": "const char*", "default": null}]},
+        {"name": "SetRowInt", "returns": "bool", "params": [{"type": "int", "default": null}, {"type": "const char*", "default": null}, {"type": "int", "default": null}, {"type": "const char*", "default": null}, {"type": "int", "default": null}]},
+        {"name": "SetRowFloat", "returns": "bool", "params": [{"type": "int", "default": null}, {"type": "const char*", "default": null}, {"type": "int", "default": null}, {"type": "const char*", "default": null}, {"type": "float", "default": null}]},
+        {"name": "SetRowBool", "returns": "bool", "params": [{"type": "int", "default": null}, {"type": "const char*", "default": null}, {"type": "int", "default": null}, {"type": "const char*", "default": null}, {"type": "bool", "default": null}]},
+        {"name": "SetRowString", "returns": "bool", "params": [{"type": "int", "default": null}, {"type": "const char*", "default": null}, {"type": "int", "default": null}, {"type": "const char*", "default": null}, {"type": "const char*", "default": null}]},
+        {"name": "RemoveRow", "returns": "void", "params": [{"type": "int", "default": null}, {"type": "const char*", "default": null}, {"type": "int", "default": null}]},
+        {"name": "ClearRows", "returns": "void", "params": [{"type": "int", "default": null}, {"type": "const char*", "default": null}]},
+        {"name": "OnAction", "returns": "bool", "params": [{"type": "int", "default": null}, {"type": "const char*", "default": null}, {"type": "const char*", "default": null}]},
+        {"name": "SendEvent", "returns": "bool", "params": [{"type": "int", "default": null}, {"type": "const char*", "default": null}, {"type": "int", "default": "0"}, {"type": "const char*", "default": "\"\""}, {"type": "int", "default": "0"}]},
+        {"name": "HasArg", "returns": "bool", "params": [{"type": "const char*", "default": null}]},
+        {"name": "ArgInt", "returns": "int", "params": [{"type": "const char*", "default": null}, {"type": "int", "default": "0"}]},
+        {"name": "ArgFloat", "returns": "float", "params": [{"type": "const char*", "default": null}, {"type": "float", "default": "0.0f"}]},
+        {"name": "ArgBool", "returns": "bool", "params": [{"type": "const char*", "default": null}, {"type": "bool", "default": "false"}]},
+        {"name": "ArgString", "returns": "const char*", "params": [{"type": "const char*", "default": null}, {"type": "const char*", "default": "\"\""}]},
+        {"name": "Accept", "returns": "void", "params": [{"type": "const char*", "default": "\"\""}]},
+        {"name": "Reject", "returns": "void", "params": [{"type": "const char*", "default": "\"\""}]}
       ]
     }
   ]

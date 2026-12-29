@@ -1262,6 +1262,7 @@ void SimView::script_keys(drivers::InputFrame& input) {
         const auto k = static_cast<std::size_t>(chord->key);
         if (input.pressed[k]) {
             link_->command(sim::cmd::KeyPress{binding.action});
+            script_actions_.push_back(binding.action);
         }
         input.pressed[k] = input.held[k] = false;
     }
