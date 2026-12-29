@@ -1,4 +1,4 @@
-// Shapes of vehicles on the ground, shared by the driving code (simulation.cpp) and the local
+// Shapes of vehicles on the ground, shared by the driving code (vehicle_drive.cpp) and the local
 // planner (vehicle_local.cpp). Internal to src/sim.
 #pragma once
 

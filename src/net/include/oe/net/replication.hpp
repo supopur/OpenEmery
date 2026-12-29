@@ -6,7 +6,7 @@
 
 #include "oe/core/result.hpp"
 #include "oe/sim/interface_state.hpp"
-#include "oe/sim/simulation.hpp"
+#include "oe/sim/snapshot.hpp"
 #include "oe/sim/world.hpp"
 
 #include <cstdint>

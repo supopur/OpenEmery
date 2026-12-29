@@ -144,17 +144,35 @@ call in execute_command.cpp and distinguish the position flag in units.cpp.
 - [source](../src/sim/src/physics.cpp) Force units: a world unit is a centimetre, so a force of 100 units is 1 N (likely).
 - [source](../src/sim/src/physics.cpp) Away from the centre, and a lift so that things fly (likely).
 
-### src/simulation.cpp
+### src/simulation_actions.cpp
 
-- [source](../src/sim/src/simulation.cpp) `constexpr float kDogSearchRange = 4000;` — a searching dog finds casualties this near (likely)
-- [source](../src/sim/src/simulation.cpp) Placeholders until the vehicle specs are read (docs/sim.md, "Units and speeds").
-- [source](../src/sim/src/simulation.cpp) Ignore bounds without collision shapes for plants (their bounds are the crown), road and rail pieces, signs and poles, parts of other things, effects and helpers (likely; the prototypes' "router collision" flag is not read yet, docs/sim.md "People: the nav grid").
-- [source](../src/sim/src/simulation.cpp) `squad_vehicle_type` — Squad vehicle types of the legacy VehicleType (likely): no traffic (taxi, bus, driver car), no getaway car, no TV helicopter.
-- [source](../src/sim/src/simulation.cpp) The game's searchlight commands switch a helicopter's special lights and ask IsSearchlightOn (likely one and the same).
-- [source](../src/sim/src/simulation.cpp) `Simulation::uses_rear_door` — A stretcher goes in and out at the back (likely: BFERF's entercar sends its stretcher teams to the ambulance's rear point POS_G2, and its emptycar puts them there before they get out).
-- [source](../src/sim/src/simulation.cpp) Runs to the nearest casualty that is still on the ground (likely: the original's dogs find the trapped by smell; here the injured within kDogSearchRange).
-- [source](../src/sim/src/simulation.cpp) likely: the work light of any vehicle; a flying unit's is its searchlight.
-- [source](../src/sim/src/simulation.cpp) A paramedic team still carries its patient on the stretcher inside: BFERF's VCmdHospital asks a passenger IsCarryingPerson and reads its "...injured.e4p" (likely, docs/legacy/animations.md "Paramedic team"). LeaveVehicle keeps the pair together.
+- [source](../src/sim/src/simulation_actions.cpp) `constexpr float kDogSearchRange = 4000;` — a searching dog finds casualties this near (likely)
+- [source](../src/sim/src/simulation_actions.cpp) Runs to the nearest casualty that is still on the ground (likely: the original's dogs find the trapped by smell; here the injured within kDogSearchRange).
+
+### src/simulation_obstacles.cpp
+
+- [source](../src/sim/src/simulation_obstacles.cpp) Ignore bounds without collision shapes for plants (their bounds are the crown), road and rail pieces, signs and poles, parts of other things, effects and helpers (likely; the prototypes' "router collision" flag is not read yet, docs/sim.md "People: the nav grid").
+
+### src/simulation_players.cpp
+
+- [source](../src/sim/src/simulation_players.cpp) `squad_vehicle_type` — Squad vehicle types of the legacy VehicleType (likely): no traffic (taxi, bus, driver car), no getaway car, no TV helicopter.
+
+### src/simulation_setup.cpp
+
+- [source](../src/sim/src/simulation_setup.cpp) Placeholders until the vehicle specs are read (docs/sim.md, "Units and speeds").
+
+### src/simulation_units.cpp
+
+- [source](../src/sim/src/simulation_units.cpp) `Simulation::uses_rear_door` — A stretcher goes in and out at the back (likely: BFERF's entercar sends its stretcher teams to the ambulance's rear point POS_G2, and its emptycar puts them there before they get out).
+
+### src/simulation_update.cpp
+
+- [source](../src/sim/src/simulation_update.cpp) likely: the work light of any vehicle; a flying unit's is its searchlight.
+- [source](../src/sim/src/simulation_update.cpp) A paramedic team still carries its patient on the stretcher inside: BFERF's VCmdHospital asks a passenger IsCarryingPerson and reads its "...injured.e4p" (likely, docs/legacy/animations.md "Paramedic team"). LeaveVehicle keeps the pair together.
+
+### src/simulation_visual_orders.cpp
+
+- [source](../src/sim/src/simulation_visual_orders.cpp) The game's searchlight commands switch a helicopter's special lights and ask IsSearchlightOn (likely one and the same).
 
 ### src/water_air.cpp
 
@@ -610,10 +628,13 @@ call in execute_command.cpp and distinguish the position flag in units.cpp.
 - [L20](../apps/oe-viewer/map_surfaces.cpp#L20) World size one repeat of a liquid's texture covers (our choice: the original's mapping of polygon to texture coordinates is not known).
 - [L314](../apps/oe-viewer/map_surfaces.cpp#L314) The last float of the 20-byte block: how often the texture repeats (likely).
 
-### oe-viewer/sim_view.cpp
+### oe-viewer/sim_picking.cpp
 
-- [L635](../apps/oe-viewer/sim_view.cpp#L635) `return has_mesh ? nearest : box_hit;` — placeholders have no triangles
-- [L2290](../apps/oe-viewer/sim_view.cpp#L2290) Click feedback for a dispatch the server accepted, independent of the debug route. Approximate the red ring and centre dot in reference frame 092305.
+- [source](../apps/oe-viewer/sim_picking.cpp) `return has_mesh ? nearest : box_hit;` — placeholders have no triangles
+
+### oe-viewer/sim_overlays.cpp
+
+- [source](../apps/oe-viewer/sim_overlays.cpp) Click feedback for a dispatch the server accepted, independent of the debug route. Approximate the red ring and centre dot in reference frame 092305.
 
 ## Partial script calls
 

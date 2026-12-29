@@ -10,6 +10,27 @@ add_library(oe_sim
   src/road_graph.cpp
   src/road_rules.cpp
   src/simulation.cpp
+  src/simulation_setup.cpp
+  src/simulation_obstacles.cpp
+  src/simulation_players.cpp
+  src/simulation_actions.cpp
+  src/simulation_units.cpp
+  src/simulation_update.cpp
+  src/simulation_rescue.cpp
+  src/vehicle_route.cpp
+  src/vehicle_collision.cpp
+  src/vehicle_drive.cpp
+  src/simulation_walk.cpp
+  src/simulation_traffic.cpp
+  src/simulation_snapshot.cpp
+  src/simulation_commands.cpp
+  src/simulation_person_orders.cpp
+  src/simulation_movement_orders.cpp
+  src/simulation_world_settings.cpp
+  src/simulation_object_controls.cpp
+  src/simulation_unit_changes.cpp
+  src/simulation_fire_orders.cpp
+  src/simulation_visual_orders.cpp
   src/contamination.cpp
   src/traffic_lights.cpp
   src/traffic_control.cpp
@@ -35,6 +56,9 @@ add_library(oe_sim
   src/crowds.cpp
   src/water_air.cpp
   src/fire.cpp
+  src/fire_setup.cpp
+  src/fire_spread.cpp
+  src/fire_queries.cpp
   src/fire_params.cpp
   src/rules.cpp
   src/fire_frame.cpp

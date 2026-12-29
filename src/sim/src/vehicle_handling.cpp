@@ -1,5 +1,5 @@
 // How one vehicle drives, as scripts set it, and what scripts read of its driving
-// (docs/sim.md "Vehicle handling"). The driving itself is in simulation.cpp; it takes the set
+// (docs/sim.md "Vehicle handling"). The driving itself is in vehicle_drive.cpp; it takes the set
 // values from MoverParams, which the route searches on other threads copy with the mover.
 #include "oe/sim/simulation.hpp"
 

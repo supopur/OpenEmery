@@ -7,7 +7,7 @@
 #include "scene.hpp"
 
 #include "oe/render/crash_debris.hpp"
-#include "oe/sim/simulation.hpp"
+#include "oe/sim/snapshot.hpp"
 
 #include <cstdint>
 #include <memory>

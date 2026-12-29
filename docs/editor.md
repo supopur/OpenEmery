@@ -1007,7 +1007,10 @@ water, bloom, fog light, wet roads of the viewport); a `--hidden` or `--config-d
 | Path | Content |
 |---|---|
 | `apps/oe-editor/main.cpp` | arguments, mounting, renderer, main loop |
-| `apps/oe-editor/editor_app.{hpp,cpp}` | menu, mod dialogs, panels, viewport; hands the devices to the viewport controller |
+| `apps/oe-editor/editor_app.{hpp,cpp}` | menu, mod dialogs, panels and workspace changes |
+| `apps/oe-editor/editor_viewport.cpp` | viewport drawing, camera controls and flight |
+| `apps/oe-editor/editor_reimport.cpp` | glTF change detection and model reloads between frames |
+| `apps/oe-editor/editor_map_files.cpp` | map folders, save checks and asset renaming |
 | `apps/oe-editor/shell.cpp` | the layout of each mode, the mode tabs, the Properties panel, what is restored at start |
 | `apps/oe-editor/view_nav.{hpp,cpp}` | the navigation gizmo |
 | `apps/oe-editor/map_panels.cpp` | the map's Outliner and Inspector, the Environment popup, the search |

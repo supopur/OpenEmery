@@ -2,6 +2,15 @@
 add_library(oe_drivers
   src/controls.cpp
   src/sdl_gpu_renderer.cpp
+  src/shaders.generated.cpp
+  src/gpu_pipelines.cpp
+  src/gpu_input.cpp
+  src/gpu_uploads.cpp
+  src/gpu_textures.cpp
+  src/gpu_scene.cpp
+  src/gpu_ground.cpp
+  src/gpu_shadows.cpp
+  src/gpu_particles.cpp
   src/online_process.cpp src/background_process.cpp src/map_picture.cpp
   src/paths.cpp
   src/gpu_lights.cpp

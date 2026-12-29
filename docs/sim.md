@@ -24,6 +24,24 @@ What the original game does, as far as known: [legacy/engine.md](legacy/engine.m
 | Nav grid | `nav_grid.hpp` | What ground each 64-unit cell is, and A* for people. |
 | LOD | `lod.hpp` | Tier of every object by distance to the players' cameras and units; people and fires can step less often while vehicles drive every tick (see "Simulation LOD"). |
 
+### Finding the implementation
+
+- `simulation.cpp` owns the tick sequence and immediate command execution.
+  Map construction lives in `simulation_setup.cpp`, walk obstacles in
+  `simulation_obstacles.cpp` and player permissions in `simulation_players.cpp`.
+- `simulation_commands.cpp` routes each command to a feature handler. A handler
+  returns true when it recognizes a command, including when it refuses it.
+  `command_checks.hpp` records the issuer, command index and refusal reason.
+  Keep the hook mute scope around the entire dispatch, including nested execution.
+- `simulation_actions.cpp` queues, starts and finishes actions. `simulation_update.cpp`
+  advances the current action. Unit placement, doors and prototypes live in
+  `simulation_units.cpp`, casualty and fire response in `simulation_rescue.cpp`.
+- `vehicle_route.cpp` plans routes, `vehicle_collision.cpp` checks junctions and
+  clearances, and `vehicle_drive.cpp` advances vehicles. `simulation_walk.cpp`
+  plans walks and moves people. `simulation_traffic.cpp` spawns and retires traffic.
+- Include `oe/sim/snapshot.hpp` for the state and events sent to clients.
+  `simulation_snapshot.cpp` writes the shared state and each player's view.
+
 ### Ticks and snapshots
 
 - 20 ticks per second (`SimSetup::tick_rate`). Commands submitted during a tick are

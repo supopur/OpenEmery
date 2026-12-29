@@ -5,7 +5,7 @@
 #include "scene.hpp"
 
 #include "oe/sim/scene.hpp"
-#include "oe/sim/simulation.hpp"
+#include "oe/sim/snapshot.hpp"
 
 #include <cstddef>
 #include <vector>

@@ -6,7 +6,8 @@
 #include "oe/core/result.hpp"
 #include "oe/sim/commands.hpp"
 #include "oe/sim/interface_state.hpp"
-#include "oe/sim/simulation.hpp"
+#include "oe/sim/path_trace.hpp"
+#include "oe/sim/snapshot.hpp"
 
 #include <cstdint>
 #include <string>

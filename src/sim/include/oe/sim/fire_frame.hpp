@@ -5,7 +5,7 @@
 // viewer calls it once per frame with the latest snapshot.
 
 #include "oe/model/fire.hpp"
-#include "oe/sim/simulation.hpp"
+#include "oe/sim/snapshot.hpp"
 
 #include <functional>
 

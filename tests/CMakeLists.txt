@@ -286,6 +286,7 @@ oe_add_tests(sim
   LIBS oe::sim oe::roads oe::codec oe::vfs
   SOURCES
     sim/test_commands.cpp
+    sim/test_command_dispatch.cpp
     sim/test_rules.cpp
     sim/test_road_rules.cpp
     sim/test_script_ui.cpp
@@ -300,6 +301,7 @@ oe_add_tests(sim
     sim/test_hooks.cpp
     sim/test_damage_events.cpp
     sim/test_freeplay.cpp
+    sim/test_freeplay_incidents.cpp
     sim/test_freeplay_trains.cpp
     sim/test_fleet.cpp
     sim/test_economy.cpp
@@ -311,6 +313,8 @@ oe_add_tests(sim
     sim/test_runtime_map.cpp
     sim/test_nav_mesh.cpp
     sim/test_simulation.cpp
+    sim/test_vehicle_routes.cpp
+    sim/test_traffic.cpp
     sim/test_unit_actions.cpp
     sim/test_parking.cpp
     sim/test_police_orders.cpp

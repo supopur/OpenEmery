@@ -4,7 +4,7 @@
 #include "oe/net/wire.hpp"
 #include "oe/sim/commands.hpp"
 #include "oe/sim/interface_state.hpp"
-#include "oe/sim/simulation.hpp"
+#include "oe/sim/snapshot.hpp"
 
 #include <variant>
 

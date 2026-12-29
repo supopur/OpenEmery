@@ -206,7 +206,7 @@ walls. The full 3D probe volume and other lamp contributions remain planned.
   - *ground*: wet ground and puddles, the snow overlay, slush, snow on vehicle roofs (a replicated per-vehicle sim value); owns `lighting.glsl`;
   - *storm*: lightning flash, sky darkening, thunder sound (`src/audio`); no shader changes beyond frame parameters. **Status (2026-12-17): written, not built or tested** (render/storm, audio/thunder, viewer `--storm`; presentation.md "Weather"). The engine data folder `data/engine` exists (D-123) but holds **no recordings yet**: thunder is silent until the maintainers approve CC0 files (candidates in the session report).
 - **Stages 5 and 6 come last;** 5 uses the wetness of stage 3.
-- **Shaders:** every stage changes `lighting.glsl` or adds passes. Never run two shader-changing sessions at once on the same files. The coordinator regenerates `shaders.generated.hpp` after each merge; sessions do not commit it.
+- **Shaders:** every stage changes `lighting.glsl` or adds passes. Never run two shader-changing sessions at once on the same files. The coordinator regenerates `shaders.generated.hpp` and `shaders.generated.cpp` after each merge. Sessions do not commit either file.
 
 ## 5. Checks per stage (the coordinator runs them)
 

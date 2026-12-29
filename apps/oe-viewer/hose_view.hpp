@@ -8,7 +8,7 @@
 
 #include "oe/drivers/renderer.hpp"
 #include "oe/render/hose.hpp"
-#include "oe/sim/simulation.hpp"
+#include "oe/sim/snapshot.hpp"
 
 #include <array>
 #include <cstdint>

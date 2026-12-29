@@ -13,7 +13,7 @@
 #include "oe/audio/combat.hpp"
 #include "oe/render/combat.hpp"
 #include "oe/render/frame.hpp"
-#include "oe/sim/simulation.hpp"
+#include "oe/sim/snapshot.hpp"
 
 #include <cstdint>
 #include <memory>

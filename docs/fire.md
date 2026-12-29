@@ -5,6 +5,11 @@ physical fire model (D-033, D-060–D-065), the legacy script bridge, calibratio
 every named parameter, and open questions. Facts about the original game
 data are marked **confirmed**, **likely** or **unknown** as in the format docs.
 
+In `src/sim/src`, `fire_setup.cpp` builds materials and fire points,
+`fire_spread.cpp` maintains the spatial grid and computes spread, and
+`fire.cpp` advances combustion, suppression and damage. `fire_queries.cpp`
+reads fire state and writes the fire data for snapshots.
+
 ## Fire Simulation setting
 
 **Settings → Game → Fire Simulation** selects **Original** (default) or **Realistic**

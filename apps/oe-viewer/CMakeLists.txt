@@ -6,7 +6,8 @@ target_include_directories(oe_view PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(oe_view PUBLIC oe::assets oe::roads oe::server Threads::Threads)
 oe_set_warnings(oe_view)
 
-add_library(oe_gameplay STATIC main.cpp ray_view.cpp fire_debug.cpp sim_view.cpp lobby.cpp sim_fire.cpp hud_view.cpp
+add_library(oe_gameplay STATIC main.cpp viewer_options.cpp viewer_benchmark.cpp sim_overlays.cpp sim_animation.cpp sim_picking.cpp
+  ray_view.cpp fire_debug.cpp sim_view.cpp lobby.cpp sim_fire.cpp hud_view.cpp
   loading_host.cpp loading_view.cpp # the front end's loading screen
   page_view.cpp # HTML pages of mods
   system_font.cpp input_script.cpp hose_view.cpp supervisor_view.cpp

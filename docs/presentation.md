@@ -6,6 +6,26 @@ and better sound, from the original assets, without a large performance cost.
 This is a later target, but the renderer and audio code are built now so that it
 can be reached without a rewrite.
 
+## Where to find rendering code
+
+In `src/drivers/src`, `sdl_gpu_renderer.cpp` owns device lifetime and frame submission.
+The backend declaration is private to the driver in `sdl_gpu_renderer.hpp`.
+`gpu_input.cpp` handles platform input and file dialogs. `gpu_pipelines.cpp` builds
+pipelines and render targets. `gpu_uploads.cpp` handles transfer buffers and meshes,
+and `gpu_textures.cpp` manages texture residency. Scene, ground, shadow and particle
+passes live in `gpu_scene.cpp`, `gpu_ground.cpp`, `gpu_shadows.cpp` and `gpu_particles.cpp`.
+
+Run `python3 -I tools/compile_shaders.py` after shader changes and check in both
+outputs. `shaders.generated.hpp` declares the descriptors and native query arrays.
+`shaders.generated.cpp` defines the embedded SPIR-V and Metal code once in
+`oe_drivers`. A normal build needs neither shader compiler.
+
+In `apps/oe-viewer`, `viewer_options.cpp` parses the command line and
+`viewer_benchmark.cpp` drives benchmark cameras and reports frame statistics.
+`main.cpp` runs the scene and map transitions. `sim_overlays.cpp` draws routes,
+selection markers and other players' cameras. `sim_animation.cpp` poses people
+and attached equipment from snapshots. `sim_picking.cpp` handles hit tests and selection.
+
 ## What is built from the start
 
 These cost little now and are expensive to retrofit:

@@ -1,5 +1,5 @@
 // Right of way at the junctions of a road network, and zebra crossings (docs/sim.md "Road rules").
-// The original's streets keep the simpler rule of simulation.cpp: one vehicle at a time.
+// The original's streets keep the simpler rule of vehicle_collision.cpp: one vehicle at a time.
 #include "oe/sim/simulation.hpp"
 
 #include "vehicle_geometry.hpp"
