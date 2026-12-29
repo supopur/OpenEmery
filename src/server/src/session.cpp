@@ -1,6 +1,7 @@
 #include "session.hpp"
 #include "oe/sim/rotor.hpp"
 #include "oe/sim/rules.hpp"
+#include "oe/crash/script_errors.hpp"
 #include "oe/script/script_report.hpp"
 
 #include "oe/codec/audio/sound.hpp"
@@ -438,6 +439,18 @@ void load_command_scripts(const vfs::Vfs& vfs, const ServerOptions& options, Ses
         static constexpr const char* kSeverity[] = {"error", "warning", "log"};
         log("script " + std::string(kSeverity[static_cast<int>(m.severity)]) + ": " + m.file + ":" +
             std::to_string(m.line) + ": " + m.text);
+    };
+    crash::begin_script_errors();
+    host_options.on_error = [started](const script::ScriptMessage& m, const std::string& running,
+                                      const std::function<std::string()>& source) {
+        if (*started) {
+            std::string text = m.text;
+            if (text.starts_with("Error: ")) {
+                text.erase(0, 7);
+            }
+            crash::script_error({m.file, m.line, std::move(text), running, {}},
+                                [&] { return crash::code_around(source(), m.line); });
+        }
     };
     auto host = script::LegacyScriptHost::create(vfs, std::move(host_options));
     if (!host) {

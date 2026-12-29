@@ -1,5 +1,6 @@
 // The game server with clients over local connections (docs/multiplayer.md).
 
+#include "oe/crash/script_errors.hpp"
 #include "oe/codec/dialog.hpp"
 #include "oe/model/ui.hpp"
 #include "oe/net/client.hpp"
@@ -526,6 +527,41 @@ TEST_CASE("server: every client gets the host's saved mod settings") {
         CHECK(log.find("does not fit") != std::string::npos);
     }
     fs::remove_all(temp);
+}
+
+TEST_CASE("server: errors of a mod's scripts are collected with their code, for one game") {
+    namespace fs = std::filesystem;
+    const fs::path mod = fs::temp_directory_path() / "oe_server_script_errors_test" / "mymod";
+    fs::remove_all(mod);
+    fs::create_directories(mod / "Scripts" / "Game" / "Command");
+    fs::create_directories(mod / "Scripts" / "OpenEmery");
+    std::ofstream(mod / "Scripts" / "Game" / "Command" / "Broken.script")
+        << "object Broken : CommandScript\n{\n\tBroken()\n\t{\n\t\tNotThere(1);\n\t}\n};\n";
+    std::ofstream(mod / "Scripts" / "OpenEmery" / "start.script")
+        << "bool OnLoad()\n{\n\tGameObject *car = 0;\n\tcar->SetName(\"x\");\n\treturn true;\n}\n";
+    const auto start = [](const vfs::Vfs& vfs) {
+        server::ServerOptions options;
+        options.map = "flat";
+        options.log = [](const std::string&) {};
+        return server::GameServer::create(vfs, std::move(options)).ok();
+    };
+    vfs::Vfs vfs;
+    auto mount = vfs::DirectoryMount::open(mod);
+    REQUIRE(mount);
+    vfs.add_mount("mod1", std::move(*mount));
+    REQUIRE(start(vfs));
+    CHECK(crash::script_error_count() == 2);
+    const auto errors = crash::script_errors();
+    REQUIRE(errors.list().size() == 2);
+    CHECK(errors.list()[0].line == 5);
+    CHECK(errors.list()[0].text.starts_with("Function NotThere"));
+    REQUIRE(errors.list()[0].code.lines.size() == 7);
+    CHECK(errors.list()[0].code.lines[4] == "        NotThere(1);");
+    CHECK(errors.list()[1].line == 4);
+    CHECK(errors.list()[1].running == "OnLoad");
+    REQUIRE(start(vfs::Vfs{})); // the next game begins without them
+    CHECK(crash::script_error_count() == 0);
+    fs::remove_all(mod.parent_path());
 }
 
 TEST_CASE("server: command scripts read the game's texts while they load, and every button shows") {

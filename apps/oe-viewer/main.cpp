@@ -28,6 +28,7 @@
 #include "storm_view.hpp"
 #include "view_lights.hpp"
 
+#include "oe/crash/script_errors.hpp"
 #include "oe/codec/campaign.hpp"
 #include "oe/codec/image/image.hpp"
 #include "oe/drivers/mod_session.hpp"
@@ -1234,7 +1235,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
         }
     } const close_menu{own_menu};
     std::uint32_t menu_requests = 0;
-    bool exit_open = false, resume_on_continue = false;
+    bool exit_open = false, resume_on_continue = false, script_errors_told = false;
     auto toggle_exit = [&] {
         exit_open = !exit_open;
         if (own_menu) {
@@ -1390,6 +1391,11 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             }
             toggle_exit();
             in = {};
+        }
+        // Once: the first errors come together, while the scripts load. The Esc menu has them all.
+        if (own_menu && !script_errors_told && oe::crash::script_error_count() > 0) {
+            script_errors_told = true;
+            hud.notice("This mod has script errors. Esc shows them.");
         }
         const auto menu_input = in;
         if (exit_open) {

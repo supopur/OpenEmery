@@ -59,6 +59,7 @@ oe_add_tests(crash
   LIBS oe::crash
   SOURCES
     crash/test_report.cpp
+    crash/test_script_errors.cpp
 )
 target_include_directories(oe_tests_crash PRIVATE "${PROJECT_SOURCE_DIR}/src/crash/src")
 
@@ -399,7 +400,7 @@ oe_add_tests(net
 )
 
 oe_add_tests(server
-  LIBS oe::server oe::net oe::codec
+  LIBS oe::crash oe::server oe::net oe::codec
   SOURCES
     server/test_server.cpp
     script/test_emergency_dispatch.cpp

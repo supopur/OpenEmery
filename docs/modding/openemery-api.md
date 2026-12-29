@@ -34,6 +34,11 @@ script. Every name, its default and range: [rules.md](rules.md).
 Rules hold for the whole game and last until the map ends. A value copied when something is made
 (a vest, a vehicle body, a running action) keeps the old number for that thing.
 
+## Finding errors in your scripts
+
+When a script fails, the game says so once and goes on. Press Esc and choose **Show**: every error is there
+with its file, line, the functions that were running and the code around it. **Copy** takes the whole report.
+
 ## Startup scripts
 
 A mod can run code on every map (free play, mission, plain map, multiplayer) without a command

@@ -99,7 +99,7 @@ struct Game {
     std::vector<std::string> launch;
     std::string screenshot;
     int initial_tab = 0;
-    bool show_loading = false;
+    bool show_loading = false, show_script_errors = false;
 
     // Where the mods installed from the menu go: the user's own folder, not the game's.
     static fs::path user_mods_folder();

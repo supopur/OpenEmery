@@ -19,6 +19,7 @@ void (*g_script_stack)(char* out, int size) = nullptr;
 namespace {
 
 std::mutex g_facts;
+fs::path g_folder;
 std::string g_test;
 
 std::string utf8(const fs::path& path) {
@@ -99,6 +100,7 @@ bool install(const Options& options) {
         }
         put(r->restart[n++], a);
     }
+    g_folder = options.folder;
     g_record = r;
     install_handlers();
     prepare_thread();
@@ -123,6 +125,21 @@ void context(std::string_view key, std::string_view value) {
             return;
         }
     }
+}
+
+std::optional<Session> session_facts() {
+    Record* r = g_record;
+    if (!r) {
+        return std::nullopt;
+    }
+    const std::scoped_lock lock(g_facts);
+    Session out{std::string(get(r->name)), std::string(get(r->program_version)), g_folder, {}};
+    for (const auto& fact : r->facts) {
+        if (fact.key[0] && fact.value[0]) {
+            out.facts.emplace_back(get(fact.key), clean(get(fact.value)));
+        }
+    }
+    return out;
 }
 
 void note(std::string_view line) {

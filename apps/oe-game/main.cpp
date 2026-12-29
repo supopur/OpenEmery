@@ -7,6 +7,7 @@
 #include "oe/codec/native/mod_info.hpp"
 #include "oe/codec/native/toml.hpp"
 #include "oe/crash/crash.hpp"
+#include "oe/crash/script_errors.hpp"
 #include "oe/server/mod_config.hpp"
 #include "oe/vfs/container.hpp"
 #include "oe/vfs/pack.hpp"
@@ -386,6 +387,7 @@ int start(int argc, char** argv) {
         else if (page_arg == "host") game.page = Page::Host;
         else if (page_arg == "direct") game.page = Page::Direct;
         else if (page_arg == "loading") game.show_loading = true;
+        else if (page_arg == "script-errors") game.show_script_errors = true;
         else if (page_arg == "settings" || page_arg == "settings:game") { game.page = Page::Settings; game.initial_tab = 0; }
         else if (page_arg == "settings:graphics") { game.page = Page::Settings; game.initial_tab = 1; }
         else if (page_arg == "settings:audio" || page_arg == "settings:sound") { game.page = Page::Settings; game.initial_tab = 2; }
@@ -420,6 +422,24 @@ int start(int argc, char** argv) {
                 return saved ? 0 : 1;
             }
             frontend.bind(**gpu);
+            if (game.show_script_errors) { // two of them, to see the page
+                constexpr std::string_view kCode =
+                    "bool VcmdSiren::CheckPossible(GameObject *Caller)\n{\n    if (!Caller->IsValid())\n"
+                    "        return false;\n    Vehicle v(Caller);\n    GameObject *crew = 0;\n"
+                    "    crew->GetName();\n    return true;\n}\n";
+                for (int i = 0; i < 24; ++i)
+                    crash::script_error({"mod:Scripts/Game/Command/VcmdSiren.script", 7,
+                                         "Error: illegal pointer to class object crew", "CheckPossible", {}},
+                                        [&] { return crash::code_around(kCode, 7); });
+                crash::script_error({"mod:Scripts/Game/Command/DummyHoseCommands.script", 0,
+                                     "the interpreter rejected the script without saying why", {}, {}}, {});
+                PauseMenu page(frontend);
+                page.take_script_errors();
+                frontend.begin();
+                page.script_errors();
+                const auto picture = frontend.capture();
+                return picture && frontend.save(*picture) ? 0 : 1;
+            }
             modern_menu(frontend);
             return game.quit ? 0 : 1;
         }
@@ -456,6 +476,7 @@ int start(int argc, char** argv) {
         }
         if (game.quit || game.launch.empty())
             continue;
+        crash::begin_script_errors();
         crash::context("Map", game.launch.back());
         viewer::Session session;
         game.report = {};
@@ -502,6 +523,7 @@ int start(int argc, char** argv) {
             game.message = session.error.empty() ? "Could not start. Check the game folder and settings."
                                                  : session.error;
         }
+        crash::save_script_errors(); // how often each came
         crash::context("Map", "");
         game.internet.drain = {}; // stop reading before the helper is destroyed
         game.internet = {};

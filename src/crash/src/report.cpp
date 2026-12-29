@@ -35,24 +35,6 @@ const char* explain(Reason reason) {
     return "The cause isn't known";
 }
 
-// What another process wrote, cut in the middle of a character or not text at all.
-std::string clean(std::string_view text) {
-    std::string out;
-    for (std::size_t at = 0; at < text.size();) {
-        const auto c = static_cast<unsigned char>(text[at]);
-        std::size_t n = c < 0x80 ? 1 : c >= 0xf0 ? 4 : c >= 0xe0 ? 3 : 2;
-        n = std::min(n, text.size() - at);
-        if (const auto one = text.substr(at, n); c >= 0x20 && c != 0x7f && text::is_valid_utf8(one)) {
-            out += one;
-            at += n;
-        } else {
-            out += c == '\t' ? ' ' : '?';
-            ++at;
-        }
-    }
-    return out;
-}
-
 std::vector<std::string> last_lines(const fs::path& file) {
     std::ifstream in(file, std::ios::binary | std::ios::ate);
     if (!in) {
@@ -109,6 +91,33 @@ std::vector<fs::path> files(const fs::path& folder, std::string_view start, std:
 }
 
 } // namespace
+
+// What another process wrote, cut in the middle of a character or not text at all.
+std::string clean(std::string_view text) {
+    std::string out;
+    for (std::size_t at = 0; at < text.size();) {
+        const auto c = static_cast<unsigned char>(text[at]);
+        std::size_t n = c < 0x80 ? 1 : c >= 0xf0 ? 4 : c >= 0xe0 ? 3 : 2;
+        n = std::min(n, text.size() - at);
+        if (const auto one = text.substr(at, n); c >= 0x20 && c != 0x7f && text::is_valid_utf8(one)) {
+            out += one;
+            at += n;
+        } else {
+            out += c == '\t' ? ' ' : '?';
+            ++at;
+        }
+    }
+    return out;
+}
+
+void keep_newest(const fs::path& folder, std::string_view start, std::size_t keep) {
+    auto old = files(folder, start, ".txt");
+    for (std::size_t i = 0; i + keep < old.size(); ++i) {
+        std::error_code ec;
+        fs::remove(old[i], ec);
+        fs::remove(old[i].replace_extension(".dmp"), ec);
+    }
+}
 
 Result<Report> read_record(const fs::path& file) {
     Record* r = map_record(file, false);
@@ -169,12 +178,7 @@ Result<fs::path> save(const Report& report) {
     if (!out) {
         return make_error("cannot write the report");
     }
-    auto old = files(report.folder, "crash-", ".txt");
-    for (std::size_t i = 0; i + kReportsKept < old.size(); ++i) {
-        std::error_code ec;
-        fs::remove(old[i], ec);
-        fs::remove(old[i].replace_extension(".dmp"), ec);
-    }
+    keep_newest(report.folder, "crash-", kReportsKept);
     return file;
 }
 

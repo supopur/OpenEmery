@@ -3,6 +3,7 @@
 #include "engine_data.hpp"
 #include "oe/codec/image/dds.hpp"
 #include "oe/codec/image/image.hpp"
+#include "oe/drivers/soft_window.hpp"
 #include "oe/codec/image/truetype.hpp"
 #include "oe/codec/native/mod_info.hpp"
 #include "oe/drivers/map_picture.hpp"
@@ -507,6 +508,7 @@ void PauseMenu::open(drivers::Renderer& renderer, bool network) {
     ui_.assets.bind(renderer); // not the frontend: the viewer keeps the window and the input
     network_ = network;
     open_ = true;
+    errors_open_ = false;
 }
 
 void PauseMenu::close() {
@@ -520,6 +522,14 @@ viewer::GameMenu::Choice PauseMenu::frame(const drivers::InputFrame& input, std:
                                           std::uint32_t height) {
     ui_.begin(input, width, height);
     auto& kit = ui_.kit;
+    if (errors_open_) {
+        script_errors();
+        kit.end();
+        if (!kit.copied().empty()) {
+            ui_.assets.gpu().set_clipboard(kit.copied());
+        }
+        return Choice::None;
+    }
     kit.fill(kit.screen(), ui::rgb(0x0f1214, 130), 0);
     kit.gradient({0, 0, kit.width() * 0.55f, kit.height()}, ui::rgb(0x0f1214, 225), ui::rgb(0x0f1214, 0));
     const float x = 96;
@@ -536,8 +546,109 @@ viewer::GameMenu::Choice PauseMenu::frame(const drivers::InputFrame& input, std:
         }
         y += 58;
     }
+    if (const std::size_t count = crash::script_error_count(); count > 0) {
+        y += 40;
+        kit.text({x, y, x + 260, y + 50}, count == 1 ? "1 script error" : std::to_string(count) + " script errors",
+                 {.size = 20, .color = color::kInk2});
+        if (kit.button("Show", {x + 190, y, x + 310, y + 50})) {
+            take_script_errors();
+        }
+    }
     kit.end();
     return choice;
+}
+
+void PauseMenu::take_script_errors() {
+    errors_ = crash::script_errors();
+    error_ = 0;
+    errors_open_ = true;
+}
+
+// The errors on the left, the chosen one's code on the right.
+void PauseMenu::script_errors() {
+    auto& kit = ui_.kit;
+    kit.fill(kit.screen(), color::kPanel, 0);
+    kit.fill({0, 0, kit.width(), 124}, color::kFront, 0);
+    if (ui_.header("Script errors")) {
+        errors_open_ = false;
+    }
+    const float x = ui_.left(), right = ui_.right(), top = 160, bottom = ui_.bottom(), split = x + 480;
+    const auto& all = errors_.list();
+    const auto place = [](const crash::ScriptError& e) {
+        std::string name = e.file.empty() ? "Unknown script" : e.file.substr(e.file.find_last_of("/\\:") + 1);
+        return e.line > 0 ? name + ":" + std::to_string(e.line) : name;
+    };
+
+    float shift = kit.begin_scroll("errors", {x, top, split, bottom});
+    float y = top;
+    for (std::size_t i = 0; i < all.size(); ++i) {
+        const UiRect r{x, y + shift, split - 20, y + shift + 76};
+        kit.push_id(i);
+        const auto hit = kit.hit("error", r);
+        kit.pop_id();
+        if (hit.clicked) {
+            error_ = i;
+        }
+        kit.fill(r, i == error_ ? color::kRaise2 : kit.shade(hit));
+        if (i == error_) {
+            kit.fill({r.x0, r.y0, r.x0 + 5, r.y1}, color::kSignal, 0);
+        }
+        kit.text({r.x0 + 20, r.y0 + 8, r.x1 - 90, r.y0 + 40}, place(all[i]), {.size = 20, .face = Face::Strong});
+        kit.text({r.x0 + 20, r.y0 + 40, r.x1 - 16, r.y0 + 68}, all[i].text, {.size = 17, .color = color::kInk2});
+        if (all[i].count > 1) {
+            kit.text({r.x1 - 90, r.y0 + 8, r.x1 - 16, r.y0 + 40}, std::to_string(all[i].count) + "x",
+                     {.size = 17, .color = color::kInk2, .h = HAlign::Right});
+        }
+        y += 84;
+    }
+    kit.end_scroll(y);
+
+    if (error_ < all.size()) {
+        const crash::ScriptError& e = all[error_];
+        const UiRect well{split + 16, top, right, bottom};
+        kit.fill(well, color::kWell);
+        const float in = well.x0 + 28, out = well.x1 - 36;
+        shift = kit.begin_scroll(std::to_string(error_), {well.x0, well.y0 + 4, well.x1, well.y1 - 4});
+        y = top + 24;
+        const auto paragraph = [&](const std::string& words, const ui::Text& style) {
+            const float h = kit.text_height(words, out - in, style);
+            kit.text({in, y + shift, out, y + shift + h}, words, style);
+            y += h + 8;
+        };
+        paragraph(e.text, {.size = 22, .face = Face::Strong, .v = VAlign::Top, .wrap = true});
+        paragraph(e.file, {.size = 18, .color = color::kInk2, .v = VAlign::Top, .wrap = true});
+        if (!e.running.empty()) {
+            paragraph("Running: " + e.running, {.size = 18, .color = color::kInk2, .v = VAlign::Top, .wrap = true});
+        }
+        y += 16;
+        int number = e.code.first_line;
+        for (const std::string& line : e.code.lines) {
+            const bool failed = number == e.line;
+            const float row = y + shift;
+            if (failed) {
+                kit.fill({well.x0 + 12, row, out + 12, row + 28}, color::kRaise);
+            }
+            kit.text({in, row, in + 52, row + 28}, std::to_string(number),
+                     {.size = 17, .color = failed ? color::kInk : color::kDim, .h = HAlign::Right});
+            const auto indent = std::min(line.find_first_not_of(' '), line.size());
+            kit.text({in + 72 + 7 * static_cast<float>(indent), row, out, row + 28}, std::string_view(line).substr(indent),
+                     {.size = 17, .color = failed ? color::kInk : color::kInk2});
+            y += 28;
+            ++number;
+        }
+        kit.end_scroll(y + 16);
+    }
+
+    float at = x;
+    if (kit.button("Open folder", ui_.footer_button(at, 160))) {
+        if (const auto file = crash::save_script_errors(); !file.empty()) {
+            drivers::open_folder(utf8(file.parent_path()));
+        }
+    }
+    if (kit.button(kit.time() < copied_until_ ? "Copied" : "Copy", ui_.footer_button(at, 130))) {
+        ui_.assets.gpu().set_clipboard(crash::script_error_report());
+        copied_until_ = kit.time() + 2;
+    }
 }
 
 // --- Loading

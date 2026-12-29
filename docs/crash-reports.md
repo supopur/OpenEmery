@@ -2,8 +2,8 @@
 
 When `oe-game` or `oe-editor` crashes, a window opens at once: **OpenEmery Bug Squasher**. It says what
 happened, asks what the player was doing, and restarts the program. The report is a text file. Nothing is
-sent anywhere; sending to our own server, reports of script errors and a bug report from inside the game
-are later steps (D-190).
+sent anywhere; sending to our own server and a bug report from inside the game are later steps (D-190).
+Errors in a mod's scripts, which the game survives, get a report of their own ([below](#script-errors)).
 
 ## How it works
 
@@ -29,6 +29,24 @@ come to the front by itself.
 
 `oe-game --render`, `--screenshot` and `--help` and a hidden editor report nothing.
 
+## Script errors
+
+When a script fails (a null object, an unknown function, a syntax error, a loop stopped by the watchdog),
+the game goes on and collects the error (`oe/crash/script_errors.hpp`):
+
+- file, line, message, the script functions running, and the code **10 lines above and below**, as the mod wrote it;
+- the same error (file, line, message without its numbers) is kept once and counted, so one that comes on every tick costs one entry;
+- at most 50 different errors a game are kept, the rest is only counted;
+- calls of stubs, warnings and a script's own `System::Error` output are not errors.
+
+The player sees one line, "This mod has script errors. Esc shows them.", and the Esc menu's **Show** opens
+a page with every error and its code, for `oe-game`'s own menu (not `--legacy-ui`). The report is written at once for each new
+error, with the mod, map and system like a crash report, and again with the final counts when the game ends.
+
+The way there: `LegacyScriptHost::Options::on_error` -> `server/src/session.cpp` -> `crash::script_error`. The
+collection belongs to the process that runs the server: guests of a multiplayer game do not see the host's.
+`oe-viewer` writes no report; it has `--log-stubs`.
+
 ## Files
 
 In the preference folder of the program (`%APPDATA%\OpenEmery\oe-game`,
@@ -37,6 +55,7 @@ In the preference folder of the program (`%APPDATA%\OpenEmery\oe-game`,
 | File | Content |
 |---|---|
 | `crashes/crash-<time>.txt` | a report; the last 20 are kept |
+| `crashes/scripts-<time>.txt` | script errors of one game; the last 20 are kept |
 | `crashes/crash-<time>.dmp` | Windows: the minidump of the same crash |
 | `crashes/session-<pid>.bin` | the record of a running program, or of a crash whose window is open |
 | `OpenEmery.log` | the game's log. On macOS and Linux only when it was not started from a terminal |
@@ -85,7 +104,8 @@ OE_CRASH_TEST=memory ./build/check/apps/oe-game/oe-game
 ```
 
 `oe-bugsquasher --screenshot out.png <record> [--details] [--large]` writes a page as a picture.
-That skips the real window, so also look at one after changing `soft_window.cpp`. Tests: `oe_tests_crash`.
+That skips the real window, so also look at one after changing `soft_window.cpp`. `oe-game --screenshot out.png --page script-errors "<game>"`
+draws the page of script errors with two made-up ones. Tests: `oe_tests_crash`.
 
 State on 2026-12-29: all five kinds, a normal end, the game and the editor were checked on macOS. **The Windows
 and Linux code has not been compiled or run yet.**

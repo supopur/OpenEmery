@@ -116,8 +116,47 @@ struct LegacyScriptHost::Impl {
         return it == scripts.end() ? nullptr : &it->second;
     }
 
+    // An error whose place CINT has not said yet: it may follow on a line of its own.
+    struct Unplaced {
+        ScriptMessage message;
+        std::string running;
+    };
+    std::optional<Unplaced> unplaced;
+
+    std::string source_of(const std::string& file) const
+    {
+        const auto at = std::find_if(scripts.begin(), scripts.end(),
+                                     [&](const auto& s) { return s.second.path == file; });
+        if (at == scripts.end()) return {};
+        // As the mod wrote it: preprocessing keeps the lines.
+        if (const Result<Bytes> data = vfs.read(file)) return text::decode_legacy_text(*data);
+        return at->second.source ? *at->second.source : std::string();
+    }
+
+    void tell_error()
+    {
+        if (!unplaced) return;
+        const Unplaced e = std::move(*unplaced);
+        unplaced.reset();
+        options.on_error(e.message, e.running, [&] { return source_of(e.message.file); });
+    }
+
     void add_message(ScriptId id, ScriptMessage m)
     {
+        tell_error();
+        if (options.on_error && m.severity == ScriptMessage::Severity::Error) {
+            char running[512] = "";
+            running_functions(running, static_cast<int>(sizeof running));
+            std::string names = running; // without the namespaces that keep scripts apart
+            for (const auto& [_, s] : scripts) {
+                const std::string prefix = s.ns + "::";
+                for (std::size_t at = 0; !s.ns.empty() && (at = names.find(prefix, at)) != std::string::npos;) {
+                    names.erase(at, prefix.size());
+                }
+            }
+            unplaced = Unplaced{m, std::move(names)};
+            if (m.line > 0) tell_error();
+        }
         if (options.on_message) options.on_message(m);
         if (m.severity != ScriptMessage::Severity::Log) {
             report_message(m.severity == ScriptMessage::Severity::Error ? "error" : "warning", m.file, m.line,
@@ -175,6 +214,11 @@ struct LegacyScriptHost::Impl {
             if (s != nullptr && !s->messages.empty() && s->messages.back().line == 0) {
                 s->messages.back().file = file;
                 s->messages.back().line = line_number;
+            }
+            if (unplaced) {
+                unplaced->message.file = file;
+                unplaced->message.line = line_number;
+                tell_error();
             }
             return;
         }
@@ -240,6 +284,7 @@ struct LegacyScriptHost::Impl {
             line.swap(pending);
             cint_line(std::move(line));
         }
+        tell_error();
     }
 
     Result<ScriptId> load(std::string_view path, std::string_view raw, std::string_view compiled = {});

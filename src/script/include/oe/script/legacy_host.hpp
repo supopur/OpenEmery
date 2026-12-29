@@ -77,6 +77,11 @@ public:
         bool log_missing_data_keys = false;
         // Receives System::Print/Log/Error output and script errors as they happen.
         std::function<void(const ScriptMessage&)> on_message;
+        // Errors only, once CINT has said where, with the script functions running and a way to get
+        // the script's text (UTF-8, the lines the message counts; empty: unknown script).
+        std::function<void(const ScriptMessage&, const std::string& running,
+                           const std::function<std::string()>& source)>
+            on_error = {};
         // The server supplies its map resolver when it can handle Game::LoadMap.
         std::function<bool(std::string_view)> map_exists = {};
     };

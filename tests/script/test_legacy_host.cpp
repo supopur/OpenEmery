@@ -1056,3 +1056,44 @@ TEST_CASE("script: compound integer division by zero reports an error without ki
         (*host)->unload(*id);
     }
 }
+
+TEST_CASE("legacy script errors are told with their place, the functions running and the source")
+{
+    struct Told {
+        ScriptMessage message;
+        std::string running, source;
+    };
+    std::vector<Told> told;
+    oe::vfs::Vfs vfs;
+    LegacyScriptHost::Options options;
+    options.on_error = [&](const ScriptMessage& m, const std::string& running,
+                           const std::function<std::string()>& source) { told.push_back({m, running, source()}); };
+    auto host = LegacyScriptHost::create(vfs, options);
+    REQUIRE(host);
+    told.clear(); // the interpreter's start
+    const auto id = (*host)->load_source("mod:Scripts/fails.script", R"(void Inner()
+{
+	GameObject *none = 0;
+	none->GetName();
+}
+
+bool Outer()
+{
+	Inner();
+	return true;
+}
+)");
+    REQUIRE(id);
+    CHECK(told.empty());
+    CHECK_FALSE((*host)->call_function(*id, "Outer"));
+    REQUIRE(told.size() == 1);
+    CHECK(told[0].message.file == "mod:Scripts/fails.script");
+    CHECK(told[0].message.line == 4);
+    CHECK(told[0].running == "Outer > Inner");
+    CHECK(told[0].source.find("none->GetName();") != std::string::npos);
+
+    told.clear();
+    CHECK_FALSE((*host)->load_source("mod:Scripts/broken.script", "int a = 1;\nint b = NoSuchThing(3);\nvoid F() {\n"));
+    REQUIRE_FALSE(told.empty());
+    CHECK(told[0].message.line > 0);
+}

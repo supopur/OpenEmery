@@ -33,7 +33,8 @@ includes `oe-online.exe`, [internet play](multiplayer.md#internet-play).
 All installed executables use the Windows GUI subsystem. The file check before
 hosting or joining shows progress and can be cancelled with Escape.
 Allow the game on the private network if Windows asks. Setup adds no firewall rules.
-After a crash a window opens with a report ([crash-reports.md](crash-reports.md)). The log is
+After a crash a window opens with a report ([crash-reports.md](crash-reports.md)). Errors in a mod's scripts
+are listed in the Esc menu. The log is
 `%APPDATA%\OpenEmery\oe-game\OpenEmery.log`; those of the last five starts are beside it. Uninstall through Windows Settings → Apps.
 Preferences and the private LAN identity stay in your profile.
 

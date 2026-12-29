@@ -7,8 +7,12 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <optional>
+#include <string>
 #include <string_view>
 #include <type_traits>
+#include <utility>
+#include <vector>
 
 namespace oe::crash {
 
@@ -73,5 +77,18 @@ void install_handlers();
 bool start_squasher(const std::filesystem::path& squasher, const std::filesystem::path& record, bool watch);
 std::filesystem::path program_path();
 std::uint64_t process_id();
+
+// What install() and context() were told; nothing before install().
+struct Session {
+    std::string name, version;
+    std::filesystem::path folder;
+    std::vector<std::pair<std::string, std::string>> facts;
+};
+std::optional<Session> session_facts();
+
+// Valid UTF-8 on one line, whatever it was.
+std::string clean(std::string_view text);
+// Deletes the oldest `<start>*.txt` beyond `keep`, by name, and dumps of the same name.
+void keep_newest(const std::filesystem::path& folder, std::string_view start, std::size_t keep);
 
 } // namespace oe::crash

@@ -3,6 +3,7 @@
 add_library(oe_crash
   src/crash.cpp
   src/report.cpp
+  src/script_errors.cpp
   src/text.cpp
 )
 if(WIN32)

@@ -1,5 +1,5 @@
 add_executable(oe-game main.cpp menu.cpp menu_logic.cpp background.cpp frontend.cpp modern_menu.cpp modern_lobby.cpp settings.cpp multiplayer.cpp internet.cpp)
-target_link_libraries(oe-game PRIVATE oe_gameplay)
+target_link_libraries(oe-game PRIVATE oe_gameplay oe::soft_window)
 add_dependencies(oe-game oe-bugsquasher)
 oe_set_warnings(oe-game)
 

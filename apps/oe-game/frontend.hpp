@@ -5,6 +5,7 @@
 #include "game_menu.hpp"
 #include "loading_host.hpp"
 #include "loading_view.hpp"
+#include "oe/crash/script_errors.hpp"
 #include "oe/drivers/background_process.hpp"
 #include "oe/model/map_picture.hpp"
 #include "oe/ui/modern/kit.hpp"
@@ -27,6 +28,7 @@ class FrontendAssets final : public ui::Assets {
     explicit FrontendAssets(Game& game) : game_(game) {}
     void bind(drivers::Renderer& renderer); // what an older renderer held is forgotten
     void release();                         // gives everything back to the renderer
+    drivers::Renderer& gpu() const { return *gpu_; }
     void forget_pictures();                 // after another game was mounted
     void forget_picture(const std::string& path);
     const render::UiFont* font(ui::Face face, int pixels) override;
@@ -152,10 +154,17 @@ class PauseMenu final : public viewer::GameMenu {
     Choice frame(const drivers::InputFrame& input, std::uint32_t width, std::uint32_t height) override;
     const render::UiDrawList& list() const override { return ui_.kit.list(); }
     void close() override;
+    void script_errors(); // that page, inside a frame of the frontend
+    void take_script_errors(); // those of now
 
   private:
     Frontend& ui_;
     bool open_ = false, network_ = false;
+    // The page of the scripts' errors, as they were when it was opened.
+    bool errors_open_ = false;
+    crash::ScriptErrors errors_;
+    std::size_t error_ = 0; // the one shown
+    double copied_until_ = 0;
 };
 
 void modern_menu(Frontend& frontend);
