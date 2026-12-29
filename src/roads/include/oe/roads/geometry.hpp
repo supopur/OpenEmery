@@ -5,6 +5,7 @@
 #include "oe/core/math.hpp"
 
 #include <cmath>
+#include <cstdint>
 #include <functional>
 #include <span>
 #include <vector>

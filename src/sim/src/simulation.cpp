@@ -1951,7 +1951,9 @@ void Simulation::apply(const CommandMessage& msg) {
                         p->resorting = false;
                     }
                 }
-            } else if constexpr (std::is_same_v<T, cmd::SetMoney>) {
+            }
+            // A new chain: MSVC nests each `else if` and stops at 128 blocks (C1061).
+            if constexpr (std::is_same_v<T, cmd::SetMoney>) {
                 if (system_only()) {
                     set_money(c.amount);
                 }
@@ -2367,7 +2369,9 @@ void Simulation::apply(const CommandMessage& msg) {
                     std::erase_if(world_.commands(world_.slot(c.object)),
                                   [&](const ObjectCommand& o) { return same_command_name(o.name, c.name); });
                 }
-            } else if constexpr (std::is_same_v<T, cmd::EnableCommand>) {
+            }
+            // A new chain: MSVC nests each `else if` and stops at 128 blocks (C1061).
+            if constexpr (std::is_same_v<T, cmd::EnableCommand>) {
                 if (system_only() && check(c.object)) {
                     if (ObjectCommand* o = world_.find_command(world_.slot(c.object), c.name)) {
                         o->enabled = c.enabled;

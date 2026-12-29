@@ -233,7 +233,7 @@ Result<Drawn> draw(RoadNetwork& roads, const LaneDraw& d) {
             return false;
         }
         RoadSegment& s = *roads.segment(segment);
-        (at_a ? s.end_a : s.end_b) = {true, place.point - roads.node(node)->position};
+        (at_a ? s.end_a : s.end_b) = model::RoadLaneEnd{true, place.point - roads.node(node)->position};
         roads.node(node)->links.push_back(arrives ? RoadLink{lane_there->segment, lane_there->strip, segment, 0}
                                                   : RoadLink{segment, 0, lane_there->segment, lane_there->strip});
         return true;

@@ -155,6 +155,7 @@ TEST_CASE("mod bake draws the pictures the menus need, and only those") {
     CHECK_FALSE((*pack)->find("openemery/screens/maps.freeplay01.top.jpg"));
 
     // A picture that cannot be drawn costs the mod nothing; stopping stops the bake.
+    options.out = f.root / "again.oemod"; // Windows does not replace a pack that is open
     options.draw_map = [](const auto&, const auto&) -> Result<Bytes> { return make_error("no GPU"); };
     const auto without = bake::bake_mod(options);
     CHECK(without.errors.empty());
