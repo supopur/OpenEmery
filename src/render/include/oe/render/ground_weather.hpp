@@ -19,10 +19,8 @@ struct GroundWeatherFrame {
     const std::uint8_t* wet = nullptr;
     const std::uint8_t* snow = nullptr;
 
-    // Slush (render/slush_map.hpp): a map over the same rectangle, `slush_width` x `slush_height`
-    // texels, one byte each (traffic density). Null: no slush.
-    std::uint32_t slush_width = 0, slush_height = 0;
-    const std::uint8_t* slush = nullptr;
+    // Sparse tyre tracks over the same rectangle.
+    const class SlushMap* slush = nullptr;
 
     // Where the map's water is (render/water_mask.hpp): `water_width` x `water_height` bytes over the
     // rectangle from (water_origin_x, water_origin_y) of size (water_size_x, water_size_y). Water

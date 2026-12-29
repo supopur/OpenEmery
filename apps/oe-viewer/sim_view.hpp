@@ -195,9 +195,10 @@ class SimView {
     }
     // Weather on surfaces (docs/presentation.md "Weather"): whether vehicles show the snow on their
     // roofs and leave slush tracks (render::GroundWeatherSettings; set every frame).
-    void set_ground_weather(bool vehicle_snow, bool slush) {
+    void set_ground_weather(bool vehicle_snow, bool slush, float snow_override) {
         vehicle_snow_on_ = vehicle_snow;
         slush_on_ = slush;
+        snow_override_ = snow_override;
     }
     // Where traffic drove in snow, over the weather grids' rectangle; empty before the first grids.
     const render::SlushMap& slush() const { return slush_; }
@@ -464,6 +465,8 @@ class SimView {
     struct WheelState {
         Vec3 position{};
         float yaw = 0, bend = 0; // bend: turn per unit driven (+ left), eased
+        Mat4 last_world{};
+        bool on_snow = false;
         double rolled = 0;
         float base = 0; // front axle to the middle of the others
         bool seen = false;
@@ -501,7 +504,9 @@ class SimView {
     render::ViewCut cut_;      // this frame's view: what is not seen is not animated
     bool vehicle_snow_on_ = true, slush_on_ = true;
     render::SlushMap slush_;
-    std::uint32_t slush_grid_[2] = {0, 0}; // size of the weather grids it was made for
+    float snow_override_ = -1;
+    std::shared_ptr<const sim::WeatherGrids> track_grid_;
+    bool grid_has_snow_ = false;
 
     // A prototype's attached children (folded name, ID), read once.
     const std::vector<std::pair<std::string, std::int32_t>>& child_ids(const std::string& prototype);

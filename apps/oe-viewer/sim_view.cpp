@@ -1533,14 +1533,19 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     }
     // Slush follows the weather grids' rectangle; made again when the map (and so the grid) changes.
     const sim::WeatherGrids* grids = latest.weather_grids.get();
-    const bool snow_lies = grids && !grids->empty() && !grids->snow.empty();
-    if (snow_lies && (slush_.empty() || slush_grid_[0] != grids->width || slush_grid_[1] != grids->height)) {
-        render::SlushParams slush_params;
-        slush_params.cell_units = grids->cell * 0.5f; // two texels to a grid cell: the same rectangle
-        slush_.init(grids->origin_x, grids->origin_y, grids->cell * static_cast<float>(grids->width),
-                    grids->cell * static_cast<float>(grids->height), slush_params);
-        slush_grid_[0] = grids->width;
-        slush_grid_[1] = grids->height;
+    // A dry snapshot still carries a full array of zeroes. Check once per grid update.
+    if (slush_on_ && snow_override_ < 0 && grids != track_grid_.get()) {
+        track_grid_ = latest.weather_grids;
+        grid_has_snow_ = grids && std::ranges::any_of(grids->snow, [](auto amount) { return amount > 0; });
+    }
+    const bool snow_lies = slush_on_ && grids && !grids->empty() &&
+                           (snow_override_ > 0 || (snow_override_ < 0 && grid_has_snow_));
+    if (snow_lies) {
+        const float sx = grids->cell * static_cast<float>(grids->width);
+        const float sy = grids->cell * static_cast<float>(grids->height);
+        if (!slush_.matches(grids->origin_x, grids->origin_y, sx, sy)) {
+            slush_.init(grids->origin_x, grids->origin_y, sx, sy);
+        }
     }
     const float frame_dt = static_cast<float>(anim_dt_ms / 1000.0);
     // The lights of what is drawn: the simulation's switches, on its clock.
@@ -1681,6 +1686,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
                                           is_vehicle(id) ? kVehicleRadius : kPersonRadius, kShadowReach);
         // Wheels roll by the distance driven and steer by how sharply the vehicle turns, where it shows.
         const WheelState* wheel_state = nullptr;
+        std::optional<Mat4> track_from;
         if (is_vehicle(id) && seen_px < kWheelPixels) {
             wheels_.erase(id.value);
         } else if (is_vehicle(id)) {
@@ -1713,6 +1719,14 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
                         w.base = base;
                     }
                 }
+                const bool on_snow = snow_lies && !(b->flags & sim::kAirborne) &&
+                                     (snow_override_ > 0 || grids->snow_at(position.x, position.y) > 0);
+                if (on_snow && w.on_snow && frame_dt > 0 &&
+                    (position.x != w.position.x || position.y != w.position.y)) {
+                    track_from = w.last_world;
+                }
+                w.on_snow = on_snow;
+                if (on_snow) w.last_world = world;
                 w.position = position;
                 w.yaw = yaw;
                 w.seen = true;
@@ -1734,9 +1748,6 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
             roof_snow = roof;
             for (const auto& part : placed[i].parts) {
                 scene.instances.set_snow(part.id, roof);
-            }
-            if (slush_on_ && snow_lies && !slush_.empty() && grids->snow_at(position.x, position.y) > 0.1f) {
-                slush_.drive(position.x, position.y, b->speed, frame_dt);
             }
         }
         // Children a script switched on or off (BFERF's signs on an ambulance).
@@ -1846,6 +1857,11 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
                 scene.instances.set_transform(part.id, *off * part.offset);
                 continue;
             }
+            if (track_from && shown && part.wheel) {
+                const Vec3 from = render::transform_point(*track_from, part.hub);
+                const Vec3 to = render::transform_point(world, part.hub);
+                slush_.track(from.x, from.y, to.x, to.y, part.radius);
+            }
             if (children && part.morph_assets && seen_px > 0 && !roofs_.cut(part_index)) {
                 for (const auto& motion : children->doors) {
                     if (part.attachment != motion.attachment &&
@@ -1946,8 +1962,8 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
             box.interval = pick_interval;
         }
     }
-    if (!slush_.empty()) {
-        slush_.fade(slush_on_ && snow_lies ? frame_dt : frame_dt * 20.0f); // gone quickly with no snow
+    if (slush_.any()) {
+        slush_.fade(snow_lies ? frame_dt : frame_dt * 20.0f); // gone quickly with no snow
     }
     for (auto it = lead_.begin(); it != lead_.end();) { // persons no longer drawn
         if (!it->second.seen) {

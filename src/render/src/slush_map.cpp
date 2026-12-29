@@ -1,113 +1,118 @@
 #include "oe/render/slush_map.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 
 namespace oe::render {
 
-void SlushMap::init(float origin_x, float origin_y, float width_units, float height_units,
-                    const SlushParams& params) {
-    params_ = params;
-    origin_x_ = origin_x;
-    origin_y_ = origin_y;
-    width_ = height_ = 0;
-    values_.clear();
-    bytes_.clear();
-    changed_ = any_ = dirty_ = false;
-    if (!(width_units > 0.0f) || !(height_units > 0.0f) || !(params.cell_units > 0.0f) ||
-        !std::isfinite(width_units) || !std::isfinite(height_units)) {
-        return;
-    }
-    cell_ = params.cell_units;
-    const float longest = std::max(width_units, height_units);
-    cell_ = std::max(cell_, longest / static_cast<float>(std::max(params.max_side, 1u))); // fits max_side
-    // A hair of slack, so that a rectangle of exactly n texels is not made n + 1 by rounding.
-    width_ = std::max(1u, static_cast<std::uint32_t>(std::ceil(width_units / cell_ - 0.001f)));
-    height_ = std::max(1u, static_cast<std::uint32_t>(std::ceil(height_units / cell_ - 0.001f)));
-    values_.assign(std::size_t{width_} * height_, 0.0f);
-    bytes_.assign(values_.size(), 0);
+bool SlushMap::matches(float x, float y, float width, float height) const {
+    return width_ && x == x_ && y == y_ && width == span_x_ && height == span_y_;
 }
 
-void SlushMap::clear() {
-    std::fill(values_.begin(), values_.end(), 0.0f);
-    if (any_) {
-        std::fill(bytes_.begin(), bytes_.end(), std::uint8_t{0});
-        changed_ = true;
-    }
-    any_ = dirty_ = false;
+void SlushMap::init(float x, float y, float width, float height) {
+    *this = {};
+    if (!(width >= 1 && height >= 1 && std::isfinite(width) && std::isfinite(height))) return;
+    static std::atomic_uint64_t next{1};
+    generation_ = next.fetch_add(1, std::memory_order_relaxed);
+    x_ = x;
+    y_ = y;
+    span_x_ = width;
+    span_y_ = height;
+    // Aim for 6 world units per pixel, at most 16 MiB on the GPU.
+    auto extent = [](float span) {
+        return side * static_cast<unsigned>(std::min(64.0f, std::ceil(span / (6 * side))));
+    };
+    width_ = extent(width);
+    height_ = extent(height);
+    dx_ = width / static_cast<float>(width_);
+    dy_ = height / static_cast<float>(height_);
+    tiles_.resize(width_ / side * (height_ / side));
+    active_.reserve(tiles_.size());
 }
 
-float SlushMap::at(float x, float y) const {
-    if (width_ == 0) {
-        return 0.0f;
-    }
-    const float fx = (x - origin_x_) / cell_, fy = (y - origin_y_) / cell_;
-    if (fx < 0.0f || fy < 0.0f || fx >= static_cast<float>(width_) || fy >= static_cast<float>(height_)) {
-        return 0.0f;
-    }
-    return values_[std::size_t{static_cast<std::uint32_t>(fy)} * width_ + static_cast<std::uint32_t>(fx)];
+std::uint8_t SlushMap::at(float x, float y) const {
+    x -= x_;
+    y -= y_;
+    if (!(x >= 0 && y >= 0 && x < span_x_ && y < span_y_)) return 0;
+    const auto i = std::min(width_ - 1, static_cast<unsigned>(x / dx_));
+    const auto j = std::min(height_ - 1, static_cast<unsigned>(y / dy_));
+    const auto& tile = tiles_[j / side * (width_ / side) + i / side];
+    return tile.pixels ? (*tile.pixels)[j % side * side + i % side] : 0;
 }
 
-void SlushMap::drive(float x, float y, float speed, float dt) {
-    speed = std::abs(speed);
-    if (width_ == 0 || speed < params_.least_speed || !(dt > 0.0f)) {
-        return;
-    }
-    const float rate = std::min(speed / params_.full_speed, 1.0f) / std::max(params_.fill_seconds, 0.01f);
-    const float add = rate * dt;
-    // The texels within `reach` of the vehicle, the centre most.
-    const float r = std::max(params_.reach, 0.5f * cell_);
-    const auto cx0 = static_cast<std::int32_t>(std::floor((x - r - origin_x_) / cell_));
-    const auto cx1 = static_cast<std::int32_t>(std::floor((x + r - origin_x_) / cell_));
-    const auto cy0 = static_cast<std::int32_t>(std::floor((y - r - origin_y_) / cell_));
-    const auto cy1 = static_cast<std::int32_t>(std::floor((y + r - origin_y_) / cell_));
-    for (std::int32_t cy = std::max(cy0, 0); cy <= std::min(cy1, static_cast<std::int32_t>(height_) - 1); ++cy) {
-        for (std::int32_t cx = std::max(cx0, 0); cx <= std::min(cx1, static_cast<std::int32_t>(width_) - 1); ++cx) {
-            // How far the vehicle is from the nearest point of the texel: 0 inside it.
-            const float dx = std::max(std::abs(origin_x_ + (static_cast<float>(cx) + 0.5f) * cell_ - x) - 0.5f * cell_, 0.0f);
-            const float dy = std::max(std::abs(origin_y_ + (static_cast<float>(cy) + 0.5f) * cell_ - y) - 0.5f * cell_, 0.0f);
-            const float w = 1.0f - std::sqrt(dx * dx + dy * dy) / r;
-            if (w > 0.0f) {
-                float& v = values_[std::size_t{static_cast<std::uint32_t>(cy)} * width_ + static_cast<std::uint32_t>(cx)];
-                v = std::min(1.0f, v + add * w);
-                dirty_ = true;
+void SlushMap::track(float ax, float ay, float bx, float by, float radius) {
+    const float vx = bx - ax, vy = by - ay;
+    const float length2 = vx * vx + vy * vy;
+    if (!width_ || !(length2 > 0 && length2 < 300 * 300 && radius > 0)) return;
+    ax -= x_;
+    ay -= y_;
+    bx -= x_;
+    by -= y_;
+    const float pixel = std::max(dx_, dy_);
+    const float r = std::max(0.65f * pixel, std::clamp(radius * 0.39f, 6.0f, 14.0f));
+    const float reach = r + pixel * 0.5f;
+    if (!(bx >= -reach && by >= -reach && bx <= span_x_ + reach && by <= span_y_ + reach)) return;
+    auto bound = [](float p, float step, unsigned extent) {
+        return static_cast<unsigned>(std::clamp(p / step, 0.0f, static_cast<float>(extent - 1)));
+    };
+    const unsigned left = bound(std::min(ax, bx) - reach, dx_, width_);
+    const unsigned right = bound(std::max(ax, bx) + reach, dx_, width_);
+    const unsigned top = bound(std::min(ay, by) - reach, dy_, height_);
+    const unsigned bottom = bound(std::max(ay, by) + reach, dy_, height_);
+    const float inv = 1 / length2;
+    for (unsigned j = top; j <= bottom; ++j) {
+        const float y = (static_cast<float>(j) + 0.5f) * dy_ - ay;
+        for (unsigned i = left; i <= right; ++i) {
+            const float x = (static_cast<float>(i) + 0.5f) * dx_ - ax;
+            const float t = std::clamp((x * vx + y * vy) * inv, 0.0f, 1.0f);
+            const float u = x - t * vx, v = y - t * vy;
+            const float d2 = u * u + v * v;
+            if (!(d2 < reach * reach)) continue;
+            const auto value = static_cast<std::uint8_t>(255 * std::min(1.0f, (reach - std::sqrt(d2)) / pixel));
+            if (!value) continue;
+            const unsigned index = j / side * (width_ / side) + i / side;
+            auto& tile = tiles_[index];
+            if (!tile.pixels) {
+                tile.pixels = std::make_unique<Pixels>();
+                active_.push_back(index);
+            }
+            auto& old = (*tile.pixels)[j % side * side + i % side];
+            if (value > old) {
+                old = value;
+                tile.revision = ++revision_;
             }
         }
     }
 }
 
-void SlushMap::fade(float dt) {
-    if (width_ == 0 || !(dt > 0.0f)) {
-        return;
-    }
-    const float step = dt / std::max(params_.fade_seconds, 1.0f);
-    if (any_ || dirty_) {
-        for (float& v : values_) {
-            if (v > 0.0f) {
-                v = std::max(0.0f, v - step);
-            }
+void SlushMap::fade(float seconds) {
+    if (!any() || !(seconds > 0)) return;
+    // Spread the uploads over 32 groups. Each group loses four levels every
+    // 240 * 4 / 255 seconds. A long pause still visits each live tile at most once.
+    constexpr unsigned groups = 32;
+    constexpr float step = 240.0f * 4 / (255 * groups);
+    elapsed_ += std::min(seconds, 245.0f);
+    if (elapsed_ < step) return;
+    const auto steps = static_cast<unsigned>(elapsed_ / step);
+    elapsed_ -= static_cast<float>(steps) * step;
+    std::erase_if(active_, [&](unsigned index) {
+        const unsigned group = (index * 13 + index / (width_ / side) * 7) % groups;
+        const unsigned offset = (group + groups - phase_) % groups;
+        if (offset >= steps) return false;
+        const int loss = 4 * static_cast<int>(1 + (steps - offset - 1) / groups);
+        auto& tile = tiles_[index];
+        int peak = 0;
+        for (auto& p : *tile.pixels) {
+            p = static_cast<std::uint8_t>(std::max(0, p - loss));
+            peak |= p;
         }
-        dirty_ = true;
-    }
-    // The bytes follow about twice a second: a texture upload is cheap but not free.
-    quantise_clock_ += dt;
-    if (dirty_ && quantise_clock_ >= 0.5f) {
-        quantise_clock_ = 0;
-        quantise();
-    }
-}
-
-void SlushMap::quantise() {
-    bool any = false, changed = false;
-    for (std::size_t i = 0; i < values_.size(); ++i) {
-        const auto b = static_cast<std::uint8_t>(std::lround(std::clamp(values_[i], 0.0f, 1.0f) * 255.0f));
-        changed |= b != bytes_[i];
-        bytes_[i] = b;
-        any |= b != 0;
-    }
-    changed_ |= changed;
-    any_ = any;
-    dirty_ = false;
+        tile.revision = ++revision_;
+        if (!peak) tile.pixels.reset();
+        return !peak;
+    });
+    phase_ = (phase_ + steps) % groups;
+    if (!any()) elapsed_ = 0;
 }
 
 } // namespace oe::render

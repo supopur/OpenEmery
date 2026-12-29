@@ -575,11 +575,11 @@ vec2 ground_cover(vec3 p) {
     return cover;
 }
 
-// How much traffic drove over the ground at a point (the viewer's slush map), 0..1.
+// Compaction under tyres, 0..1.
 float ground_slush(vec3 p) {
 #ifdef GROUND_MAP
     if (ground_grid.z > 0.0) {
-        return smoothstep(0.05, 0.7, textureLod(slush_map, (p.xy - ground_grid.xy) * ground_grid.zw, 0.0).r);
+        return textureLod(slush_map, (p.xy - ground_grid.xy) * ground_grid.zw, 0.0).r;
     }
 #endif
     return 0.0;
@@ -718,8 +718,11 @@ void ground_weather(inout Surface s, out float wet, out float puddle, out float 
     snow_layer = snow;
     if (snow > 0.0) {
         // Where traffic drove the snow is trodden grey; on a roof or the verge it stays white.
-        float slush = own || ground_flags.w == 0u ? 0.0 : ground_slush(s.position);
-        vec3 colour = mix(vec3(0.80, 0.82, 0.86), vec3(0.16, 0.16, 0.17), 0.85 * slush);
+        float slush = own || surface_snow < -1.5 || ground_flags.w == 0u ? 0.0 : ground_slush(s.position);
+        // Compressed edges stay pale. The centre shows some of the underlying road.
+        float rut = smoothstep(0.06, 0.95, slush);
+        vec3 colour = mix(vec3(0.80, 0.82, 0.86), vec3(0.26, 0.28, 0.32), rut);
+        snow *= 1.0 - 0.55 * rut * rut;
         if (photographic()) {
             float grain = weather_noise_at(s.position.xy * 5.7).b;
             float detail = dot(s.albedo, vec3(0.2126, 0.7152, 0.0722));

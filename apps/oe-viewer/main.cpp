@@ -1935,7 +1935,6 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             g.detailed_rain = graphics.precipitation.detailed_rain;
             g.snow_cover = gw.snow_cover;
             g.slush_on = gw.slush;
-            sim_view.set_ground_weather(gw.vehicle_snow, gw.slush);
             g.rain = std::max(opt.rain, 0.0f); // --rain; the simulation's below unless it is given
             ground_grids.reset();
             if (opt.sim) {
@@ -1955,11 +1954,10 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
                             g.wet = grids->wet.data();
                             g.snow = grids->snow.size() == cells ? grids->snow.data() : nullptr;
                             const oe::render::SlushMap& slush = sim_view.slush();
-                            if (!slush.empty() && slush.width() == 2 * grids->width &&
-                                slush.height() == 2 * grids->height) {
-                                g.slush_width = slush.width();
-                                g.slush_height = slush.height();
-                                g.slush = slush.data();
+                            if (gw.slush && gw.snow_cover && slush.any() &&
+                                slush.matches(g.origin_x, g.origin_y, g.cell * static_cast<float>(g.width),
+                                              g.cell * static_cast<float>(g.height))) {
+                                g.slush = &slush;
                             }
                         }
                     }
@@ -2184,6 +2182,8 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
         scene.water = graphics.water.quality;
         fire.apply_settings(graphics.fire);
         sim_view.combat().set_settings(graphics.combat);
+        const auto& gw = graphics.ground_weather;
+        sim_view.set_ground_weather(gw.vehicle_snow, gw.slush && gw.snow_cover, opt.snow_cover);
         sim_view.set_vehicle_mesh_picking(graphics.vehicle_mesh_picking);
         using Casters = oe::render::LightFrameBuilder::ShadowCasters;
         using Emergency = oe::render::ShadowSettings::Emergency;

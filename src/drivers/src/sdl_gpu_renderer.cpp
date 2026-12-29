@@ -50,6 +50,7 @@
 #include "imgui_impl_sdlgpu3.h"
 
 #include "oe/render/fire.hpp"
+#include "oe/render/slush_map.hpp"
 #include "oe/render/math.hpp"
 #include "oe/render/mesh_lod.hpp"
 #include "oe/render/mesh_order.hpp"
@@ -698,14 +699,19 @@ class SdlGpuRenderer final : public Renderer {
     std::size_t highlight_base_ = 0; // of the target highlight's instances (D-131)
     SDL_GPUTexture* wave_map_ = nullptr;
     SDL_GPUTexture* terrain_heights_ = nullptr; // R16 UNORM, or 1 x 1 until set
-    // The ground weather's two small textures (RGBA8, renewed only when a byte changed): the sim's
-    // grids (r wetness, g snow) and the slush map (r). `held_*` are the bytes as last given.
+    // Small RGBA8 textures for the weather grid and water mask. `held_*` are the bytes as last given.
     struct GroundTexture {
         SDL_GPUTexture* texture = nullptr;
         std::uint32_t width = 0, height = 0;
         std::vector<std::uint8_t> held_r, held_g;
     };
-    GroundTexture ground_grid_, slush_, water_mask_; // water_mask_: r 255 on water
+    SDL_GPUTexture* slush_ = nullptr;
+    std::uint64_t slush_generation_ = 0, slush_revision_ = 0;
+    std::vector<unsigned> slush_dirty_;
+    SDL_GPUTransferBuffer* slush_transfer_ = nullptr;
+    std::uint32_t slush_capacity_ = 0;
+    void upload_tracks(SDL_GPUCommandBuffer* cmd, const render::SlushMap* map);
+    GroundTexture ground_grid_, water_mask_; // water_mask_: r 255 on water
     // The tiling noise and the rain-ring flipbook (render/weather_textures.hpp), made once.
     SDL_GPUTexture* weather_maps_ = nullptr;
     bool weather_textures_tried_ = false;
@@ -925,13 +931,13 @@ SdlGpuRenderer::~SdlGpuRenderer() {
             }
         }
         for (auto* t :
-             {staging_, instance_transfer_, bone_transfer_, particle_transfer_, ui_transfer_, download_}) {
+             {staging_, instance_transfer_, bone_transfer_, particle_transfer_, ui_transfer_, slush_transfer_, download_}) {
             if (t) {
                 SDL_ReleaseGPUTransferBuffer(device_, t);
             }
         }
         for (auto* t : {wave_map_, terrain_heights_, particle_textures_, ui_picture_, ground_grid_.texture,
-                        slush_.texture, water_mask_.texture, weather_maps_}) {
+                        slush_, water_mask_.texture, weather_maps_}) {
             if (t) {
                 SDL_ReleaseGPUTexture(device_, t);
             }
@@ -4027,7 +4033,7 @@ bool same_bytes(const std::vector<std::uint8_t>& held, const std::uint8_t* given
 } // namespace
 
 // Renews one of the ground weather's textures when the bytes it should show are not the ones it
-// holds (the sim sends new grids about every 2 s, the slush map twice a second while it changes).
+// holds (the sim sends new grids about every 2 s).
 // Null bytes are zeros; no bytes at all make a 1 x 1 texture of zeros, which the shader never reads.
 void SdlGpuRenderer::upload_ground_texture(SDL_GPUCommandBuffer* cmd, GroundTexture& t, std::uint32_t width,
                                            std::uint32_t height, const std::uint8_t* r, const std::uint8_t* g,
@@ -4152,6 +4158,96 @@ SDL_GPUTexture* SdlGpuRenderer::make_static_texture(SDL_GPUCommandBuffer* cmd,
     return tex;
 }
 
+// Keep the existing slush sampler. One R8 upload on first use, then one packed transfer
+// of changed 64x64 tiles. Never cycle a partial texture update: untouched tiles must survive.
+void SdlGpuRenderer::upload_tracks(SDL_GPUCommandBuffer* cmd, const render::SlushMap* map) {
+    slush_any_ = false;
+    if (!map || !map->any()) return;
+    const bool fresh = map->generation() != slush_generation_;
+    if (!fresh && slush_revision_ == map->revision()) {
+        slush_any_ = true;
+        return;
+    }
+    constexpr unsigned side = render::SlushMap::side;
+    constexpr unsigned bytes = side * side;
+    const unsigned columns = map->width() / side;
+    const auto& tiles = map->tiles();
+    slush_dirty_.clear();
+    for (unsigned i = 0; i < tiles.size(); ++i) {
+        if (fresh ? bool(tiles[i].pixels) : tiles[i].revision > slush_revision_) {
+            slush_dirty_.push_back(i);
+        }
+    }
+    SDL_GPUTransferBufferCreateInfo ti{};
+    ti.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+    ti.size = fresh ? map->width() * map->height() : static_cast<Uint32>(slush_dirty_.size() * bytes);
+    // Reuse the normal frame's staging space. Do not retain a full-map transfer.
+    const bool transient = ti.size > 1024 * 1024;
+    if (!transient && !ensure_transfer(slush_transfer_, slush_capacity_, ti.size)) return;
+    auto* tb = transient ? SDL_CreateGPUTransferBuffer(device_, &ti) : slush_transfer_;
+    if (!tb) return;
+    auto* data = static_cast<std::uint8_t*>(SDL_MapGPUTransferBuffer(device_, tb, !transient));
+    if (!data) {
+        if (transient) SDL_ReleaseGPUTransferBuffer(device_, tb);
+        return;
+    }
+    if (fresh) std::memset(data, 0, ti.size);
+    for (unsigned i : slush_dirty_) {
+        const auto& pixels = tiles[i].pixels;
+        if (fresh) {
+            auto* start = data + (i / columns * map->width() + i % columns) * side;
+            for (unsigned y = 0; y < side; ++y) {
+                std::memcpy(start + y * map->width(), pixels->data() + y * side, side);
+            }
+        } else {
+            if (pixels) std::memcpy(data, pixels->data(), bytes);
+            else std::memset(data, 0, bytes);
+            data += bytes;
+        }
+    }
+    SDL_UnmapGPUTransferBuffer(device_, tb);
+    if (fresh) {
+        SDL_GPUTextureCreateInfo ci{};
+        ci.type = SDL_GPU_TEXTURETYPE_2D;
+        ci.format = SDL_GPU_TEXTUREFORMAT_R8_UNORM;
+        ci.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
+        ci.width = map->width();
+        ci.height = map->height();
+        ci.layer_count_or_depth = ci.num_levels = 1;
+        auto* made = SDL_CreateGPUTexture(device_, &ci);
+        if (!made) {
+            if (transient) SDL_ReleaseGPUTransferBuffer(device_, tb);
+            return;
+        }
+        if (slush_) SDL_ReleaseGPUTexture(device_, slush_);
+        slush_ = made;
+    }
+    SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
+    SDL_GPUTextureTransferInfo src{};
+    src.transfer_buffer = tb;
+    SDL_GPUTextureRegion dst{};
+    dst.texture = slush_;
+    dst.d = 1;
+    if (fresh) {
+        dst.w = map->width();
+        dst.h = map->height();
+        SDL_UploadToGPUTexture(copy, &src, &dst, false);
+    } else {
+        dst.w = dst.h = side;
+        for (unsigned i : slush_dirty_) {
+            dst.x = i % columns * side;
+            dst.y = i / columns * side;
+            SDL_UploadToGPUTexture(copy, &src, &dst, false);
+            src.offset += bytes;
+        }
+    }
+    SDL_EndGPUCopyPass(copy);
+    if (transient) SDL_ReleaseGPUTransferBuffer(device_, tb);
+    slush_generation_ = map->generation();
+    slush_revision_ = map->revision();
+    slush_any_ = true;
+}
+
 void SdlGpuRenderer::upload_ground(SDL_GPUCommandBuffer* cmd, const render::GroundWeatherFrame& ground) {
     if (!weather_textures_tried_) {
         weather_textures_tried_ = true;
@@ -4175,13 +4271,8 @@ void SdlGpuRenderer::upload_ground(SDL_GPUCommandBuffer* cmd, const render::Grou
     upload_ground_texture(cmd, ground_grid_, grid ? ground.width : 0, grid ? ground.height : 0,
                           grid ? ground.wet : nullptr, grid ? ground.snow : nullptr, ground_any_wet_,
                           ground_any_snow_);
-    const bool slush = ground.slush && ground.slush_width > 0 && ground.slush_height > 0;
+    upload_tracks(cmd, ground.slush);
     bool unused = false;
-    upload_ground_texture(cmd, slush_, slush ? ground.slush_width : 0, slush ? ground.slush_height : 0,
-                          slush ? ground.slush : nullptr, nullptr, slush_any_, unused);
-    if (!slush) {
-        slush_any_ = false;
-    }
     const bool water = ground.water && ground.water_width > 0 && ground.water_height > 0;
     bool water_any = false;
     upload_ground_texture(cmd, water_mask_, water ? ground.water_width : 0, water ? ground.water_height : 0,
@@ -4211,9 +4302,9 @@ void SdlGpuRenderer::bind_shadow_maps(SDL_GPURenderPass* pass, const render::Sha
     const SDL_GPUTextureSamplerBinding atlases[2] = {{hero_atlas_, shadow_clamp_},
                                                      {vehicle_atlas_, shadow_clamp_}};
     SDL_BindGPUFragmentSamplers(pass, 6, atlases, 2);
-    if (ground_grid_.texture && slush_.texture && water_mask_.texture && weather_maps_) {
+    if (ground_grid_.texture && water_mask_.texture && weather_maps_) {
         const SDL_GPUTextureSamplerBinding ground[5] = {{ground_grid_.texture, clamp_linear_},
-                                                        {slush_.texture, clamp_linear_},
+                                                        {slush_any_ ? slush_ : textures_[black_], clamp_linear_},
                                                         {water_mask_.texture, clamp_linear_},
                                                         {weather_maps_, weather_wrap_},
                                                         sky_binding()};

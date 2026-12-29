@@ -3,60 +3,59 @@
 #include "oe/render/water_mask.hpp"
 
 #include <doctest/doctest.h>
+#include <limits>
 
 using namespace oe::render;
 
-TEST_CASE("slush: a map covers the rectangle in texels of its size, within the side limit") {
+TEST_CASE("slush: wheel paths stay distinct across tile boundaries and bends") {
     SlushMap map;
-    map.init(-1000, -2000, 4000, 2000);
-    CHECK(map.width() == 16);
-    CHECK(map.height() == 8);
-    CHECK(map.cell() == doctest::Approx(250.0f));
-    SlushParams coarse;
-    coarse.max_side = 8;
-    map.init(0, 0, 4000, 2000, coarse);
-    CHECK(map.width() == 8);
-    CHECK(map.cell() == doctest::Approx(500.0f));
-    map.init(0, 0, 0, 100);
-    CHECK(map.empty());
-    map.drive(0, 0, 500, 1.0f); // nothing to do, no crash
-    CHECK(map.at(0, 0) == 0.0f);
-}
-
-TEST_CASE("slush: a vehicle driving leaves slush under and beside it, a slow or distant one none") {
-    SlushMap map;
-    map.init(0, 0, 4000, 4000);
-    for (int i = 0; i < 40; ++i) {
-        map.drive(1000, 1000, 400, 0.05f); // two seconds at full speed
-    }
-    CHECK(map.at(1000, 1000) > 0.9f);
-    CHECK(map.at(1100, 1000) > 0.1f);  // beside it
-    CHECK(map.at(1000, 2500) == 0.0f); // far away
-    SlushMap slow;
-    slow.init(0, 0, 4000, 4000);
-    for (int i = 0; i < 100; ++i) {
-        slow.drive(1000, 1000, 10, 0.05f); // creeping or standing
-    }
-    CHECK(slow.at(1000, 1000) == 0.0f);
-    CHECK(map.at(-500, 1000) == 0.0f); // outside the map
-}
-
-TEST_CASE("slush: tracks fade back to nothing over minutes, the bytes follow and report a change") {
-    SlushMap map;
-    map.init(0, 0, 4000, 4000);
-    map.drive(500, 500, 400, 2.0f);
-    CHECK_FALSE(map.take_changed());
-    map.fade(0.6f);
-    CHECK(map.take_changed()); // the bytes were renewed
-    CHECK(map.any());
-    CHECK(map.data()[2 * map.width() + 2] > 200);
-    CHECK_FALSE(map.take_changed());
-    for (int i = 0; i < 60; ++i) {
-        map.fade(5.0f); // 300 s
-    }
-    CHECK(map.at(500, 500) == 0.0f);
+    map.init(-384, -384, 768, 768);
+    CHECK(map.width() == 128);
     CHECK_FALSE(map.any());
-    CHECK(map.take_changed());
+    for (float y : {-45.0f, 45.0f}) {
+        map.track(-110, y, 100, y, 22);
+        map.track(100, y, 180, y + 80, 22);
+        for (int x = -100; x <= 100; ++x) {
+            CHECK(map.at(static_cast<float>(x), y) > 200);
+            CHECK(map.at(static_cast<float>(x), 0) == 0);
+        }
+        CHECK(map.at(140, y + 40) > 200);
+    }
+    const auto revision = map.revision();
+    map.track(100, 45, -110, 45, 22);
+    CHECK(map.revision() == revision);
+}
+
+TEST_CASE("slush: idle wheels, teleports and invalid coordinates leave no tracks") {
+    SlushMap map;
+    map.track(10, 10, 20, 20, 20);
+    map.init(0, 0, 100000, 100000);
+    CHECK(map.width() == 4096);
+    map.track(50, 50, 50, 50, 20);
+    map.track(50, 50, 1000, 50, 20);
+    map.track(-100, -100, -200, -100, 20);
+    map.track(50, 50, std::numeric_limits<float>::quiet_NaN(), 50, 20);
+    CHECK_FALSE(map.any());
+    CHECK(map.revision() == 0);
+}
+
+TEST_CASE("slush: only driven tiles get storage and fading retires them") {
+    SlushMap map;
+    map.init(0, 0, 768, 768);
+    map.track(60, 63, 180, 63, 20);
+    REQUIRE(map.tiles().size() == 4);
+    CHECK(map.tiles()[0].pixels != nullptr);
+    CHECK(map.tiles()[1].pixels == nullptr);
+    const auto revision = map.revision();
+    map.fade(0.01f);
+    CHECK(map.revision() == revision);
+    map.fade(119.99f);
+    CHECK(map.at(99, 63) == 127);
+    map.fade(121);
+    CHECK_FALSE(map.any());
+    CHECK(map.tiles()[0].pixels == nullptr);
+    CHECK(map.tiles()[0].revision > revision);
+    CHECK(map.at(99, 63) == 0);
 }
 
 TEST_CASE("water mask: the area grid's water, over the terrain's rectangle") {
