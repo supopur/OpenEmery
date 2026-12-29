@@ -1497,6 +1497,11 @@ void Simulation::apply(const CommandMessage& msg) {
         explicit Mute(int& n) : count(n) { ++count; }
         ~Mute() { --count; }
     } mute{hook_mute_};
+    // Its own check, outside the long chain below: MSVC stops at 128 nested blocks (clang-misses-msvc-gcc-errors).
+    if (const auto* hose = msg.command.get_if<cmd::HoseOrder>()) {
+        if (msg.issuer == kSystemPlayer && !hose_order(*hose)) rejection_ = "no such hose or point, or a bad value";
+        return;
+    }
     if (apply_hooks(msg) ||
         apply_runtime_map(msg) || apply_equipment(msg) || apply_violence(msg) || apply_arrest(msg) || apply_ladder(msg) || apply_water_air(msg) ||
         apply_physics(msg) || apply_vehicle(msg) || apply_scene(msg) || apply_custom_action(msg) || apply_sounds(msg) || apply_data(msg) || apply_tags(msg) || apply_timers(msg) ||
@@ -1543,9 +1548,7 @@ void Simulation::apply(const CommandMessage& msg) {
     msg.command.visit(
         [&](const auto& c) {
             using T = std::decay_t<decltype(c)>;
-            if constexpr (std::is_same_v<T, cmd::HoseOrder>) {
-                if (system_only() && !hose_order(c)) reject("no such hose or point, or a bad value");
-            } else if constexpr (std::is_same_v<T, cmd::AerialOrder>) {
+            if constexpr (std::is_same_v<T, cmd::AerialOrder>) {
                 if (system_only() && !aerial_order(c)) rejection_ = "aerial order refused";
             } else if constexpr (std::is_same_v<T, cmd::WaterOrder>) {
                 if (!system_only()) return;
