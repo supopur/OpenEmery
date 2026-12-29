@@ -14,6 +14,9 @@ layout(set = 3, binding = 0) uniform Bloom {
 
 vec3 tap(float x, float y) {
     vec3 c = textureLod(source, in_uv + vec2(x, y) * bloom_params.xy, 0.0).rgb;
+    // One NaN pixel would grow into large blocks down and up the chain. Tested on the bits:
+    // fast math may drop isnan, and clamp does not promise anything for NaN.
+    c = mix(c, vec3(0.0), greaterThan(floatBitsToUint(c) & 0x7fffffffu, uvec3(0x7f800000u)));
     return clamp(c, vec3(0.0), vec3(64.0));
 }
 

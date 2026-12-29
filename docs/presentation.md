@@ -734,7 +734,8 @@ and fog are switched on in the viewer: `--wet <0..1>`, `--fog <amount>` (1: a li
   map over the ray's last stretch. Rain alone adds a little mist.
 - **Bloom** (`bloom_down.frag`, `bloom_up.frag`, `drivers/gpu_bloom`): six halved levels of
   R11G11B10 from what is brighter than the display's white, plus the coronas four times as
-  bright as their sprites.
+  bright as their sprites. NaN pixels of the source count as black, so that they do not spread
+  through the chain.
 - **Light sidecars** (step 8, [modder page](modding/vehicle-lights.md)): `<name>.oelights.toml`
   (`codec/native/lights`, `model::LightSetup`) adds lights, beacons, step patterns and groups to
   a prototype. `LightLibrary` bakes them with the legacy lamps: a lamp in groups or wig-wags gets
