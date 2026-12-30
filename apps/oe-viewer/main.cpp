@@ -28,6 +28,7 @@
 #include "storm_view.hpp"
 #include "view_lights.hpp"
 
+#include "oe/crash/crash.hpp"
 #include "oe/crash/script_errors.hpp"
 #include "oe/codec/campaign.hpp"
 #include "oe/codec/image/image.hpp"
@@ -1363,7 +1364,8 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
         if (sim_view.running()) {
             // A text field a script made takes the whole keyboard; else the keys scripts bound.
             const bool typing = hud.loaded() && game_hud && !exit_open && hud.text_focused();
-            gpu.set_text_input(typing);
+            const bool menu_typing = exit_open && own_menu && own_menu->typing();
+            gpu.set_text_input(typing || menu_typing);
             if (typing) {
                 in.claim_keyboard();
             } else if (!exit_open && !hud.options_open()) {
@@ -1371,7 +1373,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             }
             in.bind_keys(sim_view.bindings());
         }
-        if (config.debug_ui &&
+        if (config.debug_ui && !(exit_open && own_menu && own_menu->typing()) &&
             (in.was_pressed(oe::drivers::Key::F12) || in.was_pressed(oe::drivers::Key::Grave))) {
             debug_hud.set_visible(!debug_hud.visible());
             gpu.set_debug_ui_visible(debug_hud.visible());
@@ -1382,7 +1384,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             if (has_exit_panel && game_hud && !exit_open) toggle_exit();
         }
         // Escape first cancels a picked command or a full-screen script menu.
-        if (in.was_pressed(oe::drivers::Key::Escape) &&
+        if (in.was_pressed(oe::drivers::Key::Escape) && !(exit_open && own_menu && own_menu->in_page()) &&
             (!interface_state.overlay || interface_state.exit_unlocked || exit_open) &&
             (exit_open || (sim_view.current_command().empty() && !sim_view.picking_call_target() &&
                            !hud.fullscreen_open()))) {
@@ -1408,6 +1410,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             sim_view.enhance_lights(model_lights.enhanced);
         }
         loader.tidy();
+        bool menu_picture = false; // this frame is for the menu's bug report
         const auto now = Clock::now();
         const double frame_time = std::chrono::duration<double, std::milli>(now - last).count();
         const float dt = std::min(0.1f, static_cast<float>(frame_time / 1000));
@@ -1430,7 +1433,8 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
                 if (own_menu) {
                     using Choice = oe::viewer::GameMenu::Choice;
                     const Choice choice = own_menu->frame(menu_input, hw, hh);
-                    if (choice == Choice::None) { // else its textures may go before this frame is drawn
+                    menu_picture = choice == Choice::None && own_menu->wants_picture();
+                    if (choice == Choice::None && !menu_picture) { // else its textures may go before this frame is drawn
                         hud.draw_over(own_menu->list());
                     }
                     gpu.show_cursor(true);
@@ -1648,6 +1652,16 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             shown.no_lamps = false;
             shown.shadows = shown_shadows;
             bloom_variant = wet_variant = fog_variant = true;
+        }
+        if (menu_picture) {
+            char where[64];
+            const auto& at = scene.camera.pivot;
+            std::snprintf(where, sizeof where, "%.0f, %.0f, %.0f", static_cast<double>(at.x),
+                          static_cast<double>(at.y), static_cast<double>(at.z));
+            oe::crash::context("View", where);
+            auto taken = gpu.draw_to_image(params, visible, w, h, shadows);
+            own_menu->take_picture(taken ? std::move(*taken) : oe::model::Image{});
+            continue;
         }
         if (config.debug_ui && debug_hud.visible()) {
             gpu.debug_ui_begin();

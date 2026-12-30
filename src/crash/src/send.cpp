@@ -157,6 +157,44 @@ Sender& sender() {
     return *s;
 }
 
+std::string base64(const std::vector<std::uint8_t>& data) {
+    constexpr std::string_view kLetters = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string out;
+    out.reserve((data.size() + 2) / 3 * 4);
+    for (std::size_t i = 0; i < data.size(); i += 3) {
+        const std::size_t n = std::min<std::size_t>(3, data.size() - i);
+        std::uint32_t bits = 0;
+        for (std::size_t k = 0; k < 3; ++k) {
+            bits = bits << 8 | (k < n ? data[i + k] : 0u);
+        }
+        for (std::size_t k = 0; k < 4; ++k) {
+            out += k <= n ? kLetters[bits >> (18 - 6 * k) & 63] : '=';
+        }
+    }
+    return out;
+}
+
+// This program's facts and the computer's, without names.
+Facts all_facts(const Session& session, const Private& names) {
+    Facts facts;
+    for (const auto& [key, value] : session.facts) {
+        facts.emplace_back(key, scrub(value, names));
+    }
+    Report system;
+    add_system_facts(system);
+    facts.insert(facts.end(), system.facts.begin(), system.facts.end());
+    return facts;
+}
+
+struct Bug {
+    std::mutex mutex;
+    BugSending state;
+};
+Bug& bug() { // never destroyed, like the sender
+    static Bug* const b = new Bug;
+    return *b;
+}
+
 } // namespace
 
 const char* explain(Answer answer) {
@@ -226,6 +264,65 @@ Message message(const ScriptError& error, std::string_view version, const Facts&
         text += key + ": " + value + "\n";
     }
     return {"script", json.raw("details", in_quotes(details(text + "\n" + to_text(error)))).end()};
+}
+
+Message message(const BugReport& report, std::string_view version, const Facts& facts, std::string_view player) {
+    Json json = common(version, facts, player);
+    json.raw("note", in_quotes(details(report.note))).raw("details", in_quotes(details(report.details)));
+    if (!report.picture.empty()) {
+        json.raw("screenshot", in_quotes(base64(report.picture)));
+    }
+    return {"bug", json.end()};
+}
+
+std::string bug_details() {
+    const auto session = session_facts();
+    if (!session) {
+        return {};
+    }
+    const Private names = private_names();
+    std::string out = session->name + " " + session->version + "\n";
+    for (const auto& [key, value] : all_facts(*session, names)) {
+        out += key + ": " + value + "\n";
+    }
+    if (const auto log = session_log(); !log.empty()) {
+        out += "\nLast log lines\n";
+        for (const std::string& line : log) {
+            out += scrub(clean(line), names) + "\n";
+        }
+    }
+    if (const auto errors = script_errors(); !errors.empty()) {
+        out += "\nScript errors\n";
+        for (const ScriptError& error : errors.list()) {
+            out += to_text(error) + "\n";
+        }
+    }
+    return out;
+}
+
+void send_bug(BugReport report) {
+    const auto session = session_facts();
+    Bug& b = bug();
+    const std::scoped_lock lock(b.mutex);
+    if (!session || b.state.busy) {
+        return;
+    }
+    b.state.busy = true;
+    std::thread([&b, session = *session, report = std::move(report)]() mutable {
+        const Private names = private_names();
+        report.note = scrub(std::move(report.note), names);
+        const Answer answer = deliver(
+            message(report, session.version, all_facts(session, names), player_id(session.folder)),
+            number_of(session.version));
+        const std::scoped_lock done(b.mutex);
+        b.state = {false, answer};
+    }).detach();
+}
+
+BugSending bug_sending() {
+    Bug& b = bug();
+    const std::scoped_lock lock(b.mutex);
+    return b.state;
 }
 
 Answer send(const Report& report) {

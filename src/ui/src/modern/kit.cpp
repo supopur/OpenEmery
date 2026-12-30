@@ -463,8 +463,10 @@ void Kit::focus_field(std::string_view id) {
     field_wanted_ = name(id);
 }
 
-bool Kit::field(std::string_view id_name, const UiRect& r, std::string& value, std::string_view hint,
-                std::size_t max_bytes, bool secret, bool enabled) {
+// What the keyboard does to the text that has it. `lines`: Enter starts a new one, and Home and End are left
+// to the caller, who knows where lines end.
+Kit::Edit Kit::edit(std::string_view id_name, const UiRect& r, std::string& value, std::size_t max_bytes,
+                    bool secret, bool enabled, bool lines) {
     const std::uint32_t id = name(id_name);
     const Hit h = hit(id_name, r, enabled);
     if (enabled && blocked_ == 0 &&
@@ -472,74 +474,187 @@ bool Kit::field(std::string_view id_name, const UiRect& r, std::string& value, s
         if (field_ != id) {
             field_ = id;
             caret_ = value.size();
-            selected_ = h.focused && !value.empty();
+            selected_ = h.focused && !value.empty() && !lines;
         }
         field_wanted_ = 0;
         focus_ = id;
     }
-    bool entered = false;
-    const bool mine = field_ == id && enabled && blocked_ == 0;
-    if (mine) {
-        typing_ = true;
-        caret_ = std::min(caret_, value.size());
-        const auto put = [&](std::string_view typed) {
-            if (typed.empty()) {
-                return;
-            }
-            if (selected_) {
-                value.clear();
-                caret_ = 0;
-                selected_ = false;
-            }
-            for (std::size_t at = 0; at < typed.size();) {
-                const std::size_t next = after(typed, at);
-                const auto c = static_cast<unsigned char>(typed[at]);
-                if (c >= 0x20 && c != 0x7f && value.size() + (next - at) <= max_bytes) {
-                    value.insert(caret_, typed.substr(at, next - at));
-                    caret_ += next - at;
-                }
-                at = next;
-            }
-        };
-        put(input_->text);
-        if (key(Input::Paste)) {
-            put(input_->clipboard);
+    Edit out{.mine = field_ == id && enabled && blocked_ == 0, .over = h.over};
+    if (!out.mine) {
+        return out;
+    }
+    typing_ = true;
+    caret_ = std::min(caret_, value.size());
+    const auto put = [&](std::string_view typed) {
+        if (typed.empty()) {
+            return;
         }
-        if ((key(Input::Copy) || key(Input::Cut)) && selected_ && !secret) {
-            copied_ = value;
-        }
-        if (selected_ && (key(Input::Backspace) || key(Input::Delete) || (key(Input::Cut) && !secret))) {
+        if (selected_) {
             value.clear();
             caret_ = 0;
             selected_ = false;
-        } else if (key(Input::Backspace) && caret_ > 0) {
-            const std::size_t from = before(value, caret_);
-            value.erase(from, caret_ - from);
-            caret_ = from;
-        } else if (key(Input::Delete)) {
-            value.erase(caret_, after(value, caret_) - caret_);
         }
-        if (key(Input::SelectAll)) {
-            selected_ = !value.empty();
-            caret_ = value.size();
+        for (std::size_t at = 0; at < typed.size();) {
+            const std::size_t next = after(typed, at);
+            const auto c = static_cast<unsigned char>(typed[at]);
+            if (((c >= 0x20 && c != 0x7f) || (lines && c == '\n')) && value.size() + (next - at) <= max_bytes) {
+                value.insert(caret_, typed.substr(at, next - at));
+                caret_ += next - at;
+            }
+            at = next;
         }
-        if (key(Input::Left) || key(Input::Right) || key(Input::Home) || key(Input::End)) {
-            caret_ = key(Input::Home) || (selected_ && key(Input::Left)) ? 0
-                     : key(Input::End) || selected_                      ? value.size()
-                     : key(Input::Left)                                  ? before(value, caret_)
-                                                                         : after(value, caret_);
+    };
+    put(input_->text);
+    if (key(Input::Paste)) {
+        put(input_->clipboard);
+    }
+    if (lines && key(Input::Enter)) {
+        put("\n");
+    }
+    if ((key(Input::Copy) || key(Input::Cut)) && selected_ && !secret) {
+        copied_ = value;
+    }
+    if (selected_ && (key(Input::Backspace) || key(Input::Delete) || (key(Input::Cut) && !secret))) {
+        value.clear();
+        caret_ = 0;
+        selected_ = false;
+    } else if (key(Input::Backspace) && caret_ > 0) {
+        const std::size_t from = before(value, caret_);
+        value.erase(from, caret_ - from);
+        caret_ = from;
+    } else if (key(Input::Delete)) {
+        value.erase(caret_, after(value, caret_) - caret_);
+    }
+    if (key(Input::SelectAll)) {
+        selected_ = !value.empty();
+        caret_ = value.size();
+    }
+    const bool home = key(Input::Home) && !lines, end = key(Input::End) && !lines;
+    if (key(Input::Left) || key(Input::Right) || home || end) {
+        caret_ = home || (selected_ && key(Input::Left)) ? 0
+                 : end || selected_                      ? value.size()
+                 : key(Input::Left)                      ? before(value, caret_)
+                                                         : after(value, caret_);
+        selected_ = false;
+    }
+    out.entered = key(Input::Enter);
+    if (escape_) {
+        escape_ = false;
+        field_ = 0;
+    }
+    return out;
+}
+
+void Kit::text_area(std::string_view id_name, const UiRect& r, std::string& value, std::string_view hint,
+                    std::size_t max_bytes) {
+    const Edit e = edit(id_name, r, value, max_bytes, false, true, true);
+    fill(r, color::kWell);
+    if (e.mine || e.over) {
+        frame(r, e.mine ? color::kInk : color::kLine, 2);
+    }
+    const Text style{.size = 18, .v = VAlign::Top};
+    const UiRect inner{r.x0 + 14, r.y0 + 12, r.x1 - 14, r.y1 - 12};
+    if (value.empty() && !e.mine) {
+        text(inner, hint, {.size = 18, .color = color::kDim, .v = VAlign::Top, .wrap = true});
+        return;
+    }
+    // Lines break after the last space that fits.
+    struct Line {
+        std::size_t from, to;
+    };
+    std::vector<Line> lines;
+    std::size_t from = 0, space = 0;
+    for (std::size_t at = 0; at < value.size();) {
+        const std::size_t next = after(value, at);
+        if (value[at] == '\n') {
+            lines.push_back({from, at});
+            from = space = next;
+        } else {
+            if (value[at] == ' ') {
+                space = next;
+            } else if (at > from &&
+                       text_width(std::string_view(value).substr(from, next - from), style) > inner.width() - 2) {
+                const std::size_t cut = space > from ? space : at;
+                lines.push_back({from, cut});
+                from = space = cut;
+            }
+        }
+        at = next;
+    }
+    lines.push_back({from, value.size()});
+    const auto line_of = [&](std::size_t byte) {
+        std::size_t i = lines.size() - 1;
+        while (i > 0 && lines[i].from > byte) {
+            --i;
+        }
+        return i;
+    };
+    const auto x_of = [&](const Line& line, std::size_t byte) {
+        return text_width(std::string_view(value).substr(line.from, byte - line.from), style);
+    };
+    // The place in a line nearest to x. The end of a wrapped line is the next one's start.
+    const auto nearest = [&](std::size_t i, float x) {
+        std::size_t at = lines[i].from;
+        const std::size_t last = i + 1 < lines.size() && lines[i + 1].from == lines[i].to && lines[i].to > at
+                                     ? before(value, lines[i].to)
+                                     : lines[i].to;
+        while (at < last && (x_of(lines[i], at) + x_of(lines[i], after(value, at))) * 0.5f < x) {
+            at = after(value, at);
+        }
+        return at;
+    };
+    constexpr float kLine = 24;
+    const auto shift_of = [&](std::size_t i) {
+        return e.mine ? std::max(0.0f, static_cast<float>(i + 1) * kLine - inner.height()) : 0.0f;
+    };
+    std::size_t at = line_of(std::min(caret_, value.size()));
+    if (e.mine) {
+        const std::size_t was = caret_;
+        if (key(Input::Up) && at > 0) {
+            caret_ = nearest(at - 1, x_of(lines[at], caret_));
+        } else if (key(Input::Down) && at + 1 < lines.size()) {
+            caret_ = nearest(at + 1, x_of(lines[at], caret_));
+        } else if (key(Input::Home)) {
+            caret_ = lines[at].from;
+        } else if (key(Input::End)) {
+            caret_ = nearest(at, 1e9f);
+        } else if (e.over && input_->left_pressed) {
+            const float y = mouse_y() - inner.y0 + shift_of(at);
+            const auto row = static_cast<std::size_t>(std::max(0.0f, y / kLine));
+            caret_ = nearest(std::min(row, lines.size() - 1), mouse_x() - inner.x0);
             selected_ = false;
         }
-        entered = key(Input::Enter);
-        if (escape_) {
-            escape_ = false;
-            field_ = 0;
+        selected_ = selected_ && caret_ == was;
+        at = line_of(caret_);
+    }
+    const float shift = shift_of(at);
+    push_clip(inner);
+    for (std::size_t i = 0; i < lines.size(); ++i) {
+        const float y = inner.y0 + static_cast<float>(i) * kLine - shift;
+        if (y + kLine < inner.y0 || y > inner.y1) {
+            continue;
+        }
+        const auto words = std::string_view(value).substr(lines[i].from, lines[i].to - lines[i].from);
+        const float width = text_width(words, style);
+        if (e.mine && selected_) {
+            fill({inner.x0, y, inner.x0 + width, y + kLine}, color::kRaise2, 0);
+        }
+        text({inner.x0, y, inner.x0 + width + 40, y + kLine}, words, style);
+        if (e.mine && !selected_ && i == at && std::fmod(time_, 1.0) < 0.6) {
+            const float x = inner.x0 + x_of(lines[i], caret_);
+            fill({x, y, x + 2, y + kLine - 2}, color::kInk, 0);
         }
     }
+    pop_clip();
+}
+
+bool Kit::field(std::string_view id_name, const UiRect& r, std::string& value, std::string_view hint,
+                std::size_t max_bytes, bool secret, bool enabled) {
+    const auto [mine, over, entered] = edit(id_name, r, value, max_bytes, secret, enabled, false);
     fill(r, enabled ? color::kWell : color::kEmpty);
     if (mine) {
         frame(r, color::kInk, 2);
-    } else if (h.over) {
+    } else if (over) {
         frame(r, color::kLine, 2);
     }
     const Text style{.size = 18, .color = enabled ? color::kInk : color::kDim};

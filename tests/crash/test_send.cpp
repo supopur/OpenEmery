@@ -35,6 +35,16 @@ TEST_CASE("sending: a script error as the server's message") {
                   R"x(>    3  x();\n"})x");
 }
 
+TEST_CASE("sending: a player's report as the server's message") {
+    const crash::BugReport report{"It\nbroke", "Mod: M\n", {'a', 'b', 'c', 'd'}};
+    const auto [kind, body] = crash::message(report, "0.1.4", {{"Mod", "M"}}, "ab");
+    CHECK(kind == "bug");
+    CHECK(body == R"({"version":"0.1.4","player":"ab","mod":"M","note":"It\nbroke\n","details":"Mod: M\n",)"
+                  R"("screenshot":"YWJjZA=="})");
+    CHECK(crash::message(crash::BugReport{"x", "", {'a', 'b', 'c'}}, "1", {}, "").body.ends_with(R"("YWJj"})"));
+    CHECK(crash::message(crash::BugReport{"x", "", {}}, "1", {}, "").body.find("screenshot") == std::string::npos);
+}
+
 TEST_CASE("sending: the random number is made once") {
     const auto folder = std::filesystem::temp_directory_path() / "oe_test_report_id";
     std::filesystem::remove_all(folder);

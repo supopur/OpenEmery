@@ -108,6 +108,30 @@ TEST_CASE("modern kit: a text field edits whole UTF-8 letters and keeps its limi
     CHECK(value == "x");
 }
 
+TEST_CASE("modern kit: a text of several lines") {
+    Bench b;
+    std::string value;
+    const auto draw = [&](Kit& k) { k.text_area("note", {100, 100, 400, 300}, value, "Note", 200); };
+    b.frame(mouse(150, 120, true, true), draw);
+    b.frame(mouse(150, 120, false, false, true), draw);
+    CHECK(b.kit.typing());
+    b.frame(typed("ab"), draw);
+    b.frame(key(Input::Enter), draw);
+    b.frame(typed("cd"), draw);
+    CHECK(value == "ab\ncd");
+    b.frame(key(Input::Up), draw);
+    b.frame(key(Input::Home), draw);
+    b.frame(typed("x"), draw);
+    CHECK(value == "xab\ncd");
+    b.frame(key(Input::Down), draw);
+    b.frame(key(Input::End), draw);
+    b.frame(typed("y"), draw);
+    CHECK(value == "xab\ncdy");
+    b.frame(key(Input::Escape), draw); // lets go of the keyboard first
+    b.frame(typed("z"), draw);
+    CHECK(value == "xab\ncdy");
+}
+
 TEST_CASE("modern kit: a list scrolls no further than its content") {
     Bench b;
     float at = 0;

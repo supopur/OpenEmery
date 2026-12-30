@@ -317,6 +317,9 @@ void ModernMenu::open(Page page) {
     case Page::Mods:
         chosen = game.active;
         break;
+    case Page::Bug:
+        ui_.bug.open(ui_, {});
+        break;
     default:
         break;
     }
@@ -427,15 +430,19 @@ void ModernMenu::title() {
     if (h.clicked) {
         open(Page::Mods);
     }
-    const UiRect c{kit_.width() - 160, kit_.height() - 104, kit_.width() - 64, kit_.height() - 74};
-    const auto credits = kit_.hit("credits", c);
-    kit_.text(c, "Credits",
-              {.size = 18,
-               .color = credits.over || credits.focused ? color::kSignal : color::kInk2,
-               .h = HAlign::Right});
-    if (credits.clicked) {
-        open(Page::Credits);
-    }
+    const auto link = [&](const char* name, float right, Page to) {
+        const UiRect r{right - 120, kit_.height() - 104, right, kit_.height() - 74};
+        const auto over = kit_.hit(name, r);
+        kit_.text(r, name,
+                  {.size = 18,
+                   .color = over.over || over.focused ? color::kSignal : color::kInk2,
+                   .h = HAlign::Right});
+        if (over.clicked) {
+            open(to);
+        }
+    };
+    link("Report a bug", kit_.width() - 150, Page::Bug);
+    link("Credits", kit_.width() - 64, Page::Credits);
     kit_.text({kit_.width() - 500, kit_.height() - 74, kit_.width() - 64, kit_.height() - 44},
               "Developer preview", {.size = 18, .color = color::kInk2, .h = HAlign::Right});
     if (!game.message.empty()) {
@@ -1291,6 +1298,11 @@ void ModernMenu::page() {
         return freeplay();
     case Page::Credits:
         return credits();
+    case Page::Bug:
+        if (ui_.bug.draw(ui_)) {
+            leave();
+        }
+        return;
     case Page::Settings:
         return settings();
     case Page::Host:
@@ -1313,6 +1325,9 @@ void ModernMenu::run() {
     }
     if (game.page == Page::Mods) {
         chosen = game.active;
+    }
+    if (game.page == Page::Bug) {
+        open(Page::Bug);
     }
     const bool picture = !game.screenshot.empty();
     int frames = 0;

@@ -95,7 +95,7 @@ have its own picture or video there ([mod.toml](formats/native-mod.md)). The key
   goes into the field at the top. **Host a game** asks who can join: the local network, players with
   your address, everybody, or players with a code.
   Load the same mod on all machines before joining.
-- Press **Esc** during play for **Continue**, **Main menu** or **Quit to desktop**.
+- Press **Esc** during play for **Continue**, **Main menu**, **Quit to desktop** or **Report a bug**, which can send a picture of the game along ([crash-reports.md](crash-reports.md#bug-reports)).
   The menu pauses single-player. Other players keep playing in a network session.
   Returning to the menu ends your session and keeps the selected mod. A host leaving ends
   the game for everyone. Without a HUD, Esc returns directly to the menu.

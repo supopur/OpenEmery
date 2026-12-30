@@ -93,13 +93,16 @@ std::string clean(std::string_view text);
 // A message of the report server's protocol, version 1, as JSON.
 using Facts = std::vector<std::pair<std::string, std::string>>;
 struct Message {
-    std::string kind, body; // "crash" or "script"
+    std::string kind, body; // "crash", "script" or "bug"
 };
 std::string player_id(const std::filesystem::path& folder); // random, made once, for reports only
 struct Report;
 struct ScriptError;
+struct BugReport;
 Message message(const Report& report, std::string_view player);
 Message message(const ScriptError& error, std::string_view version, const Facts& facts, std::string_view player);
+Message message(const BugReport& report, std::string_view version, const Facts& facts, std::string_view player);
+std::vector<std::string> session_log(); // the last lines of this program's log, as they are
 
 // POSTs to a URL. The HTTP status; 0: no answer, -1: no curl.
 int post(const std::string& url, const std::string& agent, const std::string& body);

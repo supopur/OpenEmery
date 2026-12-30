@@ -392,6 +392,8 @@ int start(int argc, char** argv) {
         else if (page_arg == "host") game.page = Page::Host;
         else if (page_arg == "direct") game.page = Page::Direct;
         else if (page_arg == "loading") game.show_loading = true;
+        else if (page_arg == "bug") game.page = Page::Bug;
+        else if (page_arg == "bug-picture") game.show_bug = true;
         else if (page_arg == "script-errors") game.show_script_errors = true;
         else if (page_arg == "settings" || page_arg == "settings:game") { game.page = Page::Settings; game.initial_tab = 0; }
         else if (page_arg == "settings:graphics") { game.page = Page::Settings; game.initial_tab = 1; }
@@ -427,6 +429,17 @@ int start(int argc, char** argv) {
                 return saved ? 0 : 1;
             }
             frontend.bind(**gpu);
+            if (game.show_bug) { // with a made-up picture, to see the page
+                model::Image view{1920, 1200, {}};
+                for (std::uint32_t i = 0; i < 1920u * 1200u; ++i)
+                    view.rgba.insert(view.rgba.end(), {static_cast<std::uint8_t>(i % 1920 / 8),
+                                                       static_cast<std::uint8_t>(i / 1920 / 5), 90, 255});
+                frontend.begin();
+                frontend.bug.open(frontend, std::move(view));
+                frontend.bug.draw(frontend);
+                const auto picture = frontend.capture();
+                return picture && frontend.save(*picture) ? 0 : 1;
+            }
             if (game.show_script_errors) { // two of them, to see the page
                 constexpr std::string_view kCode =
                     "bool VcmdSiren::CheckPossible(GameObject *Caller)\n{\n    if (!Caller->IsValid())\n"
@@ -530,6 +543,7 @@ int start(int argc, char** argv) {
         }
         crash::save_script_errors(); // how often each came
         crash::context("Map", "");
+        crash::context("View", "");
         game.internet.drain = {}; // stop reading before the helper is destroyed
         game.internet = {};
         game.quit = game.quit || session.quit;

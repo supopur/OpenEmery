@@ -55,7 +55,7 @@ struct Preferences {
     std::vector<model::ConfigSetting> mod;
 };
 
-enum class Page { Setup, Home, Mods, Campaign, Briefing, Debriefing, Freeplay, Credits, Settings, Network, Host, Direct, Quit };
+enum class Page { Setup, Home, Mods, Campaign, Briefing, Debriefing, Freeplay, Credits, Settings, Network, Host, Direct, Bug, Quit };
 
 struct Room {
     std::string id, name, map, mods, pin;
@@ -100,7 +100,7 @@ struct Game {
     std::vector<std::string> launch;
     std::string screenshot;
     int initial_tab = 0;
-    bool show_loading = false, show_script_errors = false;
+    bool show_loading = false, show_script_errors = false, show_bug = false;
 
     // Where the mods installed from the menu go: the user's own folder, not the game's.
     static fs::path user_mods_folder();

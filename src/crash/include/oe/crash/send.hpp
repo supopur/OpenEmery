@@ -5,8 +5,10 @@
 #include "oe/crash/report.hpp"
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace oe::crash {
 
@@ -33,5 +35,19 @@ struct ScriptSending {
     Answer last = Answer::None;
 };
 ScriptSending script_sending();
+
+// What a player reports from the game, after install().
+struct BugReport {
+    std::string note;                  // in their own words
+    std::string details;               // bug_details(), as the player saw it
+    std::vector<std::uint8_t> picture; // a JPEG or PNG file, or empty
+};
+std::string bug_details(); // mod, map, computer, last log lines and script errors
+void send_bug(BugReport report); // on a thread of its own. One at a time: ignored while busy
+struct BugSending {
+    bool busy = false;
+    Answer last = Answer::None;
+};
+BugSending bug_sending();
 
 } // namespace oe::crash

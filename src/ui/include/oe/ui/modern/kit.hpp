@@ -162,6 +162,9 @@ class Kit {
     // True when Enter was pressed in it.
     bool field(std::string_view id, const UiRect& r, std::string& value, std::string_view hint = {},
                std::size_t max_bytes = 256, bool secret = false, bool enabled = true);
+    // Text of several lines, broken where the box ends. Enter starts a new one.
+    void text_area(std::string_view id, const UiRect& r, std::string& value, std::string_view hint = {},
+                   std::size_t max_bytes = 2000);
     void focus_field(std::string_view id); // the next field() of this name gets the keyboard
 
     // A scrolling area: what is drawn until end_scroll is cut at `r`. Add the returned offset to
@@ -180,6 +183,11 @@ class Kit {
         UiRect view;
         bool to_end = false;
     };
+    struct Edit {
+        bool mine = false, over = false, entered = false; // mine: it has the keyboard
+    };
+    Edit edit(std::string_view id, const UiRect& r, std::string& value, std::size_t max_bytes, bool secret,
+              bool enabled, bool lines);
     std::uint32_t name(std::string_view id) const;
     render::UiTextStyle style_of(const Text& style);
     void quad(const UiRect& pixels, float u0, float v0, float u1, float v1, std::uint32_t color);

@@ -102,6 +102,17 @@ void FrontendAssets::forget_picture(const std::string& path) {
     }
 }
 
+void FrontendAssets::put_picture(const std::string& name, const model::Image& pixels) {
+    forget_picture(name);
+    auto& slot = pictures_[name];
+    if (const auto texture = gpu_->create_texture(pixels, false)) {
+        slot = std::make_unique<oe::ui::UiImage>();
+        slot->texture = *texture;
+        slot->width = static_cast<int>(pixels.width);
+        slot->height = static_cast<int>(pixels.height);
+    }
+}
+
 const render::UiFont* FrontendAssets::font(Face face, int pixels) {
     const auto [it, fresh] = fonts_.try_emplace({face, pixels});
     if (!fresh) {
@@ -510,7 +521,14 @@ void PauseMenu::open(drivers::Renderer& renderer, bool network) {
     ui_.assets.bind(renderer); // not the frontend: the viewer keeps the window and the input
     network_ = network;
     open_ = true;
-    errors_open_ = false;
+    page_ = Page::Menu;
+    picture_wanted_ = false;
+}
+
+void PauseMenu::take_picture(model::Image picture) {
+    picture_wanted_ = false;
+    page_ = Page::Bug;
+    ui_.bug.open(ui_, std::move(picture));
 }
 
 void PauseMenu::close() {
@@ -524,8 +542,12 @@ viewer::GameMenu::Choice PauseMenu::frame(const drivers::InputFrame& input, std:
                                           std::uint32_t height) {
     ui_.begin(input, width, height);
     auto& kit = ui_.kit;
-    if (errors_open_) {
-        script_errors();
+    if (page_ != Page::Menu) {
+        if (page_ == Page::Errors) {
+            script_errors();
+        } else if (ui_.bug.draw(ui_)) {
+            page_ = Page::Menu;
+        }
         kit.end();
         if (!kit.copied().empty()) {
             ui_.assets.gpu().set_clipboard(kit.copied());
@@ -548,6 +570,11 @@ viewer::GameMenu::Choice PauseMenu::frame(const drivers::InputFrame& input, std:
         }
         y += 58;
     }
+    y += 40;
+    if (kit.button("Report a bug", {x, y, x + 190, y + 50})) {
+        picture_wanted_ = true; // the viewer takes it, then the page opens
+    }
+    y += 30;
     if (const std::size_t count = crash::script_error_count(); count > 0) {
         y += 40;
         kit.text({x, y, x + 260, y + 50}, count == 1 ? "1 script error" : std::to_string(count) + " script errors",
@@ -563,7 +590,7 @@ viewer::GameMenu::Choice PauseMenu::frame(const drivers::InputFrame& input, std:
 void PauseMenu::take_script_errors() {
     errors_ = crash::script_errors();
     error_ = 0;
-    errors_open_ = true;
+    page_ = Page::Errors;
 }
 
 // The errors on the left, the chosen one's code on the right.
@@ -572,7 +599,7 @@ void PauseMenu::script_errors() {
     kit.fill(kit.screen(), color::kPanel, 0);
     kit.fill({0, 0, kit.width(), 124}, color::kFront, 0);
     if (ui_.header("Script errors")) {
-        errors_open_ = false;
+        page_ = Page::Menu;
     }
     const float x = ui_.left(), right = ui_.right(), top = 160, bottom = ui_.bottom(), split = x + 480;
     const auto& all = errors_.list();

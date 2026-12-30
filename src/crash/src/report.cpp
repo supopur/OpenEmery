@@ -119,6 +119,21 @@ void keep_newest(const fs::path& folder, std::string_view start, std::size_t kee
     }
 }
 
+namespace {
+std::vector<std::string> log_of(const Record& r) {
+    std::vector<std::string> lines;
+    const std::uint32_t next = r.next_line.load();
+    for (std::uint32_t i = next < kLogLines ? 0 : next - static_cast<std::uint32_t>(kLogLines); i != next; ++i) {
+        lines.emplace_back(get(r.log[i % kLogLines]));
+    }
+    return lines.empty() ? last_lines(path_of(get(r.log_file))) : lines;
+}
+} // namespace
+
+std::vector<std::string> session_log() {
+    return g_record ? log_of(*g_record) : std::vector<std::string>{};
+}
+
 Result<Report> read_record(const fs::path& file) {
     Record* r = map_record(file, false);
     if (!r) {
@@ -146,14 +161,8 @@ Result<Report> read_record(const fs::path& file) {
         report.frames.push_back(
             {r->addresses[i], text(get(f.module)), f.offset, clean(get(f.symbol))});
     }
-    const std::uint32_t next = r->next_line.load();
-    for (std::uint32_t i = next < kLogLines ? 0 : next - static_cast<std::uint32_t>(kLogLines); i != next; ++i) {
-        report.log.push_back(text(get(r->log[i % kLogLines])));
-    }
-    if (report.log.empty()) {
-        for (const auto& line : last_lines(path_of(get(r->log_file)))) {
-            report.log.push_back(text(line));
-        }
+    for (const auto& line : log_of(*r)) {
+        report.log.push_back(text(line));
     }
     for (const auto& argument : r->restart) {
         if (!argument[0]) {

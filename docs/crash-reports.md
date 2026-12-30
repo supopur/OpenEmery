@@ -2,7 +2,8 @@
 
 When `oe-game` or `oe-editor` crashes, a window opens at once: **OpenEmery Bug Squasher**. It says what
 happened, asks what the player was doing, restarts the program and, if the player presses **Send**, sends the report
-to our own server ([below](#sending)). The report is also a text file. A bug report from inside the game is a later step (D-190).
+to our own server ([below](#sending)). The report is also a text file. (D-190)
+Players can also report a bug from inside the game ([below](#bug-reports)).
 Errors in a mod's scripts, which the game survives, get a report of their own ([below](#script-errors)).
 
 ## How it works
@@ -47,13 +48,26 @@ The way there: `LegacyScriptHost::Options::on_error` -> `server/src/session.cpp`
 collection belongs to the process that runs the server: guests of a multiplayer game do not see the host's.
 `oe-viewer` writes no report; it has `--log-stubs`.
 
+## Bug reports
+
+**Report a bug** is in the Esc menu and in the corner of the main menu (`apps/oe-game/bug_page.cpp`, not with `--legacy-ui`). The page
+has a text of up to 2000 bytes, the picture, which can be left out, and everything else that is sent, to read before
+sending: mod, map, place of the camera, computer, last log lines and the errors in the mod's scripts.
+
+- The picture is the game as the player saw it, HUD included, without the menu: the menu asks for it
+  (`GameMenu::wants_picture`) and the viewer draws that one frame into a picture instead of the window. It is made
+  smaller, to at most 1920 x 1200, and sent as JPEG. From the main menu there is none.
+- In multiplayer the picture can show other players' names and chat.
+- A text not sent yet stays while the program runs, also after closing the menu.
+- Nothing is saved on the computer. If sending fails the page says why, and Send tries again.
+
 ## Sending
 
 Reports go to `https://squasher.nazev.eu`, our own server (repository OpenEmery-Reports, whose `docs/protocol.md` has the
-messages). **Nothing is sent without the player's consent:** the crash window and the page of script errors have a **Send** button, and
-that page has **Always send** (preference `send_script_errors`, off by default) for script errors only.
+messages). **Nothing is sent without the player's consent:** the crash window, the bug report and the page of script errors have a **Send** button, and
+the last has **Always send** (preference `send_script_errors`, off by default) for script errors only.
 
-- `oe/crash/send.hpp`: `send(report)` for a crash, `send_script_errors()` for script errors, which a thread of their own sends.
+- `oe/crash/send.hpp`: `send(report)` for a crash, `send_script_errors()` for script errors, which a thread of their own sends, `send_bug(report)` for a bug report.
 - A script error is sent once while the program runs, however often it happens, and at most ten are. After the server
   says "too many" (429) nothing more goes out until the next start. The server allows 30 reports an hour and five new
   errors of a mod a day from one address, so a badly broken mod is sent only in part.
@@ -124,7 +138,7 @@ OE_CRASH_TEST=memory ./build/check/apps/oe-game/oe-game
 
 `oe-bugsquasher --screenshot out.png <record> [--details] [--large]` writes a page as a picture.
 That skips the real window, so also look at one after changing `soft_window.cpp`. `oe-game --screenshot out.png --page script-errors "<game>"`
-draws the page of script errors with two made-up ones. Tests: `oe_tests_crash`.
+draws the page of script errors with two made-up ones, `--page bug-picture` the bug report with a made-up picture. Tests: `oe_tests_crash`.
 
 State on 2026-12-29: all five kinds, a normal end, the game and the editor were checked on macOS. **The Windows
 and Linux code has not been compiled or run yet.**

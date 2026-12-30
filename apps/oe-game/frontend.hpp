@@ -1,6 +1,7 @@
 #pragma once
 // The modern menus' ground (D-186): a renderer, the kit's fonts and pictures, and what every page shares.
 
+#include "bug_page.hpp"
 #include "game.hpp"
 #include "game_menu.hpp"
 #include "loading_host.hpp"
@@ -31,6 +32,9 @@ class FrontendAssets final : public ui::Assets {
     drivers::Renderer& gpu() const { return *gpu_; }
     void forget_pictures();                 // after another game was mounted
     void forget_picture(const std::string& path);
+    // A picture of our own under a name, "@...", until release().
+    bool holds(const std::string& name) const { return pictures_.contains(name); }
+    void put_picture(const std::string& name, const model::Image& pixels);
     const render::UiFont* font(ui::Face face, int pixels) override;
     std::uint32_t icons() override;
     const oe::ui::UiImage* image(const std::string& path) override;
@@ -55,6 +59,7 @@ class Frontend {
     Game& game;
     ui::Kit kit;
     FrontendAssets assets;
+    BugPage bug; // here, so that a text begun outlives the menu it was begun in
 
     void bind(drivers::Renderer& renderer);
     void release();
@@ -154,14 +159,19 @@ class PauseMenu final : public viewer::GameMenu {
     Choice frame(const drivers::InputFrame& input, std::uint32_t width, std::uint32_t height) override;
     const render::UiDrawList& list() const override { return ui_.kit.list(); }
     void close() override;
+    bool typing() const override { return page_ != Page::Menu && ui_.kit.typing(); }
+    bool in_page() const override { return page_ != Page::Menu; }
+    bool wants_picture() const override { return picture_wanted_; }
+    void take_picture(model::Image picture) override;
     void script_errors(); // that page, inside a frame of the frontend
     void take_script_errors(); // those of now
 
   private:
     Frontend& ui_;
-    bool open_ = false, network_ = false;
-    // The page of the scripts' errors, as they were when it was opened.
-    bool errors_open_ = false;
+    enum class Page : std::uint8_t { Menu, Errors, Bug };
+    Page page_ = Page::Menu;
+    bool open_ = false, network_ = false, picture_wanted_ = false;
+    // The scripts' errors, as they were when their page was opened.
     crash::ScriptErrors errors_;
     std::size_t error_ = 0; // the one shown
     double copied_until_ = 0;
