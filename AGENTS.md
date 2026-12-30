@@ -165,7 +165,7 @@ Self-test: `python3 -I tests/tools/test_rename_commands.py`.
 | `src/script/` | Legacy script host (`LegacyScriptHost::set_simulation(sim::Simulation*)`): CINT, script preprocessing, the legacy API + `OEFire`, command scripts by name without case and their settings (`find_command`, `legacy_commands.hpp`). `generated/` is written by `tools/gen_legacy_bindings.py` (do not edit); real API implementations in `src/api/`, listed in `legacy_api_implemented.txt` |
 | `third_party/cint/` | CINT 5.18, vendored and patched; its README lists every change. Only `src/script` includes it. **Changing CINT is welcome**: when it is the problem (speed, a bug, a dialect gap), fix it there instead of working around it, and add the change to its README |
 | `data/engine/` | The engine's own CC0 data (thunder recordings, ...), looked up after the game's and mods' files so a mod can replace them (D-123, [data/engine/README.md](data/engine/README.md)) |
-| `apps/` | Executables (`oe-tool`, `oe-viewer`, `oe-editor`, `oe-sound`, `oe-sim`, `oe-bugsquasher` now; `openemery`, `oe-server` later) |
+| `apps/` | Executables (`oe-tool`, `oe-viewer`, `oe-editor`, `oe-sound`, `oe-sim`, `oe-bugsquasher`, `oe-setup` now; `openemery`, `oe-server` later). `apps/soft_app` is the library of the two small windows without a GPU: `oe-bugsquasher` and the Windows installer `oe-setup` (docs/building.md "Windows installer", D-192) |
 | `tests/` | Unit tests (doctest), one folder per module |
 | `spikes/` | Throwaway experiments that settled a decision; not part of the build |
 

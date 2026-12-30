@@ -1,5 +1,5 @@
 # Files as arrays: cmake -DOUTPUT=<cpp> "-DFILES=<list>" -P Embed.cmake
-set(text "#include \"embedded.hpp\"\n\nnamespace oe::bugsquasher {\nnamespace {\n")
+set(text "#include \"embedded.hpp\"\n\nnamespace oe::soft_app {\nnamespace {\n")
 set(table "")
 set(n 0)
 foreach(file IN LISTS FILES)
@@ -10,5 +10,5 @@ foreach(file IN LISTS FILES)
   string(APPEND table "    kFile${n},\n")
   math(EXPR n "${n} + 1")
 endforeach()
-string(APPEND text "} // namespace\n\nconst std::span<const std::uint8_t> kEmbedded[] = {\n${table}};\n\n} // namespace oe::bugsquasher\n")
+string(APPEND text "} // namespace\n\nconst std::span<const std::uint8_t> kEmbedded[] = {\n${table}};\n\n} // namespace oe::soft_app\n")
 file(WRITE "${OUTPUT}" "${text}")

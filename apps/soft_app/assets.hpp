@@ -8,7 +8,7 @@
 #include <utility>
 #include <vector>
 
-namespace oe::bugsquasher {
+namespace oe::soft_app {
 
 // Fonts and icons for the kit, as pictures for render::draw_ui.
 class Assets final : public ui::modern::Assets {
@@ -26,4 +26,4 @@ class Assets final : public ui::modern::Assets {
     std::uint32_t icons_ = 0;
 };
 
-} // namespace oe::bugsquasher
+} // namespace oe::soft_app

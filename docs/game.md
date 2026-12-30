@@ -17,16 +17,15 @@ in **System Settings → Privacy & Security** for that app.
 ## Windows developer preview
 
 Run the x64 installer on Windows 10 or later with a Vulkan-capable graphics driver.
-Check the folder on **Find your game**. The installer looks for a previous choice,
-registered game locations, Steam and common installation folders. Use **Browse**
-to choose your copy of Emergency 4 or 911: First Responders, or its `Data` folder.
-Setup checks for the main menu file. It leaves the original installation untouched.
+Setup shows the game it found. It looks for a previous choice, registered game locations, Steam and common
+installation folders. **Change** or **Choose folder** picks another copy of Emergency 4 or 911: First Responders, or its
+`Data` folder. Setup checks for the main menu file. It leaves the original installation untouched.
 
-Leave **Install OpenEmery Editor** checked to include the [editor](editor.md).
+Leave **Install the editor too** checked to include the [editor](editor.md).
 You can run setup again to add or remove it. From the Windows Start menu,
 choose **OpenEmery** to play or **OpenEmery Editor** to edit maps and mods.
 Both programs run from `%LOCALAPPDATA%\Programs\OpenEmery` and use the game
-folder you chose during setup.
+folder you chose during setup. Close them before an update; your settings and mods stay.
 
 The multiplayer lobby supports [LAN](multiplayer.md#lan-play) and, when the installer
 includes `oe-online.exe`, [internet play](multiplayer.md#internet-play).

@@ -3,6 +3,16 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-192 — 2026-12-30 — The Windows installer: Inno Setup with our own window (supersedes the NSIS choice in D-140)
+
+Inno Setup 7 installs, updates and uninstalls; `oe-setup` is the window, drawn without a GPU like `oe-bugsquasher`
+([building.md](building.md#windows-installer)). It runs the setup program again silently and shows its progress.
+**Why:** the installer is the first thing players see, and NSIS pages cannot look like OpenEmery's menus. Replacing files,
+rolling back and uninstalling are where installers go wrong, so a proven tool does them. **Rejected:** NSIS with
+custom pages (Windows controls, no scaling); an installer of our own (updates, uninstalling and antivirus trust to
+maintain); restyling Inno Setup's wizard (its own layout and buttons remain); Velopack (asks no questions, so no choice of
+game folder or editor).
+
 ## D-191 — 2026-12-29 — The editor's icons are SVG files in one style, drawn by LunaSVG
 
 Every pictogram of `oe-editor` is a file in `data/engine/OpenEmery/UI/Editor`, in the style of the maintainer's own

@@ -6,7 +6,7 @@
 
 #include <cmath>
 
-namespace oe::bugsquasher {
+namespace oe::soft_app {
 
 std::uint32_t Assets::add(model::Image picture) {
     textures_.push_back(std::move(picture));
@@ -45,4 +45,4 @@ std::uint32_t Assets::icons() {
     return icons_;
 }
 
-} // namespace oe::bugsquasher
+} // namespace oe::soft_app

@@ -47,9 +47,12 @@ else()
   target_link_libraries(oe_drivers PRIVATE Vulkan::Headers)
 endif()
 
-# The window of oe-bugsquasher, drawn without a GPU.
+# The window of oe-bugsquasher and oe-setup, drawn without a GPU.
 add_library(oe_soft_window src/soft_window.cpp)
 add_library(oe::soft_window ALIAS oe_soft_window)
 target_include_directories(oe_soft_window PUBLIC include)
 target_link_libraries(oe_soft_window PUBLIC oe::core oe::model PRIVATE SDL3::SDL3)
+if(WIN32)
+  target_link_libraries(oe_soft_window PRIVATE dwmapi)
+endif()
 oe_set_warnings(oe_soft_window)

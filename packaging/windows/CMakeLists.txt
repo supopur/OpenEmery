@@ -1,22 +1,25 @@
-find_program(OE_MAKENSIS makensis HINTS "C:/Program Files (x86)/NSIS" REQUIRED)
+find_program(OE_ISCC ISCC HINTS "$ENV{LOCALAPPDATA}/Programs/Inno Setup 7" "C:/Program Files/Inno Setup 7" REQUIRED)
 set(preview "${PROJECT_VERSION}-alpha.1")
-set(installer "${CMAKE_BINARY_DIR}/OpenEmery-${preview}-win64-setup.exe")
+set(installer_name "OpenEmery-${preview}-win64-setup")
+set(installer "${CMAKE_BINARY_DIR}/${installer_name}.exe")
 
-function(preview_app target description)
+function(preview_app target description icon)
+  set(icon "${CMAKE_CURRENT_SOURCE_DIR}/${icon}.ico")
   target_compile_definitions(${target} PRIVATE OE_WINDOWS_PREVIEW)
   target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
   configure_file(OpenEmery.rc.in "${target}.rc" @ONLY)
   target_sources(${target} PRIVATE installed_game.cpp "${CMAKE_CURRENT_BINARY_DIR}/${target}.rc")
 endfunction()
 
-preview_app(oe-game "OpenEmery")
-preview_app(oe-bugsquasher "OpenEmery Bug Squasher")
+preview_app(oe-game "OpenEmery" OpenEmery)
+preview_app(oe-bugsquasher "OpenEmery Bug Squasher" OpenEmery)
+preview_app(oe-setup "OpenEmery Setup" OpenEmery)
 if(TARGET oe-editor)
-  preview_app(oe-editor "OpenEmery Editor")
+  preview_app(oe-editor "OpenEmery Editor" OpenEmeryEditor)
   # Keep the console for developer builds of the editor only.
   set_target_properties(oe-editor PROPERTIES WIN32_EXECUTABLE ON)
   target_link_options(oe-editor PRIVATE /ENTRY:mainCRTStartup)
-  set(editor_args "/DEDITOR=$<SHELL_PATH:$<TARGET_FILE:oe-editor>>")
+  set(editor_args "/DEditor=$<SHELL_PATH:$<TARGET_FILE:oe-editor>>")
 endif()
 
 set(notices "${CMAKE_CURRENT_BINARY_DIR}/ThirdParty.txt")
@@ -59,25 +62,22 @@ if(TARGET oe-game-online)
     WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}/online"
     DEPENDS oe-game-online
     VERBATIM)
-  set(online_args "/DONLINE=$<SHELL_PATH:$<TARGET_FILE_DIR:oe-game>/oe-online.exe>"
-                  "/DONLINE_NOTICES=$<SHELL_PATH:${online_notices}>")
+  set(online_args "/DOnline=$<SHELL_PATH:$<TARGET_FILE_DIR:oe-game>/oe-online.exe>"
+                  "/DOnlineNotices=$<SHELL_PATH:${online_notices}>")
 endif()
 
 file(GLOB_RECURSE engine_data CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/data/engine/*")
 # The mod SDK: what a mod author needs to build shaders, without a source checkout.
 file(GLOB shader_sources CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/src/drivers/shaders/*")
 add_custom_target(oe-windows-installer
-  COMMAND "${OE_MAKENSIS}" /V2 /WX "/DOUTPUT=$<SHELL_PATH:${installer}>"
-          "/DGAME=$<SHELL_PATH:$<TARGET_FILE:oe-game>>" "/DNOTICES=$<SHELL_PATH:${notices}>"
-          "/DSQUASHER=$<SHELL_PATH:$<TARGET_FILE:oe-bugsquasher>>"
-          "/DENGINE=$<SHELL_PATH:${PROJECT_SOURCE_DIR}/data/engine>"
-          "/DSHADERS=$<SHELL_PATH:${PROJECT_SOURCE_DIR}/src/drivers/shaders>"
-          "/DMODTOOLS=$<SHELL_PATH:${PROJECT_SOURCE_DIR}/tools>"
-          "/DGRAPHICSDOC=$<SHELL_PATH:${PROJECT_SOURCE_DIR}/docs/modding/graphics.md>"
+  COMMAND "${OE_ISCC}" /Q "/O$<SHELL_PATH:${CMAKE_BINARY_DIR}>" "/F${installer_name}"
+          "/DGame=$<SHELL_PATH:$<TARGET_FILE:oe-game>>" "/DSetup=$<SHELL_PATH:$<TARGET_FILE:oe-setup>>"
+          "/DSquasher=$<SHELL_PATH:$<TARGET_FILE:oe-bugsquasher>>" "/DNotices=$<SHELL_PATH:${notices}>"
+          "/DRoot=$<SHELL_PATH:${PROJECT_SOURCE_DIR}>"
           ${editor_args} ${online_args}
-          "/DVERSION=${preview}" "/DNUMERIC_VERSION=${PROJECT_VERSION}.1"
-          "${CMAKE_CURRENT_SOURCE_DIR}/OpenEmery.nsi"
-  DEPENDS oe-game OpenEmery.nsi ReadMe.txt "${notices}" "${PROJECT_SOURCE_DIR}/LICENSE" ${engine_data}
+          "/DVersion=${preview}" "/DNumericVersion=${PROJECT_VERSION}.1"
+          "${CMAKE_CURRENT_SOURCE_DIR}/OpenEmery.iss"
+  DEPENDS oe-game oe-bugsquasher oe-setup OpenEmery.iss OpenEmery.ico ReadMe.txt "${notices}" "${PROJECT_SOURCE_DIR}/LICENSE" ${engine_data}
           ${shader_sources} "${PROJECT_SOURCE_DIR}/tools/compile_mod_shaders.py"
           "${PROJECT_SOURCE_DIR}/src/render/include/oe/render/ray_shared.h"
           "${PROJECT_SOURCE_DIR}/tools/compile_shaders.py" "${PROJECT_SOURCE_DIR}/docs/modding/graphics.md"

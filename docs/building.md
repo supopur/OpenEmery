@@ -106,9 +106,9 @@ The separate `oe-online` target builds the viewer and command-line launcher.
 
 #### Windows developer preview
 
-For distribution, use a fresh build directory and [NSIS 3](https://nsis.sourceforge.io/)
-(tested with 3.13). Put `makensis.exe` on PATH or add
-`-DOE_MAKENSIS="C:\path\to\makensis.exe"` to the configure command.
+For distribution, use a fresh build directory and [Inno Setup 7](https://jrsoftware.org/isinfo.php)
+(tested with 7.1.1, x64). CMake finds it in its usual folders. Elsewhere, add
+`-DOE_ISCC="C:\path\to\ISCC.exe"` to the configure command.
 Keep the `check` preset's warning checks and override the build type for the
 optimized, statically linked installer. Use a separate checkout from a debug build.
 
@@ -120,20 +120,45 @@ set "OE_GAME_DIR=C:\path\to\911 - First Responders"
 ctest --preset check -L "^(net|server)$"
 ```
 
-The installer lands in `build/check/OpenEmery-0.1.2-alpha.1-win64-setup.exe`.
-It offers OpenEmery Editor by default. Building with `-DOE_BUILD_EDITOR=OFF`
-omits the editor and its checkbox entirely.
-Distribute the matching source alongside it. The installer is unsigned. See
+The installer lands in `build/check/OpenEmery-<version>-alpha.1-win64-setup.exe`. It is unsigned.
+Distribute the matching source alongside it. See
 [Playing OpenEmery](game.md#windows-developer-preview) for the player instructions.
-Use a clean Windows profile for an install test. Confirm the detected path, try an
-invalid path and choose a valid installation. Launch **OpenEmery** and
-**OpenEmery Editor** from Start. Check Multiplayer in the game and the asset
-browser in the editor. Close both and rerun setup with the editor unchecked.
-Only the game shortcut should remain. Uninstall through Settings. For unattended testing,
-`/S` uses auto-detection and `/S /GAME="C:\path\to\game"` selects a specific
-installation. Add `/NOEDITOR` to skip or remove the editor.
-A missing or invalid selection returns exit code 2 in silent mode.
-The installed `Uninstall.exe /S` removes the preview.
+
+#### Windows installer
+
+| Part | What it does |
+|---|---|
+| `packaging/windows/OpenEmery.iss` | Inno Setup: copies the files, adds the shortcuts, undoes a failed installation, uninstalls |
+| `apps/oe-setup` | the window people see. It finds the game, checks that OpenEmery is closed and starts the game at the end |
+| `apps/soft_app` | what `oe-setup` and `oe-bugsquasher` share: a window with the look of the menus, drawn without a GPU |
+
+The setup program unpacks `oe-setup.exe` and waits for it. After **Install** the window runs the same setup program again
+with `/VERYSILENT` and reads its progress from a temporary file, named in `/PROGRESS`. Inno Setup cannot stop
+halfway without its own window, so **Cancel** lets a first installation end and uninstalls it at once.
+An update has no Cancel, because it replaces the old files. Windows Settings starts the uninstaller with `/WINDOW`,
+which asks and confirms in our window.
+
+The game's folder is the value `GameDirectory` of `HKEY_CURRENT_USER\Software\OpenEmery`. The installer replaces an
+installation made with NSIS (up to 0.1.4) and takes over its game folder.
+
+For unattended use:
+
+```bat
+OpenEmery-<version>-win64-setup.exe /VERYSILENT /SUPPRESSMSGBOXES /GAME="C:\path\to\game" /NOEDITOR
+"%LOCALAPPDATA%\Programs\OpenEmery\unins000.exe" /VERYSILENT /SUPPRESSMSGBOXES
+```
+
+Without `/GAME` it looks for the game itself. `/NOEDITOR` skips or removes the editor. Exit code 1 means that there is no
+game or OpenEmery is running; `/LOG="file"` says which.
+
+`oe-setup --screenshot --file out.png --screen <name> [--large]` draws a screen on any system; without a name it lists
+them. To test installing beside a real installation, compile the script with another name: add `/DId=OpenEmeryTest` to the
+`ISCC` command. It then has its own folder, shortcuts and registry keys.
+
+State on 2026-12-30, on Windows 11 with such a test name: silent installation, update, removing and adding the editor, taking
+over from NSIS, refusing while OpenEmery runs, and uninstalling; the same in the window by keyboard, with Cancel. The window was
+driven over SSH, so **its title bar, the folder dialog and starting the game have not been looked at on a desktop yet**, nor
+has Windows 10.
 
 ### Linux
 
@@ -165,7 +190,7 @@ the second preview, run `git tag DevPreview-2 <commit>` followed by
 The tag selects the source. The Windows version comes from the packaging
 files in that commit.
 
-Open the run's **Artifacts** section for the unsigned x64 Windows NSIS
+Open the run's **Artifacts** section for the unsigned x64 Windows
 installer, the Linux x86-64 `.tar.gz` archive and the symbols of both for
 [crash reports](crash-reports.md#symbols). Each job builds the game,
 `oe-tool` and the test suite in Release mode with the `check` preset and

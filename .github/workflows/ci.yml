@@ -22,7 +22,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: Windows x64 (NSIS)
+          - name: Windows x64 (installer)
             runner: windows-2022
             options: -DOE_WINDOWS_PREVIEW=ON -DOE_BUILD_EDITOR=ON
             target: oe-windows-installer
@@ -79,7 +79,20 @@ jobs:
             wayland-protocols libdecor-0-dev libdrm-dev libgbm-dev libgl1-mesa-dev \
             libegl1-mesa-dev libdbus-1-dev libudev-dev
 
-      # Both images provide CMake and Ninja. Windows also includes NSIS.
+      - name: Install Inno Setup
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          URL: https://github.com/jrsoftware/issrc/releases/download/is-7_1_1/innosetup-7.1.1-x64.exe
+          SHA256: 8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0
+        run: |
+          $file = Join-Path $env:RUNNER_TEMP 'innosetup.exe'
+          Invoke-WebRequest $env:URL -OutFile $file
+          if ((Get-FileHash $file).Hash -ne $env:SHA256) { throw 'Inno Setup is not the expected file' }
+          $install = Start-Process $file '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER' -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "Inno Setup did not install ($($install.ExitCode))" }
+
+      # Both images provide CMake and Ninja.
       - name: Configure optimized game and tests
         run: >-
           cmake --preset check -DCMAKE_BUILD_TYPE=Release
@@ -169,7 +182,7 @@ jobs:
             }
           }
           function Install-Preview([switch]$NoEditor) {
-            $options = "/S /GAME=`"$fixture`""
+            $options = "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /GAME=`"$fixture`""
             if ($NoEditor) { $options += ' /NOEDITOR' }
             $install = Start-Process $setup -ArgumentList $options -Wait -PassThru
             if ($install.ExitCode -ne 0) { throw "Setup failed ($($install.ExitCode))" }
@@ -183,7 +196,7 @@ jobs:
             }
           }
           Install-Preview
-          foreach ($file in 'oe-game.exe', 'oe-online.exe', 'oe-editor.exe', 'oe-bugsquasher.exe') {
+          foreach ($file in 'oe-game.exe', 'oe-online.exe', 'oe-editor.exe', 'oe-bugsquasher.exe', 'oe-setup.exe') {
             $app = if ($file -eq 'oe-online.exe') { 'oe-game' } else { [IO.Path]::GetFileNameWithoutExtension($file) }
             if ((Get-FileHash "$folder\$file").Hash -ne (Get-FileHash "build/check/apps/$app/$file").Hash) {
               throw "Installed $file differs from the build"
@@ -198,6 +211,10 @@ jobs:
           # A change of selection on reinstall must remove or restore both the editor and its link.
           Install-Preview -NoEditor
           Install-Preview
+          $remove = Start-Process "$folder\unins000.exe" '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART' -Wait -PassThru
+          if ($remove.ExitCode -ne 0 -or (Test-Path $folder) -or (Test-Path $gameLink) -or (Test-Path $editorLink)) {
+            throw "Uninstalling left something behind ($($remove.ExitCode))"
+          }
           $remove = Start-Process "$folder\Uninstall.exe" -ArgumentList '/S' -Wait -PassThru
           if ($remove.ExitCode -ne 0 -or (Test-Path $gameLink) -or (Test-Path $editorLink) -or
               (Test-Path "$folder\oe-*.exe")) {

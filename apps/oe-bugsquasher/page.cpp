@@ -1,7 +1,6 @@
 #include "page.hpp"
 
 #include <algorithm>
-#include <cmath>
 #include <iterator>
 #include <random>
 #include <string_view>
@@ -28,7 +27,7 @@ constexpr std::string_view kLines[] = {
     "This is not meant to happen.",
 };
 
-constexpr float kLeft = 44, kRight = kWidth - 44, kTape = 20;
+constexpr float kLeft = 44, kRight = soft_app::kWidth - 44, kTape = 20;
 
 std::string_view fact(const crash::Report& report, std::string_view key) {
     for (const auto& [name, value] : report.facts) {
@@ -43,47 +42,6 @@ std::string_view fact(const crash::Report& report, std::string_view key) {
 
 Page::Page(crash::Report& report, Assets& assets)
     : report_(report), assets_(assets), line_(kLines[std::random_device{}() % std::size(kLines)]) {}
-
-void begin(Kit& kit, Assets& assets, const ui::modern::Input& input, int width, int height, double time) {
-    const auto w = static_cast<float>(width), h = static_cast<float>(height);
-    // The kit lays out for 1600 x 900 units and more; this window is smaller.
-    const float wanted = std::min(w / static_cast<float>(kWidth), h / static_cast<float>(kHeight));
-    kit.begin(assets, input, w, h, time, wanted / std::min(w / 1600, h / 900));
-}
-
-// Warning tape, leaning like that of the installer and the disk image.
-void Page::tape(Kit& kit, float y) {
-    const UiRect r{0, y, kit.width(), y + kTape};
-    const UiRect p = kit.pixels(r);
-    const int w = static_cast<int>(p.width()), h = static_cast<int>(p.height());
-    if (w <= 0 || h <= 0) {
-        return;
-    }
-    if (tape_ == 0 || tape_width_ != w) {
-        model::Image image{static_cast<std::uint32_t>(w), static_cast<std::uint32_t>(h), {}};
-        image.rgba.reserve(static_cast<std::size_t>(w) * static_cast<std::size_t>(h) * 4);
-        const float period = 26 * kit.scale();
-        const auto mix = [](std::uint32_t c, int shift) { return static_cast<float>((c >> shift) & 255u); };
-        for (int py = 0; py < h; ++py) {
-            for (int px = 0; px < w; ++px) {
-                const float along = (static_cast<float>(px) + 0.5f) * 0.891f + (static_cast<float>(py) + 0.5f) * 0.454f;
-                const float at = std::fmod(along, period);
-                // Distance to the nearest edge, positive inside a yellow stripe.
-                const float inside = at < period / 2 ? std::min(at, period / 2 - at)
-                                                     : -std::min(at - period / 2, period - at);
-                const float yellow = std::clamp(inside + 0.5f, 0.0f, 1.0f);
-                for (const int shift : {0, 8, 16}) {
-                    image.rgba.push_back(static_cast<std::uint8_t>(std::lround(
-                        mix(color::kFront, shift) + (mix(color::kSignal, shift) - mix(color::kFront, shift)) * yellow)));
-                }
-                image.rgba.push_back(255);
-            }
-        }
-        tape_ = assets_.add(std::move(image));
-        tape_width_ = w;
-    }
-    kit.texture(r, tape_);
-}
 
 void Page::show_report(bool on) {
     details_ = on;
@@ -125,7 +83,7 @@ Action Page::summary(Kit& kit) {
         about += more;
     }
     kit.text({kLeft, 114, kRight, 142}, line_, {.size = 19, .color = color::kInk2});
-    tape(kit, 160);
+    tape_.draw(kit, assets_, {0, 160, kit.width(), 160 + kTape});
 
     const UiRect box{kLeft, 208, kRight, 284};
     kit.fill(box, color::kWell);
@@ -166,7 +124,7 @@ Action Page::details(Kit& kit) {
     kit.fill({0, 0, kit.width(), 84}, color::kFront, 0);
     const bool back = kit.icon_button("Back", {kLeft, 20, kLeft + 44, 64}, ui::modern::Icon::Back);
     kit.text({kLeft + 64, 14, kRight, 70}, "Crash report", {.size = 54, .face = Face::Title});
-    tape(kit, 84);
+    tape_.draw(kit, assets_, {0, 84, kit.width(), 84 + kTape});
 
     const UiRect well{kLeft, 124, kRight, 400};
     kit.fill(well, color::kWell);

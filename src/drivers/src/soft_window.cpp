@@ -4,8 +4,33 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
+
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+
+#include <dwmapi.h>
+#endif
 
 namespace oe::drivers {
+namespace {
+
+// A dark title bar on Windows, in the colour the pages begin with where the system can (Windows 11).
+void colour_title_bar([[maybe_unused]] SDL_Window* window) {
+#ifdef _WIN32
+    const auto handle = static_cast<HWND>(
+        SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
+    constexpr DWORD kDarkMode = 20, kCaptionColour = 35; // DWMWA_, missing in older SDKs
+    const BOOL dark = TRUE;
+    const COLORREF front = RGB(0x1d, 0x23, 0x26);
+    DwmSetWindowAttribute(handle, kDarkMode, &dark, sizeof(dark));
+    DwmSetWindowAttribute(handle, kCaptionColour, &front, sizeof(front));
+#endif
+}
+
+} // namespace
 
 Result<std::unique_ptr<SoftWindow>> SoftWindow::create(const std::string& title, int width, int height) {
     // Without the graphics driver where the system can (Windows, X11): it may be what crashed. macOS and
@@ -35,6 +60,7 @@ Result<std::unique_ptr<SoftWindow>> SoftWindow::create(const std::string& title,
             problem = SDL_GetError();
             continue;
         }
+        colour_title_bar(window->window_);
         // The system may not let a program that just appeared take the keyboard, and reports the focus all
         // the same (macOS). So it stays on top until it is first used.
         SDL_RaiseWindow(window->window_);
@@ -150,6 +176,10 @@ SoftInput SoftWindow::wait(int milliseconds) {
             break;
         }
     }
+    {
+        const std::lock_guard lock(answer_->mutex);
+        in.folder = std::exchange(answer_->folder, std::nullopt);
+    }
     in.mouse_x = mouse_x_;
     in.mouse_y = mouse_y_;
     in.down = down_;
@@ -171,6 +201,20 @@ void SoftWindow::show(const model::Image& picture) {
         SDL_UpdateWindowSurface(window_);
     }
     SDL_DestroySurface(mine);
+}
+
+void SoftWindow::ask_folder(const std::string& start) {
+    SDL_SetWindowAlwaysOnTop(window_, false); // or the dialog may open behind it
+    // SDL may answer from another thread.
+    const auto answered = [](void* user, const char* const* files, int) {
+        const std::unique_ptr<std::shared_ptr<Answer>> answer(static_cast<std::shared_ptr<Answer>*>(user));
+        if (files && *files) {
+            const std::lock_guard lock((*answer)->mutex);
+            (*answer)->folder = *files;
+        }
+    };
+    SDL_ShowOpenFolderDialog(answered, new std::shared_ptr<Answer>(answer_), window_,
+                             start.empty() ? nullptr : start.c_str(), false);
 }
 
 void SoftWindow::set_text_input(bool on) {

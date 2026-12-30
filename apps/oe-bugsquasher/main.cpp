@@ -2,13 +2,8 @@
 // (docs/crash-reports.md).
 #include "page.hpp"
 
-#include "oe/codec/image/image.hpp"
-#include "oe/drivers/soft_window.hpp"
-#include "oe/render/soft_ui.hpp"
-
 #include <chrono>
 #include <cstdio>
-#include <fstream>
 #include <future>
 #include <string_view>
 
@@ -27,70 +22,10 @@ std::string utf8(const fs::path& path) {
     return {s.begin(), s.end()};
 }
 
-model::Image blank(int width, int height) {
-    model::Image image{static_cast<std::uint32_t>(width), static_cast<std::uint32_t>(height), {}};
-    image.rgba.assign(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4, 255);
-    return image;
-}
-
-Input input_of(const drivers::SoftInput& in) {
-    using drivers::SoftKey;
-    static constexpr std::pair<SoftKey, Input::Key> kKeys[] = {
-        {SoftKey::Tab, Input::Next},         {SoftKey::BackTab, Input::Previous}, {SoftKey::Up, Input::Up},
-        {SoftKey::Down, Input::Down},        {SoftKey::Left, Input::Left},        {SoftKey::Right, Input::Right},
-        {SoftKey::Enter, Input::Enter},      {SoftKey::Space, Input::Space},      {SoftKey::Escape, Input::Escape},
-        {SoftKey::Backspace, Input::Backspace}, {SoftKey::Delete, Input::Delete}, {SoftKey::Home, Input::Home},
-        {SoftKey::End, Input::End},          {SoftKey::SelectAll, Input::SelectAll}, {SoftKey::Copy, Input::Copy},
-        {SoftKey::Cut, Input::Cut},          {SoftKey::Paste, Input::Paste}};
-    Input out;
-    out.mouse_x = in.mouse_x;
-    out.mouse_y = in.mouse_y;
-    out.left_down = in.down;
-    out.left_pressed = in.pressed;
-    out.left_released = in.released;
-    out.wheel = in.wheel;
-    out.text = in.text;
-    for (const SoftKey key : in.keys) {
-        for (const auto& [from, to] : kKeys) {
-            if (from == key) {
-                out.keys[to] = true;
-            }
-        }
-    }
-    if (out.keys[Input::Paste]) {
-        out.clipboard = drivers::clipboard_text();
-    }
-    return out;
-}
-
-// The page as a picture, for checking its look.
-int screenshot(crash::Report& report, const std::string& file, bool details, int scale) {
-    Assets assets;
-    Page page(report, assets);
-    page.show_report(details);
-    Kit kit;
-    const int w = kWidth * scale, h = kHeight * scale;
-    const Input none;
-    for (int i = 0; i < 2; ++i) { // the second knows how far the report scrolls
-        begin(kit, assets, none, w, h, 0);
-        page.draw(kit);
-        kit.end();
-    }
-    model::Image picture = blank(w, h);
-    render::draw_ui(kit.list(), assets.textures(), picture);
-    const auto png = codec::image::write_png(picture);
-    if (!png) {
-        return 1;
-    }
-    std::ofstream out(path_of(file), std::ios::binary);
-    out.write(reinterpret_cast<const char*>(png->data()), static_cast<std::streamsize>(png->size()));
-    return out ? 0 : 1;
-}
-
 int run(crash::Report& report, const fs::path& record) {
     // Before the window: closing that leaves this program to finish what it is sending.
     std::future<crash::Answer> answer;
-    auto window = drivers::SoftWindow::create("OpenEmery Bug Squasher", kWidth, kHeight);
+    auto window = drivers::SoftWindow::create("OpenEmery Bug Squasher", soft_app::kWidth, soft_app::kHeight);
     if (!window) {
         std::fprintf(stderr, "%s\n", window.error().message.c_str());
         return 1;
@@ -125,8 +60,8 @@ int run(crash::Report& report, const fs::path& record) {
         if (answer.valid() && answer.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
             page.answered(answer.get());
         }
-        const Input input = input_of(in);
-        begin(kit, assets, input, w, h, now);
+        const Input input = soft_app::input_of(in);
+        soft_app::begin(kit, assets, input, w, h, now);
         const Action action = in.quit ? Action::Close : page.draw(kit);
         kit.end();
         if (!kit.copied().empty()) {
@@ -153,11 +88,7 @@ int run(crash::Report& report, const fs::path& record) {
         } else if (action == Action::Folder && !drivers::open_folder(utf8(report.folder))) {
             page.failed("The folder did not open.");
         }
-        if (static_cast<int>(picture.width) != w || static_cast<int>(picture.height) != h) {
-            picture = blank(w, h);
-        }
-        render::draw_ui(kit.list(), assets.textures(), picture);
-        (*window)->show(picture);
+        soft_app::show(**window, kit, assets, picture, w, h);
         (*window)->set_text_input(kit.typing());
         // A page that changed by a click is drawn once more right away.
         const bool again = in.pressed || in.released || !in.keys.empty();
@@ -196,7 +127,10 @@ int start(int argc, char** argv) {
     }
     crash::add_system_facts(*report);
     if (!file.empty()) {
-        return screenshot(*report, file, details, scale);
+        Assets assets;
+        Page page(*report, assets);
+        page.show_report(details);
+        return soft_app::screenshot(file, scale, assets, [&](Kit& kit) { page.draw(kit); });
     }
     // In the file before the window: whatever happens next, the report is there.
     if (const auto saved = crash::save(*report); !saved) {

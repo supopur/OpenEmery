@@ -7,7 +7,7 @@
 namespace oe::windows {
 
 std::filesystem::path installed_game() {
-    constexpr auto key = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\OpenEmery";
+    constexpr auto key = L"Software\\OpenEmery"; // written by oe-setup
     wchar_t folder[1024]{};
     DWORD size = sizeof(folder);
     const auto result =

@@ -1,0 +1,18 @@
+# The window of the Windows installer (docs/building.md "Windows installer"). It installs nothing itself:
+# packaging/windows/OpenEmery.iss does. Built everywhere, so that its look can be checked anywhere.
+add_executable(oe-setup main.cpp page.cpp)
+if(WIN32)
+  target_sources(oe-setup PRIVATE system_windows.cpp)
+else()
+  target_sources(oe-setup PRIVATE system_other.cpp)
+endif()
+target_include_directories(oe-setup PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(oe-setup PRIVATE oe::soft_app)
+oe_set_warnings(oe-setup)
+if(WIN32)
+  set_target_properties(oe-setup PROPERTIES WIN32_EXECUTABLE ON)
+  target_link_libraries(oe-setup PRIVATE shell32 ole32)
+  if(MSVC)
+    target_link_options(oe-setup PRIVATE /ENTRY:mainCRTStartup)
+  endif()
+endif()

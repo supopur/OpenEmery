@@ -4,8 +4,8 @@
 #include <cstdint>
 #include <span>
 
-namespace oe::bugsquasher {
+namespace oe::soft_app {
 
 extern const std::span<const std::uint8_t> kEmbedded[4];
 
-} // namespace oe::bugsquasher
+} // namespace oe::soft_app

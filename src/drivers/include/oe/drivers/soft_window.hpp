@@ -1,5 +1,5 @@
 #pragma once
-// A small window drawn by the processor, for oe-bugsquasher. A library of its own (oe::soft_window):
+// A small window drawn by the processor, for oe-bugsquasher and oe-setup. A library of its own (oe::soft_window):
 // it needs nothing of the renderer.
 
 #include "oe/core/result.hpp"
@@ -7,6 +7,8 @@
 
 #include <cstdint>
 #include <memory>
+#include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -41,6 +43,7 @@ struct SoftInput {
     float wheel = 0;
     std::vector<SoftKey> keys; // went down, repeats included
     std::string text;
+    std::optional<std::string> folder; // the answer to ask_folder
 };
 
 class SoftWindow {
@@ -56,9 +59,16 @@ class SoftWindow {
     void pixels(int& width, int& height) const;
     void show(const model::Image& picture);
     void set_text_input(bool on);
+    // Opens the system's folder dialog. A chosen folder comes with a later input, giving up brings nothing.
+    void ask_folder(const std::string& start);
 
   private:
+    struct Answer { // outlives the window while a dialog is open
+        std::mutex mutex;
+        std::optional<std::string> folder;
+    };
     SoftWindow() = default;
+    std::shared_ptr<Answer> answer_ = std::make_shared<Answer>();
     SDL_Window* window_ = nullptr;
     bool down_ = false, typing_ = false;
     float mouse_x_ = -1, mouse_y_ = -1;

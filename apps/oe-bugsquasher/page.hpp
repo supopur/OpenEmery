@@ -1,7 +1,8 @@
 #pragma once
 // What the window shows, after the installer's design (docs/crash-reports.md "The window").
 
-#include "assets.hpp"
+#include "soft_app/soft_app.hpp"
+
 #include "oe/crash/report.hpp"
 #include "oe/crash/send.hpp"
 #include "oe/ui/modern/kit.hpp"
@@ -12,7 +13,7 @@
 
 namespace oe::bugsquasher {
 
-inline constexpr int kWidth = 860, kHeight = 504; // layout units, without the title bar
+using soft_app::Assets;
 
 enum class Action : std::uint8_t { None, Close, Restart, Copy, Folder, Send };
 
@@ -30,7 +31,6 @@ class Page {
   private:
     Action summary(ui::modern::Kit& kit);
     Action details(ui::modern::Kit& kit);
-    void tape(ui::modern::Kit& kit, float y);
 
     crash::Report& report_;
     Assets& assets_;
@@ -40,11 +40,7 @@ class Page {
     double copied_until_ = 0;
     std::string message_;
     bool sending_ = false, sent_ = false;
-    std::uint32_t tape_ = 0;
-    int tape_width_ = 0;
+    soft_app::Tape tape_;
 };
-
-// Makes the kit's layout units those of this window.
-void begin(ui::modern::Kit& kit, Assets& assets, const ui::modern::Input& input, int width, int height, double time);
 
 } // namespace oe::bugsquasher
