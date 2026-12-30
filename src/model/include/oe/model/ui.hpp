@@ -187,6 +187,11 @@ struct UnitPortrait {
     std::string text;    // short name id
 };
 
+// The name to show for a portrait entry. `text` names an entry of the text table by its full id or
+// without the `ID_PORTRAIT_` in front ("DLK_1"); failing that the unit's `ID_NAME_`, then `text` as
+// written. Empty if there is nothing.
+std::string portrait_name(const StringTable& strings, const UnitPortrait& portrait);
+
 // A piece of equipment a vehicle carries (Units/Equipment/<folder>/unit.xml): the purchase
 // panel shows its icon.
 struct EquipmentEntry {

@@ -176,6 +176,16 @@ TEST_CASE("ui xml: the unit catalogue from the Units folders and portraits") {
     CHECK(c.seat_images("doc_single.e4p")[0] == c.seat_images("doc.e4p")[0]);
 }
 
+TEST_CASE("ui: a portrait's name is found with and without its id prefix") {
+    model::StringTable t;
+    t.entries = {{"ID_PORTRAIT_DLK_1", "Turntable ladder"}, {"ID_FULL", "Full id"}, {"ID_NAME_ELW", "Command car"}};
+    CHECK(model::portrait_name(t, {"DLK_1_1", "", "DLK_1"}) == "Turntable ladder");
+    CHECK(model::portrait_name(t, {"DLK_1_1", "", "ID_FULL"}) == "Full id");
+    CHECK(model::portrait_name(t, {"ELW", "", "UNKNOWN"}) == "Command car");
+    CHECK(model::portrait_name(t, {"X", "", "As written"}) == "As written");
+    CHECK(model::portrait_name(t, {}).empty());
+}
+
 TEST_CASE("ui: credits decode headings and retain incomplete markup") {
     CHECK(read_credits(bytes_of("\xc2\xa7(3)Studio\r\n\xc2\xa7(")) == "Studio\n\xc2\xa7(");
 }

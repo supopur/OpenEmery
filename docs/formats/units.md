@@ -66,6 +66,10 @@ from the unit folders. **confirmed**
 Maps a prototype to its unit, the person's picture variant (`big`) and a name text id.
 Used for the selected unit's portrait and name. **likely**
 
+`text` is written without the `ID_PORTRAIT_` its entry in the text tables has: `text="DLK_1"` is
+`ID_PORTRAIT_DLK_1`. **confirmed** (base game, LA, BFERF, KH). We also accept a full id, then try
+`ID_NAME_<unit>`, then show it as written (ours).
+
 The base list does not name `paramedic_single.e4p`, the on-foot half of a team; we give an
 unlisted `..._single` or `..._tut` prototype the plain person's entry (ours).
 

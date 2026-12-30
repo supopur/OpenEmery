@@ -257,6 +257,21 @@ For the viewer's behavior see [Purchase](../sim.md#purchase).
 - A move order leaves a red ring on the ground at the target (`092305`).
 - A hose is drawn as a thick bright-yellow line from the vehicle to the firefighter (`092206`).
 
+### Names of free play events
+
+How OpenEmery names an event in the task list (`ui::event_title`, `src/ui/src/event_names.cpp`).
+The mapping to text ids is **likely**, not observed in the original:
+
+1. The event's type without `EFPEvent` or `EFP` gives `ID_FREEPLAY_EVENT_<NAME>`; a table holds the
+   names whose id is spelt differently.
+2. ShortCircuit, Cigarette, GasExplosion and RandomFire happen in several ways: the dispatcher line
+   (`ID_SUPERV_EVENT..`) picks the variant's id. Other types ignore the line, since mods reuse lines.
+3. Without such a text, the dispatcher line's text up to `+++`. If that is blank (BFERF blanks these
+   lines) or an id with no entry, the type's name in words ("Civilcar Defect").
+
+A ticker line that is a dispatcher id without text shows the event's title instead
+(`ui::ticker_text`).
+
 ## Flow of a free-play session
 
 1. **Main menu** (`085038`, `090658`): the PDA "EM.GUARD" over a blurred background video,

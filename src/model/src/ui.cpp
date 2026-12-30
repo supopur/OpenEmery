@@ -101,6 +101,21 @@ const UnitEntry* UnitCatalog::for_prototype(std::string_view prototype, std::str
     return nullptr;
 }
 
+std::string portrait_name(const StringTable& strings, const UnitPortrait& portrait) {
+    const auto shown = [&](const std::string& id) -> const std::string* {
+        const std::string* t = strings.find(id);
+        return t && !t->empty() ? t : nullptr;
+    };
+    if (!portrait.text.empty()) {
+        if (const auto* t = shown(portrait.text)) return *t;
+        if (const auto* t = shown("ID_PORTRAIT_" + portrait.text)) return *t;
+    }
+    if (!portrait.unit.empty()) {
+        if (const auto* t = shown("ID_NAME_" + portrait.unit)) return *t;
+    }
+    return portrait.text;
+}
+
 const UnitPortrait* UnitCatalog::portrait_of(std::string_view prototype) const {
     std::string key = unit_prototype_key(prototype);
     if (const auto it = portraits.find(key); it != portraits.end()) {

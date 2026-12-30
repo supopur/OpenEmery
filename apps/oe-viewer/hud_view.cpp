@@ -1,4 +1,5 @@
 #include "hud_view.hpp"
+#include "oe/ui/event_names.hpp"
 
 #include "page_view.hpp"
 #include "supervisor_view.hpp"
@@ -178,52 +179,6 @@ constexpr float kNoticeButtonTop = .58f, kNoticeButtonBottom = .66f, kNoticeButt
 constexpr float kOkAloneLeft = .41f, kOkLeft = .30f, kCancelLeft = .52f;
 constexpr std::uint32_t kNoticeShade = 0x88000000u, kNoticeColour = 0xff32251au;
 constexpr std::uint32_t kNoticeButtonColour = 0xff644525u, kNoticeButtonOverColour = 0xffa47439u;
-
-// The name a task's row shows: the event's ID_FREEPLAY_EVENT_<NAME> (Lang/*/events.xml: the
-// event's name without its EFPEvent or EFP prefix, upper case; a few are spelt otherwise) where the
-// tables have it, else the part of its ticker text before "+++" ("Vehicle on fire! +++ Vehicle
-// fire, caused by …"), else its text. Which text the original takes is **likely**.
-std::string task_title(const model::StringTable& strings, const sim::FreeplayTask& t) {
-    static constexpr std::pair<std::string_view, std::string_view> kSpelt[] = {
-        {"BecomingMurderer", "MURDER"},
-        {"CirculatoryCollapse", "CIRCULATORY_COLLAPSE"},
-        {"FoodPoisoning", "FOOD_POISONING"},
-        {"RailwayCrossingFailure", "DEFECTIVERAILWAYGATE"},
-        {"SuicideDrowning", "SUICIDE"},
-        {"SuicideTrack", "SUICIDE_TRACK"},
-        {"SuicideWindow", "SUICIDE_WINDOW"},
-        {"TrafficLightFailure", "DEFECTIVETRAFFICLIGHT"}};
-    std::string_view name = t.type;
-    for (const std::string_view prefix : {std::string_view("EFPEvent"), std::string_view("EFP")}) {
-        if (name.starts_with(prefix)) {
-            name.remove_prefix(prefix.size());
-            break;
-        }
-    }
-    if (!name.empty()) {
-        std::string id = "ID_FREEPLAY_EVENT_";
-        const auto spelt = std::find_if(std::begin(kSpelt), std::end(kSpelt),
-                                        [&](const auto& s) { return s.first == name; });
-        if (spelt != std::end(kSpelt)) {
-            id += spelt->second;
-        } else {
-            for (const char c : name) {
-                id += c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c;
-            }
-        }
-        if (strings.find(id)) {
-            return id;
-        }
-    }
-    std::string text = strings.text(t.key);
-    if (const auto cut = text.find("+++"); cut != std::string::npos) {
-        text.resize(cut);
-        while (!text.empty() && text.back() == ' ') {
-            text.pop_back();
-        }
-    }
-    return text;
-}
 
 ui::TaskStatus task_status(sim::TaskState s) {
     switch (s) {
@@ -892,7 +847,15 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
                     supervisor_->push(m.text, m.duration);
                 }
             } else {
-                data.ticker.push_back(m.text);
+                // A free play call whose dispatcher line the mod left out is announced by its name.
+                data.ticker.push_back(ui::ticker_text(resources_->strings(), m.text, [&]() -> std::string {
+                    if (snap.freeplay_tasks) {
+                        for (auto t = snap.freeplay_tasks->rbegin(); t != snap.freeplay_tasks->rend(); ++t) {
+                            if (t->key == m.text) return ui::event_title(resources_->strings(), t->type, t->key);
+                        }
+                    }
+                    return {};
+                }));
             }
         }
         if (time >= hint_until_ || (snap.mission.active &&
@@ -1014,7 +977,7 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
             for (std::size_t i = 0; tasks_shown_ && i < tasks_shown_->size(); ++i) {
                 const sim::FreeplayTask& t = (*tasks_shown_)[i];
                 data.tasks.push_back(
-                    {t.started, task_title(resources_->strings(), t), t.points, task_status(t.state)});
+                    {t.started, ui::event_title(resources_->strings(), t.type, t.key), t.points, task_status(t.state)});
             }
         }
         for (std::size_t g = 0; g < data.groups_used.size(); ++g) {
@@ -1084,8 +1047,10 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
                     s.portrait = catalog_->portrait_image(info->prototype);
                     s.name = info->name;
                     if (const auto* portrait = catalog_->portrait_of(info->prototype);
-                        portrait && !portrait->text.empty()) {
-                        s.name = resources_->strings().text(portrait->text);
+                        portrait) {
+                        if (auto name = model::portrait_name(resources_->strings(), *portrait); !name.empty()) {
+                            s.name = std::move(name);
+                        }
                     }
                 }
                 unit_name_ = s.name;
@@ -1121,8 +1086,10 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
                                 if (seat.name.empty()) seat.name = unit->id;
                             }
                             if (const auto* portrait = catalog_->portrait_of(info->prototype);
-                                portrait && !portrait->text.empty())
-                                seat.name = resources_->strings().text(portrait->text);
+                                portrait) {
+                                if (auto name = model::portrait_name(resources_->strings(), *portrait); !name.empty())
+                                    seat.name = std::move(name);
+                            }
                         }
                     }
                     seat.health = person->health;

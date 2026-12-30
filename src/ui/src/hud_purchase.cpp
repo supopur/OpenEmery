@@ -353,8 +353,10 @@ void Hud::show_info(const HudData& data) {
         name = u.id;
         if (catalog_) {
             if (const auto it = catalog_->portraits.find(model::unit_prototype_key(u.prototype));
-                it != catalog_->portraits.end() && !it->second.text.empty()) {
-                name = it->second.text;
+                it != catalog_->portraits.end()) {
+                if (auto text = model::portrait_name(strings, it->second); !text.empty()) {
+                    name = std::move(text);
+                }
             }
         }
     }

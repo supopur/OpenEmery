@@ -4,6 +4,7 @@ add_library(oe_ui
   src/panel.cpp
   src/hud.cpp
   src/ticker.cpp
+  src/event_names.cpp
   src/script_ui.cpp
   src/options_menu.cpp
   src/hud_callouts.cpp
