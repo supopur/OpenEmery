@@ -211,6 +211,7 @@ editor::ViewportWorld EditorApp::viewport_world() {
         }
     }
     world.surface_at = [this](Vec2 at) { return view_->surface_at(at, picture_extent_, {}); };
+    world.ground_along = [this](Vec3 eye, Vec3 direction) { return view_->ground_along(eye, direction); };
     return world;
 }
 

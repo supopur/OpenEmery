@@ -980,6 +980,16 @@ std::optional<Vec3> MapView::terrain_at(Vec2 at, Vec2 size) const {
     return editor::ray_terrain(*scene_.terrain, ray);
 }
 
+std::optional<Vec3> MapView::ground_along(Vec3 eye, Vec3 direction) const {
+    if (!document_ || !scene_.terrain) {
+        return std::nullopt;
+    }
+    if (const auto height = terrain_height(eye.x, eye.y); height && eye.z <= *height) {
+        return std::nullopt;
+    }
+    return editor::ray_terrain(*scene_.terrain, {eye, direction});
+}
+
 std::optional<Vec3> MapView::surface_at(Vec2 at, Vec2 size, const Excluded& excluded) const {
     if (!document_) {
         return std::nullopt;

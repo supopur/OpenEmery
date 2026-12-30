@@ -44,6 +44,18 @@ std::optional<ViewSide> side_of(const Camera& camera, bool vehicle) {
     return std::nullopt;
 }
 
+void pivot_on_ground(Camera& camera, std::optional<Vec3> ground, float max_distance) {
+    if (!ground || camera.orthographic) {
+        return;
+    }
+    const float depth = camera.depth_of(*ground);
+    if (!(depth >= Camera::kMinDistance && depth <= max_distance)) {
+        return;
+    }
+    camera.pivot = camera.eye() + camera.forward() * depth;
+    camera.distance = depth;
+}
+
 void ViewportController::note_lens(bool was_orthographic, bool is_orthographic) {
     if (was_orthographic != is_orthographic) {
         message_ = is_orthographic ? "view: orthographic" : "view: perspective";
@@ -88,12 +100,18 @@ void ViewportController::pan(Camera& camera, Vec2 pixels, float view_height) {
 
 void ViewportController::zoom(Camera& camera, float notches, const ViewportWorld& world) {
     transition_.stop();
+    if (world.ground_along) {
+        pivot_on_ground(camera, world.ground_along(camera.eye(), camera.forward()), world.max_distance);
+    }
     const Vec3 about = options.orbit_selection && world.selection ? *world.selection : camera.pivot;
     camera.zoom(std::pow(kNotch, notches), about, world.min_distance, world.max_distance);
 }
 
 void ViewportController::zoom_about(Camera& camera, float factor, Vec2 pointer, Vec2 size,
                                     const ViewportWorld& world) const {
+    if (world.ground_along) {
+        pivot_on_ground(camera, world.ground_along(camera.eye(), camera.forward()), world.max_distance);
+    }
     Vec3 about = camera.pivot;
     std::optional<Vec3> hit;
     if (options.auto_depth && world.surface_at) {
@@ -103,6 +121,13 @@ void ViewportController::zoom_about(Camera& camera, float factor, Vec2 pointer, 
         about = *hit;
     } else if (options.zoom_to_pointer) {
         about = camera.point_at(pointer, size, camera.orthographic ? camera.eye_distance() : camera.distance);
+        if (world.ground_along && !camera.orthographic) {
+            const Vec3 eye = camera.eye();
+            const auto ground = world.ground_along(eye, render::normalize(about - eye));
+            if (ground && camera.depth_of(*ground) <= world.max_distance) {
+                about = *ground;
+            }
+        }
     }
     camera.zoom(factor, about, world.min_distance, world.max_distance);
 }

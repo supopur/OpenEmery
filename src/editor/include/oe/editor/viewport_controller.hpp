@@ -42,6 +42,8 @@ struct ViewportInput {
 struct ViewportWorld {
     std::optional<Vec3> selection;                       // its middle
     std::function<std::optional<Vec3>(Vec2)> surface_at; // the point under a pixel
+    // Where a look from the eye (a direction of length 1) meets the ground, seen from above it.
+    std::function<std::optional<Vec3>(Vec3 eye, Vec3 direction)> ground_along;
     float min_distance = 1, max_distance = 1e9f;
 };
 
@@ -63,7 +65,7 @@ class ViewportController {
     // --- The operations of the keys and the gizmo. Pixels are the pointer's movement.
     void orbit(render::Camera& camera, Vec2 pixels, const ViewportWorld& world);
     void pan(render::Camera& camera, Vec2 pixels, float view_height);
-    void zoom(render::Camera& camera, float notches, const ViewportWorld& world); // about the middle
+    void zoom(render::Camera& camera, float notches, const ViewportWorld& world); // towards the middle
     void orbit_step(render::Camera& camera, float yaw, float pitch, const ViewportWorld& world);
     void look_from(render::Camera& camera, ViewSide side, bool vehicle);
     void look_opposite(render::Camera& camera, bool vehicle); // from anywhere else: the front
@@ -111,6 +113,11 @@ class ViewportController {
     render::Camera before_flight_;
     float speed_ = 1;
 };
+
+// Puts the pivot on `ground`, a point straight ahead of the eye, without changing the picture: a zoom
+// then ends at the ground and not at wherever the pivot floated. Nothing without a ground, beyond
+// `max_distance`, or in an orthographic view, where the distance is the scale.
+void pivot_on_ground(render::Camera& camera, std::optional<Vec3> ground, float max_distance);
 
 // The axis view the camera looks from, if it looks along one.
 std::optional<ViewSide> side_of(const render::Camera& camera, bool vehicle);

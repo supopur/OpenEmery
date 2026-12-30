@@ -812,6 +812,12 @@ below, and orbit on over the poles.
 | Home | frame all |
 | Shift+` or Shift+F | **fly**: the pointer looks, W A S D move, Q and E down and up, Shift faster, Alt slower, the wheel changes the speed. Click or Enter stays there; right click or Esc goes back |
 
+**Zoom on a map goes on until the ground**, as in the game: each step first puts the pivot on the terrain
+in the middle of the picture (`editor::pivot_on_ground`), which does not change what is seen, so a pivot left
+in the air or under the ground by a pan does not stop it. Objects do not stop it either. With no ground
+ahead (the sky, off the map, from below), in an orthographic view and for a prototype on its own, it goes
+towards the pivot.
+
 Nothing needs a middle button. Scrolling a list never moves the view. Panning keeps the grabbed
 point under the pointer at the pivot's depth; speeds follow the distance, so they feel the same near
 and far.
@@ -821,7 +827,7 @@ and far.
 | Entry | Effect |
 |---|---|
 | Trackball (`orbit_trackball`) | orbit freely instead of keeping Z up |
-| Zoom to mouse (`zoom_to_pointer`) | zoom towards the pointer instead of the middle |
+| Zoom to mouse (`zoom_to_pointer`) | zoom towards the pointer (the ground under it) instead of the middle |
 | Orbit selection (`orbit_selection`) | orbit around the selected objects' middle |
 | Auto depth (`auto_depth`) | orbit, pan and zoom about the surface under the pointer (maps; a prototype shown on its own has no surfaces to find yet) |
 | Smooth views (`smooth_views`, on) | axis views and framing glide there in 0.2 s |

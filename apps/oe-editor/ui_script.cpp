@@ -5,6 +5,7 @@
 
 #include "imgui.h"
 
+#include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <sstream>
@@ -287,12 +288,19 @@ bool UiScript::step(EditorApp& app, const Log& log) {
             // "lifted": panned up or down only; "slid": panned over the ground only.
             const bool along = std::abs(now->target.x - was[3]) + std::abs(now->target.y - was[4]) > 0.5f;
             const bool high = std::abs(now->target.z - was[5]) > 0.5f;
+            // A zoom first puts the pivot on the ground, along the view: only sideways is a pan.
+            const float dx = now->target.x - was[3], dy = now->target.y - was[4], dz = now->target.z - was[5];
+            const float ax = std::sin(was[0]) * std::cos(was[1]), ay = std::cos(was[0]) * std::cos(was[1]),
+                        az = -std::sin(was[1]);
+            const float ahead = dx * ax + dy * ay + dz * az;
+            const bool sideways =
+                std::abs(dx - ahead * ax) + std::abs(dy - ahead * ay) + std::abs(dz - ahead * az) > 0.5f;
             const bool pan_only = panned && !orbited && !zoomed;
             is_true = c.rest == "orbited"  ? orbited && !zoomed && !panned
                       : c.rest == "panned" ? pan_only
                       : c.rest == "lifted" ? pan_only && high && !along
                       : c.rest == "slid"   ? pan_only && along && !high
-                      : c.rest == "zoomed" ? zoomed && !orbited && !panned
+                      : c.rest == "zoomed" ? zoomed && !orbited && !sideways
                       : c.rest == "moved"  ? orbited || zoomed || panned
                                            : c.rest == "still" && !orbited && !zoomed && !panned;
         }

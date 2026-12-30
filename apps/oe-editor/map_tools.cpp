@@ -3,6 +3,7 @@
 #include "ui_script.hpp"
 #include "widgets.hpp"
 
+#include "oe/editor/viewport_controller.hpp"
 #include "oe/render/math.hpp"
 #include "oe/vfs/path.hpp"
 
@@ -1123,6 +1124,8 @@ void MapTools::keys(float dt) {
         const float zoom = (ImGui::IsKeyDown(ImGuiKey_PageUp) ? 1.0f : 0.0f) -
                            (ImGui::IsKeyDown(ImGuiKey_PageDown) ? 1.0f : 0.0f);
         if (io.KeyCtrl && zoom != 0) {
+            editor::pivot_on_ground(camera, view_.ground_along(camera.eye(), camera.forward()),
+                                    view_.scene().zoom_max);
             camera.zoom(std::pow(0.88f, zoom * dt * 8), view_.scene().zoom_min, view_.scene().zoom_max);
         }
         return;

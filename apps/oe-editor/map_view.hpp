@@ -128,6 +128,8 @@ class MapView {
     std::optional<Aabb> world_box(editor::ElementId id) const;
     // Where the pointer meets the terrain, whatever stands on it: for drawing areas on the ground.
     std::optional<Vec3> terrain_at(Vec2 at, Vec2 size) const;
+    // Where a look from a point above the terrain meets it; none from below.
+    std::optional<Vec3> ground_along(Vec3 eye, Vec3 direction) const;
     // What the pointer is on: the terrain or the nearest surface of a shown object.
     std::optional<Vec3> surface_at(Vec2 at, Vec2 size, const Excluded& excluded) const;
     // The height of what is under a point (from a little above it): terrain or an object.

@@ -153,6 +153,65 @@ TEST_CASE("editor viewport: zoom to the pointer and about what is under it") {
     CHECK(c.depth_of(wall) == doctest::Approx(depth).epsilon(1e-3));
 }
 
+TEST_CASE("editor viewport: a zoom goes on until the ground, wherever the pivot is") {
+    editor::ViewportController controls;
+    editor::ViewportWorld world; // flat ground at z = 0
+    world.ground_along = [](Vec3 eye, Vec3 direction) -> std::optional<Vec3> {
+        if (eye.z <= 0 || direction.z >= 0) {
+            return std::nullopt;
+        }
+        return eye + direction * (eye.z / -direction.z);
+    };
+    editor::ViewportInput in = frame();
+    in.scroll = {0, 1};
+    for (const float height : {-200.0f, 300.0f}) { // the pivot under the ground and in the air
+        for (const bool to_pointer : {false, true}) {
+            CAPTURE(height);
+            CAPTURE(to_pointer);
+            controls.options.zoom_to_pointer = to_pointer;
+            in.pointer = {1000, 600};
+            render::Camera c = start();
+            c.pivot.z = height;
+            const Vec3 eye = c.eye();
+            const Vec3 aim = to_pointer ? c.point_at(in.pointer, in.size, c.distance) : c.pivot;
+            const Vec3 target = *world.ground_along(eye, render::normalize(aim - eye));
+            controls.input(c, in, world);
+            // One notch goes the same share of the way to the ground.
+            CHECK(render::length(c.eye() - target) ==
+                  doctest::Approx(0.88f * render::length(eye - target)).epsilon(1e-3));
+            CHECK_FALSE(turned(c, start()));
+            for (int i = 0; i < 100; ++i) {
+                controls.input(c, in, world);
+                CHECK(c.eye().z > 0);
+            }
+            CHECK(render::length(c.eye() - target) < 5);
+        }
+    }
+
+    // The keys do the same.
+    render::Camera c = start();
+    c.pivot.z = 300;
+    for (int i = 0; i < 100; ++i) {
+        controls.zoom(c, 1, world);
+    }
+    CHECK(c.eye().z > 0);
+    CHECK(c.eye().z < 5);
+
+    // Without ground ahead, and in an orthographic view, the pivot stays.
+    c = start();
+    c.look_along(0, -0.2f);
+    const Vec3 pivot = c.pivot;
+    controls.zoom(c, 1, world);
+    CHECK(c.pivot == pivot);
+    CHECK(c.distance == doctest::Approx(880));
+    c = start();
+    c.pivot.z = 300;
+    c.set_orthographic(true);
+    controls.zoom(c, 1, world);
+    CHECK(c.pivot.z == 300);
+    CHECK(c.distance == doctest::Approx(880));
+}
+
 TEST_CASE("editor viewport: orbit around the selection when asked") {
     editor::ViewportController controls;
     editor::ViewportWorld world;
