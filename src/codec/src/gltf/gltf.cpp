@@ -1158,8 +1158,10 @@ struct Importer {
         if (has_skinning) {
             out.mesh.skin.resize(out.mesh.vertices.size());
         } else {
+            // No mesh uses the skins: import_animations goes by bone_nodes, so both lists go.
             out.mesh.bones.clear();
             out.mesh.skin.clear();
+            bone_nodes.clear();
         }
         if (colors_any && colors_all && colors.size() == out.mesh.vertices.size()) {
             out.mesh.vertex_colors = std::move(colors);

@@ -7,6 +7,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstring>
 #include <map>
@@ -322,6 +323,45 @@ TEST_CASE("gltf: skinned mesh and skeletal animations round-trip through GLB and
         }
         (void)gltf::read_gltf(damaged);
     }
+}
+
+TEST_CASE("gltf: animations of a skin that no mesh uses are left out") {
+    model::Mesh mesh = sample_mesh();
+    model::MeshBone bone;
+    bone.name = "pelvis";
+    bone.parent = -1;
+    bone.transform = Mat4::identity();
+    mesh.bones = {bone};
+    mesh.skin.resize(mesh.vertices.size());
+    for (std::size_t i = 0; i < mesh.vertices.size(); ++i) {
+        mesh.skin[i].push_back({0, 1.0f, mesh.vertices[i].position, mesh.vertices[i].normal});
+    }
+    model::SkeletalAnimationSet anims;
+    model::AnimationClip clip;
+    clip.name = "wave";
+    clip.key_times_ms = {0, 500};
+    clip.key_bounds = {mesh.bounds, mesh.bounds};
+    model::BoneTrack track;
+    track.bone = "pelvis";
+    track.local_transforms = {bone.transform, bone.transform};
+    clip.tracks = {track};
+    anims.clips.push_back(clip);
+    auto glb = gltf::write_glb(mesh, {}, &anims);
+    REQUIRE(glb.ok());
+    REQUIRE(gltf::read_gltf(*glb)->animations.clips.size() == 1);
+
+    // The skin and the animation stay in the file, but the mesh's node no longer names the skin.
+    const std::string use = R"(,"skin":0)";
+    const auto at = std::search(glb->begin(), glb->end(), use.begin(), use.end());
+    REQUIRE(at != glb->end());
+    std::fill(at, at + static_cast<std::ptrdiff_t>(use.size()), static_cast<std::uint8_t>(' '));
+    const auto in = gltf::read_gltf(*glb);
+    REQUIRE(in.ok());
+    CHECK(in->mesh.triangles.size() == mesh.triangles.size());
+    CHECK(in->mesh.bones.empty());
+    CHECK(in->mesh.skin.empty());
+    CHECK(in->animations.clips.empty());
+    CHECK(in->warnings.size() == 1);
 }
 
 TEST_CASE("gltf: a cut off or damaged file is refused or imported, never a crash") {
