@@ -16,6 +16,7 @@
 #include "oe/editor/gizmo.hpp"
 #include "oe/editor/vehicle_edit.hpp"
 #include "oe/editor/light_edit.hpp"
+#include "oe/editor/pick_list.hpp"
 #include "oe/editor/open_document.hpp"
 #include "oe/editor/project.hpp"
 
@@ -183,6 +184,11 @@ class LightTools {
     void vehicle_viewport(Vec2 from, Vec2 size);
     void vehicle_draw(ImDrawList& draw, Vec2 from, Vec2 size);
     std::string choose_prototype();
+    void list_parts(); // every prototype but this one, without reading any
+    editor::PickList parts_;
+    std::shared_ptr<const editor::AssetIndex> parts_index_; // what parts_ lists
+    bool parts_listed_ = false;
+    std::string loop_part_; // chosen and refused: it would attach this prototype to itself
 
     enum class Kind : std::uint8_t { None, Light, Lamp, Beacon, Pattern, Group, Polygon, Quad };
     // What is selected, by name: places in the lists change with undo.

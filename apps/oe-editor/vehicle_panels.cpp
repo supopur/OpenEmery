@@ -365,41 +365,76 @@ void LightTools::move_doors(double dt) {
     }
 }
 
-std::string LightTools::choose_prototype() {
-    if (ImGui::IsWindowAppearing()) {
-        candidates_.clear();
-        child_refs_.clear(); // files may have changed since
-        part_search_.fill(0);
-        const auto self = prototype_key(target_);
-        for (const auto& path : view_.loader().vfs().list()) {
-            if (codec::legacy::asset_kind(path) == model::AssetKind::Prototype &&
-                !would_create_cycle(view_.loader().vfs(), path, self, child_refs_)) {
-                candidates_.push_back(path);
+void LightTools::list_parts() {
+    auto index = workspace_ ? workspace_->index : nullptr; // null until the first listing
+    if (parts_listed_ && index == parts_index_) {
+        return;
+    }
+    parts_listed_ = true;
+    parts_index_ = std::move(index);
+    const auto self = prototype_key(target_);
+    std::vector<std::string> paths;
+    const auto add = [&](const std::string& path) {
+        if (prototype_key(path) != self) {
+            paths.push_back(path);
+        }
+    };
+    if (parts_index_) {
+        for (const auto& asset : parts_index_->assets()) {
+            if (asset.kind == model::AssetKind::Prototype) {
+                add(asset.path);
             }
         }
-        std::sort(candidates_.begin(), candidates_.end());
+    } else {
+        for (const auto& path : view_.loader().vfs().list()) {
+            if (codec::legacy::asset_kind(path) == model::AssetKind::Prototype) {
+                add(path);
+            }
+        }
+    }
+    std::sort(paths.begin(), paths.end());
+    parts_.set(std::move(paths));
+}
+
+std::string LightTools::choose_prototype() {
+    const bool appearing = ImGui::IsWindowAppearing();
+    if (appearing) {
+        child_refs_.clear(); // files may have changed since
+        loop_part_.clear();
+        part_search_.fill(0);
         ImGui::SetKeyboardFocusHere();
     }
+    list_parts();
     ImGui::SetNextItemWidth(400);
     ImGui::InputTextWithHint("##find", "Search prototypes", part_search_.data(), part_search_.size());
     ui_mark("vehicle.search");
-    const auto filter = vfs::fold_case(part_search_.data());
+    const auto& matches = parts_.matches(part_search_.data());
     std::string chosen;
     if (ImGui::BeginChild("results", {460, 300})) {
-        bool first = true;
-        for (const auto& file : candidates_) {
-            if (!filter.empty() && vfs::fold_case(file).find(filter) == std::string::npos) {
-                continue;
-            }
-            if (ImGui::Selectable(file.c_str())) {
-                chosen = "mod:" + file;
-            }
-            if (first) {
-                ui_mark("vehicle.result");
-                first = false;
+        ImGuiListClipper rows;
+        rows.Begin(static_cast<int>(matches.size()));
+        while (rows.Step()) {
+            for (int i = rows.DisplayStart; i < rows.DisplayEnd; ++i) {
+                const std::string& file = parts_.items()[matches[static_cast<std::size_t>(i)]];
+                const bool loops = file == loop_part_;
+                ImGui::PushID(i);
+                ImGui::BeginDisabled(loops);
+                // Only the clicked one is read, with what it attaches: reading all freezes the editor.
+                if (ImGui::Selectable((loops ? file + "  (Would loop)" : file).c_str())) {
+                    if (would_create_cycle(view_.loader().vfs(), file, prototype_key(target_), child_refs_)) {
+                        loop_part_ = file;
+                    } else {
+                        chosen = "mod:" + file;
+                    }
+                }
+                ImGui::EndDisabled();
+                if (i == 0) {
+                    ui_mark("vehicle.result");
+                }
+                ImGui::PopID();
             }
         }
-        if (first) {
+        if (matches.empty()) {
             ImGui::TextDisabled("No matching prototypes");
         }
     }

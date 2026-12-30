@@ -295,7 +295,7 @@ std::optional<std::size_t> VehicleEdit::add(std::string_view group, std::string 
         child.set("Name", std::string{});
         child.set("Type", type);
         child.set("Instantiate", 1);
-        child.set("BurnStatus", 0);
+        child.set("BurnStatus", 7); // intact, half and fully burnt
         for (const auto* key : {"PosX", "PosY", "PosZ"}) {
             child.set(key, 0.0f);
         }

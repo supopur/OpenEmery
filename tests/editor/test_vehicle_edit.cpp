@@ -80,6 +80,8 @@ TEST_CASE("vehicle repeated prefab placement, wheels and superstructures") {
     VehicleEdit edit(doc);
     CHECK_FALSE(edit.add("Children", ""));
     REQUIRE(edit.add("Children", "mod:bar.oeproto.toml") == 0);
+    // Shown intact, half and fully burnt: with 0 the game would never draw it.
+    CHECK(edit.part("Children", 0)->get_int("BurnStatus") == 7);
     REQUIRE(edit.add("Children", "mod:bar.oeproto.toml") == 1);
     CHECK(edit.part("Children", 0)->get_int("ID") != edit.part("Children", 1)->get_int("ID"));
     REQUIRE(edit.add("Wheels", "mod:wheel.oeproto.toml") == 0);

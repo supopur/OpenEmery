@@ -23,6 +23,7 @@ add_library(oe_editor
   src/asset_folders.cpp
   src/light_edit.cpp
   src/pick.cpp
+  src/pick_list.cpp
   src/command_stack.cpp
   src/file_io.cpp
   src/journal.cpp

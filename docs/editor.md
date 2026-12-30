@@ -651,7 +651,8 @@ The preview shows child geometry, lamps and merged child light setups (with per-
 scoped IDs so attaching the same lightbar twice previews both patterns). In the simulation,
 active children contribute their doors, equipment, sirens and commands to the parent vehicle;
 disabling a child via `SetChildEnabled` stops its lights, door animations, siren and controls.
-The picker excludes the vehicle itself and any prototype that would create an indirect cycle.
+The picker lists every prototype but the vehicle itself. The one chosen is checked, and
+shows **Would loop** if it would create an indirect cycle.
 Open a mod project to save to native format.
 
 In the **Position markers** section of a vehicle prototype, **+ Seat**, **+ Exit** and **+ Equip**
