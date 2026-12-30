@@ -98,6 +98,12 @@ void Page::show_report(bool on) {
     }
 }
 
+void Page::answered(crash::Answer answer) {
+    sending_ = false;
+    sent_ = answer == crash::Answer::Taken;
+    message_ = sent_ ? "" : crash::explain(answer);
+}
+
 Action Page::draw(Kit& kit) {
     kit.fill(kit.screen(), color::kPanel, 0);
     return details_ ? details(kit) : summary(kit);
@@ -133,13 +139,21 @@ Action Page::summary(Kit& kit) {
     kit.field("player", {kLeft, 336, kRight, 384}, report_.player, "For example: I sent a fire engine to a burning house",
               1000);
 
-    kit.text({kLeft, 418, 520, 470}, message_.empty() ? "The report stays on this computer." : message_,
+    const std::string_view state = sending_ ? "Sending the report."
+                                   : sent_  ? "Sent. Thank you!"
+                                            : "Nothing is sent until you press Send.";
+    kit.text({kLeft, 418, kRight - 430, 470}, message_.empty() ? state : std::string_view(message_),
              {.size = 16, .color = message_.empty() ? color::kInk2 : color::kBad, .wrap = true});
-    if (kit.button("Close", {kRight - 292, 420, kRight - 162, 468})) {
+    if (kit.button("Close", {kRight - 414, 420, kRight - 292, 468})) {
         action = Action::Close;
     }
-    if (kit.button("Restart", {kRight - 150, 420, kRight, 468}, Look::Main, !report_.restart.empty())) {
+    if (kit.button("Restart", {kRight - 280, 420, kRight - 142, 468}, sent_ ? Look::Main : Look::Plain,
+                   !report_.restart.empty())) {
         action = Action::Restart;
+    }
+    if (kit.button(sent_ ? "Sent" : "Send", {kRight - 130, 420, kRight, 468}, sent_ ? Look::Plain : Look::Main,
+                   !sending_ && !sent_)) {
+        action = Action::Send;
     }
     if (kit.escape()) {
         action = Action::Close;

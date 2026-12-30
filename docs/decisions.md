@@ -15,8 +15,8 @@ writes); a baked picture atlas as in D-186 (blurred at the editor's many sizes, 
 ## D-190 — 2026-12-29 — Crash reports: a program that watches, and a window right after the crash
 
 The game and the editor start `oe-bugsquasher`, which sleeps until they end. After a crash it saves a report and opens
-its window at once ([crash-reports.md](crash-reports.md)). Reports stay on the computer for now; later they go to
-the maintainer's own server, with limits on both ends so that one broken mod cannot flood it. **Why:** a crashed
+its window at once ([crash-reports.md](crash-reports.md)). With the player's consent reports go to
+the maintainer's own server, with limits on both ends so that one broken mod cannot flood it, through the system's `curl` or WinHTTP. **Why:** a crashed
 program cannot be trusted to draw a window or allocate memory, and Windows reads a stack best from outside. The
 window is drawn without a GPU because the driver may be the cause. **Rejected:** asking at the next start (players
 have forgotten what they did); Crashpad or Breakpad (large builds, minidumps only, and still no window or script

@@ -60,6 +60,7 @@ oe_add_tests(crash
   SOURCES
     crash/test_report.cpp
     crash/test_script_errors.cpp
+    crash/test_send.cpp
 )
 target_include_directories(oe_tests_crash PRIVATE "${PROJECT_SOURCE_DIR}/src/crash/src")
 

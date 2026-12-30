@@ -8,6 +8,7 @@
 #include "oe/codec/native/toml.hpp"
 #include "oe/crash/crash.hpp"
 #include "oe/crash/script_errors.hpp"
+#include "oe/crash/send.hpp"
 #include "oe/server/mod_config.hpp"
 #include "oe/vfs/container.hpp"
 #include "oe/vfs/pack.hpp"
@@ -261,7 +262,10 @@ bool Game::mount(std::size_t index) {
                                         [](const auto& s) { std::fprintf(stderr, "%s\n", s.c_str()); });
     files = std::move(next);
     active = index;
-    crash::context("Mod", index ? mods[index].info.name + " " + mods[index].info.version : std::string());
+    std::string mod = index ? mods[index].info.name : std::string();
+    if (index && !mods[index].info.version.empty())
+        mod += " " + mods[index].info.version;
+    crash::context("Mod", mod);
     page = Page::Home;
     message.clear();
     return true;
@@ -358,6 +362,7 @@ int start(int argc, char** argv) {
                         .folder = folder / "crashes",
                         .log = open_log(folder),
                         .arguments = {argv, argv + argc}});
+        crash::always_send_script_errors(game.prefs.send_script_errors);
     }
     if (!positional.empty())
         game.base = path_of(positional[0]);

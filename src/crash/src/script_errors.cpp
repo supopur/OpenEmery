@@ -2,6 +2,7 @@
 
 #include "oe/core/text.hpp"
 #include "oe/crash/report.hpp"
+#include "oe/crash/send.hpp"
 #include "record.hpp"
 
 #include <algorithm>
@@ -103,6 +104,21 @@ fs::path write(const Collected& c) {
     return out ? file : fs::path{};
 }
 
+// Hands an error to the sender. With `again` also one that did not get through before.
+void hand_over(const Collected& c, const ScriptError& error, bool again) {
+    const auto session = session_facts();
+    const std::string key = key_of(error);
+    if (!session || !wants_script_error(key, again)) {
+        return;
+    }
+    Facts facts;
+    for (const auto& [name, value] : session->facts) {
+        facts.emplace_back(name, scrub(value, c.names));
+    }
+    facts.insert(facts.end(), c.system.begin(), c.system.end());
+    queue_script_error({key, message(error, session->version, facts, player_id(session->folder))});
+}
+
 } // namespace
 
 ScriptCode code_around(std::string_view source, int line) {
@@ -202,8 +218,30 @@ void script_error(ScriptError error, const std::function<ScriptCode()>& code) {
             keep_newest(session->folder, "scripts-", kReportsKept - 1);
         }
     }
+    fresh->running = scrub(clean(fresh->running), c.names);
     g_count = c.errors.list().size();
     write(c);
+    if (always_sending()) {
+        hand_over(c, *fresh, false);
+    }
+}
+
+void send_script_errors() {
+    auto& c = collected();
+    const std::scoped_lock lock(c.mutex);
+    for (const ScriptError& error : c.errors.list()) {
+        hand_over(c, error, true);
+    }
+}
+
+ScriptSending script_sending() {
+    auto& c = collected();
+    const std::scoped_lock lock(c.mutex);
+    std::vector<std::string> keys;
+    for (const ScriptError& error : c.errors.list()) {
+        keys.push_back(key_of(error));
+    }
+    return sending_of(keys);
 }
 
 std::size_t script_error_count() {

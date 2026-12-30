@@ -3,6 +3,7 @@
 
 #include "assets.hpp"
 #include "oe/crash/report.hpp"
+#include "oe/crash/send.hpp"
 #include "oe/ui/modern/kit.hpp"
 
 #include <string>
@@ -13,7 +14,7 @@ namespace oe::bugsquasher {
 
 inline constexpr int kWidth = 860, kHeight = 504; // layout units, without the title bar
 
-enum class Action : std::uint8_t { None, Close, Restart, Copy, Folder };
+enum class Action : std::uint8_t { None, Close, Restart, Copy, Folder, Send };
 
 class Page {
   public:
@@ -23,6 +24,8 @@ class Page {
     void show_report(bool on);
     void copied(double now) { copied_until_ = now + 2; }
     void failed(std::string message) { message_ = std::move(message); }
+    void sending() { sending_ = true, message_.clear(); }
+    void answered(crash::Answer answer);
 
   private:
     Action summary(ui::modern::Kit& kit);
@@ -36,6 +39,7 @@ class Page {
     std::vector<std::string> lines_; // of the report, while it is shown
     double copied_until_ = 0;
     std::string message_;
+    bool sending_ = false, sent_ = false;
     std::uint32_t tape_ = 0;
     int tape_width_ = 0;
 };

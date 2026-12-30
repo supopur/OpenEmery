@@ -9,6 +9,7 @@
 #include <chrono>
 #include <cstdio>
 #include <fstream>
+#include <future>
 #include <string_view>
 
 namespace oe::bugsquasher {
@@ -87,6 +88,8 @@ int screenshot(crash::Report& report, const std::string& file, bool details, int
 }
 
 int run(crash::Report& report, const fs::path& record) {
+    // Before the window: closing that leaves this program to finish what it is sending.
+    std::future<crash::Answer> answer;
     auto window = drivers::SoftWindow::create("OpenEmery Bug Squasher", kWidth, kHeight);
     if (!window) {
         std::fprintf(stderr, "%s\n", window.error().message.c_str());
@@ -119,6 +122,9 @@ int run(crash::Report& report, const fs::path& record) {
             continue;
         }
         const double now = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        if (answer.valid() && answer.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+            page.answered(answer.get());
+        }
         const Input input = input_of(in);
         begin(kit, assets, input, w, h, now);
         const Action action = in.quit ? Action::Close : page.draw(kit);
@@ -138,6 +144,9 @@ int run(crash::Report& report, const fs::path& record) {
                 break;
             }
             page.failed(report.name + " did not start.");
+        } else if (action == Action::Send) {
+            answer = std::async(std::launch::async, [report] { return crash::send(report); });
+            page.sending();
         } else if (action == Action::Copy) {
             drivers::set_clipboard_text(crash::to_text(report));
             page.copied(now);

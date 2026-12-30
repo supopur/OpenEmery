@@ -43,6 +43,7 @@ struct Mod {
 struct Preferences {
     bool original_fire = true;
     bool unstuck_vehicles = true;
+    bool send_script_errors = false; // without asking each time
     bool squad_always_run = true;
     bool blue_lights_full_response = true;
     bool fullscreen = false, audio = true, traffic = true, hud = true, vsync = true;

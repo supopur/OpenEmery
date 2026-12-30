@@ -1,5 +1,7 @@
 #include "frontend.hpp"
 
+#include "oe/crash/send.hpp"
+
 #include "engine_data.hpp"
 #include "oe/codec/image/dds.hpp"
 #include "oe/codec/image/image.hpp"
@@ -649,6 +651,28 @@ void PauseMenu::script_errors() {
         ui_.assets.gpu().set_clipboard(crash::script_error_report());
         copied_until_ = kit.time() + 2;
     }
+
+    const crash::ScriptSending sending = crash::script_sending();
+    const float foot = kit.height() - 86;
+    const bool done = sending.left == 0 && sending.sent > 0;
+    if (kit.button(done ? "Sent" : "Send", {right - 130, foot, right, foot + 50}, ui::Look::Main,
+                   !sending.busy && !done)) {
+        crash::send_script_errors();
+    }
+    kit.text({right - 420, foot, right - 230, foot + 50}, "Always send", {.size = 19, .h = HAlign::Right});
+    if (kit.toggle("always", {right - 214, foot + 9, right - 154, foot + 41}, ui_.game.prefs.send_script_errors)) {
+        ui_.game.save_preferences();
+        crash::always_send_script_errors(ui_.game.prefs.send_script_errors);
+    }
+    std::string state = sending.busy ? "Sending the errors with their code."
+                        : done       ? "Sent. Thank you!"
+                        : sending.last != crash::Answer::None && sending.last != crash::Answer::Taken
+                            ? crash::explain(sending.last)
+                            : "Send gives us the errors with their code.";
+    if (!sending.busy && !done && sending.sent > 0) {
+        state = std::to_string(sending.sent) + " sent. " + state;
+    }
+    kit.text({at + 12, foot, right - 400, foot + 50}, state, {.size = 18, .color = color::kInk2});
 }
 
 // --- Loading

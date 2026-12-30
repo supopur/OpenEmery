@@ -16,6 +16,8 @@
 
 namespace oe::crash {
 
+struct ScriptSending;
+
 inline constexpr std::uint32_t kRecordMagic = 0x51534245, kRecordVersion = 1;
 inline constexpr std::size_t kFacts = 24, kLogLines = 64, kFrames = 64, kRestartArguments = 32;
 
@@ -88,6 +90,30 @@ std::optional<Session> session_facts();
 
 // Valid UTF-8 on one line, whatever it was.
 std::string clean(std::string_view text);
+// A message of the report server's protocol, version 1, as JSON.
+using Facts = std::vector<std::pair<std::string, std::string>>;
+struct Message {
+    std::string kind, body; // "crash" or "script"
+};
+std::string player_id(const std::filesystem::path& folder); // random, made once, for reports only
+struct Report;
+struct ScriptError;
+Message message(const Report& report, std::string_view player);
+Message message(const ScriptError& error, std::string_view version, const Facts& facts, std::string_view player);
+
+// POSTs to a URL. The HTTP status; 0: no answer, -1: no curl.
+int post(const std::string& url, const std::string& agent, const std::string& body);
+
+// One script error on its way: `key` tells errors apart. Called with the collection locked.
+struct Outgoing {
+    std::string key;
+    Message message;
+};
+bool wants_script_error(const std::string& key, bool again); // not sent, not waiting, and there is room
+void queue_script_error(Outgoing outgoing);
+bool always_sending();
+ScriptSending sending_of(const std::vector<std::string>& keys);
+
 // Deletes the oldest `<start>*.txt` beyond `keep`, by name, and dumps of the same name.
 void keep_newest(const std::filesystem::path& folder, std::string_view start, std::size_t keep);
 

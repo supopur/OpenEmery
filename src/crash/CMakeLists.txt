@@ -4,13 +4,14 @@ add_library(oe_crash
   src/crash.cpp
   src/report.cpp
   src/script_errors.cpp
+  src/send.cpp
   src/text.cpp
 )
 if(WIN32)
-  target_sources(oe_crash PRIVATE src/capture_windows.cpp src/watch_windows.cpp)
-  target_link_libraries(oe_crash PRIVATE dbghelp)
+  target_sources(oe_crash PRIVATE src/capture_windows.cpp src/post_windows.cpp src/watch_windows.cpp)
+  target_link_libraries(oe_crash PRIVATE dbghelp winhttp)
 else()
-  target_sources(oe_crash PRIVATE src/capture_posix.cpp src/watch_posix.cpp)
+  target_sources(oe_crash PRIVATE src/capture_posix.cpp src/post_posix.cpp src/watch_posix.cpp)
   target_link_libraries(oe_crash PRIVATE ${CMAKE_DL_LIBS})
 endif()
 add_library(oe::crash ALIAS oe_crash)

@@ -40,6 +40,7 @@ void preferences(codec::native::Table& table, Preferences& p, bool load) {
     toggle("original_fire", p.original_fire);
     toggle("traffic", p.traffic);
     toggle("unstuck_vehicles", p.unstuck_vehicles);
+    toggle("send_script_errors", p.send_script_errors);
     toggle("blue_lights_full_response", p.blue_lights_full_response);
     toggle("squad_always_run", p.squad_always_run);
     toggle("hud", p.hud);

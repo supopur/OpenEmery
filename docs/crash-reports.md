@@ -1,8 +1,8 @@
 # Crash reports
 
 When `oe-game` or `oe-editor` crashes, a window opens at once: **OpenEmery Bug Squasher**. It says what
-happened, asks what the player was doing, and restarts the program. The report is a text file. Nothing is
-sent anywhere; sending to our own server and a bug report from inside the game are later steps (D-190).
+happened, asks what the player was doing, restarts the program and, if the player presses **Send**, sends the report
+to our own server ([below](#sending)). The report is also a text file. A bug report from inside the game is a later step (D-190).
 Errors in a mod's scripts, which the game survives, get a report of their own ([below](#script-errors)).
 
 ## How it works
@@ -47,6 +47,24 @@ The way there: `LegacyScriptHost::Options::on_error` -> `server/src/session.cpp`
 collection belongs to the process that runs the server: guests of a multiplayer game do not see the host's.
 `oe-viewer` writes no report; it has `--log-stubs`.
 
+## Sending
+
+Reports go to `https://squasher.nazev.eu`, our own server (repository OpenEmery-Reports, whose `docs/protocol.md` has the
+messages). **Nothing is sent without the player's consent:** the crash window and the page of script errors have a **Send** button, and
+that page has **Always send** (preference `send_script_errors`, off by default) for script errors only.
+
+- `oe/crash/send.hpp`: `send(report)` for a crash, `send_script_errors()` for script errors, which a thread of their own sends.
+- A script error is sent once while the program runs, however often it happens, and at most ten are. After the server
+  says "too many" (429) nothing more goes out until the next start. The server allows 30 reports an hour and five new
+  errors of a mod a day from one address, so a badly broken mod is sent only in part.
+- A report that did not get through is not tried again by itself. The player can press Send again.
+- Sent are the text the player can read, the same facts as fields, the player's words, and `crashes/report-id.txt`: a random
+  number made for reports, so that the server can count players. Minidumps never.
+- macOS and Linux run the system's `curl` (`post_posix.cpp`), Windows uses WinHTTP (`post_windows.cpp`): both know the system's
+  certificates and proxies. Redirects are not followed.
+- `OE_REPORTS_URL=http://127.0.0.1:8444` sends to a server on this computer. Use it for tests: the default is the real one,
+  also in developer builds.
+
 ## Files
 
 In the preference folder of the program (`%APPDATA%\OpenEmery\oe-game`,
@@ -56,6 +74,7 @@ In the preference folder of the program (`%APPDATA%\OpenEmery\oe-game`,
 |---|---|
 | `crashes/crash-<time>.txt` | a report; the last 20 are kept |
 | `crashes/scripts-<time>.txt` | script errors of one game; the last 20 are kept |
+| `crashes/report-id.txt` | the random number sent with reports |
 | `crashes/crash-<time>.dmp` | Windows: the minidump of the same crash |
 | `crashes/session-<pid>.bin` | the record of a running program, or of a crash whose window is open |
 | `OpenEmery.log` | the game's log. On macOS and Linux only when it was not started from a terminal |
@@ -115,4 +134,5 @@ and Linux code has not been compiled or run yet.**
 - A program that is killed (`SIGKILL`, Force Quit, out of memory on Linux) looks like a normal end on macOS and Linux and
   gives no report. Neither does one that hangs.
 - The macOS call stack follows frame pointers; a library built without them shortens it.
+- In a multiplayer game only the host can send script errors.
 - `oe-viewer`, `oe-sim` and `oe-tool` do not use it.
