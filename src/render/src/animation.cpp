@@ -316,16 +316,19 @@ MorphPose morph_pose_sample(const model::MorphAnimation& clip, double phase, boo
     if (clip.keys.empty() || !std::isfinite(phase)) return {};
     const double duration = morph_duration_ms(clip);
     if (loop) {
-        // Use a separate range of keys for looping samples. Keep short, fast
-        // motion smooth without caching unbounded numbers of modded frames.
-        constexpr int steps = 60;
+        // Use a separate range of keys for looping samples. Keep motion smooth
+        // without caching unbounded numbers of modded frames.
+        const int steps = static_cast<int>(std::clamp(duration / 16, 60.0, 600.0));
         const double cycle = std::fmod(std::max(0.0, phase), 1.0);
         const int frame = static_cast<int>(std::lround(steps * cycle)) % steps;
         return {-1 - frame, duration * frame / steps};
     }
-    constexpr int steps = 30;
+    // Steps of at most 8 ms, whatever the length: a ladder's supports take many seconds, and a fixed
+    // number of steps shows as jerks.
+    const double span = duration - clip.keys.back().duration_ms;
+    const int steps = static_cast<int>(std::clamp(std::ceil(span / 8), 30.0, 4000.0));
     const int frame = static_cast<int>(std::lround(steps * std::clamp(phase, 0.0, 1.0)));
-    return {frame, (duration - clip.keys.back().duration_ms) * frame / steps};
+    return {frame, span * frame / steps};
 }
 
 double morph_duration_ms(const model::MorphAnimation& animation) {
@@ -364,28 +367,35 @@ void apply_morph(const model::Mesh& mesh, const model::MorphAnimation& animation
     const float w =
         keys[a].duration_ms > 0 ? static_cast<float>(std::min(1.0, t / keys[a].duration_ms)) : 0.0f;
 
-    // Offsets of both keys, blended; normals from the nearer key.
+    // Offsets and normals of both keys, blended.
     std::vector<Vec3>& offset = scratch.offset;
     std::vector<std::uint8_t>& touched = scratch.touched;
     offset.assign(n, Vec3{});
     touched.assign(n, 0);
-    auto add = [&](const model::MorphKey& key, float weight, bool take_normal) {
+    std::vector<Vec3>& turned = scratch.normal;
+    turned.assign(n, Vec3{});
+    auto add = [&](const model::MorphKey& key, float weight) {
         for (const auto& mv : key.vertices) {
             if (mv.vertex >= n) {
                 continue;
             }
             offset[mv.vertex] = offset[mv.vertex] + mv.position_offset * weight;
             touched[mv.vertex] = 1;
-            if (take_normal) {
-                vertices[mv.vertex].normal = mv.normal;
-            }
+            // A vertex that only one key moves keeps its rest normal's share of the other.
+            turned[mv.vertex] = turned[mv.vertex] + (mv.normal - mesh.vertices[mv.vertex].normal) * weight;
         }
     };
-    add(keys[a], 1 - w, w < 0.5f);
-    add(keys[b], w, w >= 0.5f);
+    add(keys[a], 1 - w);
+    add(keys[b], w);
     for (std::size_t i = 0; i < n; ++i) {
         if (touched[i]) {
             vertices[i].position = vertices[i].position + offset[i];
+            const Vec3 normal = vertices[i].normal + turned[i];
+            const float length = std::sqrt(normal.x * normal.x + normal.y * normal.y + normal.z * normal.z);
+            // Opposite normals cancel halfway: the nearer key's then.
+            if (length > 0.05f) {
+                vertices[i].normal = normal * (1 / length);
+            }
         }
     }
 }

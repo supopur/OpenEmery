@@ -59,6 +59,7 @@ struct CombatSettings {
     float pool_seconds = 40;       // a pool takes this long to reach its size
     float dry_seconds = 240;       // and this long to dry dark
     float fade_seconds = 3;        // a mark pushed out by newer ones fades over this
+    float blood_seconds = 120;     // a pool or drops nobody keeps start to fade after this
 };
 
 // One shot as the view saw it: from the gun's muzzle to where it hit, `travel` seconds later.
@@ -99,7 +100,9 @@ class CombatEffects {
     void impact(const ShotEffect& shot, double time);
     // A pool of blood under a person: `key` names it (the person's id), so calling again for the
     // same key keeps the one pool (it may grow to a larger `radius`). It grows from `time` over
-    // pool_seconds, darkens as it dries and stays until newer pools push it out.
+    // pool_seconds and darkens as it dries. Each call near it keeps it; blood_seconds after the last
+    // one it fades slowly and is removed (newer pools may push it out sooner). A call away from the
+    // key's pool (the person bleeds elsewhere now) starts a new one and leaves the old to age.
     void pool(std::uint32_t key, Vec3 at, float radius, double time);
     bool has_pool(std::uint32_t key) const;
     // A few drops of blood on the ground (a trail), `radius` world units.
@@ -133,7 +136,9 @@ class CombatEffects {
         Vec3 color;          // fresh
         float alpha = 1;
         double born = 0;
+        double kept = 0;     // blood: when it was placed or last kept by pool()
         double fading = -1;  // the time it started to fade; -1: not fading
+        bool aged = false;   // fading slowly because nobody kept it, not pushed out
         std::uint32_t key = 0;
         std::uint32_t seed = 0;
         MarkKind kind = MarkKind::Pool;
@@ -164,6 +169,7 @@ class CombatEffects {
     void add(const ShotEffect& shot, double time, bool muzzle);
     void age_marks(std::vector<Mark>& marks, std::uint32_t limit, double time);
     void add_mark(const Mark& m, const FireView& view, double time);
+    float fade_duration(const Mark& m) const;
     void add_burst(const Burst& b, const FireView& view, double time);
     void add_hole(const ShotEffect& s, double time);
     Pending& push(ParticleKind kind, std::uint32_t seed, std::uint32_t count, float distance);

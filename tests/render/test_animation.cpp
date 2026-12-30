@@ -135,6 +135,37 @@ TEST_CASE("rotor poses loop through the last transition while shutdown holds the
     CHECK(morph_pose_sample(clip, 0, true).cache_key != morph_pose_sample(clip, 0, false).cache_key);
 }
 
+TEST_CASE("long one-shot morphs move in steps shorter than a frame") {
+    model::MorphAnimation clip;
+    clip.keys.resize(3);
+    clip.keys[0].duration_ms = 7000;
+    clip.keys[1].duration_ms = 1000;
+    clip.keys[2].duration_ms = 100;
+    double last = 0;
+    for (int i = 1; i <= 480; ++i) { // 60 pictures a second for its 8 s
+        const double at = morph_pose_sample(clip, i / 480.0, false).time_ms;
+        CHECK(at > last);
+        CHECK(at - last < 26);
+        last = at;
+    }
+    CHECK(last == 8000);
+}
+
+TEST_CASE("morph animations turn normals between keys") {
+    model::Mesh m;
+    m.vertices.resize(1);
+    m.vertices[0].normal = {0, 0, 1};
+    model::MorphAnimation a;
+    a.keys.resize(2);
+    a.keys[0].duration_ms = 100;
+    a.keys[0].vertices = {{0, {0, 0, 0}, {0, 0, 1}}};
+    a.keys[1].duration_ms = 100;
+    a.keys[1].vertices = {{0, {0, 0, 0}, {1, 0, 0}}};
+    std::vector<Vertex> v(1);
+    apply_morph(m, a, 50, v);
+    CHECK(near(v[0].normal, {0.70711f, 0, 0.70711f}));
+}
+
 TEST_CASE("morph animations blend sparse offsets between keys") {
     model::Mesh m;
     m.vertices.resize(2);

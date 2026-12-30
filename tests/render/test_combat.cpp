@@ -155,6 +155,7 @@ TEST_CASE("combat: a pool grows, darkens as it dries and stays one per person") 
     const float young_red = young->color0[0];
     CHECK(young_size < 30);
 
+    fx.pool(42, {0, 0, 0}, 50, 300.0); // still lying in it
     fx.update(kView, 300.0);
     const auto* old = first_mark(fx.particles(), ParticleTexture::Pool);
     REQUIRE(old);
@@ -162,6 +163,42 @@ TEST_CASE("combat: a pool grows, darkens as it dries and stays one per person") 
     CHECK(old->shape[0] > young_size);
     CHECK(old->color0[0] < young_red * 0.5f); // dried dark
     CHECK(old->velocity[2] == doctest::Approx(1)); // lies flat
+}
+
+TEST_CASE("combat: blood nobody keeps fades slowly and goes") {
+    CombatEffects fx;
+    fx.pool(7, {0, 0, 0}, 50, 0.0);
+    fx.drops({100, 0, 0}, 6, 1, 0.0);
+    fx.update(kView, 119.0);
+    CHECK(fx.stats().pools == 1);
+    CHECK(fx.stats().drops == 1);
+    const auto* fresh = first_mark(fx.particles(), ParticleTexture::Pool);
+    REQUIRE(fresh);
+    const float full = fresh->color0[3];
+    fx.update(kView, 129.0); // half way through the slow fade
+    const auto* fading = first_mark(fx.particles(), ParticleTexture::Pool);
+    REQUIRE(fading);
+    CHECK(fading->color0[3] > 0);
+    CHECK(fading->color0[3] < full);
+    fx.update(kView, 140.0);
+    CHECK(fx.stats().pools == 0);
+    CHECK(fx.stats().drops == 0);
+    CHECK_FALSE(fx.has_pool(7));
+}
+
+TEST_CASE("combat: a kept pool stays and a person elsewhere starts a new one") {
+    CombatEffects fx;
+    for (int i = 0; i <= 30; ++i) {
+        fx.pool(7, {0, 0, 0}, 50, i * 10.0);
+        fx.update(kView, i * 10.0);
+    }
+    CHECK(fx.stats().pools == 1);
+    fx.pool(7, {200, 0, 0}, 50, 310.0);
+    fx.update(kView, 310.0);
+    CHECK(fx.stats().pools == 2);
+    fx.pool(7, {200, 0, 0}, 50, 450.0);
+    fx.update(kView, 450.0);
+    CHECK(fx.stats().pools == 1); // the one left behind has gone
 }
 
 TEST_CASE("combat: marks are bounded, the oldest fade out") {

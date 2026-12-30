@@ -38,6 +38,11 @@ bool out_of_sight(const sim::ObjectState& s) {
     return (s.flags & (sim::kHidden | sim::kInVehicle | sim::kInHouse)) != 0;
 }
 
+// Lying where the body is: not up again, carried, hidden or inside something.
+bool lies_on_ground(const sim::ObjectState& s) {
+    return lying(s) && !out_of_sight(s) && (s.flags & sim::kCarried) == 0;
+}
+
 audio::CombatSlot slot_of(render::HitSurface surface, bool stopped) {
     switch (surface) {
     case render::HitSurface::Flesh:
@@ -185,6 +190,10 @@ void CombatView::run_demo(const GameLink& link, double now) {
         }
         demo_next_ = now;
     }
+    // The demo has no bodies: it keeps its pools itself.
+    effects_.pool(0xD0000001u, ground(c.x - 150, c.y + 120), 55, now);
+    effects_.pool(0xD0000002u, ground(c.x, c.y + 120), 50, now);
+    effects_.pool(0xD0000003u, ground(c.x + 150, c.y + 120), 45, now);
     if (now < demo_next_) {
         return;
     }
@@ -299,7 +308,9 @@ void CombatView::update(const sim::Snapshot& latest, const GameLink& link,
             const auto wound = wounds_.find(who.value);
             by_shot = by_shot || (wound != wounds_.end() && now - wound->second.time < 30);
             const sim::ObjectState* person = latest.find(who);
-            if (by_shot && person && !out_of_sight(*person)) {
+            const bool puddle = std::ranges::any_of(
+                latest.blood, [&](const sim::BloodState& b) { return b.id.value == who.value && b.puddle; });
+            if (by_shot && puddle && person && lies_on_ground(*person)) {
                 const render::HitZone zone = wound != wounds_.end() ? wound->second.zone : render::HitZone::Torso;
                 const float radius = zone == render::HitZone::Head    ? 55.0f
                                      : zone == render::HitZone::Torso ? 50.0f
@@ -314,14 +325,14 @@ void CombatView::update(const sim::Snapshot& latest, const GameLink& link,
         run_demo(link, now);
     }
 
-    // Bleeding persons leave drops where they go, more the faster they bleed; one who lies bleeding
-    // or in a puddle the scripts asked for lies in a pool.
+    // Bleeding persons leave drops where they go, more the faster they bleed. One with a blood puddle
+    // keeps a pool only while lying there; once up or taken away, the pool ages and fades.
     for (const sim::BloodState& b : latest.blood) {
         const sim::ObjectState* person = latest.find(b.id);
         if (!person || out_of_sight(*person)) {
             continue;
         }
-        if (b.puddle || (b.bleeding > 0 && lying(*person))) {
+        if (b.puddle && lies_on_ground(*person)) {
             pool_under(*person, std::clamp(30.0f + b.bleeding * 4.0f, 30.0f, 70.0f), now);
         }
         if (b.bleeding <= 0 || lying(*person) || (person->flags & sim::kCarried) != 0) {

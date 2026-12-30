@@ -112,7 +112,7 @@ void apply_morph(const model::Mesh& mesh, const model::MorphAnimation& animation
 
 // The same without allocating once `scratch` has grown (for every frame).
 struct MorphScratch {
-    std::vector<Vec3> offset;
+    std::vector<Vec3> offset, normal;
     std::vector<std::uint8_t> touched;
 };
 void apply_morph(const model::Mesh& mesh, const model::MorphAnimation& animation, double time_ms,

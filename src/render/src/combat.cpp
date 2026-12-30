@@ -169,10 +169,21 @@ CombatEffects::Mark& CombatEffects::place(std::vector<Mark>& marks, std::uint32_
     return *pick;
 }
 
+float CombatEffects::fade_duration(const Mark& m) const {
+    // Old blood goes slowly, so that nobody sees it vanish.
+    constexpr float kAgedFadeSeconds = 18;
+    return std::max(m.aged ? kAgedFadeSeconds : settings_.fade_seconds, 0.01f);
+}
+
 void CombatEffects::age_marks(std::vector<Mark>& marks, std::uint32_t limit, double time) {
     std::size_t live = 0;
     for (Mark& m : marks) {
-        if (m.used && m.fading >= 0 && time - m.fading >= settings_.fade_seconds) {
+        const bool blood = m.kind == MarkKind::Pool || m.kind == MarkKind::Drops;
+        if (m.used && blood && m.fading < 0 && time - m.kept >= settings_.blood_seconds) {
+            m.fading = m.kept + settings_.blood_seconds;
+            m.aged = true;
+        }
+        if (m.used && m.fading >= 0 && time - m.fading >= fade_duration(m)) {
             m.used = false; // faded away: the slot is free
         }
         live += m.used && m.fading < 0 ? 1 : 0;
@@ -198,10 +209,21 @@ void CombatEffects::pool(std::uint32_t key, Vec3 at, float radius, double time) 
         return;
     }
     for (Mark& m : pools_) {
-        if (m.used && m.key == key) {
-            m.radius = std::max(m.radius, radius);
-            return;
+        if (!m.used || m.key != key) {
+            continue;
         }
+        const Vec3 d = at - m.position;
+        const float reach = std::max(m.radius, 30.0f);
+        if (d.x * d.x + d.y * d.y > reach * reach || std::abs(d.z) > reach) {
+            continue; // an old pool of theirs elsewhere: it ages
+        }
+        m.radius = std::max(m.radius, radius);
+        m.kept = time;
+        if (m.aged) {
+            m.aged = false;
+            m.fading = -1;
+        }
+        return;
     }
     Mark& m = place(pools_, settings_.max_pools);
     m.used = true;
@@ -213,6 +235,7 @@ void CombatEffects::pool(std::uint32_t key, Vec3 at, float radius, double time) 
     m.color = kFreshBlood;
     m.alpha = 0.96f;
     m.born = time;
+    m.kept = time;
     m.key = key;
     m.seed = particle_hash(key ^ 0x9001u);
 }
@@ -235,6 +258,7 @@ void CombatEffects::drops(Vec3 at, float radius, std::uint32_t seed, double time
     m.color = kFreshBlood;
     m.alpha = 0.92f;
     m.born = time;
+    m.kept = time;
     m.seed = particle_hash(seed ^ 0xd209u);
 }
 
@@ -353,8 +377,7 @@ void CombatEffects::add_mark(const Mark& m, const FireView& view, double time) {
         color = blend(m.color, kDryBlood, smooth01(age / std::max(dry, 0.1f)));
     }
     if (m.fading >= 0) {
-        alpha *= 1 - std::clamp(static_cast<float>(time - m.fading) / std::max(settings_.fade_seconds, 0.01f),
-                                0.0f, 1.0f);
+        alpha *= 1 - std::clamp(static_cast<float>(time - m.fading) / fade_duration(m), 0.0f, 1.0f);
     }
     if (alpha <= 0.005f) {
         return;

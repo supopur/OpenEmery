@@ -216,6 +216,21 @@ shadow). It changes the picture only, never the simulation (`sim_view.cpp`):
 | 20 to 40 px | 40 times a second | not turned | moved |
 | 40 px and more | every frame | turned | moved |
 
+### Smooth object animations
+
+Morph clips of objects are sampled finely enough not to jerk (`render::morph_pose_sample`): a one-shot
+clip in steps of at most 8 ms (30 to 4000 steps), a looping one in steps of about 16 ms (60 to 600).
+Positions and normals are both blended between the two nearest keys.
+
+### Turntable ladder
+
+The viewer moves the attached parts `base`, `l1` to `l4`, `basket` and `cannon` from the replicated
+`sim::LadderPose`, interpolated between snapshots (`sim_view.cpp`, `Scene::ladder_transform` in
+`scene.cpp`). All turn about the base. The sections tilt about the foot of the ladder; `l1` stays in
+length, `l4` slides the full extension and the two between take a third and two thirds. The basket and
+cannon are moved without tilting, so the basket stays level. A part's `dlk_basket_down` morph clip
+follows how far the supports are set up.
+
 ### Render scale
 
 `[resolution] scale` (0.5 to 1, `--render-scale`) draws the scene, its post effects and SMAA at that
@@ -2060,14 +2075,17 @@ bleeds (`PersonState::bleeding`, per second) or has `blood_puddle`, keyed by id.
 `ShotFired::hit_zone` says where a person was hit (0 none or an object, 1 head, 2 torso, 3 arms,
 4 legs) with the bit `kHitZoneStopped` (0x80) when a vest stopped it.
 
-- **Blood pools.** A ground mark under a person who has `blood_puddle`, who lies and bleeds, or who
-  was hurt or killed by a shot (or within 30 s of one). One pool per person (keyed by id), radius by
+- **Blood pools.** A ground mark under a person who has `blood_puddle` and lies on the ground (not
+  carried, hidden, in a vehicle or house, or up again). One pool per person and place (keyed by id;
+  a person lying somewhere else starts a new one), radius by
   the wound (head and torso larger) or `30 + 4 × bleeding` (30 to 70 units). It grows over
   `pool_seconds` (40 s), starts glossy dark red and darkens to brown as it dries over `dry_seconds`
-  (240 s). At most `max_pools`; the oldest fades out over 3 s when a new one needs its slot.
+  (240 s). The pool stays while the body lies on it; `blood_seconds` (120 s, our own choice, not a
+  fact about the original) after it is left it fades over 18 s and is removed. At most `max_pools`;
+  the oldest fades out over 3 s when a new one needs its slot.
 - **Blood trail.** A walking bleeder leaves a small mark of a few drops every `60 / density` units
   walked (or every `3 / density` s standing), `density = clamp(bleeding / 5, 0.2, 3)`. At most
-  `max_drops`, oldest out; not drawn beyond `drop_distance` (6000, about 120 m).
+  `max_drops`, oldest out, and each fades like a left pool `blood_seconds` after it fell; not drawn beyond `drop_distance` (6000, about 120 m).
 - **Hits.** At the time the bullet arrives (`ShotFired::travel`): on a person a spurt and a mist of
   blood at the zone's height (head 82, torso 62, arms 58, legs 30 units) and drops on the ground
   behind; a hit a vest stopped shows a grey puff of fabric and no blood. On a vehicle bright sparks
