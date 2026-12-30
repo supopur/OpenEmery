@@ -22,6 +22,20 @@ map = "Maps/freeplay01.e4m"
 [loading]
 images = ["UI/loading1.jpg", "UI/loading2.jpg"]   # leave it out for a turning vehicle
 vehicles = ["Prototypes/Vehicles/Fire/hlf.e4p"]
+
+[interface]                      # everything here is optional
+use = "new"                      # or "legacy"
+
+[interface.show]
+services = ["fire", "ambulance"] # an empty list hides all four
+groups = 3
+stats = false
+
+[interface.colors]
+accent = "#f7c600"
+
+[interface.pictures]
+vehicles = "original"
 ```
 
 | Key | Type | Content |
@@ -38,6 +52,14 @@ vehicles = ["Prototypes/Vehicles/Fire/hlf.e4p"]
 | `menu.map` | string | the map of the dynamic picture. Default: the first `Maps/freeplay*` |
 | `loading.images` | list | pictures of the loading screen, one of them each time. `"dynamic"` or left out: a vehicle turns in the dark |
 | `loading.vehicles` | list | prototypes for the dynamic screen, one of them each time; they need not be vehicles. Default: any fire engine, ambulance or police car of the game |
+| `interface.use` | string | `"new"` or `"legacy"`: the in-game interface the mod is made for. The player's choice for this mod wins over it, it wins over the player's choice for all mods |
+| `interface.show.services` | list | which of the service buttons `"fire"`, `"police"`, `"ambulance"`, `"technical"` show. Left out: all four; empty: none |
+| `interface.show.groups` | integer | how many unit groups show, 0 to 9. Default 9 |
+| `interface.show.speed`, `.stats`, `.commands`, `.unit`, `.minimap`, `.minimap_buttons`, `.messages` | boolean | `false` hides that part. Default `true` |
+| `interface.colors.panel`, `.well`, `.button`, `.text`, `.accent`, `.fire`, `.police`, `.ambulance`, `.technical` | string | `"#rrggbb"`. Left out: the interface's own colour |
+| `interface.pictures.vehicles`, `.people`, `.services` | string | `"rendered"` (from the models) or `"original"` (the original game's files). Default rendered; the player's choice wins |
+
+The legacy interface reads only `use`. A bad value is reported and left out; a default is not written back.
 
 Paths are game paths, with or without `mod:`. A path that does not exist is as if it was left out, and
 the bake reports it. Pictures fill the window and lose their edges where its shape differs: 1920 × 1080

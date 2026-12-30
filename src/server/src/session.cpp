@@ -24,6 +24,7 @@
 #include "oe/core/text.hpp"
 #include "oe/model/vehicle_type.hpp"
 #include "oe/server/compat.hpp"
+#include "oe/codec/native/mod_info.hpp"
 #include "oe/server/map_source.hpp"
 #include "oe/server/mod_config.hpp"
 #include "oe/sim/vec.hpp"
@@ -831,6 +832,11 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     }
     sim::SimSetup setup;
     setup.compat = compat;
+    if (const auto text = vfs.read("mod:mod.toml")) { // what a script's OEUI::ShowPart starts from
+        if (const auto info = codec::native::read_mod_info({reinterpret_cast<const char*>(text->data()), text->size()})) {
+            setup.interface_parts = info->game_interface.parts;
+        }
+    }
     const auto load_rotor = [&](bool technical) {
         const std::string key = technical ? "technical_rotor_samples" : "rotor_samples";
         if (const auto it = compat.lists.find(key); it != compat.lists.end() && it->second.size() != 3)

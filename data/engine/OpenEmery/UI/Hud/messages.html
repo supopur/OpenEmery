@@ -1,0 +1,30 @@
+<!-- The messages panel at the top; its data is written by src/ui/src/hud_messages_page.cpp. -->
+<div id="msg" data-if="data.show_messages">
+  <div class="msg-space"></div>
+  <div class="msg-panel">
+    <div class="msg-head" data-if="data.msg_open">
+      <button data-class-msg-on="data.msg_tab == 0" data-event-click="msgTab(0)"><span>{{data.msg_tasks_label}}</span></button>
+      <button data-class-msg-on="data.msg_tab == 1" data-event-click="msgTab(1)"><span>{{data.msg_tips_label}}</span></button>
+    </div>
+    <div class="msg-list" data-if="data.msg_open &amp;&amp; data.msg_tab == 0 &amp;&amp; !data.msg_empty">
+      <button class="msg-row" data-for="t : data.msg_tasks" data-class-msg-run="t.state == 'open'"
+              data-class-msg-done="t.state == 'done'" data-class-msg-fail="t.state == 'failed'"
+              data-event-click="msgTask(t.id)"><span class="msg-name">{{t.label}}</span><span
+              class="msg-points">{{t.points}}</span><span class="msg-status">{{t.status}}</span></button>
+      <button class="msg-row" data-for="c : data.msg_calls" data-event-click="msgCall(c.id)"><span class="msg-name"
+              data-class-msg-grey="c.colour == 'grey'" data-class-msg-orange="c.colour == 'orange'"
+              data-class-msg-red="c.colour == 'red'">{{c.title}}</span><span class="msg-age">{{c.age}}</span><span
+              class="msg-count"><img data-if="c.casualties" src="mod:UI/Game/radar/injuries_on.dds"><span
+              data-if="c.casualties">{{c.casualties}}</span></span><span class="msg-count"><img data-if="c.fires"
+              src="mod:UI/Game/radar/fire_on.dds"><span data-if="c.fires">{{c.fires}}</span></span></button>
+    </div>
+    <div class="msg-none" data-if="data.msg_open &amp;&amp; data.msg_tab == 0 &amp;&amp; data.msg_empty"><span>No tasks</span></div>
+    <div class="msg-line" data-if="data.msg_has_line">
+      <b><span>{{data.msg_time}}</span></b><span class="msg-text">{{data.msg_line}}</span>
+    </div>
+    <button class="msg-tab" data-class-msg-blink="data.msg_blink"
+            data-class-msg-locked="data.msg_locked || (data.msg_open &amp;&amp; data.msg_kept)"
+            data-event-click="msgToggle()"><span>Messages</span></button>
+  </div>
+  <div class="msg-space msg-map"></div>
+</div>

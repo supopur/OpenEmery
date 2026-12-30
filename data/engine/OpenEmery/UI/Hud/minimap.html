@@ -1,0 +1,16 @@
+<!-- The minimap's frame and buttons. The game draws the map itself into the opening (src/ui/src/hud_minimap.cpp). -->
+<section id="map" data-if="data.map &amp;&amp; data.map_open" data-style-width="data.map_width + 'dp'">
+  <div class="well" data-style-height="data.map_height + 'dp'"></div>
+  <div class="keys" data-if="data.map_buttons">
+    <button data-for="c : data.map_cameras" data-class-on="c.saved" data-event-click="map_camera(c.id)"><b>{{c.id}}</b><span
+      class="tip">Camera {{c.id}}</span></button>
+    <button data-for="l : data.map_layers" data-class-on="l.on" data-event-click="map_layer(l.id)"><img
+      data-attr-src="l.icon"><span class="tip">{{l.name}}</span></button>
+  </div>
+</section>
+<button class="tab" id="map_tab" data-if="data.map" data-class-low="!data.map_open"
+        data-style-top="(data.map_open ? data.map_height + (data.map_buttons ? 42 : 8) : 0) + 'dp'"
+        data-event-click="map_fold()"><img src="up.png" data-if="data.map_open"><img src="down.png"
+        data-if="!data.map_open"></button>
+<div id="map_tip" data-if="data.map_tip" data-style-right="data.map_width + 14 + 'dp'"
+     data-style-top="data.map_tip_y + 'dp'">{{data.map_tip}}</div>

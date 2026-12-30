@@ -290,7 +290,7 @@ On a touchpad two fingers zoom, and with **Option** (Alt) held they tilt (up: to
 camera; Alt + mouse wheel tilts too.
 Ctrl or Cmd adds a dragged group or toggles one clicked unit. Shift + click selects visible
 peers. A plain click selects one unit or clears on empty ground. Right click gives the
-default order, the command bar holds the rest, and 1 to 6 recall unit groups.
+default order, the command bar holds the rest, and 1 to 9 recall unit groups.
 
 ### Gameplay shortcuts
 
@@ -306,7 +306,7 @@ assignments see [default controls](legacy/behaviour.md#default-controls).
 | Page Up / Page Down, numpad + / − | Tilt down / up, zoom in / out |
 | Home, Enter | Focus the default land entry point, restore the starting camera pitch |
 | N / M | Select and focus the next controllable unit / idle unit |
-| 1–6, Ctrl or Cmd + 1–6 | Recall or assign a group |
+| 1–9, Ctrl or Cmd + 1–9 | Recall or assign a group (the original's panel shows 1–6) |
 | B, numpad 0 | Toggle blue lights, order the selection home |
 | P, numpad 1–3 | Pause or resume at the previous speed, set 1× / 2× / 4× (host only) |
 | F1–F4, Tab | Toggle fire, police, ambulance or technical services, toggle calls |

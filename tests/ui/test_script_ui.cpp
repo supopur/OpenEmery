@@ -557,6 +557,9 @@ TEST_CASE("script ui: key names parse, print and are kept from the game's keys")
     CHECK(model::key_chord_reserved(*model::parse_key_chord("F1")));
     CHECK(model::key_chord_reserved(*model::parse_key_chord("W")));
     CHECK(model::key_chord_reserved(*model::parse_key_chord("Ctrl+1")));
+    CHECK(model::key_chord_reserved(*model::parse_key_chord("9"))); // nine unit groups
+    CHECK(model::key_chord_reserved(*model::parse_key_chord("Ctrl+7")));
+    CHECK_FALSE(model::key_chord_reserved(*model::parse_key_chord("0")));
 }
 
 TEST_CASE("script ui: a map marker sits on the minimap and names itself under the pointer") {

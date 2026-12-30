@@ -1,6 +1,8 @@
 #pragma once
 // What a mod project is made of, as the editor sees it, independent of file formats.
 
+#include "oe/model/interface.hpp"
+
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -35,6 +37,7 @@ struct ModInfo {
     std::string em4_version{}; // the version of Emergency 4 a legacy mod asked for ("1.3")
     ModMenu menu{};
     ModLoading loading{};
+    InterfaceOptions game_interface{}; // `[interface]`; "interface" is a macro in Windows headers
 
     bool operator==(const ModInfo&) const = default;
 };

@@ -11,6 +11,8 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <utility>
+#include <vector>
 
 using namespace oe;
 
@@ -106,6 +108,23 @@ model::UiField words(const char* name, const char* v) {
 constexpr const char* kButton = "<style>button { position: absolute; left: 100px; top: 100px; width: 200px; "
                                 "height: 50px; }</style>";
 
+// A page of cells: `cells` are "id:style" pairs; each says its id when it is clicked.
+std::string grid_page(const std::string& css, const std::vector<std::pair<std::string, std::string>>& cells) {
+    std::string html = "<html><head><style>#g { position: absolute; left: 100px; top: 100px; } " + css +
+                       "</style></head><body><div id=\"g\">";
+    for (const auto& [id, style] : cells) {
+        html += "<div class=\"c\" style='" + style + "' data-event-click=\"hit('" + id + "')\"></div>";
+    }
+    return html + "</div><script>function hit(id) { oe.send('hit', { id }); }</script></body></html>";
+}
+
+// The cell at x, y of the grid; "" where there is none.
+std::string cell_at(Fixture& f, float x, float y) {
+    f.actions.clear();
+    f.click(100 + x, 100 + y);
+    return f.actions.empty() ? std::string() : f.actions[0].arguments[0].text;
+}
+
 } // namespace
 
 TEST_CASE("webui: a click runs the page's function, asks the server and shows the answer") {
@@ -180,6 +199,164 @@ TEST_CASE("webui: a page has no files, network or unlimited memory") {
     CHECK(f.log.find("found:\n") != std::string::npos);
     CHECK(f.log.find("loaded") == std::string::npos);
     CHECK(f.host->ok());
+}
+
+TEST_CASE("webui: grid tracks, gaps, spans and rows made as needed") {
+    Fixture f(grid_page("#g { display: grid; width: 500px; grid-template-columns: 100px 1fr 2fr; gap: 10px 20px; "
+                        "grid-auto-rows: 40px; }",
+                        {{"a", ""}, {"b", ""}, {"c", ""}, {"wide", "grid-column: 1 / span 2"},
+                         {"d", ""}, {"last", "grid-column: 1 / -1"}}));
+    f.frame(); // columns: 0-100, 120-240, 260-500; rows: 0-40, 50-90, 100-140
+    CHECK(cell_at(f, 50, 20) == "a");
+    CHECK(cell_at(f, 110, 20) == ""); // the gap
+    CHECK(cell_at(f, 122, 20) == "b");
+    CHECK(cell_at(f, 238, 20) == "b");
+    CHECK(cell_at(f, 262, 20) == "c");
+    CHECK(cell_at(f, 498, 38) == "c");
+    CHECK(cell_at(f, 50, 45) == "");
+    CHECK(cell_at(f, 110, 70) == "wide");
+    CHECK(cell_at(f, 238, 88) == "wide");
+    CHECK(cell_at(f, 262, 70) == "d");
+    CHECK(cell_at(f, 250, 120) == "last");
+    CHECK_MESSAGE(f.log.empty(), f.log);
+}
+
+TEST_CASE("webui: grid areas, named lines and items over each other") {
+    Fixture f(grid_page("#g { display: grid; width: 300px; height: 200px; grid-template-columns: [left] 100px [mid] 1fr; "
+                        "grid-template-rows: 50px 1fr; grid-template-areas: \"head head\" \"side main\"; }",
+                        {{"main", "grid-area: main"}, {"head", "grid-area: head"}, {"side", "grid-area: side"},
+                         {"over", "grid-row: 2; grid-column: mid; height: 20px"}}));
+    f.frame();
+    CHECK(cell_at(f, 50, 25) == "head");
+    CHECK(cell_at(f, 250, 25) == "head");
+    CHECK(cell_at(f, 50, 190) == "side");
+    CHECK(cell_at(f, 200, 190) == "main");
+    CHECK(cell_at(f, 200, 60) == "over"); // the later one is on top
+    CHECK_MESSAGE(f.log.empty(), f.log);
+}
+
+TEST_CASE("webui: grid repeats as many columns as fit, flows by column and fills holes") {
+    const std::vector<std::pair<std::string, std::string>> four = {{"a", ""}, {"b", ""}, {"c", ""}, {"d", ""}};
+    SUBCASE("auto-fill") { // three of 103.3
+        Fixture f(grid_page("#g { display: grid; width: 330px; gap: 10px; grid-auto-rows: 30px; "
+                            "grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); }", four));
+        f.frame();
+        CHECK(cell_at(f, 329, 15) == "c");
+        CHECK(cell_at(f, 50, 55) == "d");
+        CHECK_MESSAGE(f.log.empty(), f.log);
+    }
+    SUBCASE("auto-fit") { // the empty six are gone
+        Fixture f(grid_page("#g { display: grid; width: 1000px; grid-auto-rows: 30px; "
+                            "grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); }", four));
+        f.frame();
+        CHECK(cell_at(f, 240, 15) == "a");
+        CHECK(cell_at(f, 990, 15) == "d");
+        CHECK_MESSAGE(f.log.empty(), f.log);
+    }
+    SUBCASE("by column") {
+        Fixture f(grid_page("#g { display: grid; width: 200px; grid-template-rows: 30px 30px; "
+                            "grid-auto-flow: column; grid-auto-columns: 50px; }", four));
+        f.frame();
+        CHECK(cell_at(f, 25, 45) == "b");
+        CHECK(cell_at(f, 75, 15) == "c");
+        CHECK_MESSAGE(f.log.empty(), f.log);
+    }
+    SUBCASE("dense") {
+        Fixture f(grid_page("#g { display: grid; grid-template-columns: repeat(3, 50px); grid-auto-rows: 30px; "
+                            "grid-auto-flow: row dense; }",
+                            {{"a", ""}, {"three", "grid-column: span 3"}, {"b", ""}}));
+        f.frame();
+        CHECK(cell_at(f, 75, 15) == "b");
+        CHECK_MESSAGE(f.log.empty(), f.log);
+    }
+}
+
+TEST_CASE("webui: grid sizes tracks by their content and aligns items") {
+    Fixture f(grid_page("#g { display: grid; width: 400px; grid-template-columns: auto 1fr auto; } "
+                        ".c { height: 40px; }",
+                        {{"a", "width: 60px"}, {"b", ""}, {"c", "width: 90px"},
+                         {"end", "width: 20px; justify-self: end; grid-column: 2"},
+                         {"tall", "height: 80px; grid-column: 3"},
+                         {"mid", "grid-area: 2 / 1; height: 20px; align-self: center"}}));
+    f.frame(); // columns 60, 250, 90; rows 40, 80
+    CHECK(cell_at(f, 58, 20) == "a");
+    CHECK(cell_at(f, 62, 20) == "b");
+    CHECK(cell_at(f, 308, 20) == "b");
+    CHECK(cell_at(f, 312, 20) == "c");
+    CHECK(cell_at(f, 285, 60) == "");
+    CHECK(cell_at(f, 295, 60) == "end");
+    CHECK(cell_at(f, 350, 115) == "tall");
+    CHECK(cell_at(f, 30, 60) == "");
+    CHECK(cell_at(f, 30, 80) == "mid");
+    CHECK(cell_at(f, 30, 95) == "");
+    CHECK_MESSAGE(f.log.empty(), f.log);
+}
+
+TEST_CASE("webui: a grid in a grid, in a flexbox and shrunk to its content") {
+    Fixture f("<html><head><style>.o { position: absolute; left: 100px; top: 100px; display: flex; } "
+              ".g { display: grid; grid-template-columns: repeat(2, auto); gap: 10px; } .s { width: 50px; height: 30px; } "
+              "</style></head><body><div class=\"o\"><div class=\"g\"><div class=\"s\"></div>"
+              "<div class=\"g\"><div class=\"s\"></div><div class=\"s\" data-event-click=\"hit('in')\"></div></div>"
+              "</div><div class=\"s\" data-event-click=\"hit('after')\"></div></div>"
+              "<script>function hit(id) { oe.send('hit', { id }); }</script></body></html>");
+    f.frame(); // 50 + 10 + (50 + 10 + 50), then the neighbour
+    CHECK(cell_at(f, 122, 15) == "in");
+    CHECK(cell_at(f, 168, 15) == "in");
+    CHECK(cell_at(f, 172, 15) == "after");
+    CHECK_MESSAGE(f.log.empty(), f.log);
+}
+
+TEST_CASE("webui: text in a grid breaks at words where the column is as narrow as it can be") {
+    Fixture f("<html><head><style>#g { position: absolute; left: 100px; top: 100px; width: 400px; display: grid; "
+              "grid-template-columns: min-content 1fr; } </style></head><body><div id=\"g\">"
+              "<div data-event-click=\"hit('a')\">Ambulance Ambulance Ambulance</div>"
+              "<div data-event-click=\"hit('b')\">Two words</div></div>"
+              "<script>function hit(id) { oe.send('hit', { id }); }</script></body></html>");
+    f.frame(); // three lines of 19.5
+    CHECK(cell_at(f, 30, 50) == "a");
+    CHECK(cell_at(f, 30, 70) == "");
+    CHECK(cell_at(f, 110, 50) == "b");
+    CHECK_MESSAGE(f.log.empty(), f.log);
+}
+
+TEST_CASE("webui: broken grids are reported and do not crash") {
+    for (const char* css : {"grid-template-columns: 1fr 1fr) repeat(", "grid-template-columns: repeat(-3, 1fr)",
+                            "grid-template-columns: repeat(auto-fill, 1fr)", "grid-template-columns: minmax(1fr, 2px)",
+                            "grid-template-areas: \"a b\" \"a\"", "grid-template-areas: \"a b\" \"b a\"",
+                            "grid-auto-flow: sideways"}) {
+        CAPTURE(css);
+        Fixture f(grid_page(std::string("#g { display: grid; width: 300px; ") + css + "; } .c { height: 20px; }",
+                            {{"a", ""}, {"b", ""}}));
+        f.frame();
+        f.draw();
+        CHECK_FALSE(f.log.empty());
+    }
+    for (const std::string& page :
+         {grid_page("#g { display: grid; width: 0; grid-template-columns: repeat(999999, 0px); }",
+                    {{"a", "grid-area: 99999 / -99999 / span 99999 / 99999"}, {"b", ""}, {"c", "grid-column: span 99999"}}),
+          grid_page("#g { display: grid; grid-template-columns: repeat(auto-fit, 0px); }", {})}) {
+        Fixture f(page);
+        f.frame();
+        f.draw();
+    }
+}
+
+TEST_CASE("webui: CSS variables from :root, inherited, with a fallback and changed by a class") {
+    Fixture f("<html><head><style>:root { --wide: 200px; --cols: var(--wide) 1fr; --edge: 1px solid var(--ink); --ink: red; } "
+              "html > body { --tall: 40px; } .narrow { --wide: 60px; --cols: var(--wide) 1fr; } "
+              "#g { position: absolute; left: 100px; top: 100px; width: 400px; display: grid; grid-template-columns: var(--cols); } "
+              ".c { height: var(--tall); border: 0 solid var(--ink); background: var(--none, #123456); } "
+              "</style></head><body><div id=\"g\" data-class-narrow=\"narrow\"><div class=\"c\" data-event-click=\"hit('a')\"></div>"
+              "<div class=\"c\" data-event-click=\"hit('b')\"></div></div>"
+              "<script>const ui = oe.state({ narrow: false }); "
+              "function hit(id) { ui.narrow = true; oe.send('hit', { id }); }</script></body></html>");
+    f.frame();
+    CHECK(cell_at(f, 190, 38) == "a"); // and makes it narrow
+    CHECK(cell_at(f, 190, 38) == "b");
+    CHECK(cell_at(f, 50, 38) == "a");
+    CHECK(cell_at(f, 50, 42) == "");
+    CHECK_FALSE(f.draw().indices.empty()); // the fallback colour is drawn
+    CHECK_MESSAGE(f.log.empty(), f.log);
 }
 
 TEST_CASE("webui: text from players is never markup") {

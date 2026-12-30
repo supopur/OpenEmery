@@ -734,7 +734,8 @@ enum : std::uint16_t {
     kFireParams = 1u << 9, // present in this snapshot
     kScriptCamera = 1u << 10, // what scripts asked of this player's camera
     kScriptUi = 1u << 11,
-    kKnownPlayerFields = (1u << 12) - 1,
+    kInterfaceParts = 1u << 12, // what scripts show of the new interface
+    kKnownPlayerFields = (1u << 13) - 1,
 };
 
 } // namespace
@@ -955,6 +956,8 @@ void write_player(const Snapshot* base, const sim::NavigatorState* base_navigato
                                       !(base->script_ui && next.script_ui && *base->script_ui == *next.script_ui));
     if (ui_changed)
         mask |= kScriptUi;
+    if (!base || !(base->interface_parts == next.interface_parts))
+        mask |= kInterfaceParts;
     w.varint(mask);
     if (mask & kGroups)
         w(next.groups);
@@ -980,6 +983,8 @@ void write_player(const Snapshot* base, const sim::NavigatorState* base_navigato
         w(next.script_camera);
     if (mask & kScriptUi)
         write_script_ui(w, base ? base->script_ui.get() : nullptr, next.script_ui.get());
+    if (mask & kInterfaceParts)
+        w(next.interface_parts);
 }
 
 Result<void> read_state(ByteView payload, bool full, SharedState& state, sim::NavigatorState& navigator,
@@ -1152,6 +1157,8 @@ Result<void> read_state(ByteView payload, bool full, SharedState& state, sim::Na
     }
     if (mask & kScriptUi)
         read_script_ui(r, s.script_ui);
+    if (mask & kInterfaceParts)
+        r(s.interface_parts);
     if (!r.ok()) {
         return make_error(std::string("state: ") + r.error());
     }

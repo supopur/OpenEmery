@@ -376,6 +376,7 @@ struct PageHost::Impl {
     std::uint32_t last_note = 0;
     std::uint32_t next_sound = 1;
     bool left = false, right = false, away = false;
+    bool dragging = false; // a button went down outside the pages and is still held
     PageStats stats;
 
     void log(const Page& page, const std::string& text) {
@@ -406,12 +407,12 @@ struct PageHost::Impl {
     }
 
     // Takes the page's rows from the view and hands the changed tables on.
-    void take_rows(Page& page, std::vector<model::UiRow> rows) {
+    void take_rows(Page& page, const std::vector<model::UiRow>& rows) {
         if (rows == page.rows) {
             return;
         }
         std::vector<std::string> tables;
-        for (const auto* list : {&page.rows, &rows}) {
+        for (const auto* list : {&std::as_const(page.rows), &rows}) {
             for (const model::UiRow& r : *list) {
                 if (std::find(tables.begin(), tables.end(), r.table) == tables.end()) {
                     tables.push_back(r.table);
@@ -445,7 +446,7 @@ struct PageHost::Impl {
                 }
             }
         }
-        page.rows = std::move(rows);
+        page.rows = rows;
         page.data_changed = true;
     }
 
@@ -494,7 +495,7 @@ struct PageHost::Impl {
         }
     }
 
-    void load(const model::Widget& w, std::vector<model::UiRow> rows, double seconds) {
+    void load(const model::Widget& w, const std::vector<model::UiRow>& rows, double seconds) {
         auto made = std::make_unique<Page>();
         Page& page = *made;
         page.id = w.id;
@@ -526,7 +527,7 @@ struct PageHost::Impl {
         page.script->tick(seconds);
         page.variables["data"] = std::make_unique<Value>();
         page.variables["data"]->kind = Value::Kind::Object;
-        take_rows(page, std::move(rows)); // the script finds its data when it starts
+        take_rows(page, rows); // the script finds its data when it starts
         for (const PageScriptSource& s : prepared.scripts) {
             page.script->run(s.code, s.name);
         }
@@ -593,6 +594,19 @@ struct PageHost::Impl {
         pages.erase(it);
     }
 
+    void show(std::uint32_t id, bool visible) {
+        const auto it = pages.find(id);
+        if (it == pages.end() || it->second->visible == visible) {
+            return;
+        }
+        it->second->visible = visible;
+        if (visible) {
+            it->second->document->Show(Rml::ModalFlag::None, Rml::FocusFlag::None);
+        } else {
+            it->second->document->Hide();
+        }
+    }
+
     void take_view(const model::ScriptUiView& view, double seconds) {
         std::unordered_map<std::uint32_t, std::vector<model::UiRow>> rows;
         for (const model::UiRow& r : view.rows) {
@@ -605,29 +619,22 @@ struct PageHost::Impl {
             }
             present.insert(w.id);
             if (const auto it = pages.find(w.id); it != pages.end()) {
-                take_rows(*it->second, std::move(rows[w.id]));
+                take_rows(*it->second, rows[w.id]);
             } else if (!failed.contains(w.id)) {
-                load(w, std::move(rows[w.id]), seconds);
+                load(w, rows[w.id], seconds);
             }
-            if (const auto it = pages.find(w.id); it != pages.end() && it->second->visible != w.visible) {
-                it->second->visible = w.visible;
-                if (w.visible) {
-                    it->second->document->Show(Rml::ModalFlag::None, Rml::FocusFlag::None);
-                } else {
-                    it->second->document->Hide();
-                }
-            }
+            show(w.id, w.visible);
         }
         std::vector<std::uint32_t> gone;
         for (const auto& [id, page] : pages) {
-            if (!present.contains(id)) {
+            if (id != kOwnPage && !present.contains(id)) {
                 gone.push_back(id);
             }
         }
         for (const std::uint32_t id : gone) {
             unload(id);
         }
-        std::erase_if(failed, [&](std::uint32_t id) { return !present.contains(id); });
+        std::erase_if(failed, [&](std::uint32_t id) { return id != kOwnPage && !present.contains(id); });
         for (const model::UiNote& n : view.notes) {
             const auto page = pages.find(n.document);
             if (n.id <= last_note) {
@@ -668,6 +675,7 @@ struct PageHost::Impl {
             }
             left = in.left_down;
             right = in.right_down;
+            dragging = false;
             return;
         }
         away = false;
@@ -677,6 +685,7 @@ struct PageHost::Impl {
                 return;
             }
             was = down;
+            dragging = down ? dragging || !context->IsMouseInteracting() : dragging && (in.left_down || in.right_down);
             if (!down) {
                 context->ProcessMouseButtonUp(index, modifiers);
             } else if (context->IsMouseInteracting()) {
@@ -761,6 +770,27 @@ bool PageHost::ok() const {
     return impl_->context != nullptr;
 }
 
+void PageHost::set_own_page(const std::string& path, const std::vector<model::UiRow>& rows, bool visible) {
+    Impl& s = *impl_;
+    if (!s.context || s.failed.contains(kOwnPage)) {
+        return;
+    }
+    if (const auto it = s.pages.find(kOwnPage); it != s.pages.end()) {
+        if (visible) { // nobody sees the others; they come with the next rows
+            s.take_rows(*it->second, rows);
+        }
+    } else if (visible) {
+        model::Widget w;
+        w.id = kOwnPage;
+        w.icon = path;
+        s.load(w, rows, s.system.seconds);
+        if (const auto made = s.pages.find(kOwnPage); made != s.pages.end()) {
+            made->second->document->PushToBack();
+        }
+    }
+    s.show(kOwnPage, visible);
+}
+
 void PageHost::update(const std::shared_ptr<const model::ScriptUiView>& view, const PageInput& input, float width,
                       float height, float scale, double seconds, std::vector<PageAction>& out) {
     Impl& s = *impl_;
@@ -805,7 +835,7 @@ void PageHost::draw(render::UiDrawList& list) {
 }
 
 bool PageHost::captures_mouse() const {
-    return impl_->context && !impl_->away && impl_->context->IsMouseInteracting();
+    return impl_->context && !impl_->away && !impl_->dragging && impl_->context->IsMouseInteracting();
 }
 bool PageHost::text_focused() const {
     return impl_->field() != nullptr;

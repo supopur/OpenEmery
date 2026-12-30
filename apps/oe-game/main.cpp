@@ -262,6 +262,7 @@ bool Game::mount(std::size_t index) {
                                         [](const auto& s) { std::fprintf(stderr, "%s\n", s.c_str()); });
     files = std::move(next);
     active = index;
+    mod_replaces_panels = codec::native::replaces_panels(files);
     std::string mod = index ? mods[index].info.name : std::string();
     if (index && !mods[index].info.version.empty())
         mod += " " + mods[index].info.version;
@@ -294,6 +295,26 @@ void Game::play(std::string target, std::vector<std::string> extra) {
         launch.push_back("--no-hud");
     if (!prefs.vsync)
         launch.push_back("--no-vsync");
+    if (uses_new_interface(prefs)) {
+        launch.push_back("--new-hud");
+        // Only what the player chose: the viewer takes the rest from the mod.
+        std::string pictures;
+        const auto kind = [&](const char* name, model::PictureSource source) {
+            if (source == model::PictureSource::Unset)
+                return;
+            if (!pictures.empty())
+                pictures += ',';
+            pictures += name;
+            pictures += source == model::PictureSource::Rendered ? "=rendered" : "=original";
+        };
+        kind("vehicles", prefs.vehicle_pictures);
+        kind("people", prefs.people_pictures);
+        kind("services", prefs.service_pictures);
+        if (!pictures.empty()) {
+            launch.push_back("--hud-pictures");
+            launch.push_back(std::move(pictures));
+        }
+    }
     launch.insert(launch.end(), extra.begin(), extra.end());
     launch.push_back(utf8(base));
     if (active)
@@ -400,6 +421,17 @@ int start(int argc, char** argv) {
         else if (page_arg == "settings:graphics") { game.page = Page::Settings; game.initial_tab = 1; }
         else if (page_arg == "settings:audio" || page_arg == "settings:sound") { game.page = Page::Settings; game.initial_tab = 2; }
         else if (page_arg == "settings:mods") { game.page = Page::Settings; game.initial_tab = 3; }
+        else if (page_arg == "settings:interface" || page_arg == "mod-interface") {
+            if (positional.size() > 1) // with the first mod given in use
+                game.mount(game.add_mod(path_of(positional[1])));
+            if (page_arg == "mod-interface") {
+                game.show_interface_question = true;
+            } else {
+                game.page = Page::Settings;
+                game.initial_tab = 0;
+                game.show_interface_settings = true;
+            }
+        }
     }
     if (!game.screenshot.empty()) {
         drivers::RendererConfig config;
@@ -516,6 +548,7 @@ int start(int argc, char** argv) {
             session.deployment.swap(game.deployment);
         }
         session.window = game.window;
+        session.program = utf8(game.program);
         session.mounts = &game.files;
         session.master = game.prefs.master;
         session.volume = game.prefs.volume;

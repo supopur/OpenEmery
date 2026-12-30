@@ -1,6 +1,7 @@
 #pragma once
 // How the types of the simulation go on the wire (oe/net/wire.hpp). Private to oe::net.
 
+#include "oe/model/interface.hpp"
 #include "oe/net/wire.hpp"
 #include "oe/sim/commands.hpp"
 #include "oe/sim/interface_state.hpp"
@@ -205,6 +206,9 @@ template <class A> void fields(A& a, sim::WeatherState& w) {
 }
 template <class A> void fields(A& a, sim::WeatherValues& v) {
     a(v.rain, v.snow, v.storm, v.wind_x, v.wind_y);
+}
+template <class A> void fields(A& a, model::InterfaceParts& p) {
+    a(p.hidden, p.groups);
 }
 template <class A> void fields(A& a, model::ScriptCamera& c) {
     a(c.move, c.restore, c.eye, c.forward, c.seconds, c.move_started, c.follow, c.offset, c.look_at, c.spin,

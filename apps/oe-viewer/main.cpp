@@ -21,6 +21,7 @@
 #include "night_windows.hpp"
 #include "scene.hpp"
 #include "viewer_benchmark.hpp"
+#include "unit_pictures.hpp"
 #include "viewer_options.hpp"
 #include "session.hpp"
 #include "flat_map.hpp"
@@ -28,6 +29,7 @@
 #include "storm_view.hpp"
 #include "view_lights.hpp"
 
+#include "oe/model/interface.hpp"
 #include "oe/crash/crash.hpp"
 #include "oe/crash/script_errors.hpp"
 #include "oe/codec/campaign.hpp"
@@ -255,7 +257,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
         std::fprintf(stderr, "LAN play needs a map or flat\n");
         return 2;
     }
-    if (!opt.check_prototypes && !opt.lineup && !is_map && !ends_with_ci(path, ".v3o") &&
+    if (!opt.check_prototypes && opt.unit_pictures.empty() && !opt.lineup && !is_map && !ends_with_ci(path, ".v3o") &&
         !ends_with_ci(path, ".e4p")) {
         std::fprintf(stderr, "%s: unsupported file type (expected a model, prototype, .e4m, .oemap or map.toml)\n", path.c_str());
         return 1;
@@ -264,7 +266,8 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
     oe::drivers::RendererConfig config;
     config.shared_window = session.window;
     config.window =
-        (opt.screenshot.empty() || opt.show) && !opt.list_clips && !opt.check_prototypes && !opt.offscreen;
+        (opt.screenshot.empty() || opt.show) && !opt.list_clips && !opt.check_prototypes && !opt.offscreen &&
+        opt.unit_pictures.empty();
     if (opt.offscreen && opt.benchmark_s <= 0) {
         std::fprintf(stderr, "--offscreen needs --benchmark\n");
         return 2;
@@ -322,6 +325,10 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
         opt.trust_mod_shaders);
     config.mod_shaders = mod_shaders.load(vfs, graphics.mod_shaders);
     bool mod_shaders_loaded = graphics.mod_shaders;
+    if (!opt.unit_pictures.empty()) {
+        return draw_unit_pictures(vfs, config, std::clamp(std::thread::hardware_concurrency() / 2, 1u, 4u),
+                                  to_path(opt.unit_pictures), opt.own_units);
+    }
     auto renderer = oe::drivers::Renderer::create(config);
     if (!renderer) {
         std::fprintf(stderr, "cannot start the renderer: %s\n", renderer.error().message.c_str());
@@ -446,6 +453,14 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
         hud.set_debug_overlay(opt.debug_overlay);
         hud.debug_buttons() = opt.debug_buttons;
         hud.set_ui_scale(opt.ui_scale);
+        if (opt.new_hud) {
+            oe::model::InterfaceOptions chosen;
+            chosen.vehicles = opt.hud_vehicles;
+            chosen.people = opt.hud_people;
+            chosen.services = opt.hud_services;
+            hud.use_new_interface(loader, chosen, {positional.begin(), positional.empty() ? positional.end() : positional.end() - 1},
+                                  session.program);
+        }
     }
     if (opt.sim && is_map) {
         if (opt.challenge) {
@@ -985,9 +1000,11 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
                 oe::drivers::InputFrame keys = no_input;
                 const bool by_group = opt.select.starts_with("group:") && sim_view.selection().empty();
                 if (by_group) {
-                    const int g = std::clamp(std::atoi(opt.select.c_str() + 6), 1, 6);
-                    keys.controls.add(static_cast<oe::model::Control>(
-                        static_cast<int>(oe::model::Control::GroupOne) + g - 1), false, true);
+                    using Control = oe::model::Control;
+                    const int g = std::clamp(std::atoi(opt.select.c_str() + 6), 1, oe::model::kMaxUnitGroups);
+                    const int control = g <= 6 ? static_cast<int>(Control::GroupOne) + g - 1
+                                               : static_cast<int>(Control::OnKey7) + g - 7;
+                    keys.controls.add(static_cast<Control>(control), false, true);
                 } else if (!opt.select.empty() && sim_view.selection().empty()) {
                     sim_view.select_by_name(opt.select); // a squad unit, spawned meanwhile
                 }

@@ -614,6 +614,7 @@ class SdlGpuRenderer final : public Renderer {
     SDL_GPUTextureSamplerBinding sky_binding() const;
     WaterUniforms water_{};
     SDL_GPUSampler* clamp_linear_ = nullptr;
+    SDL_GPUSampler* ui_sampler_ = nullptr; // the same with mipmaps
     std::vector<DrawItem> glass_items_;
     std::vector<std::pair<float, DrawItem>> glass_order_; // scratch: squared distance, pane
     void sort_glass(const render::FrameParams& frame, const render::DrawList& list);

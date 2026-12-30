@@ -53,6 +53,13 @@ struct Preferences {
     std::string player = "Player";
     render::GraphicsSettings graphics;
     std::vector<model::ConfigSetting> mod;
+    // The in-game interface: for all mods, and for those the player chose it for (true: the new one).
+    bool new_interface = true;
+    std::map<std::string, bool> mod_interface; // by Game::mod_key
+    // Unset: the mod's choice, else rendered.
+    model::PictureSource vehicle_pictures = model::PictureSource::Unset,
+                         people_pictures = model::PictureSource::Unset,
+                         service_pictures = model::PictureSource::Unset;
 };
 
 enum class Page { Setup, Home, Mods, Campaign, Briefing, Debriefing, Freeplay, Credits, Settings, Network, Host, Direct, Bug, Quit };
@@ -111,6 +118,16 @@ struct Game {
     void load_preferences();
     bool save_preferences();
     void play(std::string target, std::vector<std::string> extra = {});
+
+    bool mod_replaces_panels = false;     // of the mounted mod
+    bool show_interface_question = false; // --page mod-interface
+    bool show_interface_settings = false; // --page settings:interface
+    // What a mod is remembered by: its id, else its folder's name. Empty for the original game.
+    std::string mod_key(std::size_t index) const;
+    // With `p` and the mounted mod: the player's choice for it, else the mod's, else the player's for all.
+    bool uses_new_interface(const Preferences& p) const;
+    // Whether to warn that the mounted mod's panels will not show.
+    bool asks_interface() const;
 };
 
 bool input(const char* label, std::string& text, const char* hint = "", std::size_t max = 512,

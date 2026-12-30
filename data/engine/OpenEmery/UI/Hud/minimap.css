@@ -1,0 +1,14 @@
+/* The sizes are HudMinimap's (src/ui/include/oe/ui/hud_minimap.hpp). */
+#map { top: 0; right: 0; bottom: auto; height: auto; box-sizing: content-box; padding: 0; background-color: transparent;
+  border: 4px solid var(--dark); pointer-events: none; }
+#map .keys { display: grid; grid-template-columns: repeat(7, 1fr); grid-template-rows: 30px; gap: 4px;
+  padding-top: 4px; background-color: var(--dark); }
+#map .keys button { pointer-events: auto; color: var(--soft); }
+#map .keys button.on { background-color: var(--ink); color: var(--dark); }
+#map .keys img { width: 18px; height: 18px; image-color: var(--soft); }
+#map .keys button.on img { image-color: var(--dark); }
+#map .tip { left: auto; right: 0; bottom: auto; top: 100%; margin: 4px 0 0 -600px; }
+#map_tab { right: 4px; bottom: auto; }
+#map_tab.low { bottom: auto; }
+#map_tip { position: absolute; margin-left: -600px; padding: 4px 9px; background-color: var(--ink); color: var(--dark); font-weight: bold;
+  white-space: nowrap; pointer-events: none; }

@@ -223,6 +223,59 @@ int Button() { return g_panel; }
     host.set_simulation(nullptr);
 }
 
+TEST_CASE("script: OEUI shows and hides parts of the new interface, for everybody or one player") {
+    const char* source = R"(
+int Setup()
+{
+    int bad = 0;
+    if (!OEUI::IsPartShown(OEUI::PART_SPEED)) bad += 1;
+    OEUI::ShowPart(OEUI::PART_FIRE, false);
+    OEUI::ShowPart(OEUI::PART_STATS, false, 2);
+    OEUI::SetGroupCount(12, 2);
+    OEUI::SetGroupCount(3, -1);
+    OEUI::ShowPart(99, false);             // no such part
+    OEUI::ShowPart(OEUI::PART_UNIT, false, -2); // no such player
+    return bad;
+}
+int Fire() { return OEUI::IsPartShown(OEUI::PART_FIRE, 2); }
+void Reset() { OEUI::ResetParts(2); }
+void ResetAll() { OEUI::ResetParts(); }
+)";
+    SimSetup setup;
+    setup.interface_parts.show(model::InterfacePart::Messages, false); // as a mod.toml would
+    Simulation sim(setup);
+    vfs::Vfs vfs;
+    auto host_res = LegacyScriptHost::create(vfs, {});
+    REQUIRE(host_res);
+    LegacyScriptHost& host = **host_res;
+    host.set_simulation(&sim);
+    const auto sid = host.load_source("parts.script", source);
+    REQUIRE_MESSAGE(sid, sid.error().message);
+    CHECK_FALSE(sim.world().script_ui().parts(kHostPlayer));
+
+    CHECK(call_int(host, *sid, "Setup") == 0);
+    const auto everyone = sim.world().script_ui().parts(kHostPlayer);
+    REQUIRE(everyone);
+    CHECK_FALSE(everyone->shown(model::InterfacePart::Fire));
+    CHECK_FALSE(everyone->shown(model::InterfacePart::Messages)); // the mod's stays
+    CHECK(everyone->shown(model::InterfacePart::Stats));
+    CHECK(everyone->shown(model::InterfacePart::Unit));
+    CHECK(everyone->groups == 3);
+    const auto two = sim.world().script_ui().parts(PlayerId{2});
+    REQUIRE(two);
+    CHECK_FALSE(two->shown(model::InterfacePart::Stats));
+    CHECK(two->groups == 3); // set for everybody after the player's 9
+    CHECK(call_int(host, *sid, "Fire") == 0);
+
+    REQUIRE(host.call_function(*sid, "Reset", {}));
+    CHECK_FALSE(sim.world().script_ui().parts(PlayerId{2}));
+    CHECK(sim.world().script_ui().parts(kHostPlayer));
+    CHECK(call_int(host, *sid, "Fire") == 1);
+    REQUIRE(host.call_function(*sid, "ResetAll", {}));
+    CHECK_FALSE(sim.world().script_ui().parts(kHostPlayer));
+    host.set_simulation(nullptr);
+}
+
 TEST_CASE("script: OEUI places, a tab, a label in the world, a full-screen menu that pauses") {
     const char* source = R"(
 int g_strip; int g_menu; int g_tab; int g_label; int g_clicks = 0;

@@ -92,6 +92,9 @@ void PackageDialog::start(Job job) {
             options.draw_map = [program, folders](const auto& picture, const auto& keep_going) {
                 return drivers::draw_map_picture(program, folders, picture, keep_going);
             };
+            options.draw_units = [program, folders](const auto& keep_going) {
+                return drivers::draw_unit_pictures(program, folders, keep_going);
+            };
         }
     }
     stop_ = false;

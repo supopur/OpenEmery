@@ -185,6 +185,9 @@ R"(  --lan-host               host a four-player LAN game (implies --sim)
   --ui-scale <x>           with --sim: the interface's size, 0.5 to 2 (1: the panels as high,
                            relative to the window, as the original's; they keep their shape and
                            sit at the window's edges, the world takes the rest)
+  --unit-pictures <folder> draw the pictures of all units into this folder and stop (no path at the end);
+                           with --own-units only those of the last mod, for a bake
+  --new-hud                with --sim: the bottom bar of the new interface (an HTML page) instead of the original's
   --debug-buttons          outline clickable HUD and script buttons in purple
   --debug-overlay          with --sim: the original's debug overlay (em4.cfg's debug settings): frame
                            rate and triangles at the top left, the scripts' newest log line above
@@ -533,6 +536,10 @@ std::optional<int> parse_options(std::span<const std::string> argv, Options& opt
             opt.audio = true;
         } else if (a == "--check-prototypes") {
             opt.check_prototypes = true;
+        } else if (a == "--unit-pictures") {
+            opt.unit_pictures = next();
+        } else if (a == "--own-units") {
+            opt.own_units = true;
         } else if (a == "--vsync") {
             opt.force_vsync = true;
         } else if (a == "--no-vsync") {
@@ -859,6 +866,24 @@ std::optional<int> parse_options(std::span<const std::string> argv, Options& opt
             opt.map_view = v;
         } else if (a == "--no-hud") {
             opt.hud = false;
+        } else if (a == "--new-hud") {
+            opt.new_hud = true;
+        } else if (a == "--hud-pictures") {
+            std::istringstream list(next());
+            for (std::string item; std::getline(list, item, ',');) {
+                const auto eq = item.find('=');
+                const std::string kind = item.substr(0, eq), from = eq == std::string::npos ? "" : item.substr(eq + 1);
+                model::PictureSource* const to = kind == "vehicles"   ? &opt.hud_vehicles
+                                                 : kind == "people"   ? &opt.hud_people
+                                                 : kind == "services" ? &opt.hud_services
+                                                                      : nullptr;
+                if (!to || (from != "rendered" && from != "original")) {
+                    std::fprintf(stderr, "--hud-pictures: \"%s\" is not vehicles, people or services=rendered or original\n",
+                                 item.c_str());
+                    return 2;
+                }
+                *to = from == "rendered" ? model::PictureSource::Rendered : model::PictureSource::Original;
+            }
         } else if (a == "--debug-buttons") {
             opt.debug_buttons = true;
         } else if (a == "--debug-overlay") {
@@ -949,11 +974,11 @@ std::optional<int> parse_options(std::span<const std::string> argv, Options& opt
             "use --lan-host [--port N] [--ban-ip address] or --join host[:port] [--pin fingerprint]\n");
         return 2;
     }
-    if (positional.size() < (opt.check_prototypes ? 1u : 2u)) {
+    if (positional.size() < (opt.check_prototypes || !opt.unit_pictures.empty() ? 1u : 2u)) {
         usage();
         return 2;
     }
-    if (opt.check_prototypes) {
+    if (opt.check_prototypes || !opt.unit_pictures.empty()) {
         positional.emplace_back(); // no path: every mount is a folder
     }
     return std::nullopt;

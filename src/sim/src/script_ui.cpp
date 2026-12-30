@@ -195,6 +195,7 @@ std::size_t ScriptUiTable::destroy_object(ObjectId object) {
 }
 
 std::size_t ScriptUiTable::destroy_player(PlayerId player) {
+    player_parts_.erase(player.value);
     if (player == kNoPlayer) {
         return 0;
     }
@@ -350,6 +351,20 @@ std::shared_ptr<const model::ScriptUiView> ScriptUiTable::view(PlayerId player) 
     return c.view;
 }
 
+std::optional<model::InterfaceParts> ScriptUiTable::parts(PlayerId player) const {
+    const auto it = player_parts_.find(player.value);
+    return it != player_parts_.end() ? it->second : parts_;
+}
+
+void ScriptUiTable::reset_parts(PlayerId player) {
+    if (player == kNoPlayer) {
+        parts_.reset();
+        player_parts_.clear();
+    } else {
+        player_parts_[player.value].reset();
+    }
+}
+
 // --- Commands ------------------------------------------------------------------------
 
 bool Simulation::apply_script_ui(const CommandMessage& msg) {
@@ -364,6 +379,30 @@ bool Simulation::apply_script_ui(const CommandMessage& msg) {
     if (const auto* pause = msg.command.get_if<cmd::SetMenuPause>()) {
         if (msg.issuer == kSystemPlayer) {
             menu_pause_ = pause->paused;
+        }
+        return true;
+    }
+    if (const auto* parts = msg.command.get_if<cmd::SetInterface>()) {
+        if (msg.issuer != kSystemPlayer) {
+            events_.push_back(event::CommandRejected{msg.issuer, static_cast<std::uint16_t>(msg.command.index()),
+                                                     "only the game may do this"});
+        } else if (parts->player.value > kMaxPlayerId) {
+            return true;
+        } else if (parts->reset) {
+            world_.script_ui().reset_parts(parts->player);
+        } else {
+            const bool has_part =
+                parts->part >= 0 && parts->part < static_cast<std::int32_t>(model::InterfacePart::Count);
+            if (has_part || parts->groups >= 0) {
+                world_.script_ui().change_parts(parts->player, setup_.interface_parts, [&](model::InterfaceParts& p) {
+                    if (has_part) {
+                        p.show(static_cast<model::InterfacePart>(parts->part), parts->shown);
+                    }
+                    if (parts->groups >= 0) {
+                        p.groups = static_cast<std::uint8_t>(std::min(parts->groups, std::int32_t{model::kMaxUnitGroups}));
+                    }
+                });
+            }
         }
         return true;
     }

@@ -59,6 +59,7 @@ struct Session {
     net::OnlineBridge bridge;
     std::function<Result<void>(std::uint16_t, const std::string&, const std::string&)> publish;
     bool quit = false;
+    std::string program; // this executable, to draw pictures of units in the background; empty: none are drawn
     std::string error;
     float master = 1;
     std::array<float, audio::kBusCount> volume{1, 1, 1, 1, 1};

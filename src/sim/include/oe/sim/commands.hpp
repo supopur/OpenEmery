@@ -10,6 +10,7 @@
 // actions (move, wait, turn, enter or leave a vehicle, follow a path), and a
 // command adds an action to that queue in one of the legacy insert modes.
 
+#include "oe/model/interface.hpp"
 #include "oe/model/script_ui.hpp"
 #include "oe/core/bytes.hpp"
 #include "oe/core/math.hpp"
@@ -1959,10 +1960,20 @@ struct DeployUnit {
     ObjectId object;
 };
 
+// OEUI::ShowPart, SetGroupCount and ResetParts: changes which parts of the new interface a
+// player sees (model::InterfaceParts). No player: everybody. The game only.
+struct SetInterface {
+    PlayerId player{};
+    std::int32_t part = -1;   // a model::InterfacePart to show or hide, or -1
+    bool shown = true;
+    std::int32_t groups = -1; // how many unit groups show, or -1
+    bool reset = false;       // back to the mods' own; nothing else is looked at
+};
+
 } // namespace cmd
 
-// Unit groups: the keys 1..6 of the original, numbered from 1.
-inline constexpr std::int32_t kGroupCount = 9;
+// Unit groups: the digit keys, numbered from 1 (the original has six).
+inline constexpr std::int32_t kGroupCount = model::kMaxUnitGroups;
 
 // The alternatives of Command. The order is part of the encoded form: only append.
 using CommandTypes = detail::TypeList<
@@ -2027,7 +2038,7 @@ using CommandTypes = detail::TypeList<
     cmd::ReleaseVehicleBody, cmd::DentVehicle, cmd::RepairVehicle, cmd::ThrowDebris,
     cmd::PlaceEffect, cmd::ChangeEffect, cmd::StopEffect, cmd::FreeEnclosedPerson,
     cmd::JoinScene, cmd::CancelScene, cmd::SetUiField, cmd::RemoveUiRows, cmd::SetUiAction,
-    cmd::SendUiNote, cmd::UiAction, cmd::HoseOrder>;
+    cmd::SendUiNote, cmd::UiAction, cmd::HoseOrder, cmd::SetInterface>;
 
 // A command: one of the alternatives of CommandTypes. Works like a std::variant of them
 // (index(), get_if, holds, get, visit), except that its code lives in commands.cpp.

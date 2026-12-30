@@ -4,6 +4,7 @@
 // commands (cmd::CreateWidget, SetWidget, SetWidgetItems, DestroyWidget, UiInput) and read by
 // views (model::ScriptUiView, one for each player).
 
+#include "oe/model/interface.hpp"
 #include "oe/model/script_ui.hpp"
 #include "oe/sim/ids.hpp"
 
@@ -169,6 +170,30 @@ class ScriptUiTable {
     // Whether a visible panel `player` sees asks for the game to stand still.
     bool wants_pause(PlayerId player) const;
 
+    // The parts of the new interface scripts set for `player` (OEUI::ShowPart; no player:
+    // everybody's), or nothing while the mods' own count.
+    std::optional<model::InterfaceParts> parts(PlayerId player) const;
+    // Changes the parts of `player`, or of everybody, with `change`, starting from `base` (the
+    // mods' own) where no script has set them.
+    template <class Change> void change_parts(PlayerId player, const model::InterfaceParts& base, Change change) {
+        const auto apply = [&](std::optional<model::InterfaceParts>& p) {
+            if (!p) {
+                p = base;
+            }
+            change(*p);
+        };
+        if (player == kNoPlayer) {
+            apply(parts_);
+            for (auto& [number, own] : player_parts_) {
+                apply(own);
+            }
+        } else {
+            auto [it, added] = player_parts_.try_emplace(player.value, parts_);
+            apply(it->second);
+        }
+    }
+    void reset_parts(PlayerId player);
+
     // What `player` sees: the same pointer while nothing changed.
     std::shared_ptr<const model::ScriptUiView> view(PlayerId player) const;
 
@@ -212,6 +237,9 @@ class ScriptUiTable {
     std::optional<WidgetInput> action_;
     bool action_answered_ = false;
     std::uint32_t next_row_ = 1, next_note_ = 1;
+    std::optional<model::InterfaceParts> parts_; // everybody's
+    // Players with their own; an empty entry: reset to the mods' own.
+    std::unordered_map<std::uint32_t, std::optional<model::InterfaceParts>> player_parts_;
 };
 
 } // namespace oe::sim

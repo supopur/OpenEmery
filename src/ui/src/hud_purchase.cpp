@@ -122,18 +122,21 @@ std::vector<InfoTextRun> parse_info_text(std::string_view text) {
             continue;
         }
         if (text.compare(i, kMark.size(), kMark) == 0) {
+            // "§(2)" and "§{POI_X}", some with a second mark behind them; any other mark is dropped.
             const std::size_t start = i + kMark.size();
-            const std::size_t close = text.find(kMark, start);
+            const char open = start < text.size() ? text[start] : ' ';
+            const std::size_t close = open == '(' || open == '{' ? text.find(open == '(' ? ')' : '}', start)
+                                                                 : std::string_view::npos;
             if (close == std::string_view::npos) {
-                i = start; // a lone mark: dropped
+                i = start;
                 continue;
             }
-            const std::string_view code = text.substr(start, close - start);
-            if (code.size() >= 2 && code.front() == '(' && code.back() == ')') {
-                flush();
+            const std::string_view code = text.substr(start + 1, close - start - 1);
+            flush();
+            if (open == '(') {
                 int n = 0;
                 bool negative = false, digits = false;
-                for (const char c : code.substr(1, code.size() - 2)) {
+                for (const char c : code) {
                     if (c == '-' && !digits) {
                         negative = true;
                     } else if (c >= '0' && c <= '9' && n < 1000) {
@@ -142,14 +145,10 @@ std::vector<InfoTextRun> parse_info_text(std::string_view text) {
                     }
                 }
                 colour = negative || !digits ? -1 : n;
-            } else if (code.size() >= 2 && code.front() == '{' && code.back() == '}') {
-                flush();
-                link = std::string(code.substr(1, code.size() - 2));
             } else {
-                // Not markup: the text between the marks is kept, the marks dropped.
-                current += code;
+                link = std::string(code);
             }
-            i = close + kMark.size();
+            i = close + 1;
             continue;
         }
         current += text[i++];

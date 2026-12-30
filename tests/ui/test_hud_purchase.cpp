@@ -212,7 +212,12 @@ TEST_CASE("hud purchase: info texts' colours, links and line breaks") {
     };
     CHECK(ui::parse_info_text(text) == expected);
     CHECK(ui::parse_info_text("") == std::vector<Run>{});
-    CHECK(ui::parse_info_text(mark + "(2)") == std::vector<Run>{Run{"(2)", -1, "", false}}); // a lone mark
+    // Without the second marks, as the base game's texts are.
+    const std::vector<Run> bare{Run{"to ", -1, "", false}, Run{"remove", 2, "POI_RTW_01", false},
+                                Run{" the injured", -1, "", false}};
+    CHECK(ui::parse_info_text("to " + mark + "(2)" + mark + "{POI_RTW_01}remove" + mark + "{}" + mark +
+                              "(-1) the injured") == bare);
+    CHECK(ui::parse_info_text("50" + mark + " off") == std::vector<Run>{Run{"50 off", -1, "", false}});
 }
 
 TEST_CASE("hud purchase: money as the original writes it") {

@@ -3,6 +3,32 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-195 — 2026-12-30 — New interface by default, the original's as a choice; unit pictures from the models
+The player chooses between the new and the original's interface in the settings of `oe-game`, for all mods and for the current one. In order of
+strength: the choice for this mod, `interface.use` in its `mod.toml`, the choice for all. A mod that brings panels of its own and says
+nothing makes the menu ask once, because the new interface cannot show them. Mods hide parts, set colours and choose picture sources in
+`mod.toml`; scripts change parts during play (`OEUI::ShowPart`, `SetGroupCount`), and what they set is part of the game state.
+Pictures of vehicles and people are drawn from their models and baked into `.oemod` files; the original's drawn ones are used only on request.
+Commands keep the original's icons: they have no model, and mods' icons must keep working.
+Rejected: a configuration file per picture (file names are enough); own newly drawn command icons.
+
+## D-194 — 2026-12-30 — The new in-game interface is an HTML page, the bottom bar first
+The maintainer chose HTML over our menu kit for the interface that will stand beside the original's: hiding parts, colours, liveries
+and a layout that adapts are what CSS does. The limit was 1 ms a frame; the bar takes 0.04 ms with 200 units selected and 0.36 ms when
+everything in it changes every frame. `ui::HudPage` turns the same `HudData` into the page's rows and its clicks into the same
+`HudEvents`, so the game does not know which interface is on. The other panels followed in D-195.
+Rejected: our kit (`oe::ui::modern::Kit`), unless the page had been too slow; a second source of data for the page.
+
+## D-193 — 2026-12-30 — CSS grid for mods' pages, added to RmlUi
+RmlUi 6.3 has flexbox but no grid, and interfaces of panels with fixed cells need one. The layout is our own
+(`src/webui/rmlui/GridFormattingContext.cpp`), compiled into RmlUi's library; `cmake/PatchRmlUi.cmake` adds the properties and
+the calls to it, and stops the configuration if RmlUi's source no longer matches. Variables were in RmlUi already; only `:root`
+and `html` were missing, which `html.cpp` turns into `body`. Checked against a
+browser with 720 random grids: in 718 every item was within one pixel. The other two have items that span several automatic
+tracks and overlap.
+Rejected: `calc()` for now (a length would need two units everywhere in RmlUi); translating grids to flexboxes
+(no spans, no areas); another HTML engine.
+
 ## D-192 — 2026-12-30 — The Windows installer: Inno Setup with our own window (supersedes the NSIS choice in D-140)
 
 Inno Setup 7 installs, updates and uninstalls; `oe-setup` is the window, drawn without a GPU like `oe-bugsquasher`

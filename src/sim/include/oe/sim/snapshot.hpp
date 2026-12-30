@@ -1,6 +1,7 @@
 #pragma once
 // State and events shared by the server, replication and presentation.
 
+#include "oe/model/interface.hpp"
 #include "oe/model/look.hpp"
 #include "oe/model/script_view.hpp"
 #include "oe/model/unit.hpp"
@@ -363,6 +364,9 @@ struct SnapshotBase {
     // The interface elements scripts made that the player of this snapshot sees
     // (script_ui.hpp). The same pointer while nothing changes; null before the first snapshot.
     std::shared_ptr<const model::ScriptUiView> script_ui;
+    // The parts of the new interface a script set for this player (OEUI::ShowPart), or nothing
+    // while the mods' own count.
+    std::optional<model::InterfaceParts> interface_parts;
     // Mod settings and their values, the same for every player.
     std::shared_ptr<const model::ConfigList> config;
     // The list of freeplay calls (OECallout), the same for every player.

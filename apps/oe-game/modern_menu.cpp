@@ -231,6 +231,8 @@ class ModernMenu : MenuLogic {
     void mods();
     void settings();
     void mod_rows(Rows& rows);
+    void interface_rows(Rows& rows);
+    void ask_interface();
     void network();
     void host();
     void maps(const UiRect& r);
@@ -877,6 +879,57 @@ void ModernMenu::mod_rows(Rows& rows) {
     }
 }
 
+void ModernMenu::interface_rows(Rows& rows) {
+    auto& p = draft;
+    rows.section("Interface");
+    constexpr const char* kKinds[] = {"New", "Legacy"};
+    int all = p.new_interface ? 0 : 1;
+    if (rows.choice("new_interface", "In-game interface", kKinds, all)) {
+        p.new_interface = all == 0;
+    }
+    if (const std::string key = game.mod_key(game.active); !key.empty()) {
+        constexpr const char* kForMod[] = {"Automatic", "New", "Legacy"};
+        const auto kept = p.mod_interface.find(key);
+        int own = kept == p.mod_interface.end() ? 0 : kept->second ? 1 : 2;
+        if (rows.choice("mod_interface", "For this mod", kForMod, own,
+                        "Automatic: what the mod asks for, else the choice above.")) {
+            if (own == 0) {
+                p.mod_interface.erase(key);
+            } else {
+                p.mod_interface[key] = own == 1;
+            }
+        }
+    }
+    if (!game.uses_new_interface(p)) {
+        return;
+    }
+    const auto pictures = [&](const char* id, const char* label, model::PictureSource& source) {
+        constexpr const char* kSources[] = {"Automatic", "Rendered", "Original"};
+        int picked = static_cast<int>(source);
+        if (rows.choice(id, label, kSources, picked, "Automatic: what the mod asks for, else rendered.")) {
+            source = static_cast<model::PictureSource>(picked);
+        }
+    };
+    pictures("vehicle_pictures", "Vehicle pictures", p.vehicle_pictures);
+    pictures("people_pictures", "People pictures", p.people_pictures);
+    pictures("service_pictures", "Service buttons", p.service_pictures);
+}
+
+// Once for a mod with panels of its own: the answer is kept for that mod.
+void ModernMenu::ask_interface() {
+    const int answer = ui_.question("Interface of this mod",
+                                    "This mod brings its own panels. The new interface does not show them.",
+                                    "Switch to legacy UI", "Keep new UI");
+    if (answer < 0) {
+        return;
+    }
+    game.show_interface_question = false;
+    if (const std::string key = game.mod_key(game.active); !key.empty()) {
+        game.prefs.mod_interface[key] = answer == 0;
+        game.save_preferences();
+    }
+}
+
 void ModernMenu::settings() {
     if (ui_.header("Settings")) {
         return leave();
@@ -898,6 +951,9 @@ void ModernMenu::settings() {
     }
     auto& p = draft;
     const UiRect view{px, body(), px + 776, ui_.bottom()};
+    if (game.show_interface_settings) { // the section is at the end of the first page
+        kit_.scroll_to_end(kPages[0]);
+    }
     const float dy = kit_.begin_scroll(kPages[tab], view);
     Rows rows(kit_, px, px + 760, body() + dy);
     switch (tab) {
@@ -941,6 +997,7 @@ void ModernMenu::settings() {
                     "everyone.");
         p.squad_always_run = walk == 1;
         rows.field("player", "Player name", p.player, "Your name", 64);
+        interface_rows(rows);
         break;
     }
     case 1: {
@@ -1269,6 +1326,12 @@ void ModernMenu::page() {
     case Page::Setup:
         return setup();
     case Page::Home:
+        if (game.asks_interface()) {
+            kit_.block(true);
+            title();
+            kit_.block(false);
+            return ask_interface();
+        }
         title();
         if (game.page == Page::Home && kit_.escape()) {
             leave();

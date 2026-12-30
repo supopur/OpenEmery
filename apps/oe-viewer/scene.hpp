@@ -49,6 +49,7 @@ struct ViewOptions {
     bool shadow_debug = false;
     render::WaterQuality water = render::WaterQuality::High;
     bool overlays = true; // decals and detail polygons
+    bool ground = true;   // a model or prototype stands on a ground plane
     bool use_map_camera = false; // play starts at the saved view, previews centre the terrain
     bool editable_surfaces = false; // the editor uploads and replaces its own surface meshes
     bool daylight = true; // maps: light by their time gradient (--time-of-day off: a plain sun)

@@ -67,6 +67,10 @@ seconds a map; `--renderer <program>` names one, `--no-pictures` leaves them out
 drawn is a warning, and the player's game draws it. To use a picture of your own, put it there under that
 name: the bake keeps it, and the game takes it from a mod folder too.
 
+The bake also draws the picture of every vehicle and person of the mod for the in-game interface, as
+`OpenEmery/Units/<prototype>.png`. A file of your own there, or `picture.png` in the unit's folder, is kept instead.
+Units of the base game that the mod reuses are drawn by the player's computer, once.
+
 The vehicle of the loading screen is drawn while it turns, so there is nothing to bake; to show pictures
 instead, set `loading.images`.
 

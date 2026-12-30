@@ -9,6 +9,7 @@ oe_set_warnings(oe_view)
 add_library(oe_gameplay STATIC main.cpp viewer_options.cpp viewer_benchmark.cpp sim_overlays.cpp sim_animation.cpp sim_picking.cpp
   ray_view.cpp fire_debug.cpp sim_view.cpp lobby.cpp sim_fire.cpp hud_view.cpp
   loading_host.cpp loading_view.cpp # the front end's loading screen
+  unit_pictures.cpp # pictures of units from their models
   page_view.cpp # HTML pages of mods
   system_font.cpp input_script.cpp hose_view.cpp supervisor_view.cpp
   scene_parts.cpp roof_view.cpp) # joint scenes: parts off a vehicle, synced crews

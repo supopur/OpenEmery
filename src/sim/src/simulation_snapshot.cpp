@@ -494,6 +494,7 @@ void Simulation::write_player(PlayerId player, ObjectId watched, Snapshot& out) 
         }
     }
     out.script_ui = world_.script_ui().view(player);
+    out.interface_parts = world_.script_ui().parts(player);
     out.watched = watched;
     out.watched_route.clear();
     if (const Mover* m = world_.mover(watched)) {

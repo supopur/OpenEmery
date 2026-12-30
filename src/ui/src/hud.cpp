@@ -366,6 +366,12 @@ UiRect Hud::equipment_rect(int i) const {
 }
 
 UiRect Hud::screen_rect(Part p) const {
+    if (bar_ && (p == Part::Navigator || p == Part::Infobar)) {
+        return p == Part::Navigator ? bar_->navigator : bar_->infobar;
+    }
+    if (bar_ && p == Part::Radar) {
+        return bar_->radar;
+    }
     const Slot& s = slot(p);
     if (s.panel.empty() || !s.shown) {
         return {};
@@ -394,8 +400,8 @@ void Hud::place(float width, float height) {
     // bottom edge (mods leave part of the picture transparent: BFERF has no service
     // tabs). Collapsed, only its tab stays at the bottom edge.
     Slot& nav = slot(Part::Navigator);
-    nav.shown = !navigator_hidden_;
-    float bar_right = 0, bar_top = height;
+    nav.shown = !navigator_hidden_ && !bar_;
+    float bar_right = 0, bar_top = bar_ ? bar_->navigator.y0 : height;
     if (!nav.panel.empty() && nav.shown) {
         nav.at.scale = k;
         nav.at.x = 0;
@@ -406,7 +412,7 @@ void Hud::place(float width, float height) {
     // Bottom right: the selected unit, its picture's right edge on the screen's (629-1024 at
     // 1024 x 768, where it also touches the navigator); never over the navigator.
     Slot& info = slot(Part::Infobar);
-    info.shown = !infobar_hidden_;
+    info.shown = !infobar_hidden_ && !bar_;
     if (!info.panel.empty()) {
         info.at.scale = k;
         info.at.x = std::max(bar_right - info.frame.x0 * k, width - info.frame.x1 * k);
@@ -414,8 +420,8 @@ void Hud::place(float width, float height) {
     }
     // Top right: the minimap. Collapsed, it slides up to its tab.
     Slot& radar = slot(Part::Radar);
-    float radar_left = width;
-    radar.shown = !radar_hidden_;
+    float radar_left = bar_ && !bar_->radar.empty() ? bar_->radar.x0 : width;
+    radar.shown = !radar_hidden_ && !bar_;
     if (!radar.panel.empty()) {
         radar.at.scale = k;
         radar.at.x = width - radar.panel.rect(0).x1 * k;
@@ -426,6 +432,7 @@ void Hud::place(float width, float height) {
     // 4:3 it ends where the minimap begins (164-774, as the original's). Collapsed, the message
     // line stays while a message runs on it (`092213`), else only the tab (`092518`).
     Slot& base = slot(Part::Basewindow);
+    base.shown = !bar_;
     if (!base.panel.empty()) {
         base.at.scale = k;
         const UiRect r = base.panel.rect(0);
@@ -449,7 +456,7 @@ void Hud::place(float width, float height) {
         browser.at.scale = k;
         browser.at.x = -browser.frame.x0 * k;
         browser.at.y = bar_top - browser.frame.y1 * k;
-        browser.shown = service_ != model::Service::Count;
+        browser.shown = service_ != model::Service::Count && !bar_;
     }
     // Right of the list, its top at the list's top: the purchase panel of the unit picked in it.
     // The dialog places its box at x 160 of the screen, where the list (165 wide) ends.
@@ -482,7 +489,7 @@ UiPlacement Hud::above_infobar(const UiRect& frame) const {
     at.scale = scale_;
     at.x = width_ - frame.x1 * scale_;
     const Slot& info = slot(Part::Infobar);
-    const float bottom = info.panel.empty() ? height_ : info.at.sy(info.frame.y0);
+    const float bottom = bar_ ? bar_->infobar.y0 : info.panel.empty() ? height_ : info.at.sy(info.frame.y0);
     at.y = bottom - frame.y1 * scale_;
     return at;
 }

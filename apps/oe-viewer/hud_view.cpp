@@ -13,6 +13,7 @@
 #include "oe/codec/legacy/ui.hpp"
 #include "oe/codec/legacy/units.hpp"
 #include "oe/codec/legacy/xml.hpp"
+#include "oe/codec/native/mod_info.hpp"
 #include "oe/codec/image/image.hpp"
 #include "oe/render/texture_decode.hpp"
 
@@ -26,6 +27,7 @@
 #include <fstream>
 #include <iterator>
 #include <string_view>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 
@@ -526,6 +528,239 @@ const std::string& HudView::cursor_image(const std::string& cursor) {
     return cursor_images_.emplace(cursor, std::move(path)).first->second;
 }
 
+void HudView::use_new_interface(AssetLoader& loader, const model::InterfaceOptions& chosen,
+                                const std::vector<std::string>& folders, std::string program) {
+    if (!hud_ || !resources_) {
+        return;
+    }
+    if (const auto text = loader.read(std::string("mod:") + std::string(codec::native::kModInfoFile))) {
+        std::vector<std::string> warnings;
+        if (const auto info = codec::native::read_mod_info({reinterpret_cast<const char*>(text->data()), text->size()},
+                                                           nullptr, &warnings)) {
+            interface_ = info->game_interface;
+        } else {
+            loader.warn("mod.toml: " + info.error().message);
+        }
+        for (const std::string& w : warnings) {
+            loader.warn("mod.toml: " + w);
+        }
+    }
+    using model::PictureSource;
+    const auto pick = [](PictureSource player, PictureSource& mod) {
+        mod = player != PictureSource::Unset ? player : mod != PictureSource::Unset ? mod : PictureSource::Rendered;
+    };
+    pick(chosen.vehicles, interface_.vehicles);
+    pick(chosen.people, interface_.people);
+    pick(chosen.services, interface_.services);
+
+    bar_ = std::make_unique<ui::HudPage>(resources_->strings());
+    messages_ = std::make_unique<ui::HudMessagesPage>(resources_->strings());
+    pictures_ = std::make_unique<UnitPictures>(loader, *catalog_, folders, std::move(program));
+    buy_ = std::make_unique<ui::HudBuyPage>(
+        resources_->strings(), *catalog_, [this](const std::string& prototype, bool vehicle) -> std::string_view {
+            if ((vehicle ? interface_.vehicles : interface_.people) == model::PictureSource::Rendered) {
+                return pictures_->find(prototype);
+            }
+            auto& old = original_pictures_[prototype];
+            if (old.empty()) { // PageView cuts it out and gives it the shape of a rendered one
+                old = (vehicle ? "old:v:" : "old:p:") + catalog_->portrait_image(prototype);
+            }
+            return old;
+        });
+    pages_->set_units(pictures_->folder());
+    // The mod's colours, over those of the style sheet.
+    constexpr std::array<const char*, model::kInterfaceColorCount> kNames{"dark",   "deep", "cell",   "ink",  "accent",
+                                                                          "fire", "police", "medic", "tec"};
+    std::string css;
+    for (std::size_t i = 0; i < kNames.size(); ++i) {
+        if (interface_.colors[i]) {
+            char line[48];
+            std::snprintf(line, sizeof line, "--%s: #%06x; ", kNames[i], *interface_.colors[i] & 0xffffffu);
+            css += line;
+        }
+    }
+    if (!css.empty()) {
+        pages_->set_style("\n:root { " + css + "}\n");
+    }
+    data_.parts = interface_.parts;
+    service_pictures();
+}
+
+std::pair<std::string, bool> HudView::unit_picture(const std::string& prototype, bool vehicle,
+                                                   const std::string& original) {
+    if (pictures_ && (vehicle ? interface_.vehicles : interface_.people) == model::PictureSource::Rendered) {
+        if (const std::string& drawn = pictures_->find(prototype); !drawn.empty()) {
+            return {drawn, true};
+        }
+        return {std::string(), true}; // still being drawn, or it has no model
+    }
+    return {original, false};
+}
+
+void HudView::service_pictures() {
+    static constexpr const char* kOriginal[] = {"fw", "pol", "kkw", "thw"};
+    static constexpr const char* kOwn[] = {"fire", "police", "ambulance", "technical"};
+    data_.services_rendered = interface_.services == model::PictureSource::Rendered;
+    for (std::size_t i = 0; i < model::kServiceCount; ++i) {
+        std::string& picture = data_.service_pictures[i];
+        if (!data_.services_rendered) {
+            picture = std::string("mod:UI/Game/Navigator/fahrzeugbtn_") + kOriginal[i] + "_on.dds";
+        } else if (std::string own = std::string("mod:OpenEmery/Units/service_") + kOwn[i] + ".png";
+                   resources_->image(own)) {
+            picture = std::move(own);
+        } else { // its first vehicle
+            const auto first = std::find_if(catalog_->units.begin(), catalog_->units.end(), [&](const auto& u) {
+                return u.vehicle && !u.hidden && !u.prototype.empty() && static_cast<std::size_t>(u.service) == i;
+            });
+            picture = first == catalog_->units.end() ? std::string() : pictures_->find(first->prototype);
+        }
+    }
+}
+
+model::Service HudView::open_service() const { return buy_ ? buy_->service() : hud_->open_service(); }
+void HudView::open_service(model::Service s) {
+    if (buy_) {
+        buy_->open(s);
+    } else {
+        hud_->open_service(s);
+    }
+}
+const std::string& HudView::info_unit() const { return buy_ ? buy_->info_unit() : hud_->info_unit(); }
+bool HudView::messages_open() const {
+    return messages_ ? messages_->open() : !hud_->collapsed(ui::Hud::Part::Basewindow);
+}
+void HudView::open_messages(bool on) {
+    if (!messages_) {
+        if (on) {
+            hud_->open_message_tab(0);
+        } else {
+            hud_->set_collapsed(ui::Hud::Part::Basewindow, true);
+        }
+    } else if (on) {
+        messages_->open_tab(0);
+    } else if (messages_->open()) {
+        messages_->open_tab(0);
+        messages_->toggle();
+    }
+}
+
+model::Service HudView::service_of(const std::string& prototype) {
+    const auto [it, fresh] = radar_info_.try_emplace(prototype);
+    if (fresh) {
+        if (const auto* entry = catalog_->for_prototype(prototype)) {
+            it->second.service = entry->service;
+        }
+    }
+    return it->second.service;
+}
+
+void HudView::unit_lists(const SimView& sim, const sim::Snapshot& snap) {
+    ui::HudData& data = data_;
+    const auto& selection = sim.selection();
+    const bool units_changed = selection != listed_units_, again = !lists_complete_;
+    lists_complete_ = true;
+    for (std::size_t g = 0; g < data.groups.size(); ++g) {
+        const auto& members = snap.groups[g];
+        if (again || members != listed_groups_[g]) {
+            listed_groups_[g] = members;
+            data.groups[g] = {static_cast<int>(members.size()), {}, false};
+            for (const sim::ObjectId id : members) {
+                const SimView::UnitInfo* info = sim.unit(id);
+                lists_complete_ = lists_complete_ && info;
+                if (const auto s = info ? service_of(info->prototype) : model::Service::Count;
+                    s != model::Service::Count) {
+                    data.groups[g].services[static_cast<std::size_t>(s)] = true;
+                }
+            }
+        }
+        data.groups[g].selected = !members.empty() && members == selection;
+    }
+    if (!units_changed && !again) {
+        return;
+    }
+    listed_units_ = selection;
+    data.types.clear();
+    type_prototypes_.clear();
+    if (selection.size() < 2) {
+        return;
+    }
+    std::unordered_map<std::string, int> counts;
+    for (const sim::ObjectId id : selection) {
+        const SimView::UnitInfo* info = sim.unit(id);
+        lists_complete_ = lists_complete_ && info;
+        if (info) {
+            ++counts[info->prototype];
+        }
+    }
+    std::vector<std::pair<std::string, int>> sorted(counts.begin(), counts.end());
+    std::sort(sorted.begin(), sorted.end(), [](const auto& a, const auto& b) {
+        return a.second != b.second ? a.second > b.second : a.first < b.first;
+    });
+    for (auto& [prototype, count] : sorted) {
+        const model::UnitEntry* entry = catalog_->for_prototype(prototype);
+        const bool vehicle = entry && entry->vehicle;
+        auto [picture, rendered] = unit_picture(prototype, vehicle, catalog_->seat_images(prototype)[0]);
+        data.types.push_back({std::move(picture), count, rendered, vehicle});
+        type_prototypes_.push_back(std::move(prototype));
+    }
+}
+
+void HudView::show_page(float width, float height, float scale, bool covered) {
+    using Part = ui::Hud::Part;
+    using Page = ui::HudPage;
+    ui::HudPage::State state;
+    state.navigator_open = !hud_->collapsed(Part::Navigator);
+    state.infobar_open = !hud_->collapsed(Part::Infobar);
+    state.service = open_service();
+    state.money_flash = hud_->money_flashing();
+    state.score_flash = hud_->score_flashing();
+    state.width = width / scale;
+    const float left = data_.navigator_hidden ? 0 : Page::navigator_width(data_.parts, Page::tight(state.width));
+    const float right = Page::shows_unit(data_) ? Page::kInfoWidth : 0;
+    const auto top = [&](bool shown) { return height - (shown ? Page::kHeight * scale : 0); };
+    map_panel_.place(data_, data_.minimap_image.empty() ? nullptr : resources_->image(data_.minimap_image), width, scale,
+                     height / scale - Page::kHeight, !data_.radar_hidden && data_.parts.shown(model::InterfacePart::Minimap),
+                     data_.parts.shown(model::InterfacePart::MinimapButtons));
+    hud_->set_bar(ui::Hud::Bar{{0, top(left > 0 && state.navigator_open), left * scale, height},
+                               {width - right * scale, top(right > 0 && state.infobar_open), width, height},
+                               map_panel_.panel()});
+    page_rows_.begin();
+    bar_->add_rows(page_rows_, data_, state);
+    map_panel_.rows(page_rows_, data_);
+    messages_->rows(page_rows_, data_);
+    buy_->rows(page_rows_, data_);
+    pages_->set_own(Page::kPath, page_rows_.finish(), !covered);
+}
+
+void HudView::take_page_clicks(SimView& sim, bool ctrl, ui::HudEvents& out) {
+    using Part = ui::Hud::Part;
+    ui::HudPage::Clicks clicks;
+    for (const webui::PageAction& a : pages_->own_actions()) {
+        if (!map_panel_.act(a.name, a.arguments, data_, out) && !messages_->act(a.name, a.arguments, data_, out) &&
+            !buy_->act(a.name, a.arguments, data_, out)) {
+            bar_->act(a.name, a.arguments, ctrl, data_, out, clicks);
+        }
+    }
+    if (clicks.fold_navigator) {
+        hud_->set_collapsed(Part::Navigator, !hud_->collapsed(Part::Navigator));
+    }
+    if (clicks.fold_infobar) {
+        hud_->set_collapsed(Part::Infobar, !hud_->collapsed(Part::Infobar));
+    }
+    if (clicks.service) {
+        open_service(open_service() == *clicks.service ? model::Service::Count : *clicks.service);
+    }
+    if (const auto t = static_cast<std::size_t>(clicks.pick_type); clicks.pick_type >= 0 && t < type_prototypes_.size()) {
+        std::vector<sim::ObjectId> kept;
+        for (const sim::ObjectId id : sim.selection()) {
+            if (const auto* info = sim.unit(id); info && info->prototype == type_prototypes_[t]) {
+                kept.push_back(id);
+            }
+        }
+        sim.set_selection(std::move(kept));
+    }
+}
+
 void HudView::commands(SimView& sim) {
     ui::HudData& data = data_;
     // The bar, rebuilt when the simulation made a new one, the selection or the picked
@@ -575,7 +810,8 @@ void HudView::commands(SimView& sim) {
         if (status_dirty_ || key != status_label_) {
             status_dirty_ = false;
             status_label_ = key;
-            data.selection->name = unit_name_;
+            data.selection->name = data.selection->title = unit_name_;
+            data.selection->action = key.empty() ? std::string() : resources_->strings().text(key);
             if (!key.empty()) {
                 const std::string& label = resources_->strings().text(key);
                 data.selection->name += unit_name_.empty() ? label : " - " + label;
@@ -617,12 +853,11 @@ void HudView::commands(SimView& sim) {
     }
     if (st.objectives_request != objectives_request_) {
         objectives_request_ = st.objectives_request;
-        if (st.show_objectives) hud_->open_message_tab(0);
-        else hud_->set_collapsed(ui::Hud::Part::Basewindow, true);
+        open_messages(st.show_objectives);
     }
     if (st.close_browsers != close_browsers_) {
         close_browsers_ = st.close_browsers;
-        hud_->open_service(model::Service::Count);
+        open_service(model::Service::Count);
     }
     if (st.open_info != open_info_) {
         open_info_ = st.open_info;
@@ -631,6 +866,7 @@ void HudView::commands(SimView& sim) {
     if (st.open_radar != open_radar_) {
         open_radar_ = st.open_radar;
         hud_->set_collapsed(ui::Hud::Part::Radar, false);
+        map_panel_.set_open(true);
     }
     data.navigator_hidden = st.hidden;
     data.radar_hidden = st.radar_hidden;
@@ -657,16 +893,20 @@ bool HudView::open(const std::string& what) {
     const std::string list = what.substr(0, colon);
     for (const auto& [name, service] : kServices) {
         if (list == name) {
-            hud_->open_service(service);
-            return colon == std::string::npos || hud_->open_info(what.substr(colon + 1));
+            open_service(service);
+            return colon == std::string::npos ||
+                   (buy_ ? buy_->open_info(what.substr(colon + 1)) : hud_->open_info(what.substr(colon + 1)));
         }
     }
     if (what == "messages") {
+        if (messages_) {
+            open_messages(true);
+        }
         hud_->set_collapsed(ui::Hud::Part::Basewindow, false);
         return true;
     }
     if (what == "callouts") { // the messages panel's first tab
-        hud_->open_message_tab(0);
+        open_messages(true);
         return true;
     }
     return false;
@@ -1032,6 +1272,13 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
             }
             data.markers.push_back({x, y, std::move(icon), widget.tooltip, widget.color});
         }
+        if (pictures_ && pictures_->update(time)) { // some were drawn: look everything up again
+            selected_ = {};
+            data.passengers.clear();
+            data.transports.clear();
+            lists_complete_ = false;
+            service_pictures();
+        }
         // The selected unit; its picture and name are looked up when it changes.
         const auto& sel = sim.selection();
         data.selected_count = static_cast<int>(sel.size());
@@ -1044,7 +1291,17 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
                 selected_ = o->id;
                 ui::HudData::Selection s;
                 if (const SimView::UnitInfo* info = sim.unit(o->id)) {
-                    s.portrait = catalog_->portrait_image(info->prototype);
+                    std::tie(s.portrait, s.rendered) =
+                        unit_picture(info->prototype, info->vehicle, catalog_->portrait_image(info->prototype));
+                    s.vehicle = info->vehicle;
+                    if (bar_) {
+                        std::string livery = "mod:" + codec::native::unit_picture_path(info->prototype);
+                        livery.insert(livery.size() - 4, "_livery");
+                        if (resources_->image(livery)) {
+                            s.livery = std::move(livery);
+                        }
+                    }
+                    s.service = service_of(info->prototype);
                     s.name = info->name;
                     if (const auto* portrait = catalog_->portrait_of(info->prototype);
                         portrait) {
@@ -1083,6 +1340,10 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
                             seat.name = info->name;
                             if (const auto* unit = catalog_->for_prototype(info->prototype)) {
                                 seat.images = catalog_->seat_images(info->prototype);
+                                if (bar_) {
+                                    std::tie(seat.images[0], seat.rendered) =
+                                        unit_picture(info->prototype, false, seat.images[0]);
+                                }
                                 if (seat.name.empty()) seat.name = unit->id;
                             }
                             if (const auto* portrait = catalog_->portrait_of(info->prototype);
@@ -1160,8 +1421,8 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
             std::count_if(view.latest->spawned.begin(), view.latest->spawned.end(),
                           [&key](const auto& s) { return model::unit_prototype_key(s.prototype) == key; }));
     };
-    data.info_active = in_play(hud_->info_unit());
-    data.add_info_active = in_play(hud_->add_info_unit());
+    data.info_active = in_play(info_unit());
+    data.add_info_active = in_play(buy_ ? buy_->add_info_unit() : hud_->add_info_unit());
     // Free play's fleet (docs/sim.md "Purchase"): converted when the server's changed.
     const std::shared_ptr<const sim::Fleet> fleet = view.latest ? view.latest->fleet : nullptr;
     if (fleet != fleet_from_) {
@@ -1222,13 +1483,17 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
         for (std::size_t i = 0; i < std::size(services); ++i) {
             if (data.service_enabled[i] && input.controls.was_pressed(services[i])) {
                 const auto service = static_cast<model::Service>(i);
-                hud_->open_service(hud_->open_service() == service ? model::Service::Count : service);
+                open_service(open_service() == service ? model::Service::Count : service);
             }
         }
     }
     if (shortcuts && input.controls.was_pressed(C::SwitchObjectives) && !nav.objectives_locked &&
-        (!nav.keep_open || hud_->collapsed(ui::Hud::Part::Basewindow))) {
-        hud_->toggle_callouts();
+        (!nav.keep_open || !messages_open())) {
+        if (messages_) {
+            messages_->toggle();
+        } else {
+            hud_->toggle_callouts();
+        }
     }
     // The panels scripts made are over the HUD: they take the pointer next.
     script_ui_->set_hud_rects(hud_->screen_rect(ui::Hud::Part::Navigator), hud_->screen_rect(ui::Hud::Part::Infobar));
@@ -1264,9 +1529,20 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
         });
     }
     // Pages of mods are above everything but the options menu. A CSS pixel is a pixel at 1080 lines.
+    float page_scale = hud_->scale() * 768.0f / 1080.0f;
+    if (bar_) {
+        data.parts = view.latest && view.latest->interface_parts ? *view.latest->interface_parts : interface_.parts;
+        page_scale = std::min(page_scale, w / ui::HudPage::kMinWidth); // both halves of the bar fit
+        if (view.latest) {
+            unit_lists(sim, *view.latest);
+        }
+        show_page(w, screen_height, page_scale, script_ui_->fullscreen_open());
+    }
     pages_->frame(view.latest ? view.latest->script_ui : nullptr, input, !over_options, static_cast<float>(width),
-                  static_cast<float>(height), hud_->scale() * 768.0f / 1080.0f, sim.take_script_actions(), game);
-    const bool over_page = pages_->captures_mouse();
+                  static_cast<float>(height), page_scale, sim.take_script_actions(), game);
+    ui::HudEvents map_events;
+    const bool over_map = bar_ && !pages_->captures_mouse() && map_panel_.update(in, data, map_events);
+    const bool over_page = pages_->captures_mouse() || over_map;
     if (over_page) {
         leave_mouse();
     }
@@ -1279,8 +1555,12 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
     if (over_panel) {
         leave_mouse();
     }
-    const ui::HudEvents ev =
-        hud_->update(in, data, static_cast<float>(width), static_cast<float>(height));
+    ui::HudEvents ev = hud_->update(in, data, static_cast<float>(width), static_cast<float>(height));
+    if (bar_) {
+        take_page_clicks(sim, in.ctrl, ev);
+        ev.minimap_jump = map_events.minimap_jump;
+        ev.camera_delete = map_events.camera_delete;
+    }
     if (supervisor_) { // right of the panels, above the info bar: placed after the HUD
         supervisor_->frame(in, *hud_, static_cast<float>(width), static_cast<float>(height), time);
     }
@@ -1332,7 +1612,7 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
     }
     if (!ev.call_unit.empty()) {
         for (const auto& u : catalog_->units) {
-            if (u.service == hud_->open_service() && !u.prototype.empty() && u.id == ev.call_unit) {
+            if (u.service == open_service() && !u.prototype.empty() && u.id == ev.call_unit) {
                 // The purchase panel's send buttons: `call_count` of them, from the entry or to
                 // the point clicked next, with the crew it seated.
                 const std::vector<std::string>* crew = ev.call_crew_chosen ? &ev.call_crew : nullptr;
@@ -1348,7 +1628,7 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
                         bought = sim.call_unit(u.id, u.service, cost, false, crew) || bought;
                     }
                 }
-                if (bought && !nav.show_after_order) hud_->open_service(model::Service::Count);
+                if (bought && !nav.show_after_order) open_service(model::Service::Count);
                 if (!bought) {
                     money_blink_until_ = time + 2; // not enough money
                 }
@@ -1357,19 +1637,19 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
         }
     }
     if (nav.browser_autohide && nav.tutorial && input.left_clicked && !hud_->captures_mouse() &&
-        !over_panel && !over_supervisor && hud_->open_service() != model::Service::Count) {
-        hud_->open_service(model::Service::Count);
+        !over_panel && !over_supervisor && open_service() != model::Service::Count) {
+        open_service(model::Service::Count);
     }
     // What scripts ask of the navigator, and what they may read back.
     sim.report_navigator({!hud_->collapsed(ui::Hud::Part::Navigator),
-                          hud_->open_service() == model::Service::Fire, hud_->info_unit(),
-                          hud_->open_service() == model::Service::Ambulance, 0, false,
-                          !hud_->collapsed(ui::Hud::Part::Basewindow) && hud_->message_tab() == 0,
-                          hud_->equipment_open(), sim.picking_call_target(),
-                          static_cast<int>(hud_->info_crew().size()), hud_->ticker_open(),
+                          open_service() == model::Service::Fire, info_unit(),
+                          open_service() == model::Service::Ambulance, 0, false,
+                          messages_open() && (messages_ ? messages_->tab() : hud_->message_tab()) == 0,
+                          bar_ ? bar_->equipment_open() : hud_->equipment_open(), sim.picking_call_target(),
+                          static_cast<int>((buy_ ? buy_->info_crew() : hud_->info_crew()).size()), hud_->ticker_open(),
                           nav.mouse_requested ? input.mouse_x : 0, nav.mouse_requested ? input.mouse_y : 0,
-                          0, false, hud_->open_service() == model::Service::Police,
-                          hud_->open_service() == model::Service::Technical});
+                          0, false, open_service() == model::Service::Police,
+                          open_service() == model::Service::Technical});
     // The command's cursor replaces the system's over the world.
     if (renderer_) {
         renderer_->show_cursor(!nav.cursor_hidden &&
@@ -1379,6 +1659,9 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
     sim.set_pointer_over_world(!captured);
 
     list_.clear();
+    if (bar_) { // under the page, which leaves an opening for it
+        map_panel_.draw(list_, data, *resources_);
+    }
     hud_->draw(list_, time);
     if (supervisor_) {
         supervisor_->draw(list_, time);

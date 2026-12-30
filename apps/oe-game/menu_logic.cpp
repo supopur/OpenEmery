@@ -187,6 +187,11 @@ void MenuLogic::reset_page() {
         p.height = fresh.height;
         p.vsync = fresh.vsync;
         p.hud = fresh.hud;
+        p.new_interface = fresh.new_interface;
+        p.mod_interface.erase(game.mod_key(game.active));
+        p.vehicle_pictures = fresh.vehicle_pictures;
+        p.people_pictures = fresh.people_pictures;
+        p.service_pictures = fresh.service_pictures;
         p.scale = fresh.scale;
         p.original_fire = fresh.original_fire;
         p.traffic = fresh.traffic;

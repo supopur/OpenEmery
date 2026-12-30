@@ -68,7 +68,8 @@ namespace oe::net {
 // 68: HTML documents of mods: ScriptUiView::rows and notes, cmd::UiAction.
 // 69: look and pieces of hoses (HoseLine::look, segments), only the changed points of a hose
 //     (replication.cpp), cmd::HoseOrder.
-inline constexpr std::uint32_t kProtocolVersion = 69;
+// 71: the parts of the new interface scripts show (Snapshot::interface_parts, cmd::SetInterface). 70 was never released.
+inline constexpr std::uint32_t kProtocolVersion = 71;
 inline constexpr std::uint8_t kMaxLobbySeats = 16;
 
 // One team per frozen seat. Zero is private, including between two zeroes.

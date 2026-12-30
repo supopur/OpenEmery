@@ -637,6 +637,12 @@ plus its owner player, owner object, calling script, callback and `user` number.
   ticks like `game_speed 0` (commands and UI still apply). Replicated with the widgets
   (protocol 12).
 
+**Parts of the new interface** (`OEUI::ShowPart`, `SetGroupCount`, `ResetParts`) are `cmd::SetInterface`,
+for the game only. `ScriptUiTable` keeps everybody's `model::InterfaceParts` and the players' own; a
+first change starts from `SimSetup::interface_parts` (the mods' `[interface]`). A player's are
+`Snapshot::interface_parts`, empty while no script set them: the client then uses `mod.toml`'s. They
+stay when a player leaves and come back with the full state.
+
 ## Refusals reach scripts
 
 A script's command that the simulation refuses leaves a reason (`Simulation::take_rejection`), and
@@ -3010,7 +3016,7 @@ their commands. What the engine does for that (D-090):
   queue, except a hide or show that is its next action: BFERF's patient transports (`KT_Start`)
   queue the hide and injure the patient in the same call (**likely**).
 - `Game::AddToGroup(object, n)` puts the object into the player's unit group `n + 1`
-  (keys 1..6): scripts count from 0 (**likely**: KH puts its overview desk in group 5 and
+  (keys 1..9; the original has six groups): scripts count from 0 (**likely**: KH puts its overview desk in group 5 and
   its start text calls it group 6). Queued script commands retain the initiating player for camera and group changes.
 - `Camera::SetMinCamZ` / `SetMaxCamZ` limit the eye's height (`cmd::SetCameraLimit`);
   before a script sets one there is no limit (**unknown** what the original's are).

@@ -132,7 +132,7 @@ inline bool key_chord_reserved(const KeyChord& chord) {
     if (k >= K::Count || k == K::Escape || k == K::Enter) {
         return true;
     }
-    const bool group_digit = k >= K::Num1 && k <= K::Num6;
+    const bool group_digit = k >= K::Num1 && k <= K::Num9; // the unit groups
     const bool arrow = k == K::Up || k == K::Down || k == K::Left || k == K::Right;
     if (chord.modifiers & (kChordCtrl | kChordAlt)) {
         return arrow || group_digit || ((chord.modifiers & kChordCtrl) && k == K::End) ||
@@ -155,8 +155,7 @@ inline bool key_chord_reserved(const KeyChord& chord) {
 // binding of that key is not in the way of anything.
 inline bool control_does_nothing(Control c) {
     return c == Control::None || c == Control::OnVoice || c == Control::Chat || c == Control::SaveGame ||
-           c == Control::LoadGame || c == Control::Kill || c == Control::OnKey7 || c == Control::OnKey8 ||
-           c == Control::OnKey9 || c == Control::OnKey0;
+           c == Control::LoadGame || c == Control::Kill || c == Control::OnKey0;
 }
 
 } // namespace oe::model

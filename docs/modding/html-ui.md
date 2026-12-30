@@ -101,14 +101,46 @@ border at the right and bottom (`big.dds` is 128 Ã— 128, its drawing about 110 Ã
 
 ## The CSS
 
-Flexbox, `position`, percentages, `:hover`, transitions, `@keyframes` and media queries work.
+Flexbox, grid, variables, `position`, percentages, `:hover`, transitions, `@keyframes` and media queries work.
 A `px` is a pixel at 1080 lines and grows with the interface. The font is `Sofia Sans`.
 
 Background pictures: `background: #222 url("mod:UI/a.png") center / cover no-repeat`, or the single properties, all
 **in the same rule**. Sizes are `cover`, `contain` and `100% 100%`, without one the picture has its own size;
 positions are `left`, `center`, `right`, `top` and `bottom`. One picture for an element.
 
-Missing: grid, `calc()`, CSS variables, `transform`, gradients, web fonts, and borders that are not solid. What is not understood is reported in the log.
+### Grid
+
+```css
+:root { --row: 48px; --line: #ffd200; }
+.panel {
+  display: grid;
+  grid-template-columns: 200px 1fr auto;
+  grid-template-areas: "map units orders"
+                       "map text  orders";
+  grid-auto-rows: var(--row);
+  gap: 4px;
+}
+.map { grid-area: map; border: 1px solid var(--line); }
+```
+
+- `display: grid` and `inline-grid`; `grid-template-columns`, `-rows`, `-areas`; `grid-auto-columns`, `-rows`, `-flow`
+  (with `dense`); `grid-column`, `grid-row` and `grid-area` with numbers, negative numbers, `span` and names; `gap`.
+- Sizes of tracks: lengths, `%`, `fr`, `auto`, `min-content`, `max-content`, `minmax()`, `fit-content()`, and `repeat()` with a
+  number, `auto-fill` or `auto-fit`.
+- `justify-` and `align-` with `-items`, `-self` and `-content`, and `place-` for both. `baseline` counts as `start`.
+- Text directly in a grid is not shown: put it in an element. This is the same in a flexbox.
+- `grid-template` takes rows and columns (`40px 1fr / 200px 1fr`), not areas. The shorthand `grid` and `subgrid` do not exist, and
+  `span` takes a number, not a name.
+- At most 1024 written tracks, and line numbers up to 256.
+
+### Variables
+
+`--name: value` and `var(--name, fallback)` work as in a browser, also in `:root`, in a class that is switched on later and inside
+other variables. A script cannot set one directly; switch a class.
+
+### What is missing
+
+`calc()`, `transform`, gradients, web fonts, and borders that are not solid. What is not understood is reported in the log.
 
 ## JavaScript
 

@@ -12,6 +12,7 @@
 // does it); the anchors below come from the panels' pictures and are documented
 // in docs/formats/ui-xml.md.
 
+#include "oe/model/interface.hpp"
 #include "oe/model/text_input.hpp"
 #include "oe/model/ui.hpp"
 #include "oe/ui/panel.hpp"
@@ -106,7 +107,7 @@ struct CalloutRow {
 // A piece of an info text (Lang/<lang>/infotexts.xml, the info panel's description) in one colour.
 // The markup: "§(2)§" switches to colour 2 (green in the original), "§(-1)§" back to the text's
 // colour; "§{POI_X}§" starts a link to a text of poi.xml and "§{}§" ends it; a written "\n" is a
-// line break. Unknown markup is dropped (docs/presentation.md "In-game interface").
+// line break. The second mark of each may be missing. Unknown markup is dropped (docs/presentation.md "In-game interface").
 struct InfoTextRun {
     std::string text;
     int colour = -1;  // -1: the text's own
@@ -158,6 +159,12 @@ struct HudData {
         float health = 1;       // 0..1
         std::string name;       // status line
         bool injured = false;
+        // `name` in its parts, for ui::HudPage: the unit, and what a click on the world would do.
+        std::string title, action;
+        model::Service service = model::Service::Count;
+        // `portrait` is drawn from its model (docs/presentation.md "Unit pictures"), and of a vehicle.
+        bool rendered = false, vehicle = false;
+        std::string livery; // its own strip behind the title, or empty: its service's
     };
     std::optional<Selection> selection;
     struct Seat {
@@ -165,6 +172,7 @@ struct HudData {
         float health = 1;
         std::array<std::string, 3> images; // normal, hover, pressed
         std::string name;
+        bool rendered = false; // the first picture is drawn from the model
     };
     std::vector<Seat> passengers, transports;
     int selected_count = 0;
@@ -194,7 +202,26 @@ struct HudData {
     std::vector<TaskRow> tasks;
     std::vector<CalloutRow> callouts;
 
-    std::array<bool, 6> groups_used{}; // groups that have members
+    std::array<bool, model::kMaxUnitGroups> groups_used{}; // groups that have members
+    // More about them, and what a selection of several units is made of (ui::HudPage; the original
+    // shows neither, and they are not filled for it).
+    struct Group {
+        int count = 0;
+        std::array<bool, model::kServiceCount> services{}; // whose units are in it
+        bool selected = false;                             // it is just what is selected
+    };
+    std::array<Group, model::kMaxUnitGroups> groups{};
+    struct UnitType {
+        std::string picture;
+        int count = 0;
+        bool rendered = false, vehicle = false;
+    };
+    std::vector<UnitType> types; // most units first
+    // The new interface: what mods and scripts leave of it, and the pictures of its service buttons (empty: the
+    // name instead), drawn from a vehicle's model or the original's.
+    model::InterfaceParts parts;
+    std::array<std::string, model::kServiceCount> service_pictures;
+    bool services_rendered = false;
 
     // Minimap: the map picture and the world rectangle it shows (x to the right,
     // y up), the symbols and the camera's point of view.
@@ -275,8 +302,8 @@ struct HudData {
 struct HudEvents {
     std::uint32_t disembark = 0; // a crew portrait was clicked
     std::optional<float> set_speed;
-    int select_group = 0; // 1..6: select the group
-    int assign_group = 0; // 1..6: put the selection into the group
+    int select_group = 0; // 1..9: select the group (the original's panel has 1..6)
+    int assign_group = 0; // 1..9: put the selection into the group
     int camera_save = 0, camera_restore = 0, camera_delete = 0; // 1..3
     std::optional<std::pair<float, float>> minimap_jump;         // world x, y to look at
     // The purchase panel's send buttons: deploy `call_count` of this unit (a UnitEntry id). They drive
@@ -341,6 +368,13 @@ class Hud {
     // The player's UI scale (1: the panels as high, relative to the screen, as the original's on
     // 4:3), kept within kMinUiScale..kMaxUiScale; takes effect at the next update().
     void set_ui_scale(float s);
+    // Another interface shows the bottom bar (ui::HudPage), `navigator` and `infobar` being its two halves on
+    // the screen and `radar` its minimap: none of the original's panels is drawn, the rest keeps clear of these. nullopt:
+    // the original's panels again. From the next update() on.
+    struct Bar {
+        render::UiRect navigator, infobar, radar;
+    };
+    void set_bar(std::optional<Bar> bar) { bar_ = bar; }
     float ui_scale() const { return ui_scale_; }
     bool layer(RadarLayer l) const { return layers_[static_cast<std::size_t>(l)]; }
     void set_layer(RadarLayer l, bool on) { layers_[static_cast<std::size_t>(l)] = on; }
@@ -475,6 +509,7 @@ class Hud {
     std::array<bool, 3> camera_slots_{};
     float scale_ = 1;
     float ui_scale_ = 1;
+    std::optional<Bar> bar_;
 
     // Pointer.
     Part hover_part_ = Part::Count, held_part_ = Part::Count;

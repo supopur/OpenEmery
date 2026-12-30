@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<!-- The bottom bar of the new interface. What it shows is `data`, written by src/ui/src/hud_page.cpp;
+     what the player clicks goes back by its functions. -->
+<html>
+<head>
+  <title>Bottom bar</title>
+  <link rel="stylesheet" href="bar.css">
+  <link rel="stylesheet" href="minimap.css">
+  <link rel="stylesheet" href="messages.css">
+  <link rel="stylesheet" href="buy.css">
+  <script src="bar.js"></script>
+  <script src="minimap.js"></script>
+  <script src="messages.js"></script>
+  <script src="buy.js"></script>
+</head>
+<body>
+  <section id="nav" data-if="data.nav &amp;&amp; data.nav_open" data-class-tight="data.tight" data-style-width="data.nav_width + 'dp'">
+    <div class="services" data-if="data.services.length" data-class-drawn="data.services_drawn">
+      <button data-for="s : data.services" data-class-fire="s.css == 'fire'" data-class-police="s.css == 'police'" data-class-medic="s.css == 'medic'" data-class-tec="s.css == 'tec'" data-class-on="s.on" data-class-off="!s.enabled"
+              data-class-blink="s.blink" data-event-click="service(s.id)"><img data-if="s.picture" data-attr-src="s.picture"><span data-if="!s.picture">{{s.name}}</span><span class="tip" data-if="s.picture">{{s.name}}</span></button>
+    </div>
+    <div class="middle" data-if="data.show_groups || data.show_speed || data.show_stats">
+      <div class="groups" data-if="data.show_groups" data-class-three="data.group_rows == 3">
+        <button data-for="g : data.groups" data-class-on="g.on" data-class-none="!g.count" data-event-click="group(g.id)">
+          <b>{{g.id}}</b><span class="count" data-if="g.count">{{g.count}}</span>
+          <span class="who"><i class="fire" data-if="g.fire"></i><i class="police" data-if="g.police"></i><i
+            class="medic" data-if="g.medic"></i><i class="tec" data-if="g.tec"></i></span>
+          <span class="tip">Group {{g.id}}, Ctrl to set</span>
+        </button>
+      </div>
+      <div class="four" data-if="data.show_speed">
+        <button data-class-on="data.speed == 0" data-event-click="speed(0)"><img src="pause.png"><span class="tip">Pause</span></button>
+        <button data-class-on="data.speed == 1" data-event-click="speed(1)"><img src="play.png"><span class="tip">Normal</span></button>
+        <button data-class-on="data.speed == 2" data-event-click="speed(2)"><img src="fast.png"><span class="tip">Fast</span></button>
+        <button data-class-on="data.speed == 4" data-event-click="speed(4)"><img src="fastest.png"><span class="tip">Fastest</span></button>
+      </div>
+      <div class="four" data-if="data.show_stats">
+        <div class="stat" data-class-long="data.money_long" data-class-blink="data.money_blink"><img src="coin.png"><span>{{data.money}}</span></div>
+        <div class="stat"><img src="clock.png"><span>{{data.time}}</span></div>
+        <div class="stat"><img src="hurt.png"><span>{{data.injured}}</span></div>
+        <div class="stat" data-class-blink="data.score_blink" data-class-red="data.countdown"><img src="star.png"
+          data-if="data.score &amp;&amp; !data.countdown"><img src="clock.png" data-if="data.countdown"><span>{{data.score}}</span></div>
+      </div>
+    </div>
+    <div class="commands" data-if="data.show_commands">
+      <div class="cell" data-for="c : data.commands">
+        <button data-if="c.used" data-class-off="c.off" data-class-held="c.on" data-class-blink="c.blink"
+                data-event-click="command(c.id)">
+          <div class="picture"><img data-attr-src="c.picture"><img class="over" data-attr-src="c.over"><img class="down"
+            data-attr-src="c.down"></div><span class="tip" data-if="c.name">{{c.name}}</span>
+        </button>
+      </div>
+    </div>
+  </section>
+  <button class="tab" id="nav_tab" data-if="data.nav" data-class-low="!data.nav_open" data-style-left="data.nav_tab + 'dp'"
+          data-event-click="fold('nav')"><img src="down.png" data-if="data.nav_open"><img src="up.png"
+          data-if="!data.nav_open"></button>
+
+  <section id="info" data-if="data.info &amp;&amp; data.info_open">
+    <div class="band" data-class-medic="data.band == 'medic'">
+      <img class="livery" data-if="data.livery" data-attr-src="data.livery">
+      <b>{{data.title}}</b><span>{{data.action}}</span>
+    </div>
+    <div class="unit" data-if="data.selected == 1">
+      <div class="portrait">
+        <div class="big" data-class-drawn="data.drawn" data-class-vehicle="data.vehicle"><img data-if="data.portrait" data-attr-src="data.portrait"></div>
+        <div class="bar" data-class-low="data.health &lt; 40"><i data-style-height="data.health + '%'"></i></div>
+      </div>
+      <div class="patient" data-if="data.patient" data-class-dying="data.patient == 'dying'">
+        <img src="hurt.png">
+        <span data-if="data.patient == 'both'">Ambulance or helicopter</span>
+        <span data-if="data.patient == 'helicopter'">Helicopter only</span>
+        <span data-if="data.patient == 'dying'">Dying</span>
+        <span data-if="data.patient == 'dead'">Dead</span>
+        <span data-if="data.patient == 'vehicle'">Damaged</span>
+        <div class="bar" data-class-low="data.patient_health &lt; 40"><i data-style-height="data.patient_health + '%'"></i></div>
+      </div>
+      <div class="seats" data-if="data.crew.length">
+        <div class="cell" data-for="p : data.crew">
+          <button data-if="p.person" data-event-click="crew(p.person)">
+            <div class="picture" data-class-drawn="p.drawn"><img data-attr-src="p.picture"></div><u data-class-low="p.health &lt; 40"
+              data-style-width="p.health + '%'"></u><span class="tip" data-if="p.name">{{p.name}}</span></button>
+        </div>
+      </div>
+      <div class="seats" data-if="data.patients.length &amp;&amp; !data.patient">
+        <div class="cell" data-for="p : data.patients">
+          <div class="picture" data-if="p.person" data-class-drawn="p.drawn"><img data-attr-src="p.picture"></div><u data-if="p.person"
+            data-class-low="p.health &lt; 40" data-style-width="p.health + '%'"></u>
+        </div>
+      </div>
+    </div>
+    <div class="types" data-if="data.selected &gt; 1">
+      <button data-for="t : data.types" data-event-click="pick(t.id)"><div class="picture" data-class-drawn="t.drawn" data-class-vehicle="t.vehicle"><img data-if="t.picture"
+        data-attr-src="t.picture"></div><b>{{t.count}}</b></button>
+    </div>
+  </section>
+  <button class="tab" id="info_tab" data-if="data.info" data-class-low="!data.info_open"
+          data-event-click="fold('info')"><img src="down.png" data-if="data.info_open"><img src="up.png"
+          data-if="!data.info_open"></button>
+
+<!--include minimap.html-->
+<!--include messages.html-->
+<!--include buy.html-->
+</body>
+</html>

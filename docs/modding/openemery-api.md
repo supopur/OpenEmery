@@ -802,6 +802,24 @@ Clicks work while the game is paused.
 - **Multiplayer:** the server keeps the elements; a player is sent only its own panels and
   everybody's, and can press only those. A panel of a player who left stays for their return.
 
+### Parts of the new interface
+
+Scripts can hide parts of the new interface (the bottom bar, minimap, messages) and say how many unit
+groups it shows. The original's interface ignores this.
+
+```cpp
+void OEUI::ShowPart(int part, bool shown, int player = 0);
+bool OEUI::IsPartShown(int part, int player = 0);
+void OEUI::SetGroupCount(int count, int player = 0); // 0 to 9
+void OEUI::ResetParts(int player = 0);               // back to what mod.toml says
+```
+
+`part` is `OEUI::PART_FIRE`, `PART_POLICE`, `PART_AMBULANCE`, `PART_TECHNICAL` (the service buttons),
+`PART_SPEED`, `PART_STATS` (money, time, injured, score), `PART_COMMANDS`, `PART_UNIT`, `PART_MINIMAP`,
+`PART_MINIMAP_BUTTONS` or `PART_MESSAGES`. `player` 0 (or -1) is everybody; a change for everybody
+also changes what single players had. A player's first change starts from everybody's, or from
+`mod.toml`. `ResetParts(n)` makes player n see `mod.toml`'s parts again, until the next change.
+
 ### HTML pages
 
 For larger interfaces, `OEUI::Document(path, player, owner)` opens a page of HTML, CSS and JavaScript with tables
@@ -861,9 +879,9 @@ OEInput::Bind("radio", "F9", "Radio", "OnRadio");
   `PageDown`, `Space`, `Tab`, `Grave`, `Minus`, `Equals`, `Comma`, `Period`, `Slash`, `NP0`-`NP9`,
   `NP+`, `NP-`, each with optional `Ctrl+` (also Cmd), `Alt+` and `Shift+`. Modifiers must match exactly.
 - **Game keys:** without `Ctrl` or `Alt`, a key the engine uses is refused (letters `A B C D E F G H I
-  J K L N O P Q R S T V W`, digits 1 to 6, arrows, `F1`-`F4`, `F6`-`F8`, `F10`-`F12`, the camera and
+  J K L N O P Q R S T V W`, digits 1 to 9, arrows, `F1`-`F4`, `F6`-`F8`, `F10`-`F12`, the camera and
   speed keys). If a player's own key map gives a plain key to an action, the game wins on that computer.
-  With `Ctrl` or `Alt` the binding wins; arrows, `Ctrl`/`Alt` + 1 to 6, `Ctrl+End`, `Alt+F4`, `Enter`
+  With `Ctrl` or `Alt` the binding wins; arrows, `Ctrl`/`Alt` + 1 to 9, `Ctrl+End`, `Alt+F4`, `Enter`
   and `Escape` are never bindable.
 - **Limits:** 64 bindings, one action for each key, action 64 bytes, label 32 characters, 10 presses
   a second for each player. No screen lists the bindings or shows the labels yet.

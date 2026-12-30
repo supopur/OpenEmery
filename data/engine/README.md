@@ -21,6 +21,7 @@ tree (`OE_ENGINE_DATA_DIR`), and `OE_ENGINE_DATA=<dir>` names another one. Desig
 | `OpenEmery/look.toml`, `OpenEmery/Looks/*.toml` | The look of the photographic style and the colour presets ([docs/modding/look.md](../../docs/modding/look.md)), built into the program |
 | `OpenEmery/UI/Fonts/SofiaSans*.ttf`, `OFL.txt` | The font of the menus and the loading screen (D-186). SIL OFL 1.1 |
 | `OpenEmery/UI/icons.png` | The menus' icons, one white cell each. Made by `tools/ui_icons.py` from `tools/ui_icons/*.svg` |
+| `OpenEmery/UI/Hud/*` | The new in-game interface: one page with its parts (bar, minimap, messages, buying), styles and scripts; its pictures are made by `tools/hud_icons.py` (D-194, D-195) |
 | `OpenEmery/UI/Editor/*.svg` | The editor's icons and [their style](OpenEmery/UI/Editor/README.md) (D-191) |
 | `OpenEmery/Sounds/Weather/thunder_near_01.ogg` … `_03.ogg` | Thunder of a bolt closer than about 1.5 km: a sharp crack and a roll. Mono or stereo, Ogg Vorbis, 5 to 12 s |
 | `OpenEmery/Sounds/Weather/thunder_far_01.ogg` … `_03.ogg` | Thunder of a far bolt: a long low rumble without a crack, 8 to 20 s |

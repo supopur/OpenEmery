@@ -6,6 +6,7 @@
 // records events. The class is single-threaded; SimRunner (runner.hpp) runs it on
 // a thread of its own and hands snapshots to the renderer.
 
+#include "oe/model/interface.hpp"
 #include "oe/model/animation.hpp"
 #include "oe/model/look.hpp"
 #include "oe/model/compat.hpp"
@@ -148,6 +149,9 @@ struct SimSetup {
     model::JumpPadProfile jump_pad;
     model::PersonActionTimes person_actions;
     bool multiplayer = false; // session mode, even while the host is alone
+    // The mods' own parts of the new interface (`[interface]` of mod.toml): what a script's first
+    // change starts from (cmd::SetInterface).
+    model::InterfaceParts interface_parts;
     // What the original knows by name and the game's files do not say (oe/model/compat.hpp).
     model::CompatRules compat;
     int tick_rate = 20;
@@ -639,6 +643,8 @@ class Simulation {
         bool connected = false;
     };
     const std::map<std::uint32_t, PlayerEntry>& players() const { return players_; }
+    // SimSetup::interface_parts.
+    const model::InterfaceParts& default_interface_parts() const { return setup_.interface_parts; }
     // The player whose order or question scripts are answering now (none: the game's own
     // scripts, such as timers and the mission). The server sets it around those calls.
     ScriptPresentation& script_presentation() { return script_presentation_; }

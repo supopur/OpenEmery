@@ -4,6 +4,7 @@
 #include "light_tuning.hpp"
 #include "scene.hpp"
 #include "sim_view.hpp"
+#include "oe/model/interface.hpp"
 #include "oe/render/graphics_settings.hpp"
 
 #include <functional>
@@ -47,6 +48,12 @@ struct Options {
     std::string map_view;        // start: the map's own first view without --sim; top: all of it from above
     bool debug_hud = false;      // --debug-hud: start with the developer debug overlay visible
     bool debug_buttons = false;
+    std::string unit_pictures;   // --unit-pictures: draw them into this folder and stop
+    bool own_units = false;      // --own-units: with it, only the last mod's, for a bake
+    bool new_hud = false;        // --new-hud: the new interface
+    // --hud-pictures vehicles=rendered|original,people=…,services=…: over what the mod says
+    model::PictureSource hud_vehicles = model::PictureSource::Unset, hud_people = model::PictureSource::Unset,
+                         hud_services = model::PictureSource::Unset;
     bool debug_overlay = false;  // --debug-overlay: the original's frame rate and script log lines
     float ui_scale = 1;          // --ui-scale: the HUD's size on top of its even scale
     std::string debug_panel;     // --debug-panel: a panel of it open from the start

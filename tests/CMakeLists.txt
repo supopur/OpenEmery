@@ -383,7 +383,8 @@ oe_add_tests(ui
     ui/test_modern_kit.cpp
 )
 
-oe_add_tests(webui LIBS oe::webui SOURCES webui/test_page_host.cpp)
+oe_add_tests(webui LIBS oe::webui oe::ui SOURCES webui/test_page_host.cpp webui/test_hud_page.cpp
+  webui/test_hud_messages_page.cpp webui/test_hud_buy_page.cpp)
 target_compile_definitions(oe_tests_webui PRIVATE OE_ENGINE_DATA_DIR="${PROJECT_SOURCE_DIR}/data/engine"
   OE_EXAMPLES_DIR="${PROJECT_SOURCE_DIR}/examples")
 

@@ -948,8 +948,10 @@ void SimView::shortcuts(const drivers::InputFrame& input, const sim::Snapshot& l
     if (pressed(C::SpeedOne)) link_->command(sim::cmd::SetGameSpeed{1});
     if (pressed(C::SpeedTwo)) link_->command(sim::cmd::SetGameSpeed{2});
     if (pressed(C::SpeedThree)) link_->command(sim::cmd::SetGameSpeed{4});
-    for (int i = 0; i < 6; ++i) {
-        if (!pressed(static_cast<C>(static_cast<int>(C::GroupOne) + i))) continue;
+    for (int i = 0; i < sim::kGroupCount; ++i) {
+        // Key maps name 1..6 GroupOne..GroupSix and 7..9 OnKey7..OnKey9 (the original has six groups).
+        const auto control = i < 6 ? static_cast<int>(C::GroupOne) + i : static_cast<int>(C::OnKey7) + i - 6;
+        if (!pressed(static_cast<C>(control))) continue;
         if (input.is_held(drivers::Key::Ctrl) || input.is_held(drivers::Key::Cmd)) {
             link_->command(sim::cmd::SetGroup{i + 1, selected_});
         } else {
@@ -984,8 +986,7 @@ void SimView::shortcuts(const drivers::InputFrame& input, const sim::Snapshot& l
     }
     if (pressed(C::SendHome)) order(selected_, "GoHome", sim::kNoObject, {}, true);
     if (pressed(C::OnVoice) || pressed(C::Chat) || pressed(C::SaveGame) || pressed(C::LoadGame) ||
-        pressed(C::Kill) || pressed(C::OnKey7) || pressed(C::OnKey8) || pressed(C::OnKey9) ||
-        pressed(C::OnKey0)) {
+        pressed(C::Kill) || pressed(C::OnKey0)) {
         std::fprintf(stderr, "controls: this action is not implemented yet\n");
     }
 }

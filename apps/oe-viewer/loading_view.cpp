@@ -44,6 +44,8 @@ bool looks_like_vehicle(const Prototype& p) {
     return std::max(b.max.x - b.min.x, b.max.y - b.min.y) > (b.max.z - b.min.z) * 1.2f;
 }
 
+} // namespace
+
 // The vehicle as it drives. Mods hang things on it that a script shows later (a bottle in the grass,
 // cones on the road): under or beside it they would lift the ground away from the wheels.
 std::shared_ptr<const Prototype> as_driven(const std::shared_ptr<const Prototype>& p) {
@@ -66,8 +68,6 @@ std::shared_ptr<const Prototype> as_driven(const std::shared_ptr<const Prototype
     });
     return out;
 }
-
-} // namespace
 
 std::string LoadingView::choose(AssetLoader& loader, std::uint32_t pick) {
     const codec::legacy::FileReader read = [&loader](const std::string& p) { return loader.read(p); };

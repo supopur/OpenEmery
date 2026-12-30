@@ -1,0 +1,129 @@
+/* Made of cells of 56 x 47 with gaps of 4: the bar is four cells high. */
+:root {
+  --dark: #1d2326; --deep: #14181a; --cell: #2b3338; --hover: #3a444a; --empty: #22292d;
+  --ink: #f3f1ea; --soft: #b9c0c1; --accent: #f7c600; --ok: #58b077;
+  --fire: #d63a2b; --police: #2f7fd8; --medic: #f28a1e; --tec: #6a63d6;
+}
+body { color: var(--ink); font-size: 15px; line-height: 1.3; }
+section { position: absolute; bottom: 0; box-sizing: border-box; height: 208px; background-color: var(--dark); }
+button { position: relative; box-sizing: border-box; padding: 0; border-radius: 0; background-color: var(--cell);
+  color: var(--ink); display: flex; align-items: center; justify-content: center; }
+button:hover { background-color: var(--hover); }
+button:active { background-color: var(--deep); }
+button.on { background-color: var(--accent); color: var(--dark); }
+button.off { opacity: 0.4; pointer-events: none; }
+.blink { animation: 0.4s linear infinite alternate blink; }
+@keyframes blink { from { opacity: 1; } to { opacity: 0.35; } }
+
+/* The margin on the open side: else a tip is no wider than its button. */
+.tip { display: none; position: absolute; left: 0; bottom: 100%; margin: 0 -600px 4px 0; padding: 4px 9px; z-index: 9;
+  background-color: var(--ink); color: var(--dark); font-weight: bold; white-space: nowrap; pointer-events: none; }
+button:hover > .tip { display: block; }
+#info .tip { left: auto; right: 0; margin: 0 0 4px -600px; }
+
+#nav { left: 0; padding: 4px; display: flex; gap: 4px; }
+#nav > div { height: 200px; }
+
+.services { width: 116px; display: flex; flex-direction: column; gap: 4px; }
+.tight .services { width: 56px; }
+.services button { flex: 1; font-weight: bold; color: #fff; }
+/* the original's are 52 x 41 at the top left of 64 x 64; those drawn from a model are 640 x 400 */
+.services img { width: 58px; height: 58px; }
+.services.drawn img { width: 72px; height: 45px; }
+.tight .services.drawn img { width: 56px; height: 35px; }
+.tight .services button { font-size: 12px; }
+.services button.fire { background-color: var(--fire); }
+.services button.police { background-color: var(--police); }
+.services button.medic { background-color: var(--medic); }
+.services button.tec { background-color: var(--tec); }
+.services button:hover, .services button.on { background-color: var(--accent); color: var(--dark); }
+
+.middle { width: 236px; display: flex; flex-direction: column; gap: 4px; }
+.middle .groups { flex: 1; }
+.groups { display: grid; gap: 4px; grid-template-columns: repeat(3, 1fr); grid-auto-rows: 1fr; }
+.groups button { justify-content: space-between; padding: 0 8px 4px 8px; }
+.groups button.none { color: var(--soft); background-color: var(--empty); }
+.groups b { font-size: 18px; line-height: 1.1; }
+.groups.three button { padding-bottom: 3px; }
+.groups .count { color: var(--soft); font-size: 14px; }
+.groups .on .count { color: var(--dark); }
+.who { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; display: flex; }
+.who i { display: block; flex: 1; height: 4px; }
+i.fire { background-color: var(--fire); } i.police { background-color: var(--police); }
+i.medic { background-color: var(--medic); } i.tec { background-color: var(--tec); }
+
+.four { display: grid; gap: 4px; grid-template-columns: repeat(4, 1fr); grid-template-rows: 47px; }
+.four button img { width: 20px; height: 20px; }
+.four button.on { background-color: var(--ink); }
+.four button.on img { image-color: var(--dark); }
+.stat { background-color: var(--deep); display: flex; flex-direction: column; align-items: center;
+  justify-content: center; font-weight: bold; white-space: nowrap; }
+.stat.long { font-size: 12px; }
+.stat img { width: 16px; height: 16px; image-color: var(--soft); }
+.stat.red { color: #ff6a55; }
+
+/* The original's pictures: 46 x 35 pixels drawn at the top left of 64 x 64, shown whole. */
+.commands { width: 296px; display: grid; gap: 4px; grid-template-columns: repeat(5, 56px); grid-template-rows: repeat(4, 47px); }
+.cell { position: relative; background-color: var(--empty); }
+.cell button { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background-color: var(--empty); }
+/* The pictures change under a held button; the button has to stay what is clicked. */
+.picture, button img { pointer-events: none; }
+.picture { position: absolute; left: 0; top: 0; width: 100%; height: 100%; overflow: hidden; }
+.commands img { position: absolute; left: 0; top: 2px; width: 78px; height: 78px; }
+.commands .over, .commands .down { visibility: hidden; }
+.commands button:hover .over { visibility: visible; }
+.commands button:active .over { visibility: hidden; }
+.commands button:active .down { visibility: visible; }
+.commands button.held .over { visibility: hidden; }
+/* greyed by its own picture; still clickable, as in the original */
+.commands button.off { opacity: 1; pointer-events: auto; }
+.commands button.off .over, .commands button.off .down { visibility: hidden; }
+
+.tab { position: absolute; width: 56px; height: 18px; bottom: 208px; background-color: var(--dark); }
+.tab img { width: 14px; height: 14px; image-color: var(--soft); }
+.tab.low { bottom: 0; }
+#info_tab { right: 4px; }
+
+#info { right: 0; width: 424px; }
+.band { height: 51px; box-sizing: border-box; padding: 0 12px 10px 12px; display: flex; align-items: center;
+  justify-content: space-between; gap: 12px; white-space: nowrap;
+  background-color: var(--deep); }
+.band b { font-family: "Sofia Sans Condensed"; font-size: 30px; line-height: 1; flex: 0 1 auto; overflow: hidden;
+  text-overflow: ellipsis; }
+.band span { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
+.band { position: relative; overflow: hidden; }
+.band.medic { color: var(--dark); }
+.band b, .band span { position: relative; }
+.livery { position: absolute; left: 0; top: 0; width: 1120px; height: 51px; pointer-events: none; }
+
+.unit { height: 157px; box-sizing: border-box; padding: 4px; display: flex; gap: 4px; }
+.portrait { position: relative; flex: 1; overflow: hidden; background-color: var(--deep); }
+/* the original's pictures: 110 x 95 drawn at the top left of 128 x 128 */
+.portrait .big { width: 165px; height: 143px; margin: 3px auto 0 auto; overflow: hidden; }
+.portrait .big img { width: 192px; height: 192px; }
+.portrait .big.drawn { width: 171px; height: 143px; margin-top: 6px; }
+.portrait .big.drawn img { width: 171px; height: 143px; }
+.portrait .big.drawn.vehicle { width: 224px; height: 140px; }
+.portrait .big.drawn.vehicle img { width: 224px; height: 140px; }
+.portrait .kind { position: absolute; left: 6px; top: 6px; width: 30px; height: 30px; }
+.bar { position: absolute; right: 0; top: 0; bottom: 0; width: 8px; background-color: #000; }
+.bar i { display: block; position: absolute; left: 0; right: 0; bottom: 0; background-color: var(--ok); }
+.bar.low i { background-color: var(--fire); }
+.patient { position: relative; width: 116px; background-color: var(--deep); display: flex; flex-direction: column;
+  align-items: center; justify-content: center; gap: 6px; padding: 0 12px 0 4px; box-sizing: border-box;
+  text-align: center; font-weight: bold; }
+.patient img { width: 32px; height: 32px; }
+.patient.dying .bar { animation: 0.4s linear infinite alternate blink; }
+
+.seats { display: grid; gap: 4px; grid-auto-flow: column; grid-template-rows: repeat(3, 47px); grid-auto-columns: 56px; }
+.seats button { background-color: var(--cell); }
+.seats .picture img, .types .picture img { position: absolute; left: 2px; top: 1px; width: 93px; height: 46px; }
+.picture.drawn img, .seats .picture.drawn img, .types .picture.drawn img { left: 0; top: 0; width: 56px; height: 47px; }
+.types .picture.drawn.vehicle img { top: 6px; height: 35px; }
+.seats u { position: absolute; left: 0; bottom: 0; height: 4px; background-color: var(--ok); text-decoration: none; }
+.seats u.low { background-color: var(--fire); }
+
+.types { height: 157px; box-sizing: border-box; padding: 4px; display: grid; gap: 4px;
+  grid-template-columns: repeat(auto-fill, 55px); grid-auto-rows: 47px; overflow: auto; align-content: start; }
+.types b { position: absolute; right: 0; bottom: 0; padding: 0 4px; background-color: var(--dark); font-size: 16px;
+  line-height: 1.2; }

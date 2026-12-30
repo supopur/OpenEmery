@@ -172,7 +172,7 @@ SdlGpuRenderer::~SdlGpuRenderer() {
         }
         release_core_pipelines();
         if (particle_pipeline_) SDL_ReleaseGPUGraphicsPipeline(device_, particle_pipeline_);
-        for (auto* s : {detail_sampler_, detail_tile_sampler_, sampler_, tile_sampler_, frame_sampler_, shadow_wrap_, shadow_clamp_, clamp_linear_, weather_wrap_}) {
+        for (auto* s : {detail_sampler_, detail_tile_sampler_, sampler_, tile_sampler_, frame_sampler_, shadow_wrap_, shadow_clamp_, clamp_linear_, ui_sampler_, weather_wrap_}) {
             if (s) {
                 SDL_ReleaseGPUSampler(device_, s);
             }
@@ -328,10 +328,13 @@ Result<void> SdlGpuRenderer::init(const RendererConfig& config) {
     SDL_GPUSamplerCreateInfo li = fi;
     li.min_filter = li.mag_filter = SDL_GPU_FILTER_LINEAR;
     clamp_linear_ = SDL_CreateGPUSampler(device_, &li);
+    li.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_LINEAR; // pictures of the interface drawn smaller than they are
+    li.max_lod = 1000;
+    ui_sampler_ = SDL_CreateGPUSampler(device_, &li);
     SDL_GPUSamplerCreateInfo wi = li;
     wi.address_mode_u = wi.address_mode_v = wi.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_REPEAT;
     weather_wrap_ = SDL_CreateGPUSampler(device_, &wi);
-    if (!sampler_ || !tile_sampler_ || !frame_sampler_ || !shadow_wrap_ || !shadow_clamp_ || !clamp_linear_ || !weather_wrap_) {
+    if (!sampler_ || !tile_sampler_ || !frame_sampler_ || !shadow_wrap_ || !shadow_clamp_ || !clamp_linear_ || !ui_sampler_ || !weather_wrap_) {
         return make_error(sdl_error("SDL_CreateGPUSampler"));
     }
     if (auto r = gpu_bloom_.create(device_, clamp_linear_); !r) {
@@ -570,7 +573,7 @@ void SdlGpuRenderer::record_ui(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cm
         }
         SDL_GPUTexture* tex =
             b.texture < textures_.size() && textures_[b.texture] ? textures_[b.texture] : textures_[0];
-        const SDL_GPUTextureSamplerBinding tsb{tex, b.repeat ? sampler_ : clamp_linear_};
+        const SDL_GPUTextureSamplerBinding tsb{tex, b.repeat ? sampler_ : ui_sampler_};
         SDL_BindGPUFragmentSamplers(pass, 0, &tsb, 1);
         SDL_DrawGPUIndexedPrimitives(pass, b.index_count, 1, b.first_index, 0, 0);
         ++stats_.ui_draws;

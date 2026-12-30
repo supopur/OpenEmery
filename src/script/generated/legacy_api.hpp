@@ -118,6 +118,7 @@ enum SignalStep { GREEN = 0, YELLOW = 1, RED = 2 };
 }
 namespace OEUI {
 enum Anchor { TOP_LEFT = 0, TOP = 1, TOP_RIGHT = 2, LEFT = 3, CENTER = 4, RIGHT = 5, BOTTOM_LEFT = 6, BOTTOM = 7, BOTTOM_RIGHT = 8, FULLSCREEN = 9, COMMAND_BAR = 10, INFO_BAR = 11 };
+enum Part { PART_FIRE = 0, PART_POLICE = 1, PART_AMBULANCE = 2, PART_TECHNICAL = 3, PART_SPEED = 4, PART_STATS = 5, PART_COMMANDS = 6, PART_UNIT = 7, PART_MINIMAP = 8, PART_MINIMAP_BUTTONS = 9, PART_MESSAGES = 10 };
 }
 
 extern const Vector NULLVECTOR;
@@ -2295,6 +2296,10 @@ float GetValue(int);
 void Destroy(int);
 void DestroyAll();
 int GetPlayer();
+void ShowPart(int, bool, int = 0);
+bool IsPartShown(int, int = 0);
+void SetGroupCount(int, int = 0);
+void ResetParts(int = 0);
 void ShowSupervisor(const char*, float = -1.0f);
 bool IsVisible(int);
 bool IsEnabled(int);

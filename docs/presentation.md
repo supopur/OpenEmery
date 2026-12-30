@@ -1804,8 +1804,55 @@ the original plays them from the engine at a mission's end) and the other videos
 
 Options: `--no-hud`, `--select <object name>` (select a unit at start, e.g. for
 screenshots), `--hud-open fire|police|ambulance|technical|messages|callouts` (`callouts`: the messages panel on
-its first tab, the calls), `--ui-scale <x>`, `--debug-overlay`. Cost: about 0.1 ms CPU per frame, 62 draws
+its first tab, the calls), `--ui-scale <x>`, `--new-hud` ("New interface" below), `--debug-overlay`. Cost: about 0.1 ms CPU per frame, 62 draws
 ([performance.md](performance.md)).
+
+### New interface
+
+The new in-game interface (D-194, D-195) is on by default in `oe-game`; `oe-viewer` shows it with `--new-hud`. It is one page of the
+engine, `data/engine/OpenEmery/UI/Hud/bar.html`, which includes `minimap.html`, `messages.html` and `buy.html`
+(`<!--include x.html-->`). A mod replaces its files by files at the same path. The original's supervisor window, subtitles and
+the panels of scripts (`OEUI`) stay as they are and are drawn under the page where they overlap it.
+
+- `HudView` fills one `HudData` for both interfaces. Four classes in `src/ui` write the page's rows and turn its clicks into
+  `HudEvents`: `HudPage` (bar), `HudMinimap`, `HudMessagesPage`, `HudBuyPage`. Clicks take effect in the same frame.
+- **Left:** the services, up to nine groups (count, and a stripe for each service in it; Ctrl + click sets a group), speed, money, time,
+  injured, score or countdown, and the 20 commands. Old command pictures are shown whole, in their own four states.
+- **Right:** the unit's name on the livery of its service, what a click on the world would do, picture, health and seats, or its patient.
+  Several units: one button per type with its count; a click keeps only that type selected. Nothing selected: no right half.
+- **Minimap:** the panel takes the shape of the map. The engine draws the map, its symbols and the view lines into an opening of the
+  page, so hundreds of units cost no page elements. Three cameras and four layers below it.
+- **Messages:** closed to a tab at the top. The dispatcher's line stands still for 5 s and longer for long texts, and does not scroll.
+- **Buying:** the list of a service, the unit's window (figures, crew, equipment, number, the two send buttons, buy and sell) and its
+  description, with the functions of the original's.
+- In a narrow window the services get half as wide; below 1028 CSS pixels the page gets smaller, so both halves always fit.
+- **Parts, colours, pictures** come from the mod's [`mod.toml`](formats/native-mod.md); scripts show and hide parts with
+  `OEUI::ShowPart`, which wins over the file. The layout closes the gaps.
+- **Not there yet:** new command icons (told apart by file name), choosing a livery in the editor, translated words (Fire, Pause and
+  so on are English).
+
+**Unit pictures.** Vehicles, people and the service buttons show pictures drawn from the 3D models; commands have no model and
+keep the original's icons. `apps/oe-viewer/unit_pictures.cpp` draws them: vehicles whole at 640 x 400, people from the chest up at 320 x 268,
+animals and stretcher teams whole. In this order: `picture.png` in the unit's folder, `OpenEmery/Units/<prototype>.png` (what a
+[bake](modding/packaging.md) adds), a picture this computer drew before. What is missing is drawn once by a second process while the
+game runs; until it arrives the place is empty. Base game: 78 pictures in 3 s, BFERF: 289 in 11 s, 10 to 15 s while its map is played (Apple M4).
+`oe-viewer --unit-pictures <folder> <game> [mods]` draws them all. `--hud-pictures vehicles=original,people=rendered,services=original` and the
+settings of `oe-game` choose the source of each kind.
+Own files of a mod: `OpenEmery/Units/service_<fire|police|ambulance|technical>.png` for a service button,
+`OpenEmery/Units/<prototype>_livery.png` for the stripes behind one unit's name, `OpenEmery/UI/Hud/livery_*.png` for those of a service.
+
+Cost, Apple M4, Release, `oe_tests_webui --no-skip --test-case="hud page: cost*"`, mean of all work in a frame:
+
+| | Time |
+|---|---|
+| 200 units selected, nothing changes | 0.06 ms |
+| the money changes every frame | 0.42 ms |
+| everything changes every frame | 0.51 ms |
+| another selection every frame | 0.69 ms |
+| loading the page, once | 6 to 7 ms |
+
+In the game (base game free play, one vehicle selected, 1920 x 1080) it was 0.11 ms, and 10 ms in the slowest frame.
+Icons and liveries: `tools/hud_icons.py`.
 
 ### Target highlight
 

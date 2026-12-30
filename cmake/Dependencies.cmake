@@ -323,9 +323,13 @@ set(RMLUI_COMPILER_OPTIONS OFF CACHE BOOL "" FORCE)
 FetchContent_Declare(RmlUi
   URL https://github.com/mikke89/RmlUi/archive/refs/tags/6.3.tar.gz
   URL_HASH SHA256=d977298bb6147610e5984d5db85ddf284020d655a8713913f6982074f1dbdede
-  PATCH_COMMAND ${CMAKE_COMMAND} -P ${CMAKE_CURRENT_LIST_DIR}/PatchRmlUi.cmake
+  PATCH_COMMAND ${CMAKE_COMMAND} -DREVISION=2 -P ${CMAKE_CURRENT_LIST_DIR}/PatchRmlUi.cmake
   SYSTEM)
 FetchContent_MakeAvailable(RmlUi)
+# CSS grid, our addition (D-193). Part of RmlUi's library, whose own files call it.
+target_sources(rmlui_core PRIVATE "${PROJECT_SOURCE_DIR}/src/webui/rmlui/GridFormattingContext.cpp")
+target_include_directories(rmlui_core PRIVATE "${PROJECT_SOURCE_DIR}/src/webui/rmlui"
+  "${rmlui_SOURCE_DIR}/Source/Core/Layout" "${rmlui_SOURCE_DIR}/Include")
 
 # LunaSVG with its PlutoVG (MIT): oe-editor's icons, which are SVG files (D-191). It reads the <style>
 # classes that Illustrator writes.

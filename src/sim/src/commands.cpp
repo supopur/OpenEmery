@@ -829,6 +829,9 @@ template <class A> void fields(A& a, cmd::SetUiAction& c) {
 template <class A> void fields(A& a, cmd::SendUiNote& c) {
     a(c.document, c.player, c.request, c.ok, c.name, c.text, c.value);
 }
+template <class A> void fields(A& a, cmd::SetInterface& c) {
+    a(c.player, c.part, c.shown, c.groups, c.reset);
+}
 template <class A> void fields(A& a, cmd::UiAction& c) {
     a(c.document, c.request, c.name, c.arguments);
 }
@@ -2171,6 +2174,12 @@ std::string describe(const Command& command) {
         }
         std::string operator()(const cmd::StopEffect& c) const {
             return "StopEffect " + std::to_string(c.effect) + " on " + id_text(c.object);
+        }
+        std::string operator()(const cmd::SetInterface& c) const {
+            return "SetInterface player " + std::to_string(c.player.value) +
+                   (c.reset ? std::string(" reset")
+                            : " part " + std::to_string(c.part) + (c.shown ? " shown" : " hidden") + " groups " +
+                                  std::to_string(c.groups));
         }
         std::string operator()(const cmd::FreeEnclosedPerson& c) const {
             return "FreeEnclosedPerson " + id_text(c.vehicle);

@@ -2,6 +2,8 @@
 
 #include "engine_data.hpp"
 
+#include "oe/codec/image/image.hpp"
+
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -16,6 +18,49 @@ namespace {
 std::vector<std::uint8_t> read_font(const char* name) {
     std::ifstream in(engine_data_dir() / "OpenEmery/UI/Fonts" / name, std::ios::binary);
     return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+// A file of the engine's interface, which a mod replaces by one of the same path; empty if there is none.
+std::vector<std::uint8_t> engine_file(const std::string& path) {
+    if (!path.starts_with("OpenEmery/UI/") || path.find("..") != std::string::npos) {
+        return {};
+    }
+    std::ifstream in(engine_data_dir() / std::filesystem::path(std::u8string(path.begin(), path.end())),
+                     std::ios::binary);
+    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+std::optional<model::Image> engine_picture(const std::string& path) {
+    const auto data = engine_file(path);
+    if (data.empty()) {
+        return std::nullopt;
+    }
+    auto picture = codec::image::read_image(data);
+    return picture ? std::optional(std::move(*picture)) : std::nullopt;
+}
+
+// "unit:<name>" of ui::HudData, or empty.
+std::string_view unit_name(std::string_view path) {
+    const std::size_t at = path.rfind("unit:");
+    const std::string_view name = at == std::string_view::npos ? std::string_view() : path.substr(at + 5);
+    return name.find_first_of("/\\:") == std::string_view::npos && name.find("..") == std::string_view::npos
+               ? name
+               : std::string_view();
+}
+
+// The original's big pictures fill 110 x 95 of 128 x 128: just that, in the middle of a picture shaped as those
+// drawn from models (640 x 400, people 320 x 268).
+model::Image cut_portrait(const model::Image& from, bool vehicle) {
+    const std::uint32_t w = std::max(1u, from.width * 110 / 128), h = std::max(1u, from.height * 95 / 128);
+    model::Image out;
+    out.height = h;
+    out.width = std::max(w, vehicle ? h * 640 / 400 : h * 320 / 268);
+    out.rgba.assign(std::size_t{out.width} * h * 4, 0);
+    const std::size_t left = (out.width - w) / 2;
+    for (std::size_t y = 0; y < h; ++y) {
+        const auto row = from.rgba.begin() + static_cast<std::ptrdiff_t>(y * from.width * 4);
+        std::copy_n(row, w * 4, out.rgba.begin() + static_cast<std::ptrdiff_t>((y * out.width + left) * 4));
+    }
+    return out;
 }
 
 bool verbose() {
@@ -114,16 +159,52 @@ void PageView::draw(render::UiDrawList& list) {
     }
 }
 
+// The panels of the interface are files of their own: "<!--include minimap.html-->" in one of its pages.
+std::optional<std::string> PageView::read(const std::string& path) {
+    std::optional<std::string> text;
+    if (const auto bytes = loader_.read("mod:" + path)) {
+        text.emplace(bytes->begin(), bytes->end());
+    } else if (const auto own = engine_file(path); !own.empty()) {
+        text.emplace(own.begin(), own.end());
+    }
+    constexpr std::string_view kFolder = "OpenEmery/UI/Hud/", kStart = "<!--include ", kEnd = "-->";
+    if (!text || !path.starts_with(kFolder)) {
+        return text;
+    }
+    if (path.ends_with("/bar.css")) {
+        *text += style_;
+    } else if (path.ends_with("/bar.html")) {
+        for (std::size_t at = 0; (at = text->find(kStart, at)) != std::string::npos;) {
+            const std::size_t name = at + kStart.size(), end = text->find(kEnd, name);
+            if (end == std::string::npos) {
+                break;
+            }
+            const std::string part = read(std::string(kFolder) + text->substr(name, end - name)).value_or("");
+            text->replace(at, end + kEnd.size() - at, part);
+            at += part.size();
+        }
+    }
+    return text;
+}
+
 void PageView::open() {
     webui::PageServices services;
-    services.read = [this](const std::string& path) -> std::optional<std::string> {
-        const auto bytes = loader_.read("mod:" + path);
-        return bytes ? std::optional(std::string(bytes->begin(), bytes->end())) : std::nullopt;
-    };
+    services.read = [this](const std::string& path) { return read(path); };
     services.picture = [this](const std::string& path) -> std::optional<model::Image> {
+        if (const std::string_view name = unit_name(path); !name.empty()) {
+            std::ifstream in(units_ / std::filesystem::path(std::u8string(name.begin(), name.end())), std::ios::binary);
+            const std::vector<std::uint8_t> data{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+            auto image = codec::image::read_image(data);
+            return image ? std::optional(std::move(*image)) : std::nullopt;
+        }
+        if (const std::size_t old = path.find("old:"); old != std::string::npos && path.size() > old + 6) {
+            const auto t = loader_.texture(path.substr(old + 6));
+            const model::Image from = t && t->ok() ? (t->image ? *t->image : t->picture()) : model::Image();
+            return from.valid() ? std::optional(cut_portrait(from, path[old + 4] == 'v')) : std::nullopt;
+        }
         const auto t = loader_.texture("mod:" + path);
         if (!t || !t->ok()) {
-            return std::nullopt;
+            return engine_picture(path);
         }
         model::Image image = t->image ? *t->image : t->picture();
         return image.valid() ? std::optional(std::move(image)) : std::nullopt;
@@ -153,9 +234,20 @@ void PageView::open() {
     host_ = std::make_unique<webui::PageHost>(std::move(services), std::move(fonts));
 }
 
+void PageView::set_own(const std::string& path, const std::vector<model::UiRow>& rows, bool visible) {
+    if (!host_) {
+        if (!visible) {
+            return;
+        }
+        open();
+    }
+    host_->set_own_page(path, rows, visible);
+}
+
 void PageView::frame(const std::shared_ptr<const model::ScriptUiView>& view, const drivers::InputFrame& input,
                      bool enabled, float width, float height, float scale, std::vector<std::string> keys,
                      GameLink* game) {
+    own_actions_.clear();
     if (!host_) {
         if (!view || std::none_of(view->widgets.begin(), view->widgets.end(), [](const model::Widget& w) {
                 return w.kind == model::WidgetKind::Document;
@@ -188,7 +280,9 @@ void PageView::frame(const std::shared_ptr<const model::ScriptUiView>& view, con
         }
     }
     for (webui::PageAction& a : actions_) {
-        if (game) {
+        if (a.document == webui::PageHost::kOwnPage) {
+            own_actions_.push_back(std::move(a));
+        } else if (game) {
             game->command(sim::cmd::UiAction{a.document, a.request, std::move(a.name), std::move(a.arguments)});
         }
     }

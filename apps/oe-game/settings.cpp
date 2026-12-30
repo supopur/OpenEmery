@@ -44,6 +44,36 @@ void preferences(codec::native::Table& table, Preferences& p, bool load) {
     toggle("blue_lights_full_response", p.blue_lights_full_response);
     toggle("squad_always_run", p.squad_always_run);
     toggle("hud", p.hud);
+    toggle("new_interface", p.new_interface);
+    auto pictures = [&](const char* key, model::PictureSource& source) {
+        if (load) {
+            const std::string word = table.get_string(key);
+            source = word == "rendered"   ? model::PictureSource::Rendered
+                     : word == "original" ? model::PictureSource::Original
+                                          : model::PictureSource::Unset;
+        } else if (source != model::PictureSource::Unset) {
+            table.set(key, source == model::PictureSource::Rendered ? "rendered" : "original");
+        }
+    };
+    pictures("vehicle_pictures", p.vehicle_pictures);
+    pictures("people_pictures", p.people_pictures);
+    pictures("service_pictures", p.service_pictures);
+    if (load) {
+        if (const auto* v = table.find("mod_interface")) {
+            if (const auto* choices = std::get_if<codec::native::Table>(&v->data)) {
+                for (const auto& [key, value] : choices->entries) {
+                    const auto* word = std::get_if<std::string>(&value.data);
+                    if (word && (*word == "new" || *word == "legacy"))
+                        p.mod_interface[key] = *word == "new";
+                }
+            }
+        }
+    } else if (!p.mod_interface.empty()) {
+        codec::native::Table choices;
+        for (const auto& [key, is_new] : p.mod_interface)
+            choices.set(key, is_new ? "new" : "legacy");
+        table.set("mod_interface", std::move(choices));
+    }
     slider("ui_scale", p.scale, 0.5f, 2);
     slider("master", p.master);
     slider("doppler", p.doppler, 0, 2);
@@ -181,6 +211,33 @@ void mod_settings(Screen& ui, Preferences& p) {
 }
 } // namespace
 
+std::string Game::mod_key(std::size_t index) const {
+    if (index == 0 || index >= mods.size())
+        return {};
+    const Mod& mod = mods[index];
+    return mod.info.id.empty() ? utf8(mod.path.filename()) : mod.info.id;
+}
+
+bool Game::uses_new_interface(const Preferences& p) const {
+    if (const std::string key = mod_key(active); !key.empty()) {
+        if (const auto chosen = p.mod_interface.find(key); chosen != p.mod_interface.end())
+            return chosen->second;
+        const auto use = mods[active].info.game_interface.use;
+        if (use != model::InterfaceKind::Unset)
+            return use == model::InterfaceKind::New;
+    }
+    return p.new_interface;
+}
+
+bool Game::asks_interface() const {
+    if (show_interface_question)
+        return true;
+    const std::string key = mod_key(active);
+    return !key.empty() && mod_replaces_panels && prefs.new_interface &&
+           mods[active].info.game_interface.use == model::InterfaceKind::Unset &&
+           !prefs.mod_interface.contains(key);
+}
+
 void Game::load_preferences() {
     if (auto dir = drivers::preferences_folder("graphics")) {
         graphics_file = path_of(*dir) / "graphics.toml";
@@ -285,6 +342,8 @@ void Menu::settings() {
             p.vsync = !p.vsync;
         if (option_stepper("hud", "Game Interface", p.hud ? "On" : "Off") != 0)
             p.hud = !p.hud;
+        if (option_stepper("new_interface", "In-game interface", p.new_interface ? "New" : "Legacy") != 0)
+            p.new_interface = !p.new_interface;
         option_slider("hud_scale", "Interface Scale", p.scale, 0.5f, 2.0f, "%.2fx");
         if (option_stepper("fire_rules", "Fire Simulation", p.original_fire ? "Original" : "Realistic",
                            true, "The host chooses fire rules and effects for everyone in multiplayer.") != 0)

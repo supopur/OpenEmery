@@ -38,6 +38,65 @@ TEST_CASE("mod info: dynamic, one text for a list, and mistakes that are left ou
     CHECK_FALSE(native::read_mod_info("schema = \n").ok());
 }
 
+TEST_CASE("mod info: the interface options read back as written") {
+    using model::InterfacePart;
+    model::ModInfo info{"kh", "KH", "1.0.0", "me", ""};
+    CHECK(native::write_mod_info(info).find("interface") == std::string::npos);
+    auto& options = info.game_interface;
+    options.use = model::InterfaceKind::Legacy;
+    options.parts.show(InterfacePart::Police, false);
+    options.parts.show(InterfacePart::Technical, false);
+    options.parts.show(InterfacePart::Stats, false);
+    options.parts.groups = 3;
+    options.colors[static_cast<std::size_t>(model::InterfaceColor::Accent)] = 0x00c600u;
+    options.vehicles = model::PictureSource::Original;
+    options.services = model::PictureSource::Rendered;
+    const std::string text = native::write_mod_info(info);
+    CHECK(text.find("#00c600") != std::string::npos);
+    CHECK(text.find("speed") == std::string::npos); // defaults are not written
+    std::vector<std::string> warnings;
+    const auto back = native::read_mod_info(text, nullptr, &warnings);
+    REQUIRE(back.ok());
+    CHECK(*back == info);
+    CHECK(warnings.empty());
+    CHECK(native::write_mod_info(*back) == text);
+
+    options.parts = {};
+    for (const auto service :
+         {InterfacePart::Fire, InterfacePart::Police, InterfacePart::Ambulance, InterfacePart::Technical}) {
+        options.parts.show(service, false);
+    }
+    const auto none = native::read_mod_info(native::write_mod_info(info));
+    REQUIRE(none.ok());
+    CHECK(*none == info);
+}
+
+TEST_CASE("mod info: interface mistakes are reported and left out") {
+    std::vector<std::string> warnings;
+    const auto info = native::read_mod_info("schema = 1\nkind = \"mod\"\n"
+                                            "[interface]\nuse = \"old\"\nsize = 2\n"
+                                            "[interface.show]\nservices = [\"army\"]\ngroups = 10\n"
+                                            "speed = 1\nradio = true\n"
+                                            "[interface.colors]\npanel = \"#12345\"\nwell = \"#12345g\"\n"
+                                            "sky = \"#000000\"\ntext = \"#AbCdEf\"\n"
+                                            "[interface.pictures]\npeople = \"drawn\"\n",
+                                            nullptr, &warnings);
+    REQUIRE(info.ok());
+    model::InterfaceOptions expected;
+    expected.colors[static_cast<std::size_t>(model::InterfaceColor::Text)] = 0xabcdefu;
+    CHECK(info->game_interface == expected);
+    CHECK(warnings.size() == 10);
+}
+
+TEST_CASE("mod info: which files replace the original's panels") {
+    CHECK(native::is_panel_file("UI/Game/InfoBar/infobar.xml"));
+    CHECK(native::is_panel_file("ui\\game\\RADAR\\map.dds"));
+    CHECK(native::is_panel_file("UI/Game/Supervisor/a/b.dds"));
+    CHECK_FALSE(native::is_panel_file("UI/Game/MainMenu/mainmenu.xml"));
+    CHECK_FALSE(native::is_panel_file("UI/Game/InfoBar2/a.dds"));
+    CHECK_FALSE(native::is_panel_file("UI/Game/InfoBar"));
+}
+
 TEST_CASE("mod info: a legacy mod is ported, and fills what its mod.toml leaves out") {
     model::ModInfo legacy;
     legacy.name = "BFERF v1.0.2 Final";

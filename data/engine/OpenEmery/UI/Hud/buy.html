@@ -1,0 +1,102 @@
+<!-- The buy menu, a fragment for the body of the page; data is written by src/ui/src/hud_buy_page.cpp. -->
+<div id="buy_list" data-if="data.buy_open" data-class-still="data.buy_off">
+  <div class="buyhead" data-class-fire="data.buy_band == 'fire'" data-class-police="data.buy_band == 'police'" data-class-medic="data.buy_band == 'medic'" data-class-tec="data.buy_band == 'tec'">
+    <b>{{data.buy_heading}}</b><button class="buyx" data-event-click="buyclose()"><span>X</span></button>
+  </div>
+  <div class="buyrows">
+    <button data-for="u : data.buyunits" data-class-on="u.on" data-class-blink="u.blink"
+            data-event-click="buyselect(u.id)">
+      <span class="buythumb"><img data-if="u.picture" data-attr-src="u.picture"></span>
+      <span class="buywho"><b>{{u.name}}</b><span>{{u.price}}</span></span>
+      <span class="buyowned" data-if="u.owned">
+        <span data-if="data.buy_fleet">Owned {{u.owned}}</span><span data-if="data.buy_fleet">Free {{u.free}}</span>
+        <span data-if="!data.buy_fleet">Max {{u.owned}}</span>
+      </span>
+    </button>
+  </div>
+</div>
+
+<div id="buy_detail" data-if="data.buy_detail" data-class-still="data.buy_off">
+  <div class="buyhead" data-class-fire="data.buy_band == 'fire'" data-class-police="data.buy_band == 'police'" data-class-medic="data.buy_band == 'medic'" data-class-tec="data.buy_band == 'tec'">
+    <b>{{data.buy_name}}</b><button class="buyabout" data-event-click="buyabout()"><span>Info</span></button><button class="buyx"
+      data-event-click="buyback()"><span>X</span></button>
+  </div>
+  <div class="buytop">
+    <button class="buybig" data-event-click="buypicture()"><img data-if="data.buy_picture"
+      data-attr-src="data.buy_picture"></button>
+    <div class="buyfigures">
+      <div class="buyfigure"><span>Cost</span><b>{{data.buy_cost}}</b></div>
+      <div class="buyfigure"><span data-if="data.buy_fleet">Deployed</span><span data-if="!data.buy_fleet">In play</span><b>{{data.buy_deployed}}</b></div>
+      <div class="buyfigure" data-if="data.buy_fleet"><span>Free spaces</span><b>{{data.buy_parking}}</b></div>
+      <div class="buyfigure"><span>Budget</span><b>{{data.buy_budget}}</b></div>
+      <div class="buyfigure" data-class-short="data.buy_short"><span>Remaining</span><b data-class-blink="data.buy_short">{{data.buy_remaining}}</b></div>
+      <div class="buytrade" data-if="data.buy_trade">
+        <button data-class-off="!data.buy_can_buy" data-event-click="buytrade(1)"><span>Buy</span><span
+          class="tip">{{data.buy_buy_tip}}</span></button>
+        <button data-class-off="!data.buy_can_sell" data-event-click="buytrade(0)"><span>Sell</span><span
+          class="tip">{{data.buy_sell_tip}}</span></button>
+      </div>
+    </div>
+  </div>
+  <div class="buyline"><span class="buylabel">Seats</span>
+    <div class="buycells">
+      <div class="buyseat" data-for="s : data.buyseats">
+        <button data-if="s.used" data-event-click="buyseat(s.id)" data-event-mousedown="buyseatinfo(s.id, ev.button)">
+          <img data-if="s.picture" data-attr-src="s.picture"><span class="buyshort" data-if="!s.picture">{{s.name}}</span>
+          <span class="tip">{{s.name}}<br/>{{s.tip}}</span>
+        </button>
+      </div>
+    </div>
+  </div>
+  <div class="buyline"><span class="buylabel">Personnel</span>
+    <div class="buycells">
+      <button data-for="p : data.buypeople" data-class-blink="p.blink" data-event-click="buyperson(p.id)"
+              data-event-mousedown="buypersoninfo(p.id, ev.button)">
+        <img data-if="p.picture" data-attr-src="p.picture"><span class="buyshort" data-if="!p.picture">{{p.name}}</span>
+        <span class="tip">{{p.name}}<br/>{{p.tip}}</span>
+      </button>
+    </div>
+  </div>
+  <div class="buyline" data-if="data.buygear.length"><span class="buylabel">Equipment</span>
+    <div class="buycells">
+      <button class="buygear" data-for="e : data.buygear">
+        <div><img data-attr-src="e.picture"></div><span class="tip">{{e.name}}</span>
+      </button>
+    </div>
+  </div>
+  <div class="buysend">
+    <span class="buylabel">Number</span>
+    <button class="buystep" data-class-off="!data.buy_can_less" data-event-click="buyless()"><span>-</span></button>
+    <b>{{data.buy_count}}</b>
+    <button class="buystep" data-class-off="!data.buy_can_more" data-event-click="buymore()"><span>+</span></button>
+    <button class="buygo" data-class-off="!data.buy_can_send" data-class-blink="data.buy_send_blink"
+            data-event-click="buysend(0)"><span>To meeting point</span></button>
+    <button class="buygo" data-class-off="!data.buy_can_send" data-class-blink="data.buy_target_blink"
+            data-event-click="buysend(1)"><span>To target</span></button>
+  </div>
+</div>
+
+<div id="buy_about" data-if="data.buy_about" data-class-still="data.buy_off">
+  <div class="buyhead"><b>{{data.buy_about_name}}</b><button class="buyx" data-event-click="buyabout()"><span>X</span></button></div>
+  <div class="buyface" data-if="data.buy_about_picture" data-class-person="data.buy_about_person"><img
+    data-attr-src="data.buy_about_picture"></div>
+  <div class="buyfigure"><span>Cost</span><b>{{data.buy_about_cost}}</b></div>
+  <div class="buyfigure" data-if="data.buy_about_count"><span>Deployed</span><b>{{data.buy_about_count}}</b></div>
+  <div class="buytext"><span data-for="t : data.buytext" data-class-c1="t.colour == 1" data-class-c2="t.colour == 2"
+    data-class-c3="t.colour == 3">{{t.text}}</span></div>
+</div>
+
+<div id="buy_shade" data-if="data.buy_dialog">
+  <div id="buy_dialog">
+    <b>{{data.buy_dialog_title}}</b>
+    <h3>{{data.buy_name}}</h3>
+    <div class="buyfigure"><span>Free spaces</span><b>{{data.buy_dialog_spaces}}</b></div>
+    <div class="buyfigure"><span>{{data.buy_dialog_price_label}}</span><b>{{data.buy_dialog_price}}</b></div>
+    <div class="buyfigure"><span>{{data.buy_dialog_budget_label}}</span><b>{{data.buy_budget}}</b></div>
+    <p>{{data.buy_dialog_message}}</p>
+    <div class="buytrade">
+      <button data-class-off="!data.buy_dialog_can" data-event-click="buyok()"><span>{{data.buy_dialog_ok}}</span></button>
+      <button data-event-click="buycancel()"><span>{{data.buy_dialog_cancel}}</span></button>
+    </div>
+  </div>
+</div>

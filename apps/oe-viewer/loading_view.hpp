@@ -10,6 +10,9 @@
 
 namespace oe::viewer {
 
+// The vehicle as it drives: without what mods hang on it for scripts to show later.
+std::shared_ptr<const Prototype> as_driven(const std::shared_ptr<const Prototype>& p);
+
 class LoadingView {
   public:
     // A vehicle with emergency lights, another one each time (`pick`); empty: the game has none.

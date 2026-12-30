@@ -31,6 +31,10 @@ struct ModBakeOptions {
     // players need not; bake only. Stops when `keep_going` says false. Empty: no pictures.
     std::function<Result<Bytes>(const model::MapPicture& picture, const std::function<bool()>& keep_going)>
         draw_map;
+    // Draws the units the mod brings for the game's interface (oe::drivers::draw_unit_pictures): file name and
+    // PNG. Bake only; empty: players' games draw them.
+    std::function<Result<std::vector<std::pair<std::string, Bytes>>>(const std::function<bool()>& keep_going)>
+        draw_units;
 };
 
 struct ReportedFile {

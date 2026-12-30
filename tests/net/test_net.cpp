@@ -321,6 +321,8 @@ TEST_CASE("net: a state arrives whole and then as its changes") {
     const SharedState first = sample();
     sim::Snapshot player;
     player.groups[0] = {sim::ObjectId{3}};
+    player.groups[8] = {sim::ObjectId{4}};
+    player.interface_parts = model::InterfaceParts{0x0405, 7};
     player.selected = {sim::ObjectId{9}};
     player.messages.push_back({1, sim::MessageKind::Ticker, {}, "hello", -1, {1, 1, 1}});
     sim::NavigatorState navigator;
@@ -347,6 +349,7 @@ TEST_CASE("net: a state arrives whole and then as its changes") {
     CHECK(client.snapshot.selected == player.selected);
     CHECK(client.snapshot.groups == player.groups);
     CHECK(client.snapshot.messages == player.messages);
+    CHECK(client.snapshot.interface_parts == player.interface_parts);
     CHECK(client_navigator == navigator);
     CHECK(client.snapshot.objects[1].rotation == first.snapshot.objects[1].rotation);
     CHECK(changed.size() == 2);
@@ -386,6 +389,7 @@ TEST_CASE("net: a state arrives whole and then as its changes") {
     CHECK(client.snapshot.objects[0].vehicle_type == 24);
     CHECK(client.snapshot.objects[0].pose == second.snapshot.objects[0].pose); // ObjectState::pose
     CHECK(client.snapshot.selected == player.selected); // unchanged, not sent again
+    CHECK(client.snapshot.interface_parts == player.interface_parts);
     CHECK(changed == std::vector<sim::ObjectId>{sim::ObjectId{12}});
 
     // A join replaces whatever was there.

@@ -808,7 +808,11 @@ Result<void> load_prototype_view(AssetLoader& loader, GpuAssets& gpu, drivers::R
         }
     }
     view_daylight(loader, view, scene);
-    add_ground(renderer, scene, bounds);
+    if (view.ground) {
+        add_ground(renderer, scene, bounds);
+    } else {
+        scene.shadow_bounds = bounds;
+    }
     scene.world_bounds = bounds;
     frame_bounds(scene, bounds);
     scene.apply_view_options(view);

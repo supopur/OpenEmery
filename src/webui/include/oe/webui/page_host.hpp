@@ -72,13 +72,19 @@ class PageHost {
     PageHost& operator=(const PageHost&) = delete;
     bool ok() const;
 
+    // A page of the program itself: shown under the mods' pages, with `rows` as its data. Its actions come out
+    // of update() with the document number kOwnPage. Call it before update(); costs little when nothing changed.
+    static constexpr std::uint32_t kOwnPage = 0xffffffffu;
+    void set_own_page(const std::string& path, const std::vector<model::UiRow>& rows, bool visible);
+
     // `scale`: screen pixels per CSS pixel. `seconds` only ever grows. Appends what the pages ask
     // for to `out`.
     void update(const std::shared_ptr<const model::ScriptUiView>& view, const PageInput& input, float width,
                 float height, float scale, double seconds, std::vector<PageAction>& out);
     void draw(render::UiDrawList& list);
 
-    bool captures_mouse() const; // the pointer is over something of a page
+    // The pointer is over something of a page, and no button is held that went down elsewhere.
+    bool captures_mouse() const;
     bool text_focused() const;   // a field of a page has the keyboard
     std::size_t size() const;    // pages loaded
     const PageStats& stats() const;

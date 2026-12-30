@@ -322,6 +322,35 @@ std::string translate_declarations(const std::string& css) {
     return out;
 }
 
+// RmlUi has no element above the body: rules for :root and html are the body's.
+std::string translate_selector(std::string_view selector) {
+    if (trim(selector).starts_with('@')) {
+        return scale_pixels(selector);
+    }
+    std::string out;
+    for (std::size_t i = 0; i < selector.size();) {
+        const char before = i > 0 ? selector[i - 1] : ' ';
+        const std::size_t length = selector.substr(i, 5) == ":root"                                ? 5
+                                   : selector.substr(i, 4) == "html" && !is_name(before) &&
+                                           before != '.' && before != '#' && before != '[' ? 4
+                                                                                                  : 0;
+        if (length > 0 && (i + length == selector.size() || !is_name(selector[i + length]))) {
+            i += length;
+            const std::size_t next = selector.find_first_not_of(" \t\r\n>", i);
+            const bool body_follows = next != std::string_view::npos && next > i && selector.substr(next, 4) == "body" &&
+                                      (next + 4 == selector.size() || !is_name(selector[next + 4]));
+            if (body_follows) { // html > body
+                i = next;
+            } else {
+                out += "body";
+            }
+        } else {
+            out += selector[i++];
+        }
+    }
+    return out;
+}
+
 std::string translate_css(const std::string& source) {
     std::string css; // without comments, whose lines stay for the line numbers in messages
     for (std::size_t i = 0; i < source.size();) {
@@ -344,7 +373,7 @@ std::string translate_css(const std::string& source) {
         if (const std::size_t literal = skip_literal(css, i); literal != i) {
             i = literal;
         } else if (css[i] == '{') { // another block may follow inside (@media, @keyframes)
-            out += scale_pixels(std::string_view(css).substr(at, i + 1 - at));
+            out += translate_selector(std::string_view(css).substr(at, i + 1 - at));
             at = ++i;
         } else if (css[i] == '}') {
             out += translate_declarations(css.substr(at, i - at)) + '}';

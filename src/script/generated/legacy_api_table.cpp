@@ -5,7 +5,7 @@
 
 namespace oe::legacy_api {
 
-const std::size_t kFunctionCount = 1974;
+const std::size_t kFunctionCount = 1978;
 
 const FunctionInfo kFunctions[] = {
     {"", "snprintf", "int snprintf(char*, unsigned int, const char*, ...)", true},
@@ -1878,6 +1878,10 @@ const FunctionInfo kFunctions[] = {
     {"OEUI", "Destroy", "void OEUI::Destroy(int)", true},
     {"OEUI", "DestroyAll", "void OEUI::DestroyAll()", true},
     {"OEUI", "GetPlayer", "int OEUI::GetPlayer()", true},
+    {"OEUI", "ShowPart", "void OEUI::ShowPart(int, bool, int)", true},
+    {"OEUI", "IsPartShown", "bool OEUI::IsPartShown(int, int)", true},
+    {"OEUI", "SetGroupCount", "void OEUI::SetGroupCount(int, int)", true},
+    {"OEUI", "ResetParts", "void OEUI::ResetParts(int)", true},
     {"OEUI", "ShowSupervisor", "void OEUI::ShowSupervisor(const char*, float)", true},
     {"OEUI", "IsVisible", "bool OEUI::IsVisible(int)", true},
     {"OEUI", "IsEnabled", "bool OEUI::IsEnabled(int)", true},
@@ -2063,7 +2067,7 @@ const ScopeInfo kScopes[] = {
     {"OEWeather", "namespace", ""},
 };
 
-const std::size_t kConstantCount = 489;
+const std::size_t kConstantCount = 500;
 const ConstantInfo kConstants[] = {
     {"", "ACTION_APPEND"},
     {"", "ACTION_INSERT"},
@@ -2554,9 +2558,20 @@ const ConstantInfo kConstants[] = {
     {"OEUI", "FULLSCREEN"},
     {"OEUI", "COMMAND_BAR"},
     {"OEUI", "INFO_BAR"},
+    {"OEUI", "PART_FIRE"},
+    {"OEUI", "PART_POLICE"},
+    {"OEUI", "PART_AMBULANCE"},
+    {"OEUI", "PART_TECHNICAL"},
+    {"OEUI", "PART_SPEED"},
+    {"OEUI", "PART_STATS"},
+    {"OEUI", "PART_COMMANDS"},
+    {"OEUI", "PART_UNIT"},
+    {"OEUI", "PART_MINIMAP"},
+    {"OEUI", "PART_MINIMAP_BUTTONS"},
+    {"OEUI", "PART_MESSAGES"},
 };
 
-std::uint64_t g_call_counts[1974] = {};
+std::uint64_t g_call_counts[1978] = {};
 
 void* neutral_object(std::string_view class_name)
 {

@@ -122,6 +122,9 @@ int cmd_mod(const std::string& command, const std::vector<std::string>& args) {
             options.draw_map = [renderer, folders](const auto& picture, const auto& keep_going) {
                 return oe::drivers::draw_map_picture(renderer, folders, picture, keep_going);
             };
+            options.draw_units = [renderer, folders](const auto& keep_going) {
+                return oe::drivers::draw_unit_pictures(renderer, folders, keep_going);
+            };
         }
 #endif
         if (!options.draw_map) {

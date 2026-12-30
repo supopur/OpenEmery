@@ -324,6 +324,42 @@ bool add_pictures(const ModBakeOptions& options, const Source& source, const mod
     return !cancelled;
 }
 
+bool add_unit_pictures(const ModBakeOptions& options, const Source& source, vfs::PackWriter& pack,
+                       ModBakeReport& report) {
+    if (!options.draw_units) {
+        return true;
+    }
+    bool cancelled = false;
+    const auto pictures = options.draw_units([&] {
+        cancelled = cancelled || (options.progress && !options.progress("units", 0, 1));
+        return !cancelled;
+    });
+    if (cancelled) {
+        report.errors.push_back("cancelled");
+        return false;
+    }
+    if (!pictures) {
+        report.warnings.push_back("no pictures of units: " + pictures.error().message);
+        return true;
+    }
+    for (const auto& [name, png] : *pictures) {
+        const std::string path = "OpenEmery/Units/" + name;
+        if (source.mod->find(path)) {
+            continue; // the mod's own
+        }
+        if (auto added = pack.add(path, png, vfs::PackCodec::Store); !added) {
+            report.errors.push_back(path + ": " + added.error().message);
+            return false;
+        }
+        ++report.written;
+        ++report.conversions["unit drawn for the interface"];
+    }
+    if (options.progress) {
+        options.progress("units", 1, 1);
+    }
+    return true;
+}
+
 bool check_target(const ModBakeOptions& options, detail::Purpose purpose, ModBakeReport& report) {
     std::error_code ec;
     if (options.out.empty()) {
@@ -443,6 +479,7 @@ void run(const ModBakeOptions& options, detail::Purpose purpose, ModBakeReport& 
             return true;
         });
         ok = ok && add_pictures(options, source, info, *pack, report);
+        ok = ok && add_unit_pictures(options, source, *pack, report);
         if (ok) {
             if (auto done = pack->finish(); !done) {
                 report.errors.push_back(done.error().message);

@@ -21,6 +21,22 @@
             ["COMMAND_BAR", 10],
             ["INFO_BAR", 11]
           ]
+        },
+        {
+          "name": "Part",
+          "values": [
+            ["PART_FIRE", 0],
+            ["PART_POLICE", 1],
+            ["PART_AMBULANCE", 2],
+            ["PART_TECHNICAL", 3],
+            ["PART_SPEED", 4],
+            ["PART_STATS", 5],
+            ["PART_COMMANDS", 6],
+            ["PART_UNIT", 7],
+            ["PART_MINIMAP", 8],
+            ["PART_MINIMAP_BUTTONS", 9],
+            ["PART_MESSAGES", 10]
+          ]
         }
       ],
       "functions": [
@@ -196,6 +212,10 @@
         ]},
         {"name": "DestroyAll", "returns": "void", "params": []},
         {"name": "GetPlayer", "returns": "int", "params": []},
+        {"name": "ShowPart", "returns": "void", "params": [{"type": "int", "default": null}, {"type": "bool", "default": null}, {"type": "int", "default": "0"}]},
+        {"name": "IsPartShown", "returns": "bool", "params": [{"type": "int", "default": null}, {"type": "int", "default": "0"}]},
+        {"name": "SetGroupCount", "returns": "void", "params": [{"type": "int", "default": null}, {"type": "int", "default": "0"}]},
+        {"name": "ResetParts", "returns": "void", "params": [{"type": "int", "default": "0"}]},
         {"name": "ShowSupervisor", "returns": "void", "params": [
           {"type": "const char*", "default": null},
           {"type": "float", "default": "-1.0f"}

@@ -24,6 +24,11 @@
 #include "oe/render/camera.hpp"
 #include "oe/render/ui.hpp"
 #include "oe/ui/hud.hpp"
+#include "oe/ui/hud_buy_page.hpp"
+#include "oe/ui/hud_messages_page.hpp"
+#include "oe/ui/hud_minimap.hpp"
+#include "oe/ui/hud_page.hpp"
+#include "unit_pictures.hpp"
 #include "oe/ui/options_menu.hpp"
 #include "oe/ui/script_ui.hpp"
 
@@ -101,6 +106,10 @@ class HudView {
         }
     }
     void set_frame_stats(double frame_ms, std::uint64_t triangles);
+    // The new interface in place of the original's (--new-hud). After load(). `chosen`: the pictures the player
+    // picked, over what the mod's mod.toml says; `folders` and `program` as for UnitPictures.
+    void use_new_interface(AssetLoader& loader, const model::InterfaceOptions& chosen,
+                           const std::vector<std::string>& folders, std::string program);
 
   private:
     std::optional<ui::RadarSymbol> symbol_kind(const SimView& sim, const sim::ObjectState& object);
@@ -113,7 +122,34 @@ class HudView {
     // A cursor picture path, or "" if the game has none of that name.
     const std::string& cursor_image(const std::string& cursor);
     void commands(SimView& sim);
+    // For the new bar: groups with their services, and the types of a selection of several units.
+    void unit_lists(const SimView& sim, const sim::Snapshot& snap);
+    model::Service service_of(const std::string& prototype);
+    // Hands the new interface its data, before the pages' frame(); and takes its clicks, after it.
+    void show_page(float width, float height, float scale, bool covered);
+    void take_page_clicks(SimView& sim, bool ctrl, ui::HudEvents& out);
+    // The pictures of a unit for the new interface: where, and whether drawn from its model.
+    std::pair<std::string, bool> unit_picture(const std::string& prototype, bool vehicle, const std::string& original);
+    void service_pictures();
+    // Either interface's vehicle list, purchase panel and messages.
+    model::Service open_service() const;
+    void open_service(model::Service s);
+    const std::string& info_unit() const;
+    bool messages_open() const;
+    void open_messages(bool on);
 
+    std::unique_ptr<ui::HudPage> bar_; // the new interface; null: the original's, and the next ones too
+    std::unique_ptr<ui::HudMessagesPage> messages_;
+    std::unique_ptr<ui::HudBuyPage> buy_;
+    std::unique_ptr<UnitPictures> pictures_;
+    std::unordered_map<std::string, std::string> original_pictures_; // for the buy menu, by prototype
+    ui::HudMinimap map_panel_;
+    ui::PageRows page_rows_;
+    model::InterfaceOptions interface_; // the mod's, with the player's choices over it
+    std::array<std::vector<sim::ObjectId>, sim::kGroupCount> listed_groups_; // what data_.groups was made from
+    std::vector<sim::ObjectId> listed_units_;                                // and data_.types
+    std::vector<std::string> type_prototypes_;                               // of data_.types
+    bool lists_complete_ = false; // every unit's prototype was known
     std::unique_ptr<HudResources> resources_;
     std::unique_ptr<ui::Hud> hud_;
     std::unique_ptr<ui::ScriptUi> script_ui_; // the elements scripts made (OEUI)

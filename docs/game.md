@@ -50,8 +50,18 @@ The first argument takes precedence over `OE_GAME_DIR`, then the Windows preview
 installer selection, then the path remembered by the in-game picker.
 The installation supplies the music, films and game data. `--legacy-ui` starts the game with the
 original's menus ([menu art](legacy/ui.md), PDA and background movie) and its Esc menu instead of the
-new ones; the interface in play is the same with both. The menus use English labels and the US string tables. OpenEmery writes preferences
+new ones. The interface in play is chosen in the settings, see [In-game interface](#in-game-interface). The menus use English labels and the US string tables. OpenEmery writes preferences
 outside the installation.
+
+## In-game interface
+
+**Settings → Game → Interface** chooses the new or the original's ("Legacy") interface for all mods, and another one for the
+current mod. *Automatic* there follows the mod's `mod.toml`, then the choice for all mods. The next game start uses it. When you
+switch to a mod that brings its own panels, which the new interface cannot show, the menu asks once: *Switch to legacy UI* or
+*Keep new UI*. The answer counts for that mod only.
+
+Vehicle pictures, people pictures and service buttons can each be *Rendered* from the 3D models or *Original*. Rendered is the default.
+What the new interface shows: [presentation.md](presentation.md#new-interface).
 
 ## Main menu
 
@@ -107,7 +117,7 @@ below are relative to OpenEmery's preferences folder.
 
 | Page | Controls |
 |---|---|
-| Game | Fullscreen, window size, vertical sync, game interface visibility and scale, civilian traffic and player name |
+| Game | Fullscreen, window size, vertical sync, game interface visibility and scale, civilian traffic, player name and the [in-game interface](#in-game-interface) |
 | Graphics | Quality presets and individual renderer settings, shared with the F12 Graphics panel through `graphics/graphics.toml` |
 | Sound | Enable audio, master volume, effects, ambience, music, voice, interface and Doppler scale |
 | Mods | Settings declared by the active mod through [OEConfig](sim.md#mod-settings), loaded by the server at game start |

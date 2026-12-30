@@ -9,6 +9,7 @@
 
 #include "host_hooks.hpp"
 #include "legacy_api.hpp"
+#include "oe/model/interface.hpp"
 #include "oe/model/text_input.hpp"
 #include "oe/script/legacy_dispatch.hpp"
 
@@ -250,6 +251,24 @@ void answer(bool ok, const char* text) {
         said.clear();
     }
     bridge::execute(sim::cmd::SendUiNote{a->widget, a->player, a->request, ok, {}, std::move(said), 0});
+}
+
+// The player of an interface part call: 0 or -1 is everybody.
+bool parts_player(const char* what, int player, sim::PlayerId& out) {
+    if (player < -1 || player > static_cast<int>(sim::kMaxPlayerId)) {
+        report_once(sim::widget_status_text(sim::WidgetStatus::BadPlayer), what);
+        return false;
+    }
+    out = sim::PlayerId{player < 0 ? 0u : static_cast<std::uint32_t>(player)};
+    return true;
+}
+
+bool is_part(const char* what, int part) {
+    if (part < 0 || part >= static_cast<int>(model::InterfacePart::Count)) {
+        report_once("no such part of the interface", what);
+        return false;
+    }
+    return true;
 }
 
 } // namespace
@@ -673,6 +692,38 @@ void DestroyAll() {
 int GetPlayer() {
     const sim::Simulation* s = bridge::simulation();
     return s ? static_cast<int>(s->script_player().value) : 0;
+}
+
+void ShowPart(int part, bool shown, int player) {
+    sim::cmd::SetInterface c;
+    if (is_part("ShowPart", part) && parts_player("ShowPart", player, c.player)) {
+        c.part = part;
+        c.shown = shown;
+        bridge::execute(std::move(c));
+    }
+}
+bool IsPartShown(int part, int player) {
+    const sim::Simulation* s = bridge::simulation();
+    sim::PlayerId of;
+    if (!s || !is_part("IsPartShown", part) || !parts_player("IsPartShown", player, of)) {
+        return false;
+    }
+    const model::InterfaceParts parts = s->world().script_ui().parts(of).value_or(s->default_interface_parts());
+    return parts.shown(static_cast<model::InterfacePart>(part));
+}
+void SetGroupCount(int count, int player) {
+    sim::cmd::SetInterface c;
+    if (parts_player("SetGroupCount", player, c.player)) {
+        c.groups = std::clamp(count, 0, model::kMaxUnitGroups);
+        bridge::execute(std::move(c));
+    }
+}
+void ResetParts(int player) {
+    sim::cmd::SetInterface c;
+    if (parts_player("ResetParts", player, c.player)) {
+        c.reset = true;
+        bridge::execute(std::move(c));
+    }
 }
 
 // Plays a clip or shows a picture in every player's supervisor window, behind the clip that plays
