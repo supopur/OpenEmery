@@ -17,6 +17,7 @@
 #include "log.hpp"
 #include "map_tools.hpp"
 #include "map_view.hpp"
+#include "bug_dialog.hpp"
 #include "new_map_dialog.hpp"
 #include "package_dialog.hpp"
 #include "view_nav.hpp"
@@ -106,6 +107,7 @@ class EditorApp {
     // Quit, or the window's close button: asks first if there are unsaved changes.
     void request_quit();
     bool quit_requested() const { return quit_; }
+    BugDialog& bug_dialog() { return bug_dialog_; }
     // A fixed series of edits of the test document, for a picture or a check without a person.
     void make_test_edits();
     // Whether the last frame's picture was complete: the shadow cache fills a few tiles a frame, the
@@ -371,6 +373,7 @@ class EditorApp {
     std::string view_error_;        // the last one logged, so that it is logged once
     bool reset_layout_ = false;
     bool open_about_ = false;
+    BugDialog bug_dialog_{renderer_, log_};
     bool quit_ = false;
     editor::ScrollSource scroll_source_;
     float pinch_ = 1;

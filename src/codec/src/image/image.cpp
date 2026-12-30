@@ -1,5 +1,6 @@
 #include "oe/codec/image/image.hpp"
 
+#include <algorithm>
 #include <climits>
 #include <cstring>
 #include <string>
@@ -229,6 +230,43 @@ Result<Bytes> write_jpeg(const model::Image& image, int quality) {
     if (!stbi_write_jpg_to_func(append, &out, static_cast<int>(image.width), static_cast<int>(image.height), 4,
                                 image.rgba.data(), quality)) {
         return make_error("JPEG encoding failed");
+    }
+    return out;
+}
+
+model::Image shrink(model::Image in, std::uint32_t width, std::uint32_t height) {
+    if (!in.valid() || in.width == 0 || in.height == 0 || width == 0 || height == 0) {
+        return in;
+    }
+    const double by = std::max(static_cast<double>(in.width) / width, static_cast<double>(in.height) / height);
+    if (by <= 1) {
+        return in;
+    }
+    const auto side = [&](std::uint32_t of, std::uint32_t most) {
+        return std::clamp(static_cast<std::uint32_t>(of / by + 0.5), 1u, most);
+    };
+    model::Image out{side(in.width, width), side(in.height, height), {}};
+    out.rgba.reserve(std::size_t{out.width} * out.height * 4);
+    const auto from = [&](std::uint32_t at, std::uint32_t of) {
+        return std::min(static_cast<std::uint32_t>(at * by), of);
+    };
+    for (std::uint32_t y = 0; y < out.height; ++y) {
+        const std::uint32_t y0 = from(y, in.height - 1), y1 = std::max(y0 + 1, from(y + 1, in.height));
+        for (std::uint32_t x = 0; x < out.width; ++x) {
+            const std::uint32_t x0 = from(x, in.width - 1), x1 = std::max(x0 + 1, from(x + 1, in.width));
+            std::uint32_t sum[4] = {};
+            for (std::uint32_t sy = y0; sy < y1; ++sy) {
+                for (std::uint32_t sx = x0; sx < x1; ++sx) {
+                    for (std::size_t c = 0; c < 4; ++c) {
+                        sum[c] += in.rgba[(std::size_t{sy} * in.width + sx) * 4 + c];
+                    }
+                }
+            }
+            const std::uint32_t n = (y1 - y0) * (x1 - x0);
+            for (const std::uint32_t s : sum) {
+                out.rgba.push_back(static_cast<std::uint8_t>((s + n / 2) / n));
+            }
+        }
     }
     return out;
 }

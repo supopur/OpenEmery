@@ -33,6 +33,8 @@ Result<ImageSize> image_size(ByteView data);
 Result<Bytes> write_png(const model::Image& image);
 // The same as JPEG, without its transparency. `quality`: 1 to 100.
 Result<Bytes> write_jpeg(const model::Image& image, int quality = 88);
+// Smaller by averaging, to fit into width x height with the same proportions. One that fits stays as it is.
+model::Image shrink(model::Image image, std::uint32_t width, std::uint32_t height);
 
 // A grayscale PNG of 8 or 16 bits: heights and other data a map keeps as pictures. Written
 // uncompressed, so that the same samples give the same bytes on every system.

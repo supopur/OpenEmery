@@ -97,7 +97,9 @@ void EditorApp::switch_workspace() {
     renderer_.release_scene();
     workspace_.reset(); // before the next: it lets go of locks and pictures
     workspace_ = std::make_unique<Workspace>(renderer_, setup_, std::move(next_project_));
+    crash::context("Mod", "");
     if (const editor::Project* p = workspace_->project.get()) {
+        crash::context("Mod", p->info().name + (p->info().version.empty() ? "" : " " + p->info().version));
         log_.add("opened " + p->info().name + " (" + to_utf8(p->folder()) + ")" +
                  (p->note().empty() ? "" : ", " + p->note()));
     }
@@ -524,6 +526,7 @@ void EditorApp::frame(double time, float dt) {
     }
     poll_gltf_reimport(time);
     about_popup();
+    bug_dialog_.draw();
     recovery_popup();
     unsaved_popup();
     marker_popup();
@@ -1042,7 +1045,13 @@ void EditorApp::menu_bar() {
         menu_item(Action::ResetLayout);
         ImGui::EndMenu();
     }
-    if (ImGui::BeginMenu("Help")) {
+    const bool help_open = ImGui::BeginMenu("Help");
+    ui_mark("menu.help");
+    if (help_open) {
+        if (ImGui::MenuItem("Report a bug")) {
+            bug_dialog_.ask();
+        }
+        ui_mark("menu.report_bug");
         if (ImGui::MenuItem("About")) {
             open_about_ = true;
         }

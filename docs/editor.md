@@ -63,7 +63,7 @@ run still needs a GPU and a desktop session (the window exists, it is only not s
 - **Menu bar:** File (New mod, Open mod, Recent mods, Close mod, Open map, Close map, Save, Quit),
   Edit (Undo and Redo with the step's name; with a map or lights also Grab, Rotate, Scale, Cut,
   Copy, Paste, Duplicate, Delete, Select all, Hide and the rest), View (Outliner, Properties, Asset browser, Log, Problems, Layers,
-  Camera, Frame selection, Frame all, Reset layout), Help (About). The open mod's name and the open document's
+  Camera, Frame selection, Frame all, Reset layout), Help (Report a bug, [crash-reports.md](crash-reports.md#bug-reports); About). The open mod's name and the open document's
   name (with `*` when it has unsaved changes) are in the menu bar and the window title.
 - **Mode tabs**, after the menus: **Map**, **Prototype**, **Lights**. The lit one is what is being
   edited; a click on another goes there (the last map or prototype if none is shown, asking about

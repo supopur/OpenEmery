@@ -798,13 +798,21 @@ def lights(editor, root, flows, game):
                 and left == sorted(["E4MOD.info", "nef.oeproto.toml"]))
 
 
+def bug_report(editor, root, flows):
+    out = run(editor, root, "bug-report", [
+        "click menu.help", "click menu.report_bug", "wait bug.note", "click bug.note", "type The road is gone",
+        "click bug.attach", "click bug.cancel", "gone bug.note",
+    ])
+    flows.check("Report a bug opens with a picture and closes, nothing sent", out is not None)
+
+
 def main():
     if len(sys.argv) not in (2, 3):
         print(__doc__, file=sys.stderr)
         return 2
     editor = str(pathlib.Path(sys.argv[1]).resolve())
     # Each group has a folder and settings of its own, so that groups can run side by side.
-    groups = [[mods, unsaved_changes, asset_icons, packing, roads]]
+    groups = [[mods, unsaved_changes, asset_icons, packing, roads, bug_report]]
     options = []
     if len(sys.argv) == 3:
         options = [str(pathlib.Path(sys.argv[2]).resolve())]

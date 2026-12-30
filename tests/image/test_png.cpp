@@ -199,3 +199,18 @@ TEST_CASE("fast PNG decoding leaves other and damaged files to stb") {
     larger[23] = 9; // the header now says more rows than the data holds
     CHECK_FALSE(read_png_fast(larger).has_value());
 }
+
+TEST_CASE("shrink averages, keeps the proportions and leaves small pictures alone") {
+    model::Image image{4, 2, {}};
+    for (int i = 0; i < 8; ++i) {
+        const auto v = static_cast<std::uint8_t>(i * 10);
+        image.rgba.insert(image.rgba.end(), {v, v, v, 255});
+    }
+    const model::Image half = codec::image::shrink(image, 2, 2);
+    REQUIRE(half.width == 2);
+    REQUIRE(half.height == 1);
+    CHECK(half.rgba == std::vector<std::uint8_t>{25, 25, 25, 255, 45, 45, 45, 255});
+    CHECK(codec::image::shrink(image, 4, 9).rgba == image.rgba);
+    const model::Image thin = codec::image::shrink(image, 1, 1);
+    CHECK((thin.width == 1 && thin.height == 1 && thin.rgba.size() == 4));
+}

@@ -706,9 +706,13 @@ int main(int argc, char** argv) {
             std::this_thread::sleep_for(std::chrono::milliseconds(10)); // the workers have the work
         }
         const bool last = opt.frames > 0 && frame + 1 >= opt.frames && complete;
-        if (opt.hidden) {
+        const bool report = app.bug_dialog().wants_picture();
+        if (opt.hidden || report) { // a report's picture takes the place of one frame in the window
             const auto picture = gpu.ui_to_image();
-            if (!picture) {
+            if (report) {
+                app.bug_dialog().open(picture ? *picture : model::Image{});
+            }
+            if (!picture && opt.hidden) {
                 std::fprintf(stderr, "cannot draw: %s\n", picture.error().message.c_str());
                 status = 1;
                 break;
@@ -717,7 +721,7 @@ int main(int argc, char** argv) {
             if (last && !opt.screenshot.empty()) {
                 wanted = opt.screenshot;
             }
-            if (!wanted.empty() && !save_png(*picture, wanted)) {
+            if (picture && !wanted.empty() && !save_png(*picture, wanted)) {
                 std::fprintf(stderr, "cannot write %s\n", wanted.c_str());
                 status = 1;
             }

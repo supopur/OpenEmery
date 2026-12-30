@@ -15,39 +15,6 @@ using ui::UiRect;
 using ui::VAlign;
 
 constexpr const char* kPicture = "@bug";
-constexpr std::uint32_t kWidest = 1920, kHighest = 1200;
-
-// Smaller by averaging, to at most 1920 x 1200: screens of today have four times what anybody needs to see.
-model::Image smaller(model::Image in) {
-    const double by = std::max({1.0, static_cast<double>(in.width) / kWidest, static_cast<double>(in.height) / kHighest});
-    if (by <= 1) {
-        return in;
-    }
-    model::Image out{static_cast<std::uint32_t>(in.width / by), static_cast<std::uint32_t>(in.height / by), {}};
-    out.rgba.reserve(std::size_t{out.width} * out.height * 4);
-    for (std::uint32_t y = 0; y < out.height; ++y) {
-        const auto y0 = static_cast<std::uint32_t>(y * by);
-        const auto y1 = std::min(in.height, std::max(y0 + 1, static_cast<std::uint32_t>((y + 1) * by)));
-        for (std::uint32_t x = 0; x < out.width; ++x) {
-            const auto x0 = static_cast<std::uint32_t>(x * by);
-            const auto x1 = std::min(in.width, std::max(x0 + 1, static_cast<std::uint32_t>((x + 1) * by)));
-            std::uint32_t sum[3] = {};
-            for (std::uint32_t sy = y0; sy < y1; ++sy) {
-                for (std::uint32_t sx = x0; sx < x1; ++sx) {
-                    for (std::size_t c = 0; c < 3; ++c) {
-                        sum[c] += in.rgba[(std::size_t{sy} * in.width + sx) * 4 + c];
-                    }
-                }
-            }
-            const std::uint32_t n = (y1 - y0) * (x1 - x0);
-            for (const std::uint32_t s : sum) {
-                out.rgba.push_back(static_cast<std::uint8_t>((s + n / 2) / n));
-            }
-            out.rgba.push_back(255);
-        }
-    }
-    return out;
-}
 
 } // namespace
 
@@ -63,7 +30,7 @@ void BugPage::open(Frontend& frontend, model::Image picture) {
         for (std::size_t i = 3; i < picture.rgba.size(); i += 4) {
             picture.rgba[i] = 255; // what the game drew half through is not see-through on the page
         }
-        picture_ = smaller(std::move(picture));
+        picture_ = codec::image::shrink(std::move(picture), 1920, 1200);
         with_picture_ = true;
         frontend.assets.forget_picture(kPicture);
     }

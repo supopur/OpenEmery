@@ -57,6 +57,8 @@ sending: mod, map, place of the camera, computer, last log lines and the errors 
 - The picture is the game as the player saw it, HUD included, without the menu: the menu asks for it
   (`GameMenu::wants_picture`) and the viewer draws that one frame into a picture instead of the window. It is made
   smaller, to at most 1920 x 1200, and sent as JPEG. From the main menu there is none.
+- In the editor it is **Help > Report a bug** (`apps/oe-editor/bug_dialog.cpp`): the same report with a picture of the whole
+  editor window, the open mod and the open map or asset.
 - In multiplayer the picture can show other players' names and chat.
 - A text not sent yet stays while the program runs, also after closing the menu.
 - Nothing is saved on the computer. If sending fails the page says why, and Send tries again.
