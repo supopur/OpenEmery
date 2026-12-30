@@ -393,6 +393,7 @@ int start(int argc, char** argv) {
         else if (page_arg == "direct") game.page = Page::Direct;
         else if (page_arg == "loading") game.show_loading = true;
         else if (page_arg == "bug") game.page = Page::Bug;
+        else if (page_arg == "pause") game.show_pause = true;
         else if (page_arg == "bug-picture") game.show_bug = true;
         else if (page_arg == "script-errors") game.show_script_errors = true;
         else if (page_arg == "settings" || page_arg == "settings:game") { game.page = Page::Settings; game.initial_tab = 0; }
@@ -429,6 +430,18 @@ int start(int argc, char** argv) {
                 return saved ? 0 : 1;
             }
             frontend.bind(**gpu);
+            if (game.show_pause) {
+                PauseMenu page(frontend);
+                game.loading_title = "Free play";
+                page.open(**gpu, false);
+                page.frame({}, static_cast<std::uint32_t>(game.prefs.width), static_cast<std::uint32_t>(game.prefs.height));
+                render::FrameParams frame;
+                frame.ui = &page.list();
+                const auto picture = (*gpu)->draw_to_image(frame, {}, frontend.pixel_width(), frontend.pixel_height());
+                const bool saved = picture && frontend.save(*picture);
+                page.close();
+                return saved ? 0 : 1;
+            }
             if (game.show_bug) { // with a made-up picture, to see the page
                 model::Image view{1920, 1200, {}};
                 for (std::uint32_t i = 0; i < 1920u * 1200u; ++i)

@@ -50,7 +50,7 @@ collection belongs to the process that runs the server: guests of a multiplayer 
 
 ## Bug reports
 
-**Report a bug** is in the Esc menu and in the corner of the main menu (`apps/oe-game/bug_page.cpp`, not with `--legacy-ui`). The page
+**Report a bug** is in the Esc menu and above Credits in the main menu (`apps/oe-game/bug_page.cpp`, not with `--legacy-ui`). The page
 has a text of up to 2000 bytes, the picture, which can be left out, and everything else that is sent, to read before
 sending: mod, map, place of the camera, computer, last log lines and the errors in the mod's scripts.
 
@@ -138,7 +138,7 @@ OE_CRASH_TEST=memory ./build/check/apps/oe-game/oe-game
 
 `oe-bugsquasher --screenshot out.png <record> [--details] [--large]` writes a page as a picture.
 That skips the real window, so also look at one after changing `soft_window.cpp`. `oe-game --screenshot out.png --page script-errors "<game>"`
-draws the page of script errors with two made-up ones, `--page bug-picture` the bug report with a made-up picture. Tests: `oe_tests_crash`.
+draws the page of script errors with two made-up ones, `--page bug-picture` the bug report with a made-up picture, `--page pause` the Esc menu. Tests: `oe_tests_crash`.
 
 State on 2026-12-29: all five kinds, a normal end, the game and the editor were checked on macOS. **The Windows
 and Linux code has not been compiled or run yet.**

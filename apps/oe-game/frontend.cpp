@@ -561,20 +561,18 @@ viewer::GameMenu::Choice PauseMenu::frame(const drivers::InputFrame& input, std:
     kit.text({x, 200, x + 900, 232}, network_ ? "The game goes on for everyone." : ui_.game.loading_title,
              {.size = 22, .color = color::kInk2});
     Choice choice = Choice::None;
-    constexpr std::pair<const char*, Choice> kLines[] = {
-        {"Continue", Choice::Continue}, {"Main menu", Choice::Menu}, {"Quit to desktop", Choice::Desktop}};
+    constexpr std::pair<const char*, Choice> kLines[] = {{"Continue", Choice::Continue},
+                                                         {"Report a bug", Choice::None},
+                                                         {"Main menu", Choice::Menu},
+                                                         {"Quit to desktop", Choice::Desktop}};
     float y = 286;
     for (const auto& [name, what] : kLines) {
         if (ui_.menu_line(name, x, y)) {
             choice = what;
+            picture_wanted_ = what == Choice::None; // the viewer takes it, then the bug report opens
         }
         y += 58;
     }
-    y += 40;
-    if (kit.button("Report a bug", {x, y, x + 190, y + 50})) {
-        picture_wanted_ = true; // the viewer takes it, then the page opens
-    }
-    y += 30;
     if (const std::size_t count = crash::script_error_count(); count > 0) {
         y += 40;
         kit.text({x, y, x + 260, y + 50}, count == 1 ? "1 script error" : std::to_string(count) + " script errors",

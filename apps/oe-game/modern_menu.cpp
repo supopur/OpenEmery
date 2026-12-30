@@ -430,8 +430,8 @@ void ModernMenu::title() {
     if (h.clicked) {
         open(Page::Mods);
     }
-    const auto link = [&](const char* name, float right, Page to) {
-        const UiRect r{right - 120, kit_.height() - 104, right, kit_.height() - 74};
+    const auto link = [&](const char* name, float bottom, Page to) {
+        const UiRect r{kit_.width() - 184, bottom - 30, kit_.width() - 64, bottom};
         const auto over = kit_.hit(name, r);
         kit_.text(r, name,
                   {.size = 18,
@@ -441,8 +441,8 @@ void ModernMenu::title() {
             open(to);
         }
     };
-    link("Report a bug", kit_.width() - 150, Page::Bug);
-    link("Credits", kit_.width() - 64, Page::Credits);
+    link("Report a bug", kit_.height() - 104, Page::Bug);
+    link("Credits", kit_.height() - 74, Page::Credits);
     kit_.text({kit_.width() - 500, kit_.height() - 74, kit_.width() - 64, kit_.height() - 44},
               "Developer preview", {.size = 18, .color = color::kInk2, .h = HAlign::Right});
     if (!game.message.empty()) {

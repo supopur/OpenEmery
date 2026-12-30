@@ -133,7 +133,7 @@ bool BugPage::draw(Frontend& ui) {
         if (!with_picture_) {
             kit.fill(at, ui::rgb(0x0f1214, 200), 0);
         }
-        kit.text({right - 260, top, right - 76, top + 32}, "Send it", {.size = 19, .h = ui::HAlign::Right});
+        kit.text({right - 260, top, right - 76, top + 32}, "Attach", {.size = 19, .h = ui::HAlign::Right});
         kit.toggle("picture", {right - 60, top, right, top + 32}, with_picture_, !sending.busy);
     }
 
