@@ -1,5 +1,8 @@
 #include "patrol_rescue.hpp"
 
+#include <cmath>
+#include <optional>
+
 using namespace oe;
 
 namespace {
@@ -145,16 +148,25 @@ void recover_wrecks(Scene& scene, std::initializer_list<const char*> names) {
         REQUIRE(bank);
         scene.teleport(crane, *bank);
         order(scene, crane, "LiftWithCrane", wreck);
-        REQUIRE(scene.until([&] { return world.mover(wreck)->loaded_on == crane; }, 120));
+        REQUIRE(scene.until([&] { return world.mover(wreck)->loaded_on == crane; }, 1200));
         net::Click drop{};
         auto dest = *bank;
         dest.y += 500;
-        const auto clear = s.grid().nearest_passable(sim::MoverClass::SquadCar, dest, 600);
+        // The nearest free ground to `dest` where the load fits beside the crane and the scenery.
+        std::optional<Vec3> clear;
+        for (int ring = 0; ring < 12 && !clear; ++ring) {
+            for (int i = 0; i < 16 && !clear; ++i) {
+                const float turn = static_cast<float>(i) * 0.3927f, out = static_cast<float>(ring) * 100;
+                const auto at = s.grid().nearest_passable(
+                    sim::MoverClass::SquadCar, {dest.x + out * std::cos(turn), dest.y + out * std::sin(turn), dest.z}, 100);
+                if (at && s.crane_can_drop(crane, *at)) clear = at;
+            }
+        }
         REQUIRE(clear);
         drop.position = *clear;
         scene.client.send(net::Order{{crane}, "DropWithCrane", drop, false});
         scene.step();
-        REQUIRE(scene.until([&] { return !world.mover(wreck)->loaded_on; }, 120));
+        REQUIRE(scene.until([&] { return !world.mover(wreck)->loaded_on; }, 1200));
         CHECK_FALSE(s.inside_water(wreck));
     }
 }

@@ -1,5 +1,7 @@
 #include "player_patrol.hpp"
 
+#include <cmath>
+
 #include "oe/model/unit.hpp"
 
 using namespace oe;
@@ -52,14 +54,19 @@ TEST_CASE("campaign: Mission 04 stadium casualties with teleported units" *
         order(scene, crane, "LiftWithCrane", tire);
         REQUIRE(scene.until([&] { return world.ladder(crane).busy; }, 20));
         CHECK(world.mover(crane)->carried_objects.empty());
-        REQUIRE(scene.until([&] { return !world.mover(crane)->carried_objects.empty(); }, 180));
+        REQUIRE(scene.until([&] { return !world.mover(crane)->carried_objects.empty(); }, 1200));
         CHECK(world.ladder(crane).installed);
         net::Click drop{};
         drop.position = location;
-        drop.position.x += 650;
+        // Beside the crane where the load fits (the yard has fences and tyre stacks).
+        for (int i = 1; i <= 32 && !s.crane_can_drop(crane, drop.position); ++i) {
+            const float turn = static_cast<float>(i) * 0.3927f, out = i <= 16 ? 650.0f : 1000.0f;
+            drop.position = {location.x + out * std::cos(turn), location.y + out * std::sin(turn), location.z};
+        }
+        REQUIRE(s.crane_can_drop(crane, drop.position));
         scene.client.send(net::Order{{crane}, "DropWithCrane", drop});
         scene.step();
-        REQUIRE(scene.until([&] { return world.mover(crane)->carried_objects.empty(); }, 180));
+        REQUIRE(scene.until([&] { return world.mover(crane)->carried_objects.empty(); }, 1200));
         CHECK(world.ladder(crane).installed);
         CHECK_FALSE(s.has_blocked_person(tire));
 

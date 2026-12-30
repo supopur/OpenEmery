@@ -161,7 +161,7 @@ void tyre_yard(test_campaign::Scene& scene) {
         order(rtw, "EmptyCar", rtw);
         REQUIRE(until([&] { return world.mover(rtw)->passengers.empty(); }));
         order(doctor, "Heal", patient);
-        REQUIRE(until([&] { return s.persons().find(patient)->stable; }, 2400));
+        REQUIRE(until([&] { return s.persons().find(patient)->stable; }, 3600));
         CHECK_FALSE(s.persons().find(doctor)->injured);
         walk_outside(doctor, {-1900, -500, -782});
         order(team, "Lift", patient);

@@ -88,8 +88,13 @@ bool approach(float& at, float& speed, float left, std::size_t axis, float dt) {
     }
     const float want = std::copysign(std::min(kSpeed[axis], std::sqrt(2 * kGain[axis] * std::abs(left))), left);
     speed += std::clamp(want - speed, -kGain[axis] * dt, kGain[axis] * dt);
-    float step = speed * dt;
-    if (step * left > 0 && std::abs(step) > std::abs(left)) step = left;
+    const float step = speed * dt;
+    // The step that would reach it ends there: long steps (simulation LOD) would swing past it for ever.
+    if (step * left > 0 && std::abs(step) >= std::abs(left)) {
+        at += left;
+        speed = 0;
+        return true;
+    }
     at += step;
     return false;
 }
@@ -307,8 +312,13 @@ void Simulation::update_cranes() {
         if (s.load && std::ranges::find(m->carried_objects, s.load) == m->carried_objects.end()) s.load = kNoObject;
         if (s.load) s.hooked += dt_;
         bool folded = false;
-        if (s.worked != tick_) {
-            const bool packing = !m->actions.empty() && m->actions.front().type == Action::Type::Ladder;
+        // Off screen its actions run only every few ticks (simulation_lod.cpp): at work all the same.
+        const Action* now = m->actions.empty() ? nullptr : &m->actions.front();
+        const bool working = now && now->type == Action::Type::Order &&
+                             (static_cast<OrderKind>(now->mode) == OrderKind::LiftWithCrane ||
+                              static_cast<OrderKind>(now->mode) == OrderKind::DropWithCrane);
+        if (!working && s.worked != tick_) {
+            const bool packing = now && now->type == Action::Type::Ladder;
             s.idle += dt_;
             if (s.load || (s.idle < kFoldAfter && !packing) || fire_.destroyed(m->id)) {
                 s.speed = {}; // it stays where it is
@@ -341,7 +351,7 @@ void Simulation::update_cranes() {
 // Lifting in steps (Action::phase; 1 is the wait for the outriggers): over the load, down to it, hooked,
 // up. The load is checked again all the way until it hangs.
 void Simulation::crane_lift_step(Mover& m, Action& a, const CraneRig& rig) {
-    enum : std::uint8_t { Over = 2, Lower, Hook, Raise };
+    enum : std::uint8_t { Over = 2, Lower, Hook, Raise }; // from Hook on: `lifted` in simulation_actions.cpp
     if (a.phase < Over) a.phase = Over;
     const ObjectId load = a.other;
     const std::uint32_t ls = world_.slot(load);

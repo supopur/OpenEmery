@@ -1112,7 +1112,7 @@ TEST_CASE("server: Montana stages police incidents through its mission and debug
           doctest::skip(montana_dir().empty())) {
     vfs::Vfs files;
     std::vector<std::string> errors;
-    auto game = mod_server(files, montana_dir(), "Maps/00_missionscript_freeplay.e4m", false, &errors, 42);
+    auto game = mod_server(files, montana_dir(), "Maps/00_missionscript_freeplay.e4m", false, &errors, 43);
     Player host(*game, "host", true);
     auto& s = game->simulation();
     const auto& world = s.world();

@@ -29,6 +29,12 @@ constexpr float kExitReached = 50;         // a vehicle this close to the way ou
 constexpr float kDogSearchRange = 4000; // a searching dog finds casualties this near (likely)
 
 
+// A crane's lift whose load already hangs: only the raising is left (phases Hook and Raise of crane_lift_step).
+bool lifted(const Action& a) {
+    return a.type == Action::Type::Order && static_cast<OrderKind>(a.mode) == OrderKind::LiftWithCrane &&
+           a.phase >= 4;
+}
+
 // Only the front can refuse replacement. An explicit ClearActions bypasses this check.
 bool protected_action(const Action& a) {
     using T = Action::Type;
@@ -46,7 +52,7 @@ bool protected_action(const Action& a) {
     case T::WaterAir: return static_cast<WaterAirKind>(a.mode) == WaterAirKind::Dive;
     case T::Order: {
         const auto order = static_cast<OrderKind>(a.mode);
-        return order == OrderKind::LiftWithCrane || order == OrderKind::LoadUp ||
+        return (order == OrderKind::LiftWithCrane && !lifted(a)) || order == OrderKind::LoadUp ||
                order == OrderKind::Pull || order == OrderKind::Unload;
     }
     case T::Ladder: {
@@ -63,7 +69,8 @@ bool protected_action(const Action& a) {
 void Simulation::abort_actions(const Mover& m) {
     if (!mission_running()) return;
     for (const auto& a : m.actions) {
-        if (a.has_run) queue_action_call(MissionCall::Kind::AbortAction, m, a);
+        // An order given while the load rises (put it down there) ends the lift as done, not aborted.
+        if (a.has_run) queue_action_call(lifted(a) ? MissionCall::Kind::PostAction : MissionCall::Kind::AbortAction, m, a);
     }
 }
 

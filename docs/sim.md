@@ -1395,6 +1395,8 @@ D-132). Everything changes through commands (`cmd::Shoot`, `FistFight`, `ThrowAc
 
 Two rule sets (`SimSetup::combat`, `CombatRules`):
 
+- An order given once the load hangs ends the lift as done, so a drop can be ordered while the load
+  still rises. Before that the lift cannot be replaced.
 - **`CombatRules::legacy()`, the original** (play observation, 2026-12-15): `instant_hits`, every
   shot hits its target at once, nothing blocks it (except the walls of an open house: nobody is
   shot from the other side of them), one shot per `Shoot` action, no return fire,
