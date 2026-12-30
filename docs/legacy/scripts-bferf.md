@@ -1759,8 +1759,9 @@ Every starter is also a button on the debug Leitstand `10_00_00`. Each registers
     refills the stock with childID 2.
     Neither `UseBindemittel` nor `UseBesen` plays a sound (**confirmed**: nothing in the scripts, the
     `cardust01` emitter, `animationinfo.xml` or the stain prototypes, whose `Sound` is -1). AUBMP has the
-    same scripts with a sound added: `ROBSound` 18 (`broom.wav`) and 19 (`sand.wav`). Whether the original
-    engine itself adds one to the `usesaw` clip is **unknown**.
+    same scripts with a sound added: `ROBSound` 18 (`broom.wav`) and 19 (`sand.wav`); FUBMP's are silent
+    too. The `usesaw` clip itself is **likely** silent in the original: FUBMP's `TANUseChainsawBranch`
+    plays `chainsaw02.wav` by hand beside it.
   - **Cones, flashing lights, triangles:**
     1. The person takes an item from a door child (`POS_G1..G7`, `GR`).
     2. `Set…` creates `wFreeplay/pylon.e4p` (or `Euroblitz.e4p` / `Faltsignal.e4p`) at
