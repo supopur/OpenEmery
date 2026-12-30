@@ -359,6 +359,7 @@ struct Mover {
     float object_path_speed = 0;
     bool object_path_forward = true;
     bool initially_parked = false; // Map placement default for Vehicle::IsParking.
+    double parked_from = -1; // made at run time: abandoned from this time on, it counts as parked (-1: never)
     bool path_paused = false;      // it stands where it is on the path it follows (SetPathPaused)
     ObjectId house;                   // people: the building they are in
     bool staged_in_building = false; // script position is real even while excluded from spatial queries

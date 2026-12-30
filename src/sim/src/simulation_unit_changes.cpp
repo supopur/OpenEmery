@@ -11,6 +11,11 @@
 
 namespace oe::sim {
 
+namespace {
+// Seconds a vehicle made at run time stands before it can count as parked (Mover::parked_from).
+constexpr double kParkedAfter = 1;
+} // namespace
+
 using detail::lower_ascii;
 using detail::assign_radii;
 
@@ -247,6 +252,7 @@ bool Simulation::apply_unit_changes(const CommandMessage& msg) {
                         m.heading = wrap_angle(c.heading);
                         if (c.kind == ObjectKind::Vehicle) {
                             init_unit(m, c.prototype);
+                            m.parked_from = time() + kParkedAfter;
                         } else {
                             add_person(id, c.prototype, nullptr, c.owner != kNoPlayer);
                         }

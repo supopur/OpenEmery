@@ -43,6 +43,20 @@ int CheckPlacement()
     return wreck.IsParking() ? -2 : 1;
 }
 
+int Parked(const char *name)
+{
+    Vehicle v(Find(name));
+    return v.IsParking() ? 1 : 0;
+}
+int WreckParked() { return Parked("wreck"); }
+int OwnParked() { return Parked("own"); }
+int Unpark()
+{
+    Vehicle v(Find("wreck"));
+    v.SetParking(false);
+    return 1;
+}
+
 int Speeds()
 {
     GameObject *car = Find("car");
@@ -131,6 +145,29 @@ TEST_CASE("script: parking starts from the vehicle placement and allows a false 
     auto sid = (*host)->load_source("Scripts/Game/Command/parking_test.script", kScript);
     REQUIRE(sid);
     CHECK(call_int(**host, *sid, "CheckPlacement") == 1);
+    (*host)->set_simulation(nullptr);
+}
+
+TEST_CASE("script: a wreck made at run time counts as parked once it stands abandoned") {
+    SimSetup setup;
+    setup.units["car.e4p"] = unit_of(true);
+    setup.vehicle_sizes["car.e4p"] = {300, 120};
+    Simulation sim(setup);
+    vfs::Vfs vfs;
+    auto host = LegacyScriptHost::create(vfs);
+    REQUIRE(host);
+    (*host)->set_simulation(&sim);
+    auto sid = (*host)->load_source("Scripts/Game/Command/parking_test.script", kScript);
+    REQUIRE(sid);
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "car.e4p", "wreck", {0, 0, 0}, 0, kNoPlayer});
+    spawn(sim, "car.e4p", "own", {2000, 0, 0}, 0);
+    sim.tick();
+    CHECK(call_int(**host, *sid, "WreckParked") == 0); // a new vehicle is not
+    for (int i = 0; i < static_cast<int>(2 / sim.dt()); ++i) sim.tick();
+    CHECK(call_int(**host, *sid, "WreckParked") == 1);
+    CHECK(call_int(**host, *sid, "OwnParked") == 0); // a player's vehicle
+    CHECK(call_int(**host, *sid, "Unpark") == 1);
+    CHECK(call_int(**host, *sid, "WreckParked") == 0); // the script's word counts
     (*host)->set_simulation(nullptr);
 }
 

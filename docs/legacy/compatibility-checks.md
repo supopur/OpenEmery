@@ -225,6 +225,11 @@ The four combinations of parking and path pause returned independent
 values. A newly spawned vehicle starts with parking clear, even at rest.
 A map vehicle starts with the [saved parking flag](../formats/e4m.md).
 `SetParking` overrides either default until the simulation is unbound.
+**Likely**, not measured: a vehicle made at run time counts as parked once it has stood for a
+second without a driver, orders, a path or an owner. Callouts of Rosenburg and other mods make
+their wrecks with `CreateVehicle` at full energy and never call `SetParking`, and the towing
+commands refuse intact vehicles that are not parked. Wheels do not tell a wreck apart: six of
+Rosenburg's have them. To check in 911: read `IsParking` of a created car after some seconds.
 The crane and towing commands check this flag for intact vehicles.
 Other effects of switching parking on traffic behaviour
 remain unverified.

@@ -274,6 +274,7 @@ oe_add_tests(script
     script/test_legacy_scripts_game_data.cpp
     script/test_unit_scripts_game_data.cpp
     script/test_bferf_fire_service_game_data.cpp
+    script/test_rosenburg_game_data.cpp
     script/test_bferf_kripo_game_data.cpp
     script/test_equipment_scripts_game_data.cpp
     script/test_siren_scripts_game_data.cpp

@@ -584,7 +584,13 @@ bool Vehicle::IsParking() const {
     const auto found = bridge::parking().find(id.value);
     if (found != bridge::parking().end()) return found->second;
     const auto* mover = mover_of(*this);
-    return mover && mover->initially_parked;
+    if (!mover || mover->initially_parked) return mover != nullptr;
+    // A new vehicle is not parked. **Likely**: one that a script left standing without a driver, a
+    // way to go or an owner is, or the wrecks of callouts could not be towed.
+    const sim::Simulation* s = bridge::simulation();
+    return s && mover->parked_from >= 0 && s->time() >= mover->parked_from && mover->speed == 0 &&
+           mover->actions.empty() && mover->passengers.empty() && mover->object_path < 0 &&
+           s->world().owner(mover->slot) == sim::kNoPlayer;
 }
 
 void Vehicle::SetParking(bool on) {
