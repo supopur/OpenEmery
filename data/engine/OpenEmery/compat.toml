@@ -28,6 +28,10 @@ EFPEventCarTheft = 1
 police_commands = ["Arrest", "Aim", "ScoutHouse", "Negotiate", "Shoot"]
 repair_commands = ["Repair"]
 handler_orders = ["SendDog"]
+# Particle objects whose name starts like this wait for StartParticleEffect. All others run from
+# the start. Free play maps put a cloud beside some industrial buildings; it must not hang there
+# all the time (docs/legacy/freeplay.md "Industry clouds").
+quiet_particles = ["industry_contam"]
 # Attachment names for the stowed boom length estimate.
 crane_parts = ["arm", "hook"]
 # Window rescue actors, selected from the prototypes available on this map.

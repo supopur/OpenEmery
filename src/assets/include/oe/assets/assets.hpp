@@ -171,6 +171,17 @@ struct PrototypeLights {
     bool default_enabled = true;
 };
 
+// An effect of the Emitters folder that a particle prototype (`isparticle`) plays, on the prototype
+// itself or on one attached to it. Drawn by render::FireEffects, not as a model.
+struct PrototypeParticles {
+    std::string effect; // folded file name without folder and ending
+    Mat4 transform;
+    // As in PrototypePart: of an entry of the Children list, or -1.
+    std::int64_t child = -1;
+    bool child_instantiated = true;
+    std::uint8_t burn_states = 7;
+};
+
 struct Prototype {
     enum class Status : std::uint8_t {
         Ok,      // parts loaded (some parts may have been skipped with a warning)
@@ -182,6 +193,7 @@ struct Prototype {
     std::vector<PrototypePart> parts;
     std::vector<model::FireStages> fire_stages;
     std::vector<PrototypeLights> lights;
+    std::vector<PrototypeParticles> particles;
     std::vector<model::CollisionShape> collision; // what the pointer hits; empty: the models
     // From <name>.oelights.toml beside the prototype (docs/modding/vehicle-lights.md), or null.
     std::shared_ptr<const model::LightSetup> light_setup;

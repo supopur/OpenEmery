@@ -68,7 +68,9 @@ namespace oe::net {
 // 68: HTML documents of mods: ScriptUiView::rows and notes, cmd::UiAction.
 // 69: look and pieces of hoses (HoseLine::look, segments), only the changed points of a hose
 //     (replication.cpp), cmd::HoseOrder.
-// 71: the parts of the new interface scripts show (Snapshot::interface_parts, cmd::SetInterface). 70 was never released.
+// 70: contaminated people, decontamination vehicles at work and switched particle objects
+//     (Snapshot::contaminated, decontaminating, particle_switches; cmd::SwitchParticles).
+// 71: the parts of the new interface scripts show (Snapshot::interface_parts, cmd::SetInterface).
 inline constexpr std::uint32_t kProtocolVersion = 71;
 inline constexpr std::uint8_t kMaxLobbySeats = 16;
 

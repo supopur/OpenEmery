@@ -379,6 +379,15 @@ template <class A> void fields(A& a, sim::VehicleSnow& v) {
 template <class A> void fields(A& a, sim::BloodState& b) {
     a(b.id, b.bleeding, b.puddle);
 }
+template <class A> void fields(A& a, sim::ContaminationState& c) {
+    a(c.id, c.kinds);
+}
+template <class A> void fields(A& a, sim::DecontaminationState& d) {
+    a(d.vehicle, d.left);
+}
+template <class A> void fields(A& a, sim::ParticleSwitch& p) {
+    a(p.id, p.on);
+}
 template <class A> void fields(A& a, sim::Dent& d) {
     a(d.point, d.direction, d.depth);
 }

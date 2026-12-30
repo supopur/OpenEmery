@@ -815,6 +815,18 @@ playing. Only the emitter `cardust01` is known; other names wait without an effe
 A script that changes the prototype of a unit the map placed is replicated: the unit joins
 `Snapshot::spawned` and clients draw the new model. Static scenery is not covered yet.
 
+## Particle objects
+
+A prototype with `isparticle` draws an effect of `Emitters/` (its `ModelName`) instead of a model:
+contamination clouds, fountains. Maps and scripts place them, and other prototypes attach them as
+children (a leaking barrel). They run from the start: missions 4, 11, 13, 15, 17 and 19 stop theirs
+first and start them later. `StartParticleEffect` and `StopParticleEffect` send `SwitchParticles`;
+`Snapshot::particle_switches` holds only the switched ones. Objects whose name starts with an entry of
+`quiet_particles` (compat.toml) begin stopped. An attached effect follows `SetChildEnabled` like any
+child. Hidden objects show nothing. The simulation knows no more than that; the viewer draws them
+([presentation.md](presentation.md#contamination)). The other particle calls (`Pause`, `Resume`,
+strength, direction, speed, size, `HasParticleEffectEnded`) are still stubs.
+
 ## Casualties
 
 What the legacy `Person` health and injury calls and `PushActionHeal`, `PushActionLift`,
@@ -1022,7 +1034,7 @@ the sequence of individual rolls can differ from another engine or platform.
   have another kind. It leaves registered areas alone.
 - `PushActionContaminationByObject` moves the emitter 50 units above its
   reference object, exposes people while the action runs and ends if the
-  reference disappears. Particle display remains separate.
+  reference disappears. The cloud is the emitter's own [particle object](#particle-objects).
 - A contaminated person's first active kind in the table determines both
   transmission and damage. Contact requires a distance **below** 125 world units.
   Living sources and recipients must be in the same house or both outside.
@@ -1033,6 +1045,18 @@ the sequence of individual rolls can differ from another engine or platform.
   drain divided by ticks per second as a hit with the corresponding reason.
   Ordinary resistance applies to each hit. Once injured, normal injury and
   bleeding rules govern life loss. Contamination adds no second life drain.
+
+**Treatment.** `Heal` refuses a contaminated patient and stops when one becomes contaminated, and idle
+doctors pass them by (maintainer, [behaviour.md](legacy/behaviour.md#contamination)). A medic beside one
+catches atomic or biological contamination by the contact rule above. `Person::Heal`, a script's direct
+dose, still works.
+
+**What clients see.** `Snapshot::contaminated` (person, kinds) and `Snapshot::decontaminating` (vehicle,
+share of the time left).
+
+**Not measured.** The contact distance (125), the 32,768-step draw, the emitter height (50) and the 10
+seconds of treatment came with commit `553f35c9` without a source. Treat them as **unconfirmed** until
+compared with the original ([assumptions.md](assumptions.md#casualties-rescue-and-policing)).
 
 **DekonP.** `CanEnterDekonP` tests the entrant, independently of available
 vehicles. A clean entrant with `AttachFireHose` fails. With a carried or linked
@@ -4257,8 +4281,8 @@ a spreading fire during a long introduction. Later cutscenes leave fires running
 **Guidance effects.** `CreateAreaLightsAroundTrigger` samples the trigger perimeter
 at the requested spacing (up to 128 named markers). Scripts can show or hide them
 as a group. The viewer uses pulsing ground rings for them and for `SetHighlighted`.
-`StartParticleEffect` reveals and marks the emitter. Particle playback and emitted
-light are still missing. `Game::SetDefaultMessageGroup` changes the map default.
+`StartParticleEffect` starts a [particle object](#particle-objects). Its emitted light is
+still missing. `Game::SetDefaultMessageGroup` changes the map default.
 `Person::SetMessageGroup` selects a group or explicitly disables replies with an
 empty name. `Person::SetDefaultMessageGroup` restores inheritance and clears the
 personal name read by `GetMessageGroup`. Voice selection remains open.

@@ -340,7 +340,7 @@ void Simulation::heal_step(Mover& m, Action& a) {
     const std::uint32_t ts = world_.slot(a.other);
     // In the same vehicle: the patient on its stretcher, the doctor beside it.
     const bool together = tm && m.vehicle && tm->vehicle == m.vehicle;
-    if (!t || ts == World::kNoSlot || t->dead || (!together && (t->carried_by || (tm && tm->vehicle)))) {
+    if (!t || ts == World::kNoSlot || t->dead || t->contamination || (!together && (t->carried_by || (tm && tm->vehicle)))) {
         finish_action(m, false);
         return;
     }
@@ -425,7 +425,7 @@ void Simulation::update_idle_doctors() {
         query_radius(world_, world_.position(mover->slot), doctor.auto_heal_distance, filter, nearby);
         for (const auto& hit : nearby) {
             const auto* p = persons_.find(hit.id);
-            if (!p || !p->injured || p->dead || p->stable || p->carried_by || p->led_by ||
+            if (!p || !p->injured || p->dead || p->contamination || p->stable || p->carried_by || p->led_by ||
                 persons_.being_treated(*p, tick_)) continue;
             const auto* target = world_.mover(hit.id);
             if (!target || target->vehicle || target->house != mover->house) continue;

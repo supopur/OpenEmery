@@ -298,6 +298,9 @@ leftover bytes, out-of-range enums and, from clients, numbers that are not finit
 Protocol 71 adds each player's `interface_parts` (what scripts show of the new interface) and
 `cmd::SetInterface`.
 
+Protocol 70 adds who is contaminated, the decontamination vehicles at work with the share of their
+time left, and the particle objects a script or the map switched. `SwitchParticles` is game-only.
+
 Protocol 64 adds the mouse wheel directions a script inverted to each player's `ScriptCamera`.
 Protocol 63 sends the house in `SetPersonBehaviour::EnteredHouse` as a 32-bit
 object ID. This preserves IDs above 16,777,216 in commands and replays.

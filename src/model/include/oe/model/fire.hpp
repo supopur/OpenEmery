@@ -121,6 +121,14 @@ struct FireFrame {
         Vec3 position;
     };
     std::vector<Scan> scans;
+    // Particle objects of the map and of scripts (clouds, fountains): effects of the game's own files.
+    struct Authored {
+        std::uint32_t source = 0;             // stable while it runs; starts the effect anew when it returns
+        const std::string* effect = nullptr;  // file name, folded; the prototype holds it
+        Vec3 position;
+        float heading = 0;
+    };
+    std::vector<Authored> authored;
     std::vector<PlacedEffect> placed; // OEEffect, those to draw
     double simulation_time = -1; // snapshot clock for rotor dust, negative for standalone views
 
@@ -129,6 +137,7 @@ struct FireFrame {
         streams.clear();
         events.clear();
         scans.clear();
+        authored.clear();
         placed.clear();
         simulation_time = -1;
     }

@@ -86,7 +86,7 @@ Vec3 Simulation::effect_position(const ScriptEffect& e) const {
 }
 
 bool Simulation::apply_effects(const CommandMessage& msg) {
-    using Effects = CommandSet<cmd::PlaceEffect, cmd::ChangeEffect, cmd::StopEffect>;
+    using Effects = CommandSet<cmd::PlaceEffect, cmd::ChangeEffect, cmd::StopEffect, cmd::SwitchParticles>;
     return Effects::visit(
         [&](const auto& c) {
             using T = std::decay_t<decltype(c)>;
@@ -102,6 +102,12 @@ bool Simulation::apply_effects(const CommandMessage& msg) {
                         why = place_effect(c);
                     } else if constexpr (std::is_same_v<T, cmd::ChangeEffect>) {
                         why = change_effect(c);
+                    } else if constexpr (std::is_same_v<T, cmd::SwitchParticles>) {
+                        if (world_.exists(c.object)) {
+                            particles_[c.object.value] = c.on;
+                        } else {
+                            why = "no such object";
+                        }
                     } else {
                         why = stop_effect(c);
                     }
@@ -187,7 +193,16 @@ void Simulation::forget_effects(ObjectId object) {
     std::erase_if(effects_, [object](const PlacedScriptEffect& e) { return e.shown.object == object; });
 }
 
+bool Simulation::particles_on(ObjectId object) const {
+    const auto at = particles_.find(object.value);
+    return at == particles_.end() || at->second;
+}
+
 void Simulation::write_effects(Snapshot& out) const {
+    out.particle_switches.clear();
+    for (const auto& [id, on] : particles_) {
+        out.particle_switches.push_back({ObjectId{id}, on});
+    }
     out.effects.clear();
     for (const PlacedScriptEffect& e : effects_) {
         if (!effect_live(e)) {

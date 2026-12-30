@@ -808,6 +808,9 @@ template <class A> void fields(A& a, cmd::ChangeEffect& c) {
 template <class A> void fields(A& a, cmd::StopEffect& c) {
     a(c.effect, c.object);
 }
+template <class A> void fields(A& a, cmd::SwitchParticles& c) {
+    a(c.object, c.on);
+}
 template <class A> void fields(A& a, cmd::FreeEnclosedPerson& c) {
     a(c.vehicle);
 }
@@ -2174,6 +2177,9 @@ std::string describe(const Command& command) {
         }
         std::string operator()(const cmd::StopEffect& c) const {
             return "StopEffect " + std::to_string(c.effect) + " on " + id_text(c.object);
+        }
+        std::string operator()(const cmd::SwitchParticles& c) const {
+            return "SwitchParticles " + id_text(c.object) + (c.on ? " on" : " off");
         }
         std::string operator()(const cmd::SetInterface& c) const {
             return "SetInterface player " + std::to_string(c.player.value) +

@@ -223,6 +223,27 @@ struct BloodState {
     bool operator==(const BloodState&) const = default;
 };
 
+// A contaminated person (Snapshot::contaminated): the icon, the cough and the lying pose.
+struct ContaminationState {
+    ObjectId id;
+    std::uint8_t kinds = 0; // kContamAtomic | kContamChemical | kContamBiological
+    bool operator==(const ContaminationState&) const = default;
+};
+
+// A decontamination vehicle at work (Snapshot::decontaminating), for its countdown bar and sound.
+struct DecontaminationState {
+    ObjectId vehicle;
+    float left = 1; // share of the time still to go, 1..0
+    bool operator==(const DecontaminationState&) const = default;
+};
+
+// A particle object the map or a script switched (cmd::SwitchParticles).
+struct ParticleSwitch {
+    ObjectId id;
+    bool on = true;
+    bool operator==(const ParticleSwitch&) const = default;
+};
+
 // These lists hold nested strings and vectors. A client keeps several ticks alive,
 // sharing unchanged lists. Writers request mutable storage only when replacing a list
 // or applying changes. A passed-out write reference lasts only until publication.
@@ -318,6 +339,9 @@ struct SnapshotBase {
     std::vector<NumberedEvent> recent_combat_events; // also VehicleDebris (sparks, glass, pieces)
     // Persons with bleeding > 0 or a blood puddle, sorted by id: pools and trails of blood.
     std::vector<BloodState> blood;
+    std::vector<ContaminationState> contaminated;      // sorted by id
+    std::vector<DecontaminationState> decontaminating; // sorted by vehicle
+    std::vector<ParticleSwitch> particle_switches;     // sorted by id
     std::vector<VehicleDents> vehicle_dents; // sorted by id: bent bodywork (docs/sim.md "Vehicle damage")
     // Joint scenes (scene.hpp): parts taken off vehicles and people in a running phase, by id.
     std::vector<VehicleParts> vehicle_parts;

@@ -68,16 +68,16 @@ Ray ray_at(const Scene& scene, float x, float y, std::uint32_t width, std::uint3
 
 } // namespace
 
-void FireDemo::load_effects(AssetLoader& loader, drivers::Renderer& renderer, bool dust_only) {
+void FireDemo::load_effects(AssetLoader& loader, drivers::Renderer& renderer, bool own_fires) {
     // All layers draw together. Leave a two-pixel gutter between neighbouring sprites.
     constexpr std::uint32_t tile_size = 128, width = tile_size * 16;
     model::Image atlas{width, width, std::vector<std::uint8_t>(width * width * 4)};
     std::unordered_map<std::string, std::uint32_t> tiles;
     auto library = std::make_shared<render::ParticleLibrary>();
+    library->fires = !own_fires;
     for (const auto& file : loader.vfs().list()) {
         auto key = vfs::fold_case(file);
         std::replace(key.begin(), key.end(), '\\', '/');
-        if (dust_only && key != "emitters/helidust01.xml" && key != "emitters/minescan.xml") continue;
         if (!key.starts_with("emitters/") || !key.ends_with(".xml") || key.find('/', 9) != key.npos) continue;
         auto bytes = loader.read(file);
         if (!bytes || bytes->size() > 2 * 1024 * 1024) continue;
@@ -600,6 +600,7 @@ void FireDemo::update_from_frame(Scene& scene, const model::FireFrame& frame, fl
         frame_.clear();
         frame_.simulation_time = frame.simulation_time;
         frame_.scans = frame.scans;
+        frame_.authored = frame.authored;
         for (const auto& event : frame.events) {
             if (event.kind == model::FireEventKind::RotorDust) frame_.events.push_back(event);
         }

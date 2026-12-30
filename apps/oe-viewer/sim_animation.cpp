@@ -1,5 +1,6 @@
 #include "sim_view.hpp"
 #include "sim_view_common.hpp"
+#include "contamination_view.hpp"
 #include "oe/render/animation.hpp"
 #include "oe/render/math.hpp"
 #include "oe/render/person_pose.hpp"
@@ -231,6 +232,8 @@ std::optional<Mat4> SimView::animate_part(drivers::Renderer& renderer, Scene& sc
     }
     in.anim_serial = pose.anim_serial;
     const ClipLookup lookup(mc, clip_playback_);
+    in.contaminated = !snapshot.contaminated.empty() && contamination_of(snapshot, state.id) != 0;
+    in.coughing = in.contaminated && cough_at(state.id, snapshot.time).age * 1000 < lookup.clip_length("cough");
     render::PersonFrame f = pa.animator.update(
         in, render::PoseCounters{pose.shots, pose.blows, pose.hits, pose.throws}, dt_ms, lookup);
     bool in_scene = false;

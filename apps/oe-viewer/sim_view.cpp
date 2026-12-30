@@ -1703,6 +1703,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     update_route_overlay(renderer, scene, latest);
     fire_.update(latest, stream, scene, hose_hands_);
     fire_.add_placed(previous, latest, view.alpha, *link_);
+    fire_.add_particles(previous, latest, view.alpha, *link_, stream);
     combat_.update(latest, *link_, hose_hands_, scene, width, height);
     debris_view_.update(previous, latest, view.alpha < 0.5f ? previous : latest, *link_, stream, scene, renderer,
                         static_cast<float>(anim_dt_ms / 1000));

@@ -901,6 +901,11 @@ void write_shared(const SharedState* base, const SharedState& next, Bytes& out) 
         w, was ? &was->recent_combat_events : nullptr, s.recent_combat_events,
         [](const auto& v) { return v.seq; }, [](const auto& a, const auto& b) { return a.seq == b.seq; });
     write_keyed(w, was ? &was->blood : nullptr, s.blood, [](const auto& v) { return v.id; }, equal);
+    write_keyed(w, was ? &was->contaminated : nullptr, s.contaminated, [](const auto& v) { return v.id; }, equal);
+    write_keyed(w, was ? &was->decontaminating : nullptr, s.decontaminating,
+                [](const auto& v) { return v.vehicle; }, equal);
+    write_keyed(w, was ? &was->particle_switches : nullptr, s.particle_switches,
+                [](const auto& v) { return v.id; }, equal);
     write_keyed(w, was ? &was->vehicle_dents : nullptr, s.vehicle_dents, [](const auto& v) { return v.id; }, equal);
     write_keyed(w, was ? &was->vehicle_parts : nullptr, s.vehicle_parts, [](const auto& v) { return v.id; }, equal);
     write_keyed(w, was ? &was->scene_actors : nullptr, s.scene_actors, [](const auto& v) { return v.id; }, equal);
@@ -1068,6 +1073,9 @@ Result<void> read_state(ByteView payload, bool full, SharedState& state, sim::Na
     read_keyed(r, s.effects, [](const auto& v) { return v.id; }, ignore);
     read_keyed(r, s.recent_combat_events, [](const auto& v) { return v.seq; }, ignore);
     read_keyed(r, s.blood, [](const auto& v) { return v.id; }, ignore);
+    read_keyed(r, s.contaminated, [](const auto& v) { return v.id; }, ignore);
+    read_keyed(r, s.decontaminating, [](const auto& v) { return v.vehicle; }, ignore);
+    read_keyed(r, s.particle_switches, [](const auto& v) { return v.id; }, ignore);
     read_keyed(r, s.vehicle_dents, [](const auto& v) { return v.id; }, ignore);
     read_keyed(r, s.vehicle_parts, [](const auto& v) { return v.id; }, ignore);
     read_keyed(r, s.scene_actors, [](const auto& v) { return v.id; }, ignore);

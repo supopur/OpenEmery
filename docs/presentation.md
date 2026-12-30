@@ -2019,6 +2019,22 @@ Remaining work includes a shadow from the strongest fire light on High and
 Effects scripts place (`OEEffect`, sim.md "Script effects") go through the same `FireEffects`: one
 continuous emitter each, without glow, haze or soot, and lights that are never merged with a fire's.
 
+### Contamination
+
+- **Clouds** are the game's own effects (`contam` to `contam4`), as are all other
+  [particle objects](sim.md#particle-objects). `MapStream` notes which placed or spawned objects have
+  particles, `SimFire::add_particles` puts those that run into `FireFrame::authored`, and
+  `FireEffects::add_effect` draws them with the fire's particles, also with fire effects off. The whole
+  effect library is loaded in both fire modes; `ParticleLibrary::fires` says whether fires use it too
+  (the original's fire) or keep our own look. A layer's reach (spread, size and drift) decides culling.
+- **Icons**: `contam_atomic`, `contam_chemical` or `contam_biologic.dds` in the info bar's `contam` slot
+  and above the person (`HudView::draw_markers`). With several kinds the first one shows, which is also
+  the one that spreads and hurts.
+- **Decontamination vehicle**: a bar with the time left above it, and `decontaminate.wav` in a loop.
+- **People**: a contaminated casualty lies in `layingcont`. One on its feet coughs every 8 to 13 seconds
+  (`contamination01` or `02.wav` of a voice of its sex) and plays the `cough` clip if it stands idle.
+  Clip and sound follow the simulation clock (`contamination_view.cpp`), so nothing is replicated for it.
+
 ## Hoses
 
 Built (D-091; `render/hose.hpp`, `apps/oe-viewer/hose_view`). The simulation records where

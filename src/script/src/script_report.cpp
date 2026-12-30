@@ -29,7 +29,6 @@ constexpr Partial kPartial[] = {
     {"GameObject", "PushActionScoutHouse", "walks to the house; nothing is detected or forced open"},
     {"GameObject", "PushActionJump", "estimated arc and timing, optional flag ignored"},
     {"GameObject", "HasBlockedPerson", "bounds overlap with a flagged person"},
-    {"GameObject", "PushActionContaminationByObject", "exposure and tracking, emitter visuals pending"},
     {"Game", "CreateAreaLightsAroundTrigger", "up to 128 named ground markers"},
     {"Game", "SetDefaultMessageGroup", "group stored, voice selection pending"},
     {"GameObject", "SetHighlighted", "mission ground ring"},

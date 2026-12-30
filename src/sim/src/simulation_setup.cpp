@@ -280,6 +280,13 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
             id = world_.create(spec);
         }
         map_ids.push_back(id);
+        if (const auto quiet = setup.compat.lists.find("quiet_particles");
+            id && !o.name.empty() && quiet != setup.compat.lists.end()) {
+            const std::string name = lower_ascii(o.name);
+            if (std::ranges::any_of(quiet->second, [&](const auto& prefix) { return name.starts_with(prefix); })) {
+                particles_[id.value] = false;
+            }
+        }
         if (id && spec.kind == ObjectKind::Person && (o.object_flags & kBlockedPerson)) {
             object_flags_[id] = object_flags(id) | kBlockedPerson;
         }

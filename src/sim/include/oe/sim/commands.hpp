@@ -1362,6 +1362,13 @@ struct StopEffect {
     std::uint32_t effect = 0;
     ObjectId object{};
 };
+// Switches the particles of a particle object (its prototype has `isparticle`) on or off:
+// StartParticleEffect and StopParticleEffect. They run from the start unless the map or a script
+// stops them (docs/sim.md "Particle objects"). The game only.
+struct SwitchParticles {
+    ObjectId object;
+    bool on = true;
+};
 // The trapped person gets out, visible, on a free spot beside the vehicle.
 struct FreeEnclosedPerson {
     ObjectId vehicle;
@@ -2038,7 +2045,8 @@ using CommandTypes = detail::TypeList<
     cmd::ReleaseVehicleBody, cmd::DentVehicle, cmd::RepairVehicle, cmd::ThrowDebris,
     cmd::PlaceEffect, cmd::ChangeEffect, cmd::StopEffect, cmd::FreeEnclosedPerson,
     cmd::JoinScene, cmd::CancelScene, cmd::SetUiField, cmd::RemoveUiRows, cmd::SetUiAction,
-    cmd::SendUiNote, cmd::UiAction, cmd::HoseOrder, cmd::SetInterface>;
+    cmd::SendUiNote, cmd::UiAction, cmd::HoseOrder, cmd::SwitchParticles,
+    cmd::SetInterface>;
 
 // A command: one of the alternatives of CommandTypes. Works like a std::variant of them
 // (index(), get_if, holds, get, visit), except that its code lives in commands.cpp.

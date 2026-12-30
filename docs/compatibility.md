@@ -228,8 +228,7 @@ OE_GAME_DIR="$PWD/reference/game/911 - First Responders" OE_ROBMP_DIR="$PWD/refe
 
 These headless checks cover simulation and scripts. Live network play,
 incident resolution, the next call, HUD and rendering need separate
-verification. The incident scripts also call
-unimplemented particle controls such as `StartParticleEffect`. Black bars
+verification. Black bars
 currently switch without a fade.
 
 The broader `oe-tool scripts` probe includes both `Scripts/Game` and

@@ -1465,6 +1465,7 @@ void MapStream::place_object(std::uint32_t index, const std::shared_ptr<const Pr
     const Object& obj = objects_[index];
     if (spawn_key_.contains(obj.id)) return; // it has another prototype by now (spawn)
     const Mat4 world = render::affine(obj.rotation, obj.position);
+    note_particles(obj.id, p, obj.children);
     PlacedObject* mover = nullptr; // tracked, mover or not
     if (obj.tracked && p.status != Prototype::Status::NoModel) {
         mover = &tracked_.emplace_back();
@@ -1548,6 +1549,20 @@ void MapStream::place_object(std::uint32_t index, const std::shared_ptr<const Pr
         }
         switch_scenery_children(scene, obj.id, change.on, change.off);
     }
+}
+
+void MapStream::note_particles(std::uint32_t id, const Prototype& p, const std::vector<std::uint32_t>& children) {
+    if (p.particles.empty()) {
+        particles_.erase(id);
+        return;
+    }
+    ParticleObject o;
+    for (const PrototypeParticles& e : p.particles) {
+        o.on.push_back(e.child < 0 || e.child_instantiated ||
+                       std::ranges::find(children, static_cast<std::uint32_t>(e.child)) != children.end());
+    }
+    o.particles = p.particles;
+    particles_[id] = std::move(o);
 }
 
 void MapStream::return_object(std::uint32_t index, const Prototype& p, Scene& scene) {
@@ -1823,6 +1838,7 @@ void MapStream::place_spawn(std::uint32_t id, const Prototype& p, Scene& scene) 
     o.map_id = id;
     o.mover = true;
     o.prototype = &p;
+    note_particles(id, p, {});
     auto& pool = spawn_pool_[key->second];
     if (!pool.empty()) {
         o.parts = std::move(pool.back());
@@ -1907,6 +1923,7 @@ void MapStream::despawn(std::uint32_t id, Scene& scene) {
         std::erase(w->second, id);
     }
     spawn_key_.erase(key);
+    particles_.erase(id);
 }
 
 std::optional<Scene::Part> MapStream::take_attachment(const std::string& prototype, Scene& scene) {

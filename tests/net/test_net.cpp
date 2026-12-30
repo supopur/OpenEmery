@@ -901,18 +901,28 @@ TEST_CASE("net: removed vehicle parts, scene actors and the scene commands reach
     SharedState first = sample();
     first.snapshot.vehicle_parts = {{sim::ObjectId{9}, {door, roof}}};
     first.snapshot.scene_actors = {{sim::ObjectId{3}, 0, 12.5}, {sim::ObjectId{4}, 1, 12.5}};
+    first.snapshot.contaminated = {{sim::ObjectId{3}, 5}};
+    first.snapshot.decontaminating = {{sim::ObjectId{9}, 0.5f}};
+    first.snapshot.particle_switches = {{sim::ObjectId{12}, false}};
     SharedState client;
     sim::NavigatorState navigator;
     REQUIRE(read_state(payload(nullptr, first, nullptr, {}, {}), true, client, navigator));
     CHECK(client.snapshot.vehicle_parts == first.snapshot.vehicle_parts);
     CHECK(client.snapshot.scene_actors == first.snapshot.scene_actors);
+    CHECK(client.snapshot.contaminated == first.snapshot.contaminated);
+    CHECK(client.snapshot.decontaminating == first.snapshot.decontaminating);
+    CHECK(client.snapshot.particle_switches == first.snapshot.particle_switches);
 
     SharedState second = first;
+    second.snapshot.contaminated.clear();
+    second.snapshot.particle_switches[0].on = true;
     second.snapshot.scene_actors.clear();
     second.snapshot.vehicle_parts[0].parts.pop_back();
     REQUIRE(read_state(payload(&first, second, nullptr, {}, {}), false, client, navigator));
     CHECK(client.snapshot.vehicle_parts == second.snapshot.vehicle_parts);
     CHECK(client.snapshot.scene_actors.empty());
+    CHECK(client.snapshot.contaminated.empty());
+    CHECK(client.snapshot.particle_switches == second.snapshot.particle_switches);
 
     for (const sim::Command& command : {sim::Command{sim::cmd::JoinScene{sim::ObjectId{3}, "door_removal",
                                                                          sim::ObjectId{9}}},

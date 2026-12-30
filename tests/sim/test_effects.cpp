@@ -41,6 +41,26 @@ struct Yard {
 
 } // namespace
 
+TEST_CASE("particle objects run until a script stops them") {
+    Yard y;
+    const auto switches = [&] {
+        Snapshot snapshot;
+        y.sim.write_snapshot(snapshot);
+        return snapshot.particle_switches;
+    };
+    CHECK(y.sim.particles_on(y.car));
+    CHECK(switches().empty());
+    y.sim.execute(cmd::SwitchParticles{y.car, false});
+    CHECK_FALSE(y.sim.particles_on(y.car));
+    REQUIRE(switches().size() == 1);
+    CHECK_FALSE(switches()[0].on);
+    y.sim.execute(cmd::SwitchParticles{y.car, true});
+    CHECK(y.sim.particles_on(y.car));
+    y.sim.execute(cmd::Remove{y.car});
+    y.sim.tick();
+    CHECK(switches().empty());
+}
+
 TEST_CASE("script effects: an unused simulation has none, a timed one ends by itself") {
     Yard y;
     CHECK(y.drawn() == 0);

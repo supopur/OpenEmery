@@ -66,8 +66,6 @@ void GameObject::DrawOrientedBBox(unsigned char, unsigned char, unsigned char) {
 bool GameObject::IsShooted() const { return false; }
 void GameObject::GetFirehoseWaypoints(int, Vector&, Vector&) {}
 int GameObject::GetNumFirehoseWaypoints(float, float) { return 0; }
-void GameObject::StartParticleEffect() {}
-void GameObject::StopParticleEffect() {}
 void GameObject::SetParticleEffectStrength(const float) {}
 void GameObject::SetParticleEffectDirection(const float, const float, const float) {}
 void GameObject::SetParticleEffectSpeed(const float) {}

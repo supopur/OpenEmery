@@ -528,7 +528,11 @@ void ParticleLibrary::add(const std::string& name, model::ParticleLayer layer, s
     }
     p.variation = {layer.spin_variation, layer.spin_end_variation, layer.speed_variation,
                    layer.random_angle ? 1.0f : 0.0f};
-    effects[name].push_back({std::move(layer), index, tile});
+    float size = 0;
+    for (const auto& m : p.motion) size = std::max(size, m.x);
+    // Drift counts for clouds that stay near the emitter; `length` of the spread box is generous.
+    const float reach = length(layer.center) + length(layer.radius) + size + distance * layer.lifetime;
+    effects[name].push_back({std::move(layer), index, tile, reach});
 }
 
 bool FireEffects::add_effect(const std::string& name, std::uint32_t seed, Vec3 position, float heading,
@@ -545,7 +549,9 @@ bool FireEffects::add_effect(const std::string& name, std::uint32_t seed, Vec3 p
     const float span = length(jet);
     const bool stream = span > 1;
     const Vec3 mid = position + jet * 0.5f;
-    if (!sphere_visible(view.frustum, mid, 1600 + span * 0.5f)) return true;
+    float reach = 1600;
+    for (const auto& layer : layers) reach = std::max(reach, layer.reach);
+    if (!sphere_visible(view.frustum, mid, reach + span * 0.5f)) return true;
     const float distance = length(mid - view.eye);
     const float cs = std::cos(heading), sn = std::sin(heading);
     const auto rotate = [&](Vec3 v) { return Vec3{v.x * cs - v.y * sn, v.x * sn + v.y * cs, v.z}; };
@@ -571,7 +577,7 @@ bool FireEffects::add_effect(const std::string& name, std::uint32_t seed, Vec3 p
         auto& p = push(ParticleKind::Authored, hash, count, distance, group, order++);
         p.lifetime = life;
         p.burst = !l.continuous;
-        p.lod = lod_for(std::max(600.0f, span), distance, view);
+        p.lod = lod_for(std::max({600.0f, span, length(l.radius)}), distance, view);
         const auto flags = (p.burst ? kFlagBurst : 0u) | (l.additive ? 2u : 0u) | (l.haze ? 4u : 0u) |
                            (l.flip_u ? 8u : 0u) | (l.flip_v ? 16u : 0u) | (l.alignment == 3 ? 32u : 0u) |
                            (stream ? 64u : 0u) | (l.collision == 2 ? 128u : 0u);
@@ -769,7 +775,7 @@ void FireEffects::add_vent(const model::FireEmitter& f, const FireView& view, st
 }
 
 void FireEffects::add_fire(const model::FireEmitter& f, const FireView& view, std::uint32_t group) {
-    if (library_) {
+    if (authored_fires()) {
         // Made once: a name over 15 characters would otherwise take a heap string per fire and frame.
         static const std::string kSmoking = "smokingobj01", kTreeLarge = "burningtree01b",
                                  kTreeSmall = "burningtree01a", kOil = "burningoil03",
@@ -951,7 +957,7 @@ void FireEffects::add_stream(const model::AgentStream& s, const FireView& view, 
     const float distance = length(mid - view.eye);
     const std::uint32_t seed = particle_hash(s.id * 0x9E3779B9u + 0x777u);
     const std::uint32_t lod = lod_for(span, distance, view);
-    if (library_ && (s.extinguisher || s.kind == model::AgentKind::CO2 || s.kind == model::AgentKind::Powder)) {
+    if (authored_fires() && (s.extinguisher || s.kind == model::AgentKind::CO2 || s.kind == model::AgentKind::Powder)) {
         const auto d = s.target - s.nozzle;
         if (add_effect("useextinguish", seed, s.nozzle, std::atan2(d.y, d.x), view, group, -1, {}, s.flow)) {
             return;
@@ -965,7 +971,7 @@ void FireEffects::add_stream(const model::AgentStream& s, const FireView& view, 
     const float flight = std::clamp(span / speed, 0.25f, 2.5f);
     const float g = kGravity * look.gravity;
     const Vec3 v0 = (s.target - s.nozzle) * (1.0f / flight) - Vec3{0, 0, 0.5f * g * flight};
-    if (library_ && s.kind == model::AgentKind::Water &&
+    if (authored_fires() && s.kind == model::AgentKind::Water &&
         add_effect("waterjet01", seed, s.nozzle, 0, view, group, -1, s.target - s.nozzle, flow)) {
         add_effect("watersplashes01", seed ^ 71u, s.target, 0, view, group, -1, {}, flow);
         return;
@@ -1014,7 +1020,7 @@ void FireEffects::add_stream(const model::AgentStream& s, const FireView& view, 
 void FireEffects::add_burst(const Burst& b, const FireView& view, double time, std::uint32_t group) {
     const model::FireEvent& ev = b.event;
     const float age = static_cast<float>(time - b.start);
-    if (library_ && ev.kind == model::FireEventKind::Explosion &&
+    if (authored_fires() && ev.kind == model::FireEventKind::Explosion &&
         add_effect(ev.type == FireType::Plastic ? "explosioncar01" : "explosionbig01",
                    particle_hash(static_cast<std::uint32_t>(b.start * 1000.0)), ev.position, 0, view, group, age)) {
         return;
@@ -1055,7 +1061,7 @@ void FireEffects::add_burst(const Burst& b, const FireView& view, double time, s
         return;
     }
     case model::FireEventKind::AirDrop:
-        if (library_) add_effect("watercloud01", seed, ev.position + Vec3{0, 0, 350}, 0, view, group, age);
+        if (authored_fires()) add_effect("watercloud01", seed, ev.position + Vec3{0, 0, 350}, 0, view, group, age);
         return;
     case model::FireEventKind::Explosion: {
         Pending& smoke = burst(ParticleKind::Smoke, 64, 0, 0.08f, 9);
@@ -1532,6 +1538,8 @@ void FireEffects::update(const model::FireFrame& fires, const FireView& view, do
         if (fires.simulation_time >= 0) now_ = fires.simulation_time;
         for (const auto& scan : fires.scans)
             add_effect("minescan", particle_hash(scan.source), scan.position, 0, view, group++);
+        for (const auto& a : fires.authored)
+            if (a.effect) add_effect(*a.effect, particle_hash(a.source), a.position, a.heading, view, group++);
         now_ = time;
     }
     if (settings_.quality == FireQuality::Off) {

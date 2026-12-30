@@ -605,6 +605,10 @@ bool Simulation::start_action(Mover& m, Action& a) {
         if (a.type == Action::Type::Lift && (me->carrying || me->carried_by || !(t->injured || t->drowning()))) {
             return false;
         }
+        // Decontamination comes before treatment (maintainer, docs/legacy/behaviour.md "Contamination").
+        if (a.type == Action::Type::Heal && t->contamination) {
+            return false;
+        }
         if (a.type == Action::Type::Heal && (t->dead || !(t->injured || t->wounded_squad() || t->bleeding > 0))) {
             return false;
         }

@@ -376,6 +376,13 @@ class MapStream {
     };
     std::size_t static_count() const { return scenery_.size(); }
     StaticObject static_object(std::size_t index) const;
+    // Objects with particles (their own or of a child), and which of Prototype::particles the map
+    // or the prototype switches on. They stay here when their models are dropped.
+    struct ParticleObject {
+        std::vector<PrototypeParticles> particles; // copied: the prototype's models may be dropped
+        std::vector<bool> on;
+    };
+    const std::unordered_map<std::uint32_t, ParticleObject>& particle_objects() const { return particles_; }
     // Also keeps the instances of these map objects (ids), like named ones, so that the
     // simulation view can char them (before pump() places them).
     void track(const std::vector<std::uint32_t>& ids);
@@ -445,6 +452,8 @@ class MapStream {
     std::unordered_set<std::uint32_t> roofless_; // open houses whose ceiling is not drawn or picked
     std::vector<PlacedObject> tracked_;
     std::vector<LitObject> lit_;
+    std::unordered_map<std::uint32_t, ParticleObject> particles_;
+    void note_particles(std::uint32_t id, const Prototype& p, const std::vector<std::uint32_t>& children);
     std::unordered_map<std::string, std::shared_ptr<const Prototype>> movable_; // loaded vehicles and persons
     std::unordered_map<std::string, std::vector<std::uint32_t>> spawn_waiting_; // prototype key -> ids
     std::unordered_map<std::uint32_t, std::string> spawn_key_;                 // id -> prototype key

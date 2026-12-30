@@ -52,7 +52,9 @@ public:
 
     // With --sim, once per frame before update(): plays the sounds the scripts started, as
     // of `view`, following their objects. `paused`: the simulation stands still.
-    virtual void script_sounds(const GameLink::View& view, bool paused) = 0;
+    // `extra`: sounds the view adds (ContaminationSounds), with ids of their own.
+    virtual void script_sounds(const GameLink::View& view, bool paused,
+                               std::span<const audio::ScriptSoundState> extra) = 0;
     virtual const audio::ScriptSoundPlayer& script_sound_player() const = 0;
 
     // Device & listener info.

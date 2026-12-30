@@ -10,6 +10,7 @@
 #include "loading_host.hpp"
 #include "assets.hpp"
 #include "audio.hpp"
+#include "contamination_view.hpp"
 #include "debug_hud.hpp"
 #include "debug_panels/panels.hpp"
 #include "fire_demo.hpp"
@@ -792,6 +793,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
                              at_once);
     };
     oe::viewer::FireDemo fire;
+    oe::viewer::ContaminationSounds contamination_sounds;
     // With --sim the effects show the simulation's fire (sim_view.fire_frame()), not the stand-in logic.
     const bool sim_fire = opt.sim && is_map;
     if (sim_fire || (is_map && opt.lan.original_fire && (opt.fire_demo || opt.fire_test.enabled))) {
@@ -1540,7 +1542,18 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
         scene.advance_sun(dt);
         if (audio) {
             if (const auto* game = sim_view.game()) {
-                audio->script_sounds(game->view(), game->paused());
+                const auto game_view = game->view();
+                std::span<const oe::audio::ScriptSoundState> coughs;
+                if (game_view.latest) {
+                    coughs = contamination_sounds.update(
+                        *game_view.latest,
+                        [&](oe::sim::ObjectId id) {
+                            const auto* unit = sim_view.unit(id);
+                            return unit ? std::string_view{unit->prototype} : std::string_view{};
+                        },
+                        loader);
+                }
+                audio->script_sounds(game_view, game->paused(), coughs);
                 audio->combat(sim_view.combat().cues()); // the last frame's shots and blows
             }
             audio->update(scene.camera, fire.enabled() ? &fire.fire_frame() : nullptr,

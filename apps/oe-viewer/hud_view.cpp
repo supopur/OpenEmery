@@ -1,6 +1,7 @@
 #include "hud_view.hpp"
 #include "oe/ui/event_names.hpp"
 
+#include "contamination_view.hpp"
 #include "page_view.hpp"
 #include "supervisor_view.hpp"
 
@@ -960,6 +961,32 @@ void HudView::draw_markers(const SimView& sim, const Scene& scene, const MapStre
             }
         }
     }
+    if (const auto snapshot = game.view().latest) {
+        // Contaminated people carry their kind's icon; the vehicle that cleans them a bar with the
+        // time still to go (maintainer, docs/legacy/behaviour.md "Contamination").
+        for (const sim::ContaminationState& c : snapshot->contaminated) {
+            const sim::ObjectState* o = snapshot->find(c.id);
+            if (!o || (o->flags & (sim::kHidden | sim::kInVehicle))) continue;
+            const bool lies = (o->flags & (sim::kInjured | sim::kDead)) != 0 && !(o->flags & sim::kCarried);
+            const auto p = project(o->position + Vec3{0, 0, lies ? 90.0f : 235.0f});
+            const char* path = contamination_icon(c.kinds);
+            if (!p || !path || !screen.contains(p->x, p->y)) continue;
+            if (const auto* icon = resources_->image(path)) {
+                const float r = 9 * hud_->scale();
+                list_.quad({p->x - r, p->y - r, p->x + r, p->y + r}, {0, 0, 1, 1}, icon->texture, 0xffffffffu,
+                           screen);
+            }
+        }
+        for (const sim::DecontaminationState& d : snapshot->decontaminating) {
+            const sim::ObjectState* o = snapshot->find(d.vehicle);
+            const auto p = o && !(o->flags & sim::kHidden) ? project(o->position + Vec3{0, 0, 330}) : std::nullopt;
+            if (!p || !screen.contains(p->x, p->y)) continue;
+            const float half = 32 * hud_->scale(), h = 4 * hud_->scale(), edge = std::max(1.0f, hud_->scale());
+            const float x0 = p->x - half, x1 = p->x + half;
+            list_.quad({x0 - edge, p->y - h - edge, x1 + edge, p->y + h + edge}, {}, 0, 0xd0101010u, screen);
+            list_.quad({x0, p->y - h, x0 + (x1 - x0) * d.left, p->y + h}, {}, 0, 0xff30d8f0u, screen);
+        }
+    }
     std::vector<MapStream::PickHit> hits;
     for (const auto& peer : sim.camera_labels()) {
         const auto at = peer.position;
@@ -1321,6 +1348,9 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
             }
             data.selection->health = o->health;
             data.selection->injured = (o->flags & sim::kInjured) != 0;
+            const std::uint8_t kinds = contamination_of(snap, o->id);
+            const char* icon = kinds ? contamination_icon(kinds) : nullptr;
+            data.selection->contamination = icon ? icon : "";
         }
         const auto& bar = sim.command_bar();
         if (!o || bar.units != sel) {

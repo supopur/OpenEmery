@@ -192,7 +192,8 @@ public:
         });
     }
 
-    void script_sounds(const GameLink::View& view, bool paused) override {
+    void script_sounds(const GameLink::View& view, bool paused,
+                       std::span<const audio::ScriptSoundState> extra) override {
         if (!view.latest) {
             return;
         }
@@ -237,6 +238,7 @@ public:
             }
             sound_states_.push_back(out);
         }
+        sound_states_.insert(sound_states_.end(), extra.begin(), extra.end());
         scripted_.update(sound_states_, paused || latest.game_speed <= 0);
     }
     const audio::ScriptSoundPlayer& script_sound_player() const override { return scripted_; }

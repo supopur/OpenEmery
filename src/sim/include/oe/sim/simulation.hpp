@@ -1013,6 +1013,8 @@ class Simulation {
     std::uint32_t object_flags(ObjectId object) const;
     bool has_blocked_person(ObjectId object) const;
     bool is_decontaminating(ObjectId vehicle) const;
+    // Whether the particles of a particle object run (cmd::SwitchParticles); true for others.
+    bool particles_on(ObjectId object) const;
     // The person whose equipment location the object is attached to (none: unattached).
     ObjectId attached_to(ObjectId object) const;
     bool is_hydrant(ObjectId object) const;
@@ -1116,6 +1118,8 @@ class Simulation {
     void keep_work_dust(const Mover& m, Action& a);
     void forget_effects(ObjectId object);
     void write_effects(Snapshot& out) const;
+    void write_contamination(Snapshot& out) const; // contamination.cpp
+    std::map<std::uint32_t, bool> particles_;      // switched by the map or a script, by object id
     std::vector<PlacedScriptEffect> effects_; // sorted by id
     std::uint32_t last_effect_ = 0;
     const char* free_enclosed_person(const cmd::FreeEnclosedPerson& c);

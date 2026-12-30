@@ -159,6 +159,7 @@ struct HudData {
         float health = 1;       // 0..1
         std::string name;       // status line
         bool injured = false;
+        std::string contamination; // the picture of its contamination, or empty
         // `name` in its parts, for ui::HudPage: the unit, and what a click on the world would do.
         std::string title, action;
         model::Service service = model::Service::Count;
@@ -526,7 +527,7 @@ class Hud {
         std::array<int, 4> speed{-1, -1, -1, -1}, service{-1, -1, -1, -1};
         int group = -1;
         int ticker = -1, ticker_box = -1, help_text = -1;
-        int selection = -1, portrait = -1, health = -1, status = -1;
+        int selection = -1, portrait = -1, health = -1, status = -1, contam = -1;
         std::array<int, 4> layer{-1, -1, -1, -1};
         std::array<int, 3> camera{-1, -1, -1};
         int list = -1;

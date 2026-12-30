@@ -645,7 +645,6 @@ The [runtime report](../src/script/src/script_report.cpp) identifies these imple
 | `GameObject::PushActionScoutArea` | timed scout action only, no mine detection |
 | `GameObject::PushActionJump` | estimated arc and timing, optional flag ignored |
 | `GameObject::HasBlockedPerson` | bounds overlap with a flagged person |
-| `GameObject::PushActionContaminationByObject` | exposure and tracking, emitter visuals pending |
 | `Game::CreateAreaLightsAroundTrigger` | up to 128 named ground markers |
 | `Game::SetDefaultMessageGroup` | group stored, voice selection pending |
 | `GameObject::SetHighlighted` | mission ground ring |

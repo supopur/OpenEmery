@@ -297,6 +297,7 @@ Hud::Hud(HudDialogs dialogs, UiResources& resources, const model::UnitCatalog* c
         ids_.selection = info.find("dlg/selection");
         ids_.portrait = info.find("dlg/selection/selected");
         ids_.health = info.find("dlg/selection/selstate");
+        ids_.contam = info.find("dlg/selection/contam");
         ids_.status = info.find("infotext");
         if (ids_.health >= 0) {
             health_top_ = info.rect(ids_.health).y0;
@@ -847,6 +848,14 @@ void Hud::show(const HudData& data) {
                     image.reset();
                 } else if (!image || *image != data.selection->portrait) {
                     image = data.selection->portrait;
+                }
+            }
+            if (ids_.contam >= 0) {
+                const std::string& picture = data.selection->contamination;
+                info.set_visible(ids_.contam, !picture.empty());
+                auto& image = info.node(ids_.contam).image;
+                if (!picture.empty() && (!image || *image != picture)) {
+                    image = picture;
                 }
             }
             if (ids_.health >= 0) {

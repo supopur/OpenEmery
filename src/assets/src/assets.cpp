@@ -1139,8 +1139,16 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
         warn(path + ": no Prototype node");
         return false;
     }
-    // Particle prototypes name a model but draw particles; skip them for now.
+    // Particle prototypes name an effect where others name a model.
     if (proto->get_int("isparticle").value_or(0) != 0) {
+        std::string effect = vfs::fold_case(proto->get_string("ModelName").value_or(""));
+        effect.erase(0, effect.find_last_of("/\\") + 1);
+        if (effect.ends_with(".xml")) {
+            effect.resize(effect.size() - 4);
+        }
+        if (!effect.empty()) {
+            out.particles.push_back({std::move(effect), parent, child, child_instantiated});
+        }
         return true;
     }
     if (depth == 0) {
@@ -1249,6 +1257,7 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
             const std::string next_scope = scope.empty() ? seg : scope + "/" + seg;
             const std::size_t first_part = out.parts.size();
             const auto first_light = out.lights.size();
+            const auto first_particles = out.particles.size();
             collect_parts(file, render::operator*(parent, child_transform(c)), depth + 1, out, id,
                           instantiated, next_attachment, next_scope, visiting, merged_setup,
                           vfs::fold_case(list.name) == "wheels");
@@ -1258,6 +1267,9 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
             if (mask == 0) mask = 7;
             for (auto k = first_part; k < out.parts.size(); ++k) {
                 out.parts[k].burn_states &= mask;
+            }
+            for (auto k = first_particles; k < out.particles.size(); ++k) {
+                out.particles[k].burn_states &= mask;
             }
             for (auto k = first_light; k < out.lights.size(); ++k) {
                 for (auto& light : out.lights[k].lights) {

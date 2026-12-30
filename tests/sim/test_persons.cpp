@@ -838,6 +838,49 @@ TEST_CASE("persons: DekonP restarts treatment on arrival and releases only trans
     CHECK(person(sim, crew).contamination == kContamChemical);
 }
 
+TEST_CASE("persons: contaminated casualties are not treated, and views see who is contaminated") {
+    auto setup = person_setup();
+    setup.units["truck"].type = 5;
+    setup.units["truck"].transports = 2;
+    Simulation sim(setup);
+    const auto doc = spawn(sim, ObjectKind::Person, "doctor.e4p", {}, PlayerId{1});
+    const auto patient = spawn(sim, ObjectKind::Person, "civil.e4p", {400, 0, 0});
+    sim.execute(cmd::InjurePerson{patient, InjuryReason::Shot});
+    sim.execute(cmd::SetPersonValue{patient, PersonValue::Life, 300});
+    sim.execute(cmd::Contaminate{patient, cmd::ContaminationKind::Chemical});
+    sim.execute(cmd::Heal{doc, patient, false, ActionInsert::NewList});
+    run(sim, 5);
+    CHECK_FALSE(sim.being_treated(patient));
+    CHECK(person(sim, patient).life <= 300);
+    Snapshot snapshot;
+    sim.write_snapshot(snapshot);
+    REQUIRE(snapshot.contaminated.size() == 1);
+    CHECK(snapshot.contaminated[0].id == patient);
+    CHECK(snapshot.contaminated[0].kinds == kContamChemical);
+    CHECK(snapshot.decontaminating.empty());
+
+    sim.execute(cmd::Contaminate{patient, cmd::ContaminationKind::Chemical, false});
+    sim.execute(cmd::Heal{doc, patient, false, ActionInsert::NewList});
+    run(sim, 10);
+    CHECK(sim.being_treated(patient));
+
+    // Contaminated during treatment: it stops.
+    sim.execute(cmd::Contaminate{patient, cmd::ContaminationKind::Chemical});
+    run(sim, 1);
+    CHECK_FALSE(sim.being_treated(patient));
+
+    const auto truck = spawn(sim, ObjectKind::Vehicle, "truck", {2000, 0, 0});
+    const auto walker = spawn(sim, ObjectKind::Person, "civil.e4p", {2150, 0, 0});
+    sim.execute(cmd::Contaminate{walker, cmd::ContaminationKind::Atomic});
+    sim.execute(cmd::EnterVehicle{walker, truck});
+    run(sim, 5);
+    sim.write_snapshot(snapshot);
+    REQUIRE(snapshot.decontaminating.size() == 1);
+    CHECK(snapshot.decontaminating[0].vehicle == truck);
+    CHECK(snapshot.decontaminating[0].left > 0.3f);
+    CHECK(snapshot.decontaminating[0].left < 0.9f);
+}
+
 TEST_CASE("persons: DekonP reserves both transport slots before unloading a carrier") {
     auto setup = person_setup();
     setup.units["truck"].type = 5;

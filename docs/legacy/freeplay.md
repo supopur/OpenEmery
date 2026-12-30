@@ -354,6 +354,15 @@ Per [script-roadmap.md](../script-roadmap.md), Stage S7 has two parts:
 3. **`<cleanup>` & `<Rating>` loop:** periodic safe removal of wrecks/debris/corpses (respecting `safetyradius`) and Challenge-mode rating/abort evaluation.
 4. **`EditorScript::` support** (M8, as scoped in S7).
 
+## Industry clouds
+
+**Confirmed** in the maps: a building, a `contam3` particle object and a trigger area share a name.
+`freeplay.e4m` has `industry_contam02` (`Industry/facility04`, the chemical plant beside the bridge) and
+`industry_contam03` (`TrainStation/servicehall01`, the warehouse at the docks); `multiplayer.e4m` has
+`industry_contam01` to `05`. `Em4.exe` holds the name `industry_contam`, no script does. **Likely** the
+engine starts the cloud and contaminates the area when the building burns; nobody has seen it yet.
+OpenEmery keeps these clouds stopped (`quiet_particles` in compat.toml).
+
 ## Noon income in 911
 
 The [911 build](behaviour.md#911-compatibility-measurements) samples whether

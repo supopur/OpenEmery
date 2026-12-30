@@ -908,7 +908,6 @@ Water and air (S5, `src/script/src/api/water_air.cpp`, rules in docs/sim.md "Wat
 - `HasArrived(path)`: must the object have followed that path, or is standing at its end enough?
 - A mod ships voices only in `Lang/de` while the game is US English: does the original play
   them, or the US files? (OpenEmery plays the mod's own.)
-- `StartParticleEffect` does nothing here yet (no emitter rendering).
 - On a burning object, does a firefighter holding a hose extinguish or walk there?
 - Is a unit deselected after an order unless the command says otherwise?
 - What do `PushActionMove(…, true)` and `PushActionReturnToBase` do in the original?

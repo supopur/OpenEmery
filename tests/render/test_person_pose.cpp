@@ -89,6 +89,13 @@ TEST_CASE("person pose: the clip follows what the person does") {
     PersonPoseInput hurt;
     hurt.injured = true;
     CHECK(clips(hurt).front() == "layingwounded01");
+    hurt.contaminated = true;
+    CHECK(clips(hurt).front() == "layingcont");
+    PersonPoseInput cougher;
+    cougher.contaminated = cougher.coughing = true;
+    CHECK(clips(cougher).front() == "cough");
+    cougher.speed = 75; // only the sound while walking
+    CHECK(clips(cougher).front() == "walk");
     hurt.carried = true;
     CHECK(clips(hurt).front() == "idleinjured02");
     hurt.dead = true;

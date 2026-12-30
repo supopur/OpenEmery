@@ -769,6 +769,8 @@ GameObject::IsAnimationFinished() const
 GameObject::PushActionInterruptAnim(ActionInsertMode,const char*)
 GameObject::PushActionInterruptAnim(ActionInsertMode,const char*,float,bool)
 GameObject::SetChildEnabled(const char*,bool)
+GameObject::StartParticleEffect()
+GameObject::StopParticleEffect()
 GameObject::IsChildEnabled(const char*)
 GameObject::IsChildEnabled(int)
 GameObject::HasChild(const char*) const

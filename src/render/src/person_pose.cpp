@@ -64,6 +64,9 @@ std::span<const std::string_view> person_clips(const PersonPoseInput& in, std::s
     } else if (in.carried) {
         add(move ? "walkinjured02" : "idleinjured02");
     } else if (in.injured) {
+        if (in.contaminated) {
+            add("layingcont");
+        }
         add("layingwounded01");
         add("unconscious01");
     } else if (in.carrying) {
@@ -108,6 +111,9 @@ std::span<const std::string_view> person_clips(const PersonPoseInput& in, std::s
         add("walk");
     } else {
         add(in.action_clip);
+        if (in.coughing && in.activity == PersonActivity::None && !equipped && !in.leading && !in.hostage) {
+            add("cough");
+        }
         const bool kneeling = person_kneels(in);
         switch (in.activity) {
         case PersonActivity::Extinguish:

@@ -62,6 +62,9 @@ class SimFire {
     // After update(): the effects scripts placed (OEEffect), put into the frame where their objects are
     // drawn, between `previous` and `latest` by `alpha`.
     void add_placed(const sim::Snapshot& previous, const sim::Snapshot& latest, float alpha, const GameLink& link);
+    // The same for particle objects (clouds, fountains; docs/sim.md "Particle objects").
+    void add_particles(const sim::Snapshot& previous, const sim::Snapshot& latest, float alpha, const GameLink& link,
+                       const MapStream& stream);
     const model::FireFrame& frame() const { return frame_; }
     // The map ids of the objects fire has touched (they show char). Their windows follow the fire
     // (the glow of FireVent), not the night schedule (render/night_windows.hpp).

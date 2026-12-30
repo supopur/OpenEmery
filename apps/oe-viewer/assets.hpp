@@ -16,5 +16,6 @@ using assets::parent_path;
 using assets::Prototype;
 using assets::PrototypeLights;
 using assets::PrototypePart;
+using assets::PrototypeParticles;
 
 } // namespace oe::viewer

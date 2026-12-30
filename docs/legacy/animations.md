@@ -296,7 +296,7 @@ simulation's place. The arrest work (`ArrestRules::hold_forward` 38, `hold_side`
 **Scripts.** `PushActionInterruptAnim` temporarily overrides the person's recorded clip.
 Explicit seconds control the action length (mission 16 uses seven seconds of `usescissors`).
 Without a positive duration a known shared person clip gets one pass (**likely**).
-Missions 2 and 19 insert `cough` while a person is idle or waiting, and mission 18
+OpenEmery plays `cough` once per cough on idle contaminated people. Missions 2 and 19 insert `cough` while a person is idle or waiting, and mission 18
 sets `throwgrenade02` before interrupting with `throwgrenade01`. The previous setting
 is available again on completion or cancellation. Without a known timeline an untimed
 interrupt still behaves like a switch. The last boolean is **unknown** and ignored.

@@ -2,6 +2,7 @@
 #include "oe/sim/crew.hpp"
 #include "oe/sim/simulation.hpp"
 
+#include <algorithm>
 #include <bit>
 #include <cmath>
 
@@ -180,6 +181,24 @@ void Simulation::update_decontamination() {
         }
         it = decontamination_elapsed_.erase(it);
     }
+}
+
+void Simulation::write_contamination(Snapshot& out) const {
+    out.contaminated.clear();
+    for (const PersonState& p : persons_.all()) {
+        if (p.contamination) {
+            out.contaminated.push_back({p.id, p.contamination});
+        }
+    }
+    std::ranges::sort(out.contaminated, {}, &ContaminationState::id);
+    out.decontaminating.clear();
+    for (const auto& [vehicle, elapsed] : decontamination_elapsed_) {
+        if (is_decontaminating(vehicle)) {
+            out.decontaminating.push_back(
+                {vehicle, std::clamp(1.0f - elapsed / kDecontaminationSeconds, 0.0f, 1.0f)});
+        }
+    }
+    std::ranges::sort(out.decontaminating, {}, &DecontaminationState::vehicle);
 }
 
 } // namespace oe::sim

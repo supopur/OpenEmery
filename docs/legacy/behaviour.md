@@ -281,6 +281,14 @@ Answered by play observation (2026-12-15) and how OpenEmery implements it
   when it is treated or loaded (play observation, 2026-12-17).
 - **Money in free play** (play observation, 2026-12-17): a rescued patient earns money and a death
   costs money. The amounts are to be found in the game data (**unknown** so far).
+- <a id="contamination"></a>**Contamination** (maintainer, 2026-12-30):
+  - The icon of a contaminated person shows in the info bar and above the person.
+  - The time a decontamination vehicle still needs shows as a floating bar above the vehicle.
+  - Contaminated people who are still on their feet cough.
+  - Paramedics and doctors cannot treat a contaminated casualty before it is decontaminated, and
+    they catch the contamination themselves.
+  - Whether the cloud of an `industry_contam*` building starts when that building burns is
+    **unknown** ([freeplay.md](freeplay.md#industry-clouds)).
 - **Injury grades** (which casualty needs a doctor, which a paramedic team): the
   **unknown** (play observation does not settle it). OpenEmery treats doctors and paramedics alike and leaves it
   to the scripts (BFERF's triage colours read life: under 100, 400 and 900).

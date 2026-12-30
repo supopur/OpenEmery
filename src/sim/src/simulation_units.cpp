@@ -614,6 +614,7 @@ void Simulation::remove_object(ObjectId id) {
     }
     set_in_pathfinder(id, false);
     walk_obstacles_.erase(id.value);
+    particles_.erase(id.value);
     if (!effects_.empty()) {
         forget_effects(id);
     }

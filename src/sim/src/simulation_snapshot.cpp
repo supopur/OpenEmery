@@ -390,6 +390,7 @@ void Simulation::write_snapshot(Snapshot& out) const {
     }
     std::sort(out.blood.begin(), out.blood.end(),
               [](const BloodState& a, const BloodState& b) { return a.id < b.id; });
+    write_contamination(out);
     out.vehicle_dents = dents_;
     write_scenes(out);
     // Children scripts switched (in id order: anims_ is a map).

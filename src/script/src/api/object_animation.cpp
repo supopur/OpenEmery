@@ -11,6 +11,15 @@
 #include <string>
 
 namespace oe::legacy_api {
+
+void GameObject::StartParticleEffect() {
+    if (const auto id = bridge::as_object(*this)) bridge::execute(sim::cmd::SwitchParticles{id, true});
+}
+
+void GameObject::StopParticleEffect() {
+    if (const auto id = bridge::as_object(*this)) bridge::execute(sim::cmd::SwitchParticles{id, false});
+}
+
 namespace {
 
 struct Bound {

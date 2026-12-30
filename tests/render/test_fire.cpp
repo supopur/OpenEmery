@@ -522,6 +522,41 @@ TEST_CASE("base rotor dust plays the mounted layers once and respects delayed st
     CHECK(fx.particles().emitters.empty());
 }
 
+TEST_CASE("particle objects draw their effect, while fires keep their own look") {
+    auto lib = std::make_shared<render::ParticleLibrary>();
+    lib->fires = false;
+    model::ParticleLayer layer;
+    layer.rate = 4;
+    layer.limit = 8;
+    layer.lifetime = 1;
+    layer.prewarm = true;
+    layer.radius = {3000, 3000, 80};
+    lib->add("contam3", layer, 3);
+    lib->add("burningobject03b", layer, 3);
+    FireEffects fx;
+    fx.set_library(lib);
+    const auto view = view_at({0, -1500, 1200}, {});
+    const std::string name = "contam3", missing = "nothing";
+    model::FireFrame frame;
+    frame.authored.push_back({7, &name, {}, 0});
+    frame.authored.push_back({8, &missing, {}, 0});
+    fx.update(frame, view, 1, 0.05f);
+    CHECK(count_kind(fx.particles(), ParticleKind::Authored) == 1);
+    // Behind the camera, but it reaches into the picture.
+    frame.authored = {{7, &name, {0, -3500, 0}, 0}};
+    fx.update(frame, view, 1.1, 0.05f);
+    CHECK(count_kind(fx.particles(), ParticleKind::Authored) == 1);
+    // Also with fire effects switched off.
+    fx.settings().quality = render::FireQuality::Off;
+    fx.update(frame, view, 1.2, 0.05f);
+    CHECK(count_kind(fx.particles(), ParticleKind::Authored) == 1);
+    fx.settings().quality = render::FireQuality::High;
+    frame.clear();
+    frame.emitters.push_back(fire(1, {}));
+    fx.update(frame, view, 2, 0.05f);
+    CHECK(count_kind(fx.particles(), ParticleKind::Authored) == 0);
+}
+
 TEST_CASE("authored fire layers respect delay, lifetime and hose impact") {
     auto lib = std::make_shared<render::ParticleLibrary>();
     model::ParticleLayer layer;

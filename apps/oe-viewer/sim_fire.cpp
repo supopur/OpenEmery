@@ -627,6 +627,66 @@ void SimFire::update(const sim::Snapshot& latest, MapStream& stream, Scene& scen
     }
 }
 
+namespace {
+
+// Where an object is drawn, between two snapshots; nothing if it is gone or not to be seen.
+std::optional<Mat4> drawn_at(sim::ObjectId id, const sim::Snapshot& previous, const sim::Snapshot& latest,
+                             float alpha, const GameLink& link) {
+    if (const sim::ObjectState* b = latest.find(id)) {
+        if (b->flags & (sim::kHidden | sim::kUnplaced)) {
+            return {};
+        }
+        Vec3 position = b->position;
+        Mat3 rotation = b->rotation;
+        if (const sim::ObjectState* a = previous.find(id); a && !(a->flags & sim::kHidden)) {
+            sim::interpolate(*a, *b, alpha, position, rotation);
+        }
+        return render::affine(rotation, position);
+    }
+    const net::WorldObject* o = link.client().object(id);
+    if (!o || o->moves || (o->flags & (sim::kHidden | sim::kUnplaced))) {
+        return {};
+    }
+    return render::affine(o->rotation, o->position);
+}
+
+} // namespace
+
+void SimFire::add_particles(const sim::Snapshot& previous, const sim::Snapshot& latest, float alpha,
+                            const GameLink& link, const MapStream& stream) {
+    frame_.authored.clear();
+    for (const auto& [raw, object] : stream.particle_objects()) {
+        const sim::ObjectId id{raw};
+        const auto world = drawn_at(id, previous, latest, alpha, link);
+        if (!world) {
+            continue;
+        }
+        const auto change = std::ranges::lower_bound(latest.particle_switches, id, {}, &sim::ParticleSwitch::id);
+        const bool own_on = change == latest.particle_switches.end() || change->id != id || change->on;
+        const auto states = std::ranges::lower_bound(latest.child_states, id, {}, &sim::ChildStates::id);
+        const bool switched = states != latest.child_states.end() && states->id == id;
+        const auto* placed = stream.placed_object(raw);
+        const int burnt = placed ? placed->burnt : 0;
+        for (std::size_t i = 0; i < object.on.size(); ++i) {
+            const PrototypeParticles& p = object.particles[i];
+            bool on = object.on[i] && (p.child >= 0 || own_on);
+            if (switched && p.child >= 0) {
+                const auto child = static_cast<std::int32_t>(p.child);
+                on = (on || std::ranges::find(states->on, child) != states->on.end()) &&
+                     std::ranges::find(states->off, child) == states->off.end();
+            }
+            if (!on || !(p.burn_states & (1u << burnt))) {
+                continue;
+            }
+            const Mat4 at = *world * p.transform;
+            frame_.authored.push_back({raw * 16 + static_cast<std::uint32_t>(i), &p.effect,
+                                       render::transform_point(at, {0, 0, 0}), std::atan2(at.m[1][0], at.m[0][0])});
+        }
+    }
+    // The stream keeps them in no order; particles are drawn in the same one every frame.
+    std::ranges::sort(frame_.authored, {}, &model::FireFrame::Authored::source);
+}
+
 void SimFire::add_placed(const sim::Snapshot& previous, const sim::Snapshot& latest, float alpha,
                          const GameLink& link) {
     frame_.placed.clear();
