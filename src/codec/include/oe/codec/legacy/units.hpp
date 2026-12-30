@@ -67,6 +67,11 @@ model::UnitPrototype unit_prototype(const model::PropertyDocument& doc);
 // The prototype's own `Name` ("06_23_01"; mods name a vehicle's siren sound after it), or "".
 std::string prototype_name(const model::PropertyDocument& doc);
 
+// OpenEmery extension: the picture behind the unit's name in the new interface, a path without a device
+// ("OpenEmery/Liveries/north.png"), or "" for that of its service (docs/formats/e4p.md).
+inline constexpr const char* kLiveryKey = "OELivery";
+std::string prototype_livery(const model::PropertyDocument& doc);
+
 // The traits a map gives a placed person, from its record's raw block
 // (docs/formats/e4m.md, "Person traits"); nullopt for other objects and malformed records.
 std::optional<model::PersonTraits> person_traits(const model::MapObject& object);

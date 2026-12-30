@@ -350,6 +350,15 @@ TEST_CASE("person prototypes: Shot resistance and the OpenEmery vest") {
     CHECK(unit_prototype(doc).person->vest == doctest::Approx(1));
 }
 
+TEST_CASE("prototypes: the livery behind a unit's name") {
+    PropertyDocument doc;
+    CHECK(oe::codec::legacy::prototype_livery(doc).empty());
+    doc.root.children.push_back(named("Prototype"));
+    CHECK(oe::codec::legacy::prototype_livery(doc).empty());
+    doc.root.children[0].set("OELivery", std::string{"mod:OpenEmery\\Liveries\\north.png"});
+    CHECK(oe::codec::legacy::prototype_livery(doc) == "OpenEmery/Liveries/north.png");
+}
+
 TEST_CASE("attached prototypes: parsed once, and one that is off adds no hose connector") {
     const std::string part = "<Prototype Name=\"Coupling\">\n"
                              "  <Superstructures><Child Name=\"connector0\" PosX=\"1\" /></Superstructures>\n"

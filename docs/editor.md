@@ -624,10 +624,24 @@ These switches do not change the saved prototype. Switching to lights restores t
   Commands come from script declarations. A question mark flags an unrecognised name.
   All editors save to the active mod. Original files stay intact.
 
+### Livery
+
+Vehicles and squad persons have a **Livery**: the strip behind the unit's name in the game's
+[new interface](presentation.md#new-interface), shown with that name as the game draws it. Click it to choose:
+
+- **Service default** is the strip of the unit's service and writes nothing into the prototype.
+- **Fire**, **Police**, **Ambulance** and **Technical** are the engine's strips, or the mod's files of the same path.
+- Below them are the pictures in the mod's `OpenEmery/Liveries/`. **Import...** copies one there (PNG, JPEG, TGA,
+  BMP or DDS, up to 16 MB) and chooses it.
+
+A strip is drawn 51 high, at its own proportions, and cut off at the right; 424 x 51 show. 848 x 102 is a good size.
+Transparent parts show the dark band. The name is dark on a light picture and white on a dark one.
+The choice is the property `OELivery` ([e4p.md](formats/e4p.md)), undone and saved like the others.
+
 ## Vehicle editing
 
 Open a vehicle prototype and choose the **Prototype** tab. Select **Vehicle** for name,
-passenger and transport capacity, collision, locker equipment and ordered script
+passenger and transport capacity, collision, locker equipment, livery and ordered script
 commands. Choose **Add command** to search the list or press Enter for a custom name. The properties tree below
 keeps less common fields available. The vehicle catalogue can supply missing capacity.
 

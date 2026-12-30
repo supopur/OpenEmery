@@ -1432,6 +1432,7 @@ void EditorApp::inspector_content() {
     }
     if (lights_) {
         lights_->inspector();
+        files_stale_ = lights_->take_added_files() || files_stale_;
         return;
     }
     editor::MapDocument* map = view_ ? view_->document() : nullptr;
@@ -1671,6 +1672,8 @@ void EditorApp::edit_lights() {
     setup.cache_root = setup_.cache_root;
     setup.clip = &light_clip_;
     setup.workspace = workspace_.get();
+    setup.renderer = &renderer_;
+    setup.scripted_file = &scripted_folder_;
     auto opened = LightTools::open(*view_, setup, log_);
     if (!opened) {
         log_.add("lights: " + opened.error().message);

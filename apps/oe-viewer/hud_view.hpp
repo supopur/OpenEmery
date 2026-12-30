@@ -173,6 +173,8 @@ class HudView {
         int squad_type = -1;
     };
     std::unordered_map<std::string, RadarInfo> radar_info_;
+    // By prototype: its own strip behind the name (empty: its service's) and whether that is light.
+    std::unordered_map<std::string, std::pair<std::string, bool>> liveries_;
     std::string minimap_;
     std::array<std::optional<render::Camera>, 3> cameras_;
     bool left_was_down_ = false, right_was_down_ = false;

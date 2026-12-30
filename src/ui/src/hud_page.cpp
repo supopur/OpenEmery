@@ -111,7 +111,8 @@ void HudPage::add_rows(PageRows& rows, const HudData& data, const State& state) 
                                               : std::string())
         .flag("score_blink", state.score_flash)
         .number("selected", selected ? std::max(1, data.selected_count) : 0)
-        .text("band", !many && service < model::kServiceCount ? kServiceKeys[service] : "none")
+        .flag("dark_title", s && !many &&
+                                (s->livery.empty() ? s->service == model::Service::Ambulance : s->livery_light))
         .text("title", !selected ? "" : many ? page_thousands(data.selected_count) + " selected" : s->title)
         .text("action", s ? std::string_view(s->action) : std::string_view());
     rows.add("", 1)
@@ -121,6 +122,7 @@ void HudPage::add_rows(PageRows& rows, const HudData& data, const State& state) 
         .text("livery", !s || many ? std::string_view()
                         : s->livery.empty() ? service < model::kServiceCount ? std::string_view(kLiveries[service]) : std::string_view()
                                             : std::string_view(s->livery))
+        .text("contamination", s ? std::string_view(s->contamination) : std::string_view())
         .number("health", s ? page_percent(s->health) : 0)
         .text("patient", patient(data.casualty))
         .number("patient_health", data.casualty ? page_percent(data.casualty->health) : 0);

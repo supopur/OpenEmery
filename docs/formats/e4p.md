@@ -361,6 +361,9 @@ has them). Read by `codec::legacy::unit_prototype()` into `model::PersonPrototyp
   **unknown**; OpenEmery's formula is in [sim.md](../sim.md#violence).
 - `OEVest` (float, 0..1) on `<Prototype>`: an **OpenEmery extension**, the person's ballistic
   vest (docs/sim.md "Violence"); clamped to 0..1, absent = none.
+- `OELivery` (string) on `<Prototype>`: an **OpenEmery extension**, the picture behind the unit's name in the
+  new interface, a path without a device (`OpenEmery/Liveries/north.png`); absent = that of its service
+  ([editor.md](../editor.md#livery)).
 - No key says "paramedic team" or "rescue dog". OpenEmery takes a prototype with the
   animation `paramedicget` as a paramedic team (the two-person stretcher team) and one
   with `findperson` as a rescue dog (**likely**: true for `paramedic.e4p` and

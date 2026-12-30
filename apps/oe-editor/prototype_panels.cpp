@@ -684,6 +684,23 @@ void LightTools::prototype_fields(VehicleEdit& edit, PrototypeKind kind) {
             if (vehicle_type("Type", task))
                 root.set("TaskType", task);
         }
+        const bool person = kind == PrototypeKind::Person;
+        if (std::string livery = root.get_string(codec::legacy::kLiveryKey).value_or("");
+            liveries_ && (kind == PrototypeKind::Vehicle || !livery.empty() ||
+                          (person && root.get_int("SquadType").value_or(0) > 0))) {
+            constexpr std::string_view kNative = ".oeproto.toml";
+            std::string unit = target_; // the game calls it by its .e4p name
+            if (unit.ends_with(kNative)) {
+                unit.replace(unit.size() - kNative.size(), kNative.size(), ".e4p");
+            }
+            if (liveries_->field(unit, root.get_string("Name").value_or(""), livery)) {
+                if (livery.empty()) {
+                    std::erase_if(root.properties, [](const auto& p) { return p.key == codec::legacy::kLiveryKey; });
+                } else {
+                    root.set(codec::legacy::kLiveryKey, std::move(livery));
+                }
+            }
+        }
         if (kind == PrototypeKind::Person) {
             if (ImGui::CollapsingHeader("Person traits", ImGuiTreeNodeFlags_DefaultOpen)) {
                 option(root, "Role", "Role");

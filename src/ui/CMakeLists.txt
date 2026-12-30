@@ -10,6 +10,7 @@ add_library(oe_ui
   src/hud_callouts.cpp
   src/hud_purchase.cpp
   src/hud_page.cpp
+  src/livery.cpp
   src/hud_minimap.cpp
   src/hud_messages_page.cpp
   src/hud_buy_page.cpp

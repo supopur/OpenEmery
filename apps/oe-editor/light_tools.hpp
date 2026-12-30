@@ -6,6 +6,7 @@
 // Replaced with the view: destroy it before its MapView.
 
 #include "keymap.hpp"
+#include "livery_picker.hpp"
 #include "log.hpp"
 #include "map_view.hpp"
 #include "workspace.hpp"
@@ -52,6 +53,8 @@ class LightTools {
         std::filesystem::path cache_root;              // for recovery outside the project
         editor::LightClip* clip = nullptr;             // what was copied, kept between vehicles
         Workspace* workspace = nullptr;                // for the pictures of what is chosen from
+        drivers::Renderer* renderer = nullptr;         // for the liveries; null: they are not offered
+        const std::string* scripted_file = nullptr;    // the answer to file dialogs, for UI scripts
     };
     // `view` shows the prototype and outlives this.
     static Result<std::unique_ptr<LightTools>> open(MapView& view, const Setup& setup, Log& log);
@@ -72,6 +75,8 @@ class LightTools {
     // the variant has a base to read. Returns the new file's name.
     Result<std::string> create_variant(const std::string& name);
 
+    // Once: a file was written into the mod besides the prototype.
+    bool take_added_files() { return liveries_ && liveries_->take_added(); }
     bool vehicle() const { return vehicle_; }
     void vehicle_mode(bool enabled);
     bool sync_vehicle_slots(int seat_count, std::uint32_t equip_flags);
@@ -144,6 +149,7 @@ class LightTools {
     // The model field: a row with its picture, which opens the models to choose from.
     bool model_selector(const char* label, std::string& value);
     Workspace* workspace_ = nullptr;
+    std::unique_ptr<LiveryPicker> liveries_;
     std::array<char, 128> model_query_{};
     std::vector<std::uint32_t> model_rows_;
     std::shared_ptr<const editor::AssetIndex> model_index_; // what model_rows_ indexes

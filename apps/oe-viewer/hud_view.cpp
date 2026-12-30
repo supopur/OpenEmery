@@ -2,6 +2,7 @@
 #include "oe/ui/event_names.hpp"
 
 #include "contamination_view.hpp"
+#include "engine_data.hpp"
 #include "page_view.hpp"
 #include "supervisor_view.hpp"
 
@@ -11,12 +12,14 @@
 #include "oe/server/mod_config.hpp"
 
 #include "oe/codec/legacy/fonts.hpp"
+#include "oe/codec/legacy/prototype_source.hpp"
 #include "oe/codec/legacy/ui.hpp"
 #include "oe/codec/legacy/units.hpp"
 #include "oe/codec/legacy/xml.hpp"
 #include "oe/codec/native/mod_info.hpp"
 #include "oe/codec/image/image.hpp"
 #include "oe/render/texture_decode.hpp"
+#include "oe/ui/livery.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -44,6 +47,20 @@ class HudResources final : public ui::UiResources {
         const codec::legacy::FileReader read = [this](const std::string& p) { return loader_.read(p); };
         const auto data = codec::legacy::prototype_data(read, prototype, {});
         return data.unit && data.unit->person ? data.unit->person->squad_type : 0;
+    }
+
+    // The strip a prototype names (kLiveryKey), else the one beside its picture; and ui::light_livery().
+    std::pair<std::string, bool> livery(const std::string& prototype) {
+        const codec::legacy::FileReader read = [this](const std::string& p) { return loader_.read(p); };
+        std::string beside = codec::native::unit_picture_path(prototype);
+        beside.insert(beside.size() - 4, "_livery");
+        const auto tree = codec::legacy::read_prototype_tree(read, prototype);
+        for (const std::string& path : {tree ? codec::legacy::prototype_livery(*tree) : std::string(), beside}) {
+            if (const auto strip = path.empty() ? std::nullopt : interface_picture(loader_, path)) {
+                return {"mod:" + path, ui::light_livery(*strip)};
+            }
+        }
+        return {};
     }
 
     const ui::UiImage* image(const std::string& path) override {
@@ -371,6 +388,7 @@ void HudView::load(AssetLoader& loader, drivers::Renderer& renderer, const std::
     const auto t0 = std::chrono::steady_clock::now();
     const codec::legacy::FileReader read = [&loader](const std::string& p) { return loader.read(p); };
     radar_info_.clear();
+    liveries_.clear();
     resources_ = std::make_unique<HudResources>(loader, renderer);
     std::vector<std::string> warnings;
 
@@ -1327,11 +1345,11 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
                         unit_picture(info->prototype, info->vehicle, catalog_->portrait_image(info->prototype));
                     s.vehicle = info->vehicle;
                     if (bar_) {
-                        std::string livery = "mod:" + codec::native::unit_picture_path(info->prototype);
-                        livery.insert(livery.size() - 4, "_livery");
-                        if (resources_->image(livery)) {
-                            s.livery = std::move(livery);
+                        const auto [it, fresh] = liveries_.try_emplace(info->prototype);
+                        if (fresh) {
+                            it->second = resources_->livery(info->prototype);
                         }
+                        std::tie(s.livery, s.livery_light) = it->second;
                     }
                     s.service = service_of(info->prototype);
                     s.name = info->name;

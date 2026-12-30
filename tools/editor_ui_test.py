@@ -637,6 +637,32 @@ def vehicle_parts(editor, root, flows, game):
     flows.check("Native vehicle gizmo, G/R/S, duplicate, delete and undo",
                 out is not None and saved.read_text(encoding="utf-8") == text)
 
+    # The strip behind the name: imported, one of the engine's, undone, back to the service's.
+    strip = root / "North shore.png"
+    strip.write_bytes((pathlib.Path(__file__).parent.parent / "data/engine/OpenEmery/UI/Hud/livery_police.png")
+                      .read_bytes())
+    native = str(saved.relative_to(mod).as_posix())
+    out = run(editor, root, "livery-import", opening + [
+        f"folder {strip}", "click prototype.livery", "wait livery.import", "click livery.import", "gone livery.import",
+    ] + save, game, str(mod), native)
+    named = saved.read_text(encoding="utf-8")
+    flows.check("Livery: an imported picture goes into the mod and is named by the vehicle",
+                out is not None and 'OELivery = "OpenEmery/Liveries/North_shore.png"' in named
+                and (mod / "OpenEmery/Liveries/North_shore.png").exists())
+    out = run(editor, root, "livery-choose", opening + [
+        "click prototype.livery", "wait livery.north_shore", "click livery.search", "type fire", "frames 3",
+        "click livery.fire", "gone livery.search",
+    ] + save, game, str(mod), native)
+    flows.check("Livery: one of the engine's",
+                out is not None and "UI/Hud/livery_fire.png" in saved.read_text(encoding="utf-8"))
+    out = run(editor, root, "livery-default", opening + [
+        "click prototype.livery", "wait livery.search", "key escape", "gone livery.search",
+        "click prototype.livery", "wait livery.service default", "click livery.service default",
+        "gone livery.search", "key ctrl+z", "frames 3", "key ctrl+shift+z", "frames 3",
+    ] + save, game, str(mod), native)
+    flows.check("Livery: back to the service's, undone and done again",
+                out is not None and "OELivery" not in saved.read_text(encoding="utf-8"))
+
 
 def prototype_types(editor, root, flows, game):
     mod = root / "partsmod"  # created by vehicle_parts

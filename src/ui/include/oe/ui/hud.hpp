@@ -166,6 +166,7 @@ struct HudData {
         // `portrait` is drawn from its model (docs/presentation.md "Unit pictures"), and of a vehicle.
         bool rendered = false, vehicle = false;
         std::string livery; // its own strip behind the title, or empty: its service's
+        bool livery_light = false; // `livery` needs dark text
     };
     std::optional<Selection> selection;
     struct Seat {

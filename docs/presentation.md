@@ -1829,7 +1829,7 @@ the panels of scripts (`OEUI`) stay as they are and are drawn under the page whe
 - In a narrow window the services get half as wide; below 1028 CSS pixels the page gets smaller, so both halves always fit.
 - **Parts, colours, pictures** come from the mod's [`mod.toml`](formats/native-mod.md); scripts show and hide parts with
   `OEUI::ShowPart`, which wins over the file. The layout closes the gaps.
-- **Not there yet:** new command icons (told apart by file name), choosing a livery in the editor, translated words (Fire, Pause and
+- **Not there yet:** new command icons (told apart by file name), translated words (Fire, Pause and
   so on are English).
 
 **Unit pictures.** Vehicles, people and the service buttons show pictures drawn from the 3D models; commands have no model and
@@ -1840,7 +1840,9 @@ game runs; until it arrives the place is empty. Base game: 78 pictures in 3 s, B
 `oe-viewer --unit-pictures <folder> <game> [mods]` draws them all. `--hud-pictures vehicles=original,people=rendered,services=original` and the
 settings of `oe-game` choose the source of each kind.
 Own files of a mod: `OpenEmery/Units/service_<fire|police|ambulance|technical>.png` for a service button,
-`OpenEmery/Units/<prototype>_livery.png` for the stripes behind one unit's name, `OpenEmery/UI/Hud/livery_*.png` for those of a service.
+`OpenEmery/UI/Hud/livery_*.png` for the stripes behind the names of a service's units. A single unit's are what its prototype names
+(`OELivery`, [chosen in the editor](editor.md#livery)), else `OpenEmery/Units/<prototype>_livery.png`. `ui::light_livery()` decides whether
+the name on such a picture is dark or white.
 
 Cost, Apple M4, Release, `oe_tests_webui --no-skip --test-case="hud page: cost*"`, mean of all work in a frame:
 

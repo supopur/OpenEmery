@@ -20,24 +20,6 @@ std::vector<std::uint8_t> read_font(const char* name) {
     return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
 
-// A file of the engine's interface, which a mod replaces by one of the same path; empty if there is none.
-std::vector<std::uint8_t> engine_file(const std::string& path) {
-    if (!path.starts_with("OpenEmery/UI/") || path.find("..") != std::string::npos) {
-        return {};
-    }
-    std::ifstream in(engine_data_dir() / std::filesystem::path(std::u8string(path.begin(), path.end())),
-                     std::ios::binary);
-    return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
-}
-std::optional<model::Image> engine_picture(const std::string& path) {
-    const auto data = engine_file(path);
-    if (data.empty()) {
-        return std::nullopt;
-    }
-    auto picture = codec::image::read_image(data);
-    return picture ? std::optional(std::move(*picture)) : std::nullopt;
-}
-
 // "unit:<name>" of ui::HudData, or empty.
 std::string_view unit_name(std::string_view path) {
     const std::size_t at = path.rfind("unit:");
@@ -202,12 +184,7 @@ void PageView::open() {
             const model::Image from = t && t->ok() ? (t->image ? *t->image : t->picture()) : model::Image();
             return from.valid() ? std::optional(cut_portrait(from, path[old + 4] == 'v')) : std::nullopt;
         }
-        const auto t = loader_.texture("mod:" + path);
-        if (!t || !t->ok()) {
-            return engine_picture(path);
-        }
-        model::Image image = t->image ? *t->image : t->picture();
-        return image.valid() ? std::optional(std::move(image)) : std::nullopt;
+        return interface_picture(loader_, path);
     };
     services.create_texture = [this](std::uint32_t width, std::uint32_t height, std::span<const std::uint8_t> rgba) {
         model::Image image;

@@ -92,9 +92,9 @@ i.medic { background-color: var(--medic); } i.tec { background-color: var(--tec)
   text-overflow: ellipsis; }
 .band span { flex: 0 1 auto; overflow: hidden; text-overflow: ellipsis; }
 .band { position: relative; overflow: hidden; }
-.band.medic { color: var(--dark); }
+.band.dark { color: var(--dark); }
 .band b, .band span { position: relative; }
-.livery { position: absolute; left: 0; top: 0; width: 1120px; height: 51px; pointer-events: none; }
+.livery { position: absolute; left: 0; top: 0; width: auto; height: 51px; pointer-events: none; }
 
 .unit { height: 157px; box-sizing: border-box; padding: 4px; display: flex; gap: 4px; }
 .portrait { position: relative; flex: 1; overflow: hidden; background-color: var(--deep); }

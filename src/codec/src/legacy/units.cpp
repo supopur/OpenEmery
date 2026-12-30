@@ -291,6 +291,16 @@ std::string_view campaign_siren(std::int32_t vehicle_type) {
     }
 }
 
+std::string prototype_livery(const model::PropertyDocument& doc) {
+    const model::PropertyNode* proto = doc.root.child("Prototype");
+    std::string path = proto ? proto->get_string(kLiveryKey).value_or("") : std::string();
+    std::replace(path.begin(), path.end(), '\\', '/');
+    if (const auto device = path.find(':'); device != std::string::npos) {
+        path.erase(0, device + 1);
+    }
+    return path;
+}
+
 model::UnitPrototype unit_prototype(const model::PropertyDocument& doc) {
     model::UnitPrototype out;
     const model::PropertyNode* proto = doc.root.child("Prototype");

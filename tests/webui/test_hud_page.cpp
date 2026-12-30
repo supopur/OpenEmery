@@ -2,6 +2,7 @@
 
 #include "oe/ui/hud_minimap.hpp"
 #include "oe/ui/hud_page.hpp"
+#include "oe/ui/livery.hpp"
 #include "oe/webui/page_host.hpp"
 
 #include <doctest/doctest.h>
@@ -429,4 +430,35 @@ TEST_CASE("hud page: a tip is as wide as its text, not as its button") {
     CHECK(left == doctest::Approx(364).epsilon(0.02));
     CHECK(right - left > 250);
     CHECK(right - left < 450);
+}
+
+TEST_CASE("hud page: a light livery turns the unit's name dark") {
+    model::Image strip;
+    strip.width = 848, strip.height = 102;
+    strip.rgba.assign(std::size_t{848} * 102 * 4, 255);
+    CHECK(ui::light_livery(strip));
+    for (std::size_t i = 3; i < strip.rgba.size(); i += 4) strip.rgba[i] = 0; // seen through: the dark band
+    CHECK_FALSE(ui::light_livery(strip));
+    CHECK_FALSE(ui::light_livery({}));
+
+    model::StringTable strings;
+    ui::HudPage page(strings);
+    ui::HudData data;
+    data.selection.emplace();
+    const auto dark = [&](model::Service service, const char* livery, bool light) {
+        data.selection->service = service;
+        data.selection->livery = livery;
+        data.selection->livery_light = light;
+        for (const auto& row : page.rows(data, {})) {
+            for (const auto& field : row.fields) {
+                if (field.name == "dark_title") return field.integer != 0;
+            }
+        }
+        FAIL("no dark_title");
+        return false;
+    };
+    CHECK(dark(model::Service::Ambulance, "", false));
+    CHECK_FALSE(dark(model::Service::Ambulance, "mod:x.png", false));
+    CHECK(dark(model::Service::Fire, "mod:x.png", true));
+    CHECK_FALSE(dark(model::Service::Fire, "", false));
 }

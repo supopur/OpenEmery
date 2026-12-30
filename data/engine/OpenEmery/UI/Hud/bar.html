@@ -57,13 +57,14 @@
           data-if="!data.nav_open"></button>
 
   <section id="info" data-if="data.info &amp;&amp; data.info_open">
-    <div class="band" data-class-medic="data.band == 'medic'">
+    <div class="band" data-class-dark="data.dark_title">
       <img class="livery" data-if="data.livery" data-attr-src="data.livery">
       <b>{{data.title}}</b><span>{{data.action}}</span>
     </div>
     <div class="unit" data-if="data.selected == 1">
       <div class="portrait">
         <div class="big" data-class-drawn="data.drawn" data-class-vehicle="data.vehicle"><img data-if="data.portrait" data-attr-src="data.portrait"></div>
+        <img class="kind" data-if="data.contamination" data-attr-src="data.contamination">
         <div class="bar" data-class-low="data.health &lt; 40"><i data-style-height="data.health + '%'"></i></div>
       </div>
       <div class="patient" data-if="data.patient" data-class-dying="data.patient == 'dying'">
