@@ -1740,8 +1740,9 @@ Built (D-078): `oe-viewer --sim` draws the original's HUD from the game's (or mo
 - **Minimap** (top right): the map's minimap picture with symbols for units by service,
   casualties, people and fires, four layer switches, the camera's view frame, click or
   drag to move the camera, three saved camera positions (click saves, then restores,
-  right click deletes). The visible texel bounds of a square map image fill the radar rectangle; a rectangular one keeps its shape, centred in it.
-  Symbols, the camera marker and drag input all use that rectangle and the playable bounds.
+  right click deletes). A picture is drawn without its margins and in its own shape, centred; only a square one without margins
+  fills the radar rectangle. Symbols, the camera marker and drag input use the part of the world it shows
+  (`ui::map_picture`, [ui-xml.md](formats/ui-xml.md)).
   The original radar camera image rotates about its centre with camera yaw.
   Smoking vehicles use the mission dot, and only emitters with
   positive intensity use the fire symbol. Smoke-only, non-selectable vehicle markers
@@ -1820,7 +1821,7 @@ the panels of scripts (`OEUI`) stay as they are and are drawn under the page whe
   injured, score or countdown, and the 20 commands. Old command pictures are shown whole, in their own four states.
 - **Right:** the unit's name on the livery of its service, what a click on the world would do, picture, health and seats, or its patient.
   Several units: one button per type with its count; a click keeps only that type selected. Nothing selected: no right half.
-- **Minimap:** the panel takes the shape of the map. The engine draws the map, its symbols and the view lines into an opening of the
+- **Minimap:** the panel takes the shape of the map, and the grid margins of the original's pictures are cut off. The engine draws the map, its symbols and the view lines into an opening of the
   page, so hundreds of units cost no page elements. Three cameras and four layers below it.
 - **Messages:** closed to a tab at the top. The dispatcher's line stands still for 5 s and longer for long texts, and does not scroll.
 - **Buying:** the list of a service, the unit's window (figures, crew, equipment, number, the two send buttons, buy and sell) and its

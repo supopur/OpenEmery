@@ -243,6 +243,8 @@ class SimView {
     const std::string& last_called() const { return last_called_; }
     // The world rectangle (x0, y0, x1, y1) the map's minimap picture shows.
     const std::array<float, 4>& minimap_bounds() const { return minimap_bounds_; }
+    // The same for a map picture with margins (server::padded_picture_bounds).
+    const std::array<float, 4>& padded_picture_bounds() const { return padded_bounds_; }
 
     // Commands (the HUD's command bar). The bar of the selection, asked of the server when
     // the selection changes and a few times a second; `serial` grows with every new bar.
@@ -550,6 +552,7 @@ class SimView {
     std::unordered_map<std::string, std::uint32_t> labels_;
     std::vector<CallableUnit> callable_;
     std::array<float, 4> minimap_bounds_{-16384, -16384, 16384, 16384};
+    std::array<float, 4> padded_bounds_ = minimap_bounds_;
 
     // Answers of the server.
     CommandBar bar_;

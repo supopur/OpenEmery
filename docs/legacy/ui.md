@@ -124,8 +124,8 @@ the game stretches its own 4:3 layout or the monitor stretched a 5:4 picture is 
 **Confirmed** on base, Montana, AUBMP, BFERF and KH freeplay images: the 256 × 256
 texture can include transparent padding. Base and Montana use the upper-left 210 × 150.
 AUBMP has padding on the left as well as the right and bottom. Manhattan uses the full
-texture. **Likely** the visible image corresponds to the playable area. The viewer fits
-it to the radar control using the image alpha bounds.
+texture. What it shows of the map, and that it is not stretched:
+[ui-xml.md](../formats/ui-xml.md) "Minimap area".
 
 The map picture with symbols by service, the HQ marker in the base game, fleeing suspects shown
 too (play observation). BFERF's minimap picture has compass letters N/W/O/S. The row under it: three

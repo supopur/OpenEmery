@@ -39,32 +39,67 @@ Look look_of(RadarSymbol s) {
     }
 }
 
-float world_width(const HudData& d) { return std::max(d.world_x1 - d.world_x0, 1e-3f); }
-float world_height(const HudData& d) { return std::max(d.world_y1 - d.world_y0, 1e-3f); }
+UiRect at_least(UiRect r) {
+    r.x1 = std::max(r.x1, r.x0 + 1e-3f);
+    r.y1 = std::max(r.y1, r.y0 + 1e-3f);
+    return r;
+}
+UiRect padded_world(const HudData& d) {
+    return d.padded_x1 > d.padded_x0 && d.padded_y1 > d.padded_y0
+               ? UiRect{d.padded_x0, d.padded_y0, d.padded_x1, d.padded_y1}
+               : at_least({d.world_x0, d.world_y0, d.world_x1, d.world_y1});
+}
 
 } // namespace
+
+MapPicture map_picture(const HudData& data, const UiImage* picture) {
+    MapPicture out{{0, 0, 1, 1}, at_least({data.world_x0, data.world_y0, data.world_x1, data.world_y1}), false};
+    if (!picture || picture->width <= 0 || picture->height <= 0) {
+        return out;
+    }
+    out.pixels = {0, 0, static_cast<float>(picture->width), static_cast<float>(picture->height)};
+    if (picture->black_margins) {
+        out.pixels = {0, 0, 210, 150};
+        out.padded = true;
+    } else if (picture->opaque_x1 > picture->opaque_x0 && picture->opaque_y1 > picture->opaque_y0) {
+        out.pixels = {static_cast<float>(picture->opaque_x0), static_cast<float>(picture->opaque_y0),
+                      static_cast<float>(picture->opaque_x1), static_cast<float>(picture->opaque_y1)};
+        out.padded = picture->opaque_x1 - picture->opaque_x0 != picture->width ||
+                     picture->opaque_y1 - picture->opaque_y0 != picture->height;
+    }
+    if (out.padded) {
+        const UiRect shown = padded_world(data);
+        const float scale = std::min(out.pixels.width() / shown.width(), out.pixels.height() / shown.height());
+        const float x = (shown.x0 + shown.x1) * 0.5f, y = (shown.y0 + shown.y1) * 0.5f;
+        const float w = out.pixels.width() / scale * 0.5f, h = out.pixels.height() / scale * 0.5f;
+        out.world = {x - w, y - h, x + w, y + h};
+    }
+    return out;
+}
 
 void HudMinimap::place(const HudData& data, const UiImage* picture, float window_width, float scale, float room,
                        bool shown, bool buttons) {
     scale_ = std::max(scale, 1e-3f);
     shown_ = shown;
     buttons_ = buttons;
-    // A square picture is stretched over the map, as the original's are; any other has the map's shape.
-    float shape = world_width(data) / world_height(data);
+    const MapPicture whole = map_picture(data, picture);
+    UiRect pixels = whole.pixels;
+    world_ = whole.world;
+    float shape = world_.width() / world_.height();
     uv_ = {0, 0, 1, 1};
     if (picture && picture->width > 0 && picture->height > 0) {
+        if (whole.padded) { // without the margins
+            const UiRect shown = padded_world(data);
+            const float scale = whole.pixels.width() / whole.world.width();
+            pixels = {pixels.x0 + (shown.x0 - world_.x0) * scale, pixels.y0 + (world_.y1 - shown.y1) * scale,
+                      pixels.x1 - (world_.x1 - shown.x1) * scale, pixels.y1 - (shown.y0 - world_.y0) * scale};
+            world_ = shown;
+            shape = shown.width() / shown.height();
+        } else if (picture->width != picture->height) {
+            shape = pixels.width() / pixels.height();
+        }
         const float w = static_cast<float>(picture->width), h = static_cast<float>(picture->height);
-        float x0 = 0, y0 = 0, x1 = w, y1 = h;
-        if (picture->opaque_x1 > picture->opaque_x0 && picture->opaque_y1 > picture->opaque_y0) {
-            x0 = static_cast<float>(picture->opaque_x0);
-            y0 = static_cast<float>(picture->opaque_y0);
-            x1 = static_cast<float>(picture->opaque_x1);
-            y1 = static_cast<float>(picture->opaque_y1);
-        }
-        uv_ = {x0 / w, y0 / h, x1 / w, y1 / h};
-        if (picture->width != picture->height) {
-            shape = (x1 - x0) / (y1 - y0);
-        }
+        uv_ = {pixels.x0 / w, pixels.y0 / h, pixels.x1 / w, pixels.y1 / h};
     }
     shape = std::clamp(shape, 0.2f, 6.0f);
     const float most = std::clamp(room - kRow - kTab - 3 * kGap, 80.0f, kMaxHeight);
@@ -83,8 +118,8 @@ void HudMinimap::place(const HudData& data, const UiImage* picture, float window
     map_ = {well_.x0 + inset, well_.y0, well_.x1 - inset, well_.y1};
 }
 
-UiRect HudMinimap::marker(const HudData& data, const HudData::Marker& m) const {
-    const float fx = (m.x - data.world_x0) / world_width(data), fy = (data.world_y1 - m.y) / world_height(data);
+UiRect HudMinimap::marker(const HudData::Marker& m) const {
+    const float fx = (m.x - world_.x0) / world_.width(), fy = (world_.y1 - m.y) / world_.height();
     if (map_.empty() || !(fx >= 0 && fx <= 1 && fy >= 0 && fy <= 1)) {
         return {};
     }
@@ -102,7 +137,7 @@ bool HudMinimap::update(const HudInput& input, const HudData& data, HudEvents& o
     const bool over = panel_.contains(x, y);
     if (map_.contains(x, y)) {
         for (std::size_t i = data.markers.size(); i-- > 0;) { // the last one is on top
-            if (!data.markers[i].tooltip.empty() && marker(data, data.markers[i]).contains(x, y)) {
+            if (!data.markers[i].tooltip.empty() && marker(data.markers[i]).contains(x, y)) {
                 tip_ = data.markers[i].tooltip;
                 tip_y_ = y / scale_;
                 break;
@@ -113,7 +148,7 @@ bool HudMinimap::update(const HudInput& input, const HudData& data, HudEvents& o
     if (dragging_ && !map_.empty()) {
         const float fx = std::clamp((x - map_.x0) / map_.width(), 0.0f, 1.0f);
         const float fy = std::clamp((y - map_.y0) / map_.height(), 0.0f, 1.0f);
-        out.minimap_jump = {data.world_x0 + fx * world_width(data), data.world_y1 - fy * world_height(data)};
+        out.minimap_jump = {world_.x0 + fx * world_.width(), world_.y1 - fy * world_.height()};
     }
     // A right click on a camera's button forgets it: pages know no right click.
     if (over && buttons_ && input.right_pressed && y > well_.y1 && !data.radar_disabled) {
@@ -180,8 +215,8 @@ void HudMinimap::draw(render::UiDrawList& list, const HudData& data, UiResources
         list.quad(map_, uv_, picture->texture, 0xffffffffu, map_);
     }
     const auto at = [&](float x, float y) {
-        return std::pair{map_.x0 + (x - data.world_x0) / world_width(data) * map_.width(),
-                         map_.y0 + (data.world_y1 - y) / world_height(data) * map_.height()};
+        return std::pair{map_.x0 + (x - world_.x0) / world_.width() * map_.width(),
+                         map_.y0 + (world_.y1 - y) / world_.height() * map_.height()};
     };
     const auto square = [&](float x, float y, float size, std::uint32_t color) {
         const float half = size * 0.5f * scale_;
@@ -206,7 +241,7 @@ void HudMinimap::draw(render::UiDrawList& list, const HudData& data, UiResources
         }
     }
     for (const HudData::Marker& m : data.markers) {
-        const UiRect r = marker(data, m);
+        const UiRect r = marker(m);
         if (r.empty()) {
             continue;
         }

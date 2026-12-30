@@ -24,5 +24,8 @@ Result<model::Map> read_map(const vfs::Vfs& vfs, const std::string& path,
 // shows: the bounding box of the map's outer boundary polygon (likely,
 // docs/formats/ui-xml.md "Minimap"); without one, the whole terrain.
 std::array<float, 4> playable_bounds(const model::Map& map);
+// What a map picture with margins shows, as the original's and its mods' are made: a little more than
+// playable_bounds, up to the edge of the terrain (docs/formats/ui-xml.md "Minimap area").
+std::array<float, 4> padded_picture_bounds(const model::Map& map);
 
 } // namespace oe::server

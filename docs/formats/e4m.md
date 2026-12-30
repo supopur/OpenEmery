@@ -452,9 +452,8 @@ The levels below are the engine's own data, made at load time, and are encoded a
 normal quality (one refinement step), not the high one.
 
 `Maps/<map>.dds` beside each map is its 256 × 256 minimap (**likely**: it shows the
-playable area of the map from above, +Y up). The in-game minimap stretches it over the
-bounding box of the outer boundary polygon (**likely**: that box matches the area grid's
-non-255 blocks, e.g. m05 x −11,458…11,516, y −7,441…9,534). The 16-byte `minimap` record
+playable area of the map from above, +Y up). What part of the map it
+shows is in [ui-xml.md](ui-xml.md) "Minimap area". The 16-byte `minimap` record
 of the map is not that rectangle: base `freeplay` holds the floats 369, 120, 369, 121
 (**unknown**).
 

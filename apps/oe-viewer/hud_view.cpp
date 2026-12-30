@@ -1061,6 +1061,11 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
     data.world_y0 = b[1];
     data.world_x1 = b[2];
     data.world_y1 = b[3];
+    const auto& padded = sim.padded_picture_bounds();
+    data.padded_x0 = padded[0];
+    data.padded_y0 = padded[1];
+    data.padded_x1 = padded[2];
+    data.padded_y1 = padded[3];
     data.camera_yaw = scene.camera.yaw();
     data.camera_x = scene.camera.pivot.x;
     data.camera_y = scene.camera.pivot.y;

@@ -227,6 +227,8 @@ struct HudData {
     // y up), the symbols and the camera's point of view.
     std::string minimap_image;
     float world_x0 = 0, world_y0 = 0, world_x1 = 1, world_y1 = 1;
+    // The same of a picture with margins (map_picture); empty: the rectangle above.
+    float padded_x0 = 0, padded_y0 = 0, padded_x1 = 0, padded_y1 = 0;
     struct Symbol {
         float x = 0, y = 0;
         RadarSymbol kind = RadarSymbol::Fire;

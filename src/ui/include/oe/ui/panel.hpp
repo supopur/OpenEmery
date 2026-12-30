@@ -31,6 +31,9 @@ struct UiImage {
     std::vector<std::uint8_t> alpha; // width * height, row by row; empty: fully opaque
     // The smallest rectangle (texels) holding every visible texel.
     int opaque_x0 = 0, opaque_y0 = 0, opaque_x1 = 0, opaque_y1 = 0;
+    // Opaque, 256 x 256 and black outside the top left 210 x 150: a map picture whose margins were saved without
+    // alpha, as the original editor's manual tells to.
+    bool black_margins = false;
 
     bool opaque_at(int x, int y) const;
     // Fills alpha and the opaque rectangle from RGBA8 pixels.

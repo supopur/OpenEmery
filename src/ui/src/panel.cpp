@@ -91,6 +91,13 @@ void UiImage::set_alpha_from_rgba(const std::uint8_t* rgba, int w, int h) {
             }
         }
     }
+    black_margins = all_opaque && w == 256 && h == 256;
+    for (int y = 0; y < h && black_margins; ++y) {
+        for (int x = y < 150 ? 210 : 0; x < w && black_margins; ++x) {
+            const std::uint8_t* p = rgba + (static_cast<std::size_t>(y) * 256 + static_cast<std::size_t>(x)) * 4;
+            black_margins = p[0] <= 8 && p[1] <= 8 && p[2] <= 8;
+        }
+    }
     if (all_opaque) {
         alpha.clear();
     }

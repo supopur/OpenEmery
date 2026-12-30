@@ -159,6 +159,7 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
         }
     }
     minimap_bounds_ = server::playable_bounds(*map);
+    padded_bounds_ = server::padded_picture_bounds(*map);
     sim::MapGeometry geometry;
     run_loading(loading_, {"Getting the units ready", {}, 0.65f}, [&] {
         geometry = sim::MapGeometry::build(*map, terrain_types ? &*terrain_types : nullptr);

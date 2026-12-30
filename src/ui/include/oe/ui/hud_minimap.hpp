@@ -13,6 +13,15 @@
 
 namespace oe::ui {
 
+// The part of a map picture that shows something, and where that is in the world. Pictures with margins (the
+// original's and its mods') are not stretched: one scale both ways, the shown part of the map in the middle.
+// Others (our editor's) show just the playable rectangle. `y0` of `world` is its south, of `pixels` the top.
+struct MapPicture {
+    render::UiRect pixels, world;
+    bool padded = false;
+};
+MapPicture map_picture(const HudData& data, const UiImage* picture);
+
 class HudMinimap {
   public:
     // CSS pixels, as minimap.css has them.
@@ -36,10 +45,10 @@ class HudMinimap {
     const render::UiRect& map() const { return map_; }
 
   private:
-    render::UiRect marker(const HudData& data, const HudData::Marker& m) const;
+    render::UiRect marker(const HudData::Marker& m) const;
 
     render::UiRect panel_, map_, well_; // the map lies in the well
-    render::UiRect uv_{0, 0, 1, 1};
+    render::UiRect uv_{0, 0, 1, 1}, world_{0, 0, 1, 1}; // of the picture and of the world, what the map shows
     float scale_ = 1, width_ = kMinMap, height_ = 0; // of the well, CSS pixels
     bool shown_ = false, open_ = true, buttons_ = true, dragging_ = false;
     std::array<bool, static_cast<std::size_t>(RadarLayer::Count)> layers_{true, true, true, true};

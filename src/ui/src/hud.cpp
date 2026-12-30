@@ -1,5 +1,7 @@
 #include "oe/ui/hud.hpp"
 
+#include "oe/ui/hud_minimap.hpp"
+
 #include "oe/model/vehicle_type.hpp"
 #include "panel_style.hpp"
 
@@ -860,27 +862,27 @@ void Hud::show(const HudData& data) {
     // Minimap.
     Panel& radar = slot(Part::Radar).panel;
     if (!radar.empty()) {
-        world_[0] = data.world_x0;
-        world_[1] = data.world_y0;
-        world_[2] = data.world_x1;
-        world_[3] = data.world_y1;
+        const UiRect shown =
+            map_picture(data, data.minimap_image.empty() ? nullptr : resources_->image(data.minimap_image)).world;
+        world_[0] = shown.x0;
+        world_[1] = shown.y0;
+        world_[2] = shown.x1;
+        world_[3] = shown.y1;
         if (radar_map_ >= 0 && !data.minimap_image.empty()) {
             auto& n = radar.node(radar_map_);
             if (!n.image || *n.image != data.minimap_image) {
                 if (const UiImage* img = resources_->image(data.minimap_image)) {
                     n.image = data.minimap_image;
-                    // Map images can have transparent margins on any side. The visible
-                    // picture spans the same radar rectangle as symbols and drag input.
-                    const bool crop = img->opaque_x1 > img->opaque_x0 && img->opaque_y1 > img->opaque_y0;
-                    n.image_x = crop ? img->opaque_x0 : 0;
-                    n.image_y = crop ? img->opaque_y0 : 0;
-                    n.image_width = crop ? img->opaque_x1 - img->opaque_x0 : img->width;
-                    n.image_height = crop ? img->opaque_y1 - img->opaque_y0 : img->height;
-                    // Square textures fill the radar, as the original's. A rectangular one has
-                    // the map's own shape: keep it, centred. Symbols and drag input follow.
+                    // Without its margins, in its own shape and centred. Only a square picture without
+                    // margins fills the radar. Symbols and drag input use the same rectangle.
+                    const MapPicture part = map_picture(data, img);
+                    n.image_x = static_cast<int>(part.pixels.x0);
+                    n.image_y = static_cast<int>(part.pixels.y0);
+                    n.image_width = static_cast<int>(part.pixels.width());
+                    n.image_height = static_cast<int>(part.pixels.height());
                     if (!radar_map_full_) radar_map_full_ = radar.rect(radar_map_);
                     UiRect fit = *radar_map_full_;
-                    if (img->width != img->height && *n.image_width > 0 && *n.image_height > 0) {
+                    if ((part.padded || img->width != img->height) && *n.image_width > 0 && *n.image_height > 0) {
                         const float scale = std::min(fit.width() / static_cast<float>(*n.image_width),
                                                      fit.height() / static_cast<float>(*n.image_height));
                         const float x = fit.x0 + (fit.width() - scale * static_cast<float>(*n.image_width)) * 0.5f;

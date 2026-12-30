@@ -149,9 +149,12 @@ the pictures) and to which screen edge OpenEmery anchors it (`ui::Hud::place`, "
   `ambulancevehicle`/`person`, `civilprotectionvehicle`/`person`, `fire`, `injured`,
   `gangster`, `missionspot`, `tfmbspot`, `fgrbspot`, `teammatevehicle`/`person`, `border`,
   `mark`, `ping`, each with a picture, size and colour.
-- **Minimap area:** the map's minimap picture `Maps/<map>.dds` (256 × 256) shows the
-  bounding box of the map's outer boundary polygon, stretched (m05: 22,974 × 16,975 units).
-  **likely**: the boundary matches the map's area grid ([e4m.md](e4m.md), value 255 outside).
+- **Minimap area:** `Maps/<map>.dds` (256 × 256) holds a picture of at most 210 × 150 at the top left,
+  with grid, black or transparent margins. **Confirmed** by laying the streets of the base game's and
+  seven mods' maps over their pictures: the map in it is **not stretched** (one scale both ways), centred in
+  the picture, and free-play pictures show the whole terrain. **Likely**: pictures of smaller playable
+  areas show the bounding box of the outer boundary polygon and about 800 units more on each side.
+  They are made by hand ([editor manual](../legacy/editor-manual.md)), so a few are some pixels off.
 - **Messages panel ids:** `btn1`–`btn5` (the five tabs, toggle buttons whose labels the game
   sets), `boxMessageTicker/messagetext` (the running message line), and one box per tab, all
   at (33, 48), 542 × 386: `boxQuests` (`q_button`/`q_text`/`q_buy` 0–9, 35 apart),

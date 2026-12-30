@@ -350,6 +350,32 @@ TEST_CASE("hud minimap: takes the shape of the map, answers clicks and forgets c
     CHECK(tall.height() / tall.width() == doctest::Approx(2).epsilon(0.02));
     CHECK(map.panel().x1 <= 1920);
     CHECK(shape(1024, 1024, 200).height() < 200); // a low window
+    // The original's: 210 x 150 with grid margins beside a square map, which is what shows, and not stretched.
+    data.world_x0 = data.world_y0 = -900;
+    data.world_x1 = data.world_y1 = 900;
+    data.padded_x0 = data.padded_y0 = -1000;
+    data.padded_x1 = data.padded_y1 = 1000;
+    ui::UiImage padded;
+    padded.width = padded.height = 256;
+    padded.opaque_x1 = 210;
+    padded.opaque_y1 = 150;
+    const auto part = ui::map_picture(data, &padded);
+    CHECK(part.padded);
+    CHECK(part.world.x1 == doctest::Approx(1400));
+    CHECK(part.world.y1 == doctest::Approx(1000));
+    map.place(data, &padded, 1920, 1, 800, true, true);
+    CHECK(map.map().width() == doctest::Approx(map.map().height()).epsilon(0.01));
+    padded.width = 210; // no margins: just the playable rectangle
+    padded.height = 150;
+    CHECK(ui::map_picture(data, &padded).world.x1 == doctest::Approx(900));
+    std::vector<std::uint8_t> black(256 * 256 * 4, 0); // margins saved without alpha
+    for (std::size_t i = 0; i < 256 * 256; ++i) {
+        black[i * 4] = i % 256 < 210 && i / 256 < 150 ? 90 : 0;
+        black[i * 4 + 3] = 255;
+    }
+    ui::UiImage saved;
+    saved.set_alpha_from_rgba(black.data(), 256, 256);
+    CHECK(ui::map_picture(data, &saved).pixels.x1 == doctest::Approx(210));
     const auto at = shape(1024, 1024);
     ui::HudInput in;
     ui::HudEvents out;

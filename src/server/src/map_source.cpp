@@ -174,4 +174,15 @@ std::array<float, 4> playable_bounds(const model::Map& map) {
     return bounds;
 }
 
+std::array<float, 4> padded_picture_bounds(const model::Map& map) {
+    constexpr float kMore = 800;
+    const auto area = playable_bounds(map);
+    const auto& t = map.terrain;
+    const float x1 = t.origin.x + static_cast<float>(std::max<std::uint32_t>(t.width, 2) - 1) * t.spacing;
+    const float y1 = t.origin.y + static_cast<float>(std::max<std::uint32_t>(t.height, 2) - 1) * t.spacing;
+    const std::array<float, 4> shown{std::max(area[0] - kMore, t.origin.x), std::max(area[1] - kMore, t.origin.y),
+                                     std::min(area[2] + kMore, x1), std::min(area[3] + kMore, y1)};
+    return shown[2] > shown[0] && shown[3] > shown[1] ? shown : area;
+}
+
 } // namespace oe::server
