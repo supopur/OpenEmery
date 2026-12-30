@@ -89,12 +89,12 @@ void HudMinimap::place(const HudData& data, const UiImage* picture, float window
     uv_ = {0, 0, 1, 1};
     if (picture && picture->width > 0 && picture->height > 0) {
         if (whole.padded) { // without the margins
-            const UiRect shown = padded_world(data);
-            const float scale = whole.pixels.width() / whole.world.width();
-            pixels = {pixels.x0 + (shown.x0 - world_.x0) * scale, pixels.y0 + (world_.y1 - shown.y1) * scale,
-                      pixels.x1 - (world_.x1 - shown.x1) * scale, pixels.y1 - (shown.y0 - world_.y0) * scale};
-            world_ = shown;
-            shape = shown.width() / shown.height();
+            const UiRect map = padded_world(data);
+            const float per_unit = whole.pixels.width() / whole.world.width();
+            pixels = {pixels.x0 + (map.x0 - world_.x0) * per_unit, pixels.y0 + (world_.y1 - map.y1) * per_unit,
+                      pixels.x1 - (world_.x1 - map.x1) * per_unit, pixels.y1 - (map.y0 - world_.y0) * per_unit};
+            world_ = map;
+            shape = map.width() / map.height();
         } else if (picture->width != picture->height) {
             shape = pixels.width() / pixels.height();
         }

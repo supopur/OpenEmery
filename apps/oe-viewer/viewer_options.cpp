@@ -295,6 +295,8 @@ std::optional<int> parse_options(std::span<const std::string> argv, Options& opt
     for (std::size_t i = 0; i < argc; ++i) {
         const std::string a = argv[i];
         auto next = [&]() -> std::string { return i + 1 < argc ? argv[++i] : std::string(); };
+        // Two chains: MSVC takes at most 128 nested blocks, and every else-if counts as one.
+        bool known = true;
         if (a == "--screenshot") {
             opt.screenshot = next();
         } else if (a == "--show") {
@@ -651,7 +653,13 @@ std::optional<int> parse_options(std::span<const std::string> argv, Options& opt
                                              : oe::render::ShadowQuality::High;
             opt.graphics_overrides.push_back(
                 [chosen](oe::render::GraphicsSettings& g) { g.shadows.sun = chosen; });
-        } else if (a == "--sun") {
+        } else {
+            known = false;
+        }
+        if (known) {
+            continue;
+        }
+        if (a == "--sun") {
             std::vector<float> v;
             if (!parse_floats(next(), v) || v.size() != 2) {
                 std::fprintf(stderr, "--sun needs azimuth,elevation\n");
