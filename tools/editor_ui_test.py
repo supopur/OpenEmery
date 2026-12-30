@@ -263,7 +263,7 @@ def roads(editor, root, flows):
     text = file.read_text(encoding="utf-8") if file.is_file() else ""
     flows.check("Roads: advanced mode traces lanes without a surface; links, rules and signs by table",
                 out is not None and '"hidden"' in text and ".link]]" in text and ".sign]]" in text)
-    # A lane traced onto a road at a low angle merges; Escape stays in the tools; the dock folds; the mode is kept.
+    # A lane traced onto a road at a low angle merges; Escape stays in the tools; the mode is kept.
     traced = root / "slipmod"
     out = run(editor, root, "roads-slip", [
         "click menu.file", "click menu.new_mod", "wait dialog.folder", "click dialog.folder",
@@ -273,7 +273,6 @@ def roads(editor, root, flows):
         "click road.lane.remove.0", "frames 3", "click road.lane.addright", "frames 3",
         "click viewport 0.2 0.2", "click viewport 0.8 0.2", "roads 1", "key escape", "key escape", "key escape",
         "wait road.lane.remove.1", "click road.lane.remove.1", "frames 3",
-        "click road.dock.fold", "gone road.lane.type.0", "click road.dock.fold", "wait road.lane.type.0",
         "click viewport 0.25 0.35", "click viewport 0.6 0.21", "roads 3", "key ctrl+s", "edited no",
     ])
     text = traced / "Maps" / "first" / "network" / "roads.toml"

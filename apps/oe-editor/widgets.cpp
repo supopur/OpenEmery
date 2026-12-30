@@ -58,7 +58,7 @@ bool icon_button(const char* id, Icon icon, bool on, float size) {
                           : ImGui::IsItemHovered()    ? ImGuiCol_ButtonHovered
                                                       : ImGuiCol_Button;
     d.AddRectFilled(at, ImVec2(at.x + side, at.y + side), ImGui::GetColorU32(fill), ImGui::GetStyle().FrameRounding);
-    draw_svg_icon(d, file_of(icon), ImVec2(at.x + side / 2, at.y + side / 2), side * 0.34f, ImGui::GetColorU32(ImGuiCol_Text));
+    draw_svg_icon(d, file_of(icon), ImVec2(at.x + side / 2, at.y + side / 2), side * kIconShare, ImGui::GetColorU32(ImGuiCol_Text));
     return pressed;
 }
 

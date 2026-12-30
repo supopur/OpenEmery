@@ -9,6 +9,9 @@
 
 namespace oe::editor_app {
 
+// The side of a button of the tool columns, in heights of a usual button.
+constexpr float kToolSide = 1.25f;
+
 void EditorApp::viewport_panel(double time, float dt) {
     if (view_) {
         view_->pump(10, log_); // also while the panel is closed or covered
@@ -80,11 +83,11 @@ void EditorApp::viewport_panel(double time, float dt) {
         // The tool column, on the picture's left; submitted first, so that it gets the pointer.
         if (map ? tools_ != nullptr : lights_ && lights_->vehicle()) {
             draw->ChannelsSetCurrent(1);
-            const float side = ImGui::GetFrameHeight() * 1.6f;
+            const float side = ImGui::GetFrameHeight() * kToolSide;
             const ImVec2 back = ImGui::GetCursorScreenPos();
             ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(32, 33, 36, 225));
-            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 2));
-            ImGui::SetCursorScreenPos(ImVec2(from.x + 8, from.y + 8));
+            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 1));
+            ImGui::SetCursorScreenPos(ImVec2(from.x + 6, from.y + 6));
             ImGui::BeginGroup();
             if (map) {
                 const bool terrain = tools_->terrain_active(), road = tools_->roads().active();
@@ -98,16 +101,13 @@ void EditorApp::viewport_panel(double time, float dt) {
             }
             ImGui::EndGroup();
             if (map && tools_->roads().active()) { // a second column: its tools
-                ImGui::SetCursorScreenPos(ImVec2(from.x + 8 + side + 6, from.y + 8));
+                ImGui::SetCursorScreenPos(ImVec2(from.x + 6 + side + 3, from.y + 6));
                 ImGui::BeginGroup();
                 tools_->roads().shelf(side);
                 ImGui::EndGroup();
             }
             ImGui::PopStyleVar();
             ImGui::PopStyleColor();
-            if (map && tools_->roads().active()) {
-                tools_->roads().palette(at, extent, 2 * (side + 8));
-            }
             ImGui::SetCursorScreenPos(back);
             draw->ChannelsSetCurrent(0);
         }
@@ -160,7 +160,7 @@ void EditorApp::viewport_panel(double time, float dt) {
         nav_.draw(*draw, scene.camera);
         draw->ChannelsSetCurrent(0);
         // What is going on, on dark plates: at the top what the tool wants, at the bottom what was said.
-        const float pad = ImGui::GetStyle().ItemSpacing.x + ImGui::GetFrameHeight() * 1.6f * (tools_ && tools_->roads().active() ? 2.0f : 1.0f) + 14;
+        const float pad = ImGui::GetStyle().ItemSpacing.x + ImGui::GetFrameHeight() * kToolSide * (tools_ && tools_->roads().active() ? 2.0f : 1.0f) + 14;
         float line = from.y + 8;
         const std::string state =
             !view_path_.empty() && !view_->loaded() ? "Loading " + view_path_ : std::string();
@@ -181,9 +181,7 @@ void EditorApp::viewport_panel(double time, float dt) {
         if (said_ != 0 && ImGui::GetTime() - said_at_ < kSaySeconds) {
             const std::string& last = log_.said();
             const std::string shown = last.size() > 160 ? last.substr(0, 157) + "..." : last;
-            // The advanced road mode's tables cover the bottom: it stands under the hint there.
-            const bool docked = tools_ && tools_->roads().active() && tools_->roads().advanced();
-            plate_text(*draw, docked ? ImVec2(from.x + pad, line) : ImVec2(from.x + 8, to.y - ImGui::GetFrameHeight() - 8),
+            plate_text(*draw, ImVec2(from.x + 8, to.y - ImGui::GetFrameHeight() - 8),
                        IM_COL32(230, 230, 230, 255), shown.c_str());
         }
         draw->ChannelsMerge();
@@ -251,7 +249,7 @@ void EditorApp::control_camera(float dt) {
     in.time = ImGui::GetTime();
     if (ImGui::IsItemHovered()) { // the lists scroll themselves
         const float x = io.MouseWheelH, y = io.MouseWheel;
-        const bool roads = tools_ && !lights_ && tools_->roads().active();
+        const bool roads = road_tools_open();
         if ((x != 0 || y != 0) && !(roads && tools_->roads().scroll(y != 0 ? y : x))) { // Shift turns it sideways
             in.scroll = {x, y};
             in.touchpad = preferences_.navigation == editor::Navigation::Touchpad ||

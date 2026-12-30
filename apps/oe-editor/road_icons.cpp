@@ -95,7 +95,7 @@ bool road_button(const char* mark, RoadIcon icon, bool on, const char* tooltip, 
                           : ImGui::IsItemHovered()    ? ImGuiCol_ButtonHovered
                                                       : ImGuiCol_Button;
     d.AddRectFilled(at, {at.x + side, at.y + side}, ImGui::GetColorU32(fill), ImGui::GetStyle().FrameRounding);
-    draw_road_icon(d, icon, {at.x + side / 2, at.y + side / 2}, side * 0.34f,
+    draw_road_icon(d, icon, {at.x + side / 2, at.y + side / 2}, side * kIconShare,
                    ImGui::GetColorU32(ImGuiCol_Text, enabled ? 1.0f : 0.35f));
     ImGui::EndDisabled();
     ui_mark(mark);

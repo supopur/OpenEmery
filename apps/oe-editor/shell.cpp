@@ -101,6 +101,7 @@ void EditorApp::dock_space() {
         dock("Outliner", outliner);
         dock("Properties", right);
         dock("Asset browser", bottom);
+        dock("Roads", bottom); // in its place while the road tools are open
         dock("Sequencer", bottom);
         dock("Log", bottom);
         ImGui::DockBuilderGetNode(center)->LocalFlags |= ImGuiDockNodeFlags_NoTabBar;

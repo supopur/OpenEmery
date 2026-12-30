@@ -53,9 +53,9 @@ void field(const char* label, float width, bool first = false) {
 void next_button() { same_line_if_fits(ImGui::GetFrameHeight()); }
 
 // The size of a table that shows all rows; `width`: of its columns, which scroll sideways if they do not fit.
-ImVec2 table_size(int rows, float width, float room) {
+ImVec2 table_size(int rows, float width) {
     const float row = ImGui::GetFrameHeight() + 2 * ImGui::GetStyle().CellPadding.y;
-    return {0, std::min(static_cast<float>(rows) * row + (width > ImGui::GetContentRegionAvail().x ? ImGui::GetStyle().ScrollbarSize : 0) + 4, room)};
+    return {0, std::min(static_cast<float>(rows) * row + (width > ImGui::GetContentRegionAvail().x ? ImGui::GetStyle().ScrollbarSize : 0) + 4, std::max(ImGui::GetContentRegionAvail().y, 3 * row))};
 }
 
 } // namespace
@@ -88,54 +88,24 @@ void RoadTools::set_advanced(bool on) {
     start_.reset(), corner_.reset(), stroke_.reset();
 }
 
-// --- The dock ----------------------------------------------------------------------------------
+// --- The tables --------------------------------------------------------------------------------
 
-void RoadTools::dock(Vec2 from, Vec2 size, float left) {
+void RoadTools::tables() {
     const RoadTool tool = settings_.tool;
     const RoadNode* node = roads().node(node_);
-    const bool lanes = tool == RoadTool::Draw || tool == RoadTool::Roundabout || styling_selection();
-    if (!lanes && tool != RoadTool::Sign &&
-        !(node && (tool == RoadTool::Edit || tool == RoadTool::Junction || tool == RoadTool::Links))) {
-        return;
-    }
-    const float side = ImGui::GetFrameHeight();
-    // As wide as what is in it: the rest of the picture stays free to click in.
-    float wide = 22;
-    if (lanes) wide = std::max(styling_selection() ? 38.0f : 32.0f, (static_cast<float>(style().lanes.size()) + 2) * 5.4f);
-    else if (tool == RoadTool::Edit) wide = 38;
-    else if (tool == RoadTool::Junction) wide = 33;
-    else if (tool == RoadTool::Links) wide = std::max(16.0f, link_width_ / side);
-    const float width = std::min(size.x - left - 8, wide * side + 2 * ImGui::GetStyle().WindowPadding.x);
-    if (width < side * 8 || size.y < side * 12) return;
-    const ImVec2 back = ImGui::GetCursorScreenPos();
-    const float height = std::clamp(dock_height_, side * 2, size.y * 0.55f);
-    ImGui::SetCursorScreenPos({from.x + left, from.y + size.y - height - 8});
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(24, 25, 28, 245));
-    ImGui::PushStyleColor(ImGuiCol_FrameBg, IM_COL32(52, 54, 60, 255)); // else an empty box is not seen
-    ImGui::BeginChild("road_dock", {width, height}, ImGuiChildFlags_AlwaysUseWindowPadding);
-    dock_room_ = size.y * 0.55f - 4 * side;
-    if (tool != RoadTool::Edit || lanes) {
-        if (road_button("road.dock.fold", dock_folded_ ? RoadIcon::Up : RoadIcon::Down, false, dock_folded_ ? "Unfold" : "Fold")) {
-            dock_folded_ = !dock_folded_;
-        }
-        ImGui::SameLine();
-    }
-    if (lanes) {
+    if (tool == RoadTool::Draw || tool == RoadTool::Roundabout || styling_selection()) {
         lane_table();
     } else if (tool == RoadTool::Sign) {
         sign_table();
-    } else if (tool == RoadTool::Edit) {
+    } else if (node && tool == RoadTool::Edit) {
         node_fields(*node);
-    } else if (tool == RoadTool::Junction) {
+    } else if (node && tool == RoadTool::Junction) {
         approach_table(*node);
-    } else {
+    } else if (node && tool == RoadTool::Links) {
         link_table(*node);
+    } else {
+        ImGui::TextDisabled("No selection");
     }
-    // As high as what is in it, from the next frame on.
-    dock_height_ = ImGui::GetCursorPosY() + ImGui::GetScrollY() + ImGui::GetStyle().WindowPadding.y;
-    ImGui::EndChild();
-    ImGui::PopStyleColor(2);
-    ImGui::SetCursorScreenPos(back);
 }
 
 // One column for each lane, as they lie from the left to the right along the road.
@@ -205,10 +175,10 @@ void RoadTools::lane_table() {
 
     const Lanes& lanes = now.lanes;
     const int columns = static_cast<int>(lanes.size()) + 2; // the names, the lanes, and a new one
-    if (dock_folded_ || !ImGui::BeginTable("lanes", columns, kTable, table_size(7, static_cast<float>(columns) * 5.4f * side, dock_room_))) return;
+    if (!ImGui::BeginTable("lanes", columns, kTable, table_size(5, static_cast<float>(columns) * 6.2f * side))) return;
     ImGui::TableSetupScrollFreeze(1, 1);
-    ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 3 * side);
-    for (int i = 2; i < columns; ++i) ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 5 * side);
+    ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 3.8f * side);
+    for (int i = 2; i < columns; ++i) ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 5.8f * side);
     ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthFixed, 1.2f * side);
     // `cell` may change the road: what is shown stays the copy until the next frame.
     const auto row = [&](const char* name, const std::function<void(std::size_t, const RoadLane&)>& cell) {
@@ -218,7 +188,7 @@ void RoadTools::lane_table() {
         ImGui::TextDisabled("%s", name);
         const bool top = ImGui::TableGetRowIndex() == 0;
         if (top) {
-            ImGui::SameLine(1.9f * side);
+            ImGui::SameLine(2.6f * side);
             if (road_button("road.lane.addleft", RoadIcon::Plus, false, "Add left", 0, room)) {
                 arrange("Add lane", [](Lanes& l) { l.insert(l.begin(), RoadLane(l.front())); });
                 strip_ = 0;
@@ -251,8 +221,26 @@ void RoadTools::lane_table() {
 
     row("Lane", [&](std::size_t i, const RoadLane&) {
         const bool on = strip_ == static_cast<int>(i);
-        if (ImGui::Selectable(std::to_string(i + 1).c_str(), on, 0, {2 * side, 0})) strip_ = on ? -1 : static_cast<int>(i);
+        if (ImGui::Selectable(std::to_string(i + 1).c_str(), on, 0, {0.8f * side, 0})) strip_ = on ? -1 : static_cast<int>(i);
         ui_mark(mark("pick", i));
+        ImGui::SameLine(0, 1);
+        const auto move = [&](std::size_t to) {
+            arrange("Move lane", [&](Lanes& l) {
+                if (i < l.size() && to < l.size()) std::swap(l[i], l[to]);
+            });
+            strip_ = static_cast<int>(to);
+        };
+        ImGui::BeginDisabled(i == 0);
+        if (icon_button("##left", Icon::Left)) move(i - 1);
+        ImGui::EndDisabled();
+        ui_mark(mark("moveleft", i));
+        tip("Move left");
+        ImGui::SameLine(0, 1);
+        ImGui::BeginDisabled(i + 1 >= lanes.size());
+        if (icon_button("##right", Icon::Right)) move(i + 1);
+        ImGui::EndDisabled();
+        ui_mark(mark("moveright", i));
+        tip("Move right");
         const auto at = static_cast<std::ptrdiff_t>(i);
         const auto driven = std::count_if(lanes.begin(), lanes.end(), [](const RoadLane& l) { return is_driven(l.kind); });
         ImGui::SameLine(0, 1);
@@ -291,14 +279,14 @@ void RoadTools::lane_table() {
     });
     row("Width", [&](std::size_t i, const RoadLane& lane) {
         float width = lane.width;
-        ImGui::SetNextItemWidth(-1);
+        const bool ways = has_direction(lane.kind);
+        ImGui::SetNextItemWidth(ways ? -(2 * side + 3) : -1);
         if (ImGui::DragFloat("##width", &width, 0.01f, kMinLaneWidth, kMaxLaneWidth, "%.2f m", ImGuiSliderFlags_AlwaysClamp)) {
             set("Lane width", i, [&](RoadLane& l) { l.width = width; }, field_gesture());
         }
         ui_mark(mark("width", i));
-    });
-    row("Way", [&](std::size_t i, const RoadLane& lane) {
-        if (!has_direction(lane.kind)) return;
+        if (!ways) return;
+        ImGui::SameLine(0, 1);
         if (road_button(mark("on", i).c_str(), RoadIcon::Up, lane.direction > 0, "Ahead")) {
             set("Lane direction", i, [](RoadLane& l) { l.direction = 1; });
         }
@@ -333,25 +321,6 @@ void RoadTools::lane_table() {
             set("Road marking", i, [&](RoadLane& l) { l.line = static_cast<LaneLine>(line); });
         }
         ui_mark(mark("line", i));
-    });
-    row("Order", [&](std::size_t i, const RoadLane&) {
-        const auto move = [&](std::size_t to) {
-            arrange("Move lane", [&](Lanes& l) {
-                if (i < l.size() && to < l.size()) std::swap(l[i], l[to]);
-            });
-            strip_ = static_cast<int>(to);
-        };
-        ImGui::BeginDisabled(i == 0);
-        if (icon_button("##left", Icon::Left)) move(i - 1);
-        ImGui::EndDisabled();
-        ui_mark(mark("moveleft", i));
-        tip("Move left");
-        ImGui::SameLine(0, 1);
-        ImGui::BeginDisabled(i + 1 >= lanes.size());
-        if (icon_button("##right", Icon::Right)) move(i + 1);
-        ImGui::EndDisabled();
-        ui_mark(mark("moveright", i));
-        tip("Move right");
     });
     ImGui::EndTable();
 }
@@ -460,7 +429,7 @@ void RoadTools::approach_table(const RoadNode& stored) {
             n.approaches.clear();
         });
     }
-    if (dock_folded_ || !ImGui::BeginTable("approaches", signals ? 6 : 4, kTable, table_size(static_cast<int>(j.arms.size()) + 1, 32 * side, dock_room_))) return;
+    if (!ImGui::BeginTable("approaches", signals ? 6 : 4, kTable, table_size(static_cast<int>(j.arms.size()) + 1, 32 * side))) return;
     ImGui::TableSetupScrollFreeze(1, 1);
     ImGui::TableSetupColumn("Road", 0, 7 * side);
     ImGui::TableSetupColumn("In / out", 0, 3 * side);
@@ -581,8 +550,8 @@ void RoadTools::link_table(const RoadNode& stored) {
         }
     }
     const int columns = static_cast<int>(std::min<std::size_t>(out.size(), 60)) + 2;
-    link_width_ = static_cast<float>(columns + 2) * 1.9f * side;
-    if (dock_folded_ || !ImGui::BeginTable("links", columns, kTable, table_size(static_cast<int>(in.size()) + 1, link_width_, dock_room_))) return;
+    const float link_width = static_cast<float>(columns + 2) * 1.9f * side;
+    if (!ImGui::BeginTable("links", columns, kTable, table_size(static_cast<int>(in.size()) + 1, link_width))) return;
     ImGui::TableSetupScrollFreeze(1, 1);
     ImGui::TableSetupColumn("In \\ out", 0, 3 * side);
     for (int c = 0; c + 2 < columns; ++c) {
@@ -652,7 +621,7 @@ void RoadTools::sign_table() {
     const RoadSegment segment = *found; // edits replace the network
     const SegmentShape* shape = layout().shape(segment.id);
     const float whole = shape ? std::max(shape->line.length() / kMetre, 0.1f) : 1;
-    if (dock_folded_ || !ImGui::BeginTable("signs", 5, kTable, table_size(static_cast<int>(segment.signs.size()) + 1, 21 * side, dock_room_))) return;
+    if (!ImGui::BeginTable("signs", 5, kTable, table_size(static_cast<int>(segment.signs.size()) + 1, 21 * side))) return;
     ImGui::TableSetupScrollFreeze(0, 1);
     ImGui::TableSetupColumn("Rule", 0, 7 * side);
     ImGui::TableSetupColumn("Limit", 0, 4 * side);

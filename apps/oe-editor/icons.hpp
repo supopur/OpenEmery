@@ -6,6 +6,9 @@
 
 namespace oe::editor_app {
 
+// The radius of a button's icon, as a part of the button's side.
+inline constexpr float kIconShare = 0.27f;
+
 // Draws <name>.svg in `colour`; only the coverage of the file's shapes counts, not their colours.
 // `radius` reaches from the centre to the edge of the shapes, the file's margin comes on top. A file
 // that is missing or broken shows as an empty box and is reported once.

@@ -55,15 +55,6 @@ constexpr ImU32 kSurfaceColours[] = {IM_COL32(74, 76, 80, 255),   IM_COL32(44, 4
                                      IM_COL32(112, 104, 98, 255), IM_COL32(150, 138, 118, 255), IM_COL32(118, 88, 60, 255),
                                      IM_COL32(0, 0, 0, 0)};
 
-// The key of the button just drawn, small in its corner.
-void key_letter(const char* key, float size) {
-    const ImVec2 to = ImGui::GetItemRectMax();
-    ImFont* font = ImGui::GetFont();
-    const float px = std::max(9.0f, size * 0.27f);
-    const ImVec2 text = font->CalcTextSizeA(px, 1e9f, 0, key);
-    ImGui::GetWindowDrawList()->AddText(font, px, {to.x - text.x - 3, to.y - text.y - 1}, IM_COL32(255, 200, 90, 220), key);
-}
-
 // The value between a minus and a plus. -1, 0 or 1.
 int stepper(const char* mark, RoadIcon icon, const char* value, const char* tooltip, bool less = true, bool more = true) {
     const float side = ImGui::GetFrameHeight();
@@ -124,23 +115,20 @@ std::uint64_t RoadTools::field_gesture() {
 
 void RoadTools::shelf(float size) {
     if (road_button("road.mode", RoadIcon::Advanced, settings_.advanced,
-                    "Advanced mode",
-                    size)) {
+                    "Advanced mode  M", size)) {
         set_advanced(!settings_.advanced);
     }
-    key_letter("M", size);
     ImGui::Dummy({size, size * 0.15f});
     for (const ToolInfo& t : kTools) {
         if (settings_.advanced ? !t.advanced : !t.simple) continue;
-        if (road_button(t.mark, t.icon, settings_.tool == t.tool, settings_.advanced ? t.advanced : t.tip, size)) set_tool(t.tool);
-        key_letter(key_of(t.tool), size);
+        const std::string about = std::string(settings_.advanced ? t.advanced : t.tip) + "  " + key_of(t.tool);
+        if (road_button(t.mark, t.icon, settings_.tool == t.tool, about.c_str(), size)) set_tool(t.tool);
     }
     ImGui::Dummy({size, size * 0.15f});
     if (road_button("road.play", traffic_ ? RoadIcon::Stop : RoadIcon::Play, traffic_.has_value(),
-                    "Traffic preview", size)) {
+                    "Traffic preview  P", size)) {
         toggle_traffic();
     }
-    key_letter("P", size);
     if (road_button("road.keys", RoadIcon::Keys, keys_shown_, "Key list", size)) keys_shown_ = !keys_shown_;
 }
 
@@ -373,33 +361,19 @@ void RoadTools::cards() {
     ImGui::EndChild();
 }
 
-void RoadTools::palette(Vec2 from, Vec2 size, float left) {
+void RoadTools::bottom_panel() {
     if (settings_.advanced) {
-        dock(from, size, left);
+        tables();
         return;
     }
-    const bool uses = settings_.tool == RoadTool::Draw || settings_.tool == RoadTool::Upgrade ||
-                      settings_.tool == RoadTool::Roundabout || styling_selection();
-    if (!uses) return;
-    const float side = ImGui::GetFrameHeight();
-    const float width = std::min(size.x - left - 12, side * 40);
-    if (width < side * 8 || size.y < side * 12) return;
-    const ImGuiStyle& style = ImGui::GetStyle();
-    // One row of buttons where they fit, else two.
-    const float rows = width > side * 30 ? 1.0f : width > side * 16 ? 2.0f : 3.0f;
-    const float height = side * 2.6f + style.ScrollbarSize + rows * (side + style.ItemSpacing.y) + 2 * style.WindowPadding.y + 4;
-    const ImVec2 back = ImGui::GetCursorScreenPos();
-    ImGui::SetCursorScreenPos({from.x + left + (size.x - left - width) / 2, from.y + size.y - height - 8});
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(32, 33, 36, 235));
-    ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 6);
-    ImGui::BeginChild("road_palette", {width, height}, ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar);
-    style_row(true);
-    ImGui::Dummy({0, 1});
-    cards();
-    ImGui::EndChild();
-    ImGui::PopStyleVar();
-    ImGui::PopStyleColor();
-    ImGui::SetCursorScreenPos(back);
+    if (settings_.tool == RoadTool::Draw || settings_.tool == RoadTool::Upgrade || settings_.tool == RoadTool::Roundabout ||
+        styling_selection()) {
+        style_row(true);
+        ImGui::Dummy({0, 1});
+        cards();
+    } else {
+        ImGui::TextDisabled("No selection");
+    }
 }
 
 // --- The inspector -----------------------------------------------------------------------------

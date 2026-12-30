@@ -50,15 +50,13 @@ class RoadTools {
     RoadTools(MapView& view, editor::MapEdit& edit, RoadSettings& settings, Log& log);
 
     bool active() const { return active_; }
-    bool advanced() const { return settings_.advanced; }
     void start();
     void stop();
     bool dragging() const { return drag_.has_value(); }
 
     void shelf(float size);                    // the column of tools
     void header();                             // the row above the picture
-    // At the picture's bottom: roads to choose from, or the advanced mode's tables.
-    void palette(Vec2 from, Vec2 size, float left);
+    void bottom_panel();                       // in the asset browser's place: presets, or the advanced mode's tables
     void panel(const editor::AssetIndex* assets);   // the inspector
     // The pointer over the picture. True while the left button is the tools' own.
     bool viewport(Vec2 mouse, Vec2 size, bool hovered, bool pressed, bool right_clicked);
@@ -209,7 +207,7 @@ class RoadTools {
     void segment_panel();
     void road_name(const model::RoadSegment& segment);
     // The advanced mode.
-    void dock(Vec2 from, Vec2 size, float left);
+    void tables();
     void lane_table();
     void node_fields(const model::RoadNode& node);
     void approach_table(const model::RoadNode& node);
@@ -269,8 +267,6 @@ class RoadTools {
     TrafficModels traffic_models_;
     std::uint64_t traffic_revision_ = 0;
     char filter_[96]{};
-    float dock_height_ = 200, dock_room_ = 200, link_width_ = 0;
-    bool dock_folded_ = false;
     std::optional<Vec2> ring_at_; // the pointer when a roundabout was placed: no next one until it moves
 };
 

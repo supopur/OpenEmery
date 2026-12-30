@@ -200,6 +200,7 @@ class EditorApp {
     void gliding(const std::function<void()>& move);
     void run_in_view(Action action); // run() for what the tools and the view have
     void view_action(Action action); // axis views, orbit steps and zoom
+    bool road_tools_open() const;
     void asset_panel();
     void new_prototype(const NewPrefill& prefill);
     void new_prototype_popup();

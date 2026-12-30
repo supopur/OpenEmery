@@ -283,8 +283,8 @@ are still planned.
 
 ## Roads
 
-The **Road** icon in the tool column opens the road tools: a second column of icons, the strip of presets below the
-picture and the options above it. Native maps only; what is stored is described in
+The **Road** icon in the tool column opens the road tools: a second column of icons, the options above the picture, and the
+**Roads** panel with the presets. It stands in the asset browser's place, which comes back with any other tool. Native maps only; what is stored is described in
 [formats/native-map.md](formats/native-map.md#roads), the reasons in D-173. Buttons carry pictograms, and a hint
 of at most two words.
 
@@ -302,10 +302,11 @@ of at most two words.
 - Snapping to roads, angles, lengths, guide lines and a grid; height with **Q** and **E** for bridges and ramps.
 
 **Advanced mode** (the sliders icon) is for maps whose roads are already painted on the ground's picture. It traces them as
-lanes and rules and has an interface of its own: no presets and no upgrade tool, a dock of tables below the picture and
+lanes and rules and has an interface of its own: no presets and no upgrade tool, tables in the **Roads** panel and
 lines over it. A new road there is **Invisible**: it draws no surface and no markings, in the editor or the game, but carries
 traffic like any other. Both modes change the same roads, so switching loses nothing; each keeps its own next road. The editor
-remembers the mode. The dock is as wide as its table, and the arrow at its left end folds it to one row.
+remembers the mode.
+The first row of a lane also moves, copies and removes it; the arrows beside its width set its way.
 
 | Tool | Dock |
 |---|---|
@@ -346,7 +347,7 @@ surface of their own, to go on with in the advanced mode. In the simple mode suc
 band with arrows while the road tools are open.
 
 **T** opens the road tools from the keyboard. While they are open these keys are theirs, whatever they do elsewhere; the tool
-buttons carry their letters, and **F1** shows the list over the picture. One table in `apps/oe-editor/road_keys.cpp`.
+buttons name them in their hints, and **F1** shows the list over the picture. One table in `apps/oe-editor/road_keys.cpp`.
 
 | Keys | Action |
 |---|---|

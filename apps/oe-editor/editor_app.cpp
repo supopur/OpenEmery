@@ -418,7 +418,7 @@ void EditorApp::frame(double time, float dt) {
         if (b.action == Action::ModalRotate && tools_ && tools_->placing()) {
             continue;
         }
-        if (tools_ && !lights_ && tools_->roads().active() && RoadTools::takes(b.chord)) {
+        if (road_tools_open() && RoadTools::takes(b.chord)) {
             continue;
         }
         const bool repeats = b.action == Action::Undo || b.action == Action::Redo ||
@@ -479,7 +479,7 @@ void EditorApp::frame(double time, float dt) {
     asset_panel();
     log_panel();
     sequencer_panel();
-    if (focus_assets_ > 0 && --focus_assets_ == 0 && preferences_.show_assets) {
+    if (focus_assets_ > 0 && --focus_assets_ == 0 && preferences_.show_assets && !road_tools_open()) {
         ImGui::SetWindowFocus(window_name("Asset browser").c_str());
     }
     mod_dialog();
@@ -991,8 +991,8 @@ void EditorApp::menu_bar() {
     if (ImGui::BeginMenu("View")) {
         ImGui::MenuItem("Outliner", nullptr, &preferences_.show_outliner);
         ImGui::MenuItem("Properties", "N", &preferences_.show_inspector);
-        ImGui::MenuItem("Asset browser", nullptr, &preferences_.show_assets);
-        ImGui::BeginDisabled(!preferences_.show_assets);
+        ImGui::MenuItem("Asset browser", nullptr, &preferences_.show_assets, !road_tools_open());
+        ImGui::BeginDisabled(!preferences_.show_assets || road_tools_open());
         const auto icons = [&](const char* label, const char* key, int step) {
             if (ImGui::MenuItem(label, platform_keys(key).c_str())) {
                 browser_.resize_icons(step);
@@ -1096,11 +1096,27 @@ void EditorApp::update_title() {
     }
 }
 
+bool EditorApp::road_tools_open() const { return tools_ && !lights_ && tools_->roads().active(); }
+
 void EditorApp::asset_panel() {
+    const std::string name = window_name("Asset browser");
+    if (road_tools_open()) { // roads use no assets: their presets and tables stand in its place
+        const ImGuiID id = ImHashStr(name.c_str());
+        const ImGuiWindow* assets = ImGui::FindWindowByID(id);
+        const ImGuiWindowSettings* kept = ImGui::FindWindowSettingsByID(id); // not shown since the start
+        if (const ImGuiID place = assets ? assets->DockId : kept ? kept->DockId : 0) {
+            ImGui::SetNextWindowDockID(place, ImGuiCond_Appearing);
+        }
+        if (ImGui::Begin(window_name("Roads").c_str(), nullptr, ImGuiWindowFlags_NoFocusOnAppearing)) {
+            tools_->roads().bottom_panel();
+        }
+        ImGui::End();
+        return;
+    }
     if (!preferences_.show_assets) {
         return;
     }
-    if (ImGui::Begin(window_name("Asset browser").c_str())) {
+    if (ImGui::Begin(name.c_str(), nullptr, ImGuiWindowFlags_NoFocusOnAppearing)) {
         browser_.draw(workspace_.get());
     }
     ImGui::End();
