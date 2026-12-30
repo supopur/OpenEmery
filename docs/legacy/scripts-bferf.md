@@ -1757,6 +1757,10 @@ Every starter is also a button on the debug Leitstand `10_00_00`. Each registers
     swaps the `Oelspur*.e4p` prototype for its `*b` variant and sets
     `DummyIsOelspurAbgestreut`. `UseBesen` then sweeps (particles) and hides it. `goHome_pfs`
     refills the stock with childID 2.
+    Neither `UseBindemittel` nor `UseBesen` plays a sound (**confirmed**: nothing in the scripts, the
+    `cardust01` emitter, `animationinfo.xml` or the stain prototypes, whose `Sound` is -1). AUBMP has the
+    same scripts with a sound added: `ROBSound` 18 (`broom.wav`) and 19 (`sand.wav`). Whether the original
+    engine itself adds one to the `usesaw` clip is **unknown**.
   - **Cones, flashing lights, triangles:**
     1. The person takes an item from a door child (`POS_G1..G7`, `GR`).
     2. `Set…` creates `wFreeplay/pylon.e4p` (or `Euroblitz.e4p` / `Faltsignal.e4p`) at
