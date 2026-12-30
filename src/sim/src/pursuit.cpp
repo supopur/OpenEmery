@@ -390,7 +390,7 @@ void Simulation::pursue_step(Mover& m, Action& a) {
             const float ahead = (there.x - pos.x) * fwd.x + (there.y - pos.y) * fwd.y;
             m.speed = ahead >= 0 ? -kBackOffSpeed : kBackOffSpeed;
             pos = pos + fwd * (m.speed * dt_);
-            pos.z = ground_height(pos.x, pos.y);
+            pos.z = ground_height_near(pos);
             if (collides(m, world_.position(m.slot), pos, m.heading)) {
                 end(true);
                 return;

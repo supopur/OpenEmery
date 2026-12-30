@@ -56,6 +56,9 @@ class GameLink {
     const sim::RoadGraph& roads() const { return geometry_.roads; }
     const sim::NavGrid& grid() const { return geometry_.grid; }
     float ground_height(float x, float y) const { return geometry_.ground_height(x, y); }
+    std::optional<Vec3> ground_hit(Vec3 origin, Vec3 direction) const {
+        return geometry_.ground_hit(origin, direction);
+    }
 
   private:
     net::GameClient client_;

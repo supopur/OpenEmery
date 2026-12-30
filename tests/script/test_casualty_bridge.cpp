@@ -270,7 +270,12 @@ TEST_CASE("script: casualties are injured, treated, lifted, carried and put down
     }
     CHECK(call_int(*host, *sid, "Treating") == 1);
     CHECK(distance_xy(pos(sim, doctor), pos(sim, victim)) < 200);
-    REQUIRE(run_until_idle(sim, doctor, 30));
+    for (int i = 0; i < 20 * 30 && !sim.persons().find(victim)->stable; ++i) {
+        sim.tick();
+    }
+    sim.execute(cmd::ClearActions{doctor}); // it would stay with the patient
+    sim.tick();
+    sim.tick();
     CHECK(call_int(*host, *sid, "Treated") == 1);
 
     // The paramedics lift and carry it.

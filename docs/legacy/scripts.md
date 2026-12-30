@@ -982,7 +982,10 @@ in the open in KH free play: the order ran and the person's equipment was used u
 blank `sendto`, so it has no button (like every `FOXUse*` command of KH): the player sets the
 standpipe with a plain right click on the hydrant. The hydrant's normal surface is
 `Barricade`, impassable for a firefighter. `CheckMoveConditions` rejects walking onto
-that surface, so `FOXUseStandrohr` can win even at zero priority. A test that picks
+that surface, so `FOXUseStandrohr` can win even at zero priority. A closed house of that
+surface is refused the same way (**likely**): in BFERF a stretcher crew fetches a transport
+patient by a right click on the house (maintainer), and `MoveTo` (200) would outrank
+`EnterHouse` (110). A test that picks
 `FOXUseStandrohr` by name cannot see this. Second, where a bush's leaves hang over the hydrant the ray met the
 bush first, `FOXUseStandrohr` refused the bush and the server made the click the ground. The
 server now also tries the objects behind the first hit ([sim.md](../sim.md) "Viewer"). After

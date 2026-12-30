@@ -29,10 +29,10 @@ ObjectState* state_of(Snapshot& out, ObjectId id) {
 // Keep a held person on the ground when the officer is on the ground, and at the officer's
 // height when inside a building or elevated (such as in a turntable ladder basket).
 float held_z(const Simulation& sim, const Mover& officer, Vec3 officer_pos, float at_x, float at_y) {
-    if (officer.house || std::abs(officer_pos.z - sim.ground_height(officer_pos.x, officer_pos.y)) > 10.0f) {
+    if (officer.house || std::abs(officer_pos.z - sim.ground_height_near(officer_pos)) > 10.0f) {
         return officer_pos.z;
     }
-    return sim.ground_height(at_x, at_y);
+    return sim.ground_height_near({at_x, at_y, officer_pos.z});
 }
 
 } // namespace
@@ -437,7 +437,7 @@ void Simulation::arrest_step(Mover& m, Action& a) {
         const Vec3 dir = len > 1e-3f ? away * (1 / len) : Vec3{-std::cos(m.heading), -std::sin(m.heading), 0};
         Vec3 next = pos + dir * (r.shove_distance * dt_ / std::max(r.shove_time, 1e-3f));
         if (m.house || grid_.empty() || grid_.passable(m.params.mover_class, next.x, next.y)) {
-            next.z = m.house ? pos.z : ground_height(next.x, next.y);
+            next.z = m.house ? pos.z : ground_height_near({next.x, next.y, pos.z});
             world_.set_position(m.slot, next);
         }
         if (a.timer > 0) {

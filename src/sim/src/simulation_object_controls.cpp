@@ -100,6 +100,9 @@ bool Simulation::apply_object_controls(const CommandMessage& msg) {
                             world_.events().raise({"ResponseInterrupted", c.object, {}, 0, 0, 0.0f, {}, 0});
                         }
                         deselect_all(s);
+                        // Hiding ends the loops attached to it (**likely**): BFERF's fire and burglar
+                        // alarms attach theirs, stop a wrong handle and hide the alarm.
+                        if (!(f & kHidden)) stop_attached_loops(c.object);
                     }
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetCameraLimit>) {
@@ -194,6 +197,9 @@ bool Simulation::apply_object_controls(const CommandMessage& msg) {
                     const std::uint32_t s = world_.slot(c.object);
                     const auto flags = world_.flags(s) | kCommandabilitySet;
                     world_.set_flags(s, c.commandable ? flags | kCommandable : flags & ~kCommandable);
+                    if (!c.commandable && world_.kind(s) == ObjectKind::Vehicle && !(flags & kPublicSelection)) {
+                        deselect_all(s); // players cannot select it (selectable_by)
+                    }
                 }
             } else if constexpr (std::is_same_v<T, cmd::AssignCommand>) {
                 if (checks.system_only() && checks.check(c.object) && !c.name.empty()) {

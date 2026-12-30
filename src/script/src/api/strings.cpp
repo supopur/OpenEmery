@@ -26,10 +26,22 @@ int snprintf(char* buffer, unsigned int size, const char* format, ...)
     return n;
 }
 
-// Likely strcmp: scripts compare the result with 0.
+// Likely strcmp: scripts compare the result with 0. Two asset paths ("mod:...") are compared as
+// file names, without case: BFERF spawns "mod:.../__RD_Feuerwehr/RTW_BFE_FW_182_1.e4p" and its
+// downgrade command compares GetPrototypeFileName with "mod:.../__RD_FEUERWEHR/...".
 int StrCompare(const char* a, const char* b)
 {
-    return std::strcmp(a != nullptr ? a : "", b != nullptr ? b : "");
+    if (a == nullptr) a = "";
+    if (b == nullptr) b = "";
+    if (std::strncmp(a, "mod:", 4) != 0 || std::strncmp(b, "mod:", 4) != 0) return std::strcmp(a, b);
+    const auto lower = [](char c) {
+        return static_cast<int>(static_cast<unsigned char>(c >= 'A' && c <= 'Z' ? c - 'A' + 'a' : c));
+    };
+    while (*a != '\0' && lower(*a) == lower(*b)) {
+        ++a;
+        ++b;
+    }
+    return lower(*a) - lower(*b);
 }
 
 // Likely strstr: scripts test the result against NULL.

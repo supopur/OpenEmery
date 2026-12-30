@@ -44,7 +44,15 @@ bool Simulation::apply_person_orders(const CommandMessage& msg) {
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetPersonValue>) {
                 if (checks.system_only() && checks.check(c.person)) {
+                    PersonState* p = persons_.find(c.person);
+                    const float life = p ? p->life : 0;
                     persons_.set_value(c.person, c.what, c.value);
+                    // A script raising the life of a patient inside a vehicle treats it there
+                    // (BFERF's BehandelnRTW).
+                    if (c.what == PersonValue::Life && p && p->injured && !p->dead && p->life > life) {
+                        const Mover* m = world_.mover(c.person);
+                        if (m && m->vehicle) p->tended = true;
+                    }
                 }
             } else if constexpr (std::is_same_v<T, cmd::ContaminationArea>) {
                 if (checks.system_only() && checks.check(c.source)) {

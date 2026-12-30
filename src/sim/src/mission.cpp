@@ -190,6 +190,7 @@ std::string_view action_class_name(const Action& action) {
         case cmd::WaitKind::Nop: return "EActionNOP";
         case cmd::WaitKind::DogDig: return "EActionDogDig";
         case cmd::WaitKind::Scout: return "EActionScout";
+        case cmd::WaitKind::EmitParticles: return "EActionEmitParticles";
         }
         return "";
     case T::RotateTarget: return "EActionRotateTarget";

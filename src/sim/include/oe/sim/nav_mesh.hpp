@@ -3,6 +3,7 @@
 #include "oe/core/math.hpp"
 #include "oe/model/terrain_types.hpp"
 
+#include <limits>
 #include <compare>
 #include <cstddef>
 #include <cstdint>
@@ -89,10 +90,13 @@ class NavMesh {
     std::optional<Vec3> nearest_passable(MoverClass c, Vec3 p, float max_distance,
                                          NavMeshScratch& scratch) const;
     bool line_passable(MoverClass c, Vec3 a, Vec3 b, NavMeshScratch& scratch) const;
-    float speed(MoverClass c, float x, float y, NavMeshScratch& scratch) const;
+    // `z` picks the layer at a bridge.
+    float speed(MoverClass c, float x, float y, NavMeshScratch& scratch, float z = 0) const;
 
     // The full oriented footprint must be covered by terrain this class can use.
-    bool footprint_passable(MoverClass c, WalkRect rect) const;
+    // At a bridge, pass the `level` (height) the footprint stands on: only that layer counts.
+    bool footprint_passable(MoverClass c, WalkRect rect,
+                            float level = std::numeric_limits<float>::quiet_NaN()) const;
 
     struct DebugTriangle {
         Vec3 a, b, c;

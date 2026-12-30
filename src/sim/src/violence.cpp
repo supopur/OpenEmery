@@ -199,7 +199,7 @@ bool Simulation::can_see(ObjectId from, ObjectId to) const {
         for (int i = 1; i <= n && visible; ++i) {
             const float t = static_cast<float>(i) / static_cast<float>(n + 1);
             const float line = pa.z + (pb.z - pa.z) * t + eye;
-            visible = ground_height(pa.x + (pb.x - pa.x) * t, pa.y + (pb.y - pa.y) * t) <= line;
+            visible = ground_height_near({pa.x + (pb.x - pa.x) * t, pa.y + (pb.y - pa.y) * t, line}) <= line;
         }
     }
     sight_cache_.emplace(key, visible);

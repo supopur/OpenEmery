@@ -576,7 +576,7 @@ const FunctionInfo kFunctions[] = {
     {"GameObject", "PushActionInstall", "void GameObject::PushActionInstall(ActionInsertMode, int)", true},
     {"GameObject", "PushActionDeinstall", "void GameObject::PushActionDeinstall(ActionInsertMode)", true},
     {"GameObject", "PushActionDeleteOwner", "void GameObject::PushActionDeleteOwner(ActionInsertMode)", true},
-    {"GameObject", "PushActionEmitParticles", "void GameObject::PushActionEmitParticles(ActionInsertMode, const char*, float)", false},
+    {"GameObject", "PushActionEmitParticles", "void GameObject::PushActionEmitParticles(ActionInsertMode, const char*, float)", true},
     {"GameObject", "PushActionMoveWithHose", "void GameObject::PushActionMoveWithHose(ActionInsertMode, const Vector&)", true},
     {"GameObject", "PushActionMoveWithDog", "void GameObject::PushActionMoveWithDog(ActionInsertMode, const Vector&)", false},
     {"GameObject", "PushActionPull", "void GameObject::PushActionPull(ActionInsertMode, Actor*)", true},

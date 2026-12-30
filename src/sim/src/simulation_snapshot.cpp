@@ -224,6 +224,10 @@ void Simulation::write_snapshot(Snapshot& out) const {
             !(indoors && (indoors->injured || indoors->dead)))) {
             s.flags |= kHidden;
         }
+        if (world_.kind(m.slot) == ObjectKind::Vehicle && (s.flags & kCommandabilitySet) &&
+            !(s.flags & (kCommandable | kPublicSelection))) {
+            s.flags |= kNotSelectable; // as Simulation::selectable_by
+        }
         s.position = world_.position(m.slot);
         if (m.vehicle && !(s.flags & kUnplaced)) {
             const auto* carrier = world_.mover(m.vehicle);
@@ -332,13 +336,20 @@ void Simulation::write_snapshot(Snapshot& out) const {
                          [](const Event& e) { return !std::holds_alternative<event::DamageDone>(e); });
     auto& spawned = out.spawned.refill();
     spawned.clear();
+    const auto reshaped = [&](ObjectId id) { return std::ranges::find(reshaped_, id) != reshaped_.end(); };
     for (const auto& t : traffic_) {
-        if (t.spawner >= spawners_.size()) continue; // already placed on the map
+        if (t.spawner >= spawners_.size() || reshaped(t.id)) continue; // already placed on the map; below
         spawned.push_back({t.id, t.prototype, {}, world_.mover(t.id) && world_.mover(t.id)->vehicle_like()});
     }
     for (const ObjectId id : created_) {
         const std::uint32_t s = world_.slot(id);
         if (s != World::kNoSlot) {
+            spawned.push_back({id, world_.prototype(s), world_.name(s), world_.kind(s) == ObjectKind::Vehicle});
+        }
+    }
+    for (const ObjectId id : reshaped_) { // BFERF's oil under absorbent: clients draw the new prototype
+        const std::uint32_t s = world_.slot(id);
+        if (s != World::kNoSlot && world_.mover(id) && !created_by_command(id)) {
             spawned.push_back({id, world_.prototype(s), world_.name(s), world_.kind(s) == ObjectKind::Vehicle});
         }
     }
@@ -388,7 +399,9 @@ void Simulation::write_snapshot(Snapshot& out) const {
         const model::UnitPrototype* u = anim.children.empty() && anim.doors.empty() ? nullptr : unit(id);
         const auto* rig = aerial(id);
         const bool mesh = anim.started >= 0 && world_.kind(world_.slot(id)) != ObjectKind::Person;
-        if (!u && anim.doors.empty() && !rig && !mesh) continue;
+        const auto ladder = ladder_pose(id);
+        const CraneState* boom = crane(id);
+        if (!u && anim.doors.empty() && !rig && !mesh && !ladder && !boom) continue;
         ChildStates states{id, {}, {}, {}};
         if (mesh) {
             states.animation = anim.animation;
@@ -400,6 +413,8 @@ void Simulation::write_snapshot(Snapshot& out) const {
             states.lift = rig->lift;
             states.joints = rig->joints();
         }
+        if (ladder) states.joints = ladder->joints();
+        if (boom) states.joints = boom->pose.joints();
         // A vehicle's doors go out one by one as "door:<child id>", whatever a script named them by.
         const bool vehicle = world_.kind(world_.slot(id)) == ObjectKind::Vehicle;
         for (const bool swings : {false, true})

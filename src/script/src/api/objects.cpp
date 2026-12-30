@@ -265,7 +265,9 @@ int Actor::GetID() const {
     if (bridge::as_trigger(*this)) {
         return static_cast<int>(bridge::kTriggerIdBase + oe_id_);
     }
-    return IsValid() ? static_cast<int>(oe_id_) : 0;
+    // Also of an object that is gone: scripts tidy up after a deleted unit by the id they noted in
+    // the user data of its helpers (BFERF's DummyDirectionalLights takes the redirect signs away).
+    return oe_kind_ == bridge::kObject || IsValid() ? static_cast<int>(oe_id_) : 0;
 }
 
 const char* Actor::GetName() {
@@ -437,9 +439,12 @@ GameObjectList GameObject::GetObjectsInRange(float range, int actor_types) {
     };
     std::vector<Entry> matches;
     for (std::uint32_t slot = 0; slot < s->world().size(); ++slot) {
-        // **likely**: hidden objects are not found. AUBMP shows its crash cars one at a time and
-        // checks that the space around each is free of vehicles: the hidden ones must not count.
-        if (slot == caller_slot || (s->world().flags(slot) & sim::kHidden)) {
+        // **likely**: hidden vehicles and things are not found, hidden persons are. AUBMP shows its
+        // crash cars one at a time and checks that the space around each is free of vehicles: the
+        // hidden ones must not count. BFERF finds the hidden person that holds a supply hose at its
+        // vehicle or distributor this way; without it the hose could never be taken off again.
+        if (slot == caller_slot ||
+            ((s->world().flags(slot) & sim::kHidden) && s->world().kind(slot) != sim::ObjectKind::Person)) {
             continue;
         }
         const auto type_bit = static_cast<std::uint32_t>(bridge::actor_type_of(s->world().kind(slot)));

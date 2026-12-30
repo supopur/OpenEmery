@@ -90,6 +90,21 @@ int Run()
 }
 )";
 
+const char* kHiddenPersonScript = R"(
+int Run()
+{
+    GameObjectList l = Game::GetGameObjects("caller");
+    GameObject *caller = l.GetObject(0);
+    Game::GetGameObjects("holder").GetObject(0)->Hide();
+    Game::GetGameObjects("veh_near").GetObject(0)->Hide();
+    Game::GetGameObjects("crate").GetObject(0)->Hide();
+    GameObjectList list = caller->GetObjectsInRange(2500.0f);
+    if (list.GetNumObjects() != 1) return -1;
+    if (!list.GetObject(0)->HasName("holder")) return -2;
+    return 1;
+}
+)";
+
 } // namespace
 
 TEST_CASE("script: GameObject::GetObjectsInRange filters by distance, type and excludes caller") {
@@ -128,6 +143,24 @@ TEST_CASE("script: hidden objects are not in range; groups and engine variables 
     LegacyScriptHost& host = **host_res;
     host.set_simulation(&sim);
     auto sid = host.load_source("Scripts/Game/Command/hidden_range_test.script", kHiddenScript);
+    REQUIRE(sid);
+    CHECK(call_int(host, *sid, "Run") == 1);
+    host.set_simulation(nullptr);
+}
+
+TEST_CASE("script: hidden persons stay in range, hidden vehicles and things do not") {
+    Simulation sim(SimSetup{});
+    spawn(sim, ObjectKind::Person, "caller", {0, 0, 0});
+    spawn(sim, ObjectKind::Person, "holder", {200, 0, 0});
+    spawn(sim, ObjectKind::Vehicle, "veh_near", {500, 0, 0});
+    spawn(sim, ObjectKind::Object, "crate", {300, 0, 0});
+
+    vfs::Vfs empty_vfs;
+    auto host_res = LegacyScriptHost::create(empty_vfs);
+    REQUIRE(host_res);
+    LegacyScriptHost& host = **host_res;
+    host.set_simulation(&sim);
+    auto sid = host.load_source("Scripts/Game/Command/hidden_person_range_test.script", kHiddenPersonScript);
     REQUIRE(sid);
     CHECK(call_int(host, *sid, "Run") == 1);
     host.set_simulation(nullptr);

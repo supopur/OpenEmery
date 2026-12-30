@@ -257,13 +257,34 @@ TEST_CASE("persons: a doctor treats an injured person until life is full") {
     CHECK(treated);
     CHECK(person(sim, pat).stable);
     CHECK(person(sim, pat).injured); // still lies there: transport is next
-    run(sim, 1);
-    CHECK(sim.world().mover(doc)->actions.empty());
-    CHECK_FALSE(sim.being_treated(pat));
-    // Stable: no more drain.
+    // The doctor stays with it at full life until the next order.
     const float full = person(sim, pat).life;
     run(sim, 10);
+    CHECK(sim.world().mover(doc)->actions.size() == 1);
+    CHECK(sim.being_treated(pat));
+    sim.execute(cmd::MoveTo{doc, {0, 0, 0}, ActionInsert::Append});
+    run(sim, 10);
+    CHECK_FALSE(sim.being_treated(pat));
+    CHECK(distance_xy(pos(sim, doc), {0, 0, 0}) < 50);
+    // Stable: no more drain.
     CHECK(person(sim, pat).life == full);
+}
+
+TEST_CASE("persons: a medic at a fully treated patient lets go when it is lifted") {
+    Simulation sim(person_setup());
+    const ObjectId doc = spawn(sim, ObjectKind::Person, "doctor.e4p", {}, PlayerId{1});
+    const ObjectId team = spawn(sim, ObjectKind::Person, "paramedic.e4p", {120, 0, 0}, PlayerId{1});
+    const ObjectId pat = spawn(sim, ObjectKind::Person, "civil.e4p", {50, 0, 0});
+    sim.execute(cmd::InjurePerson{pat});
+    sim.execute(cmd::SetPersonValue{pat, PersonValue::Life, 980});
+    sim.execute(cmd::Heal{doc, pat});
+    run(sim, 15);
+    REQUIRE(person(sim, pat).stable);
+    REQUIRE(sim.being_treated(pat));
+    sim.execute(cmd::Lift{team, pat});
+    run(sim, 3);
+    CHECK(person(sim, pat).carried_by == team);
+    CHECK(sim.world().mover(doc)->actions.empty());
 }
 
 TEST_CASE("persons: keeping alive holds life; leaving lets it drain again") {
@@ -598,10 +619,11 @@ TEST_CASE("persons: treatment offsets drain only after uninterrupted care") {
     sim.tick();
     CHECK(person(sim, pat).life == doctest::Approx(493.4).epsilon(0.00001));
     sim.execute(cmd::ClearActions{doc});
+    const float held = person(sim, pat).life;
     sim.tick();
     sim.execute(cmd::Heal{doc, pat});
-    run(sim, 1);
-    CHECK(person(sim, pat).life < 492);
+    run(sim, 1); // the delay starts again: no gain, and a helped patient loses nothing
+    CHECK(person(sim, pat).life == doctest::Approx(held));
 }
 
 TEST_CASE("persons: idle doctor picks the closest casualty in reach") {
@@ -966,4 +988,122 @@ TEST_CASE("persons: getting out never leaves a person inside a vehicle") {
         const bool inside = std::abs(at.x - c.x) < 150 && std::abs(at.y - c.y) < 100;
         CHECK_FALSE(inside);
     }
+}
+
+TEST_CASE("persons: a helped patient left alone holds its life until hurt again") {
+    Simulation sim(person_setup());
+    const auto doc = spawn(sim, ObjectKind::Person, "doctor.e4p", {}, kHostPlayer);
+    const auto pat = spawn(sim, ObjectKind::Person, "civil.e4p", {50, 0, 0});
+    sim.execute(cmd::InjurePerson{pat});
+    sim.execute(cmd::SetPersonValue{pat, PersonValue::Life, 500});
+    sim.execute(cmd::Heal{doc, pat});
+    run(sim, 6);
+    REQUIRE(person(sim, pat).tended);
+    sim.execute(cmd::ClearActions{doc});
+    const float held = person(sim, pat).life;
+    run(sim, 10);
+    CHECK(person(sim, pat).life == doctest::Approx(held));
+    // A script lowering the life does not restart the drain either.
+    sim.execute(cmd::SetPersonValue{pat, PersonValue::Life, 400});
+    run(sim, 5);
+    CHECK(person(sim, pat).life == doctest::Approx(400));
+    // A new injury drains again.
+    sim.execute(cmd::SetPersonValue{pat, PersonValue::Revive, 1});
+    sim.execute(cmd::InjurePerson{pat});
+    const float fresh = person(sim, pat).life;
+    run(sim, 5);
+    CHECK(person(sim, pat).life < fresh);
+}
+
+TEST_CASE("persons: a script raising the life of a patient in a vehicle tends it") {
+    Simulation sim(person_setup());
+    const auto team = spawn(sim, ObjectKind::Person, "paramedic.e4p", {0, 0, 0}, PlayerId{1});
+    const auto pat = spawn(sim, ObjectKind::Person, "civil.e4p", {300, 0, 0});
+    const auto rtw = spawn(sim, ObjectKind::Vehicle, "rtw.e4p", {0, 1500, 0}, PlayerId{1});
+    sim.execute(cmd::InjurePerson{pat, InjuryReason::Shot});
+    sim.execute(cmd::SetPersonValue{pat, PersonValue::Life, 500});
+    CHECK_FALSE(person(sim, pat).tended); // outside a vehicle it is only a value
+    sim.execute(cmd::Lift{team, pat, ActionInsert::NewList});
+    sim.execute(cmd::EnterVehicle{team, rtw, ActionInsert::Append});
+    run(sim, 30);
+    REQUIRE(sim.world().mover(pat)->vehicle == rtw);
+    sim.execute(cmd::SetPersonValue{pat, PersonValue::Life, person(sim, pat).life + 25});
+    CHECK(person(sim, pat).tended);
+    const float held = person(sim, pat).life;
+    run(sim, 10);
+    CHECK(person(sim, pat).life == doctest::Approx(held));
+}
+
+TEST_CASE("persons: a patient put down from a stretcher stays visible and can be treated") {
+    Simulation sim(person_setup());
+    const auto team = spawn(sim, ObjectKind::Person, "paramedic.e4p", {0, 0, 0}, PlayerId{1});
+    const auto pat = spawn(sim, ObjectKind::Person, "civil.e4p", {50, 0, 0});
+    sim.execute(cmd::InjurePerson{pat, InjuryReason::Shot});
+    sim.execute(cmd::SetPersonValue{pat, PersonValue::Life, 500});
+    sim.execute(cmd::Lift{team, pat, ActionInsert::NewList});
+    run(sim, 2);
+    REQUIRE(person(sim, pat).carried_by == team);
+    SUBCASE("unloaded by the team") {
+        sim.execute(cmd::UnloadPerson{team});
+        run(sim, 2);
+    }
+    SUBCASE("the team is removed while carrying") {
+        sim.execute(cmd::DeleteOwner{team});
+        run(sim, 1);
+        REQUIRE_FALSE(sim.world().exists(team));
+    }
+    REQUIRE(sim.world().exists(pat));
+    CHECK_FALSE(person(sim, pat).carried_by);
+    CHECK_FALSE(sim.world().mover(pat)->vehicle);
+    CHECK((sim.world().flags(sim.world().slot(pat)) & (kHidden | kInVehicle | kUnplaced | kCarried)) == 0);
+    const auto doc = spawn(sim, ObjectKind::Person, "doctor.e4p", pos(sim, pat) + Vec3{60, 0, 0}, kHostPlayer);
+    sim.execute(cmd::Heal{doc, pat});
+    run(sim, 6);
+    CHECK(sim.being_treated(pat));
+    sim.execute(cmd::ClearActions{doc});
+    const float held = person(sim, pat).life;
+    run(sim, 10);
+    CHECK(person(sim, pat).life == doctest::Approx(held));
+}
+
+TEST_CASE("persons: a patient a script takes off a team's transport can be lifted at once") {
+    Simulation sim(person_setup());
+    const auto team = spawn(sim, ObjectKind::Person, "paramedic.e4p", {0, 0, 0}, PlayerId{1});
+    const auto other = spawn(sim, ObjectKind::Person, "doctor.e4p", {0, 1400, 0}, PlayerId{1});
+    const auto pat = spawn(sim, ObjectKind::Person, "civil.e4p", {300, 0, 0});
+    const auto rtw = spawn(sim, ObjectKind::Vehicle, "rtw.e4p", {0, 1500, 0}, PlayerId{1});
+    sim.execute(cmd::InjurePerson{pat, InjuryReason::Shot});
+    sim.execute(cmd::Lift{team, pat, ActionInsert::NewList});
+    sim.execute(cmd::EnterVehicle{team, rtw, ActionInsert::Append});
+    run(sim, 30);
+    REQUIRE(person(sim, pat).carried_by == team);
+    sim.execute(cmd::RemoveTransport{rtw, pat});
+    CHECK_FALSE(person(sim, team).carrying);
+    CHECK_FALSE(person(sim, pat).carried_by);
+    CHECK((sim.world().flags(sim.world().slot(pat)) & (kHidden | kInVehicle | kCarried)) == 0);
+    sim.execute(cmd::SetPosition{pat, pos(sim, other) + Vec3{50, 0, 0}});
+    sim.execute(cmd::Lift{other, pat, ActionInsert::NewList});
+    run(sim, 3);
+    CHECK(person(sim, other).carrying == pat);
+}
+
+TEST_CASE("selection: a vehicle a script made uncommandable cannot be selected by players") {
+    Simulation sim(person_setup());
+    const auto rtw = spawn(sim, ObjectKind::Vehicle, "rtw.e4p", {0, 0, 0}, PlayerId{1});
+    REQUIRE(sim.selectable_by(PlayerId{1}, rtw));
+    sim.execute(CommandMessage{PlayerId{1}, cmd::SetSelected{rtw, true}});
+    REQUIRE(sim.is_selected(rtw, PlayerId{1}));
+
+    sim.execute(cmd::SetCommandable{rtw, false});
+    CHECK_FALSE(sim.is_selected(rtw, PlayerId{1}));
+    CHECK_FALSE(sim.selectable_by(PlayerId{1}, rtw));
+    CHECK(sim.selectable_by(kSystemPlayer, rtw));
+    Snapshot snap;
+    sim.write_snapshot(snap);
+    CHECK((snap.find(rtw)->flags & kNotSelectable) != 0);
+
+    sim.execute(cmd::SetCommandable{rtw, true});
+    CHECK(sim.selectable_by(PlayerId{1}, rtw));
+    sim.write_snapshot(snap);
+    CHECK((snap.find(rtw)->flags & kNotSelectable) == 0);
 }

@@ -224,7 +224,8 @@ geom, so pointer picking in `oe-viewer` tests an open house's drawn triangles in
   In the base game's binary prototypes surveyed, 28 object roots list both and 97 list only
   the full model. None of the 684 vehicle, 181 house or 369 open-house roots list either.
 - A child's `BurnStatus` is a bit mask (**confirmed**). Normal is 1, half burnt 2, fully
-  burnt 4. Thus 7 permits all three. Six open-house children in that survey specify 2 alone.
+  burnt 4. Thus 7 permits all three, and nearly every vehicle child has it. No surveyed vehicle
+  child has 0; `oe-editor` wrote it for new parts up to 0.1.4, so OpenEmery reads 0 as 7. Six open-house children in that survey specify 2 alone.
 
 Open houses: the map places only the `*_floor.e4p`; its walls, doors and roof are attached
 `Child` nodes in the lists `Walls`, `Doors` and `Ceiling` (**confirmed** on Montana's

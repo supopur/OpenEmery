@@ -45,6 +45,28 @@ bool Simulation::effect_live(const PlacedScriptEffect& e) const {
     return e.end > time() && (!e.shown.object || world_.exists(e.shown.object));
 }
 
+// PushActionEmitParticles: the effect lives a moment longer than each tick of the work, so it ends by
+// itself however the action ends. Action::path is the effect, 0 before the first tick.
+void Simulation::keep_work_dust(const Mover& m, Action& a) {
+    constexpr float kLinger = 0.3f, kReach = 60;
+    const auto at = std::ranges::find(effects_, a.path, [](const PlacedScriptEffect& e) { return e.shown.id; });
+    if (a.path && at != effects_.end()) {
+        at->end = time() + kLinger;
+        return;
+    }
+    if (a.path) return; // stopped by a script, or there was no room for it
+    const auto before = last_effect_;
+    std::erase_if(effects_, [this](const PlacedScriptEffect& e) { return !effect_live(e); });
+    cmd::PlaceEffect c;
+    c.kind = a.agent;
+    c.object = m.id;
+    c.position = {kReach, 0, 10}; // on the ground in front of it
+    c.size = 40;
+    c.strength = 0.5f;
+    c.seconds = kLinger;
+    a.path = place_effect(c) || last_effect_ == before ? ~0u : last_effect_;
+}
+
 const ScriptEffect* Simulation::effect(std::uint32_t id) const {
     const auto at = std::lower_bound(effects_.begin(), effects_.end(), id,
                                      [](const PlacedScriptEffect& e, std::uint32_t i) { return e.shown.id < i; });

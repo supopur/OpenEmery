@@ -31,7 +31,7 @@ endif()
 target_sources(oe_gameplay PRIVATE fire_demo.cpp)
 
 # Combat with --sim: blood, hit effects, muzzle flashes, their sounds (docs/presentation.md "Combat").
-target_sources(oe_gameplay PRIVATE combat_view.cpp debris_view.cpp wheel_view.cpp)
+target_sources(oe_gameplay PRIVATE combat_view.cpp crane_view.cpp debris_view.cpp wheel_view.cpp)
 
 # Developer debug HUD (Dear ImGui, D-086).
 file(GLOB OE_DEBUG_PANELS CONFIGURE_DEPENDS "debug_panels/*.cpp")

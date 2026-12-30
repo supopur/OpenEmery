@@ -291,6 +291,11 @@ void Simulation::tick() {
                 carrier->carrying = kNoObject;
             }
             p.carried_by = kNoObject;
+            if (const std::uint32_t slot = world_.slot(p.id); slot != World::kNoSlot) {
+                auto flags = world_.flags(slot) & ~kCarried;
+                if (!pm->vehicle && (flags & kInVehicle)) flags &= ~(kHidden | kInVehicle);
+                world_.set_flags(slot, flags);
+            }
             continue;
         }
         const std::uint32_t ps = world_.slot(p.id), cs = world_.slot(p.carried_by);
@@ -368,6 +373,7 @@ void Simulation::tick() {
     finish_water();
     update_driving_lights();
     update_ladders();
+    update_cranes();
     update_hoses();
     take(stats_.equipment_ms);
     // Traffic: new vehicles and persons first, then those done or stuck leave.

@@ -128,6 +128,16 @@ bool Simulation::apply_sounds(const CommandMessage& msg) {
         msg.command, false);
 }
 
+void Simulation::stop_attached_loops(ObjectId object) {
+    const Mover* m = world_.mover(object);
+    const std::uint32_t rotor = m ? m->rotor_sound : 0; // update_sounds silences it
+    std::vector<std::uint32_t> ended;
+    for (const auto& s : sounds_) {
+        if (s.object == object && s.loop && s.id != rotor) ended.push_back(s.id);
+    }
+    for (const auto id : ended) apply(CommandMessage{kSystemPlayer, cmd::StopSound{id}});
+}
+
 void Simulation::update_sounds() {
     // A helicopter owns one positional voice. Startup can outlast the animation,
     // so crossing the height threshold alone must not replace a playing sample.

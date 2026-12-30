@@ -8,6 +8,8 @@
 #include "oe/sim/simulation.hpp"
 #include "oe/sim/vec.hpp"
 
+#include "simulation_names.hpp"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -29,7 +31,55 @@ bool is_house(ObjectKind k) {
     return k == ObjectKind::House || k == ObjectKind::OpenHouse;
 }
 
+constexpr float kAligned = 0.03f; // radians: the ladder points where it should
+
+Vec3 turned(Vec3 v, float angle) {
+    const float c = std::cos(angle), s = std::sin(angle);
+    return {v.x * c - v.y * s, v.x * s + v.y * c, v.z};
+}
+
+// Starts and stops gently.
+float eased(float t) {
+    t = std::clamp(t, 0.0f, 1.0f);
+    return t * t * (3 - 2 * t);
+}
+
+constexpr const char* kLadderChannels[] = {"ladder:out",    "ladder:turn",   "ladder:tilt",
+                                           "ladder:extend", "ladder:x",      "ladder:z",
+                                           "ladder:axisx",  "ladder:axisy",  "ladder:footx",
+                                           "ladder:footz"};
+
 } // namespace
+
+std::vector<JointPose> LadderPose::joints() const {
+    const float values[] = {out, turn, elevation, extension, lift.x, lift.z, axis.x, axis.y, shoulder.x, shoulder.z};
+    std::vector<JointPose> all;
+    for (std::size_t i = 0; i < std::size(values); ++i) all.push_back({kLadderChannels[i], values[i]});
+    return all;
+}
+
+std::optional<LadderPose> LadderPose::from(std::span<const JointPose> joints) {
+    if (joints.size() != std::size(kLadderChannels) || joints[0].channel != kLadderChannels[0]) return std::nullopt;
+    LadderPose p;
+    p.out = joints[0].phase;
+    p.turn = joints[1].phase;
+    p.elevation = joints[2].phase;
+    p.extension = joints[3].phase;
+    p.lift = {joints[4].phase, 0, joints[5].phase};
+    p.axis = {joints[6].phase, joints[7].phase, 0};
+    p.shoulder = {joints[8].phase, 0, joints[9].phase};
+    return p;
+}
+
+LadderPose lerp(const LadderPose& a, const LadderPose& b, float t) {
+    LadderPose p = b;
+    p.out = std::lerp(a.out, b.out, t);
+    p.turn = a.turn + wrap_angle(b.turn - a.turn) * t;
+    p.elevation = std::lerp(a.elevation, b.elevation, t);
+    p.extension = std::lerp(a.extension, b.extension, t);
+    p.lift = lerp(a.lift, b.lift, t);
+    return p;
+}
 
 // --- Queries ------------------------------------------------------------------------
 
@@ -42,33 +92,120 @@ bool Simulation::in_basket(ObjectId person) const {
     return m && in_basket(*m);
 }
 
+LadderRig Simulation::ladder_rig(ObjectId ladder) const {
+    LadderRig rig;
+    const Mover* v = world_.mover(ladder);
+    // Without the parts: just ahead of the front bumper, on the ground.
+    rig.basket = {(v ? v->params.length * 0.5f : 0.0f) + 40, 0, kBasketDrop};
+    const model::UnitPrototype* u = vehicle_type(ladder) == model::vehicle_type::kTurntableLadder ? unit(ladder) : nullptr;
+    if (!u) return rig;
+    const model::UnitChild *base = nullptr, *foot = nullptr, *basket = nullptr;
+    for (const model::UnitChild& c : u->children) {
+        const std::string name = detail::lower_ascii(c.name);
+        if (name == "base") base = &c;
+        if (name == "l1") foot = &c;
+        if (name == "basket") basket = &c;
+    }
+    if (!foot || !basket) return rig;
+    rig.parts = true;
+    rig.shoulder = foot->position;
+    rig.axis = base ? base->position : foot->position;
+    rig.axis.z = 0;
+    rig.basket = basket->position;
+    return rig;
+}
+
 Vec3 Simulation::basket_base_position(ObjectId ladder) const {
     const std::uint32_t vs = world_.slot(ladder);
-    const Mover* v = world_.mover(ladder);
     if (vs == World::kNoSlot) {
         return {};
     }
-    const Vec3 vp = world_.position(vs);
-    // The base: behind the vehicle's tail, on the ground.
-    const float back = (v ? v->params.length * 0.5f : 0.0f) + 150;
-    const float h = v ? v->heading : 0.0f;
-    Vec3 base = vp - Vec3{std::cos(h), std::sin(h), 0} * back;
+    const Mover* v = world_.mover(ladder);
+    // The folded ladder lies over the cab: its basket hangs down in front of the vehicle.
+    Vec3 at = ladder_rig(ladder).basket;
+    at.z = 0;
+    Vec3 base = world_.position(vs) + turned(at, v ? v->heading : 0.0f);
     base.z = ground_height(base.x, base.y);
     return base;
 }
 
-Vec3 Simulation::basket_position(ObjectId ladder) const {
-    const Vec3 base = basket_base_position(ladder);
-    const LadderState& ls = world_.ladder(ladder);
-    if (ls.basket_t <= 0 || !world_.exists(ls.install_target)) {
-        return base;
-    }
-    // The top: at the house's wall facing the ladder, up at the floors.
-    const Vec3 vp = world_.position(world_.slot(ladder));
-    Vec3 top = approach_point(ls.install_target, vp, 40);
+// The top: at the house's wall facing the ladder, up at the floors.
+Vec3 Simulation::window_position(ObjectId ladder) const {
+    Vec3 top = approach_point(world_.ladder(ladder).install_target, world_.position(world_.slot(ladder)), 40);
     top.z = ground_height(top.x, top.y) + setup_.ladder.basket_height;
-    const float t = std::clamp(ls.basket_t, 0.0f, 1.0f);
-    return base + (top - base) * t;
+    return top;
+}
+
+float Simulation::house_turn(ObjectId ladder, const LadderRig& rig) const {
+    const Mover* v = world_.mover(ladder);
+    const Vec3 axis = world_.position(v->slot) + turned(rig.axis, v->heading);
+    return wrap_angle(heading_to(axis, window_position(ladder)) - v->heading);
+}
+
+Vec3 Simulation::basket_local(ObjectId ladder, const LadderRig& rig) const {
+    const LadderState& ls = world_.ladder(ladder);
+    const Mover* v = world_.mover(ladder);
+    if (ls.basket_t <= 0 || !v || !world_.exists(ls.install_target)) {
+        return rig.basket;
+    }
+    const Vec3 at = world_.position(v->slot), top = window_position(ladder);
+    const float reach = distance_xy(at + turned(rig.axis, v->heading), top);
+    const Vec3 up{rig.axis.x + reach, rig.basket.y, top.z - at.z + kBasketDrop};
+    return lerp(rig.basket, up, eased(ls.basket_t));
+}
+
+Vec3 Simulation::basket_position(ObjectId ladder) const {
+    const std::uint32_t vs = world_.slot(ladder);
+    const Mover* v = world_.mover(ladder);
+    if (vs == World::kNoSlot || !v) {
+        return basket_base_position(ladder);
+    }
+    const LadderState& ls = world_.ladder(ladder);
+    const LadderRig rig = ladder_rig(ladder);
+    if (!rig.parts) { // straight from the boarding point to the window
+        const Vec3 base = basket_base_position(ladder);
+        if (ls.basket_t <= 0 || !world_.exists(ls.install_target)) return base;
+        return lerp(base, window_position(ladder), std::clamp(ls.basket_t, 0.0f, 1.0f));
+    }
+    const Vec3 local = rig.axis + turned(basket_local(ladder, rig) - rig.axis, ls.turn);
+    Vec3 floor = world_.position(vs) + turned(local, v->heading);
+    floor.z = std::max(floor.z - kBasketDrop, ground_height(floor.x, floor.y));
+    return floor;
+}
+
+std::optional<LadderPose> Simulation::ladder_pose(ObjectId ladder) const {
+    if (!world_.ladders().contains(ladder) || !world_.mover(ladder)) return std::nullopt;
+    const LadderRig rig = ladder_rig(ladder);
+    if (!rig.parts) return std::nullopt;
+    const LadderState& ls = world_.ladder(ladder);
+    LadderPose p;
+    p.out = ls.out;
+    p.turn = ls.turn;
+    p.axis = rig.axis;
+    p.shoulder = rig.shoulder;
+    const Vec3 tip = basket_local(ladder, rig);
+    p.lift = tip - rig.basket;
+    p.lift.y = 0;
+    // The sections lie along the vehicle and slide along themselves: how far out, and how steep, so
+    // that the end is as far from the foot as the basket.
+    const float x0 = rig.basket.x - rig.shoulder.x, z0 = rig.basket.z - rig.shoulder.z;
+    const float x = tip.x - rig.shoulder.x, z = tip.z - rig.shoulder.z;
+    const float along = std::sqrt(std::max(0.0f, x * x + z * z - z0 * z0));
+    p.extension = std::max(0.0f, along - x0);
+    p.elevation = std::atan2(z, x) - std::atan2(z0, x0 + p.extension);
+    return p;
+}
+
+bool Simulation::aim_ladder(ObjectId ladder, Vec3 point) {
+    const LadderState& cur = world_.ladder(ladder);
+    const Mover* v = world_.mover(ladder);
+    // At a window only the nozzle turns, not the ladder.
+    if (!v || !cur.installed || cur.basket_up || cur.basket_moving) return true;
+    const LadderRig rig = ladder_rig(ladder);
+    LadderState& ls = world_.edit_ladder(ladder);
+    ls.aimed = true;
+    ls.aim = wrap_angle(heading_to(world_.position(v->slot) + turned(rig.axis, v->heading), point) - v->heading);
+    return !rig.parts || std::abs(wrap_angle(ls.aim - ls.turn)) < 0.1f;
 }
 
 // --- Commands -----------------------------------------------------------------------
@@ -159,6 +296,27 @@ void Simulation::settle_ladder(ObjectId id) {
     ls.basket_moving = false;
     ls.busy = false;
     ls.bucket_moving = false;
+    ls.out = ls.installed ? 1.0f : 0.0f;
+}
+
+// Pack-up scripts lower the basket and take the ladder in with somebody still aboard (BFERF's
+// remove.script), so a Deinstall queued behind the lowering needs an empty basket.
+bool Simulation::packing_up(const Mover& ladder) const {
+    return std::ranges::any_of(ladder.actions, [](const Action& a) {
+        return a.type == Action::Type::Ladder && static_cast<LadderOp>(a.mode) == LadderOp::Deinstall;
+    });
+}
+
+// Onto the ground at the boarding point, or the nearest place a person can stand.
+Vec3 Simulation::step_out_of_basket(Mover& m) {
+    Vec3 out = basket_position(m.vehicle);
+    out.z = ground_height(out.x, out.y);
+    if (!grid_.empty() && !grid_.passable(m.params.mover_class, out.x, out.y)) {
+        if (const auto free = grid_.nearest_passable(m.params.mover_class, out, 600)) out = *free;
+    }
+    leave_basket(m);
+    world_.set_position(m.slot, out);
+    return out;
 }
 
 void Simulation::leave_basket(Mover& m) {
@@ -168,6 +326,7 @@ void Simulation::leave_basket(Mover& m) {
     LadderState& ls = world_.edit_ladder(m.vehicle);
     ls.basket_person = kNoObject;
     ls.cannon_in_use = false;
+    ls.aimed = false;
     m.vehicle = kNoObject;
     m.speed = 0;
 }
@@ -190,6 +349,11 @@ bool Simulation::start_ladder(Mover& m, Action& a) {
         return true;
     case LadderOp::BasketDown:
         if (m.vehicle_like()) {
+            if (ls.installed && !ls.basket_up && ls.basket_person && packing_up(m)) {
+                if (Mover* p = world_.mover(ls.basket_person)) step_out_of_basket(*p);
+                a.value = 0;
+                return true;
+            }
             if (!ls.installed || !ls.basket_up || (ls.install_target && ls.cannon_in_use)) {
                 return false;
             }
@@ -201,9 +365,7 @@ bool Simulation::start_ladder(Mover& m, Action& a) {
             if (!in_basket(m) || world_.ladder(m.vehicle).basket_up || world_.ladder(m.vehicle).basket_moving) {
                 return false;
             }
-            Vec3 out = basket_position(m.vehicle);
-            leave_basket(m);
-            world_.set_position(m.slot, out);
+            const Vec3 out = step_out_of_basket(m);
             if (distance_xy(out, a.target) > 20) {
                 plan_walk(m, out, a.target);
             }
@@ -270,7 +432,7 @@ bool Simulation::start_ladder(Mover& m, Action& a) {
             a.value = 0;
             return true;
         }
-        if (ls.basket_up || ls.basket_moving || ls.basket_person) {
+        if (ls.basket_up || ls.basket_moving || ls.basket_person || (crane(m.id) && crane(m.id)->load)) {
             return false;
         }
         break;
@@ -290,6 +452,7 @@ bool Simulation::start_ladder(Mover& m, Action& a) {
     a.value = rules.install_time;
     world_.edit_ladder(m.id).busy = true;
     if (vehicle_type(m.id) == model::vehicle_type::kTurntableLadder) {
+        world_.edit_anim_state(m.id); // its parts travel with these (ladder_pose)
         const auto* u = unit(m.id);
         const char* clip = op == LadderOp::Install ? "dlk_support_out" : "dlk_support_in";
         if (u && std::ranges::find(u->animations, clip) != u->animations.end()) {
@@ -312,8 +475,16 @@ void Simulation::ladder_step(Mover& m, Action& a) {
             finish_action(m, true);
             break;
         }
-        a.value -= dt_;
         LadderState& ls = world_.edit_ladder(m.id);
+        if (!ls.basket_moving) { // nothing to lower (start_ladder)
+            finish_action(m, true);
+            break;
+        }
+        if (const LadderRig rig = ladder_rig(m.id); rig.parts && world_.exists(ls.install_target) &&
+            std::abs(wrap_angle(house_turn(m.id, rig) - ls.turn)) > kAligned) {
+            break; // first it turns towards the window (update_ladders)
+        }
+        a.value -= dt_;
         const bool up = op == LadderOp::BasketUp;
         const float left = std::max(a.value, 0.0f) / std::max(rules.basket_time, 0.001f);
         ls.basket_t = up ? 1.0f - left : left;
@@ -321,6 +492,9 @@ void Simulation::ladder_step(Mover& m, Action& a) {
             ls.basket_up = up;
             ls.basket_t = up ? 1.0f : 0.0f;
             ls.basket_moving = false;
+            if (!up && ls.basket_person && packing_up(m)) {
+                if (Mover* p = world_.mover(ls.basket_person)) step_out_of_basket(*p);
+            }
             finish_action(m, true);
         }
         break;
@@ -339,9 +513,10 @@ void Simulation::ladder_step(Mover& m, Action& a) {
         }
         // Outdoors it climbs in from the ground; from a house, where the basket is up.
         const bool state_ok = m.house ? (m.house == ls.install_target && ls.basket_up) : !ls.basket_up;
-        const bool ready = ls.installed && !ls.busy && !ls.basket_moving;
+        const bool ready = ls.installed && !ls.busy && !ls.basket_moving &&
+                           (ls.basket_up || std::abs(ls.turn) <= kAligned);
         if (ready && state_ok &&
-            (m.house || distance_xy(world_.position(m.slot), basket_position(a.other)) <= rules.enter_reach)) {
+            (m.house || distance_xy(world_.position(m.slot), basket_base_position(a.other)) <= rules.enter_reach)) {
             world_.edit_ladder(a.other).basket_person = m.id;
             m.vehicle = a.other;
             m.house = kNoObject;
@@ -366,7 +541,15 @@ void Simulation::ladder_step(Mover& m, Action& a) {
         break;
     case LadderOp::Install:
     case LadderOp::Deinstall: {
+        if (std::abs(world_.ladder(m.id).turn) > kAligned) {
+            break; // back over the cab first (update_ladders)
+        }
+        if (op == LadderOp::Deinstall && !crane_folded(m.id)) {
+            break; // the same for a crane's boom (update_cranes)
+        }
         a.value -= dt_;
+        const float done = 1 - std::max(a.value, 0.0f) / std::max(rules.install_time, 0.001f);
+        world_.edit_ladder(m.id).out = op == LadderOp::Install || !world_.ladder(m.id).installed ? done : 1 - done;
         if (a.value > 0) {
             break;
         }
@@ -431,7 +614,9 @@ void Simulation::ladder_step(Mover& m, Action& a) {
             ls.basket_up = false;
             ls.basket_t = 0;
             ls.water_on = false;
+            ls.aimed = false;
         }
+        ls.out = ls.installed ? 1.0f : 0.0f;
         ls.busy = false;
         finish_action(m, true);
         break;
@@ -462,6 +647,21 @@ void Simulation::update_ladders() {
             settle_ladder(id);
         }
         LadderState& ls = world_.edit_ladder(id);
+        if (v) {
+            // Towards the window while the basket is on its way or up there, where the person in it
+            // aims, else folded over the cab.
+            const LadderRig rig = ladder_rig(id);
+            float goal = 0;
+            if (rig.parts && ls.installed && !ls.busy) {
+                if ((ls.basket_up || ls.basket_moving) && world_.exists(ls.install_target)) {
+                    goal = house_turn(id, rig);
+                } else if (ls.basket_person && ls.aimed) {
+                    goal = ls.aim;
+                }
+            }
+            const float step = setup_.ladder.turn_speed * dt_, left = wrap_angle(goal - ls.turn);
+            ls.turn = !rig.parts || std::abs(left) <= step ? goal : wrap_angle(ls.turn + std::copysign(step, left));
+        }
         if (!ls.basket_person) {
             ls.cannon_in_use = false;
             continue;
@@ -475,6 +675,10 @@ void Simulation::update_ladders() {
         ls.cannon_in_use = !p->actions.empty() && (p->actions.front().type == Action::Type::Extinguish ||
                                                    p->actions.front().type == Action::Type::Cool);
         world_.set_position(p->slot, basket_position(id));
+        if (!ls.cannon_in_use) {
+            p->heading = wrap_angle(v->heading + ls.turn);
+            world_.set_rotation(p->slot, rotation_z(p->heading));
+        }
     }
 }
 

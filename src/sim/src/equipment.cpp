@@ -342,7 +342,7 @@ std::optional<Vec3> Simulation::connector_stand_point(ObjectId vehicle, std::int
     const std::uint32_t s = world_.slot(vehicle);
     const float heading = m ? m->heading : heading_of(world_.rotation(s));
     Vec3 p = world_.position(s) + rotate_z(heading, stand);
-    p.z = ground_height(p.x, p.y);
+    p.z = ground_height_near({p.x, p.y, world_.position(s).z});
     return p;
 }
 
@@ -632,7 +632,7 @@ void Simulation::update_hoses() {
                 if (walking && (rules.hose_stops_walk || h.size != HoseSize::None)) {
                     // The holder stops at the end of the hose; what it was walking for fails.
                     Vec3 to = *start + (at - *start) * (length / d);
-                    to.z = ground_height(to.x, to.y);
+                    to.z = ground_height_near({to.x, to.y, at.z});
                     world_.set_position(p->slot, to);
                     p->speed = 0;
                     p->route.clear();
@@ -1008,7 +1008,7 @@ void Simulation::equipment_step(Mover& m, Action& a) {
         bool ok = true;
         if (m.equipment == model::kEquipRoadblock && !a.other) {
             Vec3 at = a.target;
-            at.z = ground_height(at.x, at.y);
+            at.z = ground_height_near(at);
             if (distance_xy(pos, at) <= kHandReach * 1.5f) {
                 const ObjectId rb = world_.next_id();
                 std::string proto = "base:Prototypes/Objects/Equipment/roadblock.e4p";
@@ -1081,6 +1081,7 @@ void Simulation::equipment_step(Mover& m, Action& a) {
         Mover* base = in_basket(m) ? world_.mover(m.vehicle) : &m;
         if (base) {
             base->base_heading = heading_to(world_.position(base->slot), a.target);
+            if (base != &m) aim_ladder(base->id, a.target);
         }
         finish_action(m, true);
         break;
@@ -1092,6 +1093,7 @@ void Simulation::equipment_step(Mover& m, Action& a) {
 }
 
 void Simulation::cool_step(Mover& m, Action& a) {
+    if (in_basket(m) && !aim_ladder(m.vehicle, a.target)) return; // the ladder is still turning
     if (water_attack(m, a)) return;
     // On the way into reach, as an extinguishing action.
     if (m.next < m.route.size()) {

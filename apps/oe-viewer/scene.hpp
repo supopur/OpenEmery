@@ -22,11 +22,15 @@
 #include "oe/render/shadows.hpp"
 #include "oe/render/ray_lighting.hpp"
 #include "oe/render/water.hpp"
+#include "oe/sim/crane.hpp"
+#include "oe/sim/ladder.hpp"
+#include "oe/sim/vec.hpp"
 
 #include <chrono>
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -119,6 +123,12 @@ class Scene {
         std::int32_t door = 0; // PrototypePart::door
         Mat4 door_pose(const Mat4& rest) const;
     };
+
+    // A part of a turntable ladder that moves with it (sim::LadderPose), by its attachment's name.
+    static bool ladder_part(std::string_view attachment);
+    static Mat4 ladder_transform(const sim::LadderPose& pose, std::string_view attachment);
+    // The same for a part of a crane (sim::CranePose).
+    static Mat4 crane_transform(const sim::CranePose& pose, const Part& part);
 
     void release_pose(drivers::Renderer& renderer, render::InstanceSet::Id id);
     // Instances at the same sample share a dynamic mesh.

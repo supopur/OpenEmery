@@ -19,7 +19,7 @@ template <class A> void fields(A& a, cmd::FollowPath& c) {
     a(c.object, c.path, c.insert, c.options.speed, c.options.direction, c.options.id);
 }
 template <class A> void fields(A& a, cmd::Wait& c) {
-    a(c.object, c.seconds, c.insert, c.kind);
+    a(c.object, c.seconds, c.insert, c.kind, c.effect);
 }
 template <class A> void fields(A& a, cmd::TurnTo& c) {
     a(c.object, c.target, c.insert);
@@ -892,7 +892,7 @@ constexpr std::uint8_t max_enum(FireValue) {
     return static_cast<std::uint8_t>(FireValue::DamageVehicle);
 }
 constexpr std::uint8_t max_enum(cmd::WaitKind) {
-    return static_cast<std::uint8_t>(cmd::WaitKind::Scout);
+    return static_cast<std::uint8_t>(cmd::WaitKind::EmitParticles);
 }
 constexpr std::uint8_t max_enum(ActionInsert) {
     return static_cast<std::uint8_t>(ActionInsert::ReplaceFirst);
@@ -1356,6 +1356,7 @@ std::string describe(const Command& command) {
             case cmd::WaitKind::Nop: name = "NOP "; break;
             case cmd::WaitKind::DogDig: name = "DogDig "; break;
             case cmd::WaitKind::Scout: name = "Scout "; break;
+            case cmd::WaitKind::EmitParticles: name = "EmitParticles "; break;
             }
             return name + id_text(c.object) + " " + std::to_string(c.seconds) + " s";
         }

@@ -297,6 +297,7 @@ Ladders, baskets, outriggers and buckets.
 | `ladder.enter_wait` | 30 | s | 0 to 3600 | How long entering waits for the ladder to be ready. |
 | `ladder.install_reach` | 1500 | units | 0 to 10000 | A ladder installs at a house at most this far. |
 | `ladder.basket_height` | 900 | units | 0 to 10000 | Height of the basket at a house. |
+| `ladder.turn_speed` | 0.6 | rad/s | 0.01 to 100 | How fast a turntable ladder turns. |
 
 ## response
 

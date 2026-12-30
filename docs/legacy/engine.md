@@ -151,7 +151,11 @@ extension repo). **Open:** where the engine looks for `.lib` files and when it l
   How the original handles it is **unknown**.
 - `snprintf`, `StrCompare`, `StrFind` are engine-provided (CINT lacks `snprintf`).
   `StrCompare` behaves like `strcmp` and `StrFind` like `strstr` (**likely**, from
-  how scripts test the results).
+  how scripts test the results). Two asset paths (`mod:...`) compare without case (**likely**):
+  BFERF spawns `mod:.../__RD_Feuerwehr/RTW_BFE_FW_182_1.e4p` while its `VCmdUpgrade` compares
+  `GetPrototypeFileName` with `mod:.../__RD_FEUERWEHR/...`. With `strcmp` the downgrade deleted
+  the ambulance and made no new one. Whether the original ignores case there or
+  `GetPrototypeFileName` gives the name as on disk is unknown; both let this script work.
 - **Likely** — scripts using a writable string literal as a buffer can
   request the full payload length in `snprintf` and `Game::GetGameString`.
   Winterberg needs both to read its fleet. OpenEmery tracks the original

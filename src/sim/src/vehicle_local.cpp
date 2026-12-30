@@ -159,8 +159,7 @@ Simulation::LaneProbe Simulation::probe_lane(const Mover& m, const LanePath& lan
 
     // A mission can dispatch a staged unit along an approach road outside
     // the playable area. Its starting terrain is no obstacle to driving in.
-    const auto start = grid_.cell_at(here.x, here.y);
-    const bool arriving = start && grid_.type_of_cell(*start) == NavGrid::kOutside;
+    const bool arriving = !grid_.empty() && grid_.reaches_outside(here, m.heading, hl, hw);
     const auto clear = [&](Vec3 c, float heading, float margin, float time) {
         Obstacle box;
         box.x = c.x;

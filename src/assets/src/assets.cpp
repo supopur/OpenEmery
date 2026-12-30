@@ -1253,7 +1253,9 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
                           instantiated, next_attachment, next_scope, visiting, merged_setup,
                           vfs::fold_case(list.name) == "wheels");
             // A nested part must pass every attachment mask on its way to the root.
-            const auto mask = static_cast<std::uint8_t>(c.get_int("BurnStatus").value_or(7) & 7);
+            // No state at all would never show: earlier versions of our editor wrote 0 for new parts.
+            auto mask = static_cast<std::uint8_t>(c.get_int("BurnStatus").value_or(7) & 7);
+            if (mask == 0) mask = 7;
             for (auto k = first_part; k < out.parts.size(); ++k) {
                 out.parts[k].burn_states &= mask;
             }
@@ -1392,6 +1394,18 @@ GpuAssets::GpuAssets(drivers::Renderer& renderer, AssetLoader& loader)
     if (auto m = renderer_.create_mesh(box)) {
         box_ = *m;
     }
+    box.materials.front().texture = render::kNoTexture;
+    box.materials.front().color = {0.06f, 0.06f, 0.065f, 1};
+    if (auto m = renderer_.create_mesh(box)) {
+        cable_ = *m;
+    }
+}
+
+GpuModel GpuAssets::cable() {
+    GpuModel g;
+    g.mesh = cable_;
+    g.bounds = {{-0.5f, -0.5f, -0.5f}, {0.5f, 0.5f, 0.5f}};
+    return g;
 }
 
 GpuModel GpuAssets::placeholder(const Aabb& bounds) const {

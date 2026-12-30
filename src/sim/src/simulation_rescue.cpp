@@ -40,6 +40,7 @@ constexpr std::int32_t kDoctorPersonType = 12; // legacy PersonType of the emerg
 } // namespace
 
 void Simulation::extinguish_step(Mover& m, Action& a) {
+    if (in_basket(m) && !aim_ladder(m.vehicle, a.target)) return; // the ladder is still turning
     if (a.auto_extinguish) {
         const Hose* hose = m.vehicle_like() ? nullptr : hose_of(m.id);
         const float reach = m.vehicle_like() ? fire_.params().cannon_range
@@ -213,7 +214,10 @@ void Simulation::take_person_events() {
                     end_sustained(*m, false);
                 }
                 if (!m->vehicle) {
-                    m->actions.clear();
+                    // A hide or show that was due at once still happens: BFERF's patient transports
+                    // queue it and injure the patient in the same call.
+                    const bool showing = !m->actions.empty() && m->actions.front().type == Action::Type::ShowHide;
+                    m->actions.erase(m->actions.begin() + (showing ? 1 : 0), m->actions.end());
                     m->route.clear();
                     m->next = 0;
                     m->speed = 0;
@@ -268,6 +272,10 @@ void Simulation::drop_carried(Mover& carrier) {
         return;
     }
     p->carried_by = kNoObject;
+    world_.set_flags(ps, world_.flags(ps) & ~kCarried);
+    if (carrier.vehicle) {
+        return; // inside a vehicle the patient stays in its place there
+    }
     const Vec3 at = world_.position(carrier.slot);
     Vec3 spot = at + Vec3{std::cos(carrier.heading), std::sin(carrier.heading), 0} * kPutDown;
     if (Mover* pm = world_.mover(pid)) {
@@ -275,11 +283,16 @@ void Simulation::drop_carried(Mover& carrier) {
             spot = *q;
         }
         pm->heading = carrier.heading;
+        if (Mover* v = world_.mover(pm->vehicle)) {
+            std::erase(v->passengers, pid);
+            std::erase(v->transports, pid);
+        }
+        pm->vehicle = kNoObject;
     }
     spot.z = ground_height(spot.x, spot.y);
     world_.set_position(ps, spot);
     world_.set_rotation(ps, rotation_z(carrier.heading));
-    world_.set_flags(ps, world_.flags(ps) & ~kCarried);
+    world_.set_flags(ps, world_.flags(ps) & ~(kHidden | kInVehicle | kUnplaced));
 }
 
 void Simulation::put_in_transport(Mover& v, ObjectId person) {
@@ -333,8 +346,16 @@ void Simulation::heal_step(Mover& m, Action& a) {
     }
     const bool keep_alive = a.mode != 0;
     if ((!t->injured && !t->wounded_squad() && t->bleeding <= 0) || (t->injured && t->stable && !keep_alive)) {
-        finish_action(m, true); // done: back to full life (or health), the bleeding stopped
-        return;
+        // A casualty lying there at full life keeps its medic until another order comes or it is
+        // picked up. Missions hear once that the treatment is done (the tutorial waits for it).
+        if (!t->injured || together || m.actions.size() > 1) {
+            finish_action(m, true); // done: back to full life (or health), the bleeding stopped
+            return;
+        }
+        if (!a.agent) {
+            a.agent = 1;
+            queue_action_call(MissionCall::Kind::PostAction, m, a);
+        }
     }
     if (together) {
         persons_.treat(*t, m.id, keep_alive, tick_);
@@ -389,8 +410,11 @@ void Simulation::update_idle_doctors() {
     for (auto& doctor : persons_.all()) {
         if (doctor.auto_heal_distance <= 0) continue;
         const auto* mover = world_.mover(doctor.id);
+        // Staying with a patient at full life counts as idle: others may need the doctor.
+        const bool holding = mover && mover->actions.size() == 1 &&
+                             mover->actions.front().type == Action::Type::Heal && mover->actions.front().agent;
         if (!mover || doctor.injured || doctor.carried_by || doctor.carrying || doctor.led_by ||
-            doctor.arrested || mover->vehicle || !mover->actions.empty() ||
+            doctor.arrested || mover->vehicle || !(mover->actions.empty() || holding) ||
             (world_.flags(mover->slot) & (kHidden | kUnplaced))) {
             doctor.idle_ticks = 0;
             continue;

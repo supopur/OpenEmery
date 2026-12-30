@@ -156,6 +156,11 @@ bool Simulation::selectable_by(PlayerId player, ObjectId object) const {
     if (world_.flags(s) & kPublicSelection) {
         return player.value > 0 && player.value <= kMaxPlayerId;
     }
+    // A vehicle a script made uncommandable is busy (an ambulance treating a patient).
+    if (world_.kind(s) == ObjectKind::Vehicle && (world_.flags(s) & kCommandabilitySet) &&
+        !(world_.flags(s) & kCommandable)) {
+        return false;
+    }
     if (is_player_unit(object)) {
         return may_command(player, object);
     }

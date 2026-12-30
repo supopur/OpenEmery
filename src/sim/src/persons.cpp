@@ -239,6 +239,7 @@ void PersonSystem::wound(ObjectId id, float amount, float bleed, std::vector<Per
         const float added = bleed * (damage / amount);
         p->bleeding = std::min(std::max(rules_.max_bleeding, 0.0f), p->bleeding + added);
         p->stable = false; // a fresh wound: it drains again
+        p->tended = false;
     }
     if (!ask && !(amount > 0)) {
         note_damage(id, InjuryReason::Shot, 0, source_, events);
@@ -267,6 +268,7 @@ void PersonSystem::bring_down(PersonState& state, InjuryReason reason, std::vect
     p->reason = reason;
     p->health = 0;
     p->stable = false;
+    p->tended = false;
     if (reason == InjuryReason::Shot) {
         p->blood_puddle = true; // shot down: it lies in its blood
     }
@@ -295,6 +297,7 @@ void PersonSystem::heal(ObjectId id, float amount, std::vector<PersonEvent>& eve
         if (value > p->injured_drain) p->in_coma = false;
         p->dying = value <= 0 ? rules_.revival_reserve + value : 0;
         p->stable = value >= limit;
+        p->tended |= p->stable;
     }
     if (value >= limit) events.push_back(event::PersonTreated{id, {}});
 }
@@ -324,6 +327,7 @@ void PersonSystem::set_value(ObjectId id, PersonValue what, float value) {
         p->injured = false;
         p->in_coma = false;
         p->stable = false;
+        p->tended = false;
         p->dying = 0;
         p->bleeding = 0;
         p->life = p->max_life;
@@ -464,7 +468,10 @@ void PersonSystem::update(const World& world, const FireSystem& fire, std::uint6
             const double treated_for = static_cast<double>(tick - p.treatment_start) * base_dt;
             const bool helping = treated && !p.keep_alive && treated_for >= rules_.treatment_delay;
             float rate = helping ? p.medical_gain : 0;
-            if (!p.stable && !p.keep_alive) {
+            if (helping) p.tended = true;
+            // Once helped, a patient left alone (or waiting out a new treatment's delay) holds.
+            const bool holding = p.tended && !helping && !p.in_coma;
+            if (!p.stable && !p.keep_alive && !holding) {
                 rate -= p.in_coma ? rules_.coma_drain : p.injured_drain;
             }
             if (!p.in_coma) rate -= p.bleeding * std::max(rules_.bleed_life_factor, 0.0f);

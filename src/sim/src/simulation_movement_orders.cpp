@@ -30,6 +30,8 @@ bool Simulation::apply_movement_orders(const CommandMessage& msg) {
                 } else if (checks.check_mover(c.object)) {
                     Action a = make_action(Action::Type::Move);
                     a.target = c.target;
+                    // At a bridge a height says over or under it; make it the ground meant.
+                    if (under_bridge_possible(a.target.x, a.target.y)) a.target.z = ground_height_near(a.target);
                     prepare_move(*world_.mover(c.object), c.keep_action, c.insert);
                     push_action(c.object, a, c.insert);
                 }
@@ -217,6 +219,7 @@ bool Simulation::apply_movement_orders(const CommandMessage& msg) {
                     Action a = make_action(Action::Type::Wait);
                     a.mode = static_cast<std::uint8_t>(c.kind);
                     a.value = c.kind == cmd::WaitKind::Nop ? 0.0f : std::max(0.0f, c.seconds);
+                    a.agent = c.effect;
                     push_action(c.object, a, c.insert);
                 }
             } else if constexpr (std::is_same_v<T, cmd::RotateTarget>) {

@@ -449,7 +449,9 @@ TEST_CASE("base game: Heal, Lift and UnloadPerson treat and carry a casualty" *
     CHECK(sim.being_treated(victim));
     // Someone treats it already: a second doctor may not.
     CHECK_FALSE(check_target(heal, "Heal", team, victim));
-    REQUIRE(run_until_idle(sim, doctor, 30));
+    for (int i = 0; i < 20 * 30 && !sim.persons().find(victim)->stable; ++i) {
+        sim.tick();
+    }
     CHECK(sim.persons().find(victim)->stable);
     CHECK(sim.persons().find(victim)->classified);
 

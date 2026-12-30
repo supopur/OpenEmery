@@ -927,7 +927,9 @@ MoveResult Commands::CheckMoveConditions(GameObject* caller, Actor* target, int 
     }
     // A solid surface can reject a walk while still accepting an interaction.
     // Unknown surfaces keep the existing ground fallback.
-    if (!m->house && tid && is_kind(*s, tid, sim::ObjectKind::Object)) {
+    // So does a closed house: BFERF's stretcher crew fetches a patient by a click on one, and its
+    // MoveTo (200) would outrank EnterHouse (110).
+    if (!m->house && tid && (is_kind(*s, tid, sim::ObjectKind::Object) || is_kind(*s, tid, sim::ObjectKind::House))) {
         const auto* object = s->unit(tid);
         if (object && !object->surface_terrain.empty()) {
             for (const auto& terrain : s->grid().types()) {

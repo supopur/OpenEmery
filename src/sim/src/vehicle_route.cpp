@@ -100,9 +100,9 @@ std::optional<Vec3> Simulation::free_stand_spot(const Mover& m, Vec3 target, std
         for (int k = 0; k < count; ++k) {
             const float angle = 2 * kPi * (static_cast<float>(k) + turn) / static_cast<float>(count);
             Vec3 spot{target.x + radius * std::cos(angle), target.y + radius * std::sin(angle), target.z};
-            if (!m.house) spot.z = ground_height(spot.x, spot.y);
+            if (!m.house) spot.z = ground_height_near(spot); // on the target's level
             const bool passable = nav_mesh_.empty() ? grid_.empty() || grid_.passable(cls, spot.x, spot.y)
-                                                    : nav_mesh_.speed(cls, spot.x, spot.y, *nav_scratch_) > 0;
+                                                    : nav_mesh_.speed(cls, spot.x, spot.y, *nav_scratch_, spot.z) > 0;
             if (!passable || !free(spot)) {
                 continue;
             }
@@ -124,7 +124,7 @@ bool Simulation::plan_vehicle(Mover& m, Vec3 from, Vec3 target) {
     ++stats_.routes_planned;
     const MoverClass cls = m.params.mover_class;
     const bool water = cls == MoverClass::Boat || cls == MoverClass::Ship;
-    target.z = water ? from.z : ground_height(target.x, target.y);
+    target.z = water ? from.z : ground_height_near(target);
     m.route.clear();
     m.next = 1;
     m.ghost_time = 0;
@@ -145,7 +145,10 @@ bool Simulation::plan_vehicle(Mover& m, Vec3 from, Vec3 target) {
                          std::abs(m.speed) < 80 &&
                          std::abs(wrap_angle(heading_to(from, target) - (m.heading + kPi))) < 1.2f;
     const bool local = distance < kDirectDrive || reverse;
-    bool direct_ok = vehicle_line_passable(cls, from, target);
+    // Between the two levels at a bridge there is no straight way: the roads lead up and down.
+    const bool other_level = !water && std::abs(from.z - target.z) > kUnderBridge &&
+                             (under_bridge_possible(from.x, from.y) || under_bridge_possible(target.x, target.y));
+    bool direct_ok = !other_level && vehicle_line_passable(cls, from, target);
     if (direct_ok && m.id && !water &&
         (local || (!m.traffic && roads_.nodes().empty()))) {
         gather_standing(m, standing_, true);
@@ -292,8 +295,10 @@ bool Simulation::search_open_vehicle(Mover& m, Vec3 from, Vec3 target, bool dire
     };
     // From the street the vehicle faces along, and preferably on in the way it faces (no U-turn
     // first, no start along a crossing street in the middle of a junction).
-    auto start = roads_.nearest(from, water, kRoadReach, m.heading);
-    auto goal = roads_.nearest(target, water, 1e9f);
+    auto start = roads_.nearest(from, water, kRoadReach, m.heading,
+                                !water && under_bridge_possible(from.x, from.y));
+    auto goal = roads_.nearest(target, water, 1e9f, std::numeric_limits<float>::quiet_NaN(),
+                               !water && under_bridge_possible(target.x, target.y));
     if (m.id && !m.traffic && !m.chasing && !water) {
         // The nearest street may lie behind the yard's wall and its gate on another one.
         if (start) {
@@ -427,20 +432,14 @@ bool Simulation::search_open_vehicle(Mover& m, Vec3 from, Vec3 target, bool dire
             note("The road's nearest point is beside or behind: joins it further ahead.");
         }
         if (goal->distance > 30 && goal->distance <= kMaxOffroad && vehicle_line_passable(cls, goal->point, target)) {
-            // Turn onto a reserved shoulder gradually. A perpendicular last leg
-            // puts the spot inside the turning circle and the car stops in its lane.
-            if (m.parking.serial && distance_sq_xy(m.parking.point, target) < 1 &&
-                goal->distance <= roads_.edges()[goal->edge].half_width && m.route.size() >= 2) {
-                const auto& prev = m.route[m.route.size() - 2];
-                const float length = distance_xy(prev.position, goal->point);
-                if (prev.half_width > 0 && length > 250) {
-                    const float lead = std::min(length * 0.8f, std::max(500.0f, m.params.length * 2));
-                    const Vec3 entry = lerp(goal->point, prev.position, lead / length);
-                    if (vehicle_line_passable(cls, entry, target)) m.route.back().position = entry;
-                }
+            // Beside the street it parks parallel to it: out of the lane early, then a straight
+            // piece along the street up to the target.
+            if (!(m.parking.serial && distance_sq_xy(m.parking.point, target) < 1 &&
+                  goal->distance <= roads_.edges()[goal->edge].half_width + m.params.width &&
+                  park_along(m, target))) {
+                m.route.back().ground = true;
+                m.route.back().half_width = 0;
             }
-            m.route.back().ground = true;
-            m.route.back().half_width = 0;
             m.route.push_back({target, 0, true});
             note("Leaves the road for the last stretch to the target.");
         } else if (goal->distance > kMaxOffroad) {
@@ -552,6 +551,60 @@ bool Simulation::search_open_vehicle(Mover& m, Vec3 from, Vec3 target, bool dire
         m.route.clear();
         return false;
     }
+}
+
+// The route ends on the street beside `target`: replaces its end by a lane change and a straight
+// piece parallel to the street, so the vehicle stands along it on arrival. False (route unchanged)
+// where the street is too short or bends too much for that, or something is in the way.
+bool Simulation::park_along(Mover& m, Vec3 target) const {
+    auto& r = m.route;
+    if (r.size() < 2 || r[r.size() - 2].half_width <= 0) return false;
+    const Vec3 on = r.back().position;
+    std::size_t last = r.size() - 2; // the start of the last leg long enough to have a direction
+    while (last > 0 && distance_xy(r[last].position, on) < 60 && r[last - 1].half_width > 0) --last;
+    const float leg = distance_xy(r[last].position, on);
+    if (leg < 1) return false;
+    const Vec3 dir = (on - r[last].position) * (1 / leg);
+    const Vec3 delta = target - on;
+    const float across = std::abs(delta.x * dir.y - delta.y * dir.x);
+    const float straight = m.params.length * 0.6f + 100;
+    const float wanted = straight + std::max({across * 2.5f, m.params.length * 1.5f, 350.0f});
+    // Back along the street as far as it runs the same way.
+    std::size_t from = r.size() - 1;
+    float back = 0, before = 0; // before: what is left of the leg the lane change begins in
+    Vec3 entry = on;
+    while (from > 0 && back < wanted && r[from - 1].half_width > 0 && r[from - 1].gear == 0) {
+        const Vec3 a = r[from - 1].position, b = r[from].position;
+        const float length = distance_xy(a, b);
+        if (length > 1) {
+            if (((b.x - a.x) * dir.x + (b.y - a.y) * dir.y) / length < 0.9f) break;
+            const float take = std::min(length, wanted - back);
+            entry = lerp(b, a, take / length);
+            back += take;
+            before = length - take;
+            if (take < length) break; // inside the leg from - 1
+        }
+        --from;
+    }
+    if (back < 300) return false;
+    const std::size_t keep = std::max<std::size_t>(from, 1); // points before the lane change
+    Waypoint road = r[keep - 1];
+    // It leaves from the lane it drives in, not from the middle of the street. Half the lane's
+    // distance: lane_corner() takes the middle between the lane of the street's leg, which starts
+    // from this point too, and the point itself. A short leg of its own keeps the rest straight.
+    const Vec3 middle = entry;
+    entry = entry + right_of(entry, entry + dir) * (road.lane_distance(kUsualLane) * 0.5f);
+    const Vec3 along = target - dir * std::min(straight, back * 0.45f);
+    const auto cls = m.params.mover_class;
+    if (!vehicle_line_passable(cls, entry, along) || !vehicle_line_passable(cls, along, target)) return false;
+    r.resize(keep);
+    if (before > 100) {
+        road.position = middle - dir * std::min(200.0f, before - 50);
+        r.push_back(road);
+    }
+    r.push_back({entry, 0, true});
+    r.push_back({along, 0, true});
+    return true;
 }
 
 void Simulation::plan_path(Mover& m, const MapPath& path) {
@@ -710,7 +763,7 @@ void Simulation::plan_path(Mover& m, const MapPath& path) {
         for (auto walk_point : walk_points_) {
             m.route.back().ground = !m.house;
             if (!m.house) {
-                walk_point.z = ground_height(walk_point.x, walk_point.y);
+                walk_point.z = ground_height_near({walk_point.x, walk_point.y, m.route.back().position.z});
             }
             m.route.push_back({walk_point, 0, false});
         }

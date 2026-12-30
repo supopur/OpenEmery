@@ -53,21 +53,7 @@ std::optional<SimView::Ray::ProjectedBox> SimView::Ray::project_box(const PickBo
 }
 
 std::optional<Vec3> SimView::ground_hit(const Ray& ray) const {
-    constexpr float kStep = 25, kFar = 150000;
-    Vec3 prev = ray.origin;
-    for (float t = kStep; t < kFar; t += kStep) {
-        const Vec3 p = ray.origin + ray.direction * t;
-        if (p.z <= link_->ground_height(p.x, p.y)) {
-            Vec3 lo = prev, hi = p; // lo above the ground, hi below
-            for (int i = 0; i < 20; ++i) {
-                const Vec3 mid = (lo + hi) * 0.5f;
-                (mid.z <= link_->ground_height(mid.x, mid.y) ? hi : lo) = mid;
-            }
-            return Vec3{hi.x, hi.y, link_->ground_height(hi.x, hi.y)};
-        }
-        prev = p;
-    }
-    return std::nullopt;
+    return link_->ground_hit(ray.origin, ray.direction);
 }
 
 namespace {

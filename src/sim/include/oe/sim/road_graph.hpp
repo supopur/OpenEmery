@@ -97,9 +97,11 @@ class RoadGraph {
 
     // The nearest point of the roads (or waterways) within `max_distance`, or nullopt. With a
     // `heading` (radians; NaN: none) an edge along it wins over a crossing one up to 80 units
-    // nearer (a vehicle in a junction belongs to the street it drives on).
+    // nearer (a vehicle in a junction belongs to the street it drives on). With `by_level`
+    // (p lies at a bridge and its z is known) streets over or under it count much farther.
     std::optional<Place> nearest(Vec3 p, bool water, float max_distance,
-                                 float heading = std::numeric_limits<float>::quiet_NaN()) const;
+                                 float heading = std::numeric_limits<float>::quiet_NaN(),
+                                 bool by_level = false) const;
 
     // Shortest route along the network from one place to another: `from.point`, the
     // nodes in between, `to.point`. False if they are not connected. Does not

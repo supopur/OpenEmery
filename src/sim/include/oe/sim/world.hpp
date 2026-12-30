@@ -156,7 +156,8 @@ struct Action {
                           // Extinguish, Cool: agent units per second;
                           // Fly: fallback landing axis (negative: any)
     FireId fire;          // Extinguish: one fire of the target, if set
-    std::uint8_t agent = 0, mode = 0; // Extinguish, Cool: Agent, ExtinguishMode; Heal: mode 1 keeps alive only;
+    std::uint8_t agent = 0, mode = 0; // Extinguish, Cool: Agent, ExtinguishMode; Heal: mode 1 keeps alive only,
+                                      // agent 1 once the patient is at full life;
                                       // Arrest: mode 1 only links (not arrested), agent 1 the
                                       // legacy `fight` flag; FistFight: mode 1 to the end, 2 until
                                       // the target gives up or goes down

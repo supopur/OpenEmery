@@ -379,7 +379,10 @@ std::size_t RoadGraph::components() const {
     return n;
 }
 
-std::optional<RoadGraph::Place> RoadGraph::nearest(Vec3 p, bool water, float max_distance, float heading) const {
+std::optional<RoadGraph::Place> RoadGraph::nearest(Vec3 p, bool water, float max_distance, float heading,
+                                                   bool by_level) const {
+    // A street over or under p counts this much farther, so one on p's level wins.
+    constexpr float kOtherLevel = 1500;
     if (edges_.empty()) {
         return std::nullopt;
     }
@@ -416,6 +419,13 @@ std::optional<RoadGraph::Place> RoadGraph::nearest(Vec3 p, bool water, float max
                                     : 1.0f;
                         const float d = std::sqrt(d2) + 80 * (1 - along);
                         score = d * d;
+                    }
+                    if (by_level && d2 < best_d2) {
+                        const float z = nodes_[e.a].z + (nodes_[e.b].z - nodes_[e.a].z) * t;
+                        if (std::abs(z - p.z) > kUnderBridge) {
+                            const float d = std::sqrt(score) + kOtherLevel;
+                            score = d * d;
+                        }
                     }
                     if (score < best_d2) {
                         best_d2 = score;

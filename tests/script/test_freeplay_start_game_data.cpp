@@ -816,7 +816,7 @@ TEST_CASE("BFERF: DLK crew board from the cab side, climb out and pack up to dri
     const auto driver = game.spawn(ObjectKind::Person, crew, "01_33_01", truck, 0, 0);
     sim.execute(cmd::AddPassenger{truck, driver});
     REQUIRE(sim.world().mover(driver)->vehicle == truck);
-    // The nearest side of the cab is outside boarding reach of the lowered basket.
+    // The basket hangs in front of the cab: the script sends a firefighter standing beside it there.
     const auto ff = game.spawn(ObjectKind::Person, crew, "01_33_01", truck, 650, 200);
     REQUIRE(has_command(sim, ff, "EnterBasket"));
     REQUIRE(game.order("EnterBasket", ff, truck, {truck}));

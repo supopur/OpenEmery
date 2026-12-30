@@ -389,6 +389,8 @@ class GpuAssets {
     std::uint32_t checker_texture() const { return checker_; }
     // A box in place of something that cannot be drawn, fitted to `bounds`.
     GpuModel placeholder(const Aabb& bounds) const;
+    // A dark box of size 1 around the origin, to be scaled into a cable.
+    GpuModel cable();
     std::size_t placeholders = 0;
 
   private:
@@ -417,7 +419,7 @@ class GpuAssets {
     std::uint64_t bytes_ = 0;
     std::unordered_map<std::string, render::MaterialMaps> maps_;
     std::uint32_t checker_ = render::kNoTexture;
-    std::uint32_t box_ = 0;
+    std::uint32_t box_ = 0, cable_ = 0;
 };
 
 // Directory part of a virtual path, without the trailing separator ("" for none).

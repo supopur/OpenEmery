@@ -478,6 +478,7 @@ void Simulation::update(Mover& m) {
         break;
     case Action::Type::Wait:
         if (world_.kind(m.slot) == ObjectKind::Person) m.speed = 0;
+        if (a.mode == static_cast<std::uint8_t>(cmd::WaitKind::EmitParticles)) keep_work_dust(m, a);
         a.value -= dt_;
         if (a.value <= 0) {
             finish_action(m, true);
@@ -523,8 +524,16 @@ void Simulation::update(Mover& m) {
         const float heading = wrap_angle(m.heading + std::clamp(err, -rate * dt_, rate * dt_));
         const Vec3 at = world_.position(m.slot);
         if (a.mode == 0 && m.ground_vehicle() && collides(m, at, at, heading)) {
-            finish_action(m, false);
-            break;
+            // Scripts straighten a vehicle in its station bay, between walls and neighbours. It
+            // turns through what is in the way when it fits once turned, or when it already
+            // stands in something; only a turn into something is given up.
+            Mover turned = m; // collides() sweeps from the mover's own heading
+            turned.heading = heading_to(at, a.target);
+            if (collides(turned, at, at, turned.heading) && !collides(m, at, at, m.heading)) {
+                finish_action(m, false);
+                break;
+            }
+            a.mode = 1; // decided once, for the whole turn
         }
         m.heading = heading;
         world_.set_rotation(m.slot, rotation_z(m.heading));

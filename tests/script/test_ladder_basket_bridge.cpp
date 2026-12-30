@@ -90,7 +90,7 @@ int AfterBucket()
     if (!v.IsBucketUp() && !v.IsBucketMoving()) mask |= 2;
     GameObjectList lp("ff");
     Person p(lp.GetObject(0));
-    p.PushActionBasketDown(ACTION_NEWLIST, Vector(-1500.f, 0.f, 0.f));
+    p.PushActionBasketDown(ACTION_NEWLIST, Vector(1500.f, 0.f, 0.f));
     return mask;
 }
 
@@ -124,7 +124,7 @@ int Travel()
     if (mr.BasketDown) mask |= 2;
     Vector base = truck->GetTargetPoint(ff, TARGET_DLK_BASKET_BASE);
     Vector basket = truck->GetTargetPoint(ff, TARGET_DLK_BASKET);
-    if (base.x < -500 && base.z == 0) mask |= 4;
+    if (base.x > 400 && base.z == 0) mask |= 4;
     if (basket.z > 0) mask |= 8;
     return mask;
 }
@@ -149,7 +149,7 @@ TEST_CASE("script: ladder basket, install and bucket bridge") {
     setup.vehicle_sizes["dlk.e4p"] = {800, 250};
     Simulation sim(setup);
     const ObjectId veh = spawn(sim, ObjectKind::Vehicle, "dlk.e4p", "dlk", Vec3{0, 0, 0});
-    spawn(sim, ObjectKind::Person, "ff.e4p", "ff", Vec3{-500, 0, 0});
+    spawn(sim, ObjectKind::Person, "ff.e4p", "ff", Vec3{500, 0, 0});
 
     vfs::Vfs vfs;
     auto host_res = LegacyScriptHost::create(vfs);

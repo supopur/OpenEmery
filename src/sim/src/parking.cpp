@@ -272,7 +272,8 @@ ParkingSlot Simulation::parking_slot(const Mover& m, const Action& move) const {
     }
 
     Vec3 anchor = target;
-    if (const auto road = roads_.nearest(target, false, 500)) {
+    if (const auto road = roads_.nearest(target, false, 500, std::numeric_limits<float>::quiet_NaN(),
+                                         under_bridge_possible(target.x, target.y))) {
         const auto& edge = roads_.edges()[road->edge];
         if (road->distance <= edge.half_width && edge.length > 1) {
             Vec3 along = roads_.nodes()[edge.b] - roads_.nodes()[edge.a];
@@ -318,7 +319,12 @@ ParkingSlot Simulation::parking_slot(const Mover& m, const Action& move) const {
 std::optional<Vec3> Simulation::road_entry(const Mover& m, Vec3 from) const {
     if (grid_.empty() || !m.ground_vehicle() || m.traffic) return std::nullopt;
     const auto cell = grid_.cell_at(from.x, from.y);
-    if (cell && grid_.type_of_cell(*cell) != NavGrid::kOutside) return std::nullopt;
+    // About half the body outside counts as staged there. With less, the normal planner turns
+    // the vehicle back in by itself.
+    if (cell && !grid_.reaches_outside(from, m.heading, std::max(m.params.length, 100.0f) * 0.125f,
+                                       std::max(m.params.width, 60.0f) * 0.125f)) {
+        return std::nullopt;
+    }
     constexpr float kReach = 3200;
     const auto origin = grid_.origin();
     const float xmax = origin.x + static_cast<float>(grid_.width()) * grid_.cell_size();
@@ -390,6 +396,35 @@ std::optional<Vec3> Simulation::nearest_free_place(ObjectId who, Vec3 pos, float
     return free_places(who, {&pos, 1}, pos, heading, max_radius).front();
 }
 
+// Whether a crane can set `load` down at `point`: a little overlap with a neighbour is fine, a person
+// underneath is not.
+bool Simulation::crane_spot_free(ObjectId load, Vec3 point) const {
+    const std::uint32_t slot = world_.slot(load);
+    if (slot == World::kNoSlot) return true;
+    const float ground = ground_height_near(point);
+    Footprint mine = footprint_of(world_.mover(load), slot, point, heading_of(world_.rotation(slot)));
+    mine.half_length *= 0.85f;
+    mine.half_width *= 0.85f;
+    const float reach = reach_of(mine);
+    for (const Footprint& b : building_footprints_) {
+        const std::uint32_t bs = world_.slot(b.id);
+        if (b.id != load && !b.shaped && bs != World::kNoSlot && !(world_.flags(bs) & kHidden) && overlap(mine, b))
+            return false;
+    }
+    for (const Mover& o : world_.movers()) {
+        if (o.id == load || o.loaded_on || o.vehicle || o.house || (world_.flags(o.slot) & (kHidden | kInVehicle | kUnplaced)))
+            continue;
+        const Vec3 at = world_.position(o.slot);
+        const bool person = world_.kind(o.slot) == ObjectKind::Person;
+        if ((!person && (!o.vehicle_like() || !o.collides)) || std::abs(at.z - ground) > 300) continue;
+        const Footprint f = footprint_of(&o, o.slot, at, o.heading);
+        const float r = reach + reach_of(f);
+        if (distance_sq_xy(at, point) <= r * r && overlap(mine, f)) return false;
+    }
+    const Obstacle box{mine.x, mine.y, mine.half_length, mine.half_width, mine.heading, ground + 30, ground + 150, load};
+    return !static_obstacles_.blocked(box);
+}
+
 std::vector<std::optional<Vec3>> Simulation::free_places(ObjectId who, std::span<const Vec3> points,
                                                          Vec3 centre, float heading,
                                                          float max_radius, std::size_t preferred,
@@ -459,10 +494,13 @@ std::vector<std::optional<Vec3>> Simulation::free_places(ObjectId who, std::span
         const bool at_spawn = staging && ((x == pos.x && y == pos.y) ||
                                           (distance_xy(candidate, *entry) <= 1500 && road_entry(*me, candidate)));
         if (!nav_mesh_.empty()) {
-            if (!at_spawn && !nav_mesh_.footprint_passable(cls, {x, y, f.half_length, f.half_width, heading})) {
+            const float ground = ground_height_near({x, y, pos.z});
+            if (!at_spawn &&
+                !nav_mesh_.footprint_passable(cls, {x, y, f.half_length, f.half_width, heading},
+                                              under_bridge_possible(x, y)
+                                                  ? ground : std::numeric_limits<float>::quiet_NaN())) {
                 return false;
             }
-            const float ground = ground_height(x, y);
             const Obstacle box{x, y, f.half_length, f.half_width, heading, ground + 30, ground + 150, who};
             if (static_obstacles_.blocked(box)) {
                 return false;
@@ -485,7 +523,7 @@ std::vector<std::optional<Vec3>> Simulation::free_places(ObjectId who, std::span
     auto on_ground = [&](float x, float y) {
         Vec3 p{x, y, pos.z};
         if (!grid_.empty() || terrain_.width >= 2) {
-            p.z = ground_height(x, y);
+            p.z = ground_height_near(p);
         }
         return p;
     };

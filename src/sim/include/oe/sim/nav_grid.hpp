@@ -19,6 +19,7 @@
 #include "oe/model/map.hpp"
 #include "oe/model/terrain_types.hpp"
 
+#include <cmath>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -28,6 +29,10 @@
 namespace oe::sim {
 
 using model::MoverClass;
+
+// A deck this far above the terrain leaves room for a person under it: two levels of ground
+// there. A point this far below a deck is under it (docs/sim.md "Under bridges").
+inline constexpr float kUnderBridge = 112;
 
 // Reused buffers of a grid search; one per thread.
 struct GridSearchScratch {
@@ -66,9 +71,26 @@ class NavGrid {
     std::optional<std::uint32_t> cell_at(float x, float y) const;
     Vec3 cell_center(std::uint32_t cell) const; // z = 0
     std::uint8_t type_of_cell(std::uint32_t cell) const { return types_[cell]; }
+    // Whether a box standing there has its middle or a corner in the area outside play: a
+    // script stages vehicles on that edge, a few units inside with the body over it.
+    bool reaches_outside(Vec3 at, float heading, float half_length, float half_width) const {
+        const float c = std::cos(heading), s = std::sin(heading);
+        const auto outside = [&](float along, float across) {
+            const auto cell = cell_at(at.x + c * along - s * across, at.y + s * along + c * across);
+            return cell && type_of_cell(*cell) == kOutside;
+        };
+        return outside(0, 0) || outside(half_length, half_width) || outside(half_length, -half_width) ||
+               outside(-half_length, half_width) || outside(-half_length, -half_width);
+    }
     // Ground under a virtual area, including any street crossing it.
     std::uint8_t open_type(std::uint32_t cell) const {
         return street_[cell] && ground_[cell] != kOutside ? kRoad : ground_[cell];
+    }
+    // What lies under a street's deck: what the area grid says where that is not land (water
+    // under a bridge), else the cell's type. A street beneath a deck cannot be told from the
+    // deck's, so ground there counts as road.
+    std::uint8_t under_type(std::uint32_t cell) const {
+        return types_[cell] == kRoad && ground_[cell] != kLand ? ground_[cell] : types_[cell];
     }
     // Water: boats may enter, cars may not (the area grid's water, "Deep Water" areas...).
     bool water_cell(std::uint32_t cell) const {

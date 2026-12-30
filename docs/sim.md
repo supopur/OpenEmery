@@ -104,7 +104,11 @@ third angles are treated as pitch and roll, and the last argument as duration in
 These three meanings remain **unconfirmed**. A nonpositive duration finishes on the first step.
 Manhattan's station startup queues a −90° turn over 0.1 seconds on each ESU truck before
 placing it. The two vehicles start across their bays. Scripted rotation applies the transform
-even when an intermediate pose overlaps a neighbour. Driving and `TurnTo` still check collisions.
+even when an intermediate pose overlaps a neighbour. Driving still checks collisions.
+A vehicle's `TurnTo` turns through a neighbour or wall when it fits once turned, or when it already
+stands in something; a turn that would end in something is given up. BFERF's `goHome_pfs` puts a
+returning vehicle in its bay and then straightens it with `PushActionTurnTo`: giving up at the
+first touch left vehicles standing across their bays (**likely**, seen in play 2026-12-30).
 
 ### Unit actions
 
@@ -356,6 +360,11 @@ command scripts). A raw player command also needs `kCommandable`. The legacy
 `SetCommandable` overrides this in either direction. A separate flag records
 that explicit choice so a disabled squad unit stays disabled. Ownership alone
 does not make a civilian commandable.
+A vehicle a script made uncommandable is also not selectable by players
+(`selectable_by`, `kNotSelectable` in snapshots) and drops out of their selections:
+BFERF's `BehandelnRTW` does this to an ambulance while it treats a patient. Scripts may
+still select it, and publicly inspectable controls (`kPublicSelection`) are unaffected.
+Persons stay selectable.
 In multiplayer, [placed controls](multiplayer.md#placed-controls) start with
 the host as owner. `kPublicSelection` allows other players to inspect them
 until the first explicit `SetOwner`. It grants no orders.
@@ -793,6 +802,13 @@ tick step is needed. `Snapshot::effects` holds those to draw (not on hidden or u
 replicated by id, only the changed ones. The viewer places attached ones on the object as drawn
 (`SimFire::add_placed`) and draws all of them with the fire's particle and light system.
 
+`PushActionEmitParticles(name, seconds)` waits that long and keeps a small dust effect in front of the
+person (`Simulation::keep_work_dust`), as BFERF's absorbent and brush do; the clip set before it goes on
+playing. Only the emitter `cardust01` is known; other names wait without an effect.
+
+A script that changes the prototype of a unit the map placed is replicated: the unit joins
+`Snapshot::spawned` and clients draw the new model. Static scenery is not covered yet.
+
 ## Casualties
 
 What the legacy `Person` health and injury calls and `PushActionHeal`, `PushActionLift`,
@@ -856,13 +872,25 @@ built, at `Spawn` and for traffic people:
   `PersonTreated`. The casualty still needs transport. The `keep_alive` flag
   holds ordinary drain without raising life. A wounded squad member still
   standing receives health directly.
+- **Medics stay at full life.** `Heal` on a casualty at full life goes on until another action is
+  queued or the casualty is lifted; an idle doctor's automatic search still finds the next one.
+  Missions get one `OnPostAction` when full life is reached, which the base tutorial waits for
+  (our choice). Treating a standing squad member, or a patient in a vehicle, ends there.
+- **Treated patients hold.** Once a treatment has helped (after its delay), or
+  `Person::Heal` has stabilised the patient, the patient is *tended* and loses no more
+  life when left alone or while a new treatment's delay runs (coma still drains). A script
+  raising the life of a casualty inside a vehicle counts as treatment too (BFERF's
+  `BehandelnRTW`). A new collapse, a new bleeding wound or a revival ends it.
+  Keep-alive care does not tend.
 - **Idle doctors** check for the nearest untreated casualty after 12 idle
   seconds and issue a normal Heal order. The default reach is 150 units.
   `SetAutoHealDistance` overrides it and zero disables it. The exact idle
   delay and default reach are estimates. See [compatibility checks](legacy/compatibility-checks.md).
 - **Carrying** (`Lift`, `UnloadPerson`): a carrier next to an injured or drowning person
   picks it up; the carried person (`kCarried`) moves with the carrier. `UnloadPerson`
-  puts it down 60 units in front. Entering a vehicle with a free transport place
+  puts it down 60 units in front, out of any transport and visible; a carrier inside a
+  vehicle leaves the patient in its place there. A removed carrier puts its patient down
+  the same way, and `RemoveTransport` takes it off a team's stretcher. Entering a vehicle with a free transport place
   (`EnterVehicle`) loads the carried person into it, as `PutInVehicle` does. A paramedic team
   carrying someone becomes its `<prototype>injured.e4p` (the team with the casualty on its
   stretcher; `begin_stretcher`, `update_stretchers`) through `ChangePrototype`, so scripts read
@@ -1316,7 +1344,7 @@ Order kinds `Pull`, `StopPull`, `LoadUp`, `Unload`, `LiftWithCrane`, `DropWithCr
   the caller's side to avoid routing into solid debris.
 - A vehicle's load (crane, flatbed, trailer) is `Mover::carried_objects` of the carrier, with
   `Mover::loaded_on` on the load. It stays visible 60 units above a flatbed or trailer and 220
-  above a crane. The load cannot act. The carrier accepts one load within `kCraneReach` (1500).
+  above a crane without a boom (see [Crane](#crane)). The load cannot act. The carrier accepts one load within `kCraneReach` (1500).
   The [recovery crane](campaign-actions.md) deploys its outriggers before lifting.
   It remains installed through the drop and must take them in before driving.
   Lifting static debris makes it a mover so clients receive its position and orientation.
@@ -1334,6 +1362,29 @@ Order kinds `Pull`, `StopPull`, `LoadUp`, `Unload`, `LiftWithCrane`, `DropWithCr
   arrested transports. The script chooses the drop-off location.
 - `Vehicle::IsUplifted` reads the raised, stationary basket state in `World::ladder`.
   `IsUplifting` covers basket motion in either direction.
+
+### Crane
+
+A recovery crane whose prototype has the children `arm` and `hook` (the stock crane and those of the
+known mods; also `base`, `arm2`..`arm4`) works its boom (`crane.hpp`, `crane.cpp`, `CraneState`):
+
+- **Lift:** outriggers, boom up, round and out over the load, hook down, 0.8 s to attach, then up. The
+  load is checked again until it hangs. It keeps its heading and place under the hook and comes level
+  within 2 s.
+- **Drop:** `crane_can_drop` refuses a point out of reach, or one where the load would stand in a
+  vehicle, building or person; the check runs again before the hook goes down. The load keeps the
+  heading it hangs with.
+- **After work** the boom folds away by itself after 1.5 s; taking in the outriggers waits for that and
+  is refused with a load. An interrupted lift folds up; with a load on the hook it stays as it is.
+- The boom turns only once it is 0.2 rad up. It prefers 0.6 rad and gets steeper near the truck. Every
+  axis has a top speed and acceleration. Sounds: `crane01.wav` for the boom, `Winch01.wav` for the
+  hook, `klonk01.wav` and `klonk02.wav` for attaching and setting down.
+- Clients get the pose as `JointPose` channels `crane:*` (`CranePose::joints`). The viewer moves the
+  parts (`crane_transform`; a section pulled out farther than it is long is stretched) and draws a
+  cable (`crane_view.cpp`).
+
+Speeds, angles, sounds and the height at which slings meet are **choices to tune**; how the original
+moves its crane was not compared. A crane without these parts lifts and drops at once.
 
 ## Violence
 
@@ -1747,7 +1798,7 @@ fast, and what a blow means (injury, trapped people, wrecks, sounds) are scripts
   streets a little under the bridge one sees). An edge with a drop of 60 units or more beside it gets a rail
   50 units high, whether the map shows one or not. Holes of up to 4 cells in the streets (maps have them
   where a bridge meets its bank) are closed when the same height goes on behind them. Made again after a ladder adds a bridge. A vehicle more
-  than 100 units under a deck is under the bridge and stays on the terrain there.
+  than 100 units under a deck is under the bridge and stays on the terrain there ("Under bridges").
 - **Tyres:** once it touched something (or after 0.3 s), each of the four wheels of an upright vehicle
   pushes against its motion over the ground, up to the grip (1 g is 613 units/s2). On its side or roof
   there are no tyres and friction is 0.4.
@@ -1904,6 +1955,32 @@ are points, several to an object and some without one, and the order they are vi
 part of its results. It shares the index's cell arithmetic (`cell_coord`, `cell_key`).
 
 ## Navigation
+
+### Under bridges
+
+Where a street runs more than 112 units (`kUnderBridge`, a person's height) above the terrain
+there are two levels of ground, and a point's z says which one is meant:
+
+- **The rule** (`ground_height_near`): the terrain if z is more than 112 under the deck and at
+  most 50 under the terrain; else the deck (`ground_height`, as everywhere else). So a height
+  nobody set, below the terrain, still means the deck. A script's `Vector` with z = 0 on a map
+  whose terrain is at 0 there does mean the ground beneath: that is the ground at that height.
+- **Picking** (`MapGeometry::ground_hit`): a ray meets a deck only from above; one passing
+  beneath goes on to the terrain.
+- **Orders:** the server keeps the click's z, `cmd::MoveTo` turns it into the deck's or the
+  terrain's height, and approach, door and get-out spots stay on the level of what they belong
+  to.
+- **Moving:** walkers and vehicles stay on the level they are on; ramps lead up, as they are
+  under 112 above the terrain where they start. A drive between the two levels goes by the
+  roads, never straight. The nearest street for a place at a bridge is one on its level
+  (others count 1500 units farther). The nav mesh has both layers; queries take the layer
+  nearest in height.
+- **Limits:** one deck per place (the highest street); walking obstacles and terrain areas
+  set on a column apply to both levels; scripted terrain edits change the upper level only;
+  without a nav mesh, walkers and straight drives do not look for a ramp.
+
+A street's height reaches half its width past each of its points, and the higher one counts. Where a
+wide, steep ramp meets a flat deck this makes one step: above 24 units nobody on foot can walk up it.
 
 ### Vehicles: the road graph
 
@@ -2154,6 +2231,9 @@ the same is **unknown**.
   which make their cells road over land and water (bridges), but not over areas that
   restrict the road (gates, barricades). Types that let both cars and boats in (e.g.
   "Freely accessible", used for script areas) change nothing.
+- "Starts outside the playable area" means its middle or a corner of its body is there
+  (`NavGrid::reaches_outside`), for this and for the drive in to the nearest street: BFERF
+  stages its Kripo car 11 units inside the western edge with half the body over it.
 - When a vehicle starts outside the playable area, the lane probe accepts
   other outside cells along its approach. It still checks gates, obstacles and
   traffic. Inside the playable area the usual boundary checks apply.
@@ -2188,6 +2268,11 @@ the same is **unknown**.
   follows the nearby street or the approach direction off road. Spacing accounts for vehicle
   size. Followers check every ten ticks for places freed by redirected units. Entry lanes
   use following distance instead. Scripted `MoveToPoint` manoeuvres keep their exact targets.
+- A ground vehicle sent beside a street (within the road, or up to its own width past the edge)
+  parks parallel to it (maintainer): `Simulation::park_along` ends the route with a lane change and
+  a straight piece of 0.6 × its length + 100 units along the street. Before, the last leg ran
+  slantwise from the lane to the click and the vehicle stopped at that angle. On a street that is
+  too short (under 300 units the same way) or whose verge is blocked it still ends slantwise.
 - **Options → Mods → OpenEmery → Park on road shoulders** (`oe.park_on_shoulders`, on by
   default) puts shared stops near the right edge of a wide enough road where the vehicle fits.
   Turning it off keeps the line. The host sets this before loading the map.
@@ -2674,7 +2759,9 @@ volume, length (from the file's header) and start tick. Commands `PlaySound`, `S
 - `IsPlaying`: a looping sound until it is stopped, a one-shot until its length has passed.
   An ended one-shot stays in the table half a second more, so a view lets it finish.
 - An attached sound follows its object; `UnattachSound` removes it. A looping sound ends
-  with its object. An unplaced script helper controls the lifetime only. The snapshot
+  with its object, and when the object is hidden (**likely**): BFERF's fire alarm (BMA) attaches
+  its loop, passes `StopSample` its own list number instead of the handle and then hides the
+  alarm. A loop attached to something already hidden plays. An unplaced script helper controls the lifetime only. The snapshot
   keeps the sample's own position and subsequent `UpdatePos` changes. Montana's
   crossing bell uses this pattern.
 - At most 512 at once.
@@ -2917,7 +3004,9 @@ their commands. What the engine does for that (D-090):
 - `Game::GetActors(name)` also finds the map's virtual objects, **before** any unit: the
   scripts name the new vehicle after its call sign and take the first actor of that name as
   its parking spot. A virtual object's position is the centre of its polygon (**likely**).
-- `PushActionShowHide(mode, hide)` is `cmd::ShowHide`: `true` hides.
+- `PushActionShowHide(mode, hide)` is `cmd::ShowHide`: `true` hides. An injury clears a person's
+  queue, except a hide or show that is its next action: BFERF's patient transports (`KT_Start`)
+  queue the hide and injure the patient in the same call (**likely**).
 - `Game::AddToGroup(object, n)` puts the object into the player's unit group `n + 1`
   (keys 1..6): scripts count from 0 (**likely**: KH puts its overview desk in group 5 and
   its start text calls it group 6). Queued script commands retain the initiating player for camera and group changes.
@@ -3408,8 +3497,10 @@ the water network. The 64-unit grid retains `deck_height`, `shut_to_traffic`,
 - Each tile rasterizes the heightfield triangles it overlaps. A temporary
   16-unit `NavGrid` resolves the area grid, virtual objects and streets once
   for the whole build. The highest interpolated street deck replaces the
-  terrain in road cells, including over steep banks. This gives one surface
-  per column, so there is no separate route under a bridge. Outside cells
+  terrain in road cells, including over steep banks. Terrain with a person's
+  height (112 units) under the deck stays as a second layer ("Under bridges"),
+  with the area grid's type there (water under a bridge stays water, land counts
+  as road). Outside cells
   stay excluded even if a virtual object extends over them.
 - Detour IDs 1–3 are land, water and road. IDs 4–62 hold the first 59 distinct
   named types encountered in grid order. More types fail the build.
@@ -3482,9 +3573,13 @@ Facts to get from play observation of the original game (not to guess):
 
 ## Ladder and basket
 
-`cmd::PushLadder` pushes `Action::Type::Ladder` (`LadderOp`: BasketUp, BasketDown, EnterBasket, StopUseCannon, WaterOn, WaterOff, Install, Deinstall, MoveBucket). Per-vehicle state is `LadderState` (`World::ladder`, `src/sim/include/oe/sim/ladder.hpp`); timings are `SimSetup::ladder` (**likely**: 4 s install, 6 s basket, 2 s bucket). Rules:
+`cmd::PushLadder` pushes `Action::Type::Ladder` (`LadderOp`: BasketUp, BasketDown, EnterBasket, StopUseCannon, WaterOn, WaterOff, Install, Deinstall, MoveBucket). Per-vehicle state is `LadderState` (`World::ladder`, `src/sim/include/oe/sim/ladder.hpp`); timings are `SimSetup::ladder` (**likely**: 4 s install, 6 s basket, 2 s bucket; rule `ladder.turn_speed`, 0.6 rad/s). Rules:
 
 - An installed vehicle does not drive (Move, Fly, FollowPath, ReturnToBase fail) until Deinstall (needs basket down and empty).
+- Pack-up scripts order the vehicle BasketDown and Deinstall with somebody still in the basket (BFERF
+  `remove.script`). With a Deinstall queued on the vehicle, BasketDown lowers the basket if it is up,
+  then puts its person on the ground at the boarding point, so Deinstall succeeds. Without one the
+  person stays in the basket (**ours**).
 - For a DLK, the legacy move script gets `UnInstall` when the supports are out and
   `BasketDown` when the empty basket is raised. It queues lowering, retraction and driving
   in that order. OpenEmery refuses the move while the basket is occupied or moving, or
@@ -3493,10 +3588,19 @@ Facts to get from play observation of the original game (not to guess):
   retraction through the replicated object animation. An interruption restores the starting
   pose. Clip duration is visual. The action still takes `install_time`.
 - Install at a house needs the house within `install_reach`; in the open the target is the vehicle itself. The basket rises only at a house; it goes up and down in `basket_time`, a person in it follows its place (`Simulation::basket_position`).
-- `TARGET_DLK_BASKET_BASE` is the ground boarding point 150 units behind the tail
-  (**estimate**), even when the basket is up. `TARGET_DLK_BASKET` follows the basket.
-  BFERF asks for the former before it orders the basket down. Walking to the closest
-  side of the cab can leave the firefighter outside the 450-unit boarding range.
+- The folded ladder lies over the cab with its basket in front of the vehicle. `TARGET_DLK_BASKET_BASE`
+  is the ground boarding point under it (the place of the attached `basket` prototype; without the
+  parts, 40 units ahead of the front bumper, **estimate**), even when the basket is up.
+  `TARGET_DLK_BASKET` follows the basket. A person climbing out stands on the ground there, or at
+  the nearest passable place.
+- A turntable ladder with attached prototypes `l1` and `basket` (and `base`, what it turns about) moves
+  them. Its base turns at `ladder.turn_speed`: to the window before and while the basket is up there;
+  in the open to where the person in the basket aims (TurnBase, Extinguish, Cool), the sections staying
+  folded; otherwise back over the cab. The basket rises or lowers only once the ladder points at the
+  window; Install and Deinstall advance only with it over the cab; a person boards a lowered basket only
+  then; water from the basket waits until the ladder points within 0.1 rad of the target.
+- What clients draw is `LadderPose` (supports out, turn, elevation, extension, basket lift, axis and
+  foot), sent as ten `ladder:*` joint poses in the vehicle's `ChildStates::joints`.
 - A person in the basket has `Mover::vehicle` = the ladder (not a seat). It may only do cannon work (Extinguish/Cool in cannon reach, no walking), TurnBase (turns the ladder), BasketDown (climb out when the basket is down), EnterHouse (basket up at that house), or a scripted LinkPerson at a stationary raised basket.
   Mission 20 uses DriveAwayPerson at the installed window to attach the civilian.
   The civilian follows the basket down with the firefighter.

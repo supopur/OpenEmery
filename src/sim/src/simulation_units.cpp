@@ -401,7 +401,7 @@ std::optional<Vec3> Simulation::door_point(ObjectId object, model::DoorUse use, 
             out = {1, 0, 0};
         }
         Vec3 p = origin + rotate(r, d.position) + rotate(r, out) * gap;
-        p.z = ground_height(p.x, p.y);
+        p.z = ground_height_near({p.x, p.y, origin.z});
         const float dist = distance_sq_xy(p, from);
         if (!best || dist < best_d) {
             best = p;
@@ -453,7 +453,7 @@ Vec3 Simulation::approach_point(ObjectId object, Vec3 from, float gap) const {
         dir = len > 1 ? dir * (1 / len) : Vec3{1, 0, 0};
         p = centre + dir * (radius + gap);
     }
-    p.z = ground_height(p.x, p.y);
+    p.z = ground_height_near({p.x, p.y, centre.z});
     return p;
 }
 
@@ -464,7 +464,7 @@ Vec3 Simulation::vehicle_door(const Mover& v, Vec3 from, bool rear) const {
         }
         const Vec3 forward{std::cos(v.heading), std::sin(v.heading), 0};
         Vec3 back = world_.position(v.slot) - forward * (v.params.length * 0.5f + 50);
-        back.z = ground_height(back.x, back.y);
+        back.z = ground_height_near(back);
         return back;
     }
     if (auto p = door_point(v.id, model::DoorUse::Person, from)) {
@@ -473,7 +473,7 @@ Vec3 Simulation::vehicle_door(const Mover& v, Vec3 from, bool rear) const {
     // No door known: the right-hand side, the middle.
     const float h = v.heading;
     Vec3 door = world_.position(v.slot) + Vec3{std::sin(h), -std::cos(h), 0} * (v.params.width * 0.5f + 50);
-    door.z = ground_height(door.x, door.y);
+    door.z = ground_height_near(door);
     return door;
 }
 
@@ -594,6 +594,7 @@ void Simulation::remove_object(ObjectId id) {
     }
     std::erase_if(jumppads_, [id](const JumpPad& pad) { return pad.object == id; });
     if (Mover* m = world_.mover(id)) {
+        drop_carried(*m); // a removed carrier leaves its patient behind
         // A load is not part of its carrier: it stays where the carrier was, free again.
         const Vec3 at = world_.position(m->slot);
         const std::vector<ObjectId> loads = m->vehicle_like() ? m->carried_objects : std::vector<ObjectId>{};

@@ -212,12 +212,13 @@ struct SetPathOnFinishDeleteObject {
     bool delete_on_finish = false;
 };
 // These actions share a countdown but are distinct in script queries and callbacks.
-enum class WaitKind : std::uint8_t { Wait, Nop, DogDig, Scout };
+enum class WaitKind : std::uint8_t { Wait, Nop, DogDig, Scout, EmitParticles };
 struct Wait {
     ObjectId object;
     float seconds = 0;
     ActionInsert insert = ActionInsert::Append;
     WaitKind kind = WaitKind::Wait;
+    std::uint8_t effect = 0; // EmitParticles: the model::PlacedKind that rises while it works
 };
 // Turn on the spot (people) or in place (vehicles, for now) to face `target`.
 struct TurnTo {

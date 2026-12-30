@@ -677,6 +677,32 @@ TEST_CASE("simulation: scripted rotation completes between adjacent station bays
     CHECK(sim.world().mover(car)->heading == doctest::Approx(-1.5707963f));
 }
 
+TEST_CASE("simulation: a vehicle is straightened in its station bay between two others") {
+    SimSetup setup;
+    setup.vehicle_sizes["truck"] = {285, 119};
+    Simulation sim(test::flat_map(), setup);
+    // Neighbours 180 to either side, all facing along X; the middle one stands across the bay.
+    for (const float y : {-180.f, 180.f}) {
+        sim.execute(cmd::Spawn{ObjectKind::Vehicle, "truck", "", {0, y, 0}, 0, kNoPlayer});
+    }
+    const auto car = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "truck", "", {0, 0, 0}, 0.3f, kNoPlayer});
+    const bool fits = sim.world().exists(car);
+    REQUIRE(fits);
+    Vec3 aim{-8000, 0, 0};
+    float expected = 3.1415927f;
+    SUBCASE("to face the other way, past both neighbours") {}
+    SUBCASE("a turn that ends in the neighbours is given up") {
+        aim = {0, 8000, 0};
+        expected = 0.3f;
+        sim.execute(cmd::SetHeading{car, 0});
+    }
+    sim.execute(cmd::TurnTo{car, aim});
+    REQUIRE(run_until_idle(sim, car, 10));
+    const float heading = sim.world().mover(car)->heading;
+    CHECK(std::abs(std::remainder(heading - expected, 6.2831853f)) < (expected > 3 ? 0.05f : 0.5f));
+}
+
 TEST_CASE("simulation: a script command that replaces its own protected list appends instead") {
     Simulation sim(SimSetup{});
     const ObjectId engine = sim.world().next_id();

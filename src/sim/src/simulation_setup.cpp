@@ -140,10 +140,61 @@ float ground_height_of(const model::Heightfield& t, const NavGrid& grid, float x
     return *deck > terrain + kBridge || over_water ? *deck : terrain;
 }
 
+// How far under the terrain a height may be and still mean the ground under a bridge (rounding,
+// nav mesh voxels). Lower is a height nobody set, such as a script's 0 on a hill.
+constexpr float kBelowGround = 50;
+
+bool two_levels(const model::Heightfield& t, const NavGrid& grid, float x, float y) {
+    const auto deck = grid.deck_height(x, y);
+    return deck && t.width >= 2 && t.height >= 2 && t.spacing > 0 && *deck > terrain_of(t, x, y) + kUnderBridge;
+}
+
+float ground_height_near_of(const model::Heightfield& t, const NavGrid& grid, Vec3 at) {
+    if (two_levels(t, grid, at.x, at.y)) {
+        const float deck = *grid.deck_height(at.x, at.y), terrain = terrain_of(t, at.x, at.y);
+        if (at.z < deck - kUnderBridge && at.z >= terrain - kBelowGround) {
+            return terrain;
+        }
+    }
+    return ground_height_of(t, grid, at.x, at.y);
+}
+
 } // namespace
 
 float MapGeometry::ground_height(float x, float y) const {
     return ground_height_of(terrain, grid, x, y);
+}
+
+float MapGeometry::ground_height_near(Vec3 at) const {
+    return ground_height_near_of(terrain, grid, at);
+}
+
+bool MapGeometry::under_bridge_possible(float x, float y) const {
+    return two_levels(terrain, grid, x, y);
+}
+
+std::optional<Vec3> MapGeometry::ground_hit(Vec3 origin, Vec3 direction, float step, float far) const {
+    // The surface a ray at height `from` can meet at x, y: a deck it is above, else the terrain.
+    const auto surface = [&](Vec3 p, float from) {
+        if (two_levels(terrain, grid, p.x, p.y) && from < *grid.deck_height(p.x, p.y)) {
+            return terrain_of(terrain, p.x, p.y);
+        }
+        return ground_height(p.x, p.y);
+    };
+    Vec3 prev = origin;
+    for (float t = step; t < far; t += step) {
+        const Vec3 p = origin + direction * t;
+        if (p.z <= surface(p, prev.z)) {
+            Vec3 lo = prev, hi = p; // lo above the ground, hi below
+            for (int i = 0; i < 20; ++i) {
+                const Vec3 mid = (lo + hi) * 0.5f;
+                (mid.z <= surface(mid, prev.z) ? hi : lo) = mid;
+            }
+            return Vec3{hi.x, hi.y, surface(hi, prev.z)};
+        }
+        prev = p;
+    }
+    return std::nullopt;
 }
 
 Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulation(setup) {
@@ -568,6 +619,14 @@ MoverParams Simulation::vehicle_params(const std::string& prototype) const {
 
 float Simulation::ground_height(float x, float y) const {
     return ground_height_of(terrain_, grid_, x, y);
+}
+
+float Simulation::ground_height_near(Vec3 at) const {
+    return ground_height_near_of(terrain_, grid_, at);
+}
+
+bool Simulation::under_bridge_possible(float x, float y) const {
+    return two_levels(terrain_, grid_, x, y);
 }
 
 float Simulation::terrain_height(float x, float y) const {

@@ -299,6 +299,32 @@ TEST_CASE("simulation: shared vehicle orders reserve a line and close a diverted
     if (sim.world().config().empty()) CHECK(position_of(sim, last).y < -170);
 }
 
+TEST_CASE("simulation: a vehicle sent beside a street parks parallel to it") {
+    auto map = test::flat_map();
+    // Short pieces, as the maps draw them: the last one alone is no room for a lane change.
+    std::vector<Vec3> points;
+    for (float x = -2000; x <= 2000; x += 160) points.push_back({x, 0, 0});
+    test::add_street(map, points, 300);
+    const ObjectId car{7};
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, car.value, {-1600, -150, 0}));
+    float y = 0;
+    SUBCASE("in the lane") { y = -150; }
+    SUBCASE("at the kerb") { y = -260; }
+    SUBCASE("beside the road") { y = -340; }
+    SUBCASE("on the other side") { y = 200; }
+    Simulation sim(map, {});
+    sim.submit(cmd::SetOwner{car, PlayerId{1}});
+    sim.submit(cmd::MoveTo{car, {900, y, 0}});
+    sim.tick();
+    CHECK(run_until_idle(sim, car, 30));
+    CAPTURE(y);
+    CAPTURE(position_of(sim, car).x);
+    CAPTURE(position_of(sim, car).y);
+    CAPTURE(sim.world().mover(car)->heading);
+    CHECK(std::abs(std::sin(sim.world().mover(car)->heading)) < 0.09f); // within 5 degrees
+    CHECK(distance_xy(position_of(sim, car), {900, y, 0}) < 80);
+}
+
 TEST_CASE("simulation: a vehicle stuck just short of its goal gives up there") {
     Simulation sim(SimSetup{});
     sim.submit(cmd::Spawn{ObjectKind::Vehicle, "car.e4p", "car", {0, 0, 0}, 0, kNoPlayer});

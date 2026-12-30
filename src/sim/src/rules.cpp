@@ -420,6 +420,8 @@ const std::vector<Entry>& entries() {
                 "A ladder installs at a house at most this far.", 0.0f, 10000.0f),
         OE_RULE("ladder.basket_height", ladder.basket_height, "units",
                 "Height of the basket at a house.", 0.0f, 10000.0f),
+        OE_RULE("ladder.turn_speed", ladder.turn_speed, "rad/s",
+                "How fast a turntable ladder turns.", 0.01f, 100.0f),
         // response
         OE_RULE("response.siren_off_distance", response.siren_off_distance, "units",
                 "This near the destination the siren goes off.", 0.0f, 100000.0f),

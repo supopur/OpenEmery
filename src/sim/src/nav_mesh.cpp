@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <map>
 #include <vector>
 
@@ -173,11 +174,17 @@ struct PolygonBuckets {
     }
 };
 
+struct DeckCell {
+    int cell = 0;
+    float z = 0;
+    std::uint8_t under = 0; // what lies below, where people fit under it
+};
+
 struct TileInput {
     std::vector<PolygonBounds> bounds; // installed tile's polygon order, world XY
     PolygonBuckets buckets;            // of `bounds`
     std::array<std::uint8_t, kSide * kSide> terrain{}, open{};
-    std::vector<std::pair<int, float>> decks;
+    std::vector<DeckCell> decks;
     std::map<NavMesh::WalkRect, unsigned> obstacles;
     std::vector<std::size_t> meshes;
     std::vector<std::shared_ptr<const Override>> edits;
@@ -223,7 +230,7 @@ struct Builder {
             if (input.open[i]) {
                 input.terrain[i] = grid.type_of_cell(*cell);
                 if (auto deck = grid.deck_height(x, y)) {
-                    input.decks.emplace_back(i, *deck);
+                    input.decks.push_back({i, *deck, grid.under_type(*cell)});
                 }
             }
         }
@@ -343,10 +350,24 @@ bool Builder::build_tile(int tx, int ty, Tile& out) const {
             }
         }
     }
-    for (const auto& [i, deck] : input.decks) {
+    // A deck replaces what is in its column, but ground with a person's height under it stays:
+    // a second layer. `split` marks its cells, with a height between the two.
+    std::vector<std::pair<std::size_t, float>> split;
+    for (std::size_t d = 0; d < input.decks.size(); ++d) {
+        const auto& [i, deck, under] = input.decks[d];
         const auto top = static_cast<unsigned short>(std::clamp(
             std::ceil((deck - lo[1]) / kVertical), 1.f, static_cast<float>(RC_SPAN_MAX_HEIGHT)));
-        field.spans[i] = nullptr;
+        rcSpan* kept = nullptr;
+        for (rcSpan* span = field.spans[i]; span && static_cast<int>(span->smax) + kHeight < top;
+             span = span->next) {
+            kept = span;
+        }
+        if (kept) {
+            kept->next = nullptr;
+            split.emplace_back(d, lo[1] + static_cast<float>(top - kHeight / 2) * kVertical);
+        } else {
+            field.spans[i] = nullptr;
+        }
         if (!rcAddSpan(&ctx, field, i % kSide, i / kSide, static_cast<unsigned short>(top - 1), top,
                        RC_WALKABLE_AREA, kClimb)) {
             return false;
@@ -370,6 +391,12 @@ bool Builder::build_tile(int tx, int ty, Tile& out) const {
             rcMarkBoxArea(&ctx, centre(x, z, lo[1]).data(), centre(end - 1, z, hi[1]).data(), id, compact);
             x = end;
         }
+    }
+    for (const auto& [d, height] : split) {
+        const auto& deck = input.decks[d];
+        const int x = deck.cell % kSide, z = deck.cell / kSide;
+        const auto id = static_cast<unsigned char>(areas.encode[deck.under] | (ids[deck.cell] & kBlocked));
+        rcMarkBoxArea(&ctx, centre(x, z, lo[1]).data(), centre(x, z, height).data(), id, compact);
     }
     rcContourSet contours;
     if (!rcErodeWalkableArea(&ctx, kRadius, compact) ||
@@ -623,7 +650,7 @@ NavMesh NavMesh::build(const model::Map& map, const Options& options) {
         impl->areas.include(type);
     }
     for (std::uint32_t i = 0; i < grid.width() * grid.height(); ++i) {
-        if (!impl->areas.include(grid.type_of_cell(i))) {
+        if (!impl->areas.include(grid.type_of_cell(i)) || !impl->areas.include(grid.under_type(i))) {
             return {};
         }
     }
@@ -925,17 +952,20 @@ std::uint8_t NavMesh::area_at(float x, float y) const noexcept {
     if (!tile) {
         return NavGrid::kOutside;
     }
+    std::uint8_t found = NavGrid::kOutside;
+    float height = std::numeric_limits<float>::lowest(); // at a bridge the upper layer answers
     for (int i = 0; i < tile->header->polyCount; ++i) {
         const auto& poly = tile->polys[i];
         float verts[3 * DT_VERTS_PER_POLYGON];
         for (int j = 0; j < poly.vertCount; ++j) {
             dtVcopy(verts + 3 * j, tile->verts + 3 * poly.verts[j]);
         }
-        if (dtPointInPolygon(point.data(), verts, poly.vertCount)) {
-            return impl_->areas.decode[poly.getArea()];
+        if (verts[1] > height && dtPointInPolygon(point.data(), verts, poly.vertCount)) {
+            found = impl_->areas.decode[poly.getArea()];
+            height = verts[1];
         }
     }
-    return NavGrid::kOutside;
+    return found;
 }
 
 namespace {
@@ -950,12 +980,16 @@ Point search_box(float radius) {
     return to_recast({radius, -radius, 4'000'000});
 }
 
+constexpr float kSame = .01f; // squared distances this close are the same place (two layers)
+constexpr float kLayerBand = 96; // a polygon this far off a level belongs to another layer
+
 // Detour ranks by 3D distance. Placement uses horizontal distance even when
 // the caller supplies z=0 on a hillside or next to a bridge.
 struct Closest final : dtPolyQuery {
     const dtNavMeshQuery& query;
     Point point;
     float best;
+    float best_height = std::numeric_limits<float>::max(); // off `point`'s, among equals
     std::optional<Vec3> result;
 
     Closest(const dtNavMeshQuery& q, Point p, float radius) : query(q), point(p), best(radius * radius) {}
@@ -965,8 +999,10 @@ struct Closest final : dtPolyQuery {
             Point candidate;
             if (dtStatusSucceed(query.closestPointOnPoly(refs[i], point.data(), candidate.data(), nullptr))) {
                 const float d = dtVdist2DSqr(point.data(), candidate.data());
-                if (d <= best) {
+                const float height = std::abs(candidate[1] - point[1]);
+                if (d < best - kSame || (d <= best + kSame && height <= best_height)) {
                     best = d;
+                    best_height = height;
                     result = from_recast(candidate.data());
                 }
             }
@@ -1008,7 +1044,7 @@ int clip(const Outline& in, int n, Outline& out, Distance distance) {
 }
 } // namespace
 
-bool NavMesh::footprint_passable(MoverClass c, WalkRect r) const {
+bool NavMesh::footprint_passable(MoverClass c, WalkRect r, float level) const {
     const Vec3 centre{r.x, r.y, 0};
     const float radius = std::hypot(r.half_length, r.half_width);
     if (empty() || c >= MoverClass::Count || !valid_position(centre) || !std::isfinite(r.heading) ||
@@ -1027,10 +1063,16 @@ bool NavMesh::footprint_passable(MoverClass c, WalkRect r) const {
         }
         Outline a, b;
         int n = poly.vertCount;
+        float low = std::numeric_limits<float>::max(), high = std::numeric_limits<float>::lowest();
         for (int j = 0; j < n; ++j) {
             const auto p = from_recast(tile.verts + 3 * poly.verts[j]);
             const double x = double(p.x) - r.x, y = double(p.y) - r.y;
             a[j] = {co * x + si * y, co * y - si * x};
+            low = std::min(low, p.z);
+            high = std::max(high, p.z);
+        }
+        if (std::isfinite(level) && (low > level + kLayerBand || high < level - kLayerBand)) {
+            return;
         }
         // Most polygons near a vehicle lie beside it or wholly under it: only a side they
         // reach over needs cutting.
@@ -1114,13 +1156,13 @@ NavMeshScratch::~NavMeshScratch() = default;
 NavMeshScratch::NavMeshScratch(NavMeshScratch&&) noexcept = default;
 NavMeshScratch& NavMeshScratch::operator=(NavMeshScratch&&) noexcept = default;
 
-float NavMesh::speed(MoverClass c, float x, float y, NavMeshScratch& scratch) const {
+float NavMesh::speed(MoverClass c, float x, float y, NavMeshScratch& scratch, float z) const {
     if (empty() || c >= MoverClass::Count || !scratch.impl_->attach(impl_->mesh)) {
         return 0;
     }
     const auto index = static_cast<unsigned>(c);
     Point projected;
-    const auto ref = scratch.impl_->project({x, y, 0}, impl_->filters[index], projected);
+    const auto ref = scratch.impl_->project({x, y, z}, impl_->filters[index], projected);
     unsigned char area = 0;
     if (!ref || dtStatusFailed(impl_->mesh.getPolyArea(ref, &area))) {
         return 0;
@@ -1165,8 +1207,19 @@ bool NavMesh::line_passable(MoverClass c, Vec3 a, Vec3 b, NavMeshScratch& scratc
     Point start, end;
     const auto ref = s.project(a, filter, start);
     dtRaycastHit hit{};
-    return ref && s.project(b, filter, end) &&
-           dtStatusSucceed(s.query.raycast(ref, start.data(), end.data(), &filter, 0, &hit)) && hit.t >= 1;
+    hit.path = s.corridor;
+    hit.maxPath = kNodes;
+    const dtPolyRef last = ref ? s.project(b, filter, end) : dtPolyRef{0};
+    if (!last || dtStatusFailed(s.query.raycast(ref, start.data(), end.data(), &filter, 0, &hit)) ||
+        hit.t < 1) {
+        return false;
+    }
+    // The ray runs along the surface: under a bridge it does not reach a point on the deck.
+    Point there;
+    return !hit.pathCount || s.corridor[hit.pathCount - 1] == last ||
+           (dtStatusSucceed(s.query.closestPointOnPoly(s.corridor[hit.pathCount - 1], end.data(),
+                                                       there.data(), nullptr)) &&
+            std::abs(there[1] - end[1]) < kLayerBand);
 }
 
 bool NavMesh::find_path(MoverClass c, Vec3 from, Vec3 to, NavMeshScratch& scratch,

@@ -140,10 +140,14 @@ bool Simulation::plan_walk(Mover& m, Vec3 from, Vec3 target) {
     if (ok) {
         const bool on_ground = !swim && !m.house;
         m.route.push_back({from, 0, on_ground});
+        float level = from.z; // grid points carry no height: they stay on the walker's level
         for (std::size_t i = 0; i < walk_points_.size(); ++i) {
             Vec3 p = walk_points_[i];
             if (!m.house) {
-                p.z = swim ? world_.position(casualty).z : ground_height(p.x, p.y);
+                // Mesh points carry the height of their layer; the order's target its own.
+                if (use_grid) p.z = i + 1 == walk_points_.size() ? target.z : level;
+                p.z = swim ? world_.position(casualty).z : ground_height_near(p);
+                level = p.z;
             } else if (house_mesh && i + 1 == walk_points_.size()) {
                 if (const auto snapped = nav_mesh_.nearest_passable(cls, p, 60, *nav_scratch_)) {
                     p.z = snapped->z;
@@ -491,7 +495,7 @@ bool Simulation::walk(Mover& m, float factor) {
     }
     const std::size_t seg = std::min<std::size_t>(m.next, r.size() - 1) - 1;
     if (r[seg].ground) {
-        pos.z = ground_height(pos.x, pos.y);
+        pos.z = ground_height_near(pos);
     } else {
         const Vec3 a = r[seg].position, b = r[seg + 1].position;
         const float len = distance_xy(a, b);
@@ -544,7 +548,7 @@ void Simulation::cross_house(Mover& m, Action& a) {
     // entrance, put inside by a script far from it), they appear outside it at once.
     const auto leave_at_once = [&] {
         if (auto out = door_point(house, model::DoorUse::None, here, true)) {
-            out->z = ground_height(out->x, out->y);
+            out->z = ground_height_near({out->x, out->y, here.z});
             world_.set_position(m.slot, *out);
         }
         done();
@@ -577,7 +581,7 @@ void Simulation::cross_house(Mover& m, Action& a) {
                     const auto cls = m.params.mover_class;
                     if (nav_mesh_.empty()) {
                         if (!grid_.empty() && !grid_.passable(cls, spot.x, spot.y)) return false;
-                    } else if (nav_mesh_.speed(cls, spot.x, spot.y, *nav_scratch_) <= 0) {
+                    } else if (nav_mesh_.speed(cls, spot.x, spot.y, *nav_scratch_, spot.z) <= 0) {
                         return false;
                     }
                 }
@@ -593,7 +597,7 @@ void Simulation::cross_house(Mover& m, Action& a) {
                 return true;
             };
             const auto cross = [&](Vec3 spot) {
-                if (!entering) spot.z = ground_height(spot.x, spot.y);
+                if (!entering) spot.z = ground_height_near({spot.x, spot.y, here.z});
                 m.route = {{here}, {spot}};
                 m.next = 1;
                 a.phase = 1;

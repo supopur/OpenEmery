@@ -1496,6 +1496,17 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
                 }
             }
         }
+        std::optional<sim::LadderPose> ladder;
+        std::optional<sim::CranePose> boom;
+        if (children) {
+            ladder = sim::LadderPose::from(children->joints);
+            const auto before = ladder && earlier ? sim::LadderPose::from(earlier->joints) : std::nullopt;
+            if (before) ladder = sim::lerp(*before, *ladder, view.alpha);
+            boom = sim::CranePose::from(children->joints);
+            const auto was = boom && earlier ? sim::CranePose::from(earlier->joints) : std::nullopt;
+            if (was) boom = sim::lerp(*was, *boom, view.alpha);
+            if (boom && stream.gpu()) crane_cables_.draw(scene, *stream.gpu(), id.value, world, *boom);
+        }
         std::optional<Mat4> held_hand;
         for (const auto& part : placed[i].parts) {
             bool shown = part.burn_visible && (part.child < 0 || part.child_on);
@@ -1573,6 +1584,22 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
                     }
                 }
             }
+            if (boom && sim::crane_part(part.attachment)) {
+                local = Scene::crane_transform(*boom, part) * local;
+            }
+            if (ladder && Scene::ladder_part(part.attachment)) {
+                local = Scene::ladder_transform(*ladder, part.attachment) * local;
+                // The basket folds down as the ladder is set up; the cannon unfolds with it.
+                if (part.morph_assets && shown && seen_px > 0) {
+                    const auto& clips = part.model->mesh.morph_animations;
+                    const auto down = std::ranges::find_if(clips, [](const auto& clip) {
+                        return vfs::fold_case(clip.name) == "dlk_basket_down" && !clip.keys.empty();
+                    });
+                    if (down != clips.end()) {
+                        scene.morph_pose(renderer, *part.morph_assets, part.id, *part.model, *down, ladder->out);
+                    }
+                }
+            }
             if (shown && part.model && part.attachment == "cannon" && is_vehicle(id) &&
                 !(children && !children->joints.empty() && part.tracks)) {
                 local = fire_.pose_monitor(latest, id, world, local, part.model->render, frame_dt);
@@ -1644,6 +1671,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         }
     }
     loose_wheels_.end_frame();
+    crane_cables_.end_frame(scene);
     if (!roofs_.empty() && stream.gpu()) {
         roofs_.end_frame(renderer, *stream.gpu(), scene, stream);
     }

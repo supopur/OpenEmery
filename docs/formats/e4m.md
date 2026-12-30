@@ -234,7 +234,12 @@ before playing its equipped animation. Script switches still override these defa
 `Instantiate 0` alone
 does not mean hidden: it is the majority (base game: 3,157 `Children`, 713 `Wheels`, 323
 `Doors` and 118 `Superstructures` entries). The viewer follows this
-(`model::child_on_at_start`). A vehicle created during the game (a script's `CreateVehicle`,
+(`model::child_on_at_start`), except on vehicles. A vehicle placed by the map has all its children
+too, listed or not (**likely**): practically every vehicle child is `Instantiate 0`, the original
+editor lists all of them when the vehicle is placed (over 90 % of the placed vehicles with children in
+eight corpora), and the lists that miss some are mostly out of date (NY Submod's hold IDs its
+prototypes no longer have). A modder reports that a light mast and a parked ladder added to
+vehicles show in the original and were missing here (2026-12-30). A vehicle created during the game (a script's `CreateVehicle`,
 bought units) has no map list and starts with all its children on (**likely**, play observation,
 2026-12-19): AUBMP creates every vehicle by script, its ladder trucks' folded ladder is an
 `Instantiate 0` child (`Leiterpark`), and it switches off the ones it does not want. BFERF's

@@ -273,6 +273,8 @@ oe_add_tests(script
     script/test_legacy_host.cpp
     script/test_legacy_scripts_game_data.cpp
     script/test_unit_scripts_game_data.cpp
+    script/test_bferf_fire_service_game_data.cpp
+    script/test_bferf_kripo_game_data.cpp
     script/test_equipment_scripts_game_data.cpp
     script/test_siren_scripts_game_data.cpp
     script/test_freeplay_start_game_data.cpp
@@ -325,6 +327,7 @@ oe_add_tests(sim
     sim/test_navigation.cpp
     sim/test_runtime_map.cpp
     sim/test_nav_mesh.cpp
+    sim/test_under_bridges.cpp
     sim/test_simulation.cpp
     sim/test_vehicle_routes.cpp
     sim/test_traffic.cpp
@@ -373,6 +376,7 @@ oe_add_tests(ui
     ui/test_hud_vehicle_info.cpp
     ui/test_hud_purchase.cpp
     ui/test_ticker.cpp
+    ui/test_event_names.cpp
     ui/test_hud_game_data.cpp
     ui/test_supervisor.cpp
     ui/test_modern_kit.cpp
@@ -452,6 +456,7 @@ oe_add_tests(editor
     editor/test_modal.cpp
     editor/test_new_prototype.cpp
     editor/test_asset_folders.cpp
+    editor/test_pick_list.cpp
 )
 
 # The author tools. The shader one needs glslangValidator and spirv-cross and is skipped without.

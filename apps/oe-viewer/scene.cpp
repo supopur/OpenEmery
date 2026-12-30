@@ -193,6 +193,9 @@ void Scene::ray_register(std::uint32_t mesh, render::RenderMesh&& posed, const C
 std::vector<bool> children_left_off(const Prototype& p, model::MapObjectKind kind,
                                     const std::vector<std::uint32_t>& children) {
     std::vector<bool> off;
+    if (p.vehicle) {
+        return off; // all there (docs/formats/e4m.md "Object children")
+    }
     for (std::size_t i = 0; i < p.parts.size(); ++i) {
         const PrototypePart& part = p.parts[i];
         if (part.child >= 0 && !model::child_on_at_start(kind, children, static_cast<std::uint32_t>(part.child),
@@ -202,6 +205,45 @@ std::vector<bool> children_left_off(const Prototype& p, model::MapObjectKind kin
         }
     }
     return off;
+}
+
+bool Scene::ladder_part(std::string_view name) {
+    return name == "base" || name == "basket" || name == "cannon" ||
+           (name.size() == 2 && name[0] == 'l' && name[1] >= '1' && name[1] <= '4');
+}
+
+// In the vehicle's space, from rest: slides and tilts the sections, lifts the basket (which stays
+// level) and turns everything about the base.
+Mat4 Scene::ladder_transform(const sim::LadderPose& pose, std::string_view name) {
+    const Mat4 turn = render::translation(pose.axis) * render::affine(sim::rotation_z(pose.turn), {}) *
+                      render::translation(pose.axis * -1.0f);
+    if (name == "basket" || name == "cannon") {
+        return turn * render::translation(pose.lift);
+    }
+    if (name == "base") {
+        return turn;
+    }
+    // Four sections: the first stays, the last goes all the way out.
+    const float out = pose.extension * static_cast<float>(name[1] - '1') / 3.0f;
+    const float c = std::cos(pose.elevation), s = std::sin(pose.elevation);
+    Mat3 tilt;
+    tilt.m[0][0] = c;
+    tilt.m[0][2] = -s;
+    tilt.m[2][0] = s;
+    tilt.m[2][2] = c;
+    return turn * render::affine(tilt, pose.shoulder) *
+           render::translation(Vec3{out, 0, 0} - pose.shoulder);
+}
+
+Mat4 Scene::crane_transform(const sim::CranePose& pose, const Part& part) {
+    const Vec3 origin = render::transform_point(part.offset, {0, 0, 0});
+    float length = 0;
+    if (part.model) { // from the origin to the outer end, along the boom
+        const Aabb box = transform_bounds(part.model->render.bounds, part.offset);
+        const bool back = pose.rig.hook.x < pose.rig.foot.x;
+        length = back ? origin.x - box.min.x : box.max.x - origin.x;
+    }
+    return sim::crane_transform(pose, part.attachment, origin, length);
 }
 
 std::optional<render::InstanceSet::Id> Scene::place(GpuAssets& gpu, const Prototype& p, const Mat4& world,
@@ -245,7 +287,8 @@ std::optional<render::InstanceSet::Id> Scene::place(GpuAssets& gpu, const Protot
             placed.burn_visible = (part.burn_states & 1) != 0;
             placed.tracks = part.tracks;
             placed.door = part.door;
-            if (!part.model->mesh.morph_animations.empty() || part.attachment == "cannon") {
+            if (!part.model->mesh.morph_animations.empty() || part.attachment == "cannon" ||
+                ladder_part(part.attachment) || sim::crane_part(part.attachment)) {
                 placed.attachment = part.attachment;
             }
             if (!part.model->mesh.morph_animations.empty()) {
@@ -1416,6 +1459,7 @@ void MapStream::place_object(std::uint32_t index, const std::shared_ptr<const Pr
     const Prototype& p = *loaded;
     Placement& placement = placements_[index];
     const Object& obj = objects_[index];
+    if (spawn_key_.contains(obj.id)) return; // it has another prototype by now (spawn)
     const Mat4 world = render::affine(obj.rotation, obj.position);
     PlacedObject* mover = nullptr; // tracked, mover or not
     if (obj.tracked && p.status != Prototype::Status::NoModel) {
@@ -1749,6 +1793,20 @@ void MapStream::place_spawn(std::uint32_t id, const Prototype& p, Scene& scene) 
     const auto key = spawn_key_.find(id);
     if (key == spawn_key_.end()) {
         return; // dropped while its prototype loaded
+    }
+    if (const auto before = placed_index_.find(id); before != placed_index_.end()) {
+        // The map placed it and a script gave it another prototype: the old look goes for good.
+        PlacedObject& old = tracked_[before->second];
+        for (const auto& part : old.parts) {
+            if (part.morph_assets) {
+                scene.instances.set_mesh(part.id, gpu_->model(*part.model).mesh);
+                scene.release_pose(*renderer_, part.id);
+            }
+            scene.instances.set_transform(part.id, render::translation({0, 0, -1e7f}));
+        }
+        old = {};
+        free_spawns_.push_back(before->second);
+        placed_index_.erase(before);
     }
     std::size_t slot = tracked_.size();
     if (free_spawns_.empty()) {

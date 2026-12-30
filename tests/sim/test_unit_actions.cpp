@@ -86,7 +86,7 @@ std::vector<Action::Type> queue(const Simulation& sim, ObjectId id) {
 
 } // namespace
 
-TEST_CASE("unit actions: only the initial parking turn can swing through the adjacent bay") {
+TEST_CASE("unit actions: a parked vehicle turns past its neighbour but not into it") {
     Simulation sim(unit_setup());
     spawn(sim, ObjectKind::Vehicle, "rtw.e4p", "parked", {0, 150, 0});
     const ObjectId id = sim.world().next_id();
@@ -98,13 +98,19 @@ TEST_CASE("unit actions: only the initial parking turn can swing through the adj
         CHECK(std::cos(sim.world().mover(id)->heading) < -0.999f);
         sim.execute(cmd::TurnTo{id, {500, 0, 0}});
         REQUIRE(run_until_idle(sim, id, 4));
-        CHECK(std::cos(sim.world().mover(id)->heading) < 0);
+        CHECK(std::cos(sim.world().mover(id)->heading) > 0.999f); // it fits once turned
     }
-    SUBCASE("unused placement expires") {
+    SUBCASE("a turn that would end in the neighbour is given up") {
+        sim.tick();
+        sim.execute(cmd::TurnTo{id, {0, 500, 0}});
+        REQUIRE(run_until_idle(sim, id, 4));
+        CHECK(std::cos(sim.world().mover(id)->heading) > 0.5f);
+    }
+    SUBCASE("later, between its neighbours") {
         sim.tick();
         sim.execute(cmd::TurnTo{id, {-500, 0, 0}});
         REQUIRE(run_until_idle(sim, id, 4));
-        CHECK(std::cos(sim.world().mover(id)->heading) > 0);
+        CHECK(std::cos(sim.world().mover(id)->heading) < -0.999f);
     }
 }
 

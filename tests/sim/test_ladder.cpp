@@ -1,11 +1,14 @@
 // Turntable ladders in the simulation: setting up, the basket, the cannon, the bucket
 // (docs/sim.md, "Ladder and basket").
+#include "sim_test_maps.hpp"
+
 #include "oe/model/vehicle_type.hpp"
 #include "oe/sim/simulation.hpp"
 #include "oe/sim/vec.hpp"
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cmath>
 
 using namespace oe;
@@ -70,14 +73,14 @@ cmd::PushLadder push(ObjectId who, LadderOp op, ObjectId target = kNoObject,
     return c;
 }
 
-// A ladder at the origin, a house 1200 units off its side, a person near the ladder's tail.
+// A ladder at the origin, a house 1200 units off its side, a person in front of the ladder.
 struct Scene {
     Simulation sim;
     ObjectId dlk, house, person;
     Scene() : sim(setup()) {
         dlk = spawn(sim, ObjectKind::Vehicle, "dlk.e4p", {0, 0, 0});
         house = spawn(sim, ObjectKind::OpenHouse, "house.e4p", {0, 1500, 0});
-        person = spawn(sim, ObjectKind::Person, "", {-500, 0, 0});
+        person = spawn(sim, ObjectKind::Person, "", {500, 0, 0});
     }
     const LadderState& ls() const { return sim.world().ladder(dlk); }
     void install_at_house() {
@@ -189,8 +192,8 @@ TEST_CASE("ladder: a person enters the basket, rides up and enters the house") {
     REQUIRE(sc.sim.in_basket(sc.person));
     CHECK(sc.ls().basket_person == sc.person);
     CHECK(sc.sim.world().mover(sc.person)->vehicle == sc.dlk);
-    // At the base, behind the tail.
-    CHECK(pos(sc.sim, sc.person).x < -400);
+    // Under the folded basket, ahead of the front bumper.
+    CHECK(pos(sc.sim, sc.person).x > 400);
 
     sc.sim.execute(push(sc.dlk, LadderOp::BasketUp));
     run(sc.sim, 3);
@@ -217,7 +220,7 @@ TEST_CASE("ladder: out of the basket at the base, not while it is up") {
     sc.sim.execute(push(sc.dlk, LadderOp::BasketUp));
     run(sc.sim, 7);
     cmd::PushLadder out = push(sc.person, LadderOp::BasketDown);
-    out.point = {-1500, 0, 0};
+    out.point = {1500, 0, 0};
     sc.sim.execute(out);
     run(sc.sim, 1);
     CHECK(sc.sim.in_basket(sc.person)); // up: cannot get out
@@ -227,8 +230,30 @@ TEST_CASE("ladder: out of the basket at the base, not while it is up") {
     sc.sim.execute(out);
     run(sc.sim, 12);
     CHECK_FALSE(sc.sim.in_basket(sc.person));
-    CHECK(pos(sc.sim, sc.person).x < -1200);
+    CHECK(pos(sc.sim, sc.person).x > 1200);
     CHECK_FALSE(sc.ls().basket_person);
+}
+
+TEST_CASE("ladder: packing up with someone in the basket lets them out by the cab") {
+    for (const bool raised : {true, false}) {
+        CAPTURE(raised);
+        Scene sc;
+        sc.install_at_house();
+        sc.enter_basket();
+        if (raised) {
+            sc.sim.execute(push(sc.dlk, LadderOp::BasketUp));
+            run(sc.sim, 7);
+        }
+        REQUIRE(sc.sim.in_basket(sc.person));
+        sc.sim.execute(push(sc.dlk, LadderOp::BasketDown));
+        sc.sim.execute(push(sc.dlk, LadderOp::Deinstall, kNoObject, ActionInsert::Append));
+        run(sc.sim, 20);
+        CHECK_FALSE(sc.ls().installed);
+        CHECK_FALSE(sc.sim.in_basket(sc.person));
+        CHECK_FALSE(sc.sim.world().mover(sc.person)->vehicle);
+        CHECK(distance_xy(pos(sc.sim, sc.person), sc.sim.basket_base_position(sc.dlk)) < 50);
+        CHECK(pos(sc.sim, sc.person).z < 50);
+    }
 }
 
 TEST_CASE("ladder: entering waits for the ladder to be set up, and gives up") {
@@ -241,7 +266,7 @@ TEST_CASE("ladder: entering waits for the ladder to be set up, and gives up") {
     CHECK(sc.sim.in_basket(sc.person));
 
     // A second person finds the basket taken and gives up.
-    const ObjectId other = spawn(sc.sim, ObjectKind::Person, "", {-500, 200, 0});
+    const ObjectId other = spawn(sc.sim, ObjectKind::Person, "", {500, 200, 0});
     sc.sim.execute(push(other, LadderOp::EnterBasket, sc.dlk));
     run(sc.sim, 1);
     CHECK_FALSE(sc.sim.in_basket(other));
@@ -418,4 +443,62 @@ TEST_CASE("water supply: a staffed raised basket uses the pump and stops when dr
     CHECK(tank->litres == 0);
     CHECK(tank->flow == 0);
     CHECK_FALSE(sc.ls().cannon_in_use);
+}
+
+TEST_CASE("ladder: the ladder turns, rises and extends to the window, and back") {
+    SimSetup with_parts = setup();
+    auto& children = with_parts.units["dlk.e4p"].children;
+    children.push_back({"base", 1, {-250, 0, 120}});
+    children.push_back({"l1", 2, {-280, 0, 200}});
+    children.push_back({"basket", 3, {450, 0, 230}});
+    Simulation sim(test::flat_map(), with_parts);
+    const ObjectId dlk = spawn(sim, ObjectKind::Vehicle, "dlk.e4p", {0, 0, 0});
+    const ObjectId house = spawn(sim, ObjectKind::OpenHouse, "house.e4p", {0, 1500, 0});
+    const ObjectId person = spawn(sim, ObjectKind::Person, "", {500, 0, 0});
+    CHECK_FALSE(sim.ladder_pose(dlk)); // never set up: nothing to show
+    sim.execute(push(dlk, LadderOp::Install, house));
+    run(sim, 2);
+    REQUIRE(sim.ladder_pose(dlk));
+    CHECK(sim.ladder_pose(dlk)->out == doctest::Approx(0.5f).epsilon(0.05));
+    run(sim, 3);
+    sim.execute(push(person, LadderOp::EnterBasket, dlk));
+    run(sim, 1);
+    REQUIRE(sim.in_basket(person));
+    CHECK(pos(sim, person).x == doctest::Approx(450));
+    CHECK(pos(sim, person).z == doctest::Approx(230 - kBasketDrop));
+
+    sim.execute(push(dlk, LadderOp::BasketUp));
+    Vec3 last = pos(sim, person);
+    float jump = 0;
+    for (int i = 0; i < 20 * 15; ++i) {
+        sim.tick();
+        const Vec3 now = pos(sim, person);
+        jump = std::max({jump, distance_xy(now, last), std::abs(now.z - last.z)});
+        last = now;
+    }
+    CHECK(sim.world().ladder(dlk).basket_up);
+    CHECK(last.z == doctest::Approx(sim.ladder_rules().basket_height));
+    CHECK(jump < 40); // no leaps on the way
+    const auto up = *sim.ladder_pose(dlk);
+    CHECK(up.extension > 100);
+    CHECK(up.elevation > 0.3f);
+    CHECK(up.turn > 1);
+    // Drawn from the pose, the end of the ladder is at the basket.
+    const Vec3 rest{450 - up.shoulder.x + up.extension, 0, 230 - up.shoulder.z};
+    const float c = std::cos(up.elevation), s = std::sin(up.elevation);
+    CHECK(up.shoulder.x + rest.x * c - rest.z * s == doctest::Approx(450 + up.lift.x).epsilon(0.01));
+    CHECK(up.shoulder.z + rest.x * s + rest.z * c == doctest::Approx(230 + up.lift.z).epsilon(0.01));
+
+    Snapshot snap;
+    sim.write_snapshot(snap);
+    REQUIRE(snap.child_states.size() == 1);
+    const auto sent = LadderPose::from(snap.child_states.front().joints);
+    REQUIRE(sent);
+    CHECK(sent->turn == up.turn);
+    CHECK(sent->lift.z == up.lift.z);
+
+    sim.execute(push(dlk, LadderOp::BasketDown));
+    run(sim, 15);
+    CHECK(sim.ladder_pose(dlk)->turn == doctest::Approx(0));
+    CHECK(pos(sim, person).x == doctest::Approx(450));
 }

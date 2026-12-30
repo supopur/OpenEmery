@@ -20,6 +20,7 @@
 #include "oe/sim/arrest.hpp"
 #include "oe/sim/callouts.hpp"
 #include "oe/sim/commands.hpp"
+#include "oe/sim/crane.hpp"
 #include "oe/sim/effects.hpp"
 #include "oe/sim/fire.hpp"
 #include "oe/sim/freeplay.hpp"
@@ -323,6 +324,14 @@ struct MapGeometry {
     // Ground height at x, y: a bridge's deck (a street well above the terrain) if there is
     // one, else the terrain.
     float ground_height(float x, float y) const;
+    // The ground on the level of `at`: the terrain for a point under a bridge, else
+    // ground_height (docs/sim.md "Under bridges").
+    float ground_height_near(Vec3 at) const;
+    // Whether people fit under a bridge deck here (two levels of ground).
+    bool under_bridge_possible(float x, float y) const;
+    // Where a ray first meets the ground: a deck only from above, so a ray that passes under a
+    // bridge goes on to the terrain.
+    std::optional<Vec3> ground_hit(Vec3 origin, Vec3 direction, float step = 25, float far = 150000) const;
 };
 
 // Counted since the simulation started, for checking how well vehicles drive (docs/sim.md
@@ -723,6 +732,9 @@ class Simulation {
     // Ground height at x, y: a bridge's deck (a street well above the terrain) if there is
     // one, else the terrain.
     float ground_height(float x, float y) const;
+    // The ground on the level of `at`: the terrain for a point under a bridge (MapGeometry).
+    float ground_height_near(Vec3 at) const;
+    bool under_bridge_possible(float x, float y) const;
     // The terrain alone, without bridges.
     float terrain_height(float x, float y) const;
 
@@ -733,7 +745,11 @@ class Simulation {
     const model::UnitPrototype* unit(ObjectId id) const;
     bool recovery_crane(ObjectId id) const;
     bool crane_can_take(ObjectId crane, ObjectId load) const;
+    // In reach, and the spot free of vehicles, buildings and people.
     bool crane_can_drop(ObjectId crane, Vec3 point) const;
+    // The boom of a crane that has the parts for one, and its state while it is not folded.
+    std::optional<CraneRig> crane_rig(ObjectId id) const;
+    const CraneState* crane(ObjectId id) const;
     bool is_roadblock(ObjectId id) const noexcept;
     bool has_roadblock() const noexcept;
     std::optional<Vec3> jumppad_target(ObjectId house) const;
@@ -1031,6 +1047,9 @@ class Simulation {
     // Where the basket of a ladder is now: at its base, at the house it is installed at, or
     // between while it moves.
     Vec3 basket_position(ObjectId ladder) const;
+    LadderRig ladder_rig(ObjectId ladder) const;
+    // How its parts are; none for a vehicle that is no turntable ladder or was never set up.
+    std::optional<LadderPose> ladder_pose(ObjectId ladder) const;
 
   private:
     void apply(const CommandMessage& message);
@@ -1047,8 +1066,18 @@ class Simulation {
     bool start_ladder(Mover& m, Action& a);
     void ladder_step(Mover& m, Action& a);
     bool in_basket(const Mover& m) const;
+    // Turns the ladder towards `point` for the person in its basket; true once it points there.
+    bool aim_ladder(ObjectId ladder, Vec3 point);
+    // Where the basket's origin is in the vehicle's space, before the ladder's turn.
+    Vec3 basket_local(ObjectId ladder, const LadderRig& rig) const;
+    float house_turn(ObjectId ladder, const LadderRig& rig) const; // towards its window
+    Vec3 window_position(ObjectId ladder) const;
     // The person climbs out of the basket where it stands.
     void leave_basket(Mover& m);
+    // ...onto the ground, and where that is.
+    Vec3 step_out_of_basket(Mover& m);
+    // A Deinstall is queued on the ladder vehicle.
+    bool packing_up(const Mover& ladder) const;
     // A ladder whose action was dropped stops where it is (flags of a move in progress end).
     void settle_ladder(ObjectId id);
     // After movement: baskets carry their person, interrupted moves settle, cannon use is noted.
@@ -1078,6 +1107,7 @@ class Simulation {
     const char* change_effect(const cmd::ChangeEffect& c);
     const char* stop_effect(const cmd::StopEffect& c);
     bool effect_live(const PlacedScriptEffect& e) const;
+    void keep_work_dust(const Mover& m, Action& a);
     void forget_effects(ObjectId object);
     void write_effects(Snapshot& out) const;
     std::vector<PlacedScriptEffect> effects_; // sorted by id
@@ -1343,6 +1373,7 @@ class Simulation {
     void remove_made_path(std::uint32_t path);
     // Attached sounds follow their objects; ended ones go.
     void update_sounds();
+    void stop_attached_loops(ObjectId object); // when it is hidden
     std::vector<ScriptSound> sounds_;
     std::vector<TextMessage> messages_;
     std::uint32_t next_sound_id_ = 1;
@@ -1462,6 +1493,17 @@ class Simulation {
     std::vector<PumpWork> water_work_;
     bool water_pending_ = false;
     std::map<ObjectId, AerialState> aerials_;
+    std::map<ObjectId, CraneState> cranes_;
+    void update_cranes();
+    bool work_crane(Mover& m, const CraneRig& rig, Vec3 point, float height, bool lower);
+    void hook_load(Mover& m, ObjectId load, float top);
+    Vec3 crane_hook(const Mover& m, const CraneState& s) const;
+    void crane_noise(const Mover& m, const char* path, float seconds);
+    std::optional<std::pair<Vec3, Mat3>> crane_load_pose(const Mover& m) const;
+    bool crane_folded(ObjectId id) const;
+    void crane_lift_step(Mover& m, Action& a, const CraneRig& rig);
+    bool crane_drop_step(Mover& m, Action& a, const CraneRig& rig);
+    bool crane_spot_free(ObjectId load, Vec3 point) const;
     ObstacleSet aerial_obstacles_;
     bool aerial_order(const cmd::AerialOrder& c);
     void update_aerials();
@@ -1572,6 +1614,7 @@ class Simulation {
     void finish_action(Mover& m, bool success);
     bool plan_move(Mover& m, Vec3 target);
     ParkingSlot parking_slot(const Mover& m, const Action& move) const;
+    bool park_along(Mover& m, Vec3 target) const; // vehicle_route.cpp
     // A person walking to a point where another person stands, or is already walking to, stands
     // beside them: the nearest free spot around the point. None when the point is free or there
     // is no room near it (docs/sim.md, "People: the nav grid").
@@ -1842,6 +1885,7 @@ class Simulation {
     std::vector<TrafficObject> traffic_;
     // Vehicles and persons that commands made (not traffic), oldest first.
     std::vector<ObjectId> created_;
+    std::vector<ObjectId> reshaped_; // units of the map with another prototype than it gave them (ChangePrototype)
     std::unordered_set<std::string> requested_prototypes_; // load_prototype was asked
     std::uint64_t rng_ = 1;
     // Violence: sight lines of this scan interval (key: from << 32 | to), and the things a shot's

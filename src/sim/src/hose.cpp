@@ -345,8 +345,8 @@ void Simulation::measure_hose(Hose& hose, Vec3 start, Vec3 end, std::size_t from
 Vec3 Simulation::settle_hose(Vec3 was, Vec3 now) const {
     // It stays on the level it was: only a point that lay on the ground follows the ground, and
     // never up or down a step (a floor, a bridge).
-    const float ground = ground_height(now.x, now.y);
-    const bool on_ground = std::abs(was.z - ground_height(was.x, was.y)) < 5;
+    const float ground = ground_height_near({now.x, now.y, was.z});
+    const bool on_ground = std::abs(was.z - ground_height_near(was)) < 5;
     now.z = on_ground && std::abs(ground - was.z) < kGroundFollow ? ground : was.z;
     return now;
 }
@@ -497,7 +497,7 @@ bool Simulation::collide_hose(Hose& hose, Vec3 start, Vec3 end, std::size_t from
         std::size_t at = i;
         for (Vec3 c : corners) {
             c.z = lerp(a, b, std::min(1.0f, distance_xy(a, c) / whole)).z;
-            const float ground = ground_height(c.x, c.y);
+            const float ground = ground_height_near(c);
             if (std::abs(c.z - ground) < kGroundFollow) c.z = ground;
             insert_hose_point(hose, at, c);
             hose.segments[at].corner = true;
@@ -814,7 +814,7 @@ bool Simulation::hose_order(const cmd::HoseOrder& c) {
     const bool is_point = c.index >= 0 && index < h.path.size();
     const auto placed = [&] {
         Vec3 p = c.point;
-        if (c.flag) p.z = ground_height(p.x, p.y);
+        if (c.flag) p.z = ground_height_near(p);
         return p;
     };
     // A corner a script touches is a point like any other from now on.
@@ -937,7 +937,7 @@ bool Simulation::hose_order(const cmd::HoseOrder& c) {
         }
         if (h.path.size() + way.size() > kMaxHosePoints) return false;
         for (Vec3 p : way) {
-            p.z = ground_height(p.x, p.y);
+            p.z = ground_height_near({p.x, p.y, from.z});
             insert_hose_point(h, h.path.size(), p);
         }
         return changed();

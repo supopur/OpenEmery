@@ -326,3 +326,21 @@ TEST_CASE("sounds: an unplaced helper owns a loop without moving its source") {
     sim.tick();
     CHECK_FALSE(sim.find_sound(id));
 }
+
+TEST_CASE("sounds: hiding an object ends its attached loops only") {
+    Simulation sim(SimSetup{});
+    const auto alarm = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Object, "", "alarm", {}, 0, kNoPlayer});
+    const auto loop = play(sim, true, 1), once = play(sim, false, 5), other = play(sim, true, 1);
+    sim.execute(cmd::AttachSound{alarm, loop, true});
+    sim.execute(cmd::AttachSound{alarm, once, true});
+    sim.execute(cmd::SetHidden{alarm, true});
+    CHECK_FALSE(sim.find_sound(loop));
+    CHECK(sim.find_sound(once));
+    CHECK(sim.find_sound(other));
+    // A loop given to something already hidden plays: scripts use hidden helpers for that.
+    const auto helper = play(sim, true, 1);
+    sim.execute(cmd::AttachSound{alarm, helper, true});
+    sim.execute(cmd::SetHidden{alarm, true});
+    CHECK(sim.find_sound(helper));
+}

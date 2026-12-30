@@ -4,10 +4,12 @@
 #include "api/bridge.hpp"
 
 #include "legacy_api.hpp"
+#include "oe/model/fire.hpp"
 #include "oe/sim/mission_flags.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <string>
 
 namespace oe::legacy_api {
 namespace {
@@ -165,6 +167,23 @@ void GameObject::PushActionDogDig(ActionInsertMode mode, float seconds) {
         bridge::execute(sim::cmd::Wait{self, std::max(0.0f, seconds), bridge::insert_mode(mode),
                                       sim::cmd::WaitKind::DogDig});
     }
+}
+
+// **likely**: the owner works on for `seconds` in the animation it has, in a cloud of the named
+// emitter. BFERF spreads and sweeps absorbent with `cardust01`, the only one the known mods use.
+void GameObject::PushActionEmitParticles(ActionInsertMode mode, const char* emitter, float seconds) {
+    const sim::ObjectId self = bridge::as_object(*this);
+    if (!self || !std::isfinite(seconds)) return;
+    std::string name = emitter ? emitter : "";
+    std::ranges::transform(name, name.begin(), [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 32) : c; });
+    const auto has = [&](const char* part) { return name.find(part) != std::string::npos; };
+    const auto kind = has("smoke")                  ? model::PlacedKind::Smoke
+                      : has("steam")                ? model::PlacedKind::Steam
+                      : has("spark")                ? model::PlacedKind::Sparks
+                      : has("fire") || has("flame") ? model::PlacedKind::Flames
+                                                    : model::PlacedKind::Dust;
+    bridge::execute(sim::cmd::Wait{self, std::max(0.0f, seconds), bridge::insert_mode(mode),
+                                  sim::cmd::WaitKind::EmitParticles, static_cast<std::uint8_t>(kind)});
 }
 
 // --- Game --------------------------------------------------------------------------

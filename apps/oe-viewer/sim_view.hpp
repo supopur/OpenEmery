@@ -25,6 +25,7 @@
 // on the server. Their messages go to stderr.
 
 #include "combat_view.hpp"
+#include "crane_view.hpp"
 #include "debris_view.hpp"
 #include "wheel_view.hpp"
 #include "fire_debug.hpp"
@@ -453,6 +454,7 @@ class SimView {
     };
     std::unordered_map<std::uint32_t, Held> held_; // person id -> what its hand shows
     HoseView hose_view_;
+    CraneCables crane_cables_;
     bool hose_demo_ = false;
     bool fight_demo_ = false;
     std::string fight_cop_;

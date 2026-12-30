@@ -130,7 +130,7 @@ bool Simulation::footprint_free(const Mover& m, Vec3 position, float heading, co
     box.heading = heading;
     box.half_length = std::max(m.params.length, 100.0f) * 0.5f;
     box.half_width = std::max(m.params.width, 60.0f) * 0.5f + kMargin;
-    const float ground = ground_height(position.x, position.y);
+    const float ground = ground_height_near(position); // position.z says which side of a bridge
     box.z_min = ground + 30;
     box.z_max = ground + 150;
     // The boxes are far cheaper to ask than the ground.
@@ -142,7 +142,9 @@ bool Simulation::footprint_free(const Mover& m, Vec3 position, float heading, co
     }
     if (!nav_mesh_.empty()) {
         if (!nav_mesh_.footprint_passable(m.params.mover_class,
-                                         {box.x, box.y, box.half_length, box.half_width, heading})) {
+                                         {box.x, box.y, box.half_length, box.half_width, heading},
+                                           under_bridge_possible(box.x, box.y)
+                                               ? ground : std::numeric_limits<float>::quiet_NaN())) {
             return false;
         }
     } else if (!grid_.empty()) {
@@ -179,7 +181,9 @@ int Simulation::ground_points(const Mover& m, Vec3 position, float heading) cons
 bool Simulation::pose_free(const Mover& m, Vec3 position, float heading, const PlanView& view) const {
     static const std::vector<ObjectId> kNothing;
     const bool near_start = distance_xy(position, view.here) < std::max(m.params.length, 100.0f) * 0.75f;
-    if (!footprint_free(m, position, heading, view.standing, near_start ? view.touched : kNothing,
+    // Planned poses carry no height of their own: the vehicle's level.
+    if (!footprint_free(m, {position.x, position.y, view.here.z}, heading, view.standing,
+                        near_start ? view.touched : kNothing,
                         near_start && view.off_ground)) {
         return false;
     }
@@ -591,12 +595,14 @@ bool Simulation::search_way_out(Mover& m, PathPlan* plan, const PlanView& view, 
                         !grid_.terrain_passable(m.params.mover_class, p.x, p.y)) return -1.f;
                 }
             }
-            return footprint_free(m, position, heading, view.standing, {}, true) ? 1.f : -1.f;
+            return footprint_free(m, {position.x, position.y, view.here.z}, heading, view.standing, {}, true)
+                       ? 1.f
+                       : -1.f;
         };
         VehiclePlanResult result;
         if (!search_manoeuvre(m.params.mover_class, request, result, plan) || !result.reached) return false;
         m.route = {{view.here, 0, true}};
-        append_plan(m.route, view.here, request, result, [&](float x, float y) { return ground_height(x, y); });
+        append_plan(m.route, view.here, request, result, [&](float x, float y) { return ground_height_near({x, y, view.here.z}); });
         m.next = 1;
         return true;
     }
@@ -755,7 +761,7 @@ bool Simulation::search_recovery(Mover& m, PathPlan* plan, const PlanView& view,
         return false;
     }
     std::vector<Waypoint> route{{view.here, 0, true}};
-    append_plan(route, view.here, request, result, [&](float x, float y) { return ground_height(x, y); });
+    append_plan(route, view.here, request, result, [&](float x, float y) { return ground_height_near({x, y, view.here.z}); });
     if (!line_index.empty() && result.goal_segment + 1 < line_index.size()) {
         // Joined the line on its segment to point goal_segment + 1: on from that waypoint.
         next = line_index[result.goal_segment + 1];
@@ -1056,7 +1062,7 @@ std::optional<Vec3> Simulation::clear_road(Mover& m, PathPlan* plan, const PlanV
             route.assign(1, Waypoint{view.here});
         }
         route.back().half_width = 0;
-        append_plan(route, from_start ? view.here : line[in].at, request, result, [&](float x, float y) { return ground_height(x, y); });
+        append_plan(route, from_start ? view.here : line[in].at, request, result, [&](float x, float y) { return ground_height_near({x, y, view.here.z}); });
         // Back in the lane: the rest of the route from the segment the way round ends on.
         const std::size_t segment = line[std::min(out + (request.goal_line.size() > 1 ? result.goal_segment : 0), line.size() - 1)].segment;
         route.back().half_width = m.route[segment].half_width;
@@ -1175,7 +1181,7 @@ void Simulation::detour(Mover& m, Vec3 target, PathPlan* plan, const PlanView& v
     }
     m.route.back().half_width = 0;
     m.route.back().ground = true;
-    append_plan(m.route, keep ? request.start : view.here, request, result, [&](float x, float y) { return ground_height(x, y); });
+    append_plan(m.route, keep ? request.start : view.here, request, result, [&](float x, float y) { return ground_height_near({x, y, view.here.z}); });
     m.next = 1;
     note(std::string(result.reached ? "Found a way round: " : "Gets as near as it can: ") +
          std::to_string(result.points.size()) + " points, " + std::to_string(plan ? plan->explored_total : 0) + " poses tried.");

@@ -683,7 +683,7 @@ struct GameServer::Impl {
         auto& s = sim();
         Vec3 at = click.position;
         if (!click.scenery || !s.aerial(units.front()) || !std::isfinite(at.z)) {
-            at.z = s.ground_height(at.x, at.y);
+            at.z = s.ground_height_near(at);
         }
         auto target = click.target;
         if (click.scenery && target) {
@@ -694,7 +694,7 @@ struct GameServer::Impl {
             }
             target = sim::kNoObject;
             at = click.floor;
-            at.z = s.ground_height(at.x, at.y);
+            at.z = s.ground_height_near(at);
         }
         return script::choose_command(host, s, units, target, at, double_click, command);
     }
@@ -776,7 +776,7 @@ struct GameServer::Impl {
             const Vec3 ground = moving && moving->ground_vehicle() ? below : spots[i];
             Vec3 at = !own && !target ? ground : position;
             if (!scenery || !target || !s.aerial(unit) || !std::isfinite(at.z)) {
-                at.z = s.ground_height(at.x, at.y);
+                at.z = s.ground_height_near(at);
             }
             const auto on = own ? unit : target;
             if (name.empty()) {

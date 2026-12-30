@@ -5,6 +5,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cmath>
 
 using namespace oe;
@@ -384,4 +385,91 @@ TEST_CASE("towing: removing a carrier sets its load down, free again") {
     CHECK_FALSE(sim.world().mover(dozer)->loaded_on);
     CHECK(pos(sim, dozer).z == doctest::Approx(0));
     CHECK((sim.world().flags(sim.world().slot(dozer)) & kCommandable) != 0);
+}
+
+TEST_CASE("crane: the boom's parts move together") {
+    const CraneRig rig{{-74, 0, 0}, {-122, 0, 123}, {293, 0, 79}};
+    for (const Vec3 to : {Vec3{900, 0, 0}, Vec3{0, 700, 0}, Vec3{-1100, -400, 0}, Vec3{150, 100, 0}}) {
+        CranePose p = aim_crane(rig, to, 400);
+        CHECK(p.hook().z >= 399);
+        if (length_xy(to) > 300) CHECK(distance_xy(p.hook(), to) < 5);
+        p.drop = 200;
+        // Drawn: the hook where the pose has it, and the last section's end at the tip.
+        const auto at = [](const Mat4& m, Vec3 v) {
+            return Vec3{m.m[0][0] * v.x + m.m[0][1] * v.y + m.m[0][2] * v.z + m.m[0][3],
+                        m.m[1][0] * v.x + m.m[1][1] * v.y + m.m[1][2] * v.z + m.m[1][3],
+                        m.m[2][0] * v.x + m.m[2][1] * v.y + m.m[2][2] * v.z + m.m[2][3]};
+        };
+        const Vec3 hook = at(crane_transform(p, "hook"), rig.hook), tip = p.tip();
+        CHECK(distance_xy(hook, p.hook()) < 1);
+        CHECK(hook.z == doctest::Approx(p.hook().z));
+        const float reach = rig.hook.x - rig.foot.x;
+        for (const float length : {reach, 200.0f}) { // stretched when too short: its far end stays
+            const Vec3 end = at(crane_transform(p, "arm2", {rig.hook.x - length, 0, 123}, length), {293, 0, 123});
+            CHECK(distance_xy(end, tip) < 1);
+            CHECK(end.z == doctest::Approx(tip.z).epsilon(0.01));
+        }
+        const auto sent = CranePose::from(p.joints());
+        REQUIRE(sent);
+        CHECK(sent->rig == rig);
+        CHECK(sent->drop == p.drop);
+    }
+}
+
+TEST_CASE("crane: a boom reaches over, hooks on, swings the load and sets it down") {
+    SimSetup setup = tow_setup();
+    auto& parts = setup.units["crane.e4p"].children;
+    parts.push_back({"base", 1, {-74, 0, 169}});
+    parts.push_back({"arm", 2, {-122, 0, 123}});
+    parts.push_back({"hook", 3, {293, 0, 79}});
+    Simulation sim(setup);
+    const ObjectId crane = spawn(sim, ObjectKind::Vehicle, "crane.e4p", {}, PlayerId{1});
+    const ObjectId wreck = spawn(sim, ObjectKind::Vehicle, "wreck.e4p", {700, 200, 0});
+    sim.execute(order(crane, OrderKind::LiftWithCrane, wreck));
+    run(sim, 6);
+    REQUIRE(sim.crane(crane));
+    CHECK_FALSE(sim.world().mover(wreck)->loaded_on); // still on its way
+    Snapshot snap;
+    sim.write_snapshot(snap);
+    REQUIRE(snap.child_states.size() == 1);
+    CHECK(CranePose::from(snap.child_states.front().joints));
+
+    Vec3 last = pos(sim, wreck);
+    float jump = 0;
+    const auto until = [&](auto done) {
+        int ticks = 0;
+        for (; ticks < 20 * 60 && !done(); ++ticks) {
+            sim.tick();
+            const Vec3 now = pos(sim, wreck);
+            jump = std::max({jump, distance_xy(now, last), std::abs(now.z - last.z)});
+            last = now;
+        }
+        return static_cast<float>(ticks) * sim.dt();
+    };
+    const auto idle = [&] { return sim.world().mover(crane)->actions.empty(); };
+    CHECK(until(idle) < 40);
+    REQUIRE(sim.world().mover(wreck)->loaded_on == crane);
+    CHECK(pos(sim, wreck).z > 150);
+    CHECK(distance_xy(pos(sim, wreck), {700, 200, 0}) < 30); // it hangs where it was
+
+    // The outriggers stay down while it carries, and nobody may stand under the load.
+    const ObjectId ff = spawn(sim, ObjectKind::Person, "ff.e4p", {-500, 600, 0}, PlayerId{1});
+    CHECK_FALSE(sim.crane_can_drop(crane, {-500, 600, 0}));
+    sim.execute(order(crane, OrderKind::DropWithCrane, kNoObject, {-500, 600, 0}));
+    run(sim, 1);
+    CHECK(idle());
+    CHECK(sim.world().mover(wreck)->loaded_on == crane);
+    sim.execute(cmd::SetPosition{ff, {3000, 0, 0}});
+    sim.execute(order(crane, OrderKind::DropWithCrane, kNoObject, {-500, 600, 0}));
+    const float took = until(idle);
+    CHECK(took > 3);
+    CHECK(took < 60);
+    CHECK_FALSE(sim.world().mover(wreck)->loaded_on);
+    CHECK(distance_xy(pos(sim, wreck), {-500, 600, 0}) < 5);
+    CHECK(pos(sim, wreck).z == doctest::Approx(0).epsilon(0.1));
+    CHECK(jump < 40); // no leaps on the way
+    CHECK(sim.crane(crane));
+    until([&] { return !sim.crane(crane); }); // the boom folds itself away
+    CHECK_FALSE(sim.crane(crane));
+    CHECK(std::ranges::none_of(sim.sounds(), [](const ScriptSound& s) { return s.loop; }));
 }

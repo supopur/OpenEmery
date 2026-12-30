@@ -13,8 +13,8 @@ five increasing extensions, then searches around the load in 20-degree
 steps. OpenEmery approximates the fixed section with the stowed arm and
 hook positions when present, and uses the common 1500-unit reach estimate.
 The pickup query rejects a load more than 350 units above the truck.
-The simulation represents the hook's final height, 220 units above the
-truck, without animating the intervening arm movements.
+The boom then turns and extends over the load, hooks it on and lifts it
+([docs/sim.md](sim.md#crane)).
 
 The vector and coordinate forms of `CanBeDropped` check a crane destination.
 The object form checks space in front of a bulldozer. OpenEmery uses the

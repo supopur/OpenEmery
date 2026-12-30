@@ -10,6 +10,9 @@ not possible because the original's internals are unknown (fire maths, pathfindi
 we build something better that keeps what scripts and players observe, and each such
 feature can be switched between `legacy` and `enhanced` (D-026).
 
+Units go under bridges: an order clicked beneath one takes people and vehicles under it, not
+onto it (maintainer report, 2026-12-30; rules in [sim.md](../sim.md#under-bridges)).
+
 See also [compatibility checks](compatibility-checks.md) for a
 comparison with OpenEmery and checks still needed on 911.
 
@@ -123,6 +126,9 @@ rules below (default actions, the active command, right-click on the map), is in
   clicked target.
 
 ## Parking (Ctrl + right click)
+
+An ordinary drive order beside a street also ends parallel to the street, not at an angle
+(maintainer, 2026-12-30).
 
 Recollection from play (2026-12-17; **likely**, not confirmed): ordering a vehicle to
 park at a spot with a rotation, the parking script
@@ -253,6 +259,11 @@ Answered by play observation (2026-12-15) and how OpenEmery implements it
   takes the person down at 0.
 - **A fully treated casualty stays stable:** it no longer dies and waits to be carried off.
   The default medical gain is 10 per second. Injury drain continues during treatment.
+- **Treated patients stop losing health** (maintainer): once a patient has been treated, it
+  does not drain when left alone.
+- **Medics keep treating at full health** (maintainer): doctors and paramedics stay with the
+  patient until they get another order or it is picked up.
+- **An ambulance treating a patient is not selectable** (maintainer, BFERF).
 - **The dead are carried only to the hearse.** BFERF does this in its scripts (its lift
   command lets only the hearse crew, named `BSW`, or firefighters lift the dead), so the
   engine lets anyone lift the dead and leaves the rule to the scripts. The dead still
@@ -582,6 +593,13 @@ approach. Turning it off and slowing down near the destination is wanted for lat
 engine's `response.*` rules above already slows a responding vehicle there). Only the mod's
 siren is heard, no built-in one beside it. All of this is the mods' own scripts
 ([scripts-bferf.md](scripts-bferf.md) `Sirens.script`).
+
+## Turntable ladder basket
+
+Play observation from the maintainer (**confirmed**):
+
+- The firefighter boards the DLK basket at the front, by the cab.
+- In the open the ladder stays folded and only its base turns. It extends only at house windows.
 
 ## Station vehicles in KH and BFERF free play
 

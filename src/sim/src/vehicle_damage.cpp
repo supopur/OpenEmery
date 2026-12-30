@@ -131,12 +131,12 @@ Vec3 Simulation::spot_beside(const Mover& v) const {
         return !taken;
     };
     for (Vec3 p : spots) {
-        p.z = ground_height(p.x, p.y);
+        p.z = ground_height_near(p);
         if (open(p)) {
             return p;
         }
     }
-    return {spots[0].x, spots[0].y, ground_height(spots[0].x, spots[0].y)};
+    return {spots[0].x, spots[0].y, ground_height_near(spots[0])};
 }
 
 void Simulation::release_enclosed(ObjectId vehicle, Vec3 at) {

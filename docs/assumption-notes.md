@@ -54,7 +54,7 @@ call in execute_command.cpp and distinguish the position flag in units.cpp.
 
 ### include/oe/sim/ladder.hpp
 
-- [source](../src/sim/include/oe/sim/ladder.hpp) Turntable ladders (DLK), their rescue basket and cannon, and the other things a vehicle sets up or moves with a timed action: outriggers (install), a bucket, a water cannon (docs/sim.md, "Ladder and basket"). All numbers are placeholders (likely): the original's are unknown. State is per vehicle in World::ladder and changes only through cmd::PushLadder actions.
+- [source](../src/sim/include/oe/sim/ladder.hpp) Turntable ladders (DLK), their rescue basket and cannon, and the other things a vehicle sets up or moves with a timed action: outriggers (install), a bucket, a water cannon (docs/sim.md, "Ladder and basket"). All numbers are placeholders (likely): the original's are unknown. State is per vehicle in World::ladder and changes only through cmd::PushLadder actions. The turning speed, the boarding point without ladder parts and letting the person out when a Deinstall is queued behind BasketDown are ours.
 
 ### include/oe/sim/lights.hpp
 
@@ -283,7 +283,7 @@ call in execute_command.cpp and distinguish the position flag in units.cpp.
 
 ### src/api/objects.cpp
 
-- [source](../src/script/src/api/objects.cpp) likely: hidden objects are not found. AUBMP shows its crash cars one at a time and checks that the space around each is free of vehicles: the hidden ones must not count.
+- [source](../src/script/src/api/objects.cpp) likely: hidden vehicles and things are not found, hidden persons are. AUBMP shows its crash cars one at a time and checks that the space around each is free of vehicles: the hidden ones must not count. BFERF finds the hidden person holding a supply hose this way.
 
 ### src/api/open_houses.cpp
 
@@ -346,7 +346,7 @@ call in execute_command.cpp and distinguish the position flag in units.cpp.
 
 ### src/api/strings.cpp
 
-- [source](../src/script/src/api/strings.cpp) `StrCompare` — Likely strcmp: scripts compare the result with 0.
+- [source](../src/script/src/api/strings.cpp) `StrCompare` — Likely strcmp: scripts compare the result with 0. Two `mod:` paths compare without case.
 - [source](../src/script/src/api/strings.cpp) `StrFind` — Likely strstr: scripts test the result against NULL.
 
 ### src/api/system.cpp

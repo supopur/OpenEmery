@@ -404,7 +404,7 @@ void Simulation::set_on_ground(Mover& m, Vec3 pos, float heading, float road_z, 
         if (on_road) {
             return std::max(terrain_height(x, y), road_z + road_slope * along);
         }
-        return ground_height(x, y);
+        return ground_height_near({x, y, pos.z});
     };
     const float front = surface(hl, 0), back = surface(-hl, 0), left = surface(0, hw), right = surface(0, -hw);
     pos.z = std::max(surface(0, 0), (front + back + left + right) * 0.25f); // on a crest: not into it

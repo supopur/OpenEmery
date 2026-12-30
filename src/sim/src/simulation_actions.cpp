@@ -758,7 +758,7 @@ bool Simulation::start_action(Mover& m, Action& a) {
             }
         }
         door = stand;
-        door.z = ground_height(door.x, door.y);
+        door.z = ground_height_near({door.x, door.y, world_.position(v->slot).z});
         swing_door(*v, door, uses_rear_door(m));
         const ObjectId vehicle = m.vehicle;
         a.other = vehicle; // EActionLeaveCar still needs the source after the person is outside.

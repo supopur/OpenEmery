@@ -202,7 +202,8 @@ bool Simulation::crane_can_drop(ObjectId crane, Vec3 point) const {
     const auto* carrier = world_.mover(crane);
     return carrier && recovery_crane(crane) && !carrier->carried_objects.empty() &&
            !world_.ladder(crane).busy && !fire_.destroyed(crane) && std::isfinite(point.z) &&
-           distance_xy(world_.position(carrier->slot), point) <= kCraneReach;
+           distance_xy(world_.position(carrier->slot), point) <= kCraneReach &&
+           crane_spot_free(carrier->carried_objects.front(), point);
 }
 
 bool Simulation::is_transporter(ObjectId id) const {
@@ -246,14 +247,21 @@ void Simulation::detach_load(Mover& carrier, ObjectId load, Vec3 spot) {
         return;
     }
     // A landing stage supplies the boat's waterline. The ground below is the riverbed.
-    if (vehicle_type(carrier.id) != model::vehicle_type::kBoatTrailer) spot.z = ground_height(spot.x, spot.y);
+    if (vehicle_type(carrier.id) != model::vehicle_type::kBoatTrailer)
+        spot.z = ground_height_near({spot.x, spot.y, world_.position(carrier.slot).z});
     world_.set_position(ls, spot);
-    world_.set_rotation(ls, world_.rotation(carrier.slot));
+    float heading = carrier.heading;
+    if (const CraneState* boom = crane(carrier.id); boom && boom->load == load) {
+        heading = wrap_angle(carrier.heading + boom->pose.turn + boom->load_heading); // as it hung
+        world_.set_rotation(ls, rotation_z(heading));
+    } else {
+        world_.set_rotation(ls, world_.rotation(carrier.slot));
+    }
     move_walk_obstacle(load);
     fire_.relocate(world_, load);
     if (Mover* lm = world_.mover(load)) {
         lm->loaded_on = kNoObject;
-        lm->heading = carrier.heading;
+        lm->heading = heading;
         // **likely**: a vehicle that was put on a flatbed was made unusable by the script; it
         // is usable again when it rolls off.
         if (lm->vehicle_like() && is_transporter(carrier.id)) {
@@ -308,7 +316,7 @@ void Simulation::follow_tow() {
             } else {
                 const float gap = std::max(world_.radius_xy(ts), 0.0f) + kPullGap;
                 Vec3 spot = at - dir * gap;
-                spot.z = m.house ? world_.position(ts).z : ground_height(spot.x, spot.y);
+                spot.z = m.house ? world_.position(ts).z : ground_height_near({spot.x, spot.y, at.z});
                 const auto rotation = rotation_z(m.heading);
                 if (world_.position(ts) != spot || world_.rotation(ts) != rotation) {
                     world_.set_position(ts, spot);
@@ -350,14 +358,15 @@ void Simulation::follow_tow() {
         }
         if (m.vehicle_like() && !m.carried_objects.empty()) {
             const float lift = recovery_crane(m.id) ? kCraneLift : kFlatbedLift;
+            const auto hanging = crane_load_pose(m); // on the hook of a crane with a boom
             for (auto it = m.carried_objects.begin(); it != m.carried_objects.end();) {
                 const std::uint32_t ls = world_.slot(*it);
                 if (ls == World::kNoSlot) {
                     it = m.carried_objects.erase(it);
                     continue;
                 }
-                const Vec3 spot = at + Vec3{0, 0, lift};
-                const auto rotation = world_.rotation(m.slot);
+                const Vec3 spot = hanging ? hanging->first : at + Vec3{0, 0, lift};
+                const auto rotation = hanging ? hanging->second : world_.rotation(m.slot);
                 if (world_.position(ls) != spot || world_.rotation(ls) != rotation) {
                     world_.set_position(ls, spot);
                     world_.set_rotation(ls, rotation);
@@ -365,7 +374,7 @@ void Simulation::follow_tow() {
                     fire_.relocate(world_, *it);
                 }
                 if (Mover* l = world_.mover(*it)) {
-                    l->heading = m.heading;
+                    l->heading = hanging ? heading_of(rotation) : m.heading;
                 } else {
                     moving_scenery.emplace_back(*it, m.id);
                 }
@@ -788,7 +797,7 @@ void Simulation::order_step(Mover& m, Action& a) {
         Vec3 spot = pos + dir * kDropGap;
         for (const ObjectId id : m.carried_objects) {
             if (const std::uint32_t os = world_.slot(id); os != World::kNoSlot) {
-                spot.z = ground_height(spot.x, spot.y);
+                spot.z = ground_height_near({spot.x, spot.y, pos.z});
                 world_.set_position(os, spot);
                 world_.set_flags(os, world_.flags(os) & ~kHidden);
                 set_in_pathfinder(id, true);
@@ -815,6 +824,14 @@ void Simulation::order_step(Mover& m, Action& a) {
     case OrderKind::LiftWithCrane: {
         // A vehicle that is not a transporter put on one (a dozer on its trailer, a boat's trailer
         // loads the boat) is the load; otherwise the caller takes the target.
+        if (kind == OrderKind::LiftWithCrane && a.phase > 1) { // the boom is at work
+            if (const auto rig = crane_rig(m.id)) {
+                crane_lift_step(m, a, *rig);
+            } else {
+                finish_action(m, false);
+            }
+            break;
+        }
         const bool caller_is_load = kind == OrderKind::LoadUp && m.vehicle_like() && is_transporter(a.other) &&
                                     !is_transporter(m.id);
         Mover* carrier = caller_is_load ? world_.mover(a.other) : &m;
@@ -842,6 +859,12 @@ void Simulation::order_step(Mover& m, Action& a) {
             apply(CommandMessage{kSystemPlayer, install});
             break;
         }
+        if (kind == OrderKind::LiftWithCrane) {
+            if (const auto rig = crane_rig(m.id)) {
+                crane_lift_step(m, a, *rig);
+                break;
+            }
+        }
         if (!attach_load(*carrier, load)) {
             finish_action(m, false);
             break;
@@ -862,9 +885,16 @@ void Simulation::order_step(Mover& m, Action& a) {
                 break;
             }
         }
-        if (at_point && !crane_can_drop(m.id, a.target)) {
-            finish_action(m, false);
-            break;
+        if (at_point) {
+            const CraneState* boom = crane(m.id);
+            const auto rig = boom && boom->load ? crane_rig(m.id) : std::nullopt;
+            if (rig) {
+                if (!crane_drop_step(m, a, *rig)) break;
+                crane_noise(m, kCraneSetDown, 1);
+            } else if (!crane_can_drop(m.id, a.target)) {
+                finish_action(m, false);
+                break;
+            }
         }
         const Vec3 dir{std::cos(m.heading), std::sin(m.heading), 0};
         const float mine = world_.radius_xy(m.slot) > 0 ? world_.radius_xy(m.slot) : kDefaultHalfLength;

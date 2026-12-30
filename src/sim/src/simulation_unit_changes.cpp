@@ -74,6 +74,17 @@ bool Simulation::apply_unit_changes(const CommandMessage& msg) {
                     Mover* p = world_.mover(c.person);
                     if (v && p && p->vehicle == c.vehicle && std::erase(v->transports, c.person) > 0) {
                         p->vehicle = kNoObject;
+                        // Taken off a team's stretcher too, so that it can be lifted at once.
+                        if (PersonState* st = persons_.find(c.person); st && st->carried_by) {
+                            if (PersonState* team = persons_.find(st->carried_by); team && team->carrying == c.person) {
+                                team->carrying = kNoObject;
+                            }
+                            if (Mover* cm = world_.mover(st->carried_by); cm && cm->linked == c.person) {
+                                cm->linked = kNoObject;
+                            }
+                            st->carried_by = kNoObject;
+                            world_.set_flags(p->slot, world_.flags(p->slot) & ~kCarried);
+                        }
                         world_.set_flags(p->slot, world_.flags(p->slot) & ~(kHidden | kInVehicle | kUnplaced));
                         events_.push_back(event::LeftVehicle{p->id, c.vehicle});
                     }
@@ -142,6 +153,10 @@ bool Simulation::apply_unit_changes(const CommandMessage& msg) {
                     world_.set_prototype(s, c.prototype);
                     world_.set_model(s, {});
                     adopt_prototype(c.object, c.prototype);
+                    if (world_.mover(c.object) && !created_by_command(c.object) &&
+                        std::ranges::find(reshaped_, c.object) == reshaped_.end()) {
+                        reshaped_.push_back(c.object);
+                    }
                     refresh_handling(c.object);
                     std::erase_if(dents_, [&](const VehicleDents& d) { return d.id == c.object; }); // another body
                     release_vehicle_body(c.object);

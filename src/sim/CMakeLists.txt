@@ -49,6 +49,7 @@ add_library(oe_sim
   src/orders.cpp
   src/pursuit.cpp
   src/ladder.cpp
+  src/crane.cpp
   src/violence.cpp
   src/struggle.cpp
   src/sustained.cpp

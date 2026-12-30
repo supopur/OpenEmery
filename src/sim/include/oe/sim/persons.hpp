@@ -4,7 +4,8 @@
 // A person has health. Damage (fire, shots, scripts) takes health; at 0 the person is
 // injured: it lies down and its life drains (InjuredLifeDrain per second).
 // Contamination damages standing people. Treatment adds MedicalLifeGain per second
-// instead; once life is full again the person is stable and drains no more. At zero life
+// instead; once life is full again the person is stable and drains no more. A patient a
+// treatment has helped is tended: it drains no more when the treatment stops. At zero life
 // the casualty enters coma, then dies when the revival reserve runs out.
 //
 // The state lives here, sorted by id; the Simulation changes it for commands and runs
@@ -116,6 +117,7 @@ struct PersonState {
     bool classified = false; // triage done (a treatment started, or a script said so)
     bool gangster_symbol_disabled = false; // no gangster marker over the person (scripts set it)
     bool stable = false;     // treated until life was full: drains no more
+    bool tended = false;     // a real treatment helped since the injury: no drain while unattended
     float dying = 0;         // remaining life reserve at or below zero; 0 otherwise
     bool keep_alive = false; // the current treatment only holds life (PushActionHeal's flag)
     bool paramedic_team = false, rescue_dog = false; // from the prototype
