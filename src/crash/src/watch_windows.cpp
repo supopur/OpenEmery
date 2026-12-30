@@ -48,6 +48,12 @@ void walk(HANDLE process, Record& r) {
         const auto i = r.frame_count++;
         const DWORD64 address = frame.AddrPC.Offset;
         r.addresses[i] = address;
+        alignas(SYMBOL_INFO) char room[sizeof(SYMBOL_INFO) + 256] = {};
+        auto* symbol = reinterpret_cast<SYMBOL_INFO*>(room);
+        symbol->SizeOfStruct = sizeof(SYMBOL_INFO);
+        symbol->MaxNameLen = 256;
+        // First: it loads the module's symbols, and only then is their type known.
+        const bool named = SymFromAddr(process, address, nullptr, symbol) != FALSE;
         IMAGEHLP_MODULE64 module{};
         module.SizeOfStruct = sizeof module;
         if (!SymGetModuleInfo64(process, address, &module)) {
@@ -57,14 +63,8 @@ void walk(HANDLE process, Record& r) {
         put(r.frames[i].module, path.substr(path.find_last_of("\\/") + 1));
         r.frames[i].offset = address - module.BaseOfImage;
         // Without its symbols, the nearest exported name would point to the wrong function.
-        if (module.SymType == SymPdb) {
-            alignas(SYMBOL_INFO) char room[sizeof(SYMBOL_INFO) + 256] = {};
-            auto* symbol = reinterpret_cast<SYMBOL_INFO*>(room);
-            symbol->SizeOfStruct = sizeof(SYMBOL_INFO);
-            symbol->MaxNameLen = 256;
-            if (SymFromAddr(process, address, nullptr, symbol)) {
-                put(r.frames[i].symbol, symbol->Name);
-            }
+        if (named && module.SymType == SymPdb) {
+            put(r.frames[i].symbol, symbol->Name);
         }
     }
     SymCleanup(process);
@@ -142,7 +142,9 @@ void add_system_facts(Report& report) {
                  RRF_RT_REG_SZ, nullptr, cpu, &size);
     SYSTEM_INFO info{};
     GetSystemInfo(&info);
-    report.facts.emplace_back("Processor", utf8(cpu) + ", " + std::to_string(info.dwNumberOfProcessors) + " threads");
+    std::string processor = utf8(cpu);
+    processor.erase(processor.find_last_not_of(' ') + 1); // AMD fills the name up with spaces
+    report.facts.emplace_back("Processor", processor + ", " + std::to_string(info.dwNumberOfProcessors) + " threads");
     MEMORYSTATUSEX memory{};
     memory.dwLength = sizeof memory;
     GlobalMemoryStatusEx(&memory);

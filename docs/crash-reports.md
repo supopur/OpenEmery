@@ -107,6 +107,9 @@ memory of the program and may contain names and paths, so it never leaves the co
 - A new thread that runs scripts or deep recursion: `crash::prepare_thread()` first, or a stack overflow
   on it is not caught on macOS and Linux.
 - What runs inside the signal handler must not allocate or lock (`capture_posix.cpp`).
+- Windows: an exception nobody caught on a `std::thread` ends in `abort()`, and `set_terminate` holds for one thread
+  only, so the handler of `abort()` asks for the exception (`describe_abort`).
+- The paths given to `oe-bugsquasher` are UTF-8, which on Windows needs the manifest ([architecture](architecture.md)).
 
 ## Symbols
 
@@ -142,8 +145,9 @@ OE_CRASH_TEST=memory ./build/check/apps/oe-game/oe-game
 That skips the real window, so also look at one after changing `soft_window.cpp`. `oe-game --screenshot out.png --page script-errors "<game>"`
 draws the page of script errors with two made-up ones, `--page bug-picture` the bug report with a made-up picture, `--page pause` the Esc menu. Tests: `oe_tests_crash`.
 
-State on 2026-12-29: all five kinds, a normal end, the game and the editor were checked on macOS. **The Windows
-and Linux code has not been compiled or run yet.**
+State on 2026-12-30: all five kinds, a normal end, the game and the editor were checked on macOS and, in Release,
+on Windows 11, there also with a folder named in Czech, Send to a local server and Restart. Not checked on Windows:
+sending over HTTPS to the real server, and the bug report's page. **The Linux code has not been compiled or run yet.**
 
 ## Limits
 

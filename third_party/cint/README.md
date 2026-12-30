@@ -231,6 +231,10 @@ OpenEmery may change CINT wherever it helps (maintainer's decision); list the ch
   empty search. See the empty arrays and skipped loops test in
   `tests/script/test_legacy_host.cpp`.
 
+- **Place of an error** (`src/error.cxx`). `G__printlinenum` writes
+  ` FILE:<name> LINE:<n>` on Windows too, not Visual Studio's ` <name>(<n>)`:
+  `LegacyScriptHost` reads the script and line from it.
+
 - **Conditional locals in loops** (`src/error.cxx`). While generating loop
   bytecode CINT visits branches that the current iteration skips. If a
   name cannot be resolved there, abandon bytecode generation and continue

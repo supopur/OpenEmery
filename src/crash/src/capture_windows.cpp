@@ -129,10 +129,27 @@ LONG WINAPI on_exception(EXCEPTION_POINTERS* pointers) {
     return EXCEPTION_EXECUTE_HANDLER;
 }
 
+// An exception nobody caught on a thread of std::thread ends in abort(), not in on_exception().
+// set_terminate() holds for one thread only here, so abort() asks what is being thrown.
+void describe_abort() {
+    Record& r = *g_record;
+    put(r.detail, "abort()");
+    r.reason = static_cast<std::uint32_t>(Reason::Abort);
+    try {
+        if (const auto thrown = std::current_exception()) {
+            r.reason = static_cast<std::uint32_t>(Reason::Exception);
+            put(r.detail, "Unhandled exception: an exception of unknown type");
+            std::rethrow_exception(thrown);
+        }
+    } catch (const std::exception& e) {
+        std::snprintf(r.detail, sizeof r.detail, "Unhandled exception: %s", e.what());
+    } catch (...) {
+    }
+}
+
 // abort(), and with it std::terminate, failed assertions and calls of pure virtual functions.
 void on_abort(int) {
-    put(g_record->detail, "abort()");
-    g_record->reason = static_cast<std::uint32_t>(Reason::Abort);
+    describe_abort();
     CONTEXT context{};
     RtlCaptureContext(&context);
     EXCEPTION_RECORD record{};

@@ -5,6 +5,7 @@
 #include <doctest/doctest.h>
 
 #include <filesystem>
+#include <string_view>
 
 using namespace oe;
 
@@ -17,9 +18,12 @@ TEST_CASE("sending: a crash as the server's message") {
     report.frames = {{0x10, "game", 7, "f()"}, {0x20, "", 0, ""}};
     const auto [kind, body] = crash::message(report, "ab");
     CHECK(kind == "crash");
-    CHECK(body.starts_with(R"({"version":"0.1.4","commit":"0123456789","player":"ab","mod":"A \"mod\"\\","map":"m?",)"
-                           R"("system":"Linux; 8 GB","reason":"It divided by zero: SIGFPE",)"
-                           R"x("stack":[{"module":"game","function":"f()","offset":7},{"offset":32}],"details":")x"));
+    // Not inside CHECK: MSVC cannot turn a raw string with \" into the macro's text.
+    constexpr std::string_view kStart =
+        R"({"version":"0.1.4","commit":"0123456789","player":"ab","mod":"A \"mod\"\\","map":"m?",)"
+        R"("system":"Linux; 8 GB","reason":"It divided by zero: SIGFPE",)"
+        R"x("stack":[{"module":"game","function":"f()","offset":7},{"offset":32}],"details":")x";
+    CHECK(body.starts_with(kStart));
     CHECK(body.find('\n') == body.npos);
     CHECK(body.ends_with("\"}"));
     report.log.assign(5000, std::string(400, '"'));

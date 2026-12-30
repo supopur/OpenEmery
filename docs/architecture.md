@@ -90,6 +90,9 @@ The original is a Windows game, and mods rely on Windows behavior:
 ## Text and encodings
 
 - Engine-internal strings: UTF-8 (`std::string`, `std::string_view`).
+- `argv` and `getenv` are UTF-8 on Windows too: `cmake/Utf8.manifest` sets the process's code page (Windows 10
+  1903 or newer). A new program needs a line in the root `CMakeLists.txt` for it, or a path such as
+  `C:\Users\Dvořák` arrives broken.
 - Use `text::uri_path` for UTF-8 paths in URIs (including glTF textures) and
   `text::file_uri` for absolute file paths passed to a platform URL handler.
 - Legacy XML is UTF-16LE with BOM; legacy scripts and text are probably

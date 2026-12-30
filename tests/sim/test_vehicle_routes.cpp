@@ -716,7 +716,7 @@ TEST_CASE("simulation: a commandable unit reverses out of a tight queue near an 
 
 TEST_CASE("simulation: a vehicle straddling the playable edge can pull back onto a road") {
     auto map = test::flat_map();
-    test::set_area(map, 224, 0, 256, 256, 255); // playable up to x = 1536
+    test::set_area(map, 224, 0, 255, 255, 255); // playable up to x = 1536
     test::add_street(map, {{1900, 0, 0}, {-1900, 0, 0}}, 150);
     SimSetup setup;
     setup.async_planning = true;

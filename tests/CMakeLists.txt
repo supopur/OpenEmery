@@ -25,6 +25,9 @@ function(oe_add_tests module)
   cmake_parse_arguments(ARG "" "" "LIBS;SOURCES" ${ARGN})
   set(target oe_tests_${module})
   add_executable(${target} ${ARG_SOURCES})
+  if(MSVC)
+    target_sources(${target} PRIVATE "${PROJECT_SOURCE_DIR}/cmake/Utf8.manifest") # like the programs
+  endif()
   target_link_libraries(${target} PRIVATE oe_test_main ${ARG_LIBS})
   oe_set_warnings(${target})
   # MSVC: int to float inside std::pair in the tests' data, which Clang lets pass.
