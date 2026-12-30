@@ -338,6 +338,7 @@ oe_add_tests(sim
     sim/test_pursuit.cpp
     sim/test_local_driving.cpp
     sim/test_vehicle_handling.cpp
+    sim/test_hitch.cpp
     sim/test_towing.cpp
     sim/test_lod.cpp
     sim/test_equipment.cpp

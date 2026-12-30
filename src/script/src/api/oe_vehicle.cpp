@@ -1,7 +1,9 @@
 // OpenEmery OEVehicle namespace (api/openemery/vehicle.json): how one vehicle drives, and what it
 // is doing on the road (docs/modding/openemery-api.md). A NULL, removed or non-vehicle object, or
 // a command the simulation refuses, gives false, zero or NULL.
+#include "api/markers.hpp"
 #include "api/vehicle_ref.hpp"
+#include "host_hooks.hpp"
 
 #include "legacy_api.hpp"
 
@@ -104,6 +106,41 @@ Vector GetDestination(GameObject* v) {
     const sim::ObjectId id = vehicle_ref(v);
     return id ? bridge::vec_to_legacy(bridge::simulation()->vehicle_destination(id))
               : Vector(0.0f, 0.0f, 0.0f);
+}
+
+bool Hitch(GameObject* leader, const char* leader_marker, GameObject* follower, const char* follower_marker,
+           float min_angle, float max_angle) {
+    const sim::ObjectId lead = vehicle_ref(leader);
+    const sim::ObjectId follow = vehicle_ref(follower);
+    if (!lead || !follow) return false;
+    const auto* a = find_marker(leader, leader_marker);
+    const auto* b = find_marker(follower, follower_marker);
+    if (!a || !b) {
+        const char* missing = !a ? leader_marker : follower_marker;
+        script::detail::script_output(script::ScriptMessage::Severity::Warning,
+                                      std::string("OEVehicle::Hitch: no position marker \"") +
+                                          (missing ? missing : "") + "\"");
+        return false;
+    }
+    return bridge::try_execute(
+        sim::cmd::HitchVehicle{lead, follow, a->position, b->position, min_angle, max_angle, true});
+}
+
+bool Unhitch(GameObject* follower) {
+    const sim::ObjectId id = vehicle_ref(follower);
+    return id && bridge::try_execute(sim::cmd::HitchVehicle{{}, id, {}, {}, 0, 0, false});
+}
+
+bool SetAxle(GameObject* follower, const char* marker) {
+    const sim::ObjectId id = vehicle_ref(follower);
+    const auto* m = id ? find_marker(follower, marker) : nullptr;
+    return m && bridge::try_execute(sim::cmd::SetHitchAxle{id, m->position.x});
+}
+
+GameObject* GetTrailer(GameObject* leader) {
+    const sim::ObjectId id = vehicle_ref(leader);
+    const sim::ObjectId behind = id ? bridge::simulation()->hitched_behind(id) : sim::ObjectId{};
+    return behind ? bridge::borrow_game_object(behind) : nullptr;
 }
 
 } // namespace oe::legacy_api::OEVehicle

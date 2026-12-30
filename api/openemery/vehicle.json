@@ -22,7 +22,11 @@
         {"name": "GetResponse", "returns": "int", "params": [{"type": "GameObject*", "default": null}]},
         {"name": "IsBlocked", "returns": "bool", "params": [{"type": "GameObject*", "default": null}]},
         {"name": "GetBlocker", "returns": "GameObject*", "params": [{"type": "GameObject*", "default": null}]},
-        {"name": "GetDestination", "returns": "Vector", "params": [{"type": "GameObject*", "default": null}]}
+        {"name": "GetDestination", "returns": "Vector", "params": [{"type": "GameObject*", "default": null}]},
+        {"name": "Hitch", "returns": "bool", "params": [{"type": "GameObject*", "default": null}, {"type": "const char*", "default": null}, {"type": "GameObject*", "default": null}, {"type": "const char*", "default": null}, {"type": "float", "default": "-180"}, {"type": "float", "default": "180"}]},
+        {"name": "Unhitch", "returns": "bool", "params": [{"type": "GameObject*", "default": null}]},
+        {"name": "SetAxle", "returns": "bool", "params": [{"type": "GameObject*", "default": null}, {"type": "const char*", "default": null}]},
+        {"name": "GetTrailer", "returns": "GameObject*", "params": [{"type": "GameObject*", "default": null}]}
       ]
     }
   ]

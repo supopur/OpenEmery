@@ -340,6 +340,7 @@ void Simulation::tick() {
         }
     }
     follow_tow();
+    follow_hitches();
     update_roofs();
     dispatch_action_completions();
     // OnMissionLeft while what leaves (and who is in it) can still be asked about.

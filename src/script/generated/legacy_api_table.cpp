@@ -5,7 +5,7 @@
 
 namespace oe::legacy_api {
 
-const std::size_t kFunctionCount = 1978;
+const std::size_t kFunctionCount = 1982;
 
 const FunctionInfo kFunctions[] = {
     {"", "snprintf", "int snprintf(char*, unsigned int, const char*, ...)", true},
@@ -1939,6 +1939,10 @@ const FunctionInfo kFunctions[] = {
     {"OEVehicle", "IsBlocked", "bool OEVehicle::IsBlocked(GameObject*)", true},
     {"OEVehicle", "GetBlocker", "GameObject* OEVehicle::GetBlocker(GameObject*)", true},
     {"OEVehicle", "GetDestination", "Vector OEVehicle::GetDestination(GameObject*)", true},
+    {"OEVehicle", "Hitch", "bool OEVehicle::Hitch(GameObject*, const char*, GameObject*, const char*, float, float)", true},
+    {"OEVehicle", "Unhitch", "bool OEVehicle::Unhitch(GameObject*)", true},
+    {"OEVehicle", "SetAxle", "bool OEVehicle::SetAxle(GameObject*, const char*)", true},
+    {"OEVehicle", "GetTrailer", "GameObject* OEVehicle::GetTrailer(GameObject*)", true},
     {"OEWater", "Configure", "bool OEWater::Configure(GameObject*, float, float, float, float)", true},
     {"OEWater", "Litres", "float OEWater::Litres(GameObject*)", true},
     {"OEWater", "Capacity", "float OEWater::Capacity(GameObject*)", true},
@@ -2571,7 +2575,7 @@ const ConstantInfo kConstants[] = {
     {"OEUI", "PART_MESSAGES"},
 };
 
-std::uint64_t g_call_counts[1978] = {};
+std::uint64_t g_call_counts[1982] = {};
 
 void* neutral_object(std::string_view class_name)
 {

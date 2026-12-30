@@ -1784,6 +1784,21 @@ explicit activation. Map scenery, decks and houses lack automatic collision bodi
 `ReplacePhysicsObject` and `GetPhysicsAngularVelocity` are pending. Sleeping bodies make no contacts, so
 `HasPhysicsCollision` is false for a body at rest.
 
+### Hitched vehicles
+
+`cmd::HitchVehicle` and `cmd::SetHitchAxle` (the game's own; scripts use `OEVehicle::Hitch`,
+[modding/openemery-api.md](modding/openemery-api.md)), in `src/sim/src/hitch.cpp`. Nothing here is
+taken from the original, which has no such thing.
+
+The follower is `Mover::loaded_on` its leader, so it cannot act and every collision, routing and
+crash query leaves it out. After `follow_tow` each tick it is placed so that its hitch point sits on
+the leader's. Its heading points from where its rear axle was towards the pivot, kept within the
+angle limits; its pitch keeps that axle near the ground. Chains are placed front first. Clients
+need nothing new: they get its position like any vehicle's.
+
+Not done: collision of the follower, its footprint in routing and parking, reversing as a trailer
+would, joints between rigid bodies.
+
 ### Vehicle bodies
 
 Any number of ground vehicles driven straight at speed and handed to rigid bodies as they touch

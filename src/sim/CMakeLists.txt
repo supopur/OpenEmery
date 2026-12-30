@@ -67,6 +67,7 @@ add_library(oe_sim
   src/physics.cpp
   src/presentation.cpp
   src/simulation_physics.cpp
+  src/hitch.cpp
   src/vehicle_body.cpp
   src/vehicle_damage.cpp
   src/vehicle_handling.cpp

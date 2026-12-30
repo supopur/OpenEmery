@@ -2363,6 +2363,10 @@ int GetResponse(GameObject*);
 bool IsBlocked(GameObject*);
 GameObject* GetBlocker(GameObject*);
 Vector GetDestination(GameObject*);
+bool Hitch(GameObject*, const char*, GameObject*, const char*, float = -180, float = 180);
+bool Unhitch(GameObject*);
+bool SetAxle(GameObject*, const char*);
+GameObject* GetTrailer(GameObject*);
 }
 
 namespace OEWater {

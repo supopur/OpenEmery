@@ -55,6 +55,12 @@ const sim::DoorAnimation* animation(GameObject* obj, const char* name) {
 }
 } // namespace
 
+const codec::native::PositionMarker* find_marker(GameObject* obj, const char* name) {
+    const auto& index = markers(obj);
+    const auto it = index.by_name.find(name ? name : "");
+    return it == index.by_name.end() ? nullptr : &index.list[static_cast<size_t>(it->second)];
+}
+
 namespace OEMarkers {
 int Count(GameObject* obj) { return static_cast<int>(markers(obj).list.size()); }
 const char* Name(GameObject* obj, int i) {

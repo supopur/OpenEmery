@@ -14,7 +14,8 @@ bool Simulation::apply_person_orders(const CommandMessage& msg) {
         cmd::ReceivePersonEnergy, cmd::HurtPerson, cmd::InjurePerson, cmd::KillPerson, cmd::HealPerson,
         cmd::SetPersonValue, cmd::ContaminationArea, cmd::ContaminationByObject, cmd::Contaminate,
         cmd::Expose, cmd::Heal, cmd::Lift, cmd::Arrest, cmd::Release, cmd::UnloadPerson,
-        cmd::SetPersonResistance, cmd::AttachObject, cmd::SetTrainWaggon, cmd::SetCarried, cmd::CallDog,
+        cmd::SetPersonResistance, cmd::AttachObject, cmd::SetTrainWaggon, cmd::HitchVehicle,
+        cmd::SetHitchAxle, cmd::SetCarried, cmd::CallDog,
         cmd::DogSearch>;
     const CommandChecks checks{*this, msg};
     return Commands::visit(
@@ -162,6 +163,14 @@ bool Simulation::apply_person_orders(const CommandMessage& msg) {
             } else if constexpr (std::is_same_v<T, cmd::SetTrainWaggon>) {
                 if (checks.system_only() && checks.check(c.train) && checks.check(c.waggon)) {
                     couple_waggon(c);
+                }
+            } else if constexpr (std::is_same_v<T, cmd::HitchVehicle>) {
+                if (checks.system_only() && checks.check(c.follower) && (!c.on || checks.check(c.leader))) {
+                    if (const char* why = hitch_vehicle(c)) checks.reject(why);
+                }
+            } else if constexpr (std::is_same_v<T, cmd::SetHitchAxle>) {
+                if (checks.system_only() && checks.check(c.follower)) {
+                    if (const char* why = set_hitch_axle(c)) checks.reject(why);
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetCarried>) {
                 if (checks.system_only() && checks.check(c.person)) {

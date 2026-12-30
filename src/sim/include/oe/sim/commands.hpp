@@ -1102,6 +1102,24 @@ struct SetTrainWaggon {
     ObjectId waggon;
     bool on = true;
 };
+// Couples `follower` behind `leader`, or releases it (`on` false; only `follower` counts then).
+// The follower is moved until `follower_point` sits on `leader_point` (each in its vehicle's own
+// space) and trails behind it, without collision (hitch.cpp, docs/sim.md "Hitched vehicles").
+// Angles: the follower's heading relative to the leader's, degrees. The game only.
+struct HitchVehicle {
+    ObjectId leader;
+    ObjectId follower;
+    Vec3 leader_point;
+    Vec3 follower_point;
+    float min_angle = -180;
+    float max_angle = 180;
+    bool on = true;
+};
+// Where a hitched follower's rear axle is, along its own X. The game only.
+struct SetHitchAxle {
+    ObjectId follower;
+    float x = 0;
+};
 // --- Violence (violence.hpp, docs/sim.md "Violence"). The actions are the game's. ---
 
 // The person draws its weapon (a pistol; a rifle stays) or holsters it (legacy PushActionEquipWeapon).
@@ -2046,7 +2064,7 @@ using CommandTypes = detail::TypeList<
     cmd::PlaceEffect, cmd::ChangeEffect, cmd::StopEffect, cmd::FreeEnclosedPerson,
     cmd::JoinScene, cmd::CancelScene, cmd::SetUiField, cmd::RemoveUiRows, cmd::SetUiAction,
     cmd::SendUiNote, cmd::UiAction, cmd::HoseOrder, cmd::SwitchParticles,
-    cmd::SetInterface>;
+    cmd::SetInterface, cmd::HitchVehicle, cmd::SetHitchAxle>;
 
 // A command: one of the alternatives of CommandTypes. Works like a std::variant of them
 // (index(), get_if, holds, get, visit), except that its code lives in commands.cpp.

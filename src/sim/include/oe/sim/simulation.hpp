@@ -359,6 +359,15 @@ inline constexpr float kMaxClosureRadius = 20000;
 inline constexpr std::uint8_t kSignalModeNormal = 0, kSignalModeAllRed = 1, kSignalModeOff = 2;
 inline constexpr float kMaxSignalHold = 3600;
 
+// A vehicle trailing another (cmd::HitchVehicle). Its Mover::loaded_on is the leader.
+struct Hitch {
+    ObjectId leader;
+    Vec3 leader_point, follower_point; // each in its vehicle's own space
+    float min_angle = 0, max_angle = 0; // radians, follower heading minus leader heading
+    float axle_x = 0;                   // of the follower's rear axle, its own space
+    Vec3 axle;                          // world, where that axle was last tick
+};
+
 class Simulation {
   public:
     // Builds the world and the navigation data from a map.
@@ -808,6 +817,8 @@ class Simulation {
     Vec3 vehicle_size(ObjectId vehicle) const;
     // The tyres' grip along and across (units/s2); zeros without a body.
     std::pair<float, float> vehicle_grip(ObjectId vehicle) const;
+    // The vehicle hitched behind `leader`, or kNoObject.
+    ObjectId hitched_behind(ObjectId leader) const;
     // --- Vehicle handling (vehicle_handling.cpp; docs/sim.md "Vehicle handling") ---
     // The value in effect (set or default; ResponseYield: 0 or 1); 0 if it is not a vehicle.
     float handling_value(ObjectId vehicle, HandlingValue what) const;
@@ -1542,6 +1553,7 @@ class Simulation {
     std::vector<NumberedEvent> recent_combat_events_;
     std::uint32_t next_hose_ = 1, last_hose_ = 0;
     std::unordered_map<ObjectId, std::uint32_t> object_flags_;
+    std::map<ObjectId, Hitch> hitches_; // by follower
     std::unordered_map<ObjectId, ObjectId> attached_; // object -> the person whose equipment location it is at
     std::unordered_map<std::uint64_t, std::int32_t> handed_out_; // (object << 32 | item): count // set by SetObjectFlags
     bool allowed(PlayerId issuer, ObjectId object, std::string& reason) const;
@@ -2057,6 +2069,11 @@ class Simulation {
     bool start_order(Mover& m, Action& a);
     // Towing and carrying (orders.cpp): loads on vehicles, dragged objects, train waggons.
     void follow_tow();
+    // Hitched vehicles (hitch.cpp).
+    void follow_hitches();
+    void place_hitched(Mover& follower, Hitch& hitch);
+    const char* hitch_vehicle(const cmd::HitchVehicle& c);
+    const char* set_hitch_axle(const cmd::SetHitchAxle& c);
     void couple_waggon(const cmd::SetTrainWaggon& c);
     bool attach_load(Mover& carrier, ObjectId load);
     void detach_load(Mover& carrier, ObjectId load, Vec3 spot);

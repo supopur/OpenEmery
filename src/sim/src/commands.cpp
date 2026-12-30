@@ -757,6 +757,12 @@ template <class A> void fields(A& a, cmd::PlayDoorAnimation& c) {
 template <class A> void fields(A& a, cmd::SetTrainWaggon& c) {
     a(c.train, c.waggon, c.on);
 }
+template <class A> void fields(A& a, cmd::HitchVehicle& c) {
+    a(c.leader, c.follower, c.leader_point, c.follower_point, c.min_angle, c.max_angle, c.on);
+}
+template <class A> void fields(A& a, cmd::SetHitchAxle& c) {
+    a(c.follower, c.x);
+}
 template <class A> void fields(A& a, cmd::PushLadder& c) {
     a(c.object, c.op, c.target, c.point, c.number, c.flag, c.insert);
 }
@@ -2079,6 +2085,13 @@ std::string describe(const Command& command) {
         }
         std::string operator()(const cmd::SetTrainWaggon& c) const {
             return std::string(c.on ? "Couple " : "Uncouple ") + id_text(c.waggon) + " at train " + id_text(c.train);
+        }
+        std::string operator()(const cmd::HitchVehicle& c) const {
+            return c.on ? "Hitch " + id_text(c.follower) + " behind " + id_text(c.leader)
+                        : "Unhitch " + id_text(c.follower);
+        }
+        std::string operator()(const cmd::SetHitchAxle& c) const {
+            return "SetHitchAxle " + id_text(c.follower) + " " + std::to_string(c.x);
         }
         std::string operator()(const cmd::SetCombat& c) const {
             return "SetCombat " + id_text(c.object) + " value " + std::to_string(static_cast<int>(c.what)) + " = " +

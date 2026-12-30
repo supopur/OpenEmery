@@ -1948,6 +1948,31 @@ Rules and limits:
 - Vehicles following map paths (traffic, `FollowPath`) keep the path's corners: the turning radius
   does not apply there. Aircraft do not use these values.
 
+### Hitching a trailer
+
+One vehicle can trail another, such as a tanker behind a tractor. Only scripts connect them. Put a
+[position marker](#position-markers-and-animated-attachments) on each prototype where the two meet,
+then join them by the marker names.
+
+| Function | What it does |
+|---|---|
+| `bool Hitch(leader, leaderMarker, follower, followerMarker, minAngle = -180, maxAngle = 180)` | moves the follower until its marker sits on the leader's and keeps it there. The angles limit how far it swings, in degrees from straight behind (0), counter-clockwise positive seen from above |
+| `bool Unhitch(follower)` | lets it go where it stands |
+| `bool SetAxle(follower, marker)` | where the hitched follower's rear wheels are, which decides how much it cuts corners. Without it: 35 % of its length behind its origin |
+| `GameObject* GetTrailer(leader)` | the vehicle hitched behind, else `NULL` |
+
+```cpp
+OEVehicle::Hitch(tractor, "fifth_wheel", tanker, "kingpin", -90.0f, 90.0f);
+OEVehicle::SetAxle(tanker, "axle");
+```
+
+- A hitched follower **has no collision** and takes no orders. It passes through vehicles, people and
+  buildings, and the leader drives and crashes as if it were alone.
+- `Hitch` returns `false` for a missing marker, anything but two ground vehicles, a follower already
+  hitched or loaded, a leader that already tows one, a circle, a chain of more than 8, or a follower
+  marker that is not ahead of the rear axle. A follower can lead a second trailer.
+- Removing either vehicle ends the hitch.
+
 ## OEAction: a mod's own actions
 
 A named action in a unit's queue, such as splinting a leg or checking a tyre: the unit walks (or
