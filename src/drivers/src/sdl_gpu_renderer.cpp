@@ -96,6 +96,8 @@ void configure_window(Window& window, bool fullscreen, int width, int height) {
 namespace sdl_gpu {
 
 SdlGpuRenderer::~SdlGpuRenderer() {
+    if (cursor_id_) SDL_SetCursor(SDL_GetDefaultCursor());
+    for (auto* cursor : cursors_) SDL_DestroyCursor(cursor);
     if (device_) {
         if (upload_cmd_) {
             (void)flush_uploads();

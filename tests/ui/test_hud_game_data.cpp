@@ -5,6 +5,7 @@
 #include "oe/codec/image/image.hpp"
 #include "oe/codec/legacy/ui.hpp"
 #include "oe/render/texture_decode.hpp"
+#include "oe/ui/edge_cursor.hpp"
 #include "oe/ui/hud.hpp"
 #include "oe/ui/supervisor.hpp"
 #include "oe/vfs/path.hpp"
@@ -72,6 +73,45 @@ std::optional<model::UiDialog> dialog(const vfs::Vfs& v, const char* path) {
 }
 
 } // namespace
+
+TEST_CASE("hud: the eight edge cursors use base art and point into the corresponding edge" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    const auto data = std::filesystem::path(std::getenv("OE_GAME_DIR")) / "Data";
+    vfs::Vfs v;
+    // Simulate a mod that supplies replacements under all the same names.
+    for (const char* name : {"base", "mod"}) {
+        auto mount = vfs::DirectoryMount::open(data);
+        REQUIRE(mount.ok());
+        v.add_mount(name, std::move(*mount));
+    }
+    CHECK(ui::kEdgeCursors[ui::edge_cursor_index({})].path == nullptr);
+    for (float y : {1.f, 0.f, -1.f}) {
+        for (float x : {-1.f, 0.f, 1.f}) {
+            if (x == 0 && y == 0) continue;
+            const auto& cursor = ui::kEdgeCursors[ui::edge_cursor_index({x, y})];
+            REQUIRE(cursor.path != nullptr);
+            const std::string vertical = y > 0 ? "north" : y < 0 ? "south" : "";
+            const std::string horizontal = x > 0 ? "east" : x < 0 ? "west" : "";
+            CHECK(std::string_view(cursor.path).ends_with("_" + vertical + horizontal + "01.dds"));
+            vfs::ReadInfo info;
+            const auto bytes = v.read(cursor.path, &info);
+            REQUIRE(bytes.ok());
+            CHECK(info.mount_name == "base");
+            const auto texture = codec::image::read_dds(*bytes);
+            REQUIRE(texture.ok());
+            const auto image = render::decode_texture(*texture);
+            REQUIRE(image.valid());
+            CHECK(image.width == 32);
+            CHECK(image.height == 32);
+            CHECK(cursor.hot_x >= 0);
+            CHECK(cursor.hot_x < 32);
+            CHECK(cursor.hot_y >= 0);
+            CHECK(cursor.hot_y < 32);
+            CHECK(x * static_cast<float>(cursor.hot_x - 16) >= 0);
+            CHECK(y * static_cast<float>(16 - cursor.hot_y) >= 0);
+        }
+    }
+}
 
 TEST_CASE("hud: the base game's panels sit where the original shows them" *
           doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {

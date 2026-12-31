@@ -224,6 +224,12 @@ than 150 map units from that marker in XY. This is a mission restriction. The tu
 also handles `OnSquadVehicleArrived` while waiting for the send button **or** arrival,
 so it does not establish when the engine spawns the vehicle or deducts money.
 
+**Edge cursors.** The eight directional arrows come from `base:UI/Game/Icons/Cursor/`
+even when a mod such as AUBMP supplies files of the same name. Each 32 × 32 image
+has its own hotspot near the arrow tip. OpenEmery prepares these as native cursors
+when the HUD loads, so moving along an edge does not wait for a rendered frame.
+The paths and hotspots are in [edge_cursor.hpp](../../src/ui/include/oe/ui/edge_cursor.hpp).
+
 **Cursor**. The executable names `mod:UI/Game/icons/cursor/sendto.dds` beside
 `ID_TOOLTIP_SEND_TARGET`. The base image is 64 × 32 with an arrow at the upper left
 and a destination symbol. The viewer uses that image at the pointer. The ground

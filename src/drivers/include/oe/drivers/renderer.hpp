@@ -112,17 +112,10 @@ struct InputFrame {
     bool debug_ui_keyboard = false; // ImGui wants the keyboard this frame
 };
 
-// Per view. The two axes ease independently, so a corner scrolls along both.
-class EdgeScroll {
-  public:
-    // Immediate direction for the cursor. An inactive pointer cancels any remaining motion.
-    static std::optional<Vec2> direction(const InputFrame& input, std::uint32_t width, std::uint32_t height);
-    // Right and forward travel in fractions of the view height above ground.
-    Vec2 step(const InputFrame& input, std::uint32_t width, std::uint32_t height, float dt, float speed);
-
-  private:
-    Vec2 velocity_{};
-};
+// Each edge requests full speed along its axis. Positive X is right and positive Y is forward.
+Vec2 edge_direction(const InputFrame& input, std::uint32_t width, std::uint32_t height);
+// This frame's travel in fractions of the camera height above ground.
+Vec2 edge_travel(const InputFrame& input, std::uint32_t width, std::uint32_t height, float dt, float speed);
 
 // Shared across successive renderers on the main thread. The window outlives scene
 // resources and GPU pipelines (including a change in MSAA between sessions).
@@ -240,8 +233,9 @@ class Renderer {
     // Hides the pointer and holds it: InputFrame::mouse_dx/dy go on without edges, also over the
     // debug interface.
     virtual void capture_mouse(bool on) { (void)on; }
-    // Shows or hides the system's mouse pointer (the interface draws its own).
-    virtual void show_cursor(bool show) { (void)show; }
+    // Native cursors live until the renderer closes. Zero selects the system pointer.
+    virtual std::uint32_t create_cursor(model::Image, int, int) { return 0; }
+    virtual void show_cursor(bool, std::uint32_t = 0) {}
     // Turns text entry on or off (and with it InputFrame::typed).
     virtual void set_text_input(bool on) { (void)on; }
     // Size of the drawing area in pixels.

@@ -1280,7 +1280,6 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             }
         }
     };
-    drivers::EdgeScroll edge_scroll;
     for (;;) {
         if (auto changing = sim_view.take_map_change()) {
             sequence.server = std::move(changing);
@@ -1533,7 +1532,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
                 scene.next_clip(-1);
                 time_ms = 0;
             }
-            const Vec2 edge = edge_scroll.step(in, w, h, dt, opt.edge_scroll);
+            const Vec2 edge = drivers::edge_travel(in, w, h, dt, opt.edge_scroll);
             scene.control(in, dt, sim_view.running(), edge);
             scene.control_sun(in, dt);
             // The keys O (shadows) and H (water) change the scene: the settings follow them.

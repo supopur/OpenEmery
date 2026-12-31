@@ -1,16 +1,14 @@
 #include "oe/drivers/renderer.hpp"
 
-#include <cmath>
-
 namespace oe::drivers {
 
-std::optional<Vec2> EdgeScroll::direction(const InputFrame& in, std::uint32_t width, std::uint32_t height) {
+Vec2 edge_direction(const InputFrame& in, std::uint32_t width, std::uint32_t height) {
     const float w = static_cast<float>(width), h = static_cast<float>(height);
     if (!in.pointer_active || in.debug_ui_mouse || in.middle_button || in.right_button ||
         in.is_held(Key::LAlt) || in.is_held(Key::RAlt) || in.scroll_turn_x != 0 || in.scroll_turn_y != 0 ||
         width < 4 || height < 4 ||
         !(in.mouse_x >= 0 && in.mouse_x < w && in.mouse_y >= 0 && in.mouse_y < h)) {
-        return std::nullopt;
+        return {};
     }
     constexpr float border = 2;
     const float right = in.mouse_x < border ? -1.f : in.mouse_x >= w - border ? 1.f : 0.f;
@@ -18,24 +16,11 @@ std::optional<Vec2> EdgeScroll::direction(const InputFrame& in, std::uint32_t wi
     return Vec2{right, forward};
 }
 
-Vec2 EdgeScroll::step(const InputFrame& in, std::uint32_t width, std::uint32_t height, float dt, float speed) {
-    const auto target = direction(in, width, height);
-    if (!target || speed <= 0) {
-        velocity_ = {};
-        return {};
-    }
-    if (*target == Vec2{} && velocity_ == Vec2{}) return {};
-
-    // Halve the gap to the requested velocity every tenth of a second.
-    const float blend = 1 - std::exp2(-10 * dt);
-    const auto smooth = [blend](float from, float to) {
-        const float v = from + (to - from) * blend;
-        return to == 0 && std::abs(v) < 0.001f ? 0.f : v;
-    };
-    velocity_.x = smooth(velocity_.x, target->x);
-    velocity_.y = smooth(velocity_.y, target->y);
+Vec2 edge_travel(const InputFrame& in, std::uint32_t width, std::uint32_t height, float dt, float speed) {
+    if (speed <= 0) return {};
+    const Vec2 dir = edge_direction(in, width, height);
     const float travel = 0.3f * dt * speed * (in.is_held(Key::Shift) ? 4.f : 1.f);
-    return {velocity_.x * travel, velocity_.y * travel};
+    return {dir.x * travel, dir.y * travel};
 }
 
 bool ScrollTurn::feed(bool alt, std::uint64_t time_ns) {

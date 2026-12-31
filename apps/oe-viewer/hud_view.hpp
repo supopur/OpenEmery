@@ -23,6 +23,7 @@
 #include "oe/drivers/renderer.hpp"
 #include "oe/render/camera.hpp"
 #include "oe/render/ui.hpp"
+#include "oe/ui/edge_cursor.hpp"
 #include "oe/ui/hud.hpp"
 #include "oe/ui/hud_buy_page.hpp"
 #include "oe/ui/hud_messages_page.hpp"
@@ -191,6 +192,7 @@ class HudView {
     std::vector<sim::CommandButton> command_buttons_, equipment_buttons_;
     std::unordered_map<std::string, std::array<std::string, 4>> command_images_;
     std::unordered_map<std::string, std::string> cursor_images_;
+    std::array<std::uint32_t, ui::kEdgeCursors.size()> edge_cursors_{};
     std::string unit_name_;          // the selected unit's name, for the status line
     std::string status_label_;       // the command the status line names now (a text key)
     bool status_dirty_ = true;       // the unit changed: write the status line again

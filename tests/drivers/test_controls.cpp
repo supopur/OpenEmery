@@ -84,7 +84,7 @@ TEST_CASE("controls: edge scrolling uses the outer two pixels on each axis") {
     const auto at = [&](float x, float y) {
         input.mouse_x = x;
         input.mouse_y = y;
-        return drivers::EdgeScroll{}.step(input, 800, 600, 0.1f, 1);
+        return drivers::edge_travel(input, 800, 600, 0.1f, 1);
     };
     CHECK(at(2, 2) == Vec2{});
     CHECK(at(797.9f, 597.9f) == Vec2{});
@@ -100,27 +100,29 @@ TEST_CASE("controls: edge scrolling uses the outer two pixels on each axis") {
     CHECK(at(0, 600) == Vec2{});
 }
 
-TEST_CASE("controls: edge scrolling eases in and out with a stationary pointer") {
-    drivers::EdgeScroll scroll;
+TEST_CASE("controls: edge scrolling starts, reverses and stops on the current frame") {
     drivers::InputFrame input;
     input.pointer_active = true;
     input.mouse_x = 799;
     input.mouse_y = 300;
-    const auto step = [&] { return scroll.step(input, 800, 600, 0.1f, 1).x; };
-    CHECK(step() == doctest::Approx(0.015));
-    CHECK(step() == doctest::Approx(0.0225));
-    input.mouse_x = 400;
-    CHECK(step() == doctest::Approx(0.01125));
-    for (int i = 0; i < 10; ++i) step();
-    CHECK(step() == 0);
+    for (float fps : {30.f, 60.f, 144.f}) {
+        const auto step = [&] { return drivers::edge_travel(input, 800, 600, 1 / fps, 1).x; };
+        input.mouse_x = 799;
+        CHECK(step() == doctest::Approx(0.3f / fps));
+        CHECK(step() == doctest::Approx(0.3f / fps));
+        input.mouse_x = 0;
+        CHECK(step() == doctest::Approx(-0.3f / fps));
+        input.mouse_x = 400;
+        CHECK(step() == 0);
+    }
 }
 
-TEST_CASE("controls: speed and Shift scale edge travel and interruptions cancel coasting") {
+TEST_CASE("controls: speed and Shift scale edge travel and interruptions stop it") {
     drivers::InputFrame input;
     input.pointer_active = true;
     input.mouse_x = 400;
     const auto start = [&](float speed) {
-        return drivers::EdgeScroll{}.step(input, 800, 600, 0.1f, speed).y;
+        return drivers::edge_travel(input, 800, 600, 0.1f, speed).y;
     };
     const float normal = start(1);
     CHECK(start(0.5f) == normal / 2);
@@ -128,8 +130,7 @@ TEST_CASE("controls: speed and Shift scale edge travel and interruptions cancel 
     input.held[static_cast<int>(K::Shift)] = true;
     CHECK(start(1) == normal * 4);
 
-    drivers::EdgeScroll scroll;
-    REQUIRE(scroll.step(input, 800, 600, 0.1f, 1).y > 0);
+    REQUIRE(drivers::edge_travel(input, 800, 600, 0.1f, 1).y > 0);
     float speed = 1;
     SUBCASE("focus lost") { input.pointer_active = false; }
     SUBCASE("empty menu frame") { input = {}; }
@@ -139,10 +140,10 @@ TEST_CASE("controls: speed and Shift scale edge travel and interruptions cancel 
     SUBCASE("orbit") { input.middle_button = true; }
     SUBCASE("touchpad turn") { input.scroll_turn_x = 1; }
     SUBCASE("Alt") { input.held[static_cast<int>(K::LAlt)] = true; }
-    CHECK(scroll.step(input, 800, 600, 0.1f, speed) == Vec2{});
+    CHECK(drivers::edge_travel(input, 800, 600, 0.1f, speed) == Vec2{});
     input = {};
     input.pointer_active = true;
     input.mouse_x = 400;
     input.mouse_y = 300;
-    CHECK(scroll.step(input, 800, 600, 0.1f, 1) == Vec2{});
+    CHECK(drivers::edge_travel(input, 800, 600, 0.1f, 1) == Vec2{});
 }

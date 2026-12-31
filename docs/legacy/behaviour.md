@@ -545,7 +545,9 @@ The omitted bindings stay unassigned.
 - At Medium, each axis covers 30% of the camera's height above the ground per second
   at steady speed. Slow halves this and Fast doubles it. Shift multiplies travel by
   four. The ground reference is sampled 4,500 world units along the viewing direction.
-- OpenEmery uses its terrain heightfield for that sample, falling back to the pivot
+- OpenEmery applies the steady speed immediately and stops on the first frame off
+  the edge. This removes the delay when starting, reversing or stopping a pan.
+  It uses its terrain heightfield for the ground sample, falling back to the pivot
   height outside the map. Its free camera can look level, so the height used for
   scrolling has a minimum of 20% of the eye-to-pivot distance. Edge motion stops at
   the terrain bounds. The [Game settings](../game.md#settings) also offer Off.

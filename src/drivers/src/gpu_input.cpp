@@ -16,6 +16,33 @@ void SdlGpuRenderer::set_clipboard(const std::string& text) {
     SDL_SetClipboardText(text.c_str());
 }
 
+std::uint32_t SdlGpuRenderer::create_cursor(model::Image image, int hot_x, int hot_y) {
+    if (!window_ || !image.valid() || !image.width || !image.height ||
+        image.width > 512 || image.height > 512) return 0;
+    const int width = static_cast<int>(image.width);
+    auto* surface = SDL_CreateSurfaceFrom(width, static_cast<int>(image.height), SDL_PIXELFORMAT_RGBA32,
+                                          image.rgba.data(), width * 4);
+    if (!surface) return 0;
+    auto* cursor = SDL_CreateColorCursor(surface, hot_x, hot_y);
+    SDL_DestroySurface(surface);
+    if (!cursor) return 0;
+    cursors_.push_back(cursor);
+    return static_cast<std::uint32_t>(cursors_.size());
+}
+
+void SdlGpuRenderer::show_cursor(bool show, std::uint32_t id) {
+    if (!window_) return;
+    if (!show || id > cursors_.size()) id = 0;
+    if (id != cursor_id_) {
+        SDL_SetCursor(id ? cursors_[id - 1] : SDL_GetDefaultCursor());
+        cursor_id_ = id;
+    }
+    if (show != cursor_shown_) {
+        cursor_shown_ = show;
+        show ? SDL_ShowCursor() : SDL_HideCursor();
+    }
+}
+
 void SdlGpuRenderer::poll_input(InputFrame& input) {
     input = {};
     static constexpr SDL_Scancode kScancodes[] = {

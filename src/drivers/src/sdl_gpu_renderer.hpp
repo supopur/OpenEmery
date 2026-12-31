@@ -372,12 +372,8 @@ class SdlGpuRenderer final : public Renderer {
             SDL_SetWindowRelativeMouseMode(window_, on);
         }
     }
-    void show_cursor(bool show) override {
-        if (window_ && show != cursor_shown_) {
-            cursor_shown_ = show;
-            show ? SDL_ShowCursor() : SDL_HideCursor();
-        }
-    }
+    std::uint32_t create_cursor(model::Image image, int hot_x, int hot_y) override;
+    void show_cursor(bool show, std::uint32_t id = 0) override;
     void set_text_input(bool on) override {
         if (!window_) {
             return;
@@ -576,6 +572,8 @@ class SdlGpuRenderer final : public Renderer {
     };
     ScrollTurn scroll_turn_;
     Press press_[2]; // left, right: for telling clicks from drags
+    std::vector<SDL_Cursor*> cursors_;
+    std::uint32_t cursor_id_ = 0;
     bool cursor_shown_ = true;
     bool wait_for_gpu_ = false;
     SDL_GPUDevice* device_ = nullptr;

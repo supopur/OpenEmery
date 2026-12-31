@@ -434,6 +434,15 @@ void HudView::load(AssetLoader& loader, drivers::Renderer& renderer, const std::
         return;
     }
 
+    // Prepare the system cursors before play. No decoding or GPU uploads on edge entry.
+    for (std::size_t i = 0; i < ui::kEdgeCursors.size(); ++i) {
+        const auto& cursor = ui::kEdgeCursors[i];
+        if (!cursor.path) continue;
+        const auto texture = loader.texture(cursor.path);
+        if (texture && texture->ok())
+            edge_cursors_[i] = renderer.create_cursor(texture->picture(), cursor.hot_x, cursor.hot_y);
+    }
+
     // Free play settings: the clock (the server reads the money).
     if (auto bytes = loader.read("Specs/fp_params_endless.xml")) {
         if (auto doc = codec::legacy::read_legacy_xml(*bytes)) {
@@ -1642,25 +1651,12 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
     if (over_panel) {
         leave_mouse();
     }
-    // The direction arrow follows the pointer immediately, even while the view is slowing down.
-    const ui::UiImage* arrow = nullptr;
     const bool allow_scroll = shortcuts && !text_focused_ && !nav.cursor_hidden;
-    if (allow_scroll && !input.left_button) {
-        const auto dir = drivers::EdgeScroll::direction(input, width, height);
-        if (dir && *dir != Vec2{}) {
-            static const std::string paths[3][3] = {
-                {"mod:UI/Game/Icons/Cursor/cursor_direction_northwest01.dds",
-                 "mod:UI/Game/Icons/Cursor/cursor_direction_north01.dds",
-                 "mod:UI/Game/Icons/Cursor/cursor_direction_northeast01.dds"},
-                {"mod:UI/Game/Icons/Cursor/cursor_direction_west01.dds", "",
-                 "mod:UI/Game/Icons/Cursor/cursor_direction_east01.dds"},
-                {"mod:UI/Game/Icons/Cursor/cursor_direction_southwest01.dds",
-                 "mod:UI/Game/Icons/Cursor/cursor_direction_south01.dds",
-                 "mod:UI/Game/Icons/Cursor/cursor_direction_southeast01.dds"}};
-            arrow = resources_->image(paths[1 - static_cast<int>(dir->y)][1 + static_cast<int>(dir->x)]);
-            if (arrow) data.cursor.clear();
-        }
-    }
+    const auto direction = allow_scroll && !input.left_button
+                               ? drivers::edge_direction(input, width, height)
+                               : Vec2{};
+    const auto arrow = edge_cursors_[ui::edge_cursor_index(direction)];
+    if (arrow) data.cursor.clear();
     ui::HudEvents ev = hud_->update(in, data, static_cast<float>(width), static_cast<float>(height));
     if (bar_) {
         take_page_clicks(sim, in.ctrl, ev);
@@ -1758,12 +1754,8 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
                           nav.mouse_requested ? input.mouse_x : 0, nav.mouse_requested ? input.mouse_y : 0,
                           0, false, open_service() == model::Service::Police,
                           open_service() == model::Service::Technical});
-    // The command's cursor replaces the system's over the world.
-    if (renderer_) {
-        renderer_->show_cursor(!nav.cursor_hidden && !arrow &&
-                               (data.cursor.empty() || hud_->captures_mouse() || over_panel || over_supervisor));
-    }
     const bool captured = hud_->captures_mouse() || over_panel || over_supervisor;
+    if (renderer_) renderer_->show_cursor(!nav.cursor_hidden && (data.cursor.empty() || captured), arrow);
     sim.set_pointer_over_world(!captured);
 
     list_.clear();
@@ -1801,13 +1793,6 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
         world.mouse_y = screen_height / 2;
     }
     letterbox();
-    if (arrow) {
-        const float dx = static_cast<float>(arrow->width) * hud_->scale();
-        const float dy = static_cast<float>(arrow->height) * hud_->scale();
-        const float x = std::clamp(input.mouse_x - dx / 2, 0.f, std::max(0.f, w - dx));
-        const float y = std::clamp(input.mouse_y - dy / 2, 0.f, std::max(0.f, screen_height - dy));
-        list_.quad({x, y, x + dx, y + dy}, {0, 0, 1, 1}, arrow->texture, 0xffffffffu, screen_rect);
-    }
     return world;
 }
 
