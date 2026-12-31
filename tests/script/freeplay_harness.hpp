@@ -164,6 +164,7 @@ struct FreePlay {
         sim = std::make_unique<Simulation>(map, setup);
 
         LegacyScriptHost::Options options;
+        options.engine = true; // as the game does
         options.on_message = [this](const ScriptMessage& msg) {
             if (msg.severity == ScriptMessage::Severity::Error) {
                 errors.push_back(msg.file + ":" + std::to_string(msg.line) + ": " + msg.text);

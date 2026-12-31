@@ -213,7 +213,7 @@ static void G__createmacro(G__FastAllocString &new_name, char* initvalue)
    /* translate macro */
    int start_line = G__ifile.line_number;
    do {
-      null_fgets = fgets(line, G__ONELINE, G__ifile.fp);
+      null_fgets = G__oe_gets(line, G__ONELINE, G__ifile.fp);
       if (null_fgets == NULL) {
          G__fprinterr(G__serr, "Error: Missing newline at or after line %d.\n", start_line);
          G__unexpectedEOF("G__createmacro()");
@@ -301,7 +301,7 @@ static int G__createfuncmacro(char* new_name)
    G__getparameterlist(paralist, &deffuncmacro->def_para);
    /* store file pointer, line number and position */
    deffuncmacro->def_fp = G__ifile.fp;
-   fgetpos(G__ifile.fp, &deffuncmacro->def_pos);
+   G__oe_getpos(G__ifile.fp, &deffuncmacro->def_pos);
    deffuncmacro->line = G__ifile.line_number;
    /* allocate and initialize next list */
    deffuncmacro->next = (struct G__Deffuncmacro*) malloc(sizeof(struct G__Deffuncmacro));
@@ -354,7 +354,7 @@ static int G__replacefuncmacro(const char* item, G__Callfuncmacro* callfuncmacro
    //
    // set file pointer and position
    G__ifile.fp = def_fp;
-   fsetpos(def_fp, &def_pos);
+   G__oe_setpos(def_fp, &def_pos);
    // read definition and substitute
    fgetpos(G__mfp, &backup_pos);
    semicolumn = 0;
@@ -400,11 +400,11 @@ static int G__replacefuncmacro(const char* item, G__Callfuncmacro* callfuncmacro
                // -- Token paste operation.
                fsetpos(G__mfp, &backup_pos);
                G__fgetspace();
-               fseek(G__ifile.fp, -1, SEEK_CUR);
+               G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
                continue;
             }
             else {
-               fseek(G__ifile.fp, -1, SEEK_CUR);
+               G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
                quote = true;
                continue;
             }
@@ -557,7 +557,7 @@ void G__define()
       return;
    }
    if (c == '\\') {
-      fseek(G__ifile.fp, -1, SEEK_CUR);
+      G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
    }
    //
    // if
@@ -570,7 +570,7 @@ void G__define()
    if ((c != '\n') && (c != '\r')) {
       // -- We have a value.
       // Remember position in case it is too hard for us to handle.
-      fgetpos(G__ifile.fp, &pos);
+      G__oe_getpos(G__ifile.fp, &pos);
       // Grab first part.
       c = G__fgetstream(initvalue, 0, "\n\r\\/");
       // Read and remove comments until done.
@@ -612,7 +612,7 @@ void G__define()
       if (c == '\\') {
          // -- We have a continuation, handle elsewhere.
          // Rewind file back to begin of value.
-         fsetpos(G__ifile.fp, &pos);
+         G__oe_setpos(G__ifile.fp, &pos);
          // And handle this elsewhere.
          G__createmacro(new_name, initvalue);
          // done.
@@ -730,7 +730,7 @@ G__value G__execfuncmacro(const char* item, int* done)
    struct G__input_file store_ifile = G__ifile;
    fpos_t call_pos;
    if (G__ifile.fp) {
-      fgetpos(G__ifile.fp, &call_pos);
+      G__oe_getpos(G__ifile.fp, &call_pos);
    } else {
       memset(&call_pos,0,sizeof(fpos_t));
    }
@@ -768,7 +768,7 @@ G__value G__execfuncmacro(const char* item, int* done)
    //  Set macro file.
    //
    G__ifile.fp = G__mfp;
-   fsetpos(G__ifile.fp, &callfuncmacro->mfp_pos);
+   G__oe_setpos(G__ifile.fp, &callfuncmacro->mfp_pos);
    G__strlcpy(G__ifile.name, G__macro, G__MAXFILENAME);
    //
    //  Execute macro function.
@@ -786,7 +786,7 @@ G__value G__execfuncmacro(const char* item, int* done)
    else
       G__security = G__SECURE_LEVEL0;
    if (G__ifile.fp) {
-      fsetpos(G__ifile.fp, &call_pos);
+      G__oe_setpos(G__ifile.fp, &call_pos);
    }
    //
    //  We are done.
@@ -857,7 +857,7 @@ int G__execfuncmacro_noexec(const char* macroname)
    struct G__input_file store_ifile = G__ifile;
    fpos_t call_pos;
    if (G__ifile.fp) {
-      fgetpos(G__ifile.fp, &call_pos);
+      G__oe_getpos(G__ifile.fp, &call_pos);
    } else {
       memset(&call_pos,0,sizeof(fpos_t));
    }
@@ -907,7 +907,7 @@ int G__execfuncmacro_noexec(const char* macroname)
    //  Set macro file.
    //
    G__ifile.fp = G__mfp;
-   fsetpos(G__ifile.fp, &callfuncmacro->mfp_pos);
+   G__oe_setpos(G__ifile.fp, &callfuncmacro->mfp_pos);
    G__strlcpy(G__ifile.name, G__macro, G__MAXFILENAME);
    // Why not just call G__exec_statement recursively, i hear you ask,
    // instead of introducing this grotty funcstack stuff?
@@ -931,7 +931,7 @@ int G__maybe_finish_macro()
       struct G__funcmacro_stackelt* stackelt = G__funcmacro_stack;
       G__ifile = stackelt->file;
       if (G__ifile.fp) {
-         fsetpos(G__ifile.fp, &stackelt->pos);
+         G__oe_setpos(G__ifile.fp, &stackelt->pos);
       }
       G__funcmacro_stack = stackelt->next;
       free(stackelt);

@@ -412,7 +412,7 @@ static int G__get_newname(G__FastAllocString& new_name)
       //  2. f(type (*p)[4][4]) -> convert to f(type p[][4][4])
       fpos_t tmppos;
       int tmpline = G__ifile.line_number;
-      fgetpos(G__ifile.fp, &tmppos);
+      G__oe_getpos(G__ifile.fp, &tmppos);
       if (G__dispsource) G__disp_mask = 1000;
       cin = G__fgetvarname(new_name, 0, ")");
       G__FastAllocString temp(strlen(new_name));
@@ -430,14 +430,14 @@ static int G__get_newname(G__FastAllocString& new_name)
       return cin;
       escapehere:
       if (G__dispsource) G__disp_mask = 0;
-      fsetpos(G__ifile.fp, &tmppos);
+      G__oe_setpos(G__ifile.fp, &tmppos);
       G__ifile.line_number = tmpline;
       new_name[0] = 0;
       cin = '(';
    }
    if (!strncmp(new_name, "operator", 8) && (!new_name[8] || G__isoperator(new_name[8]))) {
       if (cin == '=') {
-         fseek(G__ifile.fp, -1, SEEK_CUR);
+         G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
          if (G__dispsource) G__disp_mask = 1;
          cin = G__fgetstream(new_name, strlen(new_name), "(");
       }
@@ -457,7 +457,7 @@ static int G__get_newname(G__FastAllocString& new_name)
       (G__isoperator(new_name[9]) || !new_name[9])
    ) {
       if (cin == '=') {
-         fseek(G__ifile.fp, -1, SEEK_CUR);
+         G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
          if (G__dispsource) G__disp_mask = 1;
          cin = G__fgetstream(new_name, strlen(new_name), "(");
       }
@@ -475,7 +475,7 @@ static int G__get_newname(G__FastAllocString& new_name)
       (G__isoperator(new_name[10]) || !new_name[10])
    ) {
       if ('=' == cin) {
-         fseek(G__ifile.fp, -1, SEEK_CUR);
+         G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
          if (G__dispsource) G__disp_mask = 1;
          cin = G__fgetstream(new_name, strlen(new_name), "(");
       }
@@ -1373,7 +1373,7 @@ static void G__initstructary(G__FastAllocString& new_name, int tagnum)
       // Remember the beginning the of the initializer spec.
       int store_line = G__ifile.line_number;
       std::fpos_t store_pos;
-      fgetpos(G__ifile.fp, &store_pos);
+      G__oe_getpos(G__ifile.fp, &store_pos);
       // Now count initializers.
       // FIXME: This does not allow nested curly braces.
       p_inc = 0;
@@ -1390,7 +1390,7 @@ static void G__initstructary(G__FastAllocString& new_name, int tagnum)
       new_name += buf;
       // Rewind the file back to the beginning of the initializer spec.
       G__ifile.line_number = store_line;
-      std::fsetpos(G__ifile.fp, &store_pos);
+      G__oe_setpos(G__ifile.fp, &store_pos);
    }
    else {
       p_inc = G__getarrayindex(index);
@@ -1451,17 +1451,17 @@ static int G__readpointer2function(G__FastAllocString& new_name, char* pvar_type
    //--
    // Read variable name of function pointer.
    fpos_t pos2;
-   fgetpos(G__ifile.fp, &pos2);
+   G__oe_getpos(G__ifile.fp, &pos2);
    int line2 = G__ifile.line_number;
    char c = G__fgetstream(new_name, 0, "()");
    if ((new_name[0] != '*') && !strstr(new_name, "::*")) {
-      fsetpos(G__ifile.fp, &pos2);
+      G__oe_setpos(G__ifile.fp, &pos2);
       G__ifile.line_number = line2;
       return G__CONSTRUCTORFUNC;
    }
    if (c == '(') {
       // -- We have a function call returning a pointer to function.
-      fgetpos(G__ifile.fp, &pos2);
+      G__oe_getpos(G__ifile.fp, &pos2);
       line2 = G__ifile.line_number;
       c = G__fignorestream(")");
       c = G__fignorestream(")");
@@ -1500,7 +1500,7 @@ static int G__readpointer2function(G__FastAllocString& new_name, char* pvar_type
          c = G__fgetstream_new(temp, 0, "[;,)=");
       }
       G__p2arylabel[n] = 0;
-      fseek(G__ifile.fp, -1, SEEK_CUR);
+      G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
       if (G__dispsource) {
          G__disp_mask = 1;
       }
@@ -1511,7 +1511,7 @@ static int G__readpointer2function(G__FastAllocString& new_name, char* pvar_type
       // Set newtype for pointer to function.
       G__FastAllocString temp(G__ONELINE);
       fpos_t pos;
-      fgetpos(G__ifile.fp, &pos);
+      G__oe_getpos(G__ifile.fp, &pos);
       int line = G__ifile.line_number;
       if (G__dispsource) {
          G__disp_mask = 1000; // FIXME: Gross hack!
@@ -1547,7 +1547,7 @@ static int G__readpointer2function(G__FastAllocString& new_name, char* pvar_type
          // --
       }
       G__ifile.line_number = line;
-      fsetpos(G__ifile.fp, &pos);
+      G__oe_setpos(G__ifile.fp, &pos);
       if (G__dispsource) {
          G__disp_mask = 0;
       }
@@ -1561,7 +1561,7 @@ static int G__readpointer2function(G__FastAllocString& new_name, char* pvar_type
          // function returning pointer to function
          //   type (*funcpointer(type arg))(type var1,.....)
          //                     ^ <------- ^
-         fsetpos(G__ifile.fp, &pos2);
+         G__oe_setpos(G__ifile.fp, &pos2);
          G__ifile.line_number = line2;
          return G__FUNCRETURNP2F;
       }
@@ -1992,7 +1992,7 @@ void G__define_var(int tagnum, int typenum)
             //  and backup one character.
             //
             cin = G__fgetspace();
-            fseek(G__ifile.fp, -1, SEEK_CUR);
+            G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
             if (cin == '\n') {
                --G__ifile.line_number;
             }
@@ -2019,7 +2019,7 @@ void G__define_var(int tagnum, int typenum)
                // -- It is clear that above check is not sufficient to distinguish
                // class object instantiation and function header.  Following
                // code is added to make it fully compliant to ANSI C++.
-               fgetpos(G__ifile.fp, &store_fpos);
+               G__oe_getpos(G__ifile.fp, &store_fpos);
                store_line = G__ifile.line_number;
                if (G__dispsource) {
                   G__disp_mask = 1000;
@@ -2046,7 +2046,7 @@ void G__define_var(int tagnum, int typenum)
                      namespace_tagnum = G__defined_tagname(temp, 2);
                   }
                }
-               fsetpos(G__ifile.fp, &store_fpos);
+               G__oe_setpos(G__ifile.fp, &store_fpos);
                if (G__dispsource) {
                   G__disp_mask = 1;
                }
@@ -2176,7 +2176,7 @@ void G__define_var(int tagnum, int typenum)
             const int constructor_line = G__ifile.line_number;
             cin = G__fgetspace();
             if (cin != ',' && cin != ';' && cin != EOF && G__ifile.line_number > constructor_line
-                && !fseek(G__ifile.fp, -1, SEEK_CUR)) {
+                && !G__oe_seek(G__ifile.fp, -1, SEEK_CUR)) {
                if (G__dispsource) G__disp_mask = 1;
                cin = ';';
             }
@@ -2454,7 +2454,7 @@ void G__define_var(int tagnum, int typenum)
             return;
          }
          else {
-            fseek(G__ifile.fp, -1, SEEK_CUR);
+            G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
             if (cin == '\n') {
                --G__ifile.line_number;
             }
@@ -3406,7 +3406,7 @@ void G__define_var(int tagnum, int typenum)
          G__tagnum = store_tagnum;
          G__typenum = store_typenum;
          G__reftype = G__PARANORMAL;
-         fseek(G__ifile.fp, -1, SEEK_CUR);
+         G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
          G__missingsemicolumn(new_name);
          G__static_alloc = store_static_alloc2;
          G__dynconst = 0;
@@ -3426,7 +3426,7 @@ void G__define_var(int tagnum, int typenum)
          G__tagnum = store_tagnum;
          G__typenum = store_typenum;
          G__reftype = G__PARANORMAL;
-         fseek(G__ifile.fp, -1, SEEK_CUR);
+         G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
          G__missingsemicolumn(new_name);
          G__static_alloc = store_static_alloc2;
          G__dynconst = 0;

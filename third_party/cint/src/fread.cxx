@@ -49,6 +49,49 @@ void G__set_eolcallback(void* eolcallback);
 int G__fgetc();
 } // extern "C"
 
+// OpenEmery: direct inline cursor reads for memory-backed scripts.
+
+// A byte the skipping loops may not pass over themselves: the end of a macro (NUL), or
+// a possible lead byte of a double byte character, which the slow loops take in pairs.
+static inline bool oe_needs_slow_skip(unsigned char ch)
+{
+#ifdef G__MULTIBYTE
+   return ch == '\0' || (ch >= 0x80 && G__lang != G__EUC);
+#else
+   return ch == '\0';
+#endif
+}
+static inline struct G__oe_source_cursor* oe_fast_cursor(FILE* fp)
+{
+   return (fp == G__oe_last_file) ? G__oe_last_cursor : G__oe_get_cursor(fp);
+}
+
+static inline bool oe_fast_mode()
+{
+   return !G__dispsource && !G__eolcallback &&
+          (G__nobreak || G__disp_mask || G__ifile.filenum < 0 ||
+           !G__srcfile[G__ifile.filenum].breakpoint);
+}
+
+static inline int oe_fgetc_fast()
+{
+   if (oe_fast_mode()) {
+      struct G__oe_source_cursor* cur = oe_fast_cursor(G__ifile.fp);
+      if (cur && cur->pos < cur->size) {
+         unsigned char ch = (unsigned char)cur->data[cur->pos];
+         if (ch != '\0') {
+            ++cur->pos;
+            if (ch == '\n') {
+               ++G__ifile.line_number;
+               G__eof_count = 0;
+            }
+            return (int)ch;
+         }
+      }
+   }
+   return G__fgetc();
+}
+
 #ifdef G__MULTIBYTE
 //______________________________________________________________________________
 extern "C"
@@ -147,7 +190,7 @@ int G__fgetname_template(G__FastAllocString& string, size_t offset, const char *
 
    do {
       ignoreflag = 0;
-      c = G__fgetc() ;
+      c = oe_fgetc_fast() ;
 
       if ((single_quote == 0) && (double_quote == 0) && nest == 0) {
          l = 0;
@@ -155,6 +198,7 @@ int G__fgetname_template(G__FastAllocString& string, size_t offset, const char *
             if (c == prev) {
                flag = 1;
                ignoreflag = 1;
+               break;
             }
          }
       }
@@ -285,7 +329,7 @@ backtoreadtemplate:
                      ignoreflag = 1;
                      break;
                   default:
-                     fseek(G__ifile.fp, -1, SEEK_CUR);
+                     G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
                      if (G__dispsource) G__disp_mask = 1;
                      spaceflag = 1;
                      ignoreflag = 1;
@@ -360,7 +404,7 @@ backtoreadtemplate:
             flag = ignoreflag = 0;
             goto backtoreadtemplate;
          }
-         fseek(G__ifile.fp, -1, SEEK_CUR);
+         G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
          if (G__dispsource) G__disp_mask = 1;
          c = ' ';
       }
@@ -407,7 +451,7 @@ static int G__fgetstream_newtemplate_internal(G__FastAllocString& string,
 
    do {
       ignoreflag = false;
-      c = G__fgetc() ;
+      c = oe_fgetc_fast() ;
 
       if (nest <= 0 && !single_quote && !double_quote) {
          l = 0;
@@ -416,6 +460,7 @@ static int G__fgetstream_newtemplate_internal(G__FastAllocString& string,
             if (c == prev) {
                breakflag = true;
                ignoreflag = true;
+               break;
             }
          }
       }
@@ -655,7 +700,7 @@ int G__fgetstream_template(G__FastAllocString& string, size_t offset, const char
 
    do {
       ignoreflag = 0;
-      c = G__fgetc() ;
+      c = oe_fgetc_fast() ;
 
       if ((nest == 0) && (single_quote == 0) && (double_quote == 0)) {
          l = 0;
@@ -663,6 +708,7 @@ int G__fgetstream_template(G__FastAllocString& string, size_t offset, const char
             if (c == prev) {
                flag = 1;
                ignoreflag = 1;
+               break;
             }
          }
       }
@@ -1016,11 +1062,35 @@ int G__fgetspace()
    //      '         abcd...'
    //       ---------^     return('a');
    // 
+   int start_line = G__ifile.line_number;
+   if (oe_fast_mode()) {
+      struct G__oe_source_cursor* cur = oe_fast_cursor(G__ifile.fp);
+      if (cur) {
+         const char* data = cur->data;
+         size_t pos = cur->pos;
+         size_t size = cur->size;
+         while (pos < size) {
+            unsigned char ch = (unsigned char)data[pos];
+            if (ch == ' ' || ch == '\t' || ch == '\r' || ch == '\f') {
+               ++pos;
+            } else if (ch == '\n') {
+               ++pos;
+               ++G__ifile.line_number;
+               G__eof_count = 0;
+            } else if (ch == '/' || ch == '#' || ch == '\0') {
+               break;
+            } else {
+               cur->pos = pos + 1;
+               return (int)ch;
+            }
+         }
+         cur->pos = pos;
+      }
+   }
    int c = 0;
    short flag = 0;
-   int start_line = G__ifile.line_number;
    do {
-      c = G__fgetc();
+      c = oe_fgetc_fast();
       switch (c) {
          case ' ':
          case '\t':
@@ -1045,7 +1115,7 @@ int G__fgetspace()
                default:
                   // -- Not a comment, undo the lookahead.
                   // Backup file position by one character.
-                  fseek(G__ifile.fp, -1, SEEK_CUR);
+                  G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
                   // Undo any line number increment.
                   if (c == '\n') {
                      --G__ifile.line_number;
@@ -1091,12 +1161,12 @@ int G__fgetspace_peek()
    //
    // First, remember the current file position.
    fpos_t store_fpos;
-   fgetpos(G__ifile.fp, &store_fpos);
+   G__oe_getpos(G__ifile.fp, &store_fpos);
    // Now scan.
    int c = 0;
    int flag = 0;
    do {
-      c = fgetc(G__ifile.fp);
+      c = G__oe_getc(G__ifile.fp);
       switch (c) {
          case ' ':
          case '\t':
@@ -1108,7 +1178,7 @@ int G__fgetspace_peek()
          case '/':
             // -- Possibly a comment, if so, handle and continue scanning, otherwise stop.
             // Look ahead at the next character.
-            c = fgetc(G__ifile.fp);
+            c = G__oe_getc(G__ifile.fp);
             switch (c) {
                case '*':
                   // -- C style comment.
@@ -1121,7 +1191,7 @@ int G__fgetspace_peek()
                default:
                   // -- Not a comment, undo the lookahead.
                   // Backup file position by one character.
-                  fseek(G__ifile.fp, -1, SEEK_CUR);
+                  G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
                   // We saw a slash.
                   c = '/';
                   // We saw a non-whitespace character, flag all done.
@@ -1137,7 +1207,7 @@ int G__fgetspace_peek()
    }
    while (!flag);
    // All done, restore previous input file position.
-   fsetpos(G__ifile.fp, &store_fpos);
+   G__oe_setpos(G__ifile.fp, &store_fpos);
    return c;
 }
 
@@ -1374,7 +1444,7 @@ int G__fgetname(G__FastAllocString& string, size_t offset, const char *endmark)
 
    do {
       ignoreflag = 0;
-      c = G__fgetc() ;
+      c = oe_fgetc_fast() ;
 
       if ((single_quote == 0) && (double_quote == 0)) {
          l = 0;
@@ -1382,6 +1452,7 @@ int G__fgetname(G__FastAllocString& string, size_t offset, const char *endmark)
             if (c == prev) {
                flag = 1;
                ignoreflag = 1;
+               break;
             }
          }
       }
@@ -1433,7 +1504,7 @@ int G__fgetname(G__FastAllocString& string, size_t offset, const char *endmark)
                      ignoreflag = 1;
                      break;
                   default:
-                     fseek(G__ifile.fp, -1, SEEK_CUR);
+                     G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
                      if (G__dispsource) G__disp_mask = 1;
                      spaceflag = 1;
                      ignoreflag = 1;
@@ -1574,7 +1645,7 @@ int G__getname(const char* source, int* isrc, char* string, const char* endmark)
                      ignoreflag = 1;
                      break;
                   default:
-                     fseek(G__ifile.fp, -1, SEEK_CUR);
+                     G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
                      if (G__dispsource) G__disp_mask = 1;
                      spaceflag = 1;
                      ignoreflag = 1;
@@ -1663,7 +1734,7 @@ int G__fdumpstream(G__FastAllocString& string, size_t offset, const char *endmar
 
    do {
       ignoreflag = 0;
-      c = G__fgetc() ;
+      c = oe_fgetc_fast() ;
 
       if ((nest == 0) && (single_quote == 0) && (double_quote == 0)) {
          l = 0;
@@ -1671,6 +1742,7 @@ int G__fdumpstream(G__FastAllocString& string, size_t offset, const char *endmar
             if (c == prev) {
                flag = 1;
                ignoreflag = 1;
+               break;
             }
          }
       }
@@ -1863,7 +1935,7 @@ int G__fgetstream(G__FastAllocString& string, size_t offset, const char *endmark
    int start_line = G__ifile.line_number;
    do {
       ignoreflag = 0;
-      c = G__fgetc() ;
+      c = oe_fgetc_fast() ;
       if (!nest && !single_quote && !double_quote) {
          l = 0;
          while ((prev = endmark[l++]) != '\0') {
@@ -1991,21 +2063,21 @@ void G__fgetstream_peek(char* string, int nchars)
    int i = 0;
    // First, remember the current file position.
    fpos_t store_fpos;
-   fgetpos(G__ifile.fp, &store_fpos);
+   G__oe_getpos(G__ifile.fp, &store_fpos);
    for (; i < nchars; ++i) {
-      int c = fgetc(G__ifile.fp);
+      int c = G__oe_getc(G__ifile.fp);
       switch (c) {
          case EOF:
             string[i] = '\0';
             // All done, restore previous input file position.
-            fsetpos(G__ifile.fp, &store_fpos);
+            G__oe_setpos(G__ifile.fp, &store_fpos);
             return;
          // --
 #ifdef G__MULTIBYTE
          default:
             if (G__IsDBCSLeadByte(c)) {
                string[i++] = c;
-               c = fgetc(G__ifile.fp) ;
+               c = G__oe_getc(G__ifile.fp) ;
                G__CheckDBCS2ndByte(c);
             }
             break;
@@ -2015,7 +2087,7 @@ void G__fgetstream_peek(char* string, int nchars)
    }
    string[i] = '\0';
    // All done, restore previous input file position.
-   fsetpos(G__ifile.fp, &store_fpos);
+   G__oe_setpos(G__ifile.fp, &store_fpos);
    return;
 }
 
@@ -2425,8 +2497,99 @@ int G__fignorestream(const char* endmark)
    short double_quote = 0;
    short flag = 0;
    int start_line = G__ifile.line_number;
+   if (oe_fast_mode()) {
+      struct G__oe_source_cursor* cur = oe_fast_cursor(G__ifile.fp);
+      if (cur) {
+         unsigned char endtbl[256];
+         memset(endtbl, 0, sizeof(endtbl));
+         for (l = 0; endmark[l] != '\0'; ++l) {
+            endtbl[(unsigned char)endmark[l]] = 1;
+         }
+         const char* data = cur->data;
+         size_t pos = cur->pos;
+         size_t size = cur->size;
+         while (pos < size) {
+            unsigned char ch = (unsigned char)data[pos++];
+            if (oe_needs_slow_skip(ch)) {
+               cur->pos = pos - 1;
+               goto fignorestream_slow;
+            }
+            if (ch == '\n') {
+               ++G__ifile.line_number;
+               G__eof_count = 0;
+            }
+            if (!nest && !single_quote && !double_quote && endtbl[ch]) {
+               cur->pos = pos;
+               return (int)ch;
+            }
+            switch (ch) {
+               case '{':
+               case '(':
+               case '[':
+                  if (!single_quote && !double_quote) ++nest;
+                  break;
+               case '}':
+               case ')':
+               case ']':
+                  if (!single_quote && !double_quote) {
+                     --nest;
+                     if (nest < 0) {
+                        cur->pos = pos;
+                        return (int)ch;
+                     }
+                  }
+                  break;
+               case '"':
+                  if (!single_quote) double_quote ^= 1;
+                  break;
+               case '\'':
+                  if (!double_quote) single_quote ^= 1;
+                  break;
+               case '\\':
+                  if (pos < size) {
+                     unsigned char ch2 = (unsigned char)data[pos];
+                     if (ch2 == '\0') {
+                        cur->pos = pos;
+                        goto fignorestream_slow;
+                     }
+                     ++pos;
+                     if (ch2 == '\n') {
+                        ++G__ifile.line_number;
+                        G__eof_count = 0;
+                     }
+                  } else {
+                     cur->pos = pos;
+                     goto fignorestream_slow;
+                  }
+                  break;
+               case '/':
+                  if (!single_quote && !double_quote) {
+                     if (pos < size) {
+                        unsigned char ch2 = (unsigned char)data[pos];
+                        if (ch2 == '*') {
+                           cur->pos = pos + 1;
+                           G__skip_comment();
+                           cur = oe_fast_cursor(G__ifile.fp);
+                           if (!cur || !oe_fast_mode()) goto fignorestream_slow;
+                           data = cur->data; pos = cur->pos; size = cur->size;
+                        } else if (ch2 == '/') {
+                           cur->pos = pos + 1;
+                           G__fignoreline();
+                           cur = oe_fast_cursor(G__ifile.fp);
+                           if (!cur || !oe_fast_mode()) goto fignorestream_slow;
+                           data = cur->data; pos = cur->pos; size = cur->size;
+                        }
+                     }
+                  }
+                  break;
+            }
+         }
+         cur->pos = pos;
+      }
+   }
+fignorestream_slow:
    do {
-      c = G__fgetc();
+      c = oe_fgetc_fast();
       if (!nest && !single_quote && !double_quote) {
          l = 0;
          while ((prev = endmark[l++])) {
@@ -2485,7 +2648,7 @@ int G__fignorestream(const char* endmark)
                      break;
                   default:
                      // -- Undo the readahead, backup one character.
-                     fseek(G__ifile.fp, -1, SEEK_CUR);
+                     G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
                      // Undo the line number increment if needed.
                      if (c == '\n') {
                         --G__ifile.line_number;
@@ -2608,7 +2771,7 @@ int G__ignorestream(const char* source, int* isrc, const char* endmark)
                      G__fignoreline();
                      break;
                   default:
-                     fseek(G__ifile.fp, -1, SEEK_CUR);
+                     G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
                      if (c == '\n' /* || c=='\r' */) --G__ifile.line_number;
                      if (G__dispsource) G__disp_mask = 1;
                      c = '/';
@@ -2648,8 +2811,34 @@ void G__fignoreline()
    // -- Read and ignore line (handle continuation lines as well).
    // 'as aljaf alijflijaf lisflif\n'
    // ----------------------------^
+   if (oe_fast_mode()) {
+      struct G__oe_source_cursor* cur = oe_fast_cursor(G__ifile.fp);
+      if (cur) {
+         const char* data = cur->data;
+         size_t pos = cur->pos;
+         size_t size = cur->size;
+         while (pos < size) {
+            unsigned char ch = (unsigned char)data[pos++];
+            if (ch == '\n') {
+               ++G__ifile.line_number;
+               G__eof_count = 0;
+               cur->pos = pos;
+               return;
+            } else if (ch == '\r') {
+               cur->pos = pos;
+               return;
+            } else if (ch == '\\' || oe_needs_slow_skip(ch)) {
+               cur->pos = pos - 1;
+               break;
+            }
+         }
+         if (pos >= size) {
+            cur->pos = pos;
+         }
+      }
+   }
    int c;
-   while ((c = G__fgetc()) != '\n' && c != '\r' && c != EOF) {
+   while ((c = oe_fgetc_fast()) != '\n' && c != '\r' && c != EOF) {
 #ifdef G__MULTIBYTE
       if (G__IsDBCSLeadByte(c)) {
          c = G__fgetc();
@@ -2675,30 +2864,30 @@ void G__fignoreline_peek()
    // 'as aljaf alijflijaf lisflif\n'
    // ----------------------------^
 #ifdef G__MULTIBYTE
-   int c = fgetc(G__ifile.fp);
+   int c = G__oe_getc(G__ifile.fp);
    while ((c != EOF) && (c != '\n') && (c != '\r')) {
       if (G__IsDBCSLeadByte(c)) {
-         c = fgetc(G__ifile.fp);
+         c = G__oe_getc(G__ifile.fp);
          G__CheckDBCS2ndByte(c);
       }
       else if (c == '\\') {
-         c = fgetc(G__ifile.fp);
+         c = G__oe_getc(G__ifile.fp);
          if ((c == '\r') || (c == '\n')) {
-            c = fgetc(G__ifile.fp);
+            c = G__oe_getc(G__ifile.fp);
          }
       }
-      c = fgetc(G__ifile.fp);
+      c = G__oe_getc(G__ifile.fp);
    }
 #else // MULTIBYTE
-   int c = fgetc(G__ifile.fp);
+   int c = G__oe_getc(G__ifile.fp);
    while ((c != EOF) && (c != '\n') && (c != '\r')) {
       if (c == '\\') {
-         c = fgetc(G__ifile.fp);
+         c = G__oe_getc(G__ifile.fp);
          if ((c == '\r') || (c == '\n')) {
-            c = fgetc(G__ifile.fp);
+            c = G__oe_getc(G__ifile.fp);
          }
       }
-      c = fgetc(G__ifile.fp);
+      c = G__oe_getc(G__ifile.fp);
    }
 #endif // MULTIBYTE
    // --
@@ -2733,24 +2922,24 @@ void G__fsetcomment(G__comment_info* pcomment)
    int c;
    fpos_t pos;
    if (pcomment->filenum >= 0 || pcomment->p.com) return;
-   fgetpos(G__ifile.fp, &pos);
-   while ((isspace(c = fgetc(G__ifile.fp)) || ';' == c) && '\n' != c && '\r' != c) ;
+   G__oe_getpos(G__ifile.fp, &pos);
+   while ((isspace(c = G__oe_getc(G__ifile.fp)) || ';' == c) && '\n' != c && '\r' != c) ;
    if ('/' == c) {
-      c = fgetc(G__ifile.fp);
+      c = G__oe_getc(G__ifile.fp);
       if ('/' == c || '*' == c) {
-         while (isspace(c = fgetc(G__ifile.fp))) {
+         while (isspace(c = G__oe_getc(G__ifile.fp))) {
             if ('\n' == c || '\r' == c) {
-               fsetpos(G__ifile.fp, &pos);
+               G__oe_setpos(G__ifile.fp, &pos);
                return;
             }
          }
          if (G__ifile.fp == G__mfp) pcomment->filenum = G__MAXFILE;
          else                    pcomment->filenum = G__ifile.filenum;
-         fseek(G__ifile.fp, -1, SEEK_CUR);
-         fgetpos(G__ifile.fp, &pcomment->p.pos);
+         G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
+         G__oe_getpos(G__ifile.fp, &pcomment->p.pos);
       }
    }
-   fsetpos(G__ifile.fp, &pos);
+   G__oe_setpos(G__ifile.fp, &pos);
    return;
 }
 
@@ -2761,14 +2950,6 @@ void G__set_eolcallback(void* eolcallback)
    G__eolcallback = (G__eolcallback_t) eolcallback;
 }
 
-// OpenEmery: the interpreter runs on one thread at a time, so it reads its source stream
-// without stdio's lock, which was taken for every character.
-#if defined(_MSC_VER)
-#define G__GETC(fp) _getc_nolock(fp)
-#else
-#define G__GETC(fp) getc_unlocked(fp)
-#endif
-
 //______________________________________________________________________________
 int G__fgetc()
 {
@@ -2778,9 +2959,23 @@ int G__fgetc()
    // Display new line number if G__dispsource==1
    // Display read character if G__dispsource==1
    //
+   if (oe_fast_mode()) {
+      struct G__oe_source_cursor* cur = oe_fast_cursor(G__ifile.fp);
+      if (cur && cur->pos < cur->size) {
+         unsigned char ch = (unsigned char)cur->data[cur->pos];
+         if (ch != '\0') {
+            ++cur->pos;
+            if (ch == '\n') {
+               ++G__ifile.line_number;
+               G__eof_count = 0;
+            }
+            return (int)ch;
+         }
+      }
+   }
    int c = 0;
    while (1) {
-      c = G__GETC(G__ifile.fp);
+      c = G__oe_getc(G__ifile.fp);
       switch (c) {
          case '\n':
          // case '\r':
@@ -2836,7 +3031,7 @@ int G__fgetc_for_peek()
 {
    // -- Read one char from source file, no semantic actions.
    //
-   int c = G__GETC(G__ifile.fp);
+   int c = G__oe_getc(G__ifile.fp);
    return c;
 }
 

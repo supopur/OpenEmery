@@ -236,3 +236,32 @@ TEST_CASE("jump pad timing uses the mounted clip keys and their playback speed")
     CHECK(profile.inflate == doctest::Approx(0.1));
     CHECK(profile.pack == doctest::Approx(0.9));
 }
+
+TEST_CASE("Simulation model summaries agree with decoded bounds and rotor clips") {
+    const std::string clips = "  M, rotor0, 175\rM, rotor1, 200\nM, stop0, 120\nM, stop1, -3\n";
+    for (const auto& text : {kQuad + clips, kQuad.substr(0, kQuad.find("CBOX")) + clips,
+                             "CBOX,broken\r\n" + kQuad + "CBOX,1,2,3,4,5,6\n" + clips,
+                             "\xef\xbb\xbf\tCBOX -2, 0, 1, 3, 5, 6\n" + clips + "M,\xe9,12\n"}) {
+        const auto data = bytes(text);
+        const auto full = read_v3o(data);
+        REQUIRE(full);
+        for (const bool include_clips : {false, true}) {
+            const auto summary = read_v3o_summary(data, include_clips);
+            REQUIRE(summary);
+            CHECK(summary->bounds.min.x == full->bounds.min.x);
+            CHECK(summary->bounds.max.y == full->bounds.max.y);
+            CHECK(summary->bounds.max.z == full->bounds.max.z);
+            if (!include_clips) continue;
+            REQUIRE(summary->morph_animations.size() == full->morph_animations.size());
+            for (std::size_t i = 0; i < full->morph_animations.size(); ++i) {
+                const auto& a = full->morph_animations[i];
+                const auto& b = summary->morph_animations[i];
+                CHECK(a.name == b.name);
+                REQUIRE(a.keys.size() == b.keys.size());
+                for (std::size_t j = 0; j < a.keys.size(); ++j)
+                    CHECK(a.keys[j].duration_ms == b.keys[j].duration_ms);
+            }
+        }
+    }
+    CHECK_FALSE(read_v3o_summary(bytes("DDS CBOX,0,0,0,1,1,1"), true));
+}

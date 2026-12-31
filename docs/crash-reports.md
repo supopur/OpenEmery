@@ -40,6 +40,12 @@ the game goes on and collects the error (`oe/crash/script_errors.hpp`):
 - at most 50 different errors a game are kept, the rest is only counted;
 - calls of stubs, warnings and a script's own `System::Error` output are not errors.
 
+For a watchdog stop, read the whole **Running** stack. The usual five-second wall-clock
+budget starts at the host call (`LegacyScriptHost::Impl::invoke`). CINT checks the time
+every 1,024 loop checks across the interpreter (`G__oe_check_loop`). The reported line
+shows where CINT noticed the timeout. A short inner loop can appear there after a
+caller has already spent most of its budget, including time inside engine functions.
+
 The player sees one line, "This mod has script errors. Esc shows them.", and the Esc menu's **Show** opens
 a page with every error and its code, for `oe-game`'s own menu (not `--legacy-ui`). The report is written at once for each new
 error, with the mod, map and system like a crash report, and again with the final counts when the game ends.

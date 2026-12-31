@@ -182,6 +182,46 @@ struct RawTriangle {
 
 class V3oParser {
 public:
+    Result<model::Mesh> summary(ByteView data, bool clips) {
+        // Find records directly. Even the encoding scan of a large helicopter
+        // reads millions of morph coordinates unrelated to simulation.
+        if (native::is_baked_mesh(data) || data.empty()) return read_v3o(data);
+        std::string_view text(reinterpret_cast<const char*>(data.data()), data.size());
+        if (text.starts_with("DDS ") || text.starts_with("\xff\xfe") || text.starts_with("\xfe\xff") ||
+            text.substr(0, 64).find('\0') != std::string_view::npos) return read_v3o(data);
+        if (text.starts_with("\xef\xbb\xbf")) text.remove_prefix(3);
+        while (!text.empty() && text.back() == '\0') text.remove_suffix(1);
+        // Same line boundary, whitespace, tag and field rules as line().
+        const auto scan = [&](std::string_view tag) {
+            // The single-character search uses memchr even in a debug build.
+            std::size_t at = 0;
+            while ((at = text.find(tag.front(), at)) != std::string_view::npos) {
+                const auto start = at++;
+                if (!text.substr(start).starts_with(tag)) continue;
+                at = start + tag.size();
+                if (at < text.size() && is_letter(text[at])) continue;
+                auto prev = start;
+                while (prev && (text[prev - 1] == ' ' || text[prev - 1] == '\t')) --prev;
+                if (prev && text[prev - 1] != '\r' && text[prev - 1] != '\n') continue;
+                const auto end = text.find_first_of("\r\n", at);
+                const auto record = trim(text.substr(start, end - start));
+                // Clip names in legacy code pages require whole-file detection.
+                if (std::ranges::any_of(record, [](unsigned char c) { return c >= 128; })) return false;
+                split_record(record, fields_);
+                if (tag == "CBOX") {
+                    if (cbox(fields_)) return true;
+                } else {
+                    morph_key(fields_);
+                }
+                if (end == text.npos) break;
+                at = end;
+            }
+            return true;
+        };
+        if (!scan("CBOX") || !have_bounds_ || (clips && !scan("M"))) return read_v3o(data);
+        return std::move(mesh_);
+    }
+
     Result<model::Mesh> parse(ByteView data, std::vector<std::string>* warnings) {
         // A model is text. Reject binary files early (BFERF and KH ship a DDS
         // texture named emcase2.v3o).
@@ -637,6 +677,10 @@ Result<model::Mesh> read_v3o(ByteView data, std::vector<std::string>* warnings) 
         return std::move(baked->mesh);
     }
     return V3oParser().parse(data, warnings);
+}
+
+Result<model::Mesh> read_v3o_summary(ByteView data, bool include_clips) {
+    return V3oParser().summary(data, include_clips);
 }
 
 } // namespace oe::codec::legacy

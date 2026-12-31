@@ -327,7 +327,7 @@ static int G__pp_ifdefextern(G__FastAllocString& temp)
 {
    // -- FIXME: Describe this function!
    fpos_t pos;
-   fgetpos(G__ifile.fp, &pos);
+   G__oe_getpos(G__ifile.fp, &pos);
    int linenum = G__ifile.line_number;
    int cin = G__fgetname(temp, 0, "\"}#");
    if (cin == '}') {
@@ -413,7 +413,7 @@ static int G__pp_ifdefextern(G__FastAllocString& temp)
       }
    }
    goback:
-   fsetpos(G__ifile.fp, &pos);
+   G__oe_setpos(G__ifile.fp, &pos);
    G__ifile.line_number = linenum;
    return G__IFDEF_NORMAL;
 }
@@ -481,18 +481,18 @@ static int G__ignore_catch()
    if (G__asm_noverflow) {
       // -- We are generating bytecode.
       fpos_t fpos1;
-      fseek(G__ifile.fp, -1, SEEK_CUR);
-      fseek(G__ifile.fp, -1, SEEK_CUR);
-      while (fgetc(G__ifile.fp) != 'a') {
-         fseek(G__ifile.fp, -1, SEEK_CUR);
-         fseek(G__ifile.fp, -1, SEEK_CUR);
+      G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
+      G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
+      while (G__oe_getc(G__ifile.fp) != 'a') {
+         G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
+         G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
       }
-      while (fgetc(G__ifile.fp) != 'c') {
-         fseek(G__ifile.fp, -1, SEEK_CUR);
-         fseek(G__ifile.fp, -1, SEEK_CUR);
+      while (G__oe_getc(G__ifile.fp) != 'c') {
+         G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
+         G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
       }
-      fseek(G__ifile.fp, -1, SEEK_CUR);
-      fgetpos(G__ifile.fp, &fpos1);
+      G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
+      G__oe_getpos(G__ifile.fp, &fpos1);
 #ifdef G__ASM_DBG
       if (G__asm_dbg) G__fprinterr(G__serr, "%3x: CATCH\n", G__asm_cp);
 #endif // G__ASM_DBG
@@ -665,7 +665,7 @@ static int G__exec_function(G__FastAllocString& statement, int* pc, int* piout, 
          statement[len] = 0;
          *pc = G__fgetspace();
       }
-      fseek(G__ifile.fp, -1, SEEK_CUR);
+      G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
       if (G__dispsource) {
          G__disp_mask = 1;
       }
@@ -702,7 +702,7 @@ static int G__exec_function(G__FastAllocString& statement, int* pc, int* piout, 
             G__printlinenum();
          }
       }
-      fseek(G__ifile.fp, -1, SEEK_CUR);
+      G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
       if (G__dispsource) {
          G__disp_mask = 1;
       }
@@ -1611,7 +1611,7 @@ static G__value G__exec_if()
    //
    // First, remember the current file position.
    fpos_t store_fpos;
-   fgetpos(G__ifile.fp, &store_fpos);
+   G__oe_getpos(G__ifile.fp, &store_fpos);
    int store_line_number = G__ifile.line_number;
    // Skip any whitespace.
    c = ' ';
@@ -1661,7 +1661,7 @@ static G__value G__exec_if()
                   G__commenterror();
                   break;
             }
-            fgetpos(G__ifile.fp, &store_fpos);
+            G__oe_getpos(G__ifile.fp, &store_fpos);
             store_line_number = G__ifile.line_number;
             c = G__fgetc();
             G__temp_read = 1;
@@ -1850,7 +1850,7 @@ static G__value G__exec_if()
       // -- No else clause, rewind input.
       //fprintf(stderr, "---no else\n");
       G__ifile.line_number = store_line_number;
-      fsetpos(G__ifile.fp, &store_fpos);
+      G__oe_setpos(G__ifile.fp, &store_fpos);
       statement[0] = '\0';
       if (G__dispsource) {
          G__disp_mask = G__temp_read;
@@ -1921,7 +1921,7 @@ static G__value G__exec_else_if()
    G__fignorestream(")");
    int brace_level = 0;
    G__exec_statement(&brace_level);
-   fgetpos(G__ifile.fp, &store_fpos);
+   G__oe_getpos(G__ifile.fp, &store_fpos);
    store_line_number = G__ifile.line_number;
    // Reading else keyword.
    c = ' ';
@@ -1948,7 +1948,7 @@ static G__value G__exec_else_if()
                G__commenterror();
                break;
          }
-         fgetpos(G__ifile.fp, &store_fpos);
+         G__oe_getpos(G__ifile.fp, &store_fpos);
          store_line_number = G__ifile.line_number;
          c = G__fgetc();
          G__temp_read = 1;
@@ -1991,7 +1991,7 @@ static G__value G__exec_else_if()
    else {
       // no else  push back.
       G__ifile.line_number = store_line_number;
-      fsetpos(G__ifile.fp, &store_fpos);
+      G__oe_setpos(G__ifile.fp, &store_fpos);
       statement[0] = '\0';
       if (G__dispsource) {
          G__disp_mask = G__temp_read;
@@ -2044,7 +2044,7 @@ static G__value G__exec_do()
    //  Remember the position of the beginning of the body.
    //
    fpos_t store_fpos;
-   fgetpos(G__ifile.fp, &store_fpos);
+   G__oe_getpos(G__ifile.fp, &store_fpos);
    int store_line_number = G__ifile.line_number;
 #ifdef G__ASM
    //
@@ -2519,7 +2519,7 @@ static G__value G__exec_do()
             //  Reset the parse to the beginning of the body.
             //
             G__ifile.line_number = store_line_number;
-            fsetpos(G__ifile.fp, &store_fpos);
+            G__oe_setpos(G__ifile.fp, &store_fpos);
             //
             //  If we are tracing from prerun, print the line number on a new line.
             //
@@ -2879,7 +2879,7 @@ static G__value G__exec_loop(const char* forinit, char* condition,
    //  Remember current file position and line number.
    //
    fpos_t store_fpos;
-   fgetpos(G__ifile.fp, &store_fpos);
+   G__oe_getpos(G__ifile.fp, &store_fpos);
    int store_line_number = G__ifile.line_number;
    //
    //  Look ahead to see if loop body is a block or not.
@@ -3070,7 +3070,7 @@ static G__value G__exec_loop(const char* forinit, char* condition,
          // Rewind file to beginning of loop body.
          //
          G__ifile.line_number = store_line_number;
-         fsetpos(G__ifile.fp, &store_fpos);
+         G__oe_setpos(G__ifile.fp, &store_fpos);
          //
          //  Execute the loop body.
          //
@@ -3603,7 +3603,7 @@ static int G__search_gotolabel(char* label, fpos_t* pfpos, int line, int* pmpare
    }
    mparen = 0;
    // Set file position, line number and source code display mask.
-   fsetpos(G__ifile.fp, pfpos);
+   G__oe_setpos(G__ifile.fp, pfpos);
    G__ifile.line_number = line;
    // Tell parser we are skipping code.
    G__no_exec = 1;
@@ -3699,7 +3699,7 @@ static int G__label_access_scope(char* statement, int* piout, int* pspaceflag, i
          int store_def_struct_member = G__def_struct_member;
          // X<T>::TYPE X<T>::f()
          //      ^
-         fgetpos(G__ifile.fp, &pos);
+         G__oe_getpos(G__ifile.fp, &pos);
          line = G__ifile.line_number;
          if (G__dispsource) G__disp_mask = 1000;
          c = G__fgetname_template(temp, 0, "(;&*");
@@ -3722,7 +3722,7 @@ static int G__label_access_scope(char* statement, int* piout, int* pspaceflag, i
                // X<T>::TYPE X<T>::f()
                //      space^^alpha , taking as a nested class specification
                //
-               fsetpos(G__ifile.fp, &pos);
+               G__oe_setpos(G__ifile.fp, &pos);
                G__ifile.line_number = line;
                if (G__dispsource) {
                   G__disp_mask = 0;
@@ -3731,7 +3731,7 @@ static int G__label_access_scope(char* statement, int* piout, int* pspaceflag, i
                return 0;
             }
          }
-         fsetpos(G__ifile.fp, &pos);
+         G__oe_setpos(G__ifile.fp, &pos);
          G__ifile.line_number = line;
          if (G__dispsource) {
             G__disp_mask = 0;
@@ -3775,7 +3775,7 @@ static int G__label_access_scope(char* statement, int* piout, int* pspaceflag, i
       //
       // Undo the lookahead.
       //
-      fseek(G__ifile.fp, -1, SEEK_CUR);
+      G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
       if (c == '\n') {
          --G__ifile.line_number;
       }
@@ -3834,7 +3834,7 @@ static int G__IsFundamentalDecl()
    // Store file position.
    int linenum = G__ifile.line_number;
    fpos_t pos;
-   fgetpos(G__ifile.fp, &pos);
+   G__oe_getpos(G__ifile.fp, &pos);
    G__disp_mask = 1000;
    /*int c =*/ G__fgetname_template(type_name, 0, "(");
    int result = 1;
@@ -3882,7 +3882,7 @@ static int G__IsFundamentalDecl()
    }
    // Restore file position.
    G__ifile.line_number = linenum;
-   fsetpos(G__ifile.fp, &pos);
+   G__oe_setpos(G__ifile.fp, &pos);
    G__disp_mask = 0;
    return result;
 }
@@ -3895,7 +3895,7 @@ static void G__unsignedintegral()
    
    // Remember the current file position.
    fpos_t pos;
-   fgetpos(G__ifile.fp, &pos);
+   G__oe_getpos(G__ifile.fp, &pos);
    G__unsigned = -1;
    G__reftype = G__PARANORMAL;
    // Scan the next identifier token in.
@@ -3955,7 +3955,7 @@ static void G__unsignedintegral()
          } else {
             // unsigned whatever. Set to unsigned int and rewind to
             // reparse whatever.
-            fsetpos(G__ifile.fp, &pos);
+            G__oe_setpos(G__ifile.fp, &pos);
             G__var_type = 'i';
             G__reftype = G__PARANORMAL;
             isPtr = false;
@@ -3966,7 +3966,7 @@ static void G__unsignedintegral()
       G__var_type = 'i';
       // Undo the scan of the next identifier token.
       // FIXME: The line number, dispmask, and macro expansion state could be wrong now.
-      fsetpos(G__ifile.fp, &pos);
+      G__oe_setpos(G__ifile.fp, &pos);
    }
 
    if (isTypeError) {
@@ -4018,7 +4018,7 @@ static void G__externignore()
    //  Skip any whitespace following the double quote.
    //
    G__fgetspace();
-   fseek(G__ifile.fp, -1, SEEK_CUR);
+   G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
    if (G__dispsource) {
       G__disp_mask = 1;
    }
@@ -4052,7 +4052,7 @@ static void G__parse_friend()
    // We do not need to autoload friend declaration.
    int autoload_old = G__set_class_autoloading(0);
    fpos_t pos;
-   fgetpos(G__ifile.fp, &pos);
+   G__oe_getpos(G__ifile.fp, &pos);
    int line_number = G__ifile.line_number;
    G__FastAllocString classname(G__LONGLINE);
    int c = G__fgetname_template(classname, 0, ";");
@@ -4145,7 +4145,7 @@ static void G__parse_friend()
    }
    else {
       // friend type f() {...};
-      fsetpos(G__ifile.fp, &pos);
+      G__oe_setpos(G__ifile.fp, &pos);
       G__ifile.line_number = line_number;
       // friend function belongs to the inner-most namespace
       // not the parent class! In fact, this fix is not perfect, because
@@ -4411,17 +4411,17 @@ static int G__keyword_anytime_8(G__FastAllocString& statement)
       int line_number;
       G__FastAllocString tcname(G__ONELINE);
       line_number = G__ifile.line_number;
-      fgetpos(G__ifile.fp, &pos);
+      G__oe_getpos(G__ifile.fp, &pos);
       c = G__fgetspace();
       if ('<' == c) {
          /* if '<' comes, this is an ordinary template declaration */
          G__ifile.line_number = line_number;
-         fsetpos(G__ifile.fp, &pos);
+         G__oe_setpos(G__ifile.fp, &pos);
          return(0);
       }
       /* template  A<int>; this is a template instantiation */
       tcname[0] = c;
-      fseek(G__ifile.fp, -1, SEEK_CUR);
+      G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
       G__disp_mask = 1;
       c = G__fgetname_template(tcname, 0, ";");
       if (strcmp(tcname, "class") == 0 ||
@@ -4436,7 +4436,7 @@ static int G__keyword_anytime_8(G__FastAllocString& statement)
          tcname[len] = 0;
          if (G__istypename(tcname)) {
             G__ifile.line_number = line_number;
-            fsetpos(G__ifile.fp, &pos);
+            G__oe_setpos(G__ifile.fp, &pos);
             int brace_level = 0;
             G__exec_statement(&brace_level);
             return(1);
@@ -4489,7 +4489,7 @@ static int G__defined_type(G__FastAllocString& type_name, int len)
    //  Remember the current position in case we fail.
    //
    fpos_t pos;
-   fgetpos(G__ifile.fp, &pos);
+   G__oe_getpos(G__ifile.fp, &pos);
    int line = G__ifile.line_number;
    // Remember the passed type_name in case we fail.
    G__FastAllocString store_typename(type_name);
@@ -4513,7 +4513,7 @@ static int G__defined_type(G__FastAllocString& type_name, int len)
       case '*':
       case '&':
          cin = G__fgetc();
-         fseek(G__ifile.fp, -2, SEEK_CUR);
+         G__oe_seek(G__ifile.fp, -2, SEEK_CUR);
          if (G__dispsource) {
             G__disp_mask = 2;
          }
@@ -4523,13 +4523,13 @@ static int G__defined_type(G__FastAllocString& type_name, int len)
          break;
       case '(':
       case '_':
-         fseek(G__ifile.fp, -1, SEEK_CUR);
+         G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
          if (G__dispsource) {
             G__disp_mask = 1;
          }
          break;
       default:
-         fseek(G__ifile.fp, -1, SEEK_CUR);
+         G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
          if (G__dispsource) {
             G__disp_mask = 1;
          }
@@ -4550,16 +4550,16 @@ static int G__defined_type(G__FastAllocString& type_name, int len)
       type_name[len] = '\0';
       // type** a;
       //     ^<<^
-      fsetpos(G__ifile.fp, &pos);
+      G__oe_setpos(G__ifile.fp, &pos);
       G__ifile.line_number = line;
-      fseek(G__ifile.fp, -1, SEEK_CUR);
+      G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
       cin = G__fgetc();
       if (cin == '*') {
          // -- We have a fake space.
-         fseek(G__ifile.fp, refrewind, SEEK_CUR);
+         G__oe_seek(G__ifile.fp, refrewind, SEEK_CUR);
       }
       else {
-         fseek(G__ifile.fp, refrewind - 1, SEEK_CUR);
+         G__oe_seek(G__ifile.fp, refrewind - 1, SEEK_CUR);
       }
       if (G__dispsource) {
         G__disp_mask = 2;
@@ -4569,24 +4569,24 @@ static int G__defined_type(G__FastAllocString& type_name, int len)
       int cin2;
       len -= 1;
       type_name[len] = 0;
-      fsetpos(G__ifile.fp, &pos);
+      G__oe_setpos(G__ifile.fp, &pos);
       G__ifile.line_number = line;
       // To know how much to rewind we need to know if there is a fakespace.
-      fseek(G__ifile.fp, -1, SEEK_CUR);
+      G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
       cin = G__fgetc();
       if (cin == '*') {
          // -- We have a fake space.
-         fseek(G__ifile.fp, refrewind + 1, SEEK_CUR);
+         G__oe_seek(G__ifile.fp, refrewind + 1, SEEK_CUR);
       }
       else {
-         fseek(G__ifile.fp, refrewind, SEEK_CUR);
+         G__oe_seek(G__ifile.fp, refrewind, SEEK_CUR);
       }
       if (G__dispsource) {
          G__disp_mask = 1;
       }
       cin2 = G__fgetc();
       if (!isalnum(cin2) && (cin2 != '>')) {
-         fseek(G__ifile.fp, -1, SEEK_CUR);
+         G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
          if (G__dispsource) {
             G__disp_mask = 1;
          }
@@ -4639,7 +4639,7 @@ static int G__defined_type(G__FastAllocString& type_name, int len)
          }
          else {
             // -- Was not a known type, return.
-            fsetpos(G__ifile.fp, &pos);
+            G__oe_setpos(G__ifile.fp, &pos);
             G__ifile.line_number = line;
             type_name = store_typename;
             G__tagnum = store_tagnum;
@@ -5167,7 +5167,7 @@ int G__exec_catch(G__FastAllocString& statement)
       if ((c != '(') || strcmp(statement, "catch")) {
          return 1;
       }
-      fgetpos(G__ifile.fp, &fpos);
+      G__oe_getpos(G__ifile.fp, &fpos);
       line_number = G__ifile.line_number;
       // catch (ehclass& obj) {  }
       //        ^^^^^^^^
@@ -5207,7 +5207,7 @@ int G__exec_catch(G__FastAllocString& statement)
             G__ansiheader = 1;
             G__funcheader = 1;
             G__ifile.line_number = line_number;
-            fsetpos(G__ifile.fp, &fpos);
+            G__oe_setpos(G__ifile.fp, &fpos);
             int brace_level = 0;
             G__exec_statement(&brace_level); // declare exception handler object
             G__globalvarpointer = G__PVOID;
@@ -5239,6 +5239,44 @@ int G__skip_comment()
 {
    // -- Skip a C-style comment, must be called immediately after '/*' is scanned.
    // Return value is either 0 or EOF.
+   if (!G__dispsource && !G__eolcallback &&
+       (G__nobreak || G__disp_mask || G__ifile.filenum < 0 ||
+        !G__srcfile[G__ifile.filenum].breakpoint)) {
+      struct G__oe_source_cursor* cur =
+         (G__ifile.fp == G__oe_last_file) ? G__oe_last_cursor : G__oe_get_cursor(G__ifile.fp);
+      if (cur && cur->pos + 1 < cur->size) {
+         const char* data = cur->data;
+         size_t start_pos = cur->pos;
+         int start_line = G__ifile.line_number;
+         size_t pos = start_pos;
+         size_t size = cur->size;
+         int prev = -1;
+         while (pos < size) {
+            unsigned char ch = (unsigned char)data[pos];
+            if (ch == '\0'
+#ifdef G__MULTIBYTE
+                || (ch >= 0x80 && G__lang != G__EUC)
+#endif
+               ) {
+               G__ifile.line_number = start_line;
+               cur->pos = start_pos;
+               goto skip_comment_slow;
+            }
+            ++pos;
+            if (ch == '\n') {
+               ++G__ifile.line_number;
+               G__eof_count = 0;
+            }
+            if (prev == '*' && ch == '/') {
+               cur->pos = pos;
+               return 0;
+            }
+            prev = ch;
+         }
+         cur->pos = size;
+      }
+   }
+skip_comment_slow:
    int c0 = G__fgetc();
    if (c0 == EOF) {
       G__genericerror("Error: File ended unexpectedly while reading a C-style comment.");
@@ -5296,7 +5334,7 @@ int G__skip_comment_peek()
 {
    // -- Skip a C-style comment during a peek, must be called immediately after '/*' is scanned.
    // Return value is either 0 or EOF.
-   int c0 = fgetc(G__ifile.fp);
+   int c0 = G__oe_getc(G__ifile.fp);
    if (c0 == EOF) {
       G__genericerror("Error: File ended unexpectedly while reading a C-style comment.");
       if (G__key) {
@@ -5307,7 +5345,7 @@ int G__skip_comment_peek()
       G__eof = 2;
       return EOF;
    }
-   int c1 = fgetc(G__ifile.fp);
+   int c1 = G__oe_getc(G__ifile.fp);
    if (c1 == EOF) {
       G__genericerror("Error: File ended unexpectedly while reading a C-style comment.");
       if (G__key) {
@@ -5330,7 +5368,7 @@ int G__skip_comment_peek()
 #else // G__MULTIBYTE
       c0 = c1;
 #endif // G__MULTIBYTE
-      c1 = fgetc(G__ifile.fp);
+      c1 = G__oe_getc(G__ifile.fp);
       if (c1 == EOF) {
          G__genericerror("Error: File ended unexpectedly while reading a C-style comment.");
          if (G__key) {
@@ -5371,7 +5409,7 @@ G__value G__exec_statement(int* mparen)
    G__value result = G__null;
    //fprintf(stderr, "\nG__exec_statement: Begin.\n");
    fpos_t start_pos;
-   fgetpos(G__ifile.fp, &start_pos);
+   G__oe_getpos(G__ifile.fp, &start_pos);
    int start_line = G__ifile.line_number;
    std::stack<int> mparen_lines;
    int mparen_old = *mparen;
@@ -5513,7 +5551,7 @@ G__value G__exec_statement(int* mparen)
                               c = G__fgetc();
                            }
                            // Backup one character.
-                           fseek(G__ifile.fp, -1, SEEK_CUR);
+                           G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
                            // Flag that we have already displayed it, do not show it again.
                            G__disp_mask = 1;
                            //
@@ -5726,10 +5764,10 @@ G__value G__exec_statement(int* mparen)
                      // FIXME: This fails badly if G__fgetc() finished a macro.
                      // FIXME: The line number may now be wrong after seeking.
                      if (fake_space) {
-                        fseek(G__ifile.fp, -2, SEEK_CUR);
+                        G__oe_seek(G__ifile.fp, -2, SEEK_CUR);
                      }
                      else {
-                        fseek(G__ifile.fp, -3, SEEK_CUR);
+                        G__oe_seek(G__ifile.fp, -3, SEEK_CUR);
                      }
                      // Flag that we should not print the characters we backed
                      // up over a second time.
@@ -5785,7 +5823,7 @@ G__value G__exec_statement(int* mparen)
                         if (!strcmp(statement, "new")) {
                            c = G__fgetspace();
                            if (c == '(') {
-                              fseek(G__ifile.fp, -1, SEEK_CUR);
+                              G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
                               if (G__dispsource) {
                                  G__disp_mask = 1;
                               }
@@ -5936,7 +5974,7 @@ G__value G__exec_statement(int* mparen)
                               // -- We have a placement new expression.
                               // Backup one character.
                               // FIXME: The line number, dispmask, and macro expansion state may be wrong now!
-                              fseek(G__ifile.fp, -1, SEEK_CUR);
+                              G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
                               // And insert a fake space into the statement.
                               statement.Set(iout++, ' ');
                               // And terminate the buffer.
@@ -6374,7 +6412,7 @@ G__value G__exec_statement(int* mparen)
                            if (c != '"') {
                               // -- Handle 'extern var...' and 'EXTERN var...'.
                               // We just ignore it.
-                              fseek(G__ifile.fp, -1, SEEK_CUR);
+                              G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
                               if (c == '\n') {
                                  --G__ifile.line_number;
                               }
@@ -7143,7 +7181,7 @@ G__value G__exec_statement(int* mparen)
                         // following part used to be
                         // G__fgetstream(statement, 0, ")");
                         //
-                        fseek(G__ifile.fp, -1, SEEK_CUR);
+                        G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
                         if (G__dispsource) {
                            G__disp_mask = 1;
                         }
@@ -7255,7 +7293,7 @@ G__value G__exec_statement(int* mparen)
                            }
                         }
                         // Backup one character.
-                        fseek(G__ifile.fp, -1, SEEK_CUR);
+                        G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
                         // Flag that we have already displayed it, do not show it again.
                         G__disp_mask = 1;
                         //
@@ -7445,7 +7483,7 @@ G__value G__exec_statement(int* mparen)
                   }
                }
                // Backup one character.
-               fseek(G__ifile.fp, -1, SEEK_CUR);
+               G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
                // Flag that we have already displayed it, do not show it again.
                G__disp_mask = 1;
                //
@@ -7504,7 +7542,7 @@ G__value G__exec_statement(int* mparen)
                      // -- We have 'do {...} while (...);'.
                      //                ^
                      // Backup the curly brace.
-                     fseek(G__ifile.fp, -1, SEEK_CUR);
+                     G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
                      // Undo the nesting increment.
                      --*mparen;
                      // Flag that we should not redisplay the curly brace.
@@ -7520,7 +7558,7 @@ G__value G__exec_statement(int* mparen)
                      ((iout == 6) && !strcmp(statement, "struct"))
                   ) {
                      // Backup the curly brace.
-                     fseek(G__ifile.fp, -1, SEEK_CUR);
+                     G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
                      // Undo the nesting increment.
                      --*mparen;
                      // Flag that we should not redisplay the curly brace.
@@ -7581,7 +7619,7 @@ G__value G__exec_statement(int* mparen)
             // -- Handle #include "..." and return "...".
             //                    ^                ^
             if ((iout == 8) && !strcmp(statement, "#include")) {
-               fseek(G__ifile.fp, -1, SEEK_CUR);
+               G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
                if (G__dispsource) {
                   G__disp_mask = 1;
                }
@@ -7595,7 +7633,7 @@ G__value G__exec_statement(int* mparen)
                spaceflag = 0;
             }
             if ((iout == 6) && !strcmp(statement, "return")) {
-               fseek(G__ifile.fp, -1, SEEK_CUR);
+               G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
                if (G__dispsource) {
                   G__disp_mask = 1;
                }
@@ -7736,7 +7774,7 @@ G__value G__exec_statement(int* mparen)
                spaceflag = 0;
             }
             else if ((iout == 8) && !strcmp(statement, "#include")) {
-               fseek(G__ifile.fp, -1, SEEK_CUR);
+               G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
                if (G__dispsource) {
                   G__disp_mask = 1;
                }
@@ -7790,9 +7828,9 @@ G__value G__exec_statement(int* mparen)
                   // the closing '>' and the identifier. Ugly, though.
                   {
                      fpos_t xpos;
-                     fgetpos(G__ifile.fp, &xpos);
+                     G__oe_getpos(G__ifile.fp, &xpos);
                      c = G__fgetspace();
-                     fsetpos(G__ifile.fp, &xpos);
+                     G__oe_setpos(G__ifile.fp, &xpos);
                      if (isalpha(c) || (c == '_')) {
                         c = ' ';
                         goto read_again;
@@ -7880,6 +7918,32 @@ G__value G__exec_statement(int* mparen)
 //  Functions in the C interface.
 //
 
+namespace {
+static struct G__tempobject_list* g_oe_tempobj_free = 0;
+static int g_oe_tempobj_free_count = 0;
+static const int G__OE_TEMPOBJ_POOL_MAX = 256;
+
+static inline struct G__tempobject_list* oe_alloc_tempobj_node() {
+   if (g_oe_tempobj_free) {
+      struct G__tempobject_list* n = g_oe_tempobj_free;
+      g_oe_tempobj_free = n->prev;
+      --g_oe_tempobj_free_count;
+      return n;
+   }
+   return (struct G__tempobject_list*) malloc(sizeof(struct G__tempobject_list));
+}
+
+static inline void oe_free_tempobj_node(struct G__tempobject_list* n) {
+   if (g_oe_tempobj_free_count < G__OE_TEMPOBJ_POOL_MAX) {
+      n->prev = g_oe_tempobj_free;
+      g_oe_tempobj_free = n;
+      ++g_oe_tempobj_free_count;
+   } else {
+      free((void*) n);
+   }
+}
+} // unnamed namespace
+
 //______________________________________________________________________________
 void G__alloc_tempobject(int tagnum, int typenum)
 {
@@ -7895,8 +7959,7 @@ void G__alloc_tempobject(int tagnum, int typenum)
    // Create temp object buffer.
    {
       struct G__tempobject_list* store_p_tempbuf = G__p_tempbuf;
-      G__p_tempbuf =
-         (struct G__tempobject_list*) malloc(sizeof(struct G__tempobject_list));
+      G__p_tempbuf = oe_alloc_tempobj_node();
       G__p_tempbuf->prev = store_p_tempbuf;
    }
    G__p_tempbuf->no_exec = G__no_exec_compile;
@@ -7949,8 +8012,7 @@ void G__store_tempobject(G__value reg)
    }
    // Create temporary object buffer.
    struct G__tempobject_list* store_p_tempbuf = G__p_tempbuf;
-   G__p_tempbuf =
-      (struct G__tempobject_list*) malloc(sizeof(struct G__tempobject_list));
+   G__p_tempbuf = oe_alloc_tempobj_node();
    G__p_tempbuf->prev = store_p_tempbuf;
    G__p_tempbuf->no_exec = G__no_exec_compile;
    G__p_tempbuf->cpplink = 1;
@@ -8020,7 +8082,7 @@ static int G__pop_tempobject_imp(bool delobj)
    }
    if (G__p_tempbuf->prev) {
       struct G__tempobject_list* store_p_tempbuf = G__p_tempbuf->prev;
-      free((void*) G__p_tempbuf);
+      oe_free_tempobj_node(G__p_tempbuf);
       G__p_tempbuf = store_p_tempbuf;
    }
    return 0;
@@ -8170,10 +8232,22 @@ void G__free_tempobject()
          }
 #endif // G__ASM_DBG
 #endif // G__ASM
-         G__FastAllocString statement;
-         statement.Format("~%s()", G__struct.name[G__tagnum]);
+         const char* tname = G__struct.name[G__tagnum];
+         size_t tlen = strlen(tname);
+         char dtor_buf[256];
          int found = 0;
-         G__getfunction(statement, &found, G__TRYDESTRUCTOR);
+         if (tlen + 4 <= sizeof(dtor_buf)) {
+            dtor_buf[0] = '~';
+            memcpy(dtor_buf + 1, tname, tlen);
+            dtor_buf[tlen + 1] = '(';
+            dtor_buf[tlen + 2] = ')';
+            dtor_buf[tlen + 3] = '\0';
+            G__getfunction(dtor_buf, &found, G__TRYDESTRUCTOR);
+         } else {
+            G__FastAllocString statement(tlen + 4);
+            statement.Format("~%s()", tname);
+            G__getfunction(statement, &found, G__TRYDESTRUCTOR);
+         }
          // FIXME: We should give an error message if there was no destructor!
       }
       //
@@ -8234,7 +8308,7 @@ void G__free_tempobject()
       //fflush(stdout);
       //fprintf(stderr, "\nG__free_tempobject: Freeing "
       //   "G__tempobject_list*: 0x%lx\n", (long) cur);
-      free((void*) cur);
+      oe_free_tempobj_node(cur);
       //
       //  Restart the scan from the beginning, the temp list
       //  may have been modified by the destructor call and

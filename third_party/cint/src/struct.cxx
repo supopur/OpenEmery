@@ -637,7 +637,7 @@ void G__define_struct(char type)
          c = G__fgetname_template(tagname, len, "{:;=&");
       }
       else {
-         fseek(G__ifile.fp, -1, SEEK_CUR);
+         G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
          if (G__dispsource) {
             G__disp_mask = 1;
          }
@@ -655,7 +655,7 @@ void G__define_struct(char type)
       //                               ^
       // push back before '{' and fgetpos
       //
-      fseek(G__ifile.fp, -1, SEEK_CUR);
+      G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
       if (G__dispsource) {
          G__disp_mask = 1;
       }
@@ -675,7 +675,7 @@ void G__define_struct(char type)
       //
       c = G__fgetspace(); // '{' , 'a-zA-Z' or ';' are expected
       if (c != ':') {
-         fseek(G__ifile.fp, -1, SEEK_CUR);
+         G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
          if (G__dispsource) {
             G__disp_mask = 1;
          }
@@ -711,7 +711,7 @@ void G__define_struct(char type)
       return;
    }
    else if (c == '&') {
-      fseek(G__ifile.fp, -1, SEEK_CUR);
+      G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
       if (G__dispsource) {
          G__disp_mask = 1;
       }
@@ -974,7 +974,7 @@ void G__define_struct(char type)
       }
       // Rewind one character if '{' terminated read.
       if (c == '{') {
-         fseek(G__ifile.fp, -1, SEEK_CUR);
+         G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
          if (G__dispsource) {
             G__disp_mask = 1;
          }
@@ -1255,12 +1255,12 @@ void G__define_struct(char type)
       // -- Union.
       fpos_t pos;
       int linenum;
-      fgetpos(G__ifile.fp, &pos);
+      G__oe_getpos(G__ifile.fp, &pos);
       linenum = G__ifile.line_number;
       G__FastAllocString basename(G__LONGLINE);
       c = G__fgetstream(basename, 0, ";");
       if (basename[0]) {
-         fsetpos(G__ifile.fp, &pos);
+         G__oe_setpos(G__ifile.fp, &pos);
          G__ifile.line_number = linenum;
          if (G__dispsource) {
             G__disp_mask = 1000; // FIXME: Crazy!
@@ -1283,7 +1283,7 @@ void G__define_struct(char type)
          G__bc_struct(G__tagnum);
       }
       fpos_t store_pos;
-      fgetpos(G__ifile.fp, &store_pos);
+      G__oe_getpos(G__ifile.fp, &store_pos);
       int store_linenum = G__ifile.line_number;
       G__disp_mask = 1000; // FIXME: Crazy!
       G__FastAllocString buf(G__ONELINE);
@@ -1297,7 +1297,7 @@ void G__define_struct(char type)
          }
       }
       G__disp_mask = 0;
-      fsetpos(G__ifile.fp, &store_pos);
+      G__oe_setpos(G__ifile.fp, &store_pos);
       G__ifile.line_number = store_linenum;
       if (errflag || (isclassdef && (ch == '('))) {
          G__genericerror("Error: ';' missing after class/struct/enum declaration");

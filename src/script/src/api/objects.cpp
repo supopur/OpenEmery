@@ -81,14 +81,15 @@ std::vector<bridge::HandleItem> collect_actors(const char* name_filter, std::opt
         }
     }
     if (want_objs) {
-        for (std::uint32_t slot = 0; slot < s->world().size(); ++slot) {
-            if (want_kind && s->world().kind(slot) != *want_kind) {
-                continue;
+        const auto append = [&](std::uint32_t slot) {
+            if (!want_kind || s->world().kind(slot) == *want_kind) {
+                out.push_back({bridge::kObject, s->world().id(slot).value});
             }
-            if (check_name && !bridge::equal_ci(s->world().name(slot), name)) {
-                continue;
-            }
-            out.push_back({bridge::kObject, s->world().id(slot).value});
+        };
+        if (check_name) {
+            for (const auto slot : s->world().named_slots(name)) append(slot);
+        } else {
+            for (std::uint32_t slot = 0; slot < s->world().size(); ++slot) append(slot);
         }
     }
     if (!type_filter || *type_filter == ACTOR_PATH) {
@@ -128,17 +129,17 @@ std::vector<bridge::HandleItem> collect_game_objects(std::optional<std::string_v
     if (!s) {
         return out;
     }
-    for (std::uint32_t slot = 0; slot < s->world().size(); ++slot) {
-        if (kind_filter && s->world().kind(slot) != *kind_filter) {
-            continue;
-        }
-        if (name_filter) {
-            const bool match = prefix ? bridge::starts_with_ci(s->world().name(slot), *name_filter)
-                                      : bridge::equal_ci(s->world().name(slot), *name_filter);
-            if (!match) {
-                continue;
+    if (name_filter && !prefix) {
+        for (const auto slot : s->world().named_slots(*name_filter)) {
+            if (!kind_filter || s->world().kind(slot) == *kind_filter) {
+                out.push_back({bridge::kObject, s->world().id(slot).value});
             }
         }
+        return out;
+    }
+    for (std::uint32_t slot = 0; slot < s->world().size(); ++slot) {
+        if (kind_filter && s->world().kind(slot) != *kind_filter) continue;
+        if (name_filter && !bridge::starts_with_ci(s->world().name(slot), *name_filter)) continue;
         out.push_back({bridge::kObject, s->world().id(slot).value});
     }
     return out;

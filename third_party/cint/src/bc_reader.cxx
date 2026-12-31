@@ -35,7 +35,7 @@ void G__fstream::Init(G__input_file& ifile) {
 void G__fstream::storepos(int c) {
   m_fp = G__ifile.fp;
   m_linenum = G__ifile.line_number;
-  if(m_fp) fgetpos(m_fp,&m_pos);
+  if(m_fp) G__oe_getpos(m_fp,&m_pos);
   m_c = c;
 }
 
@@ -43,7 +43,7 @@ void G__fstream::storepos(int c) {
 int G__fstream::rewindpos() {
   G__ifile.fp = m_fp;
   G__ifile.line_number = m_linenum;
-  if(m_fp) fsetpos(m_fp,&m_pos);
+  if(m_fp) G__oe_setpos(m_fp,&m_pos);
   return(m_c);
 }
 //////////////////////////////////////////////////////////////////////

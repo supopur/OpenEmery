@@ -884,7 +884,9 @@ What the load of a map does to stay short; none of it changes the result.
 - Levels of detail: one collapse per vertex and level, the loose pieces of foliage found once for
   all levels, and the simplifier's scratch kept per thread.
 - A folder is indexed without resolving every file's path (only links are resolved), its
-  subfolders in parallel; files are read with one open, one size query and one read.
+  subfolders in parallel. Directory reads use one open and one size query. Files up to
+  256 KiB are read directly. Larger files reserve the final size and append 256 KiB
+  blocks, avoiding a byte-by-byte initialization pass in Debug before a script spawn.
 - UTF-8 `.v3o` files are parsed where they lie, without a converted copy.
 - The server reads vehicle sizes, fire and unit prototypes and collision shapes in parallel and enters
   the results in the old order, so the simulation starts in the same state.
@@ -1159,20 +1161,143 @@ costs **0.1802 ms** per tick on average (p99 `0.3228 ms`, max `0.3904 ms`); with
 
 ### Scripts
 
-- Legacy scripts run in CINT (D-009). Script time is measured per mod and per
-  script. If it is a bottleneck, compiling the mods' C++ scripts to native code is
-  the planned fallback; scripts change state only through commands either way.
+- Legacy scripts run in CINT (D-009) on the simulation thread. The server
+  automatically logs each host call taking at least **50 ms** to its log
+  (stderr by default). Look for `slow script`, the file, command and method,
+  wall time, then up to three API entries ranked by total elapsed time with
+  their call counts. Each nested host invocation has its own counters. An API
+  that invokes a script includes that time, so don't add nested totals together.
+  A line with no API entries can mean the time went into interpreted code.
+  This diagnostic is independent of the five-second watchdog and the HUD.
+- Exact object names use an ASCII case-insensitive index in `World`.
+  Each name keeps all matching slots in ascending order, including unnamed,
+  hidden and unplaced objects. Creation appends, swap removal updates the two
+  affected groups. Kind filters still apply and prefix queries still scan.
+- CINT reads preprocessed source bytes with an in-memory cursor on all
+  platforms. Windows no longer writes a temporary file per script. See
+  [the CINT changes](../third_party/cint/README.md) for seek and lifetime rules.
+  A macOS arm64 `check` probe compared the same interpreter on a temporary binary
+  stream and the memory cursor. A script called a 12-iteration helper 558 times
+  with 64 KiB between the helper and caller. Median after one warm-up, 11 calls,
+  same integer result each time, 6.096 ms from a file and 4.723 ms from memory.
+  This is a file I/O comparison on macOS. Native Windows timings remain open.
+  [KH measurements](kh-plan.md#what-each-subsystem-does-and-the-bugs-i-could-see)
+  cover named lists and synchronous helicopter spawns.
 - **KH free-play start** (`fp_freeplay.script`'s `OnLoad`, reference laptop, Release, 2026-12-16; the
   original takes over 20 s per play observation): 8.3 s at first, **0.9 s** after two fixes that
   apply to every script. 6.9 s was stdio flushing all open streams on every refill of the
-  in-memory script source (`open_from_memory` now sets full buffering); 0.5 s was CINT's
+  in-memory script source (fixed then by setting full buffering); 0.5 s was CINT's
   `fgetc` lock and string-literal table (third_party/cint/README.md, items 8 and 9). Left:
   CINT's overload matching and temporary strings.
+
+#### Script engine
+
+D-197. `LegacyScriptHost::Options::engine`, on in the server (`session.cpp`). At the first call after scripts were loaded,
+`vm_compiler.cpp` parses each function, works out all types and overloads, and writes instructions of 16 bytes for a machine with
+registers; `vm.cpp` runs them. No cache and no waiting: all of KH takes 60 ms on a Mac and 160 ms on Windows.
+
+- **Same behaviour as CINT:** its odd syntax, variables of the whole function, null objects, array bounds, division by zero, variables whose
+  declaration did not run, the watchdog, 128 nested calls. An error names the file, the line and the running functions. The line of an
+  error can be one earlier than CINT's, and texts are shorter.
+- **What stays in CINT:** functions with syntax errors, `static` locals, `new`, global objects of a script's own classes, `rand()`, `break` outside
+  a loop, classes defined twice, everything whose types do not fit, and callers of such functions.
+  `OE_SCRIPT_ENGINE_VERBOSE=1` lists them with the reason and line.
+- **Constants of other scripts** are copied; a script that uses some is compiled again when any script is loaded or unloaded.
+- `OE_SCRIPT_ENGINE=0` or `1` switches it off or on in every program, so `OE_SCRIPT_ENGINE=1` with the `script` tests runs all of them on the
+  engine. `--log-calls` and `--log-stubs` keep everything in CINT. `slow script` lines include compiled functions.
+- **After changing it** run `oe-tool script-bench` with and without `--engine` and compare the `Fingerprint` lines (below), and
+  `OE_SCRIPT_ENGINE=0|1 oe-tool scripts <game> <mod>`, which calls every command of a mod: the errors must be the same ones.
+  The cases of `tests/script/test_native_parity.cpp` run through CINT, the engine and, with Clang, machine code.
+- A new API function needs nothing here: the generator writes its entry.
+
+`oe-tool script-bench`, seed 1, Release, 2026-12-31. "Before" is the code before D-196; a tick has 50 ms:
+
+| Windows (Ryzen 7 5700X, MSVC 14.44) | Before | CINT now | Engine |
+|---|---|---|---|
+| KH, `ReloadBoard` | 98.5 ms (whole tick) | 36.5 ms | 0.75 ms |
+| KH, tick with the ten-second loop | 50.5 ms | 25.2 ms | 1.1 ms |
+| KH, ticks of 1,000 that take 5 ms or more | 136 | 41 | 21 |
+| KH, loading and starting the scripts | 1,863 ms | 1,018 ms | 247 ms + 157 ms compiling |
+| KH, command bar of a firefighter | 2.00 ms | 0.88 ms | 0.12 ms |
+| KH, pointing at a vehicle | 2.58 ms | 1.10 ms | 0.13 ms |
+| BFERF, loading and starting the scripts | 949 ms | 525 ms | 69 ms + 99 ms compiling |
+| BFERF, command bar of a firefighter | 1.31 ms | 0.66 ms | 0.26 ms |
+| BFERF, pointing at a vehicle | 2.64 ms | 1.19 ms | 0.30 ms |
+
+On the M4 MacBook Air the ten-second loop's tick takes 0.47 ms (CINT 12.1, machine code 0.35), KH's firefighter bar 0.05 ms and its start
+116 ms + 58 ms compiling. Functions on the engine: KH 3,167 of 3,327, BFERF 1,356 of 1,428, base game 275 of 276. What is left in slow ticks is not
+script time: KH's first tick (393 ms on Windows, 220 ms on the Mac) and the simulation itself.
+
+Checked: fingerprints equal to CINT's for all three on macOS and Windows, and under AddressSanitizer and UndefinedBehaviorSanitizer; the `script` tests on Windows with
+the engine off and on; the commands of every mod in `reference/mods`. Not built on Linux yet.
+
+#### Native scripts
+
+D-196, off by default since D-197. `LegacyScriptHost::Options::native_compile`. After loading, the scripts go in batches of
+about 150 KB through `native_transpiler.cpp` (script to C++) and `native_compiler.cpp` (a Clang process with low priority, up to four at
+once, fewer on machines with little memory). A finished library is taken into use between two host calls. A function that does not
+translate or compile stays in CINT, and so does every function that calls it.
+
+- **Cache:** `~/Library/Caches/OpenEmery/scripts` (macOS), `$XDG_CACHE_HOME` or `~/.cache` (Linux), at most 256 MB, by content.
+- **Limits:** 1.5 GB of memory and 2 minutes for each compiler. What exceeds them is not tried again.
+- **Errors:** null objects, division by zero, array bounds, endless loops and deep recursion end the call as in CINT.
+- **Not covered:** Windows (CINT only). `slow script` log lines and API call counts leave out what runs natively; `--log-calls` and
+  `--log-stubs` keep everything in CINT.
+- `OE_SCRIPT_NATIVE=0` or `1` switches it off or on, `OE_SCRIPT_COMPILER=<path>` picks the compiler. `OE_SCRIPT_KEEP_CPP=1` keeps the
+  generated `.cpp` in the cache folder and writes `<key>.skipped`: what stayed in CINT, why, and the compiler's errors. It shows only for
+  libraries built in that run, so empty the folder first.
+
+`oe-tool script-bench [--native] [--only kh|bferf|base] <game>` measures scripts without a window. Its `Fingerprint` lines (every object's
+name, place, flags and commands, and all the scripts logged) must be the same with and without `--native`;
+`OE_BENCH_LOG=<file>` writes both out, to find the first difference. **Run it after every change to the translator.**
+It finds the mods in `reference/mods` or in `OE_MODS_DIR`. A run is comparable only with one on the same system.
+
+Checked on Windows (MSVC 14.44, `check`, 2026-12-31, interpreter only): the `script` and `server` tests with the base game, KH, BFERF and
+FUBMP, and `script-bench` for KH and BFERF. Scripts need more stack than the 1 MB of Windows' main thread, so the test programs and
+`oe-tool` are linked with 16 MB, like the server thread.
+
+M4 MacBook Air, Release, seed 1, 2026-12-31, the same machine and hour. "Before" is the code before D-196:
+
+| | Before | CINT now | Native |
+|---|---|---|---|
+| KH, tick with the ten-second loop | 18.5 ms | 11.5 ms | 0.35 ms |
+| KH, ticks of 1,000 that take 5 ms or more | 21 | 15 | 2 |
+| KH, loading and starting the scripts | 753 ms | 438 ms | 93 ms |
+| KH, command bar of a firefighter | 0.77 ms | 0.38 ms | 0.06 ms |
+| KH, pointing at a vehicle | 1.01 ms | 0.47 ms | 0.10 ms |
+| BFERF, loading and starting the scripts | 395 ms | 236 ms | 31 ms |
+| BFERF, command bar of a firefighter | 0.54 ms | 0.27 ms | 0.10 ms |
+| Base game, command bar of a firefighter | 0.20 ms | 0.12 ms | 0.03 ms |
+
+Native functions: KH 2,832 of 3,067, BFERF 1,319 of 1,363, base game 273 of 276. Building takes 8.8 s, 7.1 s and 1.5 s the first
+time and 0.1 s from the cache. The first tick of KH (218 ms) is not script time and did not change.
+
+Windows, interpreter only (Ryzen 7 5700X, MSVC 14.44, Release, 2026-12-31, two runs each). A tick has 50 ms:
+
+| | Before | Now |
+|---|---|---|
+| KH, tick with `ReloadBoard` | 98.5 ms | 38.2 ms |
+| KH, tick with the ten-second loop | 50.5 ms | 26.0 ms |
+| KH, loading and starting the scripts (second run) | 1,863 ms | 1,044 ms |
+| KH, command bar of a firefighter | 2.00 ms | 0.90 ms |
+| KH, pointing at a vehicle | 2.58 ms | 1.11 ms |
+| BFERF, loading and starting the scripts (second run) | 949 ms | 555 ms |
+| BFERF, command bar of a firefighter | 1.31 ms | 0.67 ms |
+| BFERF, pointing at a vehicle | 2.64 ms | 1.20 ms |
 
 ### Loading
 
 - Legacy files are read once and converted into an engine cache (keyed by
   content), so a map loads from GPU-ready data. Mods stay unchanged on disk.
+- **Headless KH memory, 2026-12-30.** macOS arm64, `check`, original KH over
+  base, seed 1, traffic option off, 2,000 ticks. Two pairs of fresh processes
+  in opposite orders compared the previous implementations with the name index,
+  CINT cursor, spawn reads and logging enabled. Peak RSS fell from 331.5 to
+  309.3 MiB and from 316.7 to 298.6 MiB. Live heap at tick 2,000 was 107.66
+  and 107.62 MiB respectively in both pairs. Rebuilding the index separately
+  for 9,227 slots and 645 names used 93 KiB. An isolated DRF helicopter
+  prototype load peaked at 75.1 and 52.3 MiB including the mounted VFS.
+  These figures exclude the client, rendering and GPU allocations.
 - **Open: memory.** Kralovske Hradiste freeplay with BFERF takes 6.1 GB (macOS `footprint`,
   Debug, 2026-12-15): about 3.6 GB of graphics memory and 2.2 GB of heap. The lights are not
   the cause (the same with `--lights off`), and it does not grow once loaded. macOS has

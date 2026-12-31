@@ -379,3 +379,33 @@ TEST_CASE("sim queries: a newly created unit enters spatial searches on placemen
     sim.execute(cmd::SetPosition{id, {100, 0, 0}});
     CHECK(query_count(sim.world(), {}, 200, filter) == 1);
 }
+
+TEST_CASE("Exact names preserve slot order across duplicate names and swap removals") {
+    World world;
+    World::ObjectSpec spec;
+    auto add = [&](const char* name) {
+        spec.name = name;
+        return world.create(spec);
+    };
+    const auto empty = add("");
+    const auto first = add("Unit");
+    const auto other = add("Unit_2");
+    const auto second = add("UNIT");
+    const auto third = add("unit");
+    CHECK(world.find_by_name("uNit") == first);
+    CHECK(world.find_by_name("") == empty);
+    CHECK(world.named_slots("uni").empty());
+    REQUIRE(world.remove(empty));
+    CHECK(world.named_slots("").empty());
+    CHECK(world.find_by_name("unit") == third);
+    REQUIRE(world.remove(third));
+    CHECK(world.find_by_name("unit") == second);
+    REQUIRE(world.remove(other));
+    const auto matches = world.named_slots("Unit");
+    REQUIRE(matches.size() == 2);
+    CHECK(world.id(matches[0]) == second);
+    CHECK(world.id(matches[1]) == first);
+    REQUIRE(world.remove(first));
+    REQUIRE(world.remove(second));
+    CHECK(world.named_slots("unit").empty());
+}

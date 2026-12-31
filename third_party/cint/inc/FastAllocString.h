@@ -96,7 +96,7 @@ public:
 
    void Set(size_t pos, char c) {
       // Set character at position pos to c; resize if needed.
-      Resize(pos + 1);
+      if (pos >= fCapacity) Resize(pos + 1);
       fBuf[pos] = c;
    }
    /*

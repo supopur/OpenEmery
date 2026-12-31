@@ -146,6 +146,11 @@ extension repo). **Open:** where the engine looks for `.lib` files and when it l
 - `object Name : Base { … }` declares a script object; `class` and `struct` also
   occur. The base needs no `public`, and members need no `public:`. `object` is
   not C++: the engine rewrites it before CINT runs (Preprocessing, below).
+- `for (int i == 1; ...)` (KH, AUBMP, AUBWE): CINT ignores the value. A new variable starts at 0; one
+  declared earlier in the same function keeps its value.
+- `int index = 10;` as a member of an object: the value is ignored, the member starts at 0.
+- Variables may be named like C++ keywords CINT has no use for (`char new[14];`, KH).
+- A `bool` takes one byte, in arrays and objects too.
 - Winterberg Kahdeksas 8.6 uses `#pragma compile` in command scripts.
   OpenEmery interprets these scripts and ignores the compilation hint.
   How the original handles it is **unknown**.

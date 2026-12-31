@@ -694,7 +694,7 @@ void G__getcomment(char *buf,G__comment_info *pcomment,int tagnum)
             return;
          }
          else {
-            fgetpos(fp,&store_pos);
+            G__oe_getpos(fp,&store_pos);
          }
       }
       else {
@@ -711,12 +711,12 @@ void G__getcomment(char *buf,G__comment_info *pcomment,int tagnum)
             flag=0;
          }
          else {
-            fgetpos(fp,&store_pos);
+            G__oe_getpos(fp,&store_pos);
          }
       }
-      fsetpos(fp,&pos);
+      G__oe_setpos(fp,&pos);
       // dummy check; buffer length management needs new function signature.
-      if (!fgets(buf,G__ONELINE-1,fp)) {}
+      if (!G__oe_gets(buf,G__ONELINE-1,fp)) {}
       p = strchr(buf,'\n');
       if(p) *p = '\0';
       p = strchr(buf,'\r');
@@ -727,10 +727,10 @@ void G__getcomment(char *buf,G__comment_info *pcomment,int tagnum)
       }
 
       if(flag) {
-        fsetpos(fp,&store_pos);
+        G__oe_setpos(fp,&store_pos);
       }
       else {
-        fclose(fp);
+        G__oe_close(fp);
       }
     }
     else if(-2==pcomment->filenum) {
@@ -769,7 +769,7 @@ void G__getcommenttypedef(char *buf,G__comment_info *pcomment,int typenum)
             return;
          }
          else {
-            fgetpos(fp,&store_pos);
+            G__oe_getpos(fp,&store_pos);
          }
       }
       else {
@@ -786,12 +786,12 @@ void G__getcommenttypedef(char *buf,G__comment_info *pcomment,int typenum)
             flag=0;
          }
          else {
-            fgetpos(fp,&store_pos);
+            G__oe_getpos(fp,&store_pos);
          }
       }
-      fsetpos(fp,&pos);
+      G__oe_setpos(fp,&pos);
       // dummy check; buffer length management needs new function signature.
-      if (!fgets(buf,G__ONELINE-1,fp)) {}
+      if (!G__oe_gets(buf,G__ONELINE-1,fp)) {}
       p = strchr(buf,'\n');
       if(p) *p = '\0';
       p = strchr(buf,'\r');
@@ -800,10 +800,10 @@ void G__getcommenttypedef(char *buf,G__comment_info *pcomment,int typenum)
       if(p) *(p+1) = '\0';
 
       if(flag) {
-        fsetpos(fp,&store_pos);
+        G__oe_setpos(fp,&store_pos);
       }
       else {
-        fclose(fp);
+        G__oe_close(fp);
       }
     }
     else if(-2==pcomment->filenum) {
@@ -1397,7 +1397,7 @@ void G__va_arg_copyfunc(FILE *fp,G__ifunc_table_internal *ifunc,int ifn)
     flag = 1;
   }
   if(!xfp) return;
-  fsetpos(xfp,&ifunc->pentry[ifn]->pos);
+  G__oe_setpos(xfp,&ifunc->pentry[ifn]->pos);
 
   fprintf(fp,"%s ",G__type2string(ifunc->type[ifn]
                                   ,ifunc->p_tagtable[ifn]
@@ -1438,12 +1438,12 @@ void G__va_arg_copyfunc(FILE *fp,G__ifunc_table_internal *ifunc,int ifn)
   }
 
   c = 0;
-  while(c!='{') c = fgetc(xfp);
+  while(c!='{') c = G__oe_getc(xfp);
   fprintf(fp,"{");
 
   nest = 1;
   while(c!='}' || nest) {
-    c = fgetc(xfp);
+    c = G__oe_getc(xfp);
     fputc(c,fp);
     switch(c) {
     case '"':
@@ -1461,7 +1461,7 @@ void G__va_arg_copyfunc(FILE *fp,G__ifunc_table_internal *ifunc,int ifn)
     }
   }
   fprintf(fp,"\n");
-  if(flag && xfp) fclose(xfp);
+  if(flag && xfp) G__oe_close(xfp);
 }
 #endif
 

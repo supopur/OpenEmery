@@ -30,6 +30,7 @@
 #include "oe/vfs/pack.hpp"
 #include "oe/vfs/vfs.hpp"
 #include "scripts.hpp"
+#include "script_bench.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -323,6 +324,7 @@ Usage:
   oe-tool missions <game dir> [<mod dir>]...            run campaign maps for base and each mod separately
   oe-tool scripts <game dir> [<mod dir>]...             load every .script into the script host, call its
                                                         functions against the stub API, report per corpus
+  oe-tool script-bench [opts] <game dir> [<mod dir>]... repeatable script performance benchmark (Base, BFERF, KH)
   oe-tool assets [--cache <file>] [--missing] <game dir> [<mod dir>]...
                                                         build the editor's asset database and report it
 
@@ -926,6 +928,9 @@ int main(int argc, char** argv) {
     const std::string_view cmd = argv[1];
     if (cmd == "assets") { // its own options
         return cmd_assets(std::vector<std::string>(argv + 2, argv + argc));
+    }
+    if (cmd == "script-bench") { // its own options
+        return cmd_script_bench(std::vector<std::string>(argv + 2, argv + argc));
     }
     if (cmd == "mod-bake" || cmd == "mod-export" || cmd == "mod-unused" || cmd == "mod-toml") {
         return cmd_mod(std::string(cmd), std::vector<std::string>(argv + 2, argv + argc));

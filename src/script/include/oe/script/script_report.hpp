@@ -3,7 +3,9 @@
 // stub or half-done API function a mod calls, script errors and warnings, and commands the
 // game refused. Each is written as it first happens; a summary with counts follows at the end.
 
+#include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <string_view>
 
@@ -31,6 +33,64 @@ void finish_report();
 } // namespace oe::script
 
 namespace oe::script::detail {
+// Active per-invocation call counters exposed for inline recording from generated API stubs.
+// Scripts run on one thread, so a single pointer + boolean guards avoid cross-TU calls and
+// steady_clock::now() overhead on every API call.
+struct ActiveApiFrame {
+    std::uint32_t* calls = nullptr;
+    std::uint32_t* used = nullptr;
+    std::size_t used_count = 0;
+};
+
+extern ActiveApiFrame* g_active_api_frame;
+extern bool g_api_report_active;
+extern bool g_api_profile_timing;
+
 // From the CINT stubs: kFunctions entry `id` was just called with these arguments.
 void report_call(std::size_t id, const ::G__param* libp);
+void record_api_time(std::size_t id, std::chrono::steady_clock::duration elapsed);
+
+// One frame per nested host call. Only active when the server supplies a log sink.
+class ScriptTiming {
+public:
+    explicit ScriptTiming(bool enabled);
+    ~ScriptTiming();
+    ScriptTiming(const ScriptTiming&) = delete;
+    ScriptTiming& operator=(const ScriptTiming&) = delete;
+    std::string slow_summary(std::chrono::milliseconds threshold) const;
+
+private:
+    bool enabled_;
+    std::chrono::steady_clock::time_point start_;
+};
+
+class ApiTimer {
+public:
+    inline ApiTimer(std::size_t id, const ::G__param* args) noexcept
+        : id_(id), timed_(g_api_profile_timing && g_active_api_frame != nullptr) {
+        if (ActiveApiFrame* frame = g_active_api_frame) {
+            if (frame->calls[id]++ == 0) {
+                frame->used[frame->used_count++] = static_cast<std::uint32_t>(id);
+            }
+        }
+        if (g_api_report_active) [[unlikely]] {
+            report_call(id, args);
+        }
+        if (timed_) [[unlikely]] {
+            start_ = std::chrono::steady_clock::now();
+        }
+    }
+    inline ~ApiTimer() noexcept {
+        if (timed_) [[unlikely]] {
+            record_api_time(id_, std::chrono::steady_clock::now() - start_);
+        }
+    }
+    ApiTimer(const ApiTimer&) = delete;
+    ApiTimer& operator=(const ApiTimer&) = delete;
+
+private:
+    std::size_t id_;
+    bool timed_;
+    std::chrono::steady_clock::time_point start_{};
+};
 } // namespace oe::script::detail

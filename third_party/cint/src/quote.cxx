@@ -19,6 +19,81 @@
 // OpenEmery: the original lengths survive writes through a script char*.
 static std::map<const char*, size_t> literal_lengths;
 
+#ifndef G__CPPCONSTSTRING
+namespace {
+struct OeConstStrSlot {
+   struct G__ConstStringList* node;
+   unsigned int h32;
+};
+OeConstStrSlot* g_strtab = 0;
+size_t g_strtab_cap = 0;
+size_t g_strtab_count = 0;
+bool g_strtab_dirty = true;
+struct G__ConstStringList* g_strtab_head = 0;
+
+unsigned int oe_fnv1a(const char* s, size_t* out_len) {
+   unsigned int h = 2166136261u;
+   const unsigned char* p = (const unsigned char*)s;
+   while (*p) {
+      h ^= *p++;
+      h *= 16777619u;
+   }
+   if (out_len) *out_len = (size_t)((const char*)p - s);
+   return h ? h : 1u;
+}
+
+void oe_strtab_grow(size_t new_cap) {
+   OeConstStrSlot* ns = (OeConstStrSlot*)calloc(new_cap, sizeof(OeConstStrSlot));
+   if (!ns) return;
+   size_t mask = new_cap - 1;
+   for (size_t i = 0; i < g_strtab_cap; ++i) {
+      if (g_strtab[i].node) {
+         size_t idx = g_strtab[i].h32 & mask;
+         while (ns[idx].node) idx = (idx + 1) & mask;
+         ns[idx] = g_strtab[i];
+      }
+   }
+   free(g_strtab);
+   g_strtab = ns;
+   g_strtab_cap = new_cap;
+}
+
+void oe_strtab_insert(struct G__ConstStringList* node, unsigned int h32) {
+   if (g_strtab_cap == 0) {
+      oe_strtab_grow(1024);
+   } else if ((g_strtab_count + 1) * 10 >= g_strtab_cap * 7) {
+      oe_strtab_grow(g_strtab_cap * 2);
+   }
+   if (!g_strtab) return;
+   size_t mask = g_strtab_cap - 1;
+   size_t idx = h32 & mask;
+   while (g_strtab[idx].node) {
+      idx = (idx + 1) & mask;
+   }
+   g_strtab[idx].node = node;
+   g_strtab[idx].h32 = h32;
+   ++g_strtab_count;
+}
+
+void oe_strtab_rebuild() {
+   if (g_strtab && g_strtab_cap) {
+      memset(g_strtab, 0, g_strtab_cap * sizeof(OeConstStrSlot));
+   }
+   g_strtab_count = 0;
+   struct G__ConstStringList* p = G__plastconststring;
+   while (p) {
+      if (p->string) {
+         unsigned int h32 = oe_fnv1a(p->string, 0);
+         oe_strtab_insert(p, h32);
+      }
+      p = p->prev;
+   }
+   g_strtab_head = G__plastconststring;
+   g_strtab_dirty = false;
+}
+} // namespace
+#endif
+
 extern "C" {
 
 /**************************************************************************
@@ -54,6 +129,9 @@ size_t G__oe_literal_capacity(const char* buffer)
 void G__oe_forget_literal(const char* buffer)
 {
   literal_lengths.erase(buffer);
+#ifndef G__CPPCONSTSTRING
+  g_strtab_dirty = true;
+#endif
 }
 
 #ifdef G__CPPCONSTSTRING
@@ -64,31 +142,39 @@ char* G__saveconststring G__P((char *string));
 ******************************************************************/
 char* G__saveconststring(char* string)
 {
-  int itemp,hash;
-  struct G__ConstStringList *pconststring;
-  /* Search existing const string list */
-  G__hash(string,hash,itemp);
-  pconststring = G__plastconststring;
-  while(pconststring) {
-    if(hash==pconststring->hash && strcmp(string,pconststring->string)==0) {
-      return(pconststring->string);
+  if (g_strtab_dirty || g_strtab_head != G__plastconststring) {
+    oe_strtab_rebuild();
+  }
+  size_t length = 0;
+  unsigned int h32 = oe_fnv1a(string, &length);
+  if (g_strtab && g_strtab_cap) {
+    size_t mask = g_strtab_cap - 1;
+    size_t idx = h32 & mask;
+    while (g_strtab[idx].node) {
+      if (g_strtab[idx].h32 == h32 &&
+          strcmp(string, g_strtab[idx].node->string) == 0) {
+        return g_strtab[idx].node->string;
+      }
+      idx = (idx + 1) & mask;
     }
-    pconststring = pconststring->prev;
   }
 
+  int itemp, hash;
+  G__hash(string, hash, itemp);
+
   /* Create new conststring entry */
-  pconststring 
+  struct G__ConstStringList* pconststring
     = (struct G__ConstStringList*)malloc(sizeof(struct G__ConstStringList));
   pconststring->prev = G__plastconststring;
   G__plastconststring = pconststring;
-  pconststring = G__plastconststring;
 
-  const size_t length = strlen(string);
   pconststring->string=(char*)malloc(length+2);
   pconststring->string[length+1]='\0';
-  strcpy(pconststring->string,string); // Okay, we allocated enough space
+  memcpy(pconststring->string, string, length+1);
   pconststring->hash = hash;
   literal_lengths[pconststring->string] = length;
+  oe_strtab_insert(pconststring, h32);
+  g_strtab_head = G__plastconststring;
 
   return(pconststring->string);
 }
@@ -104,25 +190,41 @@ char* G__saveconststring(char* string)
 G__value G__strip_quotation(const char *string)
 {
   int itemp,itemp2=0,hash;
-  int templen = G__LONGLINE;
-  char *temp = (char*)malloc(G__LONGLINE);
+  char stackbuf[512];
+  char *temp = stackbuf;
+  int templen = (int)sizeof(stackbuf);
+  bool heap_temp = false;
   G__value result;
-  int lenm1 = strlen(string)-1;
+  int lenm1 = (int)strlen(string)-1;
 
   result.tagnum = -1;
   result.typenum = -1;
   result.ref = 0;
   result.isconst = G__CONSTVAR;
   if((string[0]=='"')||(string[0]=='\'')) {
+    if (lenm1 + 16 > templen) {
+      templen = lenm1 + 16;
+      if (templen < G__LONGLINE) templen = G__LONGLINE;
+      temp = (char*)malloc((size_t)templen);
+      heap_temp = true;
+    }
     for(itemp=1;
         itemp<lenm1;
         itemp++ ) {
       /*
       temp[itemp2++] = string[itemp];
       */
-      if(itemp2+1>templen) {
-        temp = (char*)realloc(temp,2*templen);
-        templen = 2*templen;
+      if(itemp2+16>templen) {
+        int newlen = 2*templen;
+        if (heap_temp) {
+          temp = (char*)realloc(temp, (size_t)newlen);
+        } else {
+          char* nb = (char*)malloc((size_t)newlen);
+          memcpy(nb, temp, (size_t)itemp2);
+          temp = nb;
+          heap_temp = true;
+        }
+        templen = newlen;
       }
       switch(string[itemp]) {
       case '\\' :
@@ -246,19 +348,24 @@ G__value G__strip_quotation(const char *string)
     if(G__isvalue(string)) {
       /* string is a pointer */
       G__letint(&result,'C',G__atol(string));
-      free((void*)temp);
+      if (heap_temp) free((void*)temp);
       return(result);
     }
     else {
       /* return string */
-       G__strlcpy(temp,string,templen);
+      if (lenm1 + 2 > templen) {
+        templen = lenm1 + 2;
+        temp = (char*)malloc((size_t)templen);
+        heap_temp = true;
+      }
+      G__strlcpy(temp,string,templen);
     }
   }
 
 
   G__letint(&result,'C',(G__long)G__saveconststring(temp));
 
-  free((void*)temp);
+  if (heap_temp) free((void*)temp);
   return(result);
 }
 

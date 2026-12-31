@@ -21,7 +21,7 @@ int G__readline_FastAlloc(FILE* fp, G__FastAllocString& line, G__FastAllocString
                           int* argn, char* arg[])
 {
    // -- FIXME: Describe this function!
-   char* null_fgets = fgets(line, (size_t) (line.Capacity() - 1), fp);
+   char* null_fgets = G__oe_gets(line, (size_t) (line.Capacity() - 1), fp);
    if (null_fgets) {
       argbuf = line;
       G__split(line, argbuf, argn, arg);
@@ -87,7 +87,7 @@ int G__split(char* line, char* sstring, int* argc, char* argv[]);
 int G__readsimpleline(FILE* fp, char* line)
 {
    // -- FIXME: Describe this function!
-   char* null_fgets = fgets(line, 2 * G__LONGLINE, fp); // FIXME: Possible buffer overflow here!
+   char* null_fgets = G__oe_gets(line, 2 * G__LONGLINE, fp); // FIXME: Possible buffer overflow here!
    if (null_fgets) {
       char* p = strchr(line, '\n');
       if (p) {
@@ -111,7 +111,7 @@ int G__readsimpleline(FILE* fp, char* line)
 int G__readline(FILE* fp, char* line, char* argbuf, int* argn, char* arg[])
 {
    // -- FIXME: Describe this function!
-   char* null_fgets = fgets(line, 2 * G__LONGLINE, fp);  // FIXME: Possible buffer overflow here!
+   char* null_fgets = G__oe_gets(line, 2 * G__LONGLINE, fp);  // FIXME: Possible buffer overflow here!
    if (null_fgets) {
       strcpy(argbuf, line); // Legacy code, we have no way of knowing the buffer size
       G__split(line, argbuf, argn, arg);

@@ -35,7 +35,7 @@ std::optional<Aabb> prototype_model_bounds(const FileReader& read, const std::st
     if (!model_data) {
         return std::nullopt;
     }
-    const auto mesh = read_v3o(*model_data);
+    const auto mesh = read_v3o_summary(*model_data, false);
     if (!mesh || mesh->bounds.max.x < mesh->bounds.min.x) {
         return std::nullopt;
     }

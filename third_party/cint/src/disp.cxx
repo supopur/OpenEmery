@@ -1206,17 +1206,17 @@ int G__display_eachtemplate(FILE *fout,G__Definedtemplateclass *deftmplt,int det
               ,G__stripfilename(G__srcfile[memfunctmplt->filenum].filename)
               ,memfunctmplt->line);
       if(G__more(fout,msg)) return(1);
-      fgetpos(memfunctmplt->def_fp,&store_pos);
-      fsetpos(memfunctmplt->def_fp,&memfunctmplt->def_pos);
+      G__oe_getpos(memfunctmplt->def_fp,&store_pos);
+      G__oe_setpos(memfunctmplt->def_fp,&memfunctmplt->def_pos);
       do {
-        c=fgetc(memfunctmplt->def_fp);
+        c=G__oe_getc(memfunctmplt->def_fp);
         if('\n'==c||'\r'==c) fputc(' ',fout);
         else        fputc(c,fout);
         G__more_col(1);
       } while(';'!=c && '{'!=c) ;
       fputc('\n',fout);
       if(G__more_pause(fout,1)) return(1);
-      fsetpos(memfunctmplt->def_fp,&store_pos);
+      G__oe_setpos(memfunctmplt->def_fp,&store_pos);
       memfunctmplt=memfunctmplt->next;
     }
   }
@@ -1539,8 +1539,8 @@ int G__pr(FILE *fout,const G__input_file &view)
      * store current file position and rewind file to the beginning
      *************************************************************/
     G__fp=view.fp;
-    fgetpos(G__fp,&store_fpos);
-    fseek(G__fp,0,SEEK_SET);
+    G__oe_getpos(G__fp,&store_fpos);
+    G__oe_seek(G__fp,0,SEEK_SET);
     tempopen=0;
   }
   
@@ -1627,13 +1627,13 @@ int G__pr(FILE *fout,const G__input_file &view)
     /************************************************
      * close .c file
      ************************************************/
-    fclose(G__fp);
+    G__oe_close(G__fp);
   }
   else {
     /************************************************
      * restore file position
      ************************************************/
-    fsetpos(G__fp,&store_fpos);
+    G__oe_setpos(G__fp,&store_fpos);
   }
   
   return(1);
@@ -2402,7 +2402,7 @@ char *G__fgets(char *string,int n,FILE *fp)
   if(fp==stdin) {
     if(G__autoconsole&&0==G__isconsole) G__AllocConsole();
   }
-  result=fgets(string,n,fp);
+  result=G__oe_gets(string,n,fp);
   G__lockstdio=0;
   return(result);
 }
@@ -2415,7 +2415,7 @@ char *G__gets(char *buffer)
   G__lockstdio=1;
   if(G__autoconsole&&0==G__isconsole) G__AllocConsole();
   /* OpenEmery: gets() no longer exists in the C runtime. Interactive use only. */
-  result=fgets(buffer,G__ONELINE,stdin);
+  result=G__oe_gets(buffer,G__ONELINE,stdin);
   if(result) { size_t n=strlen(buffer); if(n&&buffer[n-1]=='\n') buffer[n-1]='\0'; }
   G__lockstdio=0;
   return(result);

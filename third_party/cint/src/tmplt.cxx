@@ -421,7 +421,7 @@ struct G__Templatearg *G__read_formal_templatearg()
       else if(strcmp(type,"unsigned")==0) {
         fpos_t pos;
         int linenum;
-        fgetpos(G__ifile.fp,&pos);
+        G__oe_getpos(G__ifile.fp,&pos);
         linenum = G__ifile.line_number;
         c = G__fgetname(name, 0, ",>="); 
         if(strcmp(name,"int")==0) p->type = G__TMPLT_UINTARG;
@@ -429,7 +429,7 @@ struct G__Templatearg *G__read_formal_templatearg()
         else if(strcmp(name,"char")==0) p->type = G__TMPLT_UCHARARG;
         else if(strcmp(name,"long")==0) {
           p->type = G__TMPLT_ULONGARG;
-          fgetpos(G__ifile.fp,&pos);
+          G__oe_getpos(G__ifile.fp,&pos);
           linenum = G__ifile.line_number;
           c = G__fgetname(name, 0, ",>="); 
           if(strcmp(name,"int")==0) {
@@ -437,13 +437,13 @@ struct G__Templatearg *G__read_formal_templatearg()
           }
           else {
             p->type = G__TMPLT_ULONGARG;
-            fsetpos(G__ifile.fp,&pos);
+            G__oe_setpos(G__ifile.fp,&pos);
             G__ifile.line_number = linenum;
           }
         }
         else {
           p->type = G__TMPLT_UINTARG;
-          fsetpos(G__ifile.fp,&pos);
+          G__oe_setpos(G__ifile.fp,&pos);
           G__ifile.line_number = linenum;
         }
       }
@@ -787,7 +787,7 @@ int G__createtemplatememfunc(const char *new_name)
     deftmpmemfunc->def_fp = G__ifile.fp;
     deftmpmemfunc->line = G__ifile.line_number;
     deftmpmemfunc->filenum = G__ifile.filenum;
-    fgetpos(G__ifile.fp,&deftmpmemfunc->def_pos);
+    G__oe_getpos(G__ifile.fp,&deftmpmemfunc->def_pos);
 
     /* if member function is defined after template class instantiation
      * instantiate member functions here */
@@ -920,7 +920,7 @@ int G__createtemplateclass(const char *new_name,G__Templatearg *targ
 
   /* store file pointer, line number and position */
   deftmpclass->def_fp = G__ifile.fp;
-  if(G__ifile.fp) fgetpos(G__ifile.fp,&deftmpclass->def_pos);
+  if(G__ifile.fp) G__oe_getpos(G__ifile.fp,&deftmpclass->def_pos);
   deftmpclass->line = G__ifile.line_number;
   deftmpclass->filenum = G__ifile.filenum;
 
@@ -1280,7 +1280,7 @@ int G__explicit_template_specialization()
   /* store file position */
   fpos_t store_pos;
   int store_line=G__ifile.line_number;
-  fgetpos(G__ifile.fp,&store_pos);
+  G__oe_getpos(G__ifile.fp,&store_pos);
   G__disp_mask = 1000;
 
   /* forward proving */
@@ -1311,17 +1311,17 @@ int G__explicit_template_specialization()
     }
     if('{'==cin) {
       G__disp_mask = 1;
-      fseek(G__ifile.fp,-1,SEEK_CUR);
+      G__oe_seek(G__ifile.fp,-1,SEEK_CUR);
       cin = G__fignorestream("};");
     }
-    fgetpos(G__ifile.fp,&posend);
+    G__oe_getpos(G__ifile.fp,&posend);
     lineend=G__ifile.line_number;
 
     /* rewind file position 
      * template<> class A<int> { ... } 
      *           ^--------------       */
     G__disp_mask = 0;
-    fsetpos(G__ifile.fp,&store_pos);
+    G__oe_setpos(G__ifile.fp,&store_pos);
     G__ifile.line_number = store_line;
 
     G__replacetemplate(templatename,buf,&call_para
@@ -1335,13 +1335,13 @@ int G__explicit_template_specialization()
                        ,envtagnum
                        );
 
-    fsetpos(G__ifile.fp,&posend);
+    G__oe_setpos(G__ifile.fp,&posend);
     G__ifile.line_number=lineend;
     return(0);
   }
   else {
     G__disp_mask = 0;
-    fsetpos(G__ifile.fp,&store_pos);
+    G__oe_setpos(G__ifile.fp,&store_pos);
     G__ifile.line_number = store_line;
     int brace_level = 0;
     G__exec_statement(&brace_level);
@@ -1406,7 +1406,7 @@ void G__declare_template()
 
   /*  template<class T,class E,int S> ...
    *                                 ^   store this position below */
-  fgetpos(G__ifile.fp,&pos);
+  G__oe_getpos(G__ifile.fp,&pos);
   store_line_number = G__ifile.line_number;
   /* if(G__dispsource) G__disp_mask=1000; */
 
@@ -1425,24 +1425,24 @@ void G__declare_template()
   /* template class */
   if(strcmp(temp,"class")==0 || strcmp(temp,"struct")==0) {
      fpos_t fppreclassname;
-     fgetpos(G__ifile.fp, &fppreclassname);
+     G__oe_getpos(G__ifile.fp, &fppreclassname);
      c = G__fgetstream_template(temp, 0, ":{;"); /* read template name */
      bool haveFuncReturn = false; // whether we have "class A<T>::B f()"
      if(';'==c) {
         isforwarddecl = 1;
      } else if (c == ':') {
         fpos_t fpprepeek;
-        fgetpos(G__ifile.fp, &fpprepeek);
+        G__oe_getpos(G__ifile.fp, &fpprepeek);
         // could be "class A<T>::B f()" i.e. not a template class but
         // a function with a templated return type.
         char c2 = G__fgetc();
         if (c2 == ':') {
            haveFuncReturn = true;
            // put temp back onto the stream, get up to '<'
-           fsetpos(G__ifile.fp, &fppreclassname);
+           G__oe_setpos(G__ifile.fp, &fppreclassname);
            c = G__fgetname_template(temp, 0, "(<");
         } else
-           fsetpos(G__ifile.fp, &fpprepeek);
+           G__oe_setpos(G__ifile.fp, &fpprepeek);
      }
      if (!haveFuncReturn) {
         // Friend declaration are NOT forward declaration.
@@ -1452,7 +1452,7 @@ void G__declare_template()
            G__freetemplatearg(targ);
            return;
         }
-        fsetpos(G__ifile.fp,&pos);
+        G__oe_setpos(G__ifile.fp,&pos);
         if(G__dispsource) G__disp_mask=0;
         G__ifile.line_number = store_line_number;
         G__createtemplateclass(temp,targ,isforwarddecl);
@@ -1525,7 +1525,7 @@ void G__declare_template()
 #ifdef G__OLDIMPLEMENTATION2157_YET
     if(isspace(c)) {
       /* static member with initialization */
-      fsetpos(G__ifile.fp,&pos);
+      G__oe_setpos(G__ifile.fp,&pos);
       G__ifile.line_number = store_line_number;
       if(G__dispsource) G__disp_mask=0;
       G__createtemplatememfunc(temp);
@@ -1577,17 +1577,17 @@ void G__declare_template()
       fpos_t posx;
       int linex;
       G__disp_mask = 1000;
-      fgetpos(G__ifile.fp,&posx);
+      G__oe_getpos(G__ifile.fp,&posx);
       linex = G__ifile.line_number;
       c=G__fgetname(temp, 0, "&*(;<");
       if(0==strcmp(temp,"const")) {
         G__constvar = G__CONSTVAR;
         if(G__dispsource) G__fprinterr(G__serr,"%s",temp());
-        if(!isspace(c)) fseek(G__ifile.fp,-1,SEEK_CUR);
+        if(!isspace(c)) G__oe_seek(G__ifile.fp,-1,SEEK_CUR);
       }
       else {
         G__disp_mask = 0;
-        fsetpos(G__ifile.fp,&posx);
+        G__oe_setpos(G__ifile.fp,&posx);
         G__ifile.line_number = linex;
       }
       c=G__fgetstream(temp, 0, "(;<");
@@ -1668,7 +1668,7 @@ void G__declare_template()
    *                     ^                   */
   if('<'==c && strcmp(temp,"operator")!=0) {
     /* member function template */
-    fsetpos(G__ifile.fp,&pos);
+    G__oe_setpos(G__ifile.fp,&pos);
     G__ifile.line_number = store_line_number;
     if(G__dispsource) G__disp_mask=0;
     G__createtemplatememfunc(temp);
@@ -2558,9 +2558,9 @@ int G__instantiate_templateclass(const char *tagnamein, int noerror)
 **************************************************************************/
 #define SET_READINGFILE               \
     fgetpos(G__mfp,&out_pos);         \
-    fsetpos(G__ifile.fp,&in_pos)
+    G__oe_setpos(G__ifile.fp,&in_pos)
 #define SET_WRITINGFILE               \
-    fgetpos(G__ifile.fp,&in_pos);     \
+    G__oe_getpos(G__ifile.fp,&in_pos);     \
     fsetpos(G__mfp,&out_pos)
 
 /**************************************************************************
@@ -2613,7 +2613,7 @@ void G__replacetemplate(const char* templatename,const char *tagname,G__Charlist
    * template instantiation
    *******************************************************************/
   /* store restard position, used later in this function */
-  if(G__ifile.fp) fgetpos(G__ifile.fp,&orig_pos);
+  if(G__ifile.fp) G__oe_getpos(G__ifile.fp,&orig_pos);
 
   /* get tmpfile file pinter */
   if(G__mfp==NULL) {
@@ -2698,7 +2698,7 @@ void G__replacetemplate(const char* templatename,const char *tagname,G__Charlist
                }
             }
             if('<'!=c) {
-               fseek(G__ifile.fp,-1,SEEK_CUR);
+               G__oe_seek(G__ifile.fp,-1,SEEK_CUR);
                c=c2;
             }
             SET_WRITINGFILE; /* ON777 */
@@ -2982,7 +2982,7 @@ void G__replacetemplate(const char* templatename,const char *tagname,G__Charlist
   else
      G__security = G__SECURE_LEVEL0;
   /* protect the case when template is instantiated from command line */
-  if(G__ifile.fp) fsetpos(G__ifile.fp,&orig_pos);
+  if(G__ifile.fp) G__oe_setpos(G__ifile.fp,&orig_pos);
 
   if(G__dispsource) {
      G__fprinterr(G__serr,"\n!!!Complete instantiating template %s\n",tagname);

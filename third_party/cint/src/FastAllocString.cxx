@@ -189,7 +189,7 @@ namespace Cint {
 #endif
       private:
          G__BufferReservoir() {
-            static size_t numBuffers[fgNumBuckets] = {256, 64, 16, 8, 4, 4, 2};
+            static size_t numBuffers[fgNumBuckets] = {256, 64, 16, 8, 8, 8, 4};
             for (size_t i = 0; i < fgNumBuckets; ++i) {
                fMap[i].init(numBuffers[i]);
             }
@@ -253,6 +253,8 @@ namespace Cint {
 
          bool push(size_t cap, char* buf) {
             // add buf into capacity cap's bucket; return false if there is no space
+            if (cap == fgChunkSize && fgIsInitialized)
+               return fMap[0].push(buf);
             const int buck = bucket(cap);
             if (buck == -1) return false;
             return fMap[buck].push(buf);
@@ -260,6 +262,10 @@ namespace Cint {
 
          char* pop(size_t& size) {
             // retrieve a buffer of given size, adjusting it to the bucket allocation size.
+            if (size && size <= fgChunkSize && fgIsInitialized) {
+               size = fgChunkSize;
+               return fMap[0].pop();
+            }
             const int buck = bucket(size);
             //printf("size=%d, buck=%d\n", size, buck);
             if (buck < 0) {
@@ -489,7 +495,7 @@ void G__FastAllocString::ResizeNoCopy(size_t cap)
    // stored. Capacity() will be >= cap after this call.
    // This does NOT copy the content.
 
-   if (cap < Capacity())
+   if (cap <= Capacity())
       return;
 
    char *newbuf = GetBuf(cap);
@@ -506,7 +512,7 @@ void G__FastAllocString::Resize(size_t cap)
    // Adjust the capacity so at least cap characters could be
    // stored. Capacity() will be >= cap after this call.
 
-   if (cap < Capacity())
+   if (cap <= Capacity())
       return;
 
    G__FastAllocString tmp(cap);

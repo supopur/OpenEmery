@@ -129,7 +129,7 @@ static void G__copysourcetotmp(G__FastAllocString &prepname,G__input_file *pifil
     G__srcfile[fentry].prepname = (char*)malloc(strlen(prepname)+1);
     strcpy(G__srcfile[fentry].prepname,prepname); // Okay, we allocated the right size
     G__srcfile[fentry].fp = fpout;
-    fclose(pifile->fp);
+    G__oe_close(pifile->fp);
     pifile->fp = fpout;
   }
 }
@@ -732,6 +732,7 @@ void G__smart_unload(int ifn)
   }
 
   /* disable functions */
+  G__oe_invalidate_ifunc_index();
   ifunc = G__get_ifunc_internal(dictpos->ifunc);
   ifn = dictpos->ifn;
   while(ifunc && (ifunc!=G__get_ifunc_internal(hasonlyfunc->ifunc) || ifn!=hasonlyfunc->ifn)) {
@@ -747,7 +748,7 @@ void G__smart_unload(int ifn)
   for(nfile=dictpos->nfile;nfile<hasonlyfunc->nfile;nfile++) {
     G__srcfile[nfile].hash = 0;
     G__srcfile[nfile].filename[0] = 0;
-    if(G__srcfile[nfile].fp) fclose(G__srcfile[nfile].fp);
+    if(G__srcfile[nfile].fp) G__oe_close(G__srcfile[nfile].fp);
     G__srcfile[nfile].fp = 0;
   }
 
@@ -880,9 +881,9 @@ static int G__isbinaryfile(char *filename)
   /* Read 10 byte from beginning of the file.
    * Set badflag if unprintable char is found. */
   for(i=0;i<10;i++) {
-    c=fgetc(G__ifile.fp);
+    c=G__oe_getc(G__ifile.fp);
     if(G__IsDBCSLeadByte(c)) {
-      c=fgetc(G__ifile.fp);
+      c=G__oe_getc(G__ifile.fp);
       if(c!=EOF) G__CheckDBCS2ndByte(c);
     } else
     if(!isprint(c) && '\t'!=c && '\n'!=c && '\r'!=c && EOF!=c && 0==comflag) {
@@ -936,10 +937,10 @@ Copyright (C) Microsoft Corp 1984-1997. All rights reserved.
       G__fignoreline(); c=G__fgetc(); /* \r\n */
     }
     else {
-      fseek(G__ifile.fp,SEEK_SET,0);
+      G__oe_seek(G__ifile.fp,SEEK_SET,0);
     }
 #else
-    fseek(G__ifile.fp,SEEK_SET,0);
+    G__oe_seek(G__ifile.fp,SEEK_SET,0);
 #endif
   }
   G__lang = store_lang;
@@ -2206,7 +2207,7 @@ int G__loadfile(const char *filenamein)
         * restore input file information to G__ifile
         * and reset G__eof to 0.
         ******************************************************/
-       fclose(G__ifile.fp);
+       G__oe_close(G__ifile.fp);
        G__ifile = store_file ;
        G__eof = 0;
        G__step=store_step;
@@ -2253,7 +2254,7 @@ int G__loadfile(const char *filenamein)
     if(G__ignoreinclude && (*G__ignoreinclude)(filename,G__ifile.name)) {
       /* Close file for process max file open limitation with -cN option */
       /* fclose(G__srcfile[fentry].fp); */
-      fclose(G__ifile.fp);
+      G__oe_close(G__ifile.fp);
       /* since we ignore the file, we can assume that it has no template
          nor any references... */
 
@@ -2400,7 +2401,7 @@ int G__loadfile(const char *filenamein)
      ) {
     /* Caution, G__ifile.fp is left openned.
      * This may cause trouble in future */
-    fclose(G__srcfile[fentry].fp);
+    G__oe_close(G__srcfile[fentry].fp);
     if (G__ifile.fp == G__srcfile[fentry].fp) {
       /* Since the file is closed, the FILE* pointer is now invalid and thus
          we have to remove it from G__ifile! */
@@ -2512,7 +2513,7 @@ int G__loadfile(const char *filenamein)
         }
       }
       /* Close file for process max file open limitation with -cN option */
-      fclose(tmpfp);
+      G__oe_close(tmpfp);
     }
   }
 

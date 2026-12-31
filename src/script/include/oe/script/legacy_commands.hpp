@@ -48,10 +48,35 @@ struct CommandSettings {
     bool operator==(const CommandSettings&) const = default;
 };
 
+enum class TrivialMethodResult : std::uint8_t {
+    None = 0,    // non-trivial (must invoke in CINT) or method absent
+    ReturnVoid,  // provably empty body or bare `return;`
+    ReturnTrue,  // provably `return true;` (or `return 1;` for bool)
+    ReturnFalse, // provably `return false;` (or `return 0;` for bool)
+};
+
+// Pre-resolved presence bitmask and provably trivial body flags for hot CommandScript callbacks,
+// populated once when the declaring script loads so dispatch avoids CINT lookup and invocation.
+struct CommandFastMethods {
+    static constexpr std::uint32_t kCheckPossible = 1u << 0;
+    static constexpr std::uint32_t kCheckGroupVisibility = 1u << 1;
+    static constexpr std::uint32_t kCheckTarget = 1u << 2;
+    static constexpr std::uint32_t kPushActions = 1u << 3;
+    static constexpr std::uint32_t kPushActionsWithPosition = 1u << 4;
+
+    std::uint32_t present_mask = 0;
+    TrivialMethodResult check_possible = TrivialMethodResult::None;
+    TrivialMethodResult check_group_visibility = TrivialMethodResult::None;
+    TrivialMethodResult check_target = TrivialMethodResult::None;
+    TrivialMethodResult push_actions = TrivialMethodResult::None;
+    TrivialMethodResult push_actions_with_position = TrivialMethodResult::None;
+};
+
 struct CommandInfo {
     std::string name;   // as the script declares the object ("VcmdAlarm")
     ScriptId script = 0;
     CommandSettings settings;
+    CommandFastMethods fast;
 };
 
 // ASCII case-insensitive equality, the rule for command names.

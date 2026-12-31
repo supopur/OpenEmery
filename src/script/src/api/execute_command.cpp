@@ -83,7 +83,10 @@ bool ExecuteCommand(const char* command, GameObject* caller, Actor* target, int 
         }
     }
     // **likely**: Game::ExecuteCommand skips CheckPossible and CheckTarget and runs PushActions.
-    if (script::detail::has_method(c->script, c->name, "PushActions")) {
+    if ((c->fast.present_mask & script::CommandFastMethods::kPushActions) != 0) {
+        if (c->fast.push_actions == script::TrivialMethodResult::ReturnVoid) {
+            return true;
+        }
         const script::Value args[] = {script::game_object_ref(caller_id), target_ref(tid, fid, map),
                                       std::int64_t{child_id}};
         const auto res = script::detail::call_method(c->script, c->name, "PushActions", args);
@@ -153,22 +156,35 @@ void execute_queued_command(const sim::Simulation::ScriptCommandCall& call) {
         // target actor, so CheckTarget is not asked. Montana's station start depends on it: its
         // vehicles queue VcmdPoliceStart at their own position, and running PushActions instead
         // spawned the whole station again each time.
-        if (has_method(c->script, c->name, "PushActionsWithPosition")) {
+        if ((c->fast.present_mask & CommandFastMethods::kPushActionsWithPosition) != 0) {
+            if (c->fast.push_actions_with_position == TrivialMethodResult::ReturnVoid) {
+                return;
+            }
             const Value pos_args[] = {game_object_ref(call.caller), double{call.target_pos.x},
                                       double{call.target_pos.y}, double{call.target_pos.z}};
             (void)call_method(c->script, c->name, "PushActionsWithPosition", pos_args);
             return;
         }
     }
+    const bool need_check = call.check_target && (c->fast.present_mask & CommandFastMethods::kCheckTarget) != 0;
+    const bool need_push = (c->fast.present_mask & CommandFastMethods::kPushActions) != 0 &&
+                           c->fast.push_actions != TrivialMethodResult::ReturnVoid;
+    if (need_check && c->fast.check_target == TrivialMethodResult::ReturnFalse) {
+        return;
+    }
+    const bool invoke_check = need_check && c->fast.check_target != TrivialMethodResult::ReturnTrue;
+    if (!invoke_check && !need_push) {
+        return;
+    }
     const Value args[] = {game_object_ref(call.caller),
                           oe::legacy_api::target_ref(call.target, call.fire, call.map_target),
                           std::int64_t{call.child_id}};
-    if (call.check_target && has_method(c->script, c->name, "CheckTarget")) {
+    if (invoke_check) {
         if (!oe::legacy_api::truthy(call_method(c->script, c->name, "CheckTarget", args))) {
             return;
         }
     }
-    if (has_method(c->script, c->name, "PushActions")) {
+    if (need_push) {
         (void)call_method(c->script, c->name, "PushActions", args);
     }
 }

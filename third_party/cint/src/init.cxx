@@ -1818,6 +1818,8 @@ int G__init_globals()
    G__globalusingnamespace.basen = 0;
 
    G__global.varlabel[0][0] = 0;  /* initialize global variable */
+   G__oe_invalidate_ifunc_index();
+   G__oe_invalidate_var_index();
    G__global.next = 0;         /* start from one G__var_table */
    G__global.ifunc = 0;
    G__global.prev_local = 0;

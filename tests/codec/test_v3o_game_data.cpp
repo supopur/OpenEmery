@@ -32,6 +32,24 @@ TEST_CASE("all base game models read with the surveyed totals" * doctest::skip(s
             MESSAGE(rel << ": " << mesh.error().message);
             continue;
         }
+        INFO(rel);
+        const auto summary = oe::codec::legacy::read_v3o_summary(*data, true);
+        REQUIRE(summary);
+        CHECK(summary->bounds.min.x == mesh->bounds.min.x);
+        CHECK(summary->bounds.min.y == mesh->bounds.min.y);
+        CHECK(summary->bounds.min.z == mesh->bounds.min.z);
+        CHECK(summary->bounds.max.x == mesh->bounds.max.x);
+        CHECK(summary->bounds.max.y == mesh->bounds.max.y);
+        CHECK(summary->bounds.max.z == mesh->bounds.max.z);
+        REQUIRE(summary->morph_animations.size() == mesh->morph_animations.size());
+        for (std::size_t i = 0; i < mesh->morph_animations.size(); ++i) {
+            const auto& expected = mesh->morph_animations[i];
+            const auto& actual = summary->morph_animations[i];
+            CHECK(actual.name == expected.name);
+            REQUIRE(actual.keys.size() == expected.keys.size());
+            for (std::size_t j = 0; j < expected.keys.size(); ++j)
+                CHECK(actual.keys[j].duration_ms == expected.keys[j].duration_ms);
+        }
         vertices += mesh->vertices.size();
         triangles += mesh->triangles.size();
         bones += mesh->bones.size();

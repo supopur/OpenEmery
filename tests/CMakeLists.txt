@@ -32,6 +32,10 @@ function(oe_add_tests module)
   oe_set_warnings(${target})
   # MSVC: int to float inside std::pair in the tests' data, which Clang lets pass.
   target_compile_options(${target} PRIVATE $<$<CXX_COMPILER_ID:MSVC>:/wd4244>)
+  if(MSVC)
+    # Scripts run on the main thread here, which gets 1 MB on Windows; as much as the server thread has.
+    target_link_options(${target} PRIVATE /STACK:16777216)
+  endif()
   oe_discover_doctest(${target} LABEL ${module})
   add_dependencies(oe_tests ${target})
 endfunction()
@@ -271,6 +275,9 @@ oe_add_tests(script
     script/test_physics_bridge.cpp
     script/test_audio_bridge.cpp
     script/test_legacy_host.cpp
+    script/test_native_compiler.cpp
+    script/test_native_parity.cpp
+    script/test_cint_caches.cpp
     script/test_legacy_scripts_game_data.cpp
     script/test_unit_scripts_game_data.cpp
     script/test_bferf_fire_service_game_data.cpp

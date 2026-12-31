@@ -7459,18 +7459,18 @@ int G__dasm(FILE *fout,int isthrow)
 #else
         fpos_t pos = (fpos_t)G__asm_inst[pc+3];
 #endif
-        fgetpos(G__ifile.fp,&store_pos);
+        G__oe_getpos(G__ifile.fp,&store_pos);
         G__ifile.filenum = (short)G__asm_inst[pc+1];
         G__ifile.line_number = G__asm_inst[pc+2];
         G__strlcpy(G__ifile.name,G__srcfile[G__ifile.filenum].filename,G__MAXFILENAME);
         G__ifile.fp = G__srcfile[G__ifile.filenum].fp;
-        fsetpos(G__ifile.fp,&pos);
+        G__oe_setpos(G__ifile.fp,&pos);
         G__asm_exec = 0;
         G__return=G__RETURN_NON;
         G__exec_catch(statement);
 
         G__ifile = store_ifile;
-        fsetpos(G__ifile.fp,&store_pos);
+        G__oe_setpos(G__ifile.fp,&store_pos);
         return(G__CATCH);
       }
       pc+=5;

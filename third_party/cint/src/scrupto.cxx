@@ -129,6 +129,7 @@ static int G__free_ifunc_table_upto_ifunc(G__ifunc_table_internal* ifunc, G__ifu
 static int G__free_ifunc_table_upto(G__ifunc_table_internal* ifunc, G__ifunc_table_internal* dictpos, int ifn)
 {
    // -- FIXME: Describe this function!
+   G__oe_invalidate_ifunc_index();
    G__last_ifunc = &G__ifunc;
    while (ifunc && ifunc != dictpos) {
       ifunc = ifunc->next;
@@ -269,7 +270,7 @@ static void G__close_inputfiles_upto(G__dictposition* pos)
          G__srcfile[G__nfile].initsl = 0;
       }
       if (G__srcfile[G__nfile].fp) {
-         fclose(G__srcfile[G__nfile].fp);
+         G__oe_close(G__srcfile[G__nfile].fp);
          if (G__srcfile[G__nfile].prepname) {
             int j;
             for (j = G__nfile - 1;j >= 0;j--) {
@@ -546,6 +547,8 @@ static int G__free_struct_upto(int tagnum)
          }
          G__struct.memvar[G__struct.alltag] = 0;
       }
+      // OpenEmery: destructors of later structs look names up; drop the freed pages now.
+      G__oe_invalidate_var_index();
       // freeing _memfunc_setup and memvar_setup function pointers
       if (G__struct.incsetup_memvar[G__struct.alltag]) {
          G__struct.incsetup_memvar[G__struct.alltag]->clear();
@@ -563,6 +566,8 @@ static int G__free_struct_upto(int tagnum)
       G__struct.name[G__struct.alltag] = 0;
    }
    G__struct.alltag = tagnum;
+   G__oe_invalidate_ifunc_index();
+   G__oe_invalidate_var_index();
    return 0;
 }
 
@@ -625,20 +630,39 @@ static int G__destroy_upto_vararray(G__var_array* var, int global, int ig15)
             !G__prerun // We are executing.
          ) {
             // -- Variable is of class type, we must call a destructor.
-            G__FastAllocString temp(G__BUFLEN);
+            char dtor_stack[256];
+            char* dtor_heap = 0;
+            const char* tname = G__struct.name[var->p_tagtable[idx]];
+            size_t tlen = strlen(tname);
+            const char* dtor_name;
+            if (tlen + 4 <= sizeof(dtor_stack)) {
+               dtor_stack[0] = '~';
+               memcpy(dtor_stack + 1, tname, tlen);
+               dtor_stack[tlen + 1] = '(';
+               dtor_stack[tlen + 2] = ')';
+               dtor_stack[tlen + 3] = '\0';
+               dtor_name = dtor_stack;
+            } else {
+               dtor_heap = (char*) malloc(tlen + 4);
+               dtor_heap[0] = '~';
+               memcpy(dtor_heap + 1, tname, tlen);
+               dtor_heap[tlen + 1] = '(';
+               dtor_heap[tlen + 2] = ')';
+               dtor_heap[tlen + 3] = '\0';
+               dtor_name = dtor_heap;
+            }
             G__long store_struct_offset = G__store_struct_offset;
             G__store_struct_offset = var->p[idx];
             int store_tagnum = G__tagnum;
             G__tagnum = var->p_tagtable[idx];
             int store_return = G__return;
             G__return = G__RETURN_NON;
-            temp.Format("~%s()", G__struct.name[G__tagnum]);
             if (G__dispsource) {
                G__fprinterr(
                     G__serr
                   , "\n!!!Calling destructor (%s) 0x%" G__LFMT "x for %s "
                     "len: %d iscpplink: %d  %s:%d\n"
-                  , temp()
+                  , dtor_name
                   , G__store_struct_offset
                   , var->varnamebuf[idx]
                   , var->varlabel[idx][1] /* number of elements */
@@ -665,7 +689,7 @@ static int G__destroy_upto_vararray(G__var_array* var, int global, int ig15)
                      G__store_struct_offset = var->p[idx] + (i * size);
                      G__globalvarpointer = G__store_struct_offset;
                      int known = 0;
-                     G__getfunction(temp, &known, G__TRYDESTRUCTOR);
+                     G__getfunction(dtor_name, &known, G__TRYDESTRUCTOR);
                      if (!known) {
                         break;
                      }
@@ -683,7 +707,7 @@ static int G__destroy_upto_vararray(G__var_array* var, int global, int ig15)
                      G__cpp_aryconstruct = i;
                   }
                   int known = 0;
-                  G__getfunction(temp, &known, G__TRYDESTRUCTOR);
+                  G__getfunction(dtor_name, &known, G__TRYDESTRUCTOR);
                   G__cpp_aryconstruct = 0;
                }
             }
@@ -697,10 +721,10 @@ static int G__destroy_upto_vararray(G__var_array* var, int global, int ig15)
                for (G__long i = num_of_elements - 1; i >= 0; --i) {
                   G__store_struct_offset = var->p[idx] + (i * size);
                   if (G__dispsource) {
-                     G__fprinterr(G__serr, "\n0x%" G__LFMT "x.%s", G__store_struct_offset, temp());
+                     G__fprinterr(G__serr, "\n0x%" G__LFMT "x.%s", G__store_struct_offset, dtor_name);
                   }
                   int known = 0;
-                  G__getfunction(temp, &known, G__TRYDESTRUCTOR);
+                  G__getfunction(dtor_name, &known, G__TRYDESTRUCTOR);
                   if (!known) {
                      // -- This class does not have a destructor, quit.
                      break;
@@ -711,6 +735,7 @@ static int G__destroy_upto_vararray(G__var_array* var, int global, int ig15)
             G__store_struct_offset = store_struct_offset;
             G__tagnum = store_tagnum;
             G__return = store_return;
+            if (dtor_heap) free(dtor_heap);
          }
 #ifdef G__SECURITY
          //
@@ -786,6 +811,7 @@ static int G__destroy_upto_vararray(G__var_array* var, int global, int ig15)
 int G__free_ifunc_table(G__ifunc_table_internal* passed_ifunc)
 {
    // -- Loop over the passed ifunc chain and free it.
+   G__oe_invalidate_ifunc_index();
    G__last_ifunc = &G__ifunc;
    G__ifunc_table_internal* ifunc = passed_ifunc;
    G__ifunc_table_internal* nxt_func = 0;
@@ -836,6 +862,9 @@ int G__destroy_upto(G__var_array* var, int global, G__var_array* /* dictpos*/, i
    }
    if (global == G__GLOBAL_VAR) {
       G__last_global = &G__global;
+      G__oe_invalidate_var_index();
+   } else if (global != G__LOCAL_VAR) {
+      G__oe_invalidate_var_index();
    }
 
    //
@@ -891,8 +920,12 @@ int G__destroy_upto(G__var_array* var, int global, G__var_array* /* dictpos*/, i
       tail->next = 0;
       // Do not free the last page of variables.  FIXME: Is this a memory leak?
       if (next) {
-         free(tail);
+         G__oe_free_var_array(tail);
       }
+   }
+   // OpenEmery: destructors may have rebuilt the index while the chain was coming apart.
+   if (global != G__LOCAL_VAR) {
+      G__oe_invalidate_var_index();
    }
    return ret;
 }
@@ -1195,7 +1228,7 @@ int G__close_inputfiles()
          G__srcfile[iarg].hasonlyfunc = (struct G__dictposition*)NULL;
       }
       if (G__srcfile[iarg].fp) {
-         fclose(G__srcfile[iarg].fp);
+         G__oe_close(G__srcfile[iarg].fp);
          if (G__srcfile[iarg].prepname) {
             int j;
             for (j = iarg + 1;j < G__nfile;j++) {

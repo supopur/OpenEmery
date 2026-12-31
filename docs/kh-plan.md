@@ -75,9 +75,8 @@ with no argument, `Has/Asg` = `HasCommand` / `AssignCommand`, `UD` = `SetUserDat
 **Freeplay start (measured, read).** `OnLoad` runs `SpawnAll` on the map object `SpawnObject`
 (sim.md "Free play start"). Every spawned vehicle runs `VCmdInit`, which re-creates it under its
 call sign and assigns commands from game strings (`<name>_ac_<i>`). `mp_freeplay` and
-`fp_freeplay` both start with a full-world `GetGameObjects()` and `GetActors()` scan. Cost today:
-0.9 s in OpenEmery for the whole start (performance.md), so this is not the first thing to
-optimise. `SetEnv("e4_doocclusion", 0)` and `"e4_mptimeout"` are engine switches OpenEmery may
+`fp_freeplay` both start with a full-world `GetGameObjects()` and `GetActors()` scan. The 0.9 s Release measurement
+(performance.md) covers OnLoad. Queued vehicle spawns run on later ticks. `SetEnv("e4_doocclusion", 0)` and `"e4_mptimeout"` are engine switches OpenEmery may
 ignore (**unknown**: are they honoured? mod-hacks H8.2).
 
 **Dispatch and FMS (measured).** The master loop is `TenSecondGameLoop` in `FOXBFE.script`
@@ -85,15 +84,47 @@ ignore (**unknown**: are they honoured? mod-hacks H8.2).
 `PushActionExecuteCommand` on its `Caller`, and does all of this:
 - advances the clock by 30 game seconds per real second (`Game::GetTime`, `SetTime`: a hard-coded
   factor 30, so the speed buttons and a paused game fight with it);
-- every 10 s, for each of `AlarmCircles` stations and **each of 94 vehicle names**: builds a
+- every tenth pass, for each of six stations and **each of 93 vehicle IDs** (1 through 93,
+  `Fahrzeuge = 94` is the exclusive upper bound): resolves the name with `Xmlutil::GetVehByInt`, builds a
   `VehicleList` by name, formats name prefixes with `snprintf`, strips and re-assigns the
   `AcceptsPersonal1..3` flag commands, sorts by alarm count, then spawns or collects crew persons
-  from `PersonList` lookups (`FOXA_VOL_xx`). About `AlarmCircles * 94` lookups every 10 s, each
-  an `O(world)` name scan in the original and a hash lookup here (**likely**);
+  from `PersonList` lookups (`FOXA_VOL_xx`). The 558 calls to `VehicleList(name)`
+  use the world's exact-name index in OpenEmery (`src/script/src/api/units.cpp`). The string table
+  used by `GetGameString` has a hash index. The original engine's lookup cost is unknown;
 - every 10 s, from `runningIndex > 15`, runs `FOXCMLOOP` (the incident generator step);
 - every 60 s, `GetActors()` and `GetGameObjects()` over everything, plus a "dangerously many
   objects" dump above 15,000 that logs every object (a diagnostic left in);
 - every second `System::Log("GameLoop : %i seconds")` (a log line per second).
+
+**Measured on the original KH folder, 2026-12-30.** macOS arm64, `check`, seed 1,
+KH alone over the base game, 995 headless free-play ticks, traffic option off.
+A temporary probe timed CINT `call.Execute` and the named vehicle list constructor
+before and after the index, in-memory source cursor and faster spawn reads.
+The three loop samples are passes 10, 20 and 30. Each vehicle spawn is a single
+`SpawnAll::PushActions` call on the indicated tick.
+
+| Work | Before | After |
+|---|---:|---:|
+| 558 named vehicle lists per pass, median | 37.37 ms | 0.36 ms |
+| Whole master loop pass, median | 87.61 ms | 48.99 ms |
+| DRF helicopter, tick 289 | 2,315.89 ms | 70.08 ms |
+| BMI helicopter, tick 291 | 259.89 ms | 17.05 ms |
+| SAR helicopter, tick 293 | 957.14 ms | 53.35 ms |
+
+Before the change the DRF spawn spent 1,172 ms merging children and reading rotor
+timings, then 1,143 ms getting bounds. Both paths decoded the body mesh. They now
+share one summary. Both runs reported 9,798 actors and 9,252 objects at pass 5.
+Neither hit the watchdog. The optimized loop's **whole ticks** still took 51–54 ms
+and the five `ReloadBoard` calls took 92–94 ms each. Tick 1 still took about 0.9 s.
+These measurements do not establish the cost on Windows or in Fuchsburg.
+
+A separate compatibility check ran the same neutral-argument script survey before
+and after, without the intervening campaign runs that change the random sequence.
+The reports matched for all 515 scripts (base, BFERF, KH and KH Next Gen), including
+42 failed calls out of 8,747. The installed Next Gen copy also failed the truck-fire
+check on both versions, missing `ProtoLKW_1` in call 106 (see [the required
+mod setup](sim.md#kh-next-gen-truck-fire)).
+
 Every fix and every new vehicle needs the number `Fahrzeuge` and the xml name table updated in two
 files (see the sync comments above).
 
@@ -217,18 +248,17 @@ shares it), keep behaviour identical until a step says otherwise, and test with
 
 ## 3. Speed: hot paths and replacements
 
-The sim is not slow today: free play ticks cost 0.02-0.2 ms with traffic (sim.md), and the KH
-start costs 0.9 s (performance.md). Script cost is the open item (CINT, one process, one thread:
-performance.md). So the goal is not a bigger number but a **predictable** script cost that does
-not grow with the map or with the number of units (goal 3). Gains below are expectations, to be
-confirmed by the measurements at the end of the section.
+Free play ticks with traffic alone and the initial KH OnLoad timing do not capture later
+script spikes. CINT runs on the simulation thread. See the measurements above and
+[performance.md](performance.md) for the slow-call log. The goal is a predictable cost
+as maps and unit counts grow (goal 3). The gains below are estimates.
 
 | Hot path | Today (measured in the code) | Replacement | Expected gain |
 |---|---|---|---|
-| Master loop `TenSecondGameLoop`, every 1 s | `GetTime`/`SetTime`, log line, one flag toggle; every 10 s the station x 94 vehicle name lookup, crew list builds and `RemoveCommand`/`AssignCommand` of 3 flags per vehicle | Station and vehicle data in `OEData`/tags; the 10 s pass touches only stations whose crew count changed (event `CrewChanged`, E6) or runs on a per-station `OETimer::Every` with a staggered start | Per pass from `stations x 94` string lookups to `stations` list reads; fewer commands re-assigned (each `Assign/Remove` evaluates the command bar). **Likely** 5-20x fewer script calls in this loop |
+| Master loop `TenSecondGameLoop`, every 1 s | `GetTime`/`SetTime`, log line, one flag toggle; every 10 s 6 × 93 vehicle name lookups, crew list builds and `RemoveCommand`/`AssignCommand` of 3 flags per vehicle | Station and vehicle data in `OEData`/tags; the 10 s pass touches only stations whose crew count changed (event `CrewChanged`, E6) or runs on a per-station `OETimer::Every` with a staggered start | Per pass from `stations x 93` string lookups to `stations` list reads; fewer commands re-assigned (each `Assign/Remove` evaluates the command bar). **Likely** 5-20x fewer script calls in this loop |
 | 60 s `GetGameObjects()` + `GetActors()` + log | Allocates the whole world over CINT (map: about 7,300 objects, 1,023 persons, 649 vehicles in KH, performance.md) | Delete the diagnostic, or use an `OEQuery::Count`-style engine counter | One full copy per minute removed; **measured on map**: 7,290 objects |
 | `GetObjectsInRange*` in callouts, 102 calls, 30 in `FOXCallManager` | List allocation plus a `Distance()` and `HasName` filter in script | `OEQuery::InRadius`/`Nearest` with kind and tag filters (E4), sorted by distance | Budget in the plan: < 20 us per radius query; script loops of 50-500 iterations drop to a short loop over the result |
-| `GetGameObjects(name)` / `PersonList(name)` / `VehicleList(name)` per helper object | Name scan, `snprintf` of the name (`FOXA_VOL_%02i`, `<veh>_dummy`) | `OETags::Find` (O(result), E3) | Per lookup from O(world) to O(result). **Likely** the largest single script-cost drop |
+| `GetGameObjects(name)` / `PersonList(name)` / `VehicleList(name)` per helper object | Exact-name index, `snprintf` of the name (`FOXA_VOL_%02i`, `<veh>_dummy`) | `OETags::Find` (O(result), E3) | Both scale with matches. Tags avoid formatting and parsing names |
 | Siren helper, 2 s per siren | One helper object per siren, `UpdatePos` + `GetPosition` + `SetPosition` of the helper (2 sim commands per vehicle per 2 s) | `Audio::PlaySample3D` attached to the vehicle (`v.AttachSound`) already follows the vehicle in OpenEmery: **measure** whether `UpdatePos` is needed at all; the engine can stop the sample when the vehicle stops or is hidden (the rule confirmed by play observation, behaviour.md "Sirens") | No helper objects; 0 script work per siren per second. If needed a `OEAudio::AttachLooping3D`-style call (mod-hacks H7.1) |
 | Water `ZZ_Update`, every 0.5 s per pump | Many `HasCommand` flag checks, `IsCurrentAnimation` scans of crew persons | State in `OEData` (pump on, empty, full), changes by event (hose connected, valve moved); `OETimer::Every(0.5)` only while the pump is running | Idle pumps cost 0; **likely** halves the per-tick cost during a fire |
 | Zero-wait loops (14 with `0.0f`) | Run every tick (50 ms) | `OETimer::Every` with a real interval, or an event | Direct: each removed zero-wait loop is one script call per tick |

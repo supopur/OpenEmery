@@ -170,7 +170,7 @@ int G__baseconstructorwp()
     pbaseparam=pb;
   }
   
-  fseek(G__ifile.fp,-1,SEEK_CUR);
+  G__oe_seek(G__ifile.fp,-1,SEEK_CUR);
   if(G__dispsource) G__disp_mask=1;
   return(0);
 }

@@ -19,4 +19,8 @@ namespace oe::codec::legacy {
 // Warnings, if requested, describe every skipped or repaired line.
 Result<model::Mesh> read_v3o(ByteView data, std::vector<std::string>* warnings = nullptr);
 
+// Only bounds and clip names/key durations are meaningful. Falls back to
+// the full decoder when bounds must be derived or the mesh is baked.
+Result<model::Mesh> read_v3o_summary(ByteView data, bool include_clips);
+
 } // namespace oe::codec::legacy

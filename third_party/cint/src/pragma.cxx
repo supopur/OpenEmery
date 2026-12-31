@@ -450,10 +450,10 @@ int G__pragma()
     args[0]='\0';
     if('\n'!=c&&'\r'!=c) c = G__fgetline(args);
     /* Back up before a line terminator, to get errors reported correctly. */
-    fseek (G__ifile.fp, -1, SEEK_CUR);
+    G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
     c2 = G__fgetc ();
     if (c2 == '\n') {
-      fseek (G__ifile.fp, -1, SEEK_CUR);
+      G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
       G__ifile.line_number -= 2;
     }
     G__execpragma(command,args);

@@ -636,6 +636,30 @@ const char* Text() { return gText; }
         CHECK(host.call_function(*other, "OnLoad"));
     }
 
+    SUBCASE("source positions survive long seeks, switching files and reload")
+    {
+        const auto long_script = [](int offset) {
+            return "int Part(int x) { return x + " + std::to_string(offset) + "; }\r\n//" +
+                   std::string(65536, ' ') +
+                   "\r\nint Run() { int n = 0; for (int i=0; i<12; ++i) n += Part(i); return n; }\r\n";
+        };
+        const auto one = host.load_source("one.script", long_script(1));
+        REQUIRE(one);
+        for (int offset : {2, 3}) {
+            const auto other = host.load_source("other.script", long_script(offset));
+            REQUIRE(other);
+            for (int round = 0; round < 3; ++round) {
+                const auto a = host.call_function(*one, "Run");
+                REQUIRE(a);
+                CHECK(std::get<std::int64_t>(*a) == 78);
+                const auto b = host.call_function(*other, "Run");
+                REQUIRE(b);
+                CHECK(std::get<std::int64_t>(*b) == 66 + 12 * offset);
+            }
+            host.unload(*other);
+        }
+    }
+
     SUBCASE("a line break can terminate a constructor declaration")
     {
         const auto id = host.load_source("constructor.script", R"(
@@ -1096,4 +1120,113 @@ bool Outer()
     CHECK_FALSE((*host)->load_source("mod:Scripts/broken.script", "int a = 1;\nint b = NoSuchThing(3);\nvoid F() {\n"));
     REQUIRE_FALSE(told.empty());
     CHECK(told[0].message.line > 0);
+}
+
+TEST_CASE("Slow script diagnostics separate calls and leave script messages alone")
+{
+    oe::vfs::Vfs vfs;
+    std::vector<std::string> lines;
+    LegacyScriptHost::Options options;
+    options.slow_call_ms = 0; // exercise the log deterministically
+    options.slow_call_log = [&](const std::string& line) { lines.push_back(line); };
+    auto created = LegacyScriptHost::create(vfs, options);
+    REQUIRE(created);
+    auto& host = **created;
+    auto id = host.load_source("Scripts/Game/Command/Test.script", kCommand);
+    REQUIRE(id);
+    const auto messages = host.messages(*id).size();
+    const Value caller[] = {neutral("GameObject")};
+    for (int n = 0; n < 2; ++n) {
+        REQUIRE(host.call_method(*id, "VcmdTest", "CheckPossible", caller));
+    }
+    REQUIRE(lines.size() == 2);
+    for (const auto& line : lines) {
+        CHECK(line.find("Test.script") != std::string::npos);
+        CHECK(line.find("VcmdTest::CheckPossible") != std::string::npos);
+        CHECK(line.find(" ms") != std::string::npos);
+        CHECK(line.find("IsValid x1") != std::string::npos);
+    }
+    CHECK(host.messages(*id).size() == messages);
+}
+
+TEST_CASE("Declarative fast-paths detect trivial command bodies conservatively")
+{
+    const char* src = R"(
+object DummyFlag : CommandScript
+{
+	DummyFlag() {}
+	bool CheckPossible(GameObject *Caller)
+	{
+		// always possible
+		return true;
+	}
+	bool CheckGroupVisibility(GameObject *Caller)
+	{
+		/* never shown */ return false;
+	}
+	bool CheckTarget(GameObject *Caller, Actor *Target, int childID)
+	{
+		return true;
+	}
+	void PushActions(GameObject *Caller, Actor *Target, int childID)
+	{
+		/* dummy flag command */
+	}
+};
+
+object NonTrivialCmd : CommandScript
+{
+	NonTrivialCmd() { SetPriority(1); }
+	bool CheckPossible(GameObject *Caller)
+	{
+		SetPriority(42);
+		return true;
+	}
+	void PushActions(GameObject *Caller, Actor *Target, int childID)
+	{
+		SetPriority(99);
+	}
+};
+)";
+    oe::vfs::Vfs vfs;
+    auto created = LegacyScriptHost::create(vfs);
+    REQUIRE(created);
+    auto& host = **created;
+    auto id = host.load_source("Scripts/Game/Command/DummyFlags.script", src);
+    REQUIRE(id);
+
+    const CommandInfo* dummy = host.find_command("dummyflag");
+    REQUIRE(dummy != nullptr);
+    CHECK(dummy->name == "DummyFlag");
+    CHECK(host.has_method(*id, "DummyFlag", "PushActions"));
+    CHECK((dummy->fast.present_mask & CommandFastMethods::kCheckPossible) != 0);
+    CHECK((dummy->fast.present_mask & CommandFastMethods::kCheckGroupVisibility) != 0);
+    CHECK((dummy->fast.present_mask & CommandFastMethods::kCheckTarget) != 0);
+    CHECK((dummy->fast.present_mask & CommandFastMethods::kPushActions) != 0);
+    CHECK((dummy->fast.present_mask & CommandFastMethods::kPushActionsWithPosition) == 0);
+    CHECK(dummy->fast.check_possible == TrivialMethodResult::ReturnTrue);
+    CHECK(dummy->fast.check_group_visibility == TrivialMethodResult::ReturnFalse);
+    CHECK(dummy->fast.check_target == TrivialMethodResult::ReturnTrue);
+    CHECK(dummy->fast.push_actions == TrivialMethodResult::ReturnVoid);
+
+    const Value one[] = {neutral("GameObject")};
+    const Value three[] = {neutral("GameObject"), neutral("Actor"), std::int64_t{0}};
+    auto r1 = host.call_method(*id, "DummyFlag", "CheckPossible", one);
+    REQUIRE(r1);
+    CHECK(std::get<bool>(*r1) == true);
+    auto r2 = host.call_method(*id, "DummyFlag", "CheckGroupVisibility", one);
+    REQUIRE(r2);
+    CHECK(std::get<bool>(*r2) == false);
+    auto r3 = host.call_method(*id, "DummyFlag", "PushActions", three);
+    REQUIRE(r3);
+    CHECK(std::holds_alternative<std::monostate>(*r3));
+
+    const CommandInfo* real = host.find_command("NonTrivialCmd");
+    REQUIRE(real != nullptr);
+    CHECK(real->fast.check_possible == TrivialMethodResult::None);
+    CHECK(real->fast.push_actions == TrivialMethodResult::None);
+    REQUIRE(host.call_method(*id, "NonTrivialCmd", "CheckPossible", one));
+    CHECK(real->settings.priority == 42);
+    REQUIRE(host.call_method(*id, "NonTrivialCmd", "PushActions", three));
+    CHECK(real->settings.priority == 99);
 }

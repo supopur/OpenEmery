@@ -164,6 +164,10 @@ Rendering and audio design: [presentation.md](presentation.md).
   the exact interpreter dialect they were written for. One host per process; it runs
   on the thread that calls it. Script errors and endless loops end the call, not the
   engine. Until M5 the API is stubs that record their calls.
+- **Script engine** (D-197): the host compiles the same scripts to compact instructions when they
+  load, function by function, and CINT runs the rest. Both share the scripts' variables, which live
+  in CINT's memory. How it works and how to debug it: [performance.md](performance.md#script-engine).
+  For developers the scripts can also become machine code (D-196).
 - **Modern host** (later): a sandboxed, fast scripting language over the same
   engine API, plus new APIs that the legacy host can also reach as extensions.
 - Both hosts call one internal **engine API**; the legacy API is an adapter over it.

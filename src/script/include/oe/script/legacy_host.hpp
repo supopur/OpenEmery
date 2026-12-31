@@ -84,6 +84,24 @@ public:
             on_error = {};
         // The server supplies its map resolver when it can handle Game::LoadMap.
         std::function<bool(std::string_view)> map_exists = {};
+        // Separate from script messages so profiling never affects the HUD or error report.
+        std::function<void(const std::string&)> slow_call_log = {};
+        std::uint32_t slow_call_ms = 50;
+        // Run scripts on our own engine (D-197): their functions become compact instructions
+        // at the first call after loading. Functions it cannot take stay in CINT. The same on
+        // every system. OE_SCRIPT_ENGINE=0/1 overrides.
+        bool engine = false;
+        // For developers, needs a C++ compiler: transpile & compile loaded `.script` files to native machine code (cached on disk),
+        // falling back per-function to CINT when unavailable or unsupported. Compiling runs in
+        // the background; CINT runs the scripts until it is done. OE_SCRIPT_NATIVE=0/1 overrides.
+        bool native_compile = false;
+        // Directory for cached compiled script shared libraries. Empty: the user's cache folder.
+        // Refused if it is a link, not the user's own, or writable by others.
+        std::string native_cache_dir = {};
+        // The C++ compiler. Empty: OE_SCRIPT_COMPILER, else the system's.
+        std::string native_compiler = {};
+        // What compiling did: a line for each library loaded or failed. For the log, not the HUD.
+        std::function<void(const std::string&)> native_log = {};
     };
 
     // Fails if another host exists. `vfs` must outlive the host; script paths are
@@ -159,6 +177,29 @@ public:
     // the declaring script spells it; "" for none. A name no script declares is ignored.
     const std::string& current_command() const;
     void set_current_command(std::string_view name);
+
+    // Native script compiler statistics and introspection.
+    struct NativeStats {
+        std::size_t scripts_compiled = 0;
+        std::size_t functions_total = 0;
+        std::size_t functions_native = 0;
+        std::size_t functions_fallback = 0;
+        std::size_t cache_hits = 0;
+        std::size_t cache_misses = 0;
+        std::size_t libraries_failed = 0;
+        // The script engine
+        std::size_t functions_seen = 0;
+        std::size_t functions_engine = 0;
+        double engine_ms = 0;
+    };
+    // Compiles any loaded scripts not yet natively compiled and waits until they are in use.
+    // For tests and tools: a game gets the same without waiting, started by its script calls.
+    // Does nothing while a script is running or calls are being reported.
+    void compile_native();
+    NativeStats native_stats() const;
+    // Whether a call would run compiled now, as machine code or on the engine (never while calls are being reported).
+    bool is_function_native(ScriptId id, std::string_view name) const;
+    bool is_method_native(ScriptId id, std::string_view object, std::string_view method) const;
 
     struct Impl;
 

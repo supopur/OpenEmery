@@ -257,7 +257,7 @@ void G__define_type()
    fpos_t pos_p2fcomment;
    int flag_p2f = 0;
    tagname[0] = '\0';
-   fgetpos(G__ifile.fp, &pos_p2fcomment);
+   G__oe_getpos(G__ifile.fp, &pos_p2fcomment);
 #ifdef G__ASM
 #ifdef G__ASM_DBG
    if (G__asm_dbg && G__asm_noverflow) {
@@ -345,7 +345,7 @@ void G__define_type()
       }
       else {
          c = ' ';
-         fseek(G__ifile.fp, -1, SEEK_CUR);
+         G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
          if (G__dispsource) {
             G__disp_mask = 1;
          }
@@ -491,7 +491,7 @@ void G__define_type()
           * typedef [struct|union|enum] tagname  newtype;
           *                                       ^     */
          if (c != '{') {
-            fseek(G__ifile.fp, -1, SEEK_CUR);
+            G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
             if (G__dispsource) G__disp_mask = 1;
          }
       }
@@ -509,8 +509,8 @@ void G__define_type()
        *  skip member declaration if exists */
       if (c == '{') {
          mem_def = 1;
-         fseek(G__ifile.fp, -1, SEEK_CUR);
-         fgetpos(G__ifile.fp, &rewind_fpos);
+         G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
+         G__oe_getpos(G__ifile.fp, &rewind_fpos);
          if (G__dispsource) G__disp_mask = 1;
          G__fgetc();
          G__fignorestream("}");
@@ -692,7 +692,7 @@ void G__define_type()
    }
    if (!strcmp(type_name, "*")) {
       fpos_t tmppos;
-      fgetpos(G__ifile.fp, &tmppos);
+      G__oe_getpos(G__ifile.fp, &tmppos);
       int tmpline = G__ifile.line_number;
       c = G__fgetname(type_name, 1, ";,[");
       if (isspace(c) && !strcmp(type_name, "*const")) {
@@ -702,13 +702,13 @@ void G__define_type()
       else {
          G__disp_mask = strlen(type_name) - 1;
          G__ifile.line_number = tmpline;
-         fsetpos(G__ifile.fp, &tmppos);
+         G__oe_setpos(G__ifile.fp, &tmppos);
          c = G__fgetstream(type_name, 1, ";,[");
       }
    }
    else if (!strcmp(type_name, "**")) {
       fpos_t tmppos;
-      fgetpos(G__ifile.fp, &tmppos);
+      G__oe_getpos(G__ifile.fp, &tmppos);
       int tmpline = G__ifile.line_number;
       c = G__fgetname(type_name, 1, ";,[");
       if (isspace(c) && !strcmp(type_name, "*const")) {
@@ -718,7 +718,7 @@ void G__define_type()
       else {
          G__disp_mask = strlen(type_name) - 1;
          G__ifile.line_number = tmpline;
-         fsetpos(G__ifile.fp, &tmppos);
+         G__oe_setpos(G__ifile.fp, &tmppos);
          c = G__fgetstream(type_name, 1, ";,[");
       }
       isorgtypepointer = 1;
@@ -879,7 +879,7 @@ void G__define_type()
    isnext = 0;
    if (c == ',') {
       isnext = 1;
-      fgetpos(G__ifile.fp, &next_fpos);
+      G__oe_getpos(G__ifile.fp, &next_fpos);
    }
    //
    //  typedef [struct|union|enum] tagname { member } newtype  ;
@@ -1029,7 +1029,7 @@ void G__define_type()
       G__newtype.tagnum[typenum] = G__tagnum;
       if (mem_def == 1) {
          if (!G__struct.size[G__tagnum]) {
-            fsetpos(G__ifile.fp, &rewind_fpos);
+            G__oe_setpos(G__ifile.fp, &rewind_fpos);
             G__struct.line_number[G__tagnum] = G__ifile.line_number;
             G__struct.filenum[G__tagnum] = G__ifile.filenum;
             G__struct.parent_tagnum[G__tagnum] = env_tagnum;
@@ -1147,7 +1147,7 @@ void G__define_type()
       G__tagnum = store_tagnum;
    }
    if (isnext) {
-      fsetpos(G__ifile.fp, &next_fpos);
+      G__oe_setpos(G__ifile.fp, &next_fpos);
       c = G__fgetstream(type_name, 0, ",;");
       goto next_name;
    }
@@ -1165,16 +1165,16 @@ void G__define_type()
          return;
       }
       ++G__macroORtemplateINfile;
-      fgetpos(G__ifile.fp, &xpos);
-      fsetpos(G__ifile.fp, &pos_p2fcomment);
+      G__oe_getpos(G__ifile.fp, &xpos);
+      G__oe_setpos(G__ifile.fp, &pos_p2fcomment);
       if (G__ifile.fp == G__mfp) {
          G__newtype.comment[G__newtype.alltype-1].filenum = G__MAXFILE;
       }
       else {
          G__newtype.comment[G__newtype.alltype-1].filenum = G__ifile.filenum;
       }
-      fgetpos(G__ifile.fp, &G__newtype.comment[G__newtype.alltype-1].p.pos);
-      fsetpos(G__ifile.fp, &xpos);
+      G__oe_getpos(G__ifile.fp, &G__newtype.comment[G__newtype.alltype-1].p.pos);
+      G__oe_setpos(G__ifile.fp, &xpos);
    }
 }
 

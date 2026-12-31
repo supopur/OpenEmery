@@ -219,7 +219,7 @@ void G__functionscope::Setfpos() {
   G__ifile.line_number = ifunc->pentry[m_iexist]->line_number;
   G__ifile.filenum=ifunc->pentry[m_iexist]->filenum;
   strncpy(G__ifile.name,G__srcfile[ifunc->pentry[m_iexist]->filenum].filename, sizeof(G__ifile.name) - 1);
-  fsetpos(G__ifile.fp,&ifunc->pentry[m_iexist]->pos);
+  G__oe_setpos(G__ifile.fp,&ifunc->pentry[m_iexist]->pos);
 
   // m_reader also has m_fpos. This implementation is not so clean.
   m_preader = new G__srcreader<G__fstream>;

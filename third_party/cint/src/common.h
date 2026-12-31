@@ -1449,6 +1449,30 @@ struct G__AppPragma {
 
 #endif
 
+#ifdef __cplusplus
+// OpenEmery: use these for all input that may come from the source hook.
+struct G__oe_source_cursor {
+   const char* data;
+   size_t size;
+   size_t pos;
+};
+extern FILE* G__oe_last_file;
+extern struct G__oe_source_cursor* G__oe_last_cursor;
+struct G__oe_source_cursor* G__oe_get_cursor(FILE*);
+int G__oe_close(FILE*);
+int G__oe_getc(FILE*);
+char* G__oe_gets(char*, int, FILE*);
+int G__oe_getpos(FILE*, fpos_t*);
+int G__oe_setpos(FILE*, const fpos_t*);
+int G__oe_seek(FILE*, long, int);
+
+// OpenEmery: hash index invalidation and var_array pooling hooks.
+extern "C" void G__oe_invalidate_ifunc_index();
+extern "C" void G__oe_invalidate_var_index();
+extern "C" struct G__var_array* G__oe_alloc_var_array();
+extern "C" void G__oe_free_var_array(struct G__var_array* p);
+#endif
+
 #endif /* G__COMMON_H */
 
 /*

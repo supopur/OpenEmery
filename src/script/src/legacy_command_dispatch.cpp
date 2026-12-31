@@ -142,7 +142,16 @@ bool possible_exists_allows(const sim::Simulation& sim, const CommandInfo& c) {
 
 // CheckPossible; a command without one is possible.
 bool check_possible(LegacyScriptHost& host, const CommandInfo& c, sim::ObjectId unit) {
-    return !host.has_method(c.script, c.name, "CheckPossible") || truthy(call(host, c, "CheckPossible", unit));
+    if ((c.fast.present_mask & CommandFastMethods::kCheckPossible) == 0) {
+        return true;
+    }
+    if (c.fast.check_possible == TrivialMethodResult::ReturnTrue) {
+        return true;
+    }
+    if (c.fast.check_possible == TrivialMethodResult::ReturnFalse) {
+        return false;
+    }
+    return truthy(call(host, c, "CheckPossible", unit));
 }
 
 // The caller types the command allows, then SetPossibleExists and CheckPossible.
@@ -318,10 +327,18 @@ std::vector<CommandButton> selection_bar(LegacyScriptHost& host, sim::Simulation
                 if (!m.enabled) {
                     continue;
                 }
-                if (!host.has_method(m.info->script, m.info->name, "CheckGroupVisibility") ||
-                    std::all_of(units.begin(), units.end(), [&](sim::ObjectId unit) {
+                bool visible = false;
+                if ((m.info->fast.present_mask & CommandFastMethods::kCheckGroupVisibility) == 0 ||
+                    m.info->fast.check_group_visibility == TrivialMethodResult::ReturnTrue) {
+                    visible = true;
+                } else if (m.info->fast.check_group_visibility == TrivialMethodResult::ReturnFalse) {
+                    visible = false;
+                } else {
+                    visible = std::all_of(units.begin(), units.end(), [&](sim::ObjectId unit) {
                         return truthy(call(host, *m.info, "CheckGroupVisibility", unit));
-                    })) {
+                    });
+                }
+                if (visible) {
                     pick = &m;
                 }
             }
@@ -410,9 +427,17 @@ TargetCheck check_target(LegacyScriptHost& host, sim::Simulation& sim, std::stri
     }
     set_command_position(position);
     // A campaign mission may forbid the command for this pair.
-    const bool valid = detail::run_mission_command_hook("OnCheckCommand", c->name, unit, target) &&
-                       (!host.has_method(c->script, c->name, "CheckTarget") ||
-                        truthy(call(host, *c, "CheckTarget", unit, target, child)));
+    bool valid = false;
+    if (detail::run_mission_command_hook("OnCheckCommand", c->name, unit, target)) {
+        if ((c->fast.present_mask & CommandFastMethods::kCheckTarget) == 0 ||
+            c->fast.check_target == TrivialMethodResult::ReturnTrue) {
+            valid = true;
+        } else if (c->fast.check_target == TrivialMethodResult::ReturnFalse) {
+            valid = false;
+        } else {
+            valid = truthy(call(host, *c, "CheckTarget", unit, target, child));
+        }
+    }
     return describe_target(*c, valid); // scripts can change the priority and cursor in CheckTarget
 }
 
@@ -481,12 +506,19 @@ CommandRun run_command(LegacyScriptHost& host, sim::Simulation& sim, std::string
         out.refused = "the mission's OnCheckCommand said no";
         return out;
     }
-    if (host.has_method(c->script, c->name, "CheckTarget")) {
-        bool accepted = truthy(call(host, *c, "CheckTarget", unit, target, child));
-        // A self-executing button asks twice (likely): KH's call list arms itself on the
-        // first and moves the camera on the second.
-        if (!accepted && unit == target && self_executing(*c)) {
+    if ((c->fast.present_mask & CommandFastMethods::kCheckTarget) != 0) {
+        bool accepted = false;
+        if (c->fast.check_target == TrivialMethodResult::ReturnTrue) {
+            accepted = true;
+        } else if (c->fast.check_target == TrivialMethodResult::ReturnFalse) {
+            accepted = false;
+        } else {
             accepted = truthy(call(host, *c, "CheckTarget", unit, target, child));
+            // A self-executing button asks twice (likely): KH's call list arms itself on the
+            // first and moves the camera on the second.
+            if (!accepted && unit == target && self_executing(*c)) {
+                accepted = truthy(call(host, *c, "CheckTarget", unit, target, child));
+            }
         }
         if (!accepted) {
             out.refused = "its CheckTarget said no";
@@ -500,7 +532,8 @@ CommandRun run_command(LegacyScriptHost& host, sim::Simulation& sim, std::string
         return out;
     }
     (void)detail::run_mission_command_hook("OnPreCommand", c->name, unit, target);
-    if (host.has_method(c->script, c->name, "PushActions")) {
+    if ((c->fast.present_mask & CommandFastMethods::kPushActions) != 0 &&
+        c->fast.push_actions != TrivialMethodResult::ReturnVoid) {
         // A player's order: the unit's own moves keep a running Shoot, Extinguish or Cool going
         // (docs/sim.md "Move keeps the action").
         set_order_unit(unit);
@@ -571,7 +604,7 @@ CommandChoice choose(LegacyScriptHost& host, sim::Simulation& sim, std::span<con
     for (const auto& button : bar) {
         const CommandInfo* c = host.find_command(button.name);
         if (!button.enabled || !c || same(button.name, picked) ||
-            !host.has_method(c->script, c->name, "PushActions") ||
+            (c->fast.present_mask & CommandFastMethods::kPushActions) == 0 ||
             (button.self_execute && !own) || (double_click && !c->settings.double_clickable.value_or(false))) {
             continue;
         }

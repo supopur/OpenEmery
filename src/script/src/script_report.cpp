@@ -7,8 +7,10 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <map>
+#include <memory>
 #include <set>
 #include <unordered_map>
 #include <vector>
@@ -220,6 +222,7 @@ void start_report(const std::string& path) {
     }
     g_report = {};
     g_report.file = std::fopen(path.c_str(), "w");
+    detail::g_api_report_active = g_report.file != nullptr || g_calls.file != nullptr;
     if (g_report.file) {
         g_report.called.assign(legacy_api::kFunctionCount, false);
         std::fill_n(legacy_api::g_call_counts, legacy_api::kFunctionCount, 0);
@@ -234,6 +237,7 @@ void start_call_log(const std::string& path, bool all) {
     g_calls.all = all;
     g_calls.file = std::fopen(path.c_str(), "w");
     g_calls.start = std::chrono::steady_clock::now();
+    detail::g_api_report_active = g_report.file != nullptr || g_calls.file != nullptr;
 }
 
 void report_message(std::string_view severity, std::string_view file, int number, std::string_view text) {
@@ -271,6 +275,7 @@ void finish_report() {
         g_calls.file = nullptr;
     }
     if (!g_report.file) {
+        detail::g_api_report_active = false;
         return;
     }
     std::vector<std::pair<std::uint64_t, std::size_t>> calls;
@@ -300,9 +305,99 @@ void finish_report() {
     }
     std::fclose(g_report.file);
     g_report.file = nullptr;
+    detail::g_api_report_active = false;
 }
 
 namespace detail {
+ActiveApiFrame* g_active_api_frame = nullptr;
+bool g_api_report_active = false;
+bool g_api_profile_timing = [] {
+    const char* env = std::getenv("OE_PROFILE_SCRIPT_API");
+    return env != nullptr && env[0] == '1' && env[1] == '\0';
+}();
+
+namespace {
+using TimerClock = std::chrono::steady_clock;
+struct Frame {
+    std::vector<std::uint32_t> calls = std::vector<std::uint32_t>(legacy_api::kFunctionCount, 0);
+    std::vector<std::uint32_t> used = std::vector<std::uint32_t>(legacy_api::kFunctionCount, 0);
+    std::vector<TimerClock::duration> totals;
+    ActiveApiFrame view{};
+
+    Frame() {
+        view.calls = calls.data();
+        view.used = used.data();
+        view.used_count = 0;
+        if (g_api_profile_timing) {
+            totals.assign(legacy_api::kFunctionCount, TimerClock::duration{});
+        }
+    }
+};
+// CINT runs on one thread. Reuse storage between calls and clear only touched entries.
+std::vector<std::unique_ptr<Frame>> frames;
+std::size_t depth = 0;
+
+std::string milliseconds(TimerClock::duration d) {
+    char text[48];
+    std::snprintf(text, sizeof text, "%.2f ms", std::chrono::duration<double, std::milli>(d).count());
+    return text;
+}
+} // namespace
+
+ScriptTiming::ScriptTiming(bool enabled) : enabled_(enabled) {
+    if (!enabled_) return;
+    if (depth == frames.size()) frames.push_back(std::make_unique<Frame>());
+    g_active_api_frame = &frames[depth]->view;
+    ++depth;
+    start_ = TimerClock::now();
+}
+
+ScriptTiming::~ScriptTiming() {
+    if (!enabled_) return;
+    Frame& frame = *frames[--depth];
+    const std::size_t n = frame.view.used_count;
+    for (std::size_t i = 0; i < n; ++i) {
+        const std::uint32_t id = frame.used[i];
+        frame.calls[id] = 0;
+        if (!frame.totals.empty()) frame.totals[id] = {};
+    }
+    frame.view.used_count = 0;
+    g_active_api_frame = depth > 0 ? &frames[depth - 1]->view : nullptr;
+}
+
+void record_api_time(std::size_t id, TimerClock::duration elapsed) {
+    if (!depth) return;
+    Frame& frame = *frames[depth - 1];
+    if (frame.totals.empty()) frame.totals.assign(legacy_api::kFunctionCount, TimerClock::duration{});
+    frame.totals[id] += elapsed;
+}
+
+std::string ScriptTiming::slow_summary(std::chrono::milliseconds threshold) const {
+    if (!enabled_) return {};
+    const auto elapsed = TimerClock::now() - start_;
+    if (elapsed < threshold) return {};
+    Frame& frame = *frames[depth - 1];
+    const std::size_t n = frame.view.used_count;
+    const auto count = std::min<std::size_t>(3, n);
+    const bool has_totals = g_api_profile_timing && !frame.totals.empty();
+    auto begin = frame.used.begin();
+    auto end = begin + static_cast<std::ptrdiff_t>(n);
+    std::partial_sort(begin, begin + static_cast<std::ptrdiff_t>(count), end,
+                      [&](std::uint32_t a, std::uint32_t b) {
+                          if (has_totals) return frame.totals[a] > frame.totals[b];
+                          return frame.calls[a] > frame.calls[b];
+                      });
+    std::string result = milliseconds(elapsed);
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto id = frame.used[i];
+        const auto& fn = legacy_api::kFunctions[id];
+        result += " | ";
+        if (*fn.scope) result += std::string(fn.scope) + "::";
+        result += std::string(fn.name) + " x" + std::to_string(frame.calls[id]);
+        if (has_totals) result += " " + milliseconds(frame.totals[id]);
+    }
+    return result;
+}
 
 void report_call(std::size_t id, const G__param* libp) {
     if (g_calls.file && id < legacy_api::kFunctionCount) {

@@ -781,8 +781,8 @@ PersonList::PersonList(const char* name) {
         return;
     }
     std::vector<bridge::HandleItem> items;
-    for (std::uint32_t slot = 0; slot < s->world().size(); ++slot) {
-        if (s->world().kind(slot) == sim::ObjectKind::Person && bridge::equal_ci(s->world().name(slot), name)) {
+    for (const auto slot : s->world().named_slots(name)) {
+        if (s->world().kind(slot) == sim::ObjectKind::Person) {
             items.push_back({bridge::kObject, s->world().id(slot).value});
         }
     }
@@ -834,9 +834,8 @@ VehicleList::VehicleList(const char* name) {
         return;
     }
     std::vector<bridge::HandleItem> items;
-    for (std::uint32_t slot = 0; slot < s->world().size(); ++slot) {
-        if (s->world().kind(slot) == sim::ObjectKind::Vehicle &&
-            bridge::equal_ci(s->world().name(slot), name)) {
+    for (const auto slot : s->world().named_slots(name)) {
+        if (s->world().kind(slot) == sim::ObjectKind::Vehicle) {
             items.push_back({bridge::kObject, s->world().id(slot).value});
         }
     }

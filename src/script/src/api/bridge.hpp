@@ -54,9 +54,10 @@ struct HandleItem {
 
 sim::Simulation* simulation();
 
-// Sends a command to the simulation as the system player. The command is boxed and handed over
-// by its index in sim::CommandTypes, so that only command_box.cpp has to know every alternative.
-void execute_boxed(std::size_t index, void* owned);
+// Sends a command to the simulation as the system player. The command lives on the caller's
+// stack and is handed over by its index in sim::CommandTypes, so that only command_box.cpp
+// has to know every alternative (zero heap allocation).
+void execute_boxed(std::size_t index, void* stack_cmd);
 
 template <class C> constexpr std::size_t command_index() {
     return sim::Command::index_of<C>();
@@ -64,7 +65,7 @@ template <class C> constexpr std::size_t command_index() {
 
 template <class C> void execute(C cmd) {
     static_assert(sim::Command::is_alternative<C>, "not a sim::Command alternative");
-    execute_boxed(command_index<C>(), new C(std::move(cmd)));
+    execute_boxed(command_index<C>(), &cmd);
 }
 
 // Whether the simulation took the last command given to execute().

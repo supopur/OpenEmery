@@ -159,8 +159,15 @@ headers needs the same macros: they are PUBLIC on the target.
 8. **String literals** (optional `G__CPPCONSTSTRING` path in `src/Api.cxx`, `G__saveconststring`): a hash set of C strings
    instead of building two `std::string`s and searching a `std::set` each time a
    literal is evaluated.
-9. **Reading source** (`src/fread.cxx`, `G__fgetc`): `getc_unlocked` /
-   `_getc_nolock`; the interpreter runs on one thread at a time.
+9. **Reading source** (`src/oe_source.cxx`, `src/common.h`, `inc/G__ci.h`).
+   `G__oe_open_memory` borrows the host's immutable preprocessed bytes until
+   close. For source input use `G__oe_getc/gets/getpos/setpos/seek/close` throughout
+   the parser, including saved function positions, diagnostics and unloading.
+   They dispatch ordinary streams (including macro files) to stdio. A source
+   stream keeps its own bounded byte offset, copied into opaque `fpos_t` storage.
+   CINT stores and compares real `FILE*` handles. Windows uses a read-only NUL
+   handle for identity, Unix a memory stream. No source bytes go to disk.
+   The last-stream cache relies on CINT running on one thread at a time.
 
 - `disp.cxx`: added `G__oe_script_stack`, the names of the running script functions, for the
   call log (`oe-viewer --log-calls`).
@@ -269,3 +276,36 @@ OpenEmery may change CINT wherever it helps (maintainer's decision); list the ch
   the rest of the vehicle search in Helmond. The loop switch test in
   `tests/script/test_legacy_host.cpp` checks both the unmatched iterations
   and a later match.
+
+## Speed changes
+
+None of these may change what a script does. Test: `tests/script/test_cint_caches.cpp`.
+
+27. **Reading from the memory cursor** (`src/oe_source.cxx`, `src/common.h`, `src/fread.cxx`,
+    `src/parse.cxx`). `G__fgetc`, `G__fgetspace`, `G__fignorestream`, `G__fignoreline` and
+    `G__skip_comment` read a script's bytes in place while nothing needs to see each
+    character (no source display, end-of-line callback or breakpoint). A NUL, and in the
+    skipping loops a byte that may lead a double byte character, goes to the ordinary loop.
+    The `endmark` loops of `G__fgetstream` and its relatives stop at the first match.
+28. **Hash index of function tables** (`src/ifunc.cxx`). `G__overload_match` takes the
+    candidates of a name from an index for each scope, in the order of the table, so
+    overloads are rated as before. A sole `f()` with no arguments skips the rating. With
+    `G__MAXIFUNC` 1 every page holds one function, so the walk was as long as the scope.
+    The index follows appended pages by itself. **Code that removes, renames or disables an
+    entry, or frees a table, must call `G__oe_invalidate_ifunc_index()`.**
+29. **Hash index of variables** (`src/var.cxx`, `G__searchvariable`) for the globals and the
+    members of each class or namespace, and one of the constants of top-level namespaces
+    (change 24). Code that frees or cuts such a chain must call
+    `G__oe_invalidate_var_index()`; appended variables are picked up by themselves.
+30. **Pools**: nodes of `G__funclist` (`src/ifunc.cxx`), pages of local variables
+    (`src/var.cxx`, `src/scrupto.cxx`), temporary object list nodes (`src/parse.cxx`) and the
+    instruction, stack and name buffers of an interpreted call (`src/ifunc.cxx`).
+    `G__funclist` nodes are also freed when the conversion of arguments fails (they leaked),
+    and a call with no arguments does not set up the conversion at all.
+31. **String literals** (`src/quote.cxx`, the build without `G__CPPCONSTSTRING`): a hash
+    table over the list of literals instead of a linear search, rebuilt after one is freed;
+    short literals are unquoted on the stack.
+32. **Smaller allocations** (`src/FastAllocString.cxx`, `inc/FastAllocString.h`,
+    `src/scrupto.cxx`, `src/parse.cxx`, `src/ifunc.cxx`): a resize to the present capacity
+    keeps the buffer, the larger buckets of the buffer pool hold more, destructor names are
+    built on the stack, and the K&R parameter names are only made for a K&R function.

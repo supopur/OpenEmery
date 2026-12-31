@@ -191,7 +191,7 @@ static G__value G__exec_tempfile_core(const char* file, FILE* fp)
 #endif
    }
    else {
-      fseek(fp, 0L, SEEK_SET);
+      G__oe_seek(fp, 0L, SEEK_SET);
       ftemp->fp = fp;
    }
 
@@ -214,7 +214,7 @@ static G__value G__exec_tempfile_core(const char* file, FILE* fp)
       G__srcfile[G__tempfilenum].breakpoint = (char*)NULL;
       --G__tempfilenum;
       if (G__ifile.fp && G__ifile.filenum >= 0) {
-         fgetpos(G__ifile.fp, &pos);
+         G__oe_getpos(G__ifile.fp, &pos);
       }
       *store_ifile = G__ifile;
       G__ifile = *ftemp;
@@ -301,12 +301,12 @@ static G__value G__exec_tempfile_core(const char* file, FILE* fp)
       /* print out result */
       G__ifile = *store_ifile;
       if (G__ifile.fp && G__ifile.filenum >= 0) {
-         fsetpos(G__ifile.fp, &pos);
+         G__oe_setpos(G__ifile.fp, &pos);
       }
       /* Following is intentionally commented out. This has to be selectively
        * done for 'x' and 'E' command  but not for { } command */
       /* G__security = G__srcfile[G__ifile.filenum].security; */
-      if (file) fclose(ftemp->fp);
+      if (file) G__oe_close(ftemp->fp);
       ++G__tempfilenum;
       G__srcfile[G__tempfilenum].fp = (FILE*)NULL;
       G__srcfile[G__tempfilenum].filename = (char*)NULL;
@@ -916,14 +916,14 @@ G__value G__exec_text(const char* unnamedmacro)
    if (addsemicolumn) fprintf(fp, ";");
    fprintf(fp, "\n");
    if (addmparen) fprintf(fp, "}\n");
-   if (!istmpnam) fseek(fp, 0L, SEEK_SET);
-   else          fclose(fp);
+   if (!istmpnam) G__oe_seek(fp, 0L, SEEK_SET);
+   else          G__oe_close(fp);
 
    if (!istmpnam) {
       G__storerewindposition();
       buf = G__exec_tempfile_fp(fp);
       G__security_recover(G__serr);
-      fclose(fp);
+      G__oe_close(fp);
    }
    else {
       sname_sb = tname;
@@ -979,11 +979,11 @@ const char* G__load_text(const char* namedmacro)
    fprintf(fp, "\n");
 
    if (!istmpnam) {
-      fseek(fp, 0L, SEEK_SET);
+      G__oe_seek(fp, 0L, SEEK_SET);
       fentry = G__loadfile_tmpfile(fp);
    }
    else {
-      fclose(fp);
+      G__oe_close(fp);
       fentry = G__loadfile(tname);
    }
 
@@ -998,7 +998,7 @@ const char* G__load_text(const char* namedmacro)
       case G__LOADFILE_DUPLICATE:
       case G__LOADFILE_FAILURE:
       case G__LOADFILE_FATAL:
-         if (!istmpnam) fclose(fp);
+         if (!istmpnam) G__oe_close(fp);
          else           remove(tname);
          result = (char*)NULL;
          break;

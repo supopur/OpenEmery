@@ -1,10 +1,31 @@
 # Legacy script host: CINT (third_party/cint) with the generated bindings of the
 # Emergency 4 script API. Only this library sees CINT; its public headers do not.
+# Generated native scripts include two headers; they are embedded in the library.
+set(OE_NATIVE_HEADERS_CPP "${CMAKE_CURRENT_BINARY_DIR}/native_headers.cpp")
+add_custom_command(
+  OUTPUT "${OE_NATIVE_HEADERS_CPP}"
+  COMMAND "${CMAKE_COMMAND}"
+          "-DAPI=${CMAKE_CURRENT_SOURCE_DIR}/generated/legacy_api.hpp"
+          "-DRUNTIME=${CMAKE_CURRENT_SOURCE_DIR}/src/native_runtime.hpp"
+          "-DGENERATOR=${CMAKE_CURRENT_SOURCE_DIR}/src/native_transpiler.cpp"
+          "-DSYNTAX=${CMAKE_CURRENT_SOURCE_DIR}/src/script_syntax.cpp"
+          "-DOUT=${OE_NATIVE_HEADERS_CPP}"
+          -P "${CMAKE_CURRENT_SOURCE_DIR}/embed_native_headers.cmake"
+  DEPENDS generated/legacy_api.hpp src/native_runtime.hpp src/native_transpiler.cpp src/script_syntax.cpp embed_native_headers.cmake
+  VERBATIM)
+find_package(Threads REQUIRED)
+
 add_library(oe_script
+  "${OE_NATIVE_HEADERS_CPP}"
   src/legacy_host.cpp
   src/legacy_command_dispatch.cpp
   src/legacy_preprocess.cpp
   src/cint_support.cpp
+  src/script_syntax.cpp
+  src/native_transpiler.cpp
+  src/native_compiler.cpp
+  src/vm.cpp
+  src/vm_compiler.cpp
   src/api/bridge.cpp
   src/api/oe_core.cpp
   src/api/oe_unit.cpp
@@ -83,12 +104,21 @@ add_library(oe_script
   generated/legacy_api_dict.cpp
   generated/legacy_api_stubs.cpp
   generated/legacy_api_table.cpp
+  generated/legacy_api_vm.cpp
 )
 add_library(oe::script ALIAS oe_script)
 target_include_directories(oe_script
   PUBLIC include
   PRIVATE src generated)
-target_link_libraries(oe_script PUBLIC oe::core oe::sim PRIVATE oe::vfs oe::codec oe::cint)
+target_link_libraries(oe_script PUBLIC oe::core oe::sim PRIVATE oe::vfs oe::codec oe::cint Threads::Threads)
+# Natively compiled scripts call oe::legacy_api functions of the program that loads them, so
+# programs export their symbols (also under dead stripping and link-time optimisation).
+if(APPLE)
+  target_link_options(oe_script INTERFACE "LINKER:-export_dynamic")
+elseif(UNIX)
+  target_link_options(oe_script INTERFACE -rdynamic)
+  target_link_libraries(oe_script PRIVATE ${CMAKE_DL_LIBS})
+endif()
 oe_set_warnings(oe_script)
 
 # The generated dictionary follows CINT's conventions (C casts, unused parameters,

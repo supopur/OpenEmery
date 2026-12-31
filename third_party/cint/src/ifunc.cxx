@@ -28,7 +28,199 @@ static std::map<int /*tagnum*/, std::set<G__ifunc_table> > & G__ifunc_refs()
    static std::map<int /*tagnum*/, std::set<G__ifunc_table> > ifunc_refs;
    return ifunc_refs;
 }
+
+// OpenEmery: pooled bytecode/loop-compile frame for interpreted functions.
+#ifdef G__ASM_IFUNC
+struct G__OeAsmFrame {
+   G__long inst[G__MAXINST];
+   G__value stack[G__MAXSTACK];
+   char name[G__ASM_FUNCNAMEBUF];
+   G__OeAsmFrame* next;
+};
+static G__OeAsmFrame* g_oe_asm_frame_free = 0;
+static int g_oe_asm_frame_free_count = 0;
+static const int G__OE_ASM_FRAME_POOL_MAX = 64;
+
+struct G__OeAsmFrameGuard {
+   G__OeAsmFrame* frame;
+   G__OeAsmFrameGuard() {
+      if (g_oe_asm_frame_free) {
+         frame = g_oe_asm_frame_free;
+         g_oe_asm_frame_free = frame->next;
+         --g_oe_asm_frame_free_count;
+      } else {
+         frame = new G__OeAsmFrame;
+      }
+   }
+   ~G__OeAsmFrameGuard() {
+      if (g_oe_asm_frame_free_count < G__OE_ASM_FRAME_POOL_MAX) {
+         frame->next = g_oe_asm_frame_free;
+         g_oe_asm_frame_free = frame;
+         ++g_oe_asm_frame_free_count;
+      } else {
+         delete frame;
+      }
+   }
+};
+#endif
+
+// OpenEmery: freelist pool for G__funclist nodes used during overload resolution.
+static struct G__funclist* g_oe_funclist_free = 0;
+static int g_oe_funclist_free_count = 0;
+static const int G__OE_FUNCLIST_POOL_MAX = 512;
+
+// OpenEmery: self-validating per-scope hash index for G__ifunc_table_internal chains.
+static unsigned int g_oe_ifunc_epoch = 1;
+
+struct G__OeIfuncEntry {
+   struct G__ifunc_table_internal* page;
+   int ifn;
+   int hash;
+   int next;
+};
+
+struct G__OeIfuncIndex {
+   struct G__ifunc_table_internal* head;
+   struct G__ifunc_table_internal* last_node;
+   int last_allifunc;
+   int head_hash0;
+   unsigned int epoch;
+   G__OeIfuncEntry* entries;
+   int count;
+   int cap;
+   int* bucket_head;
+   int* bucket_tail;
+   int bucket_count;
+   int bucket_shift;
+};
+
+static G__OeIfuncIndex* g_oe_ifunc_indices[G__MAXSTRUCT + 1];
+
+static inline int oe_ifunc_bucket(int hash, int shift) {
+   return (int)(((unsigned int)hash * 2654435761u) >> shift);
+}
+
+static void oe_ifunc_rehash(G__OeIfuncIndex* idx, int new_bcount) {
+   int shift = 32;
+   for (int v = new_bcount; v > 1; v >>= 1) --shift;
+   int* bhead = (int*)malloc((size_t)new_bcount * sizeof(int));
+   int* btail = (int*)malloc((size_t)new_bcount * sizeof(int));
+   for (int i = 0; i < new_bcount; ++i) {
+      bhead[i] = -1;
+      btail[i] = -1;
+   }
+   for (int i = 0; i < idx->count; ++i) {
+      int b = oe_ifunc_bucket(idx->entries[i].hash, shift);
+      idx->entries[i].next = -1;
+      if (btail[b] == -1) {
+         bhead[b] = i;
+      } else {
+         idx->entries[btail[b]].next = i;
+      }
+      btail[b] = i;
+   }
+   free(idx->bucket_head);
+   free(idx->bucket_tail);
+   idx->bucket_head = bhead;
+   idx->bucket_tail = btail;
+   idx->bucket_count = new_bcount;
+   idx->bucket_shift = shift;
+}
+
+static void oe_ifunc_add_entry(G__OeIfuncIndex* idx, struct G__ifunc_table_internal* page, int ifn) {
+   if (!page->funcname[ifn]) return;
+   if (idx->count >= idx->cap) {
+      int new_cap = idx->cap ? idx->cap * 2 : 16;
+      idx->entries = (G__OeIfuncEntry*)realloc(idx->entries, (size_t)new_cap * sizeof(G__OeIfuncEntry));
+      idx->cap = new_cap;
+   }
+   int ei = idx->count++;
+   int h = page->hash[ifn];
+   idx->entries[ei].page = page;
+   idx->entries[ei].ifn = ifn;
+   idx->entries[ei].hash = h;
+   idx->entries[ei].next = -1;
+   if (idx->bucket_count == 0) {
+      oe_ifunc_rehash(idx, 16);
+      return;
+   }
+   if (idx->count * 10 >= idx->bucket_count * 7) {
+      oe_ifunc_rehash(idx, idx->bucket_count * 2);
+      return;
+   }
+   int b = oe_ifunc_bucket(h, idx->bucket_shift);
+   if (idx->bucket_tail[b] == -1) {
+      idx->bucket_head[b] = ei;
+   } else {
+      idx->entries[idx->bucket_tail[b]].next = ei;
+   }
+   idx->bucket_tail[b] = ei;
+}
+
+static void oe_ifunc_rebuild(G__OeIfuncIndex* idx, struct G__ifunc_table_internal* head) {
+   idx->head = head;
+   idx->epoch = g_oe_ifunc_epoch;
+   idx->head_hash0 = head->hash[0];
+   idx->count = 0;
+   for (int i = 0; i < idx->bucket_count; ++i) {
+      idx->bucket_head[i] = -1;
+      idx->bucket_tail[i] = -1;
+   }
+   struct G__ifunc_table_internal* cur = head;
+   struct G__ifunc_table_internal* last = head;
+   while (cur) {
+      last = cur;
+      for (int ifn = 0; ifn < cur->allifunc; ++ifn) {
+         oe_ifunc_add_entry(idx, cur, ifn);
+      }
+      cur = cur->next;
+   }
+   idx->last_node = last;
+   idx->last_allifunc = last->allifunc;
+}
+
+static G__OeIfuncIndex* oe_ifunc_get_index(struct G__ifunc_table_internal* head) {
+   if (!head || head->page != 0 || head->tagnum < -1 || head->tagnum >= G__MAXSTRUCT) {
+      return 0;
+   }
+   int slot = head->tagnum + 1;
+   G__OeIfuncIndex* idx = g_oe_ifunc_indices[slot];
+   if (!idx) {
+      idx = (G__OeIfuncIndex*)calloc(1, sizeof(G__OeIfuncIndex));
+      g_oe_ifunc_indices[slot] = idx;
+      oe_ifunc_rebuild(idx, head);
+      return idx;
+   }
+   if (idx->epoch != g_oe_ifunc_epoch || idx->head != head || idx->head_hash0 != head->hash[0]) {
+      oe_ifunc_rebuild(idx, head);
+      return idx;
+   }
+   struct G__ifunc_table_internal* last = idx->last_node;
+   if (last->allifunc < idx->last_allifunc) {
+      oe_ifunc_rebuild(idx, head);
+      return idx;
+   }
+   if (last->allifunc > idx->last_allifunc || last->next != 0) {
+      for (int ifn = idx->last_allifunc; ifn < last->allifunc; ++ifn) {
+         oe_ifunc_add_entry(idx, last, ifn);
+      }
+      while (last->next) {
+         last = last->next;
+         for (int ifn = 0; ifn < last->allifunc; ++ifn) {
+            oe_ifunc_add_entry(idx, last, ifn);
+         }
+      }
+      idx->last_node = last;
+      idx->last_allifunc = last->allifunc;
+   }
+   return idx;
+}
 } // unnamed namespace
+
+extern "C" void G__oe_invalidate_ifunc_index()
+{
+   ++g_oe_ifunc_epoch;
+}
 
 extern "C" {
 
@@ -798,7 +990,7 @@ void G__make_ifunctable(G__FastAllocString &funcheader)
    G__p_ifunc->funcname[func_now] = (char*)malloc(funcnamelen);
    memcpy(G__p_ifunc->funcname[func_now], funcname(), funcnamelen);
 
-   fgetpos(G__ifile.fp, &G__p_ifunc->entry[func_now].pos);
+   G__oe_getpos(G__ifile.fp, &G__p_ifunc->entry[func_now].pos);
    G__p_ifunc->entry[func_now].p = (void*)G__ifile.fp;
    G__p_ifunc->entry[func_now].line_number = G__ifile.line_number;
    G__p_ifunc->entry[func_now].filenum = G__ifile.filenum;
@@ -945,7 +1137,7 @@ void G__make_ifunctable(G__FastAllocString &funcheader)
     *        ^
     *  if this is an ANSI stype header, the file will be rewinded
     */
-   fgetpos(G__ifile.fp, &temppos);
+   G__oe_getpos(G__ifile.fp, &temppos);
    store_line_number = G__ifile.line_number;  /* bub fix 3 mar 1993 */
    /* Skip parameter field  'param,param,,,)'  until ')' is found */
    /* check if the header is written in ANSI format or not
@@ -1052,7 +1244,7 @@ void G__make_ifunctable(G__FastAllocString &funcheader)
       }
       else {
          if (G__dispsource) G__disp_mask = 1000;
-         fsetpos(G__ifile.fp, &temppos);
+         G__oe_setpos(G__ifile.fp, &temppos);
          G__ifile.line_number = store_line_number;
          ++G__p_ifunc->allifunc;
          G__readansiproto(G__p_ifunc, func_now);
@@ -1102,6 +1294,7 @@ void G__make_ifunctable(G__FastAllocString &funcheader)
                // prevent overzealous d'tor from destroying 
                // our precious default parameters:
                tmp.param[0].fparams = 0;
+               G__oe_invalidate_ifunc_index();
             }
             G__p_ifunc = ifunc_last;
             --G__p_ifunc->allifunc;
@@ -1249,7 +1442,7 @@ void G__make_ifunctable(G__FastAllocString &funcheader)
       }
       if ('{' == cin) {
          // It is possible that this is a function body.
-         fseek(G__ifile.fp, -1, SEEK_CUR);
+         G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
          if (G__dispsource) {
             G__disp_mask = 1;
          }
@@ -1276,7 +1469,7 @@ void G__make_ifunctable(G__FastAllocString &funcheader)
        *   func(   int   a   ,  double   b )
        *        ^  <------------------------+
        */
-      fsetpos(G__ifile.fp, &temppos);
+      G__oe_setpos(G__ifile.fp, &temppos);
       G__ifile.line_number = store_line_number;
 
       if (G__dispsource) G__disp_mask = 1000;
@@ -1343,7 +1536,7 @@ void G__make_ifunctable(G__FastAllocString &funcheader)
       if (cin != '{') {
          G__fignorestream("{");
       }
-      fseek(G__ifile.fp, -1, SEEK_CUR);
+      G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
       if (G__dispsource) {
          G__disp_mask = 1;
       }
@@ -1524,6 +1717,7 @@ void G__make_ifunctable(G__FastAllocString &funcheader)
                   G__p_ifunc->funcname[func_now]) {
                free((void*)G__p_ifunc->funcname[func_now]);
                G__p_ifunc->funcname[func_now] = (char*)NULL;
+               G__oe_invalidate_ifunc_index();
             }
          } /* of if(G__p_ifunc->entry[func_now].p) */
          else {
@@ -1549,6 +1743,7 @@ void G__make_ifunctable(G__FastAllocString &funcheader)
                   G__p_ifunc->funcname[func_now]) {
                free((void*)G__p_ifunc->funcname[func_now]);
                G__p_ifunc->funcname[func_now] = (char*)NULL;
+               G__oe_invalidate_ifunc_index();
             }
          }
          G__func_page = ifunc->page;
@@ -1688,6 +1883,9 @@ void G__make_ifunctable(G__FastAllocString &funcheader)
 
    G__p_ifunc->page_base = 0;
 
+   // OpenEmery: a lookup made while this definition was read may have indexed it.
+   G__oe_invalidate_ifunc_index();
+
    /* finishing up */
    G__no_exec = 0;
    G__func_now = -1;
@@ -1797,13 +1995,13 @@ static int G__readansiproto(G__ifunc_table_internal* ifunc, int func_now)
                   }
                   else {
                      fpos_t pos;
-                     fgetpos(G__ifile.fp, &pos);
+                     G__oe_getpos(G__ifile.fp, &pos);
                      int store_line = G__ifile.line_number;
                      c = G__fgetname(buf, 0, ",)&*[(=");
                      //fprintf(stderr, "G__readansiproto: buf: '%s'\n", buf);
                      if (strcmp(buf, "short") && strcmp(buf, "int") && strcmp(buf, "long")) {
                         G__ifile.line_number = store_line;
-                        fsetpos(G__ifile.fp, &pos);
+                        G__oe_setpos(G__ifile.fp, &pos);
                         buf = "int";
                         //fprintf(stderr, "G__readansiproto: buf: '%s'\n", buf);
                         c = ' ';
@@ -1848,7 +2046,7 @@ static int G__readansiproto(G__ifunc_table_internal* ifunc, int func_now)
          else if (!strcmp(buf, "long")) {
             if ((c != ',') && (c != ')') && (c != '(')) {
                fpos_t pos;
-               fgetpos(G__ifile.fp, &pos);
+               G__oe_getpos(G__ifile.fp, &pos);
                int store_line = G__ifile.line_number;
                int store_c = c;
                c = G__fgetname(buf, 0, ",)&*[(="); // FIXME: Change to G__fgetname_template???
@@ -1871,7 +2069,7 @@ static int G__readansiproto(G__ifunc_table_internal* ifunc, int func_now)
                }
                else {
                   G__ifile.line_number = store_line;
-                  fsetpos(G__ifile.fp, &pos);
+                  G__oe_setpos(G__ifile.fp, &pos);
                   c = store_c;
                   type = 'l' + isunsigned;
                }
@@ -2009,10 +2207,10 @@ static int G__readansiproto(G__ifunc_table_internal* ifunc, int func_now)
                      {
                         G__disp_mask = 1000;
                         fpos_t tmp_pos;
-                        fgetpos(G__ifile.fp, &tmp_pos);
+                        G__oe_getpos(G__ifile.fp, &tmp_pos);
                         int tmp_line = G__ifile.line_number;
                         c = G__fgetstream(param_name, len, "[=,)");
-                        fsetpos(G__ifile.fp, &tmp_pos);
+                        G__oe_setpos(G__ifile.fp, &tmp_pos);
                         G__ifile.line_number = tmp_line;
                         G__disp_mask = 0;
                      }
@@ -2159,7 +2357,7 @@ static int G__readansiproto(G__ifunc_table_internal* ifunc, int func_now)
                               param_name.Replace(len, "[]");
                               ptrcnt -= 2;
                               len = strlen(param_name);
-                              fseek(G__ifile.fp, -1, SEEK_CUR);
+                              G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
                               if (G__dispsource) {
                                  G__disp_mask = 1;
                               }
@@ -3342,7 +3540,14 @@ int G__param_match(char formal_type, int formal_tagnum, G__value* default_parame
 struct G__funclist* G__funclist_add(G__funclist* last, G__ifunc_table_internal* ifunc, int ifn, int rate)
 {
    // -- FIXME: Describe this function!
-   struct G__funclist *latest = (struct G__funclist*)malloc(sizeof(struct G__funclist));
+   struct G__funclist *latest;
+   if (g_oe_funclist_free) {
+      latest = g_oe_funclist_free;
+      g_oe_funclist_free = latest->prev;
+      --g_oe_funclist_free_count;
+   } else {
+      latest = (struct G__funclist*)malloc(sizeof(struct G__funclist));
+   }
    latest->prev = last;
    latest->ifunc = ifunc;
    latest->ifn = ifn;
@@ -3354,9 +3559,16 @@ struct G__funclist* G__funclist_add(G__funclist* last, G__ifunc_table_internal* 
 void G__funclist_delete(G__funclist* body)
 {
    // -- FIXME: Describe this function!
-   if (body) {
-      if (body->prev) G__funclist_delete(body->prev);
-      free((void*)body);
+   while (body) {
+      struct G__funclist* prev = body->prev;
+      if (g_oe_funclist_free_count < G__OE_FUNCLIST_POOL_MAX) {
+         body->prev = g_oe_funclist_free;
+         g_oe_funclist_free = body;
+         ++g_oe_funclist_free_count;
+      } else {
+         free((void*)body);
+      }
+      body = prev;
    }
 }
 
@@ -5092,6 +5304,7 @@ match_found:
                   strcpy(ifunc->funcname[ifn], funcnamein); // Okay we allocated enough space
                   G__hash(funcnamein, hash, tmp);
                   ifunc->hash[ifn] = hash;
+                  G__oe_invalidate_ifunc_index();
                }
                if (0 == ifunc->pentry[ifn]->p && G__NOLINK == G__globalcomp) {
                   /* This was only a prototype template, search for definition
@@ -5225,37 +5438,118 @@ struct G__ifunc_table_internal* G__overload_match(const char* funcname, G__param
     *  rate parameter match */
    while (p_ifunc)
    {
-      int ifn;
-      for (ifn = 0;ifn < p_ifunc->allifunc;++ifn) {
-         if (hash == p_ifunc->hash[ifn] && strcmp(funcname, p_ifunc->funcname[ifn]) == 0) {
-            if (p_ifunc->ansi[ifn] == 0 || /* K&R C style header */
-                  p_ifunc->ansi[ifn] == 2 || /* variable number of args */
+      G__OeIfuncIndex* idx = oe_ifunc_get_index(p_ifunc);
+      if (idx) {
+         struct Cand { struct G__ifunc_table_internal* page; int ifn; };
+         Cand stack_cands[16];
+         Cand* cands = stack_cands;
+         int cand_count = 0;
+         int cand_cap = 16;
+         if (idx->bucket_count > 0) {
+            int b = oe_ifunc_bucket(hash, idx->bucket_shift);
+            for (int ei = idx->bucket_head[b]; ei != -1; ei = idx->entries[ei].next) {
+               const G__OeIfuncEntry& ent = idx->entries[ei];
+               if (hash == ent.hash && ent.page->funcname[ent.ifn] &&
+                   strcmp(funcname, ent.page->funcname[ent.ifn]) == 0) {
+                  if (cand_count >= cand_cap) {
+                     int ncap = cand_cap * 2;
+                     Cand* nc = (Cand*)malloc((size_t)ncap * sizeof(Cand));
+                     memcpy(nc, cands, (size_t)cand_count * sizeof(Cand));
+                     if (cands != stack_cands) free(cands);
+                     cands = nc;
+                     cand_cap = ncap;
+                  }
+                  cands[cand_count].page = ent.page;
+                  cands[cand_count].ifn = ent.ifn;
+                  ++cand_count;
+               }
+            }
+         }
+         // Fast path for sole 0-argument exact match with no extra using-namespace scopes.
+         if (cand_count == 1 && libp->paran == 0 && funclist == 0 &&
+             memfunc_flag != G__TRYUNARYOPR && memfunc_flag != G__TRYBINARYOPR &&
+             (store_ifunc != G__p_ifunc || ix >= G__globalusingnamespace.basen)) {
+            struct G__ifunc_table_internal* cp = cands[0].page;
+            int cifn = cands[0].ifn;
+            if (cp->ansi[cifn] == 1 &&
+                cp->para_nu[cifn] == 0 &&
+                !(G__HASH_MAIN == hash && strcmp(funcname, "main") == 0) &&
+                !(-1 != cp->tagnum && (memfunc_flag == G__TRYNORMAL && doconvert) &&
+                  strcmp(G__struct.name[cp->tagnum], funcname) == 0) &&
+                !(isrecursive && cp->isexplicit[cifn])) {
+               if (cands != stack_cands) free(cands);
+               p_ifunc = cp;
+               *pifn = cifn;
+               doconvert = 0;
+               goto end_of_function;
+            }
+         }
+         for (int ci = 0; ci < cand_count; ++ci) {
+            struct G__ifunc_table_internal* cp = cands[ci].page;
+            int ifn = cands[ci].ifn;
+            if (cp->ansi[ifn] == 0 || /* K&R C style header */
+                  cp->ansi[ifn] == 2 || /* variable number of args */
                   (G__HASH_MAIN == hash && strcmp(funcname, "main") == 0)) {
                /* immediate return for special match */
+               if (cands != stack_cands) free(cands);
                doconvert = 0;
+               p_ifunc = cp;
                *pifn = ifn;
                goto end_of_function;
             }
-            if (-1 != p_ifunc->tagnum &&
+            if (-1 != cp->tagnum &&
                   (memfunc_flag == G__TRYNORMAL && doconvert)
-                  && strcmp(G__struct.name[p_ifunc->tagnum], funcname) == 0) {
+                  && strcmp(G__struct.name[cp->tagnum], funcname) == 0) {
                continue;
             }
-            funclist = G__funclist_add(funclist, p_ifunc, ifn, 0);
-            if (p_ifunc->para_nu[ifn] < libp->paran ||
-                  (p_ifunc->para_nu[ifn] > libp->paran &&
-                   !p_ifunc->param[ifn][libp->paran]->pdefault)
-                  || (isrecursive && p_ifunc->isexplicit[ifn])
+            funclist = G__funclist_add(funclist, cp, ifn, 0);
+            if (cp->para_nu[ifn] < libp->paran ||
+                  (cp->para_nu[ifn] > libp->paran &&
+                   !cp->param[ifn][libp->paran]->pdefault)
+                  || (isrecursive && cp->isexplicit[ifn])
                ) {
                funclist->rate = G__NOMATCH;
             }
             else {
-               G__rate_parameter_match(libp, p_ifunc, ifn, funclist, isrecursive);
+               G__rate_parameter_match(libp, cp, ifn, funclist, isrecursive);
             }
             if (G__EXACTMATCH == (funclist->rate&0xffffff00)) match = funclist;
          }
+         if (cands != stack_cands) free(cands);
+         p_ifunc = 0;
+      } else {
+         int ifn;
+         for (ifn = 0;ifn < p_ifunc->allifunc;++ifn) {
+            if (hash == p_ifunc->hash[ifn] && strcmp(funcname, p_ifunc->funcname[ifn]) == 0) {
+               if (p_ifunc->ansi[ifn] == 0 || /* K&R C style header */
+                     p_ifunc->ansi[ifn] == 2 || /* variable number of args */
+                     (G__HASH_MAIN == hash && strcmp(funcname, "main") == 0)) {
+                  /* immediate return for special match */
+                  doconvert = 0;
+                  *pifn = ifn;
+                  goto end_of_function;
+               }
+               if (-1 != p_ifunc->tagnum &&
+                     (memfunc_flag == G__TRYNORMAL && doconvert)
+                     && strcmp(G__struct.name[p_ifunc->tagnum], funcname) == 0) {
+                  continue;
+               }
+               funclist = G__funclist_add(funclist, p_ifunc, ifn, 0);
+               if (p_ifunc->para_nu[ifn] < libp->paran ||
+                     (p_ifunc->para_nu[ifn] > libp->paran &&
+                      !p_ifunc->param[ifn][libp->paran]->pdefault)
+                     || (isrecursive && p_ifunc->isexplicit[ifn])
+                  ) {
+                  funclist->rate = G__NOMATCH;
+               }
+               else {
+                  G__rate_parameter_match(libp, p_ifunc, ifn, funclist, isrecursive);
+               }
+               if (G__EXACTMATCH == (funclist->rate&0xffffff00)) match = funclist;
+            }
+         }
+         p_ifunc = p_ifunc->next;
       }
-      p_ifunc = p_ifunc->next;
       if (!p_ifunc && store_ifunc == G__p_ifunc &&
             ix < G__globalusingnamespace.basen) {
          p_ifunc = G__struct.memfunc[G__globalusingnamespace.herit[ix]->basetagnum];
@@ -5387,10 +5681,13 @@ end_of_function:
    }
    
    /* convert parameter */
+   // OpenEmery: with no arguments there is nothing to convert (it allocates its buffers first).
    if (
-      doconvert &&
-      G__convert_param(libp, p_ifunc, *pifn, match))
+      doconvert && libp->paran &&
+      G__convert_param(libp, p_ifunc, *pifn, match)) {
+      G__funclist_delete(funclist);
       return((struct G__ifunc_table_internal*)NULL);
+   }
 
    G__funclist_delete(funclist);
    return(p_ifunc);
@@ -5406,8 +5703,6 @@ int G__interpret_func(G__value* result7, const char* funcname, G__param* libp, i
    struct G__var_array G_local;
    FILE *prev_fp;
    fpos_t prev_pos;
-   // paraname[][] is used only for K&R func param. length should be OK.
-   G__FastAllocString paraname[G__MAXFUNCPARA];
    int ipara = 0;
    int cin = '\0';
    int itemp = 0;
@@ -5429,12 +5724,6 @@ int G__interpret_func(G__value* result7, const char* funcname, G__param* libp, i
    int store_exec_memberfunc;
    G__UINT32 store_security;
 #ifdef G__ASM_IFUNC
-   G__FastAllocString asm_inst_g_sb(G__MAXINST * sizeof(G__long));
-   G__long *asm_inst_g = (G__long*) asm_inst_g_sb.data(); // p-code instruction buffer.
-   G__FastAllocString asm_stack_g_sb(G__MAXSTACK * sizeof(G__value));
-   G__value *asm_stack_g = (G__value*) asm_stack_g_sb.data(); // data stack 
-   G__FastAllocString asm_name_sb(G__ASM_FUNCNAMEBUF);
-   char *asm_name = asm_name_sb;
    G__long *store_asm_inst;
    int store_asm_instsize;
    G__value *store_asm_stack;
@@ -5462,10 +5751,6 @@ int G__interpret_func(G__value* result7, const char* funcname, G__param* libp, i
    int specialflag = 0;
    G__long store_memberfunc_struct_offset;
    int store_memberfunc_tagnum;
-#ifndef G__OLDIMPLEMENTATION2038
-   G_local.enclosing_scope = 0;
-   G_local.inner_scope = 0;
-#endif
 #ifdef G__NEWINHERIT
    store_inherit_offset = G__store_struct_offset;
    store_inherit_tagnum = G__tagnum;
@@ -6159,6 +6444,7 @@ int G__interpret_func(G__value* result7, const char* funcname, G__param* libp, i
 #ifdef G__ASM_IFUNC
    // Push bytecode environment stack.
    // Push loop compilation environment.
+   G__OeAsmFrameGuard oe_asm_frame_guard;
    store_asm_inst = G__asm_inst;
    store_asm_stack = G__asm_stack;
    store_asm_name = G__asm_name;
@@ -6171,9 +6457,9 @@ int G__interpret_func(G__value* result7, const char* funcname, G__param* libp, i
    store_asm_index  = G__asm_index;
    store_asm_instsize = G__asm_instsize;
    G__asm_instsize = 0; // G__asm_inst is not resizable.
-   G__asm_inst = asm_inst_g;
-   G__asm_stack = asm_stack_g;
-   G__asm_name = asm_name;
+   G__asm_inst = oe_asm_frame_guard.frame->inst;
+   G__asm_stack = oe_asm_frame_guard.frame->stack;
+   G__asm_name = oe_asm_frame_guard.frame->name;
    G__asm_name_p = 0;
    G__asm_exec = 0;
 #endif // G__ASM_IFUNC
@@ -6316,6 +6602,10 @@ int G__interpret_func(G__value* result7, const char* funcname, G__param* libp, i
    //
    //  Setup a new local variable chain.
    //
+#ifndef G__OLDIMPLEMENTATION2038
+   G_local.enclosing_scope = 0;
+   G_local.inner_scope = 0;
+#endif
    G_local.ifunc = G__get_ifunc_ref(p_ifunc);
    G_local.ifn = ifn;
 #ifdef G__VAARG
@@ -6386,7 +6676,7 @@ int G__interpret_func(G__value* result7, const char* funcname, G__param* libp, i
    //  Store file pointer and fpos.
    //
    if (G__ifile.fp) {
-      fgetpos(G__ifile.fp, &prev_pos);
+      G__oe_getpos(G__ifile.fp, &prev_pos);
    }
    prev_fp = G__ifile.fp;
    //
@@ -6414,7 +6704,7 @@ int G__interpret_func(G__value* result7, const char* funcname, G__param* libp, i
          G__ifile.fp = (FILE*)p_ifunc->pentry[ifn]->p;
       }
    }
-   fsetpos(G__ifile.fp, &p_ifunc->pentry[ifn]->pos);
+   G__oe_setpos(G__ifile.fp, &p_ifunc->pentry[ifn]->pos);
    //
    //  Print function header if debug mode.
    //
@@ -6444,6 +6734,7 @@ int G__interpret_func(G__value* result7, const char* funcname, G__param* libp, i
    store_doingconstruction = G__doingconstruction;
    if (!p_ifunc->ansi[ifn]) {
       // -- K&R C.
+      G__FastAllocString paraname[G__MAXFUNCPARA];
       ipara = 0;
       while (cin != ')') {
          G__FastAllocString temp(G__ONELINE);
@@ -6472,7 +6763,7 @@ int G__interpret_func(G__value* result7, const char* funcname, G__param* libp, i
       G__funcheader = 0;
       // Backup one character so that the opening '{'
       // of the function body will be read again.
-      fseek(G__ifile.fp, -1, SEEK_CUR);
+      G__oe_seek(G__ifile.fp, -1, SEEK_CUR);
       if (G__dispsource) {
          G__disp_mask = 1;
       }
@@ -6656,6 +6947,19 @@ int G__interpret_func(G__value* result7, const char* funcname, G__param* libp, i
       G__return = G__RETURN_EXIT1;
    }
    if (G__return > G__RETURN_EXIT1) {
+#ifdef G__ASM_IFUNC
+      G__asm_inst = store_asm_inst;
+      G__asm_instsize = store_asm_instsize;
+      G__asm_stack = store_asm_stack;
+      G__asm_name = store_asm_name;
+      G__asm_name_p = store_asm_name_p;
+      G__asm_param = store_asm_param;
+      G__asm_exec = store_asm_exec;
+      G__asm_noverflow = store_asm_noverflow;
+      G__asm_cp = store_asm_cp;
+      G__asm_dt = store_asm_dt;
+      G__asm_index = store_asm_index;
+#endif
       G__exec_memberfunc = store_exec_memberfunc;
       G__security = store_security;
       G__memberfunc_tagnum = store_memberfunc_tagnum;
@@ -7358,7 +7662,7 @@ int G__interpret_func(G__value* result7, const char* funcname, G__param* libp, i
    // Recover file pointer and fpos.
    G__ifile.fp = prev_fp;
    if (G__ifile.fp) {
-      fsetpos(G__ifile.fp, &prev_pos);
+      G__oe_setpos(G__ifile.fp, &prev_pos);
    }
    if (G__dispsource) {
       if (

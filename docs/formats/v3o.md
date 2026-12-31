@@ -272,9 +272,14 @@ All 3 files listed in [container.md](container.md) decompress cleanly up to the 
 
 ## Implementation
 
-`src/codec/legacy/v3o.cpp` reads `.v3o` into `oe::model::Mesh` (no writer: models
+`src/codec/src/legacy/v3o.cpp` reads `.v3o` into `oe::model::Mesh` (no writer: models
 are converted to the native format, not written back).
 
+- **Simulation reads.** `read_v3o_summary` scans for the first valid `CBOX` and,
+  for aircraft, the `M` records for rotor timings. It shares the full reader's
+  record parsing and skips vertex and triangle data. Missing bounds, baked
+  models and records requiring encoding detection use the full reader. A
+  script spawn reuses the body model read for both size and rotor timing.
 - **Lenient by design.** Lines that cannot be used are skipped and reported as
   warnings (grouped by kind, with a count); the reader fails only when the file has
   no model records (e.g. the DDS texture misnamed `emcase2.v3o`). `[NUM*]` counts

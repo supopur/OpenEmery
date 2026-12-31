@@ -820,16 +820,12 @@ const ChildProto* child_prototype(const FileReader& read, const std::string& fil
 
 // Rotor clips may live on the aircraft body or a separate animated child.
 // Only a mesh with a flight loop controls the timing of the flight action.
-ChildCache::Timing rotor_times(const FileReader& read, const std::string& path,
-                               const model::RotorAnimations& rotor) {
-    const auto bytes = read(path);
-    if (!bytes) return {};
-    const auto mesh = read_v3o(*bytes);
-    if (!mesh || !std::ranges::any_of(mesh->morph_animations, [&](const auto& clip) {
+ChildCache::Timing rotor_times(const model::Mesh& mesh, const model::RotorAnimations& rotor) {
+    if (!std::ranges::any_of(mesh.morph_animations, [&](const auto& clip) {
             return !clip.keys.empty() && equal_ci(clip.name, rotor.loop);
         })) return {};
     ChildCache::Timing timing;
-    for (const auto& clip : mesh->morph_animations) {
+    for (const auto& clip : mesh.morph_animations) {
         const bool start = equal_ci(clip.name, rotor.start);
         if (!start && !equal_ci(clip.name, rotor.stop)) continue;
         double ms = 0;
@@ -852,7 +848,10 @@ void read_rotor_times(const FileReader& read, const model::PropertyNode& proto, 
         if (const auto it = cache.rotors.find(key); it != cache.rotors.end()) timing = it->second;
     }
     if (!timing) {
-        timing = rotor_times(read, *path, cache.rotor);
+        timing.emplace();
+        if (const auto bytes = read(*path)) {
+            if (const auto mesh = read_v3o_summary(*bytes, true)) timing = rotor_times(*mesh, cache.rotor);
+        }
         const std::scoped_lock lock(cache.mutex);
         cache.rotors.try_emplace(key, *timing);
     }
@@ -996,13 +995,25 @@ model::PrototypeData prototype_data(const FileReader& read, const std::string& p
     out.unit = unit_prototype(*doc);
     if (!out.unit->person && (out.unit->wheels > 0 || out.unit->flying())) read_light_groups(read, path, *out.unit);
     ChildCache children(rotor);
+    // Reuse the parsed prototype and the same model read for size and rotor timing.
+    if (const auto* proto = doc->root.child("Prototype")) {
+        const auto model = proto->get_string("ModelName");
+        if (model && !model->empty()) {
+            ChildCache::Timing timing;
+            if (const auto bytes = read(*model)) {
+                if (const auto mesh = read_v3o_summary(*bytes, out.unit->flying())) {
+                    const auto& b = mesh->bounds;
+                    if (b.max.x >= b.min.x) out.size = std::pair{b.max.x - b.min.x, b.max.y - b.min.y};
+                    if (out.unit->flying()) timing = rotor_times(*mesh, rotor);
+                }
+            }
+            if (out.unit->flying()) children.rotors.emplace(lower(*model), timing);
+        }
+    }
     merge_child_unit_prototypes(read, *doc, path, *out.unit, children);
     if (out.unit->flying()) out.airframe = collision_shapes(*doc);
     apply_seats(*out.unit, seats, lower(path));
     out.fire = fire_prototype(*doc);
-    if (const auto b = prototype_model_bounds(read, path)) {
-        out.size = std::pair{b->max.x - b->min.x, b->max.y - b->min.y};
-    }
     return out;
 }
 

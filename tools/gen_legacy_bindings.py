@@ -19,6 +19,8 @@ from Em4.exe by tools/exe_enum_values.py), and writes into `src/script/generated
                           in the format CINT's own generator (makecint) writes.
                           Every interface stub counts the call, checks `this`
                           for null, and formats variadic arguments itself (D-009).
+- `legacy_api_vm.cpp`     The same API as tables and call functions for the script engine
+                          (src/script/src/vm.hpp, D-197).
 
 Functions listed in `src/script/legacy_api_implemented.txt` (one key per line,
 as `Scope::Name(param types)`; see the table for the exact keys) get no stub:
@@ -746,7 +748,7 @@ def result_code(api, t, call):
         return [f"G__letint(result7, {ord(api.type_char(t))}, (G__long) ({call}));"]
     if k == "class":
         b = api.cxx_base(t, True)
-        return ["{", f"    {b}* pobj = new {b}({call});", "    result7->obj.i = (G__long) ((void*) pobj);",
+        return ["{", f"    {b}* pobj = oe_pool_new<{b}>({call});", "    result7->obj.i = (G__long) ((void*) pobj);",
                 "    result7->ref = result7->obj.i;", "    G__store_tempobject(*result7);", "}"]
     if t.base in ("float", "double"):
         return [f"G__letdouble(result7, {ord(PRIM[t.base])}, (double) ({call}));"]
@@ -769,6 +771,8 @@ def gen_dict(api, fns):
     w("#include <cstring>")
     w("#include <new>")
     w("#include <string>")
+    w("#include <type_traits>")
+    w("#include <utility>")
     w("")
     w("#if defined(__clang__) || defined(__GNUC__)")
     w('#pragma GCC diagnostic ignored "-Wunused-parameter"')
@@ -795,6 +799,66 @@ def gen_dict(api, fns):
     w("}")
     w("")
     w("using oe::script::detail::format_cint_args;")
+    w("")
+    w("// Fixed-slot slab pool for single-object CINT temporaries and heap-allocated legacy API")
+    w("// handles (Actor, GameObject, Person, Vehicle, Vector, *List, etc.). Eliminates malloc/free")
+    w("// traffic on by-value API returns while falling back to standard new/delete on overflow")
+    w("// or for pointers allocated outside the dictionary (e.g. C++ new SDialog()).")
+    w("struct OeTempSlabPool {")
+    w("    static constexpr std::size_t kSlotSize = 64;")
+    w("    static constexpr std::size_t kSlotCount = 8192;")
+    w("    alignas(16) unsigned char storage[kSlotCount * kSlotSize];")
+    w("    void* free_head = nullptr;")
+    w("    std::size_t bump = 0;")
+    w("")
+    w("    void* allocate() noexcept {")
+    w("        if (free_head) {")
+    w("            void* p = free_head;")
+    w("            std::memcpy(&free_head, p, sizeof(void*));")
+    w("            return p;")
+    w("        }")
+    w("        if (bump < kSlotCount) {")
+    w("            void* p = storage + bump * kSlotSize;")
+    w("            ++bump;")
+    w("            return p;")
+    w("        }")
+    w("        return nullptr;")
+    w("    }")
+    w("")
+    w("    bool owns(const void* p) const noexcept {")
+    w("        const auto addr = reinterpret_cast<std::uintptr_t>(p);")
+    w("        const auto base = reinterpret_cast<std::uintptr_t>(storage);")
+    w("        return addr >= base && addr < base + sizeof(storage);")
+    w("    }")
+    w("")
+    w("    void deallocate(void* p) noexcept {")
+    w("        std::memcpy(p, &free_head, sizeof(void*));")
+    w("        free_head = p;")
+    w("    }")
+    w("};")
+    w("static OeTempSlabPool g_oe_temp_pool;")
+    w("")
+    w("template <class T, class... Args>")
+    w("inline T* oe_pool_new(Args&&... args) {")
+    w("    if constexpr (sizeof(T) <= OeTempSlabPool::kSlotSize && alignof(T) <= 16 &&")
+    w("                  !std::is_same_v<T, ::oe::legacy_api::SDialog>) {")
+    w("        if (void* mem = g_oe_temp_pool.allocate()) {")
+    w("            return new (mem) T(std::forward<Args>(args)...);")
+    w("        }")
+    w("    }")
+    w("    return new T(std::forward<Args>(args)...);")
+    w("}")
+    w("")
+    w("template <class T>")
+    w("inline void oe_pool_delete(T* p) {")
+    w("    if (!p) return;")
+    w("    if (g_oe_temp_pool.owns(p)) {")
+    w("        p->~T();")
+    w("        g_oe_temp_pool.deallocate(p);")
+    w("        return;")
+    w("    }")
+    w("    delete p;")
+    w("}")
     w("")
     w("#define OE_STUB_ARGS G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash")
     w("")
@@ -843,7 +907,7 @@ def gen_dict(api, fns):
         w(f"int {sname}(OE_STUB_ARGS)")
         w("{")
         w(f"    ++g_call_counts[{fn.id}];")
-        w(f"    oe::script::detail::report_call({fn.id}, libp);")
+        w(f"    oe::script::detail::ApiTimer api_timer({fn.id}, libp);")
         if fn.is_ctor:
             cls = f"{NS}::{s['name']}"
             w(f"    {cls}* p = nullptr;")
@@ -854,14 +918,14 @@ def gen_dict(api, fns):
                 w("    if (n) {")
                 w(f"        p = (gvp == (char*) G__PVOID || gvp == 0) ? new {cls}[n] : new ((void*) gvp) {cls}[n];")
                 w("    } else {")
-                w(f"        p = (gvp == (char*) G__PVOID || gvp == 0) ? new {cls} : new ((void*) gvp) {cls};")
+                w(f"        p = (gvp == (char*) G__PVOID || gvp == 0) ? oe_pool_new<{cls}>() : new ((void*) gvp) {cls};")
                 w("    }")
             else:
                 w("    switch (libp->paran) {")
                 for n in range(len(fn.params), nreq - 1, -1):
                     args = ", ".join(arg_expr(api, p, i) for i, p in enumerate(fn.params[:n]))
                     w(f"    case {n}:")
-                    w(f"        p = (gvp == (char*) G__PVOID || gvp == 0) ? new {cls}({args}) : new ((void*) gvp) {cls}({args});")
+                    w(f"        p = (gvp == (char*) G__PVOID || gvp == 0) ? oe_pool_new<{cls}>({args}) : new ((void*) gvp) {cls}({args});")
                     w("        break;")
                 w("    }")
             w("    result7->obj.i = (G__long) p;")
@@ -943,7 +1007,7 @@ def gen_dict(api, fns):
             w("    if (n) {")
             w(f"        p = (gvp == (char*) G__PVOID || gvp == 0) ? new {cls}[n] : new ((void*) gvp) {cls}[n];")
             w("    } else {")
-            w(f"        p = (gvp == (char*) G__PVOID || gvp == 0) ? new {cls}() : new ((void*) gvp) {cls}();")
+            w(f"        p = (gvp == (char*) G__PVOID || gvp == 0) ? oe_pool_new<{cls}>() : new ((void*) gvp) {cls}();")
             w("    }")
             w("    result7->obj.i = (G__long) p;")
             w("    result7->ref = (G__long) p;")
@@ -958,7 +1022,7 @@ def gen_dict(api, fns):
             w("{")
             w(f"    void* tmp = (void*) G__int(libp->para[0]);")
             w(f"    if (no_object(tmp)) return null_source_error(result7, {c_str(name)});")
-            w(f"    {cls}* p = new {cls}(*({cls}*) tmp);")
+            w(f"    {cls}* p = oe_pool_new<{cls}>(*({cls}*) tmp);")
             w("    result7->obj.i = (G__long) p;")
             w("    result7->ref = (G__long) p;")
             w(f"    G__set_tagnum(result7, G__get_linked_tagnum(&{api.ln(name)}));")
@@ -1223,7 +1287,7 @@ def emit_dtor_body(w, cls):
     w("        }")
     w("    } else {")
     w("        if (gvp == (char*) G__PVOID) {")
-    w(f"            delete ({cls}*) soff;")
+    w(f"            oe_pool_delete(({cls}*) soff);")
     w("        } else {")
     w("            G__setgvp((G__long) G__PVOID);")
     w(f"            (({cls}*) soff)->{cls}::~{cls.split('::')[-1]}();")
@@ -1232,6 +1296,236 @@ def emit_dtor_body(w, cls):
     w("    }")
     w("    G__setnull(result7);")
     w("    return 1;")
+
+
+# ---------------------------------------------------------------- script engine
+
+def vm_arg(api, p, i):
+    """Parameter i as a C++ expression, read from the slots `a`."""
+    t = Type(p["type"])
+    k = api.kind_of(t)
+    cx = api.cxx(t, qualified=True)
+    if t.ref:
+        if not t.ptr and t.base in ("long", "unsigned long"):
+            return f"oe_ref{i}"
+        return f"*static_cast<{api.cxx(Type(t.text.rstrip().rstrip('&')), qualified=True)}*>(a[{i}].p)"
+    if t.ptr:
+        return f"static_cast<{cx}>(a[{i}].p)"
+    if k == "class":
+        return f"*static_cast<const {api.cxx_base(t, True)}*>(a[{i}].p)"
+    if t.base in ("float", "double"):
+        return f"static_cast<{t.base}>(a[{i}].d)"
+    if t.base == "bool":
+        return f"a[{i}].i != 0"
+    return f"static_cast<{api.cxx_base(t, True)}>(a[{i}].i)"
+
+
+def vm_result(api, t, call):
+    if t is None or t.is_void():
+        return [f"{call};"]
+    k = api.kind_of(t)
+    if t.ref:
+        return [f"r->p = const_cast<void*>(static_cast<const void*>(&{call}));"]
+    if t.ptr:
+        return [f"r->p = const_cast<void*>(static_cast<const void*>({call}));"]
+    if k == "class":
+        b = api.cxx_base(t, True)
+        return [f"new (r->p) {b}({call});"]
+    if t.base in ("float", "double"):
+        return [f"r->d = static_cast<double>({call});"]
+    if k == "enum":
+        return [f"r->i = static_cast<int>({call});"]
+    return [f"r->i = static_cast<std::int64_t>({call});"]
+
+
+def vm_default(api, p):
+    t = Type(p["type"])
+    e = default_expr(api, p["default"])
+    if t.ref and api.kind_of(t) == "class":
+        return f"{{.p = address({e})}}"
+    if t.ptr:
+        return f"{{.p = address_value({e})}}"
+    if t.base in ("float", "double"):
+        return f"{{.d = static_cast<double>(static_cast<{t.base}>({e}))}}"
+    if api.kind_of(t) == "enum" or t.base == "int":
+        return f"{{.i = static_cast<int>({e})}}"
+    return f"{{.i = static_cast<std::int64_t>(static_cast<{t.base}>({e}))}}"
+
+
+def gen_vm(api, fns):
+    L = []
+    w = L.append
+    w("// Generated by tools/gen_legacy_bindings.py. Do not edit.")
+    w("// The legacy script API as tables for the script engine (src/vm_api.hpp).")
+    w('#include "vm_api.hpp"')
+    w("")
+    w('#include "legacy_api.hpp"')
+    w("")
+    w("#include <cstddef>")
+    w("#include <cstring>")
+    w("#include <new>")
+    w("")
+    w("#if defined(__clang__) || defined(__GNUC__)")
+    w("// Every compiler we support gives offsets of classes with a virtual destructor.")
+    w('#pragma GCC diagnostic ignored "-Winvalid-offsetof"')
+    w("#endif")
+    w("")
+    w("namespace oe::script::vm {")
+    w("namespace {")
+    w("")
+    w("template <class T> void* address(const T& object) { return const_cast<T*>(&object); }")
+    w("void* address_value(const void* p) { return const_cast<void*>(p); }")
+    w("")
+    w("// The first word of an object that was never constructed is not a table of its class.")
+    w("template <class T> bool actor_table_matches(const void* storage)")
+    w("{")
+    w("    static const T sample{};")
+    w("    return std::memcmp(storage, static_cast<const void*>(&sample), sizeof(void*)) == 0;")
+    w("}")
+    w("")
+    w("template <class T> void construct(void* at) { new (at) T(); }")
+    w("template <class T> void copy_construct(void* at, const void* from) { new (at) T(*static_cast<const T*>(from)); }")
+    w("template <class T> void assign(void* to, const void* from) { *static_cast<T*>(to) = *static_cast<const T*>(from); }")
+    w("")
+    overloads = {}
+    for fn in fns:
+        overloads[(id(fn.scope), fn.name)] = overloads.get((id(fn.scope), fn.name), 0) + 1
+    rows = []
+    for fn in fns:
+        if fn.is_dtor or fn.is_copy:
+            continue
+        s = fn.scope
+        cls = f"{NS}::{s['name']}"
+        params = fn.params
+        args = [vm_arg(api, p, i) for i, p in enumerate(params)]
+        body = []
+        for i, p in enumerate(params):
+            t = Type(p["type"])
+            if t.ref and not t.ptr and t.base in ("long", "unsigned long"):
+                body.append(f"auto oe_ref{i} = static_cast<{t.base}>(*static_cast<{'std::uint64_t' if t.base[0] == 'u' else 'std::int64_t'}*>(a[{i}].p));")
+        post = []
+        for i, p in enumerate(params):
+            t = Type(p["type"])
+            if t.ref and not t.ptr and not t.const and t.base in ("long", "unsigned long"):
+                post.append(f"*static_cast<{'std::uint64_t' if t.base[0] == 'u' else 'std::int64_t'}*>(a[{i}].p) = oe_ref{i};")
+        if fn.is_ctor:
+            body.append(f"new (self) {cls}({', '.join(args)});")
+        else:
+            cq = "const " if fn.const else ""
+            if fn.member:
+                body.append(f"auto* o = static_cast<{cq}{cls}*>(self);")
+                if fn.virtual and fn.name == "IsValid":
+                    types = [s["name"]]
+                    for name in api.order:
+                        if any(base in types for base in api.classes[name]["bases"]):
+                            types.append(name)
+                    checks = " && ".join(f"!actor_table_matches<{NS}::{n}>(self)" for n in types)
+                    body.append(f"if ({checks}) {{")
+                    body.append("    r->i = 0;")
+                    body.append("    return;")
+                    body.append("}")
+                target = f"o->{fn.name}"
+            elif s["kind"] == "namespace":
+                target = f"{NS}::{s['name']}::{fn.name}"
+            else:
+                target = f"{NS}::{fn.name}"
+            if fn.variadic:
+                # The engine has formatted the text already.
+                args = args[:-1] + ['"%s"', args[-1]]
+                call = f"{target}({', '.join(args)})"
+            elif overloads[(id(s), fn.name)] == 1:
+                call = f"{target}({', '.join(args)})"
+            else:
+                ptypes = ", ".join(api.cxx(Type(p["type"]), qualified=True) for p in params)
+                rq = ret_decl(api, fn.f, qualified=True) or "void"
+                if fn.member:
+                    pm = f"static_cast<{rq} ({cls}::*)({ptypes}){' const' if fn.const else ''}>(&{cls}::{fn.name})"
+                    call = f"(o->*{pm})({', '.join(args)})"
+                else:
+                    call = f"static_cast<{rq} (*)({ptypes})>(&{target})({', '.join(args)})"
+            body += vm_result(api, fn.ret, call)
+        body += post
+        text = "\n".join(body)
+        names = [n if re.search(rf"\b{n}\b", text) else f"/*{n}*/" for n in ("self", "a", "r")]
+        w(f"void call_{fn.id}(void* {names[0]}, const Slot* {names[1]}, Slot* {names[2]})")
+        w("{")
+        for line in body:
+            w("    " + line)
+        w("}")
+        if params:
+            w(f"const ApiParam params_{fn.id}[] = {{")
+            for p in params:
+                has = p.get("default") is not None
+                w(f"    {{{c_str(p['type'])}, {'true' if has else 'false'}, {vm_default(api, p) if has else '{.i = 0}'}}},")
+            w("};")
+        flags = ((1 if fn.member else 0) | (2 if fn.const else 0) | (4 if fn.virtual else 0)
+                 | (8 if fn.variadic else 0) | (16 if fn.is_ctor else 0))
+        nreq = sum(1 for p in params if p.get("default") is None)
+        rows.append(f"    {{{fn.id}, {c_str(s['name'])}, {c_str(fn.name)}, {c_str(fn.f['returns'] or '')}, "
+                    f"{f'params_{fn.id}' if params else 'nullptr'}, {len(params)}, {nreq}, {flags}, &call_{fn.id}}},")
+    w("")
+    w("} // namespace")
+    w("")
+    w("const ApiFunction kApiFunctions[] = {")
+    L.extend(rows)
+    w("};")
+    w(f"const std::size_t kApiFunctionCount = {len(rows)};")
+    w("")
+    # Destructors that do something; the scripts' own objects stay with CINT.
+    busy = {"SDialog", "GameDialog", "CommandScript", "MissionScript", "EditorScript"}
+    w("const ApiClass kApiClasses[] = {")
+    for name in api.order:
+        s = api.classes[name]
+        cls = f"{NS}::{name}"
+        base = s["bases"][0] if s["bases"] else ""
+        if name in busy:
+            thunks = "nullptr, nullptr, nullptr"
+        else:
+            thunks = f"&construct<{cls}>, &copy_construct<{cls}>, &assign<{cls}>"
+        w(f"    {{{c_str(name)}, {c_str(base)}, sizeof({cls}), alignof({cls}), "
+          f"{'true' if api.is_polymorphic(name) else 'false'}, {'false' if name in busy else 'true'}, {thunks}}},")
+    w("};")
+    w(f"const std::size_t kApiClassCount = {len(api.order)};")
+    w("")
+    fields = [(n, f) for n in api.order for f in api.classes[n]["field_list"]]
+    w("const ApiField kApiFields[] = {")
+    for n, f in fields:
+        w(f"    {{{c_str(n)}, {c_str(f['name'])}, {c_str(f['type'].text)}, offsetof({NS}::{n}, {f['name']}), {f['array']}}},")
+    w("};")
+    w(f"const std::size_t kApiFieldCount = {len(fields)};")
+    w("")
+    n = 0
+    w("const ApiConstant kApiConstants[] = {")
+    for s in api.scopes:
+        scope = s["name"] if s["kind"] == "namespace" else ""
+        q = f"{NS}::{scope}::" if scope else f"{NS}::"
+        for e in s["enums"]:
+            tn = f"{scope}::{e['name']}" if scope else e["name"]
+            for name, _ in e["values"]:
+                w(f"    {{{c_str(scope)}, {c_str(name)}, {c_str(tn)}, static_cast<int>({q}{name}), nullptr}},")
+                n += 1
+        for v in dict.fromkeys(s["variables"]):
+            vt, name = v.rsplit(" ", 1)
+            w(f"    {{{c_str(scope)}, {c_str(name)}, {c_str(vt)}, 0, &{q}{name}}},")
+            n += 1
+    w("};")
+    w(f"const std::size_t kApiConstantCount = {n};")
+    w("")
+    n = 0
+    w("const ApiTypeName kApiTypeNames[] = {")
+    for s in api.scopes:
+        scope = s["name"] if s["kind"] == "namespace" else ""
+        for e in s["enums"]:
+            w(f"    {{{c_str(scope)}, {c_str(e['name'])}, \"\"}},")
+            n += 1
+        for t in s["typedefs"]:
+            w(f"    {{{c_str(scope)}, {c_str(t['name'])}, {c_str(t['type'])}}},")
+            n += 1
+    w("};")
+    w(f"const std::size_t kApiTypeNameCount = {n};")
+    w("")
+    w("} // namespace oe::script::vm")
+    return "\n".join(L) + "\n"
 
 
 def main():
@@ -1261,6 +1555,7 @@ def main():
         "legacy_api_stubs.cpp": gen_stubs(api, fns),
         "legacy_api_table.cpp": gen_table(api, fns),
         "legacy_api_dict.cpp": gen_dict(api, fns),
+        "legacy_api_vm.cpp": gen_vm(api, fns),
     }
     for name, text in files.items():
         (OUT / name).write_text(text, encoding="utf-8", newline="\n")

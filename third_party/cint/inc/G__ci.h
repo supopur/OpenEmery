@@ -24,6 +24,7 @@ extern "C" {
 #endif
 #include <stdio.h>
 typedef FILE* (*G__OpenSourceHook)(const char* name);
+FILE* G__oe_open_memory(const char* data, size_t size);
 void G__oe_set_source_hook(G__OpenSourceHook hook);
 /* OpenEmery: watchdog. The hook returns nonzero to stop the running script. */
 typedef int (*G__OeLoopHook)(void);

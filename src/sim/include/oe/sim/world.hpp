@@ -31,6 +31,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -560,6 +561,8 @@ class World {
     bool static_changes_since(std::uint64_t revision, std::vector<ObjectId>& out) const;
 
     // The first object with this name (ASCII case ignored, as the legacy API), or kNoObject.
+    // ASCII case-insensitive, in slot order. Invalidated by creation or removal.
+    std::span<const std::uint32_t> named_slots(std::string_view name) const;
     ObjectId find_by_name(const std::string& name) const;
 
     // State of an open house; a default state for one never changed.
@@ -652,6 +655,7 @@ class World {
     std::vector<PlayerId> owners_;
     std::vector<std::uint32_t> movers_of_; // index into movers_, or kNoSlot
     std::vector<std::string> names_;
+    std::unordered_map<std::string, std::vector<std::uint32_t>> named_slots_;
     std::vector<std::uint64_t> prototype_stamps_;
     std::vector<std::string> prototypes_;
     std::vector<std::string> models_;

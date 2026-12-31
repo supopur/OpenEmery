@@ -8,6 +8,14 @@
 namespace oe::sim {
 namespace {
 
+std::string name_key(std::string_view name) {
+    std::string key(name);
+    for (char& c : key) {
+        if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+    }
+    return key;
+}
+
 SpatialGroup spatial_group(ObjectKind kind) {
     switch (kind) {
     case ObjectKind::Person:
@@ -74,6 +82,7 @@ ObjectId World::create(const ObjectSpec& spec) {
     owners_.push_back(spec.owner);
     movers_of_.push_back(kNoSlot);
     names_.push_back(spec.name);
+    named_slots_[name_key(spec.name)].push_back(s);
     prototypes_.push_back(spec.prototype);
     models_.emplace_back();
     commands_.emplace_back();
@@ -180,6 +189,20 @@ bool World::remove(ObjectId id) {
     spatial_.remove(s2);
     // Swap with the last slot.
     const std::uint32_t last = static_cast<std::uint32_t>(ids_.size() - 1);
+    // A name can belong to many objects. Keep the same order as a linear scan
+    // even when the last object moves into the middle of a different group.
+    auto removed = named_slots_.find(name_key(names_[s2]));
+    auto moved = named_slots_.find(name_key(names_[last]));
+    if (removed == moved) {
+        removed->second.pop_back();
+    } else {
+        auto& from = removed->second;
+        from.erase(std::lower_bound(from.begin(), from.end(), s2));
+        auto& to = moved->second;
+        to.pop_back();
+        to.insert(std::lower_bound(to.begin(), to.end(), s2), s2);
+    }
+    if (removed->second.empty()) named_slots_.erase(removed);
     if (s2 != last) {
         ids_[s2] = ids_[last];
         kinds_[s2] = kinds_[last];
@@ -226,16 +249,15 @@ std::uint32_t World::slot(ObjectId id) const {
     return it == slots_.end() ? kNoSlot : it->second;
 }
 
+std::span<const std::uint32_t> World::named_slots(std::string_view name) const {
+    const auto it = named_slots_.find(name_key(name));
+    if (it == named_slots_.end()) return {};
+    return it->second;
+}
+
 ObjectId World::find_by_name(const std::string& name) const {
-    auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
-    for (std::size_t s = 0; s < names_.size(); ++s) {
-        const std::string& n = names_[s];
-        if (n.size() == name.size() &&
-            std::equal(n.begin(), n.end(), name.begin(), [&](char a, char b) { return lower(a) == lower(b); })) {
-            return ids_[s];
-        }
-    }
-    return kNoObject;
+    const auto matches = named_slots(name);
+    return matches.empty() ? kNoObject : ids_[matches.front()];
 }
 
 bool same_command_name(std::string_view a, std::string_view b) {

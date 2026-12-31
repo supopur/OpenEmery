@@ -1,10 +1,9 @@
-// The one place that turns a boxed command into a sim::Command (see bridge.hpp): a table with
-// one small function per alternative.
+// The one place that turns a stack-allocated command into a sim::Command (see bridge.hpp):
+// a table with one small function per alternative.
 #include "api/bridge.hpp"
 
 #include "oe/script/script_report.hpp"
 
-#include <memory>
 #include <type_traits>
 #include <utility>
 
@@ -26,20 +25,20 @@ constexpr bool kAllowedInHook =
     std::is_same_v<C, sim::cmd::SetTimerPaused>;
 
 template <class... Ts>
-void execute_alternative(const sim::detail::TypeList<Ts...>*, std::size_t index, void* owned) {
+void execute_alternative(const sim::detail::TypeList<Ts...>*, std::size_t index, void* stack_cmd) {
     using Fn = void (*)(void*);
     static constexpr Fn table[] = {+[](void* p) {
-        std::unique_ptr<Ts> box(static_cast<Ts*>(p));
         accepted = false;
         if (sim::Simulation* s = simulation()) {
-            const sim::CommandMessage message{sim::kSystemPlayer, sim::Command(std::move(*box))};
             if (s->in_hook() && !kAllowedInHook<Ts>) {
                 if (script::reporting()) {
+                    const sim::Command command(std::move(*static_cast<Ts*>(p)));
                     script::report_rejected("OEHook: commands are refused inside a hook: " +
-                                            sim::describe(message.command));
+                                            sim::describe(command));
                 }
                 return;
             }
+            const sim::CommandMessage message{sim::kSystemPlayer, sim::Command(std::move(*static_cast<Ts*>(p)))};
             (void)s->take_rejection();
             s->execute(message);
             const std::string why = s->take_rejection();
@@ -49,13 +48,13 @@ void execute_alternative(const sim::detail::TypeList<Ts...>*, std::size_t index,
             }
         }
     }...};
-    table[index](owned);
+    table[index](stack_cmd);
 }
 
 } // namespace
 
-void execute_boxed(std::size_t index, void* owned) {
-    execute_alternative(static_cast<const sim::CommandTypes*>(nullptr), index, owned);
+void execute_boxed(std::size_t index, void* stack_cmd) {
+    execute_alternative(static_cast<const sim::CommandTypes*>(nullptr), index, stack_cmd);
 }
 
 bool last_accepted() {

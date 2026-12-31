@@ -3,6 +3,29 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-197 — 2026-12-31 — A script engine of our own runs the legacy scripts, with CINT as the fallback
+When a script loads, `src/script/src/vm_compiler.cpp` turns its functions into compact typed instructions, and `vm.cpp` runs them. Names,
+types and overloads are worked out once, where CINT reads the text again on every call. It is ordinary C++ in our program, so it is the
+same on Windows, Linux and macOS and nothing is shipped or installed. The game's functions are called through tables that
+`tools/gen_legacy_bindings.py` writes (`generated/legacy_api_vm.cpp`). Variables stay in CINT's memory, so both mix freely.
+A function the compiler does not understand completely stays in CINT, with the functions that call it. When in doubt it is left
+out, so mods never depend on it. KH's board reload on Windows went from 38 to 0.8 ms.
+It is on in the server. The machine code of D-196 is now off by default: it is little faster and needs Clang.
+Rejected: shipping a compiler (D-196); Lua or another existing machine (it would need the same compiler for CINT's dialect, and slower calls
+into the game); generating machine code ourselves (not needed at this speed; it could later start from the same instructions).
+
+## D-196 — 2026-12-31 — Legacy scripts are compiled to native code, with CINT as the fallback
+KH's scripts took 20 to 37 ms in some ticks. `src/script` now translates each `.script` to C++, compiles it with the
+installed Clang into a shared library in the user's cache folder and loads that. Modders and players do nothing: CINT runs the scripts
+until the library is ready, and keeps every function the translator or the compiler does not take. Without a compiler, on Windows and
+where GCC is the only compiler and rejects the code, everything stays in CINT, so CINT was made faster as well.
+Both sides must do the same: `oe-tool script-bench` prints a fingerprint of the world and of the script log, equal with and without `--native`.
+A compiler gets 1.5 GB and two minutes, then it is stopped and that input is not tried again: a wrong array size once made
+three of them take 200 GB and froze the machine.
+This does not change D-004 (Clang does not read `.script` files directly: the dialect is not C++) or D-009.
+Rejected: CINT's own whole-function bytecode (crashes, D-022); shipping a compiler with the game (maintainer: too big, never). Players
+without Clang, and all on Windows, therefore need a way that has no compiler in it: D-197, which is what the game uses now.
+
 ## D-195 — 2026-12-30 — New interface by default, the original's as a choice; unit pictures from the models
 The player chooses between the new and the original's interface in the settings of `oe-game`, for all mods and for the current one. In order of
 strength: the choice for this mod, `interface.use` in its `mod.toml`, the choice for all. A mod that brings panels of its own and says

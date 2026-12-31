@@ -179,3 +179,16 @@ TEST_CASE("a folder of many nested folders is indexed whole and read back") {
     CHECK(vfs.list().size() == names.size());
     CHECK_FALSE(vfs.mount(0).read_limited("top.txt", 3).ok());
 }
+
+TEST_CASE("Large directory reads preserve block boundaries, final bytes and size limits") {
+    TempDir dir;
+    oe::Bytes bytes(2 * 256 * 1024 + 17);
+    for (std::size_t i = 0; i < bytes.size(); ++i) bytes[i] = static_cast<std::uint8_t>(i % 251);
+    dir.write("large.bin", bytes);
+    auto mount = DirectoryMount::open(dir.path);
+    REQUIRE(mount);
+    CHECK_FALSE((*mount)->read_limited("large.bin", bytes.size() - 1));
+    const auto data = (*mount)->read_limited("large.bin", bytes.size());
+    REQUIRE(data);
+    CHECK(*data == bytes);
+}

@@ -65,7 +65,13 @@ int TestCreateAndUse()
     }
 
     // Lookup immediately after creation finds the spawned objects.
-    GameObjectList found("tlf_1");
+    GameObjectList found("TLF_1");
+    VehicleList vehicles("TlF_1");
+    PersonList people("FF_1");
+    VehicleList wrongKind("ff_1");
+    if (vehicles.GetNumVehicles() != 1 || vehicles.GetVehicle(0)->GetID() != veh.GetID() ||
+        people.GetNumPersons() != 1 || people.GetPerson(0)->GetID() != per.GetID() ||
+        wrongKind.GetNumVehicles() != 0) return -4;
     if (found.GetNumObjects() == 1 && found.GetObject(0)->GetID() == veh.GetID()) {
         mask |= 64;
     }

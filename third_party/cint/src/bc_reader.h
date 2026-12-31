@@ -51,7 +51,7 @@ public:
    void Init(G__input_file& ifile);
    void Init(const char *) { }
    int fgetc() { return(G__fgetc()); } // legacy
-   void putback(int goback= -1) { fseek(G__ifile.fp,goback,SEEK_CUR); }
+   void putback(int goback= -1) { G__oe_seek(G__ifile.fp,goback,SEEK_CUR); }
    void setpos(fpos_t& pos) { m_pos=pos; rewindpos(); }
    void storepos(int c=0);
    int rewindpos() ;

@@ -12242,7 +12242,7 @@ void G__specify_link(int link_stub)
 #ifndef G__OLDIMPLEMENTATION828
     fpos_t pos;
     int store_line = G__ifile.line_number;
-    fgetpos(G__ifile.fp,&pos);
+    G__oe_getpos(G__ifile.fp,&pos);
     c = G__fgetstream_template(buf, 0, ";\n\r<>");
 
     if(G__CPPLINK==globalcomp) globalcomp=G__METHODLINK;
@@ -12252,18 +12252,18 @@ void G__specify_link(int link_stub)
       size_t len=strlen(buf);
       buf[len++]=c;
       store_line = G__ifile.line_number;
-      fgetpos(G__ifile.fp,&pos);
+      G__oe_getpos(G__ifile.fp,&pos);
       buf[len] = G__fgetc();
       if(buf[len]==c||'='==buf[len]) c=G__fgetstream_template(buf, len+1, ";\n\r");
       else {
-        fsetpos(G__ifile.fp,&pos);
+        G__oe_setpos(G__ifile.fp,&pos);
         G__ifile.line_number = store_line;
         if(G__dispsource) G__disp_mask = 1;
         c = G__fgetstream_template(buf, len, ";\n\r");
       }
     }
     else {
-      fsetpos(G__ifile.fp,&pos);
+      G__oe_setpos(G__ifile.fp,&pos);
       G__ifile.line_number = store_line;
       c = G__fgetstream_template(buf, 0, ";\n\r");
     }
@@ -12779,7 +12779,7 @@ void G__specify_link(int link_stub)
     G__FastAllocString fullItem(_MAX_PATH);
     G__FastAllocString fullIndex(_MAX_PATH);
 #endif
-    fgetpos(G__ifile.fp,&pos);
+    G__oe_getpos(G__ifile.fp,&pos);
     c = G__fgetname(buf, 0, ";\n\r");
     if(strcmp(buf,"class")==0||strcmp(buf,"struct")==0||
         strcmp(buf,"namespace")==0) {
@@ -12787,7 +12787,7 @@ void G__specify_link(int link_stub)
       tagflag = 1;
     }
     else {
-      fsetpos(G__ifile.fp,&pos);
+      G__oe_setpos(G__ifile.fp,&pos);
       c = G__fgetstream_template(buf, 0, ";\n\r<>");
       size_t buflen = strlen(buf) - 1;
       if (buf[0]=='"' && buf[buflen]=='"') {

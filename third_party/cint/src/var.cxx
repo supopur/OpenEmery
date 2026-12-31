@@ -24,6 +24,292 @@
 
 using namespace Cint;
 
+namespace {
+// OpenEmery: freelist pool for G__var_array nodes (local variable chains).
+static struct G__var_array* g_oe_var_array_free = 0;
+static int g_oe_var_array_free_count = 0;
+static const int G__OE_VAR_ARRAY_POOL_MAX = 256;
+
+// OpenEmery: self-validating per-scope hash index for G__global and G__struct.memvar[].
+static unsigned int g_oe_var_epoch = 1;
+static unsigned int g_oe_ns_const_version = 1;
+
+struct G__OeVarEntry {
+   struct G__var_array* page;
+   int ig15;
+   int hash;
+   int next;
+};
+
+struct G__OeVarIndex {
+   struct G__var_array* head;
+   struct G__var_array* last_node;
+   int last_allvar;
+   unsigned int epoch;
+   G__OeVarEntry* entries;
+   int count;
+   int cap;
+   int* bucket_head;
+   int* bucket_tail;
+   int bucket_count;
+   int bucket_shift;
+};
+
+static G__OeVarIndex* g_oe_var_indices[G__MAXSTRUCT + 1];
+
+static inline int oe_var_bucket(int hash, int shift) {
+   return (int)(((unsigned int)hash * 2654435761u) >> shift);
+}
+
+static void oe_var_rehash(G__OeVarIndex* idx, int new_bcount) {
+   int shift = 32;
+   for (int v = new_bcount; v > 1; v >>= 1) --shift;
+   int* bhead = (int*)malloc((size_t)new_bcount * sizeof(int));
+   int* btail = (int*)malloc((size_t)new_bcount * sizeof(int));
+   for (int i = 0; i < new_bcount; ++i) {
+      bhead[i] = -1;
+      btail[i] = -1;
+   }
+   for (int i = 0; i < idx->count; ++i) {
+      int b = oe_var_bucket(idx->entries[i].hash, shift);
+      idx->entries[i].next = -1;
+      if (btail[b] == -1) {
+         bhead[b] = i;
+      } else {
+         idx->entries[btail[b]].next = i;
+      }
+      btail[b] = i;
+   }
+   free(idx->bucket_head);
+   free(idx->bucket_tail);
+   idx->bucket_head = bhead;
+   idx->bucket_tail = btail;
+   idx->bucket_count = new_bcount;
+   idx->bucket_shift = shift;
+}
+
+static void oe_var_add_entry(G__OeVarIndex* idx, struct G__var_array* page, int ig15) {
+   if (!page->varnamebuf[ig15]) return;
+   if (idx->count >= idx->cap) {
+      int new_cap = idx->cap ? idx->cap * 2 : 16;
+      idx->entries = (G__OeVarEntry*)realloc(idx->entries, (size_t)new_cap * sizeof(G__OeVarEntry));
+      idx->cap = new_cap;
+   }
+   int ei = idx->count++;
+   int h = page->hash[ig15];
+   idx->entries[ei].page = page;
+   idx->entries[ei].ig15 = ig15;
+   idx->entries[ei].hash = h;
+   idx->entries[ei].next = -1;
+   if (idx->bucket_count == 0) {
+      oe_var_rehash(idx, 16);
+      return;
+   }
+   if (idx->count * 10 >= idx->bucket_count * 7) {
+      oe_var_rehash(idx, idx->bucket_count * 2);
+      return;
+   }
+   int b = oe_var_bucket(h, idx->bucket_shift);
+   if (idx->bucket_tail[b] == -1) {
+      idx->bucket_head[b] = ei;
+   } else {
+      idx->entries[idx->bucket_tail[b]].next = ei;
+   }
+   idx->bucket_tail[b] = ei;
+}
+
+static void oe_var_rebuild(G__OeVarIndex* idx, struct G__var_array* head) {
+   idx->head = head;
+   idx->epoch = g_oe_var_epoch;
+   idx->count = 0;
+   for (int i = 0; i < idx->bucket_count; ++i) {
+      idx->bucket_head[i] = -1;
+      idx->bucket_tail[i] = -1;
+   }
+   struct G__var_array* cur = head;
+   struct G__var_array* last = head;
+   while (cur) {
+      last = cur;
+      for (int ig15 = 0; ig15 < cur->allvar; ++ig15) {
+         oe_var_add_entry(idx, cur, ig15);
+      }
+      cur = cur->next;
+   }
+   idx->last_node = last;
+   idx->last_allvar = last->allvar;
+}
+
+static G__OeVarIndex* oe_var_get_index(struct G__var_array* head) {
+   if (!head) return 0;
+   int slot = -1;
+   if (head == &G__global) {
+      slot = 0;
+   } else if (head->tagnum >= 0 && head->tagnum < G__MAXSTRUCT && head == G__struct.memvar[head->tagnum]) {
+      slot = head->tagnum + 1;
+   } else {
+      return 0;
+   }
+   G__OeVarIndex* idx = g_oe_var_indices[slot];
+   if (!idx) {
+      idx = (G__OeVarIndex*)calloc(1, sizeof(G__OeVarIndex));
+      g_oe_var_indices[slot] = idx;
+      oe_var_rebuild(idx, head);
+      return idx;
+   }
+   if (idx->epoch != g_oe_var_epoch || idx->head != head) {
+      oe_var_rebuild(idx, head);
+      return idx;
+   }
+   struct G__var_array* last = idx->last_node;
+   if (last->allvar < idx->last_allvar) {
+      oe_var_rebuild(idx, head);
+      return idx;
+   }
+   if (last->allvar > idx->last_allvar || last->next != 0) {
+      for (int ig15 = idx->last_allvar; ig15 < last->allvar; ++ig15) {
+         oe_var_add_entry(idx, last, ig15);
+      }
+      while (last->next) {
+         last = last->next;
+         for (int ig15 = 0; ig15 < last->allvar; ++ig15) {
+            oe_var_add_entry(idx, last, ig15);
+         }
+      }
+      idx->last_node = last;
+      idx->last_allvar = last->allvar;
+   }
+   return idx;
+}
+
+// OpenEmery: hash index of const variables in all top-level namespaces for cross-script lookup.
+struct G__OeCrossNsIndex {
+   unsigned int version;
+   int alltag;
+   G__OeVarEntry* entries;
+   int count;
+   int cap;
+   int* bucket_head;
+   int* bucket_tail;
+   int bucket_count;
+   int bucket_shift;
+};
+
+static G__OeCrossNsIndex g_oe_cross_ns_idx = {0, -1, 0, 0, 0, 0, 0, 0, 0};
+
+static void oe_cross_ns_rehash(int new_bcount) {
+   int shift = 32;
+   for (int v = new_bcount; v > 1; v >>= 1) --shift;
+   int* bhead = (int*)malloc((size_t)new_bcount * sizeof(int));
+   int* btail = (int*)malloc((size_t)new_bcount * sizeof(int));
+   for (int i = 0; i < new_bcount; ++i) {
+      bhead[i] = -1;
+      btail[i] = -1;
+   }
+   for (int i = 0; i < g_oe_cross_ns_idx.count; ++i) {
+      int b = oe_var_bucket(g_oe_cross_ns_idx.entries[i].hash, shift);
+      g_oe_cross_ns_idx.entries[i].next = -1;
+      if (btail[b] == -1) {
+         bhead[b] = i;
+      } else {
+         g_oe_cross_ns_idx.entries[btail[b]].next = i;
+      }
+      btail[b] = i;
+   }
+   free(g_oe_cross_ns_idx.bucket_head);
+   free(g_oe_cross_ns_idx.bucket_tail);
+   g_oe_cross_ns_idx.bucket_head = bhead;
+   g_oe_cross_ns_idx.bucket_tail = btail;
+   g_oe_cross_ns_idx.bucket_count = new_bcount;
+   g_oe_cross_ns_idx.bucket_shift = shift;
+}
+
+static void oe_cross_ns_add(struct G__var_array* page, int ig15) {
+   if (!page->varnamebuf[ig15]) return;
+   if (g_oe_cross_ns_idx.count >= g_oe_cross_ns_idx.cap) {
+      int new_cap = g_oe_cross_ns_idx.cap ? g_oe_cross_ns_idx.cap * 2 : 64;
+      g_oe_cross_ns_idx.entries = (G__OeVarEntry*)realloc(
+         g_oe_cross_ns_idx.entries, (size_t)new_cap * sizeof(G__OeVarEntry));
+      g_oe_cross_ns_idx.cap = new_cap;
+   }
+   int ei = g_oe_cross_ns_idx.count++;
+   int h = page->hash[ig15];
+   g_oe_cross_ns_idx.entries[ei].page = page;
+   g_oe_cross_ns_idx.entries[ei].ig15 = ig15;
+   g_oe_cross_ns_idx.entries[ei].hash = h;
+   g_oe_cross_ns_idx.entries[ei].next = -1;
+   if (g_oe_cross_ns_idx.bucket_count == 0) {
+      oe_cross_ns_rehash(64);
+      return;
+   }
+   if (g_oe_cross_ns_idx.count * 10 >= g_oe_cross_ns_idx.bucket_count * 7) {
+      oe_cross_ns_rehash(g_oe_cross_ns_idx.bucket_count * 2);
+      return;
+   }
+   int b = oe_var_bucket(h, g_oe_cross_ns_idx.bucket_shift);
+   if (g_oe_cross_ns_idx.bucket_tail[b] == -1) {
+      g_oe_cross_ns_idx.bucket_head[b] = ei;
+   } else {
+      g_oe_cross_ns_idx.entries[g_oe_cross_ns_idx.bucket_tail[b]].next = ei;
+   }
+   g_oe_cross_ns_idx.bucket_tail[b] = ei;
+}
+
+static void oe_cross_ns_rebuild() {
+   g_oe_cross_ns_idx.count = 0;
+   for (int i = 0; i < g_oe_cross_ns_idx.bucket_count; ++i) {
+      g_oe_cross_ns_idx.bucket_head[i] = -1;
+      g_oe_cross_ns_idx.bucket_tail[i] = -1;
+   }
+   for (int tag = 0; tag < G__struct.alltag; ++tag) {
+      if (G__struct.type[tag] != 'n' || G__struct.parent_tagnum[tag] != -1) {
+         continue;
+      }
+      G__incsetup_memvar(tag);
+      for (struct G__var_array* nvar = G__struct.memvar[tag]; nvar; nvar = nvar->next) {
+         for (int ig15 = 0; ig15 < nvar->allvar; ++ig15) {
+            if ((nvar->constvar[ig15] & G__CONSTVAR) && (nvar->access[ig15] & G__PUBLIC)) {
+               oe_cross_ns_add(nvar, ig15);
+            }
+         }
+      }
+   }
+   g_oe_cross_ns_idx.version = g_oe_ns_const_version;
+   g_oe_cross_ns_idx.alltag = G__struct.alltag;
+}
+} // unnamed namespace
+
+extern "C" void G__oe_invalidate_var_index()
+{
+   ++g_oe_var_epoch;
+   ++g_oe_ns_const_version;
+}
+
+extern "C" struct G__var_array* G__oe_alloc_var_array()
+{
+   struct G__var_array* p;
+   if (g_oe_var_array_free) {
+      p = g_oe_var_array_free;
+      g_oe_var_array_free = p->next;
+      --g_oe_var_array_free_count;
+   } else {
+      p = (struct G__var_array*) malloc(sizeof(struct G__var_array));
+   }
+   memset(p, 0, sizeof(struct G__var_array));
+   return p;
+}
+
+extern "C" void G__oe_free_var_array(struct G__var_array* p)
+{
+   if (!p) return;
+   if (g_oe_var_array_free_count < G__OE_VAR_ARRAY_POOL_MAX) {
+      p->next = g_oe_var_array_free;
+      g_oe_var_array_free = p;
+      ++g_oe_var_array_free_count;
+   } else {
+      free(p);
+   }
+}
+
 static G__value G__allocvariable(G__value result, G__value para[], G__var_array* varglobal, G__var_array* varlocal, int paran, int varhash, const char* item, char* varname, int parameter00, G__DataMemberHandle &member);
 
 extern "C" {
@@ -3509,8 +3795,7 @@ static G__value G__allocvariable(G__value result, G__value para[], G__var_array*
    //
    if (var->allvar >= G__MEMDEPTH) {
       // -- Overflow, allocate another memory page.
-      var->next = (struct G__var_array*) malloc(sizeof(struct G__var_array));
-      memset(var->next, 0, sizeof(struct G__var_array));
+      var->next = G__oe_alloc_var_array();
       var->next->tagnum = var->tagnum;
       var = var->next;
       ++index_of_var;
@@ -3997,6 +4282,12 @@ static G__value G__allocvariable(G__value result, G__value para[], G__var_array*
    //  Take ownership of the variable chain entry.
    //
    var->allvar++;
+   // Not for a local of a function (G__p_local set): every script function is in a namespace,
+   // and dictionary members set up later belong to tags the rebuild has already set up.
+   if (!G__p_local && var->tagnum >= 0 && var->tagnum < G__MAXSTRUCT &&
+       G__struct.type[var->tagnum] == 'n' && (var->constvar[ig15] & G__CONSTVAR)) {
+      ++g_oe_ns_const_version;
+   }
    //  Pass the handle back to the caller
    member.Set(var,ig15,index_of_var);
    // FIXME: Why?  This is bizzare.
@@ -6353,17 +6644,17 @@ G__value G__getvariable(char* item, int* known, G__var_array* varglobal, G__var_
                fpos_t pos;
                struct G__funcmacro_stackelt* store_stack = G__funcmacro_stack;
                G__funcmacro_stack = 0;
-               fgetpos(G__ifile.fp, &pos); /* ifile might already be mfp */
+               G__oe_getpos(G__ifile.fp, &pos); /* ifile might already be mfp */
                store_ifile = G__ifile;
                G__ifile.fp = G__mfp;
                G__strlcpy(G__ifile.name, G__macro, G__MAXFILENAME);
-               fsetpos(G__ifile.fp, (fpos_t *) var->p[ig15]);
+               G__oe_setpos(G__ifile.fp, (fpos_t *) var->p[ig15]);
                G__nobreak = 1;
                int brace_level = 0;
                result = G__exec_statement(&brace_level);
                G__nobreak = 0;
                G__ifile = store_ifile;
-               fsetpos(G__ifile.fp, &pos);
+               G__oe_setpos(G__ifile.fp, &pos);
                G__funcmacro_stack = store_stack;
             }
             break;
@@ -7709,21 +8000,49 @@ struct G__var_array* G__searchvariable(char* varname, int varhash, G__var_array*
       // Search for variable name and access rule match.
       do {
          next_base:
-         for (; var; var = var->next) {
-            for (int ig15 = 0; ig15 < var->allvar; ++ig15) {
-               if (
-                  (varhash == var->hash[ig15]) && // Name hash codes match, and
-                  !strcmp(varname, var->varnamebuf[ig15]) && // Names match, and
-                  (
-                     (var->statictype[ig15] < 0) || // Not file scope, or
-                     G__filescopeaccess(G__ifile.filenum, var->statictype[ig15]) // File scope access match, and
-                  ) &&
-                  (var->access[ig15] & accesslimit) // Access limit match
-               ) {
-                  if (pig15) {
-                     *pig15 = ig15;
+         if (G__OeVarIndex* vidx = oe_var_get_index(var)) {
+            if (vidx->bucket_count > 0) {
+               int b = oe_var_bucket(varhash, vidx->bucket_shift);
+               for (int ei = vidx->bucket_head[b]; ei != -1; ei = vidx->entries[ei].next) {
+                  const G__OeVarEntry& ent = vidx->entries[ei];
+                  if (varhash == ent.hash) {
+                     struct G__var_array* vp = ent.page;
+                     int ig15 = ent.ig15;
+                     if (
+                        vp->varnamebuf[ig15] &&
+                        !strcmp(varname, vp->varnamebuf[ig15]) && // Names match, and
+                        (
+                           (vp->statictype[ig15] < 0) || // Not file scope, or
+                           G__filescopeaccess(G__ifile.filenum, vp->statictype[ig15]) // File scope access match, and
+                        ) &&
+                        (vp->access[ig15] & accesslimit) // Access limit match
+                     ) {
+                        if (pig15) {
+                           *pig15 = ig15;
+                        }
+                        return vp;
+                     }
                   }
-                  return var;
+               }
+            }
+            var = 0;
+         } else {
+            for (; var; var = var->next) {
+               for (int ig15 = 0; ig15 < var->allvar; ++ig15) {
+                  if (
+                     (varhash == var->hash[ig15]) && // Name hash codes match, and
+                     !strcmp(varname, var->varnamebuf[ig15]) && // Names match, and
+                     (
+                        (var->statictype[ig15] < 0) || // Not file scope, or
+                        G__filescopeaccess(G__ifile.filenum, var->statictype[ig15]) // File scope access match, and
+                     ) &&
+                     (var->access[ig15] & accesslimit) // Access limit match
+                  ) {
+                     if (pig15) {
+                        *pig15 = ig15;
+                     }
+                     return var;
+                  }
                }
             }
          }
@@ -7836,16 +8155,21 @@ struct G__var_array* G__searchvariable(char* varname, int varhash, G__var_array*
    // top-level namespaces only on unqualified lookups that missed local, member,
    // enclosing-namespace, and global scopes.
    if (!isdecl && !scope_op) {
-      for (int tag = 0; tag < G__struct.alltag; ++tag) {
-         if (G__struct.type[tag] != 'n' || G__struct.parent_tagnum[tag] != -1) {
-            continue;
-         }
-         G__incsetup_memvar(tag);
-         for (struct G__var_array* nvar = G__struct.memvar[tag]; nvar; nvar = nvar->next) {
-            for (int ig15 = 0; ig15 < nvar->allvar; ++ig15) {
+      if (g_oe_cross_ns_idx.version != g_oe_ns_const_version ||
+          g_oe_cross_ns_idx.alltag != G__struct.alltag) {
+         oe_cross_ns_rebuild();
+      }
+      if (g_oe_cross_ns_idx.bucket_count > 0) {
+         int b = oe_var_bucket(varhash, g_oe_cross_ns_idx.bucket_shift);
+         for (int ei = g_oe_cross_ns_idx.bucket_head[b]; ei != -1; ei = g_oe_cross_ns_idx.entries[ei].next) {
+            const G__OeVarEntry& ent = g_oe_cross_ns_idx.entries[ei];
+            if (varhash == ent.hash) {
+               struct G__var_array* nvar = ent.page;
+               int ig15 = ent.ig15;
                // Constants only: a mutable global of one script must never stand in for a
                // local or a later declaration of another (KH's `Vector wache`).
-               if ((varhash == nvar->hash[ig15]) && (nvar->constvar[ig15] & G__CONSTVAR) &&
+               if ((nvar->constvar[ig15] & G__CONSTVAR) &&
+                   nvar->varnamebuf[ig15] &&
                    !strcmp(varname, nvar->varnamebuf[ig15]) &&
                    ((nvar->statictype[ig15] < 0) ||
                     G__filescopeaccess(G__ifile.filenum, nvar->statictype[ig15])) &&

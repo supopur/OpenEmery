@@ -429,7 +429,7 @@ int G__pounderror()
 {
    // -- #error xxx
    G__FastAllocString buf(G__ONELINE);
-   if (fgets(buf, G__ONELINE, G__ifile.fp)) {
+   if (G__oe_gets(buf, G__ONELINE, G__ifile.fp)) {
       char *p = strchr(buf, '\n');
       if (p) *p = '\0';
       p = strchr(buf, '\r');

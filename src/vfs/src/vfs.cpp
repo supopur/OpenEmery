@@ -9,6 +9,7 @@
 #include <fstream>
 #include <iterator>
 #include <limits>
+#include <memory>
 #include <set>
 #include <system_error>
 
@@ -28,27 +29,48 @@
 namespace oe::vfs {
 namespace {
 
-// One open, one size query and as few reads as the system needs.
+std::string to_utf8(const std::u8string& s) { return std::string(reinterpret_cast<const char*>(s.data()), s.size()); }
+
+// A large animated model can be tens of MB. Avoid value-initializing every
+// byte before overwriting it, particularly costly in checked standard libraries.
+// Only append initialized bytes. Small files keep the single-allocation path.
+template <class Read>
+Result<Bytes> read_contents(const std::filesystem::path& path, std::size_t size, Read read) {
+    constexpr std::size_t block = 256 * 1024;
+    Bytes data;
+    if (size <= block) {
+        data.resize(size);
+        if (size && !read(data.data(), size)) return make_error("cannot read " + to_utf8(path.u8string()));
+    } else {
+        data.reserve(size);
+        const auto buffer = std::make_unique_for_overwrite<std::uint8_t[]>(block);
+        while (data.size() < size) {
+            const auto count = std::min(block, size - data.size());
+            if (!read(buffer.get(), count)) return make_error("cannot read " + to_utf8(path.u8string()));
+            data.insert(data.end(), buffer.get(), buffer.get() + count);
+        }
+    }
+    return data;
+}
+
 #if defined(_WIN32)
 Result<Bytes> read_file(const std::filesystem::path& p, std::size_t max_bytes) {
     std::FILE* file = nullptr;
     file = _wfsopen(p.c_str(), L"rbN", _SH_DENYNO); // wide path: any name; N: not inherited
     if (!file) {
-        return make_error("cannot open " + p.string());
+        return make_error("cannot open " + to_utf8(p.u8string()));
     }
     const std::unique_ptr<std::FILE, int (*)(std::FILE*)> closer(file, &std::fclose);
-    std::setvbuf(file, nullptr, _IONBF, 0); // straight into the result
+    std::setvbuf(file, nullptr, _IONBF, 0); // no second stdio buffer
     struct _stat64 info{};
     if (_fstat64(_fileno(file), &info) != 0 || (info.st_mode & _S_IFMT) != _S_IFREG || info.st_size < 0) {
-        return make_error("cannot size " + p.string());
+        return make_error("cannot size " + to_utf8(p.u8string()));
     }
     if (static_cast<std::uintmax_t>(info.st_size) > max_bytes)
         return make_error("file exceeds read limit");
-    Bytes data(static_cast<std::size_t>(info.st_size));
-    if (!data.empty() && std::fread(data.data(), 1, data.size(), file) != data.size()) {
-        return make_error("cannot read " + p.string());
-    }
-    return data;
+    return read_contents(p, static_cast<std::size_t>(info.st_size), [&](std::uint8_t* dst, std::size_t n) {
+        return std::fread(dst, 1, n, file) == n;
+    });
 }
 #else
 Result<Bytes> read_file(const std::filesystem::path& p, std::size_t max_bytes) {
@@ -60,29 +82,24 @@ Result<Bytes> read_file(const std::filesystem::path& p, std::size_t max_bytes) {
         }
     } const file{::open(p.c_str(), O_RDONLY | O_CLOEXEC)};
     if (file.fd < 0) {
-        return make_error("cannot open " + p.string());
+        return make_error("cannot open " + to_utf8(p.u8string()));
     }
     struct stat info{};
     if (::fstat(file.fd, &info) != 0 || !S_ISREG(info.st_mode) || info.st_size < 0) {
-        return make_error("cannot size " + p.string());
+        return make_error("cannot size " + to_utf8(p.u8string()));
     }
     if (static_cast<std::uintmax_t>(info.st_size) > max_bytes)
         return make_error("file exceeds read limit");
-    Bytes data(static_cast<std::size_t>(info.st_size));
-    std::size_t done = 0;
-    while (done < data.size()) {
-        // Some systems refuse a single read of 2 GB or more.
-        const std::size_t want = std::min(data.size() - done, std::size_t{1} << 30);
-        const ssize_t got = ::read(file.fd, data.data() + done, want);
-        if (got < 0 && errno == EINTR) {
-            continue;
+    return read_contents(p, static_cast<std::size_t>(info.st_size), [&](std::uint8_t* dst, std::size_t n) {
+        while (n) {
+            const ssize_t got = ::read(file.fd, dst, n);
+            if (got < 0 && errno == EINTR) continue;
+            if (got <= 0) return false;
+            dst += got;
+            n -= static_cast<std::size_t>(got);
         }
-        if (got <= 0) {
-            return make_error("cannot read " + p.string());
-        }
-        done += static_cast<std::size_t>(got);
-    }
-    return data;
+        return true;
+    });
 }
 #endif
 
@@ -96,7 +113,6 @@ Bytes read_head(const std::filesystem::path& p, std::size_t n) {
 
 std::string lower_ascii(std::string_view s) { return fold_case(s); }
 
-std::string to_utf8(const std::u8string& s) { return std::string(reinterpret_cast<const char*>(s.data()), s.size()); }
 
 // A regular file found by the walk.
 struct Found {
@@ -167,7 +183,7 @@ bool is_os_metadata(std::string_view filename, ByteView head) {
 Result<std::unique_ptr<DirectoryMount>> DirectoryMount::open(const std::filesystem::path& root) {
     std::error_code ec;
     if (!std::filesystem::is_directory(root, ec)) {
-        return make_error("not a directory: " + root.string());
+        return make_error("not a directory: " + to_utf8(root.u8string()));
     }
     std::unique_ptr<DirectoryMount> m(new DirectoryMount(root));
     if (auto result = m->index(); !result)
