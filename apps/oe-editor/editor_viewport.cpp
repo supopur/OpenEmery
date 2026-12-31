@@ -81,7 +81,7 @@ void EditorApp::viewport_panel(double time, float dt) {
             nav_.controls(scene.camera, controls_, viewport_world(), from, picture_size, !view_->document());
         draw->ChannelsSetCurrent(0);
         // The tool column, on the picture's left; submitted first, so that it gets the pointer.
-        if (map ? tools_ != nullptr : lights_ && lights_->vehicle()) {
+        if (map ? tools_ != nullptr : lights_ != nullptr) {
             draw->ChannelsSetCurrent(1);
             const float side = ImGui::GetFrameHeight() * kToolSide;
             const ImVec2 back = ImGui::GetCursorScreenPos();

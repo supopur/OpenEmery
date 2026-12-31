@@ -16,7 +16,8 @@ namespace oe::editor_app {
 // Each is an SVG file (icons.hpp).
 enum class Icon {
     Select, Move, Rotate, Scale, Measure, Add, Snap, Follow, Grid, Environment,
-    Eye, EyeOff, Lock, Unlock, Dropdown, Terrain, Road, Up, Left, Right
+    Eye, EyeOff, Lock, Unlock, Dropdown, Terrain, Road, Up, Left, Right,
+    ShapeEdit, ShapeAdd, Extrude, Subdivide
 };
 // A square button with an icon, highlighted while `on`. `size` 0: a frame's height.
 bool icon_button(const char* id, Icon icon, bool on = false, float size = 0);

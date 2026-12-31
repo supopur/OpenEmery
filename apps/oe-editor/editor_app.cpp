@@ -423,6 +423,12 @@ void EditorApp::frame(double time, float dt) {
         if (road_tools_open() && RoadTools::takes(b.chord)) {
             continue;
         }
+        if (b.action == Action::EditShapes) { // the light editor holds Tab, so that ImGui does not take it
+            if (lights_ && !lights_->vehicle() && ImGui::IsKeyChordPressed(b.chord)) {
+                run(b.action);
+            }
+            continue;
+        }
         const bool repeats = b.action == Action::Undo || b.action == Action::Redo ||
                              b.action == Action::PreviousObject || b.action == Action::NextObject;
         const ImGuiInputFlags flags = ImGuiInputFlags_RouteGlobal | (repeats ? ImGuiInputFlags_Repeat : 0);
@@ -892,8 +898,9 @@ void EditorApp::edit_menu() {
     if (lights_) {
         for (const Action a :
              {Action::ModalGrab, Action::ModalRotate, Action::ModalScale, Action::Cut, Action::Copy,
-              Action::Paste, Action::Duplicate, Action::DuplicateGrab, Action::Mirror, Action::Hide,
-              Action::UnhideAll, Action::Delete, Action::SelectAll, Action::Deselect}) {
+              Action::Paste, Action::Duplicate, Action::DuplicateGrab, Action::Mirror, Action::Delete,
+              Action::SelectAll, Action::Deselect, Action::EditShapes, Action::Extrude, Action::Subdivide,
+              Action::Flatten, Action::DropToSurface}) {
             ImGui::BeginDisabled(!lights_->can(a));
             menu_item(a);
             ImGui::EndDisabled();

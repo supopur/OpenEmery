@@ -22,6 +22,7 @@ add_library(oe_editor
   src/new_prototype.cpp
   src/asset_folders.cpp
   src/light_edit.cpp
+  src/light_shapes.cpp
   src/pick.cpp
   src/pick_list.cpp
   src/command_stack.cpp

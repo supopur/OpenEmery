@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 
 namespace oe::editor {
 namespace {
@@ -479,6 +480,218 @@ bool LightEdit::add_polygon(std::size_t i, model::LitPolygon polygon, std::span<
     return set_light(i, std::move(light));
 }
 
+LightShapes LightEdit::light_shapes(std::size_t i) const {
+    if (i >= setup().lights.size()) {
+        return {};
+    }
+    model::SetupLight light = setup().lights[i];
+    copy_surfaces(light, document_.lamps());
+    return {std::move(light.polygons), std::move(light.glow)};
+}
+
+LightShapes LightEdit::lamp_shapes(std::size_t i) const {
+    return i < document_.lamps().size() ? LightShapes{document_.lamps()[i].polygons, document_.lamps()[i].glow}
+                                        : LightShapes{};
+}
+
+bool LightEdit::set_light_shapes(std::size_t i, const LightShapes& shapes, std::string_view label,
+                                 std::uint64_t gesture) {
+    const model::LightSetup& s = setup();
+    if (i >= s.lights.size()) {
+        return false;
+    }
+    const std::vector<model::Light>& lamps = document_.lamps();
+    model::SetupLight next = s.lights[i];
+    next.polygons = shapes.polygons;
+    next.glow = shapes.glow;
+    std::vector<LightChange> changes;
+    for (std::size_t k = 0; k < lamps.size(); ++k) {
+        if (std::find(next.legacy.begin(), next.legacy.end(), lamps[k].id) == next.legacy.end()) {
+            continue;
+        }
+        model::Light lamp = lamps[k];
+        if (shapes.polygons.empty()) {
+            lamp.polygons.clear();
+        }
+        if (!shapes.glow) {
+            lamp.glow.reset();
+        }
+        if (!(lamp == lamps[k])) {
+            changes.push_back(changed(lamps[k], std::move(lamp), k));
+        }
+    }
+    if (!changes.empty() && !next.position) { // it may have been where those polygons were
+        next.position = light_place(s, lamps, next);
+    }
+    changes.insert(changes.begin(), changed(s.lights[i], std::move(next), i));
+    return push(std::move(changes), std::string(label), gesture, gesture != 0);
+}
+
+bool LightEdit::set_lamp_shapes(std::size_t i, const LightShapes& shapes, std::string_view label,
+                                std::uint64_t gesture) {
+    return change_lamps(
+        std::span(&i, 1),
+        [&](model::Light& lamp) {
+            lamp.polygons = shapes.polygons;
+            lamp.glow = shapes.glow;
+        },
+        label, gesture);
+}
+
+// --- Transforms --------------------------------------------------------------------------------
+
+namespace {
+
+// Two decimals of a unit are a sixth of a millimetre: enough, and short in the file.
+Vec3 rounded(Vec3 v) {
+    const auto r = [](float x) { return std::round(x * 100) / 100; };
+    return {r(v.x), r(v.y), r(v.z)};
+}
+
+template <class Item> void transform_shapes(Item& item, const std::function<Vec3(Vec3)>& point) {
+    for (model::LitPolygon& polygon : item.polygons) {
+        for (Vec3& v : polygon.points) {
+            v = rounded(point(v));
+        }
+    }
+    if (item.glow) {
+        for (Vec3& v : item.glow->corners) {
+            v = rounded(point(v));
+        }
+    }
+}
+
+// A lamp at the prototype's origin with nothing drawn there has no place: it is where its polygons
+// are, and a place would pull its light away from them.
+bool has_place(const model::Light& lamp) {
+    return lamp.corona || lamp.polygons.empty() ||
+           std::abs(lamp.position.x) + std::abs(lamp.position.y) + std::abs(lamp.position.z) > 1;
+}
+
+} // namespace
+
+LightPose LightEdit::pose(std::span<const std::string> ids, std::span<const std::size_t> places) const {
+    const model::LightSetup& s = setup();
+    const std::vector<model::Light>& lamps = document_.lamps();
+    LightPose out;
+    std::vector<std::size_t> with(places.begin(), places.end());
+    for (const model::SetupLight& l : s.lights) {
+        if (std::find(ids.begin(), ids.end(), l.id) == ids.end()) {
+            continue;
+        }
+        if (const auto at = light_place(s, lamps, l)) {
+            out.lights.push_back({l, *at});
+            for (std::size_t k = 0; k < lamps.size(); ++k) {
+                if (std::find(l.legacy.begin(), l.legacy.end(), lamps[k].id) != l.legacy.end()) {
+                    with.push_back(k);
+                }
+            }
+        }
+    }
+    for (const model::Beacon& b : s.beacons) {
+        if (std::find(ids.begin(), ids.end(), b.id) != ids.end()) {
+            out.beacons.push_back(b);
+        }
+    }
+    std::sort(with.begin(), with.end());
+    with.erase(std::unique(with.begin(), with.end()), with.end());
+    for (const std::size_t k : with) {
+        if (k < lamps.size()) {
+            out.lamps.emplace_back(k, lamps[k]);
+        }
+    }
+    return out;
+}
+
+bool LightEdit::transform(const LightPose& from, const LightMotion& motion, bool origin_only,
+                          std::string_view label, std::uint64_t gesture) {
+    const model::LightSetup& s = setup();
+    const std::vector<model::Light>& lamps = document_.lamps();
+    std::vector<LightChange> changes;
+    for (const LightPose::Placed& was : from.lights) {
+        const auto at = std::find_if(s.lights.begin(), s.lights.end(),
+                                     [&](const model::SetupLight& l) { return l.id == was.light.id; });
+        if (at == s.lights.end()) {
+            continue;
+        }
+        model::SetupLight next = was.light;
+        const Vec3 to = rounded(motion.point(was.place));
+        const bool follows = !next.position; // it is where its lamp is
+        if (origin_only ? !(to == rounded(was.place)) : !follows) {
+            next.position = to;
+        }
+        if (!origin_only) {
+            transform_shapes(next, motion.point);
+        }
+        if (motion.direction && next.direction) {
+            next.direction = motion.direction(*next.direction);
+        }
+        changes.push_back(changed(*at, std::move(next), static_cast<std::size_t>(at - s.lights.begin())));
+    }
+    for (const model::Beacon& was : from.beacons) {
+        const auto at =
+            std::find_if(s.beacons.begin(), s.beacons.end(), [&](const model::Beacon& b) { return b.id == was.id; });
+        if (at == s.beacons.end()) {
+            continue;
+        }
+        model::Beacon next = was;
+        next.position = rounded(motion.point(was.position));
+        if (motion.heading != 0) { // its angles are from the front
+            next.start += motion.heading;
+            if (next.angle) {
+                *next.angle += motion.heading;
+            }
+            if (next.sweep) {
+                (*next.sweep)[0] += motion.heading;
+                (*next.sweep)[1] += motion.heading;
+            }
+        }
+        changes.push_back(changed(*at, std::move(next), static_cast<std::size_t>(at - s.beacons.begin())));
+    }
+    for (const auto& [k, was] : from.lamps) {
+        if (k >= lamps.size() || lamps[k].id != was.id) {
+            continue;
+        }
+        const bool of_light = std::any_of(from.lights.begin(), from.lights.end(), [&](const LightPose::Placed& l) {
+            return std::find(l.light.legacy.begin(), l.light.legacy.end(), was.id) != l.light.legacy.end();
+        });
+        if (origin_only && of_light) {
+            continue;
+        }
+        model::Light next = was;
+        if (has_place(was)) {
+            next.position = rounded(motion.point(was.position));
+        }
+        if (!origin_only) {
+            transform_shapes(next, motion.point);
+        }
+        changes.push_back(changed(lamps[k], std::move(next), k));
+    }
+    return push(std::move(changes), std::string(label), gesture, true);
+}
+
+bool same_rgb(model::Color8 a, model::Color8 b) {
+    return a.r == b.r && a.g == b.g && a.b == b.b;
+}
+
+void set_light_color(model::SetupLight& light, std::optional<model::Color8> color) {
+    if (light.color && color) {
+        const model::Color8 old = *light.color, now = *color;
+        const auto follow = [&](model::Color8& c) {
+            if (same_rgb(c, old)) {
+                c = {now.r, now.g, now.b, c.a};
+            }
+        };
+        for (model::LitPolygon& p : light.polygons) {
+            follow(p.color);
+        }
+        if (light.glow) {
+            follow(light.glow->color);
+        }
+    }
+    light.color = color;
+}
+
 // --- Moved lamps -------------------------------------------------------------------------------
 
 bool LightEdit::set_move(std::uint32_t legacy, std::optional<std::uint32_t> index, Vec3 position,
@@ -588,19 +801,27 @@ bool LightEdit::remove_light(std::size_t i) {
     return push(std::move(changes), "Remove light " + id);
 }
 
-std::optional<std::size_t> LightEdit::mirror_light(std::size_t i, Vec3 position) {
+std::optional<std::size_t> LightEdit::mirror_light(std::size_t i, Vec3 position,
+                                                   std::span<const model::Light> legacy) {
     const model::LightSetup& s = setup();
     if (i >= s.lights.size() || s.lights.size() >= model::kMaxSetupLights) {
         return std::nullopt;
     }
     const std::string from = s.lights[i].id;
     model::SetupLight copy = s.lights[i];
+    if (!legacy.empty() && !copy.legacy.empty()) { // it looks like the lamps it no longer stands for
+        const std::vector<std::string> one{from};
+        if (LightClip looks = this->copy(one, legacy); !looks.lights.empty()) {
+            copy = std::move(looks.lights.front());
+        }
+    }
     copy.legacy.clear(); // the lamps stay where they are: the other side gets a light of its own
     copy.position = Vec3{position.x, -position.y, position.z};
     for (model::LitPolygon& polygon : copy.polygons) {
         for (Vec3& v : polygon.points) {
             v.y = -v.y;
         }
+        std::reverse(polygon.points.begin(), polygon.points.end()); // it still faces out
     }
     if (copy.glow) {
         // Left and right corners change places too, so that the texture is not turned over.
@@ -745,6 +966,158 @@ bool LightEdit::set_pattern(std::size_t i, model::StepPattern pattern, std::uint
     return push(std::move(changes), "Change pattern " + pattern.id, gesture);
 }
 
+const char* pattern_preset_name(PatternPreset preset) {
+    constexpr const char* kNames[] = {"Blank", "Flash", "Left / right", "Double flash", "Triple flash", "Chase"};
+    static_assert(std::size(kNames) == kPatternPresetCount);
+    return kNames[static_cast<std::size_t>(preset)];
+}
+
+std::optional<std::size_t> LightEdit::make_pattern(PatternPreset preset, std::span<const std::string> ids,
+                                                   std::string_view group) {
+    struct Placed {
+        std::string id;
+        float side;
+    };
+    std::vector<Placed> lights;
+    for (const std::string& id : ids) {
+        for (const model::SetupLight& l : setup().lights) {
+            if (l.id == id) {
+                const auto at = light_place(setup(), document_.lamps(), l);
+                lights.push_back({id, at ? at->y : 0});
+            }
+        }
+    }
+    std::stable_sort(lights.begin(), lights.end(), [](const Placed& a, const Placed& b) { return a.side > b.side; });
+    std::vector<std::string> all, left, right;
+    for (const Placed& l : lights) {
+        all.push_back(l.id);
+        (l.side >= 0 ? left : right).push_back(l.id);
+    }
+    if (left.empty() || right.empty()) { // no sides to them: every other one
+        left.clear();
+        right.clear();
+        for (std::size_t i = 0; i < all.size(); ++i) {
+            (i % 2 == 0 ? left : right).push_back(all[i]);
+        }
+    }
+    struct Shape {
+        const char* id;
+        std::uint32_t steps;
+        float bpm;
+        std::uint64_t left, right;
+    };
+    constexpr Shape kShapes[] = {{"pattern", 8, 600, 0, 0},
+                                 {"flash", 4, 480, 0b0011, 0b0011},
+                                 {"left_right", 8, 960, 0b00001111, 0b11110000},
+                                 {"double_flash", 8, 600, 0b00000101, 0b01010000},
+                                 {"triple_flash", 12, 900, 0b000000010101, 0b010101000000},
+                                 {"chase", 8, 600, 0, 0}};
+    const Shape& shape = kShapes[static_cast<std::size_t>(preset)];
+    model::StepPattern next;
+    next.steps = shape.steps;
+    next.bpm = shape.bpm;
+    if (preset == PatternPreset::Blank || preset == PatternPreset::Chase) {
+        const bool chase = preset == PatternPreset::Chase;
+        const std::size_t rows = std::min(all.size(), model::kMaxPatternRows);
+        if (chase) {
+            next.steps = std::clamp(static_cast<std::uint32_t>(rows), 2u, model::kMaxPatternSteps);
+        }
+        for (std::size_t r = 0; r < rows; ++r) {
+            next.rows.push_back({{all[r]}, model::WigWag::None, chase ? std::uint64_t{1} << r : 0});
+        }
+    } else if (shape.left == shape.right) {
+        if (!all.empty()) {
+            next.rows.push_back({all, model::WigWag::None, shape.left});
+        }
+    } else {
+        if (!left.empty()) {
+            next.rows.push_back({left, model::WigWag::None, shape.left});
+        }
+        if (!right.empty()) {
+            next.rows.push_back({right, model::WigWag::None, shape.right});
+        }
+    }
+    next.id = unique_pattern_id(shape.id);
+    history_.seal();
+    history_.begin(std::string("New pattern: ") + pattern_preset_name(preset));
+    const auto at = add_pattern(next.steps, next.bpm);
+    if (!at) {
+        history_.abort();
+        return std::nullopt;
+    }
+    set_pattern(*at, next);
+    if (!group.empty()) {
+        std::optional<std::size_t> in;
+        for (std::size_t g = 0; g < setup().groups.size(); ++g) {
+            if (setup().groups[g].name == group) {
+                in = g;
+            }
+        }
+        in = in ? in : add_group(group);
+        if (in) {
+            model::LightGroupDef def = setup().groups[*in];
+            def.patterns.push_back(next.id);
+            set_group(*in, std::move(def));
+        }
+    }
+    history_.end();
+    return at;
+}
+
+std::optional<std::size_t> LightEdit::duplicate_pattern(std::size_t i) {
+    const std::size_t at = setup().patterns.size();
+    if (i >= at || at >= model::kMaxSetupPatterns) {
+        return std::nullopt;
+    }
+    model::StepPattern copy = setup().patterns[i];
+    copy.id = unique_pattern_id(copy.id);
+    push({added(std::move(copy), at)}, "Duplicate pattern " + setup().patterns[i].id);
+    return at;
+}
+
+std::optional<std::size_t> LightEdit::change_row(std::size_t pattern, std::size_t row, RowChange change) {
+    if (pattern >= setup().patterns.size() || row >= setup().patterns[pattern].rows.size()) {
+        return std::nullopt;
+    }
+    model::StepPattern next = setup().patterns[pattern];
+    const std::uint64_t mask = mask_of(next.steps);
+    std::uint64_t& on = next.rows[row].on;
+    const auto at = static_cast<std::ptrdiff_t>(row);
+    std::size_t to = row;
+    switch (change) {
+    case RowChange::Invert:
+        on = ~on & mask;
+        break;
+    case RowChange::Earlier:
+        on = ((on >> 1) | ((on & 1) << (next.steps - 1))) & mask;
+        break;
+    case RowChange::Later:
+        on = ((on << 1) | ((on >> (next.steps - 1)) & 1)) & mask;
+        break;
+    case RowChange::Fill:
+        on = mask;
+        break;
+    case RowChange::Clear:
+        on = 0;
+        break;
+    case RowChange::Duplicate: {
+        const model::PatternRow copy = next.rows[row];
+        next.rows.insert(next.rows.begin() + at + 1, copy);
+        to = row + 1;
+        break;
+    }
+    case RowChange::Up:
+    case RowChange::Down:
+        to = change == RowChange::Up ? row - 1 : row + 1; // before the first: past the end
+        if (to >= next.rows.size()) {
+            return std::nullopt;
+        }
+        std::swap(next.rows[row], next.rows[to]);
+        break;
+    }
+    return set_pattern(pattern, std::move(next)) ? std::optional(to) : std::nullopt;
+}
+
 bool LightEdit::remove_pattern(std::size_t i) {
     const model::LightSetup& s = setup();
     if (i >= s.patterns.size()) {
@@ -865,6 +1238,17 @@ std::optional<std::size_t> LightEdit::add_group(std::string_view name) {
     std::vector<LightChange> changes;
     add_named_groups(setup(), {unique}, changes);
     push(std::move(changes), "Add group " + unique);
+    return at;
+}
+
+std::optional<std::size_t> LightEdit::add_group(std::string_view name, std::span<const std::string> ids) {
+    history_.seal();
+    history_.begin("Add group " + std::string(name));
+    const auto at = add_group(name);
+    if (at && !ids.empty()) {
+        set_group_member(*at, ids, true);
+    }
+    history_.end();
     return at;
 }
 
@@ -1107,6 +1491,7 @@ LightClip LightEdit::copy(std::span<const std::string> ids, std::span<const mode
             own.corona = own.corona ? own.corona : lamp.corona;
             break;
         }
+        copy_surfaces(own, legacy); // or the copy would lose what the lamps show
         own.legacy.clear();
         clip.lights.push_back(std::move(own));
     }
@@ -1276,7 +1661,7 @@ std::vector<std::string> LightEdit::mirror(std::span<const std::string> ids,
                 continue;
             }
             if (const auto place = light_place(setup(), legacy, setup().lights[i])) {
-                if (const auto at = mirror_light(i, *place)) {
+                if (const auto at = mirror_light(i, *place, legacy)) {
                     made.push_back(setup().lights[*at].id);
                 }
             }

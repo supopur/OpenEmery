@@ -86,6 +86,10 @@ enum class Action {
     // Of the light editor.
     Mirror,
     Deselect,
+    EditShapes,
+    Extrude,
+    Subdivide,
+    Flatten,
     // Of the viewport.
     ViewFront,
     ViewBack,
@@ -212,6 +216,11 @@ inline constexpr KeyBinding kModernKeys[] = {
     {Action::ZoomOut, ImGuiKey_KeypadSubtract, "Zoom out"},
     {Action::Mirror, ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_D, "Mirror"},
     {Action::Deselect, ImGuiKey_Escape, "Deselect"},
+    // Blender's edit mode, for the polygons of a light. There E extrudes, L takes the whole polygon.
+    {Action::EditShapes, ImGuiKey_Tab, "Edit shapes"},
+    {Action::Extrude, 0, "Extrude"},
+    {Action::Subdivide, 0, "Subdivide"},
+    {Action::Flatten, 0, "Flatten"},
     {Action::NewPrototype, ImGuiMod_Ctrl | ImGuiKey_N, "New prototype..."},
     {Action::Palette, ImGuiKey_Space, "Search..."},
     {Action::ResetLayout, ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_R, "Reset layout"},

@@ -743,7 +743,7 @@ def lights(editor, root, flows, game):
     # Convert the vehicle's own lights to patterns, add a beacon on the model, paint a step, save.
     out = run(editor, root, "lights-edit", opening + [
         "click lights.patterns", "frames 5", "click lights.add_beacon", "click viewport 0.5 0.5",
-        "wait row.beacon.beacon", "click lights.add_pattern", "wait sequencer.add_row",
+        "wait row.beacon.beacon", "click lights.add_pattern", "wait pattern.blank", "click pattern.blank", "wait sequencer.add_row",
         "click lights.add", "click viewport 0.5 0.55", "wait row.light.light",
         "click sequencer.add_row", "wait row_for.light", "click row_for.light", "wait sequencer.grid",
         "drag sequencer.grid 60 0", "click tool.Environment", "wait environment.Night",
@@ -758,30 +758,41 @@ def lights(editor, root, flows, game):
     # The same keys on lights: two grabbed along X by a number, turned, duplicated, hidden.
     out = run(editor, root, "lights-transforms", opening + [
         "wait row.light.blue_9", "click row.light.blue_9", "add-click row.light.blue_10", "remember any",
-        "key g", "key x", "key 0", "key period", "key 2", "key enter", "offset 10 0 0",
+        "key g", "key x", "key 0", "key period", "key 2", "key enter", "offset 13 0 0",
         "key ctrl+z", "offset 0 0 0", "key s", "key 2", "key escape", "offset 0 0 0",
         "key r", "key z", "key 9", "key 0", "key enter", "offset 0 0 0", "key ctrl+z",
-        "key shift+d", "key z", "key 1", "key enter", "offset 0 0 50", "key ctrl+z", "click row.light.blue_9",
+        "key shift+d", "key z", "key 1", "key enter", "offset 0 0 65", "key ctrl+z", "click row.light.blue_9",
         "add-click row.light.blue_10", "offset 0 0 0",
     ], game, str(mod), vehicle)
     flows.check("Lights: G, R, S and Shift+D on the selected lights", out is not None)
 
-    # A taken over lamp: its corona moved, a polygon and a radiation quad of its own. A tall window,
+    # A taken over lamp: its corona moved, its glow opened in edit mode, a polygon of its own. A tall window,
     # so that the inspector shows the fields without scrolling.
     (root / "config" / "preferences.ini").write_text(
         "window_width = 1600\nwindow_height = 1800\nshow_history = false\n", encoding="utf-8")
     out = run(editor, root, "lights-shapes", opening + [
-        "wait row.light.blue_9", "click row.light.blue_9", "wait light.add_quad", "click light.add_quad",
-        "wait light.quad", "click row.light.blue_9", "wait light.add_polygon", "click light.add_polygon",
+        "wait row.light.blue_9", "click row.light.blue_9", "wait light.quad", "click light.quad",
+        "wait shapes.done", "key tab", "gone shapes.done", "wait light.add_polygon", "click light.add_polygon",
         "click viewport 0.5 0.5", "click viewport 0.53 0.5", "click viewport 0.52 0.54", "key enter",
-        "wait light.polygon.0", "click row.light.blue_9", "wait light.move_corona.0",
+        "wait light.polygon.0", "wait shapes.done", "click row.light.blue_9", "wait light.move_corona.0",
         "click light.move_corona.0", "wait lamp.position", "drag lamp.9 40 -40", "settled",
         "click menu.file", "click action.Save", "log saved nef.oeproto.toml",
     ], game, str(mod), vehicle)
     text = saved.read_text(encoding="utf-8") if saved.is_file() else ""
-    flows.check("Lights: move a lamp's corona, add a quad and a polygon, save them",
+    flows.check("Lights: move a lamp's corona, open its glow, add a polygon, save them",
                 out is not None and all(part in text for part in (
                     "[[lamp]]", "[[lights.light.polygon]]", "[lights.light.quad]")))
+
+    # Edit mode on that polygon: all of it grabbed, an edge extruded and taken back, a corner deleted.
+    out = run(editor, root, "lights-edit-mode", opening + [
+        "wait row.light.blue_9", "click row.light.blue_9", "wait light.edit_shapes", "key tab", "wait shapes.done",
+        "wait light.polygon.0", "click light.polygon.0", "wait corner.0.0", "remember any",
+        "key g", "key z", "key 1", "key enter", "offset 0 0 65", "key ctrl+z", "offset 0 0 0",
+        "click corner.0.0", "add-click corner.0.1", "wait shapes.extrude", "click shapes.extrude",
+        "wait corner.0.4", "key escape", "gone corner.0.4", "click shapes.subdivide", "wait corner.0.3",
+        "key ctrl+z", "gone corner.0.3", "key tab", "gone shapes.done", "wait light.id",
+    ], game, str(mod), vehicle)
+    flows.check("Lights: edit mode: grab, extrude and cancel, subdivide and undo, leave", out is not None)
 
     # Several at once: a range by Shift, deleted and brought back as one step; copy and paste;
     # one added with Ctrl and removed by its row's button.

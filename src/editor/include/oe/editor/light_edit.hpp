@@ -5,6 +5,7 @@
 //
 // Every change returns false (or no index) if it cannot be made or would change nothing.
 
+#include "oe/editor/light_shapes.hpp"
 #include "oe/editor/prototype_document.hpp"
 #include "oe/model/light.hpp"
 
@@ -24,7 +25,36 @@ struct LightClip {
     // keeps its place.
     std::vector<model::StepPattern> patterns;
     bool empty() const { return lights.empty() && beacons.empty(); }
+    // Copied in edit mode, for another light; the rest stays as it was.
+    std::vector<model::LitPolygon> polygons;
 };
+
+// Lights, beacons and lamps as they were when a move, turn or scaling of them began. The lamps a
+// light stands for belong to it.
+struct LightPose {
+    struct Placed {
+        model::SetupLight light;
+        Vec3 place; // where it is shown
+    };
+    std::vector<Placed> lights;
+    std::vector<model::Beacon> beacons;
+    std::vector<std::pair<std::size_t, model::Light>> lamps; // with their places in the list
+    bool empty() const { return lights.empty() && beacons.empty() && lamps.empty(); }
+};
+
+// What a transform does to a point and to a direction; `heading`: degrees about the vertical.
+struct LightMotion {
+    std::function<Vec3(Vec3)> point;
+    std::function<Vec3(Vec3)> direction; // empty: they stay
+    float heading = 0;
+};
+
+// What a new pattern starts as.
+enum class PatternPreset : std::uint8_t { Blank, Flash, Alternate, DoubleFlash, TripleFlash, Chase };
+inline constexpr std::size_t kPatternPresetCount = 6;
+const char* pattern_preset_name(PatternPreset preset);
+
+enum class RowChange : std::uint8_t { Invert, Earlier, Later, Fill, Clear, Duplicate, Up, Down };
 
 class LightEdit {
   public:
@@ -60,6 +90,24 @@ class LightEdit {
     // The polygons of the lamps it takes over are copied first, as its own replace them all.
     bool add_polygon(std::size_t i, model::LitPolygon polygon, std::span<const model::Light> legacy);
 
+    // What edit mode works on: a light's own polygons and glow, or where it has none those of the
+    // lamps it stands for; a lamp's are its own.
+    LightShapes light_shapes(std::size_t light) const;
+    LightShapes lamp_shapes(std::size_t lamp) const;
+    // Makes them the light's own. What is taken away from lamps for good goes from the lamps too, or
+    // it would show again.
+    bool set_light_shapes(std::size_t light, const LightShapes& shapes, std::string_view label,
+                          std::uint64_t gesture = 0);
+    bool set_lamp_shapes(std::size_t lamp, const LightShapes& shapes, std::string_view label,
+                         std::uint64_t gesture = 0);
+
+    // The start of a transform of these; then transform() from it, as often as the pointer moves.
+    // Polygons, glow and the lamps a light stands for go along; with `origin_only` just the place the
+    // light comes from.
+    LightPose pose(std::span<const std::string> ids, std::span<const std::size_t> lamps) const;
+    bool transform(const LightPose& from, const LightMotion& motion, bool origin_only, std::string_view label,
+                   std::uint64_t gesture = 0);
+
     // A legacy lamp's corona, and the light it casts, at `position`. `index`: which of the lamps of
     // that id, in prototype order; none: all of them.
     bool set_move(std::uint32_t legacy, std::optional<std::uint32_t> index, Vec3 position,
@@ -75,7 +123,8 @@ class LightEdit {
     bool remove_light(std::size_t i);
     // A copy on the other side of the vehicle, in the same groups and pattern rows. `position`: of
     // the original (a taken over lamp may have none of its own).
-    std::optional<std::size_t> mirror_light(std::size_t i, Vec3 position);
+    // `legacy`: the lamps whose polygons it takes along.
+    std::optional<std::size_t> mirror_light(std::size_t i, Vec3 position, std::span<const model::Light> legacy = {});
 
     bool set_beacon(std::size_t i, model::Beacon beacon, std::uint64_t gesture = 0);
     std::optional<std::size_t> add_beacon(model::Beacon beacon, std::string_view label = "Add beacon");
@@ -84,6 +133,15 @@ class LightEdit {
     std::optional<std::size_t> mirror_beacon(std::size_t i);
 
     std::optional<std::size_t> add_pattern(std::uint32_t steps = 8, float bpm = 600);
+    // A pattern that flashes these lights (beacons are passed over), played by `group`, which is made
+    // if it is missing ("": by none). Left (y > 0) and right take turns; lights that are all on one side
+    // by their order. One step.
+    std::optional<std::size_t> make_pattern(PatternPreset preset, std::span<const std::string> ids,
+                                            std::string_view group);
+    // A copy that no group plays yet, to be changed.
+    std::optional<std::size_t> duplicate_pattern(std::size_t i);
+    // Returns where the row is afterwards (the copy, for Duplicate).
+    std::optional<std::size_t> change_row(std::size_t pattern, std::size_t row, RowChange change);
     bool set_pattern(std::size_t i, model::StepPattern pattern, std::uint64_t gesture = 0);
     bool remove_pattern(std::size_t i);
     // Longer patterns gain dark steps, shorter ones lose their end.
@@ -100,6 +158,8 @@ class LightEdit {
     bool add_wigwag(std::size_t pattern, std::span<const model::Light> legacy, bool tail);
 
     std::optional<std::size_t> add_group(std::string_view name);
+    // With these lights and beacons in it, in one step.
+    std::optional<std::size_t> add_group(std::string_view name, std::span<const std::string> ids);
     bool set_group(std::size_t i, model::LightGroupDef group, std::uint64_t gesture = 0);
     bool remove_group(std::size_t i);
 
@@ -152,6 +212,10 @@ Vec3 lamp_place(const model::LightSetup& setup, std::span<const model::Light> la
 // Where a light is: its own position, else that of its first legacy lamp.
 std::optional<Vec3> light_place(const model::LightSetup& setup, std::span<const model::Light> lamps,
                                 const model::SetupLight& light);
+
+// The light's colour, carried to its polygons and glow that had the same one (their opacity stays).
+void set_light_color(model::SetupLight& light, std::optional<model::Color8> color);
+bool same_rgb(model::Color8 a, model::Color8 b);
 
 // The priority a group of this name gets (docs/presentation.md "Step 8 spec").
 int default_group_priority(std::string_view name);

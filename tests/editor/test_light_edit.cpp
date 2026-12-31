@@ -680,3 +680,167 @@ TEST_CASE("editor prototype: a variant without its base is an error, not an empt
     PrototypeDocument none;
     CHECK_FALSE(none.read(ByteView(reinterpret_cast<const std::uint8_t*>(text.data()), text.size())));
 }
+
+namespace {
+
+// A lamp of the prototype, with a polygon and a glow around it.
+model::Light lit_lamp(std::uint32_t id, float y) {
+    model::Light l = legacy_light(id, model::LightGroup::Blue, y);
+    model::LitPolygon p;
+    p.points = {{90, y, 140}, {110, y, 140}, {110, y, 160}};
+    p.color = {0, 0, 255, 120};
+    l.polygons = {p};
+    model::GroundGlow g;
+    g.corners = {Vec3{50, y, 2}, Vec3{150, y, 2}, Vec3{150, y + 100, 2}, Vec3{50, y + 100, 2}};
+    l.glow = g;
+    return l;
+}
+
+struct LampFixture : Fixture {
+    LampFixture() {
+        auto file = d.definition();
+        file.lamps = {lit_lamp(1, 40), lit_lamp(2, -40)};
+        d.assign(std::move(file));
+    }
+};
+
+editor::LightMotion moved_by(Vec3 by) {
+    editor::LightMotion m;
+    m.point = [by](Vec3 p) { return Vec3{p.x + by.x, p.y + by.y, p.z + by.z}; };
+    return m;
+}
+
+} // namespace
+
+TEST_CASE("editor lights: a moved light takes its polygons and glow along, in one step") {
+    Fixture f;
+    model::SetupLight l = f.at("a", 40);
+    l.polygons = lit_lamp(1, 40).polygons;
+    l.glow = lit_lamp(1, 40).glow;
+    REQUIRE(f.edit.add_light(l));
+    const std::string before = text_of(f.d);
+    const std::size_t steps = f.history.position();
+    const std::vector<std::string> ids{"a"};
+    const editor::LightPose pose = f.edit.pose(ids, {});
+    const std::uint64_t gesture = f.edit.new_gesture();
+    for (int i = 1; i <= 5; ++i) { // always from the start, not on top of the last frame
+        REQUIRE(f.edit.transform(pose, moved_by({0, 0, 2.0f * static_cast<float>(i)}), false, "Move", gesture));
+    }
+    const model::SetupLight& now = f.d.setup().lights[0];
+    CHECK(now.position == Vec3{100, 40, 160});
+    CHECK(now.polygons[0].points[0] == Vec3{90, 40, 150});
+    CHECK(now.glow->corners[0] == Vec3{50, 40, 12});
+    CHECK(f.history.position() == steps + 1);
+    REQUIRE(f.history.undo());
+    CHECK(text_of(f.d) == before);
+
+    REQUIRE(f.edit.transform(f.edit.pose(ids, {}), moved_by({5, 0, 0}), true, "Move origin"));
+    CHECK(f.d.setup().lights[0].position == Vec3{105, 40, 150});
+    CHECK(f.d.setup().lights[0].polygons == l.polygons);
+}
+
+TEST_CASE("editor lights: a light that stands for a lamp moves the lamp's shapes, and keeps them in copies") {
+    LampFixture f;
+    REQUIRE(f.edit.take_over(f.d.lamps()) == 2);
+    const std::vector<std::string> ids{f.d.setup().lights[0].id};
+    const auto before = f.edit.light_shapes(0);
+    REQUIRE(before.polygons.size() == 1);
+    REQUIRE(f.edit.transform(f.edit.pose(ids, {}), moved_by({10, 0, 0}), false, "Move"));
+    CHECK(f.edit.light_shapes(0).polygons[0].points[0].x == before.polygons[0].points[0].x + 10);
+    CHECK(f.edit.light_shapes(1).polygons[0].points[0].x == 90); // the other stays
+
+    const auto made = f.edit.mirror(ids, f.d.lamps());
+    REQUIRE(made.size() == 1);
+    const auto mirrored = f.edit.light_shapes(f.d.setup().lights.size() - 1);
+    REQUIRE(mirrored.polygons.size() == 1);
+    CHECK(mirrored.polygons[0].points[0].y == -40);
+    CHECK(mirrored.glow);
+    const auto clip = f.edit.copy(ids, f.d.lamps());
+    REQUIRE(clip.lights.size() == 1);
+    CHECK(clip.lights[0].polygons.size() == 1);
+    CHECK(clip.lights[0].glow);
+}
+
+TEST_CASE("editor lights: a lamp's polygons removed in edit mode do not come back") {
+    LampFixture f;
+    REQUIRE(f.edit.take_over(f.d.lamps()) == 2);
+    const std::string before = text_of(f.d);
+    editor::LightShapes shapes = f.edit.light_shapes(0);
+    shapes.polygons.clear();
+    REQUIRE(f.edit.set_light_shapes(0, shapes, "Delete"));
+    CHECK(f.edit.light_shapes(0).polygons.empty());
+    CHECK(f.edit.light_shapes(0).glow);
+    REQUIRE(f.history.undo());
+    CHECK(text_of(f.d) == before);
+    REQUIRE(f.edit.set_lamp_shapes(1, {}, "Delete"));
+    CHECK(f.d.lamps()[1].polygons.empty());
+    CHECK_FALSE(f.d.lamps()[1].glow);
+}
+
+TEST_CASE("editor lights: a new pattern takes the lights and plays in the group, in one step") {
+    for (std::size_t p = 0; p < editor::kPatternPresetCount; ++p) {
+        CAPTURE(p);
+        Fixture f;
+        REQUIRE(f.edit.add_light(f.at("right", -40)));
+        REQUIRE(f.edit.add_light(f.at("left", 40)));
+        const std::string before = text_of(f.d);
+        const std::vector<std::string> ids{"right", "left"};
+        const auto at = f.edit.make_pattern(static_cast<editor::PatternPreset>(p), ids, "stage1");
+        REQUIRE(at);
+        const model::StepPattern& made = f.d.setup().patterns[*at];
+        REQUIRE(f.d.setup().groups.size() == 1);
+        CHECK(f.d.setup().groups[0].patterns == std::vector<std::string>{made.id});
+        REQUIRE_FALSE(made.rows.empty());
+        CHECK(made.rows[0].lights[0] == "left"); // left before right
+        std::uint64_t on = 0;
+        for (const model::PatternRow& r : made.rows) {
+            on |= r.on;
+            CHECK((r.on >> made.steps) == 0);
+        }
+        CHECK((on != 0) == (p != 0)); // only the blank one is dark
+        check_round_trip(f.d);
+        REQUIRE(f.history.undo());
+        CHECK(text_of(f.d) == before);
+    }
+}
+
+TEST_CASE("editor lights: a group with lights, a pattern's copy and its rows changed") {
+    Fixture f;
+    f.build();
+    const std::vector<std::string> ids{"left", "roof"};
+    const auto g = f.edit.add_group("extra", ids);
+    REQUIRE(g);
+    CHECK(f.d.setup().groups[*g].lights == std::vector<std::string>{"left"});
+    CHECK(f.d.setup().beacons[0].groups.size() == 2);
+    REQUIRE(f.history.undo());
+    CHECK(f.d.setup().beacons[0].groups.size() == 1);
+
+    const auto copy = f.edit.duplicate_pattern(0);
+    REQUIRE(copy);
+    CHECK(f.d.setup().patterns[*copy].id != f.d.setup().patterns[0].id);
+    CHECK(f.d.setup().patterns[*copy].rows.size() == 2);
+    using editor::RowChange;
+    const auto on = [&](std::size_t r) { return f.d.setup().patterns[*copy].rows[r].on; };
+    REQUIRE(f.edit.change_row(*copy, 0, RowChange::Invert));
+    CHECK(on(0) == 2);
+    REQUIRE(f.edit.change_row(*copy, 0, RowChange::Later)); // round the end
+    CHECK(on(0) == 1);
+    REQUIRE(f.edit.change_row(*copy, 0, RowChange::Fill));
+    CHECK(on(0) == 3);
+    CHECK_FALSE(f.edit.change_row(*copy, 0, RowChange::Up));
+    CHECK(f.edit.change_row(*copy, 0, RowChange::Down) == std::optional<std::size_t>(1));
+    CHECK(f.edit.change_row(*copy, 1, RowChange::Duplicate) == std::optional<std::size_t>(2));
+    CHECK(f.d.setup().patterns[*copy].rows.size() == 3);
+    CHECK(f.d.setup().patterns[0].rows.size() == 2);
+}
+
+TEST_CASE("editor lights: a light's colour is carried to its shapes that had the same one") {
+    model::SetupLight l;
+    l.color = model::Color8{0, 0, 255, 255};
+    l.polygons.resize(2);
+    l.polygons[0].color = {0, 0, 255, 120};
+    l.polygons[1].color = {255, 255, 255, 200};
+    editor::set_light_color(l, model::Color8{255, 0, 0, 255});
+    CHECK(l.polygons[0].color == model::Color8{255, 0, 0, 120}); // the opacity stays
+    CHECK(l.polygons[1].color == model::Color8{255, 255, 255, 200});
+}

@@ -43,6 +43,10 @@ const char* file_of(Icon icon) {
     case Icon::Up: return "up_arrow";
     case Icon::Left: return "left_arrow";
     case Icon::Right: return "right_arrow";
+    case Icon::ShapeEdit: return "shape_edit";
+    case Icon::ShapeAdd: return "shape_add";
+    case Icon::Extrude: return "shape_extrude";
+    case Icon::Subdivide: return "shape_subdivide";
     }
     return "";
 }

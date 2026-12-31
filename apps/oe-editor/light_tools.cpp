@@ -11,11 +11,14 @@
 #include "oe/vfs/path.hpp"
 
 #include "imgui.h"
+#include "imgui_internal.h" // the owner of a key
 
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <iterator>
 #include <numbers>
+#include <utility>
 
 namespace oe::editor_app {
 namespace {
@@ -231,15 +234,6 @@ std::optional<Vec3> LightTools::light_position(const model::SetupLight& light) c
     return editor::light_place(setup(), lamps(), light);
 }
 
-std::optional<std::size_t> LightTools::shown_light() const {
-    if (selection_.size() > 1) {
-        return std::nullopt;
-    }
-    return picked_.kind == Kind::Light || picked_.kind == Kind::Polygon || picked_.kind == Kind::Quad
-               ? light_index(picked_.name)
-               : std::nullopt;
-}
-
 // --- Selection ---------------------------------------------------------------------------------
 
 bool LightTools::selected(const Pick& pick) const {
@@ -249,7 +243,7 @@ bool LightTools::selected(const Pick& pick) const {
 std::vector<std::size_t> LightTools::selected_lamps() const {
     std::vector<std::size_t> places;
     for (const Pick& p : selection_) {
-        if (p.kind == Kind::Lamp && p.at < lamps().size() && !taken(p.lamp)) {
+        if (p.kind == Kind::Lamp && p.at < lamps().size()) {
             places.push_back(p.at);
         }
     }
@@ -257,18 +251,26 @@ std::vector<std::size_t> LightTools::selected_lamps() const {
 }
 
 void LightTools::select_one(const Pick& pick) {
+    leave_shapes();
     picked_ = pick;
     anchor_ = pick;
     selection_.clear();
     if (pick.kind == Kind::Light || pick.kind == Kind::Beacon || pick.kind == Kind::Lamp) {
         selection_.push_back(pick);
-    } else if (pick.kind == Kind::Polygon || pick.kind == Kind::Quad) {
-        selection_.push_back({Kind::Light, pick.name});
     }
 }
 
 void LightTools::select(Kind kind, const std::string& name) {
     select_one({kind, name});
+    if (const auto p = kind == Kind::Pattern ? pattern_index(name) : std::nullopt) {
+        for (const model::PatternRow& r : setup().patterns[*p].rows) {
+            for (const std::string& id : r.lights) {
+                if (!selected({Kind::Light, id})) {
+                    selection_.push_back({Kind::Light, id});
+                }
+            }
+        }
+    }
     if (kind != Kind::Group) {
         return;
     }
@@ -364,6 +366,7 @@ void LightTools::select_ids(const std::vector<std::string>& ids) {
 }
 
 void LightTools::clear_selection() {
+    leave_shapes();
     selection_.clear();
     picked_ = {};
     anchor_ = {};
@@ -384,6 +387,13 @@ void LightTools::prune_selection() {
     if (gone) {
         picked_ = selection_.empty() ? Pick{} : selection_.back();
     }
+    if (editing()) {
+        if (!(shape_owner() == editing_)) { // removed, or something else was selected
+            leave_shapes();
+        } else {
+            editor::prune_points(shapes(), points_on_);
+        }
+    }
 }
 
 std::vector<std::string> LightTools::selected_ids() const {
@@ -400,6 +410,7 @@ std::vector<std::string> LightTools::selected_ids() const {
 void LightTools::copy_selected(editor::LightClip& clip) {
     editor::LightClip copied = edit_->copy(selected_ids(), lamps());
     if (!copied.empty()) {
+        copied.polygons = std::move(clip.polygons);
         clip = std::move(copied);
     }
 }
@@ -415,140 +426,138 @@ void LightTools::paste(const editor::LightClip& clip, const char* label, bool in
     }
 }
 
-namespace {
-
-template <class Points> Vec3 middle(const Points& points) {
-    Vec3 sum{};
-    for (const Vec3& v : points) {
-        sum = sum + v;
-    }
-    return points.size() == 0 ? sum : sum * (1.0f / static_cast<float>(points.size()));
-}
-
-// The point `point` of a shape, or all of it by its middle, to `position`.
-template <class Points> void move_points(Points& points, int point, Vec3 position) {
-    if (point >= 0 && static_cast<std::size_t>(point) < points.size()) {
-        points[static_cast<std::size_t>(point)] = position;
-        return;
-    }
-    const Vec3 by = position - middle(points);
-    for (Vec3& v : points) {
-        v = v + by;
-    }
-}
-
-} // namespace
-
 std::optional<Vec3> LightTools::pivot() const {
     if (vehicle_) {
         return part_pivot();
     }
-    // Several: the middle of the lights and beacons among them.
-    if (selection_.size() > 1) {
-        Vec3 sum{};
-        float n = 0;
-        for (const std::string& id : selected_ids()) {
-            std::optional<Vec3> place;
-            if (const auto i = light_index(id)) {
-                place = light_position(setup().lights[*i]);
-            } else if (const auto b = beacon_index(id)) {
-                place = setup().beacons[*b].position;
-            }
-            if (place) {
-                sum = sum + *place;
-                n += 1;
-            }
-        }
-        return n == 0 ? std::nullopt : std::optional<Vec3>(sum * (1 / n));
+    if (editing()) {
+        return editor::middle_of(shapes(), points_on_);
     }
-    const auto of_shape = [&](const auto& points) -> Vec3 {
-        return picked_.point >= 0 && static_cast<std::size_t>(picked_.point) < points.size()
-                   ? points[static_cast<std::size_t>(picked_.point)]
-                   : middle(points);
+    // The middle of what is selected.
+    Vec3 sum{};
+    float n = 0;
+    const auto add = [&](std::optional<Vec3> place) {
+        if (place) {
+            sum = sum + *place;
+            n += 1;
+        }
     };
-    if (picked_.kind == Kind::Light) {
-        if (const auto i = light_index(picked_.name)) {
-            return light_position(setup().lights[*i]);
+    for (const std::string& id : selected_ids()) {
+        if (const auto i = light_index(id)) {
+            add(light_position(setup().lights[*i]));
+        } else if (const auto b = beacon_index(id)) {
+            add(setup().beacons[*b].position);
         }
-    } else if (picked_.kind == Kind::Beacon) {
-        if (const auto i = beacon_index(picked_.name)) {
-            return setup().beacons[*i].position;
-        }
-    } else if (picked_.kind == Kind::Lamp && picked_.at < lamps().size()) {
-        return editor::lamp_place(setup(), lamps(), picked_.at);
-    } else if (const auto i = shown_light(); i && picked_.kind == Kind::Polygon) {
-        if (picked_.at < setup().lights[*i].polygons.size()) {
-            return of_shape(setup().lights[*i].polygons[picked_.at].points);
-        }
-    } else if (i && picked_.kind == Kind::Quad && setup().lights[*i].glow) {
-        return of_shape(setup().lights[*i].glow->corners);
     }
-    return std::nullopt;
+    for (const std::size_t at : selected_lamps()) {
+        add(editor::lamp_place(setup(), lamps(), at));
+    }
+    return n == 0 ? std::nullopt : std::optional<Vec3>(sum * (1 / n));
 }
 
-void LightTools::set_position(Vec3 position, std::uint64_t gesture) {
-    const auto round = [](float v) { return std::round(v * 10) / 10; };
-    position = {round(position.x), round(position.y), round(position.z)};
-    if (!drag_places_.empty()) { // several: each by as much as the middle moved
-        const Vec3 by = position - drag_start_;
-        const auto moved = [&](const std::string& id) {
-            for (const auto& [name, place] : drag_places_) {
-                if (name == id) {
-                    const Vec3 p = place + by;
-                    return std::optional<Vec3>(Vec3{round(p.x), round(p.y), round(p.z)});
-                }
-            }
-            return std::optional<Vec3>();
-        };
-        edit_->change(
-            selected_ids(),
-            [&](model::SetupLight& l) {
-                if (const auto p = moved(l.id)) {
-                    l.position = p;
-                }
-            },
-            [&](model::Beacon& b) {
-                if (const auto p = moved(b.id)) {
-                    b.position = *p;
-                }
-            },
-            "Move lights", gesture);
-    } else if (picked_.kind == Kind::Beacon) {
-        if (const auto i = beacon_index(picked_.name)) {
-            model::Beacon beacon = setup().beacons[*i];
-            beacon.position = position;
-            edit_->set_beacon(*i, std::move(beacon), gesture);
+// --- Transforms --------------------------------------------------------------------------------
+
+bool LightTools::begin_motion(std::uint64_t gesture) {
+    axes_ = motion_axes();
+    if (editing()) {
+        if (points_on_.empty()) {
+            return false;
         }
-    } else if (picked_.kind == Kind::Lamp && picked_.at < lamps().size()) {
-        const std::size_t at = picked_.at;
-        const Vec3 by = position - editor::lamp_place(setup(), lamps(), at);
-        edit_->change_lamps(
-            std::span(&at, 1),
-            [&](model::Light& lamp) {
-                lamp.position = lamp.position + by;
-                for (model::LitPolygon& polygon : lamp.polygons) {
-                    for (Vec3& v : polygon.points) {
-                        v = v + by;
-                    }
-                }
-                if (lamp.glow) {
-                    for (Vec3& v : lamp.glow->corners) {
-                        v = v + by;
-                    }
-                }
-            },
-            "Move lamp", gesture);
-    } else if (const auto i = shown_light()) {
-        model::SetupLight light = setup().lights[*i];
-        if (picked_.kind == Kind::Light) {
-            light.position = position;
-        } else if (picked_.kind == Kind::Polygon && picked_.at < light.polygons.size()) {
-            move_points(light.polygons[picked_.at].points, picked_.point, position);
-        } else if (picked_.kind == Kind::Quad && light.glow) {
-            move_points(light.glow->corners, picked_.point, position);
+        start_shapes_ = shapes();
+    } else {
+        pose_ = edit_->pose(selected_ids(), selected_lamps());
+        if (pose_.empty()) {
+            return false;
         }
-        edit_->set_light(*i, std::move(light), gesture);
     }
+    if (gesture == 0) {
+        history().seal();
+    }
+    modal_steps_ = history().position();
+    drag_gesture_ = gesture != 0 ? gesture : edit_->new_gesture();
+    return true;
+}
+
+void LightTools::apply_motion(const editor::Motion& m, Vec3 pivot, const char* label) {
+    const Mat3 turn = editor::rotation_about(m.axis, m.angle);
+    const auto point = [&](Vec3 p) {
+        if (m.none()) {
+            return p;
+        }
+        Vec3 d = p - pivot;
+        if (!(m.factors == Vec3{1, 1, 1})) { // along the axes it is held to
+            Vec3 out{};
+            const float factors[] = {m.factors.x, m.factors.y, m.factors.z};
+            for (int a = 0; a < 3; ++a) {
+                const Vec3 axis = editor::object_axis(axes_, a);
+                out = out + axis * (render::dot(d, axis) * factors[a]);
+            }
+            d = out;
+        }
+        if (m.angle != 0) {
+            d = editor::multiply(turn, d);
+        }
+        return pivot + d + m.move;
+    };
+    if (editing()) {
+        editor::LightShapes next = start_shapes_;
+        editor::move_points(next, points_on_, [&](Vec3 p) {
+            const Vec3 to = point(p);
+            const auto round = [](float v) { return std::round(v * 100) / 100; };
+            return m.none() ? to : Vec3{round(to.x), round(to.y), round(to.z)};
+        });
+        set_shapes(next, label, drag_gesture_);
+        return;
+    }
+    editor::LightMotion motion;
+    motion.point = point;
+    if (m.angle != 0) {
+        motion.direction = [turn](Vec3 d) { return editor::multiply(turn, d); };
+        if (std::abs(m.axis.z) > 0.99f) {
+            motion.heading = m.angle / kDegrees * (m.axis.z < 0 ? -1.0f : 1.0f);
+        }
+    }
+    edit_->transform(pose_, motion, origin_only_, label, drag_gesture_);
+}
+
+// From a field: what is selected, with its middle there.
+void LightTools::set_position(Vec3 position, std::uint64_t gesture) {
+    const auto at = pivot();
+    if (!at || drag_ || modal_ || !begin_motion(gesture)) {
+        return;
+    }
+    editor::Motion motion;
+    motion.move = position - *at;
+    apply_motion(motion, *at, editing() ? "Move corners" : "Move lights");
+}
+
+// The copies are selected; in their old place, or beside it.
+bool LightTools::duplicate_selected(bool in_place) {
+    const std::vector<std::size_t> from = selected_lamps();
+    if (!selected_ids().empty()) {
+        editor::LightClip copy;
+        copy_selected(copy);
+        paste(copy, "Duplicate lights", in_place);
+        return true;
+    }
+    if (from.empty()) {
+        return false;
+    }
+    const std::vector<std::size_t> made = edit_->duplicate_lamps(from);
+    if (made.empty()) {
+        return false;
+    }
+    if (!in_place) {
+        editor::LightMotion aside;
+        aside.point = [](Vec3 p) { return p - Vec3{model::kUnitsPerMetre / 2, 0, 0}; };
+        edit_->transform(edit_->pose({}, made), aside, false, "Duplicate lamps");
+    }
+    selection_.clear();
+    for (const std::size_t at : made) {
+        selection_.push_back(lamp_pick(at));
+    }
+    picked_ = anchor_ = selection_.back();
+    return true;
 }
 
 void LightTools::start_modal(editor::ModalKind kind, bool duplicate) {
@@ -567,58 +576,30 @@ void LightTools::start_modal(editor::ModalKind kind, bool duplicate) {
         }
         place_part_ = false;
     } else if (duplicate) {
-        editor::LightClip copy;
-        copy_selected(copy);
-        if (copy.empty()) {
+        history().seal();
+        history().begin("Duplicate");
+        if (!duplicate_selected(true)) {
+            history().end();
             return;
         }
-        history().seal();
-        history().begin("Duplicate lights");
-        paste(copy, "Duplicate lights", true);
     }
     const auto at = pivot();
-    const bool shape = picked_.kind == Kind::Polygon || picked_.kind == Kind::Quad;
-    const bool lamp = selected_ids().empty() && picked_.kind == Kind::Lamp && picked_.at < lamps().size();
-    if (!at || (lamp && kind != editor::ModalKind::Grab)) {
-        if (at) {
-            log_.add("a lamp can be moved; use it in patterns to turn or scale it");
-        }
+    if (!at || (!vehicle_ && !begin_motion())) {
         if (duplicate) {
             history().end();
         }
         return;
     }
-    modal_lights_.clear();
-    modal_beacons_.clear();
-    if (shape) {
-        if (const auto i = shown_light()) {
-            modal_lights_.emplace_back(setup().lights[*i], *at);
-        }
-    } else {
-        for (const std::string& id : selected_ids()) {
-            if (const auto i = light_index(id)) {
-                if (const auto p = light_position(setup().lights[*i])) {
-                    modal_lights_.emplace_back(setup().lights[*i], *p);
-                }
-            } else if (const auto b = beacon_index(id)) {
-                modal_beacons_.push_back(setup().beacons[*b]);
-            }
-        }
-    }
     duplicating_ = duplicate;
-    history().seal();
-    modal_steps_ = history().position();
-    drag_gesture_ = edit_->new_gesture();
-    drag_places_.clear();
-    const bool hovered = mouse_.x >= 0 && mouse_.y >= 0 && mouse_.x < size_.x && mouse_.y < size_.y;
-    Mat3 axes;
-    if (vehicle_ && part_local_) {
-        axes = transform_axes(assets::child_rotation(*selected_part()));
-    }
-    modal_.emplace(kind, *at, axes, vehicle_ || hovered ? mouse_ : Vec2{size_.x / 2, size_.y / 2});
     if (vehicle_) {
-        modal_->set_units_per_metre(model::kUnitsPerMetre);
+        history().seal();
+        modal_steps_ = history().position();
+        drag_gesture_ = edit_->new_gesture();
+        axes_ = part_local_ ? transform_axes(assets::child_rotation(*selected_part())) : Mat3{};
     }
+    const bool hovered = mouse_.x >= 0 && mouse_.y >= 0 && mouse_.x < size_.x && mouse_.y < size_.y;
+    modal_.emplace(kind, *at, axes_, vehicle_ || hovered ? mouse_ : Vec2{size_.x / 2, size_.y / 2});
+    modal_->set_units_per_metre(model::kUnitsPerMetre);
     motion_ = {};
 }
 
@@ -627,88 +608,11 @@ void LightTools::apply_modal(const editor::Motion& m) {
         preview_part(m);
         return;
     }
-    constexpr float kPi = 3.14159265f;
-    const Vec3 pivot = modal_->pivot();
-    const Mat3 turn = editor::rotation_about(m.axis, m.angle);
-    const auto point = [&](Vec3 p) {
-        if (m.none()) {
-            return p;
-        }
-        Vec3 d{(p.x - pivot.x) * m.factors.x, (p.y - pivot.y) * m.factors.y, (p.z - pivot.z) * m.factors.z};
-        d = editor::multiply(turn, d);
-        const auto round = [](float v) { return std::round(v * 10) / 10; };
-        return Vec3{round(pivot.x + d.x + m.move.x), round(pivot.y + d.y + m.move.y),
-                    round(pivot.z + d.z + m.move.z)};
-    };
-    if (picked_.kind == Kind::Polygon || picked_.kind == Kind::Quad) {
-        const auto i = shown_light();
-        if (!i || modal_lights_.empty()) {
-            return;
-        }
-        model::SetupLight light = modal_lights_.front().first;
-        const auto apply = [&](auto& points) {
-            for (std::size_t k = 0; k < points.size(); ++k) {
-                if (picked_.point < 0 || static_cast<std::size_t>(picked_.point) == k) {
-                    // A single point has nothing to turn about but itself: it only moves.
-                    points[k] = point(points[k]);
-                }
-            }
-        };
-        if (picked_.kind == Kind::Polygon && picked_.at < light.polygons.size()) {
-            apply(light.polygons[picked_.at].points);
-        } else if (picked_.kind == Kind::Quad && light.glow) {
-            apply(light.glow->corners);
-        }
-        edit_->set_light(*i, std::move(light), drag_gesture_);
-        return;
-    }
-    if (modal_lights_.empty() && modal_beacons_.empty()) { // a legacy lamp: a grab only
-        if (!m.none() || history().position() > modal_steps_) {
-            set_position(point(pivot), drag_gesture_);
-        }
-        return;
-    }
-    edit_->change(
-        selected_ids(),
-        [&](model::SetupLight& l) {
-            for (const auto& [was, place] : modal_lights_) {
-                if (was.id != l.id) {
-                    continue;
-                }
-                l = was;
-                if (const Vec3 to = point(place); !(to == place)) {
-                    l.position = to;
-                }
-                if (m.angle != 0 && l.direction) {
-                    l.direction = editor::multiply(turn, *l.direction);
-                }
-            }
-        },
-        [&](model::Beacon& b) {
-            for (const model::Beacon& was : modal_beacons_) {
-                if (was.id != b.id) {
-                    continue;
-                }
-                b = was;
-                b.position = point(was.position);
-                // Its angles are from the front, about the vertical.
-                if (m.angle != 0 && std::abs(m.axis.z) > 0.99f) {
-                    const float degrees = m.angle * 180 / kPi * (m.axis.z < 0 ? -1.0f : 1.0f);
-                    b.start += degrees;
-                    if (b.angle) {
-                        *b.angle += degrees;
-                    }
-                    if (b.sweep) {
-                        (*b.sweep)[0] += degrees;
-                        (*b.sweep)[1] += degrees;
-                    }
-                }
-            }
-        },
-        modal_->kind() == editor::ModalKind::Grab     ? "Move lights"
-        : modal_->kind() == editor::ModalKind::Rotate ? "Rotate lights"
-                                                      : "Scale lights",
-        drag_gesture_);
+    const bool corners = editing();
+    apply_motion(m, modal_->pivot(),
+                 modal_->kind() == editor::ModalKind::Grab     ? (corners ? "Move corners" : "Move lights")
+                 : modal_->kind() == editor::ModalKind::Rotate ? (corners ? "Rotate corners" : "Rotate lights")
+                                                               : (corners ? "Scale corners" : "Scale lights"));
 }
 
 void LightTools::end_modal(bool keep) {
@@ -719,62 +623,85 @@ void LightTools::end_modal(bool keep) {
         finish_part(keep);
         if (duplicating_) {
             history().end();
-            duplicating_ = false;
         }
+    } else if (duplicating_ && editing() && (!keep || motion_.none())) { // no double corners stay behind
+        history().abort();
+        points_on_ = points_before_;
     } else if (duplicating_) {
         if (!keep) {
             apply_modal({}); // the copies back where they were made
         }
         history().end();
-        duplicating_ = false;
     } else if (history().position() > modal_steps_ && (!keep || motion_.none())) {
         history().seal();
         if (history().undo()) {
             history().discard_redo();
         }
     }
+    duplicating_ = release_confirms_ = false;
     history().seal();
     modal_.reset();
-    modal_lights_.clear();
-    modal_beacons_.clear();
     prune_selection();
 }
 
 void LightTools::finish_polygon() {
-    const auto i = light_index(points_light_);
-    if (i && points_.size() >= 3) {
-        model::LitPolygon polygon;
-        polygon.points = points_;
-        polygon.color = setup().lights[*i].color.value_or(model::Color8{40, 90, 255, 255});
-        if (edit_->add_polygon(*i, std::move(polygon), lamps())) {
-            select_one({Kind::Polygon, points_light_, 0, setup().lights[*i].polygons.size() - 1});
-        } else {
-            log_.add("a light holds no more than 16 polygons");
-        }
-    } else if (!points_.empty()) {
-        log_.add("a polygon needs at least 3 points");
-    }
-    points_.clear();
+    const Pick owner = points_owner_;
+    std::vector<Vec3> points = std::exchange(points_, {});
     placing_ = Placing::None;
+    rect_from_.reset();
+    if (points.size() < 3) {
+        if (!points.empty()) {
+            log_.add("a polygon needs at least 3 points");
+        }
+        return;
+    }
+    if (!(shape_owner() == owner)) {
+        return; // it is gone
+    }
+    enter_shapes(owner);
+    editor::LightShapes next = shapes();
+    model::LitPolygon polygon;
+    if (!next.polygons.empty()) { // like the one before it
+        polygon = next.polygons.back();
+    }
+    const auto i = owner.kind == Kind::Light ? light_index(owner.name) : std::nullopt;
+    if (next.polygons.empty() || (i && setup().lights[*i].color)) {
+        const auto light = i ? setup().lights[*i].color : std::nullopt;
+        const std::uint8_t opacity = next.polygons.empty() ? std::uint8_t{255} : polygon.color.a;
+        polygon.color = light.value_or(model::Color8{40, 90, 255, 255});
+        polygon.color.a = opacity;
+    }
+    polygon.points = std::move(points);
+    const editor::ShapePoints made = editor::paste_polygons(next, {polygon});
+    if (made.empty()) {
+        log_.add("a light holds no more than 16 polygons");
+    } else if (set_shapes(next, "Add polygon")) {
+        points_on_ = made;
+    }
 }
 
-void LightTools::add_quad(std::size_t i) {
-    edit_->own_surfaces(i, lamps());
-    model::SetupLight light = setup().lights[i];
-    if (!light.glow) {
+void LightTools::add_glow(const Pick& owner) {
+    enter_shapes(owner);
+    if (!editing()) {
+        return;
+    }
+    editor::LightShapes next = shapes();
+    if (!next.glow) {
         // A square on the ground under the light, out to its side of the vehicle.
-        const Vec3 at = light_position(light).value_or(Vec3{});
+        const auto i = owner.kind == Kind::Light ? light_index(owner.name) : std::nullopt;
+        const Vec3 at = i ? light_position(setup().lights[*i]).value_or(Vec3{})
+                          : editor::lamp_place(setup(), lamps(), owner.at);
         constexpr float kHalf = 1.5f * model::kUnitsPerMetre, kUp = 2;
         const Vec3 c{at.x, at.y + (at.y < 0 ? -kHalf : kHalf), kUp};
         model::GroundGlow glow;
         glow.corners = {Vec3{c.x + kHalf, c.y + kHalf, kUp}, Vec3{c.x + kHalf, c.y - kHalf, kUp},
                         Vec3{c.x - kHalf, c.y - kHalf, kUp}, Vec3{c.x - kHalf, c.y + kHalf, kUp}};
         glow.texture = "circle.tga"; // the base game's soft spot
-        glow.color = light.color.value_or(model::Color8{40, 90, 255, 255});
-        light.glow = std::move(glow);
-        edit_->set_light(i, std::move(light));
+        glow.color = (i ? setup().lights[*i].color : std::nullopt).value_or(model::Color8{40, 90, 255, 255});
+        next.glow = std::move(glow);
+        set_shapes(next, "Add glow");
     }
-    select_one({Kind::Quad, setup().lights[i].id});
+    points_on_ = editor::points_of(shapes(), editor::kGlowShape);
 }
 
 // The group new things go into: the first previewed one, else the first, else stage3.
@@ -851,26 +778,6 @@ void LightTools::remove_picked() {
             edit_->remove_group(*i);
         }
         break;
-    case Kind::Polygon:
-    case Kind::Quad:
-        if (const auto i = shown_light()) {
-            model::SetupLight light = setup().lights[*i];
-            if (picked_.kind == Kind::Quad) {
-                light.glow.reset();
-            } else if (picked_.at < light.polygons.size()) {
-                auto& points = light.polygons[picked_.at].points;
-                // A corner of a polygon that stays one without it; else the polygon.
-                if (picked_.point >= 0 && static_cast<std::size_t>(picked_.point) < points.size() &&
-                    points.size() > 3) {
-                    points.erase(points.begin() + picked_.point);
-                } else {
-                    light.polygons.erase(light.polygons.begin() + static_cast<std::ptrdiff_t>(picked_.at));
-                }
-            }
-            edit_->set_light(*i, std::move(light));
-            select(Kind::Light, picked_.name);
-        }
-        return;
     default: {
         // Lights, beacons and lamps: one step.
         const std::vector<std::string> ids = selected_ids();
@@ -910,6 +817,83 @@ void LightTools::take_over_lamp(std::uint32_t id) {
                 return;
             }
         }
+    }
+}
+
+// --- Groups and patterns -----------------------------------------------------------------------
+
+std::vector<std::string> LightTools::pattern_lights() const {
+    std::vector<std::string> ids;
+    const auto add = [&](const std::string& id) {
+        if (light_index(id) && std::find(ids.begin(), ids.end(), id) == ids.end()) {
+            ids.push_back(id);
+        }
+    };
+    for (const std::string& id : selected_ids()) {
+        add(id);
+    }
+    if (!ids.empty() || !selected_lamps().empty()) {
+        return ids;
+    }
+    // None selected: those of the group it goes into, else all.
+    if (const auto g = group_index(new_pattern_group())) {
+        for (const std::string& id : setup().groups[*g].lights) {
+            add(id);
+        }
+    }
+    if (ids.empty()) {
+        std::for_each(setup().lights.begin(), setup().lights.end(), [&](const auto& l) { add(l.id); });
+    }
+    return ids;
+}
+
+std::string LightTools::new_pattern_group() const {
+    return pattern_group_.empty() ? free_group_name() : pattern_group_ == "-" ? std::string() : pattern_group_;
+}
+
+void LightTools::add_pattern(editor::PatternPreset preset) {
+    const std::string group = new_pattern_group();
+    std::vector<std::string> ids = pattern_lights();
+    history().seal();
+    history().begin("New pattern");
+    // Selected lamps become lights: only those can be in a pattern.
+    std::vector<std::uint32_t> numbers;
+    for (const std::size_t at : selected_lamps()) {
+        numbers.push_back(lamps()[at].id);
+    }
+    if (!numbers.empty()) {
+        const auto listed = [&](std::uint32_t id) {
+            return std::find(numbers.begin(), numbers.end(), id) != numbers.end();
+        };
+        std::vector<model::Light> these;
+        std::copy_if(lamps().begin(), lamps().end(), std::back_inserter(these),
+                     [&](const model::Light& l) { return listed(l.id); });
+        edit_->take_over(these);
+        for (const model::SetupLight& l : setup().lights) {
+            if (std::any_of(l.legacy.begin(), l.legacy.end(), listed) &&
+                std::find(ids.begin(), ids.end(), l.id) == ids.end()) {
+                ids.push_back(l.id);
+            }
+        }
+    }
+    const auto at = edit_->make_pattern(preset, ids, group);
+    history().end();
+    if (!at) {
+        log_.add("no room for another pattern");
+        return;
+    }
+    if (!group.empty() && std::find(groups_on_.begin(), groups_on_.end(), group) == groups_on_.end()) {
+        groups_on_.push_back(group);
+    }
+    shown_pattern_ = setup().patterns[*at].id;
+    select(Kind::Pattern, shown_pattern_);
+}
+
+void LightTools::add_group(const char* name) {
+    if (const auto at = edit_->add_group(name, selected_ids())) {
+        const std::string made = setup().groups[*at].name;
+        groups_on_.push_back(made);
+        select(Kind::Group, made);
     }
 }
 
@@ -1001,7 +985,11 @@ std::string LightTools::hint() const {
         return "Click: beacon · Right: stop";
     }
     if (placing_ == Placing::Polygon) {
-        return "Click corners · Enter: done";
+        return points_.empty() ? "Drag: rectangle · Click: corners" : "Click corners · Enter: done · Backspace: undo";
+    }
+    if (editing()) {
+        return "Edit mode · " + std::to_string(points_on_.size()) + "/" +
+               std::to_string(editor::all_points(shapes()).size()) + " corners · Tab: done";
     }
     return {};
 }
@@ -1022,9 +1010,15 @@ void LightTools::viewport(Vec2 from, Vec2 size) {
     }
     const editor::PickView view = view_.view(size);
     prune_selection();
+    if (!vehicle_ && !io.WantTextInput) { // Tab is edit mode's, not the way to the next field
+        ImGui::SetKeyOwner(ImGuiKey_Tab, ImGui::GetID("edit_mode"));
+    }
     const auto snapping = io.KeyCtrl ? editor::Snapping{5, 0.0872665f, 0.1f} : editor::Snapping{};
     if (modal_) {
-        const ModalInput input = modal_input(*modal_);
+        ModalInput input = modal_input(*modal_);
+        if (release_confirms_ && input == ModalInput::Running && !io.MouseDown[ImGuiMouseButton_Left]) {
+            input = ModalInput::Confirm;
+        }
         if (input == ModalInput::Cancel) {
             end_modal(false);
         } else {
@@ -1055,9 +1049,10 @@ void LightTools::viewport(Vec2 from, Vec2 size) {
     }
     if (!vehicle_) {
         context_menu();
+        shape_menu();
     }
     if (placing_ == Placing::Polygon && !io.WantTextInput) {
-        if (ImGui::IsKeyPressed(ImGuiKey_Enter)) {
+        if (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter)) {
             finish_polygon();
         }
     }
@@ -1074,7 +1069,7 @@ void LightTools::viewport(Vec2 from, Vec2 size) {
                 if (vehicle_) {
                     preview_part(movement);
                 } else {
-                    set_position(drag_start_ + movement.move, drag_gesture_);
+                    apply_motion(movement, drag_start_, editing() ? "Move corners" : "Move lights");
                 }
             }
         } else {
@@ -1082,7 +1077,6 @@ void LightTools::viewport(Vec2 from, Vec2 size) {
                 finish_part(true);
             }
             drag_.reset();
-            drag_places_.clear();
             history().seal();
         }
         return;
@@ -1093,20 +1087,16 @@ void LightTools::viewport(Vec2 from, Vec2 size) {
                 finish_polygon();
             }
             placing_ = Placing::None;
+        } else if (placing_ == Placing::Polygon) {
+            place_polygon(view, pressed && !io.KeyAlt, clicked);
         } else if (clicked) {
             if (const auto hit = view_.model_hit(mouse_, size)) {
                 // A little out of the surface, towards the camera; a beacon stands on it.
                 const editor::Ray ray = editor::view_ray(view, mouse_);
                 if (placing_ == Placing::Light) {
                     add_light_at(*hit - ray.direction * 2.0f);
-                } else if (placing_ == Placing::Beacon) {
-                    add_beacon_at(*hit + Vec3{0, 0, 8}, beacon_presets()[preset_].beacon);
                 } else {
-                    points_.push_back(*hit - ray.direction * 1.0f);
-                    if (points_.size() >= model::kMaxPolygonPoints) {
-                        finish_polygon();
-                    }
-                    return;
+                    add_beacon_at(*hit + Vec3{0, 0, 8}, beacon_presets()[preset_].beacon);
                 }
                 if (!io.KeyShift) {
                     placing_ = Placing::None;
@@ -1123,30 +1113,32 @@ void LightTools::viewport(Vec2 from, Vec2 size) {
         gizmo = part_gizmo(view, *at);
         if (hovered && !place_part_ && (!vehicle_ || handles_)) {
             hover_ = editor::pick_handle(view, gizmo, active_tool(), mouse_, 14 * ImGui::GetFontSize() / 16);
-        }
-    }
-    if (pressed && !io.KeyAlt && hover_ != editor::Handle::None) {
-        owns_left_ = true;
-        drag_.emplace(view, gizmo, active_tool(), hover_, mouse_);
-        drag_start_ = *at;
-        drag_places_.clear();
-        if (selection_.size() > 1) {
-            for (const std::string& id : selected_ids()) {
-                if (const auto i = light_index(id)) {
-                    if (const auto p = light_position(setup().lights[*i])) {
-                        drag_places_.emplace_back(id, *p);
-                    }
-                } else if (const auto b = beacon_index(id)) {
-                    drag_places_.emplace_back(id, setup().beacons[*b].position);
+            if (editing() && hover_ != editor::Handle::None) { // a corner is not hidden by the arrows over it
+                const auto hit = editor::pick_shape(view, shapes(), mouse_, 9 * ImGui::GetFontSize() / 16);
+                if (hit && hit->kind == editor::ShapeHit::Kind::Point) {
+                    hover_ = editor::Handle::None;
                 }
             }
         }
-        history().seal();
-        drag_gesture_ = edit_->new_gesture();
+    }
+    if (pressed && !io.KeyAlt && hover_ != editor::Handle::None) {
+        if (vehicle_) {
+            history().seal();
+            drag_gesture_ = edit_->new_gesture();
+        } else if (!begin_motion()) {
+            return;
+        }
+        owns_left_ = true;
+        drag_.emplace(view, gizmo, active_tool(), hover_, mouse_);
+        drag_start_ = *at;
         return;
     }
     if (vehicle_) {
         vehicle_viewport(from, size);
+        return;
+    }
+    if (editing()) {
+        shape_viewport(view, hovered, pressed && !io.KeyAlt && handles_, right_clicked && handles_);
         return;
     }
     // Every dot that can be picked, with where it is.
@@ -1165,7 +1157,7 @@ void LightTools::viewport(Vec2 from, Vec2 size) {
             each(b.position, Pick{Kind::Beacon, b.id});
         }
     };
-    const auto nearest = [&](bool shapes) {
+    const auto nearest = [&] {
         float best = 14 * ImGui::GetFontSize() / 16;
         std::optional<Pick> found;
         const auto try_dot = [&](Vec3 position, Pick pick) {
@@ -1177,33 +1169,31 @@ void LightTools::viewport(Vec2 from, Vec2 size) {
                 }
             }
         };
-        // The corners and middles of the selected light's own shapes come first: they are small.
-        if (const auto i = shown_light(); shapes && i) {
-            const model::SetupLight& l = setup().lights[*i];
-            for (std::size_t p = 0; p < l.polygons.size(); ++p) {
-                const auto& points = l.polygons[p].points;
-                for (std::size_t k = 0; k < points.size(); ++k) {
-                    try_dot(points[k], {Kind::Polygon, l.id, 0, p, static_cast<int>(k)});
-                }
-                try_dot(middle(points), {Kind::Polygon, l.id, 0, p, -1});
-            }
-            if (l.glow) {
-                for (std::size_t k = 0; k < 4; ++k) {
-                    try_dot(l.glow->corners[k], {Kind::Quad, l.id, 0, 0, static_cast<int>(k)});
-                }
-                try_dot(middle(l.glow->corners), {Kind::Quad, l.id});
-            }
-        }
         dots(try_dot);
         return found;
     };
 
     if (right_clicked && handles_) {
-        if (const auto found = nearest(false)) {
+        if (const auto found = nearest()) {
             if (!selected(*found)) {
                 select_one(*found);
             }
             ImGui::OpenPopup("light_menu");
+        }
+    }
+    // On the selected light's shapes: a click keeps it, a double click edits them.
+    const auto over_shapes = [&] {
+        const Pick owner = shape_owner();
+        return owner.kind != Kind::None &&
+               editor::pick_shape(view, shapes_of(owner), mouse_, 8 * ImGui::GetFontSize() / 16).has_value();
+    };
+    if (pressed && !io.KeyAlt && handles_ && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+        const auto found = nearest();
+        const Pick owner = shape_owner();
+        if (owner.kind != Kind::None && (found ? *found == owner : over_shapes())) {
+            owns_left_ = true;
+            enter_shapes(owner);
+            return;
         }
     }
     // A drag selects what its box holds; with Alt it turns the camera instead.
@@ -1234,13 +1224,9 @@ void LightTools::viewport(Vec2 from, Vec2 size) {
         anchor_ = picked_;
         return;
     }
-    if (const auto found = nearest(true)) {
-        if (found->kind == Kind::Polygon || found->kind == Kind::Quad) {
-            select_one(*found);
-        } else {
-            click(*found, toggle || range, false);
-        }
-    } else if (!toggle && !range) {
+    if (const auto found = nearest()) {
+        click(*found, toggle || range, false);
+    } else if (!toggle && !range && !over_shapes()) {
         clear_selection();
     }
 }
@@ -1264,60 +1250,12 @@ void LightTools::draw(ImDrawList& draw, Vec2 from, Vec2 size, double time) {
         }
     };
     if (handles_) {
-        const auto dot = [&](Vec3 at, ImU32 color, bool picked) {
-            if (const auto p = editor::project(view, at)) {
-                draw.AddCircleFilled(point(*p), r * 0.7f, picked ? kSelected : color);
-                draw.AddCircle(point(*p), r * 0.7f + 1, kEdge);
-            }
-        };
-        const auto outline = [&](const auto& points, ImU32 color, float width) {
-            for (std::size_t k = 0; k < points.size(); ++k) {
-                line(points[k], points[(k + 1) % points.size()], color, width);
-            }
-        };
-        // The selected light's polygons and quad; faint where they are still its lamps' own.
-        if (const auto i = shown_light()) {
-            const model::SetupLight& l = setup().lights[*i];
-            constexpr ImU32 kFaint = IM_COL32(200, 200, 200, 90), kShape = IM_COL32(240, 240, 240, 210);
-            for (const model::Light& lamp : lamps()) {
-                if (std::find(l.legacy.begin(), l.legacy.end(), lamp.id) == l.legacy.end()) {
-                    continue;
-                }
-                for (const model::LitPolygon& polygon : lamp.polygons) {
-                    if (l.polygons.empty()) {
-                        outline(polygon.points, kFaint, 1.0f);
-                    }
-                }
-                if (lamp.glow && !l.glow) {
-                    outline(lamp.glow->corners, kFaint, 1.0f);
-                }
-            }
-            const auto shape = [&](const auto& points, Kind kind, std::size_t at) {
-                const bool picked = picked_.kind == kind && picked_.at == at;
-                outline(points, picked ? kSelected : kShape, picked ? 2.0f : 1.0f);
-                for (std::size_t k = 0; k < points.size(); ++k) {
-                    dot(points[k], kShape, picked && picked_.point == static_cast<int>(k));
-                }
-                dot(middle(points), color_of(l.color), picked && picked_.point < 0);
-            };
-            for (std::size_t p = 0; p < l.polygons.size(); ++p) {
-                shape(l.polygons[p].points, Kind::Polygon, p);
-            }
-            if (l.glow) {
-                shape(l.glow->corners, Kind::Quad, 0);
-            }
-        }
-        for (std::size_t i = 0; i < points_.size(); ++i) {
-            if (i > 0) {
-                line(points_[i - 1], points_[i], kSelected, 2.0f);
-            }
-            dot(points_[i], kSelected, true);
-        }
+        draw_shapes(draw, from, view);
         for (std::size_t i = 0; i < lamps().size(); ++i) {
             const bool picked = selected(lamp_pick(i));
             const auto p = editor::project(view, editor::lamp_place(setup(), lamps(), i));
             // A lamp a light has taken over is shown only while it is the one being moved.
-            if (p && (picked || (!taken(lamps()[i].id) ))) {
+            if (p && (picked || (!editing() && !taken(lamps()[i].id)))) {
                 draw.AddCircle(point(*p), r, picked ? kSelected : IM_COL32(200, 200, 200, 170), 0,
                                picked ? 2.5f : 1.0f);
                 ui_mark_at("lamp." + std::to_string(lamps()[i].id), from.x + p->x, from.y + p->y);
@@ -1330,6 +1268,10 @@ void LightTools::draw(ImDrawList& draw, Vec2 from, Vec2 size, double time) {
                 continue;
             }
             const bool picked = selected({Kind::Light, l.id});
+            if (editing() && !picked) {
+                draw.AddCircleFilled(point(*p), r * 0.6f, color_of(l.color, 90)); // not to be clicked now
+                continue;
+            }
             draw.AddCircleFilled(point(*p), r, color_of(l.color));
             draw.AddCircle(point(*p), r + 1, picked ? kSelected : kEdge, 0, picked ? 2.5f : 1.0f);
             if (l.direction) {
@@ -1343,7 +1285,7 @@ void LightTools::draw(ImDrawList& draw, Vec2 from, Vec2 size, double time) {
         }
         for (const model::Beacon& b : setup().beacons) {
             const auto p = editor::project(view, b.position);
-            if (!p) {
+            if (!p || editing()) {
                 continue;
             }
             const bool picked = selected({Kind::Beacon, b.id});
@@ -1402,13 +1344,24 @@ bool LightTools::can(Action action) const {
                                    action == Action::ModalGrab || action == Action::ModalRotate ||
                                    action == Action::ModalScale);
     }
+    if (editing()) {
+        return can_shape(action);
+    }
     switch (action) {
+    case Action::EditShapes:
+        return shape_owner().kind != Kind::None;
+    case Action::Extrude:
+    case Action::Subdivide:
+    case Action::Flatten:
+    case Action::DropToSurface:
+        return false;
     case Action::Delete:
         return picked_.kind != Kind::None;
-    case Action::Cut:
-    case Action::Copy:
     case Action::Duplicate:
     case Action::DuplicateGrab:
+        return !selected_ids().empty() || !selected_lamps().empty();
+    case Action::Cut:
+    case Action::Copy:
     case Action::Mirror:
         return !selected_ids().empty();
     case Action::ModalGrab:
@@ -1452,7 +1405,21 @@ bool LightTools::run(Action action) {
         }
     }
     prune_selection();
+    if (editing() && placing_ == Placing::None && shape_action(action)) {
+        return true;
+    }
+    if (!vehicle_ && action != Action::LocalSpace) {
+        bool unused = false;
+        if (transform_action(action, light_tool_, unused)) {
+            return true;
+        }
+    }
     switch (action) {
+    case Action::EditShapes:
+        if (const Pick owner = shape_owner(); !vehicle_ && placing_ == Placing::None && owner.kind != Kind::None) {
+            enter_shapes(owner);
+        }
+        return true;
     case Action::ModalGrab:
         start_modal(editor::ModalKind::Grab, false);
         return true;
@@ -1499,9 +1466,10 @@ bool LightTools::run(Action action) {
         paste(*clip_, "Paste lights");
         return true;
     case Action::Duplicate: {
-        editor::LightClip copy;
-        copy_selected(copy);
-        paste(copy, "Duplicate lights");
+        history().seal();
+        history().begin("Duplicate");
+        duplicate_selected(false);
+        history().end();
         return true;
     }
     case Action::Mirror:
@@ -1514,6 +1482,7 @@ bool LightTools::run(Action action) {
         if (placing_ != Placing::None) {
             placing_ = Placing::None;
             points_.clear();
+            rect_from_.reset();
         } else {
             clear_selection();
         }

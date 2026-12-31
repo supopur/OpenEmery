@@ -721,10 +721,10 @@ version. The version tracks changes within one library.
 
 | Panel | What it does |
 |---|---|
-| Outliner | **Patterns** (makes patterns from the blue and special lamps), a search box; collapsing sections Groups, Lights, Beacons (with presets), Patterns and Lamps (the prototype's lamps no light has taken over; double-click: use it in patterns). **Add** on a section's header (a light or beacon: then click on the model); **x** on a row removes it, a right click gives Duplicate, Mirror, Copy, Paste, Delete |
-| Inspector | the selected light (position, colour, range, intensity, shape, direction, cone, LED or halogen, flash, corona, groups), lamp (switch group, schedule, position, flash, corona size, Delete, Duplicate, Use in patterns), beacon (colour, speed, beams, cone, range, shape, sweep, freeze angle, corona, groups, lamps it hides), pattern or group (name, priority, blue light switch, members); with nothing selected: sync, the blue light switch, what keeps lights dark, and the prototype's **Properties** as a tree (every property of the `.e4p`, editable; a variant marks each value `own` or `base`, with **Reset**) |
-| Sequencer | the step grid of a pattern: steps a minute, step count, rows of lights painted by dragging, **Head** and **Tail wig-wag**; the framed column is the step that is on now |
-| Viewport | a dot per lamp and light, a diamond with its beam per beacon; click to select, drag the arrows or press G to move (Ctrl: in steps of 5 units), right click a dot for its menu |
+| Outliner | **Patterns** (makes patterns from the blue and special lamps), a search box; collapsing sections Groups, Lights, Beacons (with presets), Patterns and Lamps (the prototype's lamps no light has taken over; double-click: use it in patterns). **Add** on a section's header (a light or beacon: then click on the model; a group or pattern: a menu, see below); **x** on a row removes it, a right click gives Edit shapes, Grab, Rotate, Add to group, New pattern, Duplicate, Mirror, Copy, Paste, Delete. A group's row says what is in it, a pattern's which groups play it |
+| Inspector | the selected light (position, colour, range, intensity, shape, direction, cone, LED or halogen, flash, corona, groups, polygons and glow), lamp (switch group, schedule, position, flash, corona size, polygons and glow, Delete, Duplicate, Use in patterns), beacon (colour, speed, beams, cone, range, shape, sweep, freeze angle, corona, groups, lamps it hides), pattern or group (name, priority, blue light switch, members); with nothing selected: sync, the blue light switch, what keeps lights dark, and the prototype's **Properties** as a tree (every property of the `.e4p`, editable; a variant marks each value `own` or `base`, with **Reset**) |
+| Sequencer | the step grid of a pattern: the groups that play it, steps a minute, step count, rows of lights painted by dragging, **Head** and **Tail wig-wag**; the framed column is the step that is on now |
+| Viewport | a dot per lamp and light, a diamond with its beam per beacon; click to select, drag the arrows or press G to move (Ctrl: in steps of 5 units), right click a dot for its menu, Tab for edit mode. The column on the left has Select, Move, Rotate, Scale, Edit shapes and Add polygon, in edit mode also Extrude and Subdivide |
 
 **Lamps are the prototype's own.** Delete (or Backspace) on a lamp removes it from the prototype;
 moving one moves its corona, lit polygons and glow together. Lamps with one number share a switch; a
@@ -742,11 +742,65 @@ the shared fields (colour, range, intensity, shape, cone, source, rise, fall, gr
 a value they all have, or "mixed"; an edit sets it on all of them, as one step. The clipboard also
 pastes into another vehicle opened later.
 
-**Coronas, lit polygons, radiation.** A lamp's corona, polygons and glow move with the lamp. A
-selected light shows its lit polygons and its radiation quad: click a corner to move it, the middle
-dot to move the whole shape. **Add polygon** takes clicks on the model (Enter or right click
-finishes, Backspace takes the last corner back, Esc cancels); **Add quad** puts a square on the
-ground. **Delete** removes the selected corner, polygon or quad.
+**Moving a light moves all of it**: its lit polygons, its glow and, where it stands for lamps, those
+lamps with their coronas, by the arrows, G, R, S and the Position field, one or several at once.
+**Origin only** above the picture moves just the place the light comes from; **Reset origin** in the
+Inspector puts that of a light that stands for a lamp back on the lamp. A light's colour is carried to
+its polygons and glow that had the same one; their opacity stays.
+
+### Edit mode
+
+**Tab**, a double click on the selected light or its shapes, **Edit shapes** or a click on a polygon in
+the Inspector opens the polygons and the glow of one light or lamp for editing, with Blender's keys.
+The other lights are dimmed and cannot be clicked meanwhile. A light that stands for a lamp shows the
+lamp's shapes and gets them as its own with the first change; those removed there do not come back.
+
+| Keys and pointer | What they do |
+|---|---|
+| click | selects a corner, an edge or, inside, the whole polygon; Shift or Ctrl adds and takes out |
+| drag from empty space | selects the corners in a box; Shift adds, Ctrl takes out |
+| drag a corner, an edge or a selected polygon | moves it at once, on the plane of its polygon (across the screen where that is seen from its edge); Esc takes it back. A corner under the pointer goes before the arrows |
+| double click | on an edge: a new corner; inside: the whole polygon |
+| A, Alt+A, L | all; none; the polygon under the pointer as well |
+| G, R, S | move, turn, scale about the middle of the corners; X, Y, Z, Shift and numbers as everywhere |
+| E | extrudes the selected corner or edge, on the plane of the polygon |
+| X, Delete, Backspace | deletes the corners; a polygon left with fewer than three goes |
+| Shift+D, Ctrl+D, Ctrl+Shift+D | duplicates and grabs; duplicates beside; mirrors to the other side of the vehicle, in the same light |
+| Ctrl+C, X, V | copies polygons, also into another light or vehicle |
+| Shift+S | puts the corners onto the model, as seen from here |
+| , (comma) | the world's axes or the polygon's own (X along it, Y up it, Z out of it) |
+| right click | the menu, also with **Subdivide** (a corner in the middle of each selected edge) and **Flatten** |
+| Tab; Esc | leaves; Esc first clears the selection |
+
+The Inspector shows the shapes, and for the selected corners their middle and how their polygons look
+(opacity, blend, texture), set on all of them at once. A shape has the light's colour unless
+**Own colour** is ticked.
+
+**Add polygon**: drag on the model for a rectangle on that surface, or click corner after corner (a
+click on the first one, Enter or a right click finishes, Backspace takes the last back, Esc cancels). The new one
+looks like the light's last polygon. **Add glow** puts a square on the ground beside the light. The
+glow always has four corners: it is moved and shaped, but not extruded or subdivided. A light holds
+up to 16 polygons of up to 16 corners.
+
+### Groups and patterns
+
+A **pattern** says how lights flash: rows of lights against steps. A **group** is a stage that is
+switched: it plays patterns and holds lights that are steady while it is on. A pattern that no group
+plays stays dark; the Sequencer shows "No group" in orange then.
+
+- **Add** in Groups, or **Add to group > New** in a light's menu, makes a group with the selected lights in it.
+- **Add** in Patterns, **New** in the Sequencer and **New pattern** in a light's menu open the same menu: the
+  group that will play it (made if it is missing; "None" is possible) and what it starts as.
+  **Blank** has a dark row per light, **Flash** flashes them together, **Left / right**, **Double flash** and
+  **Triple flash** let the left and right side take turns, **Chase** runs along them. It takes the
+  selected lights (lamps are put to use first), without a selection those of the group, else all. All
+  of it is one undo step.
+- In the Sequencer a click on a row's name selects its lights, **...** or a right click opens what can be
+  done with a row (invert, shift, fill, clear, duplicate, move, wig-wag, its lights), and **Add row** also takes
+  the selected lights as one row or a row each.
+- Clicking a group or pattern selects its lights.
+
+### Rules
 
 - A new light or beacon goes into a previewed group (`stage3` if there is none yet), so that it
   can be seen.
@@ -754,7 +808,7 @@ ground. **Delete** removes the selected corner, polygon or quad.
   duplicates beside, **Ctrl+Shift+D** mirrors to the other side; the Edit menu has them too. Undo
   and redo are the prototype document's own.
 - **G, R, S** work as on a map (below). Turning turns where a light points, and about the vertical
-  also a beacon's angles; a lamp can only be grabbed until it is used in patterns.
+  also a beacon's angles. Typed amounts are metres (65 units, as in the Prototype tab).
 - Renaming carries to everything that refers to the name; removing takes it out.
 - The blue light switch follows the highest stage as stages are added. With no group ticked it
   turns nothing on, and the file says so.
@@ -767,8 +821,7 @@ ground. **Delete** removes the selected corner, polygon or quad.
 - **Synced** runs patterns from the world clock, so all synced vehicles flash together.
 - A light's own **Flash** applies in a group that has no pattern row for it. **Full on** is full brightness
   above the cut-off.
-- **Position** of a light that stands for a lamp moves where the light comes from; the lamp's corona and
-  polygons stay. A beacon's speed is in turns a minute, negative is clockwise.
+- A beacon's speed is in turns a minute, negative is clockwise.
 
 **Properties and variants.** The tree under "Properties" is the `.e4p`'s own (Doors, Seats, Fire,
 Child nodes ...), a value per row (number, decimal or text), each change one undo step. For a
@@ -897,6 +950,7 @@ works while flying. The navigation and view keys are above.
 | Shift+F9 | the Map tab of Properties |
 | Enter; Backspace | close the shape being drawn; take its last point back |
 | Ctrl+Shift+D | light editor: mirror to the other side |
+| Tab | light editor: [edit mode](#edit-mode), which has keys of its own |
 | `[` `]` | previous, next object |
 | Q W E | select, move, rotate tool |
 | Comma; Shift+Tab; Shift+G; B | local or world axes; snap; grid; follow ground |
@@ -1049,7 +1103,7 @@ water, bloom, fog light, wet roads of the viewport); a `--hidden` or `--config-d
 | `apps/oe-editor/map_tools.{hpp,cpp}` | the tools on a map: selection, gizmos, placing, ruler, grid, what keys do |
 | `apps/oe-editor/map_view.{hpp,cpp}` | what the viewport shows (a model or a map): loading, following the document's changes, pick shapes, layers, lights, the lines and marks over the picture |
 | `apps/oe-editor/prototype_panels.cpp`, `vehicle_panels.cpp`, `src/editor/src/vehicle_edit.cpp` | Prototype forms, pickers, attachment transforms and structural edits |
-| `apps/oe-editor/light_tools.{hpp,cpp}`, `light_panels.cpp` | the prototype and light editor: the document, preview and handles; its lists, fields, property tree, sequencer and switches |
+| `apps/oe-editor/light_tools.{hpp,cpp}`, `light_shape_mode.cpp`, `light_panels.cpp`, `light_sequencer.cpp`, `light_widgets.hpp` | the prototype and light editor: the document, preview and handles; edit mode; its lists, fields, property tree and switches; the step sequencer |
 | `apps/oe-editor/widgets.{hpp,cpp}` | what every panel is laid out with: `prop` (label and value columns), `section`, `button_row`, `wide_button`, `dialog_footer`, `search_combo`, `tip`; use these rather than placing buttons by hand |
 | `apps/oe-editor/ui_script.{hpp,cpp}` | `--ui-script`; `tools/editor_ui_test.py` uses it |
 | `apps/oe-editor/workspace.{hpp,cpp}` | what is open: file system, project, index, thumbnails |
@@ -1084,6 +1138,7 @@ In `src/editor` (headers in `include/oe/editor/`):
 | `map_edit.hpp` | `MapEdit`: what the user does, as steps (gestures, clipboard, align, groups) |
 | `map_files.hpp` | a native map's folder: all-or-nothing save, read, the flat first map; the format is `codec/native/map.hpp` |
 | `rename_asset.hpp` | renaming a mod's file and the references in its native maps |
+| `light_shapes.hpp` | edit mode's operations on the corners of polygons and glow (extrude, subdivide, delete, mirror, flatten), and picking them |
 | `prototype_document.hpp`, `light_edit.hpp` | `PrototypeDocument` (a native prototype: tree, lamps and light setup, its one command and byte form, a variant's base) and `LightEdit`: the editor's operations on lamps, lights and properties |
 | `transform.hpp` | rotation, scale, snapping, align and distribute math |
 | `gizmo.hpp` | the gizmos' handles, picking them and what a drag means |

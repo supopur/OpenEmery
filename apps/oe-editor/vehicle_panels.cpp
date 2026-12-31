@@ -533,6 +533,8 @@ editor::Gizmo LightTools::part_gizmo(const editor::PickView& view, Vec3 point) c
         if (const auto* part = moving_part_ ? &*moving_part_ : selected_part()) {
             gizmo.axes = transform_axes(assets::child_rotation(*part));
         }
+    } else if (!vehicle_) {
+        gizmo.axes = motion_axes();
     }
     return gizmo;
 }
