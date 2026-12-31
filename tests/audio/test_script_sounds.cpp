@@ -97,6 +97,24 @@ TEST_CASE("script sounds: the six base helicopter rotor samples reach the positi
     }
 }
 
+TEST_CASE("script sounds: repositioned helpers pan without Doppler spikes") {
+    ScriptSoundState sound;
+    const float speed = EngineConfig{}.speed_of_sound;
+    const auto pitch = [&] { return doppler_factor(sound.position, sound.velocity, {}, speed); };
+    sound.follow({0, 2000, 0}, {0, 1950, 0}, 0.5f, 0.05f, true);
+    CHECK(pitch() > 1);
+    // A helper moves the same distance in a single jump every third tick.
+    Vec3 last{0, 2000, 0};
+    for (const float y : {2000.f, 2000.f, 1850.f, 1850.f, 1850.f, 1700.f}) {
+        sound.follow(last, {0, y, 0}, 0.5f, 0.05f, false);
+        CHECK(sound.position.y == (last.y + y) * 0.5f);
+        CHECK(pitch() == 1);
+        last.y = y;
+    }
+    sound.follow(last, {0, 1750, 0}, 0.5f, 0.05f, true);
+    CHECK(pitch() < 1);
+}
+
 TEST_CASE("script sounds: start, follow their position and stop with the list") {
     Sounds files;
     EngineConfig config;

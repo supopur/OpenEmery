@@ -70,6 +70,18 @@ MapPicture map_picture(const HudData& data, const UiImage* picture) {
     if (out.padded) {
         const UiRect shown = padded_world(data);
         const float scale = std::min(out.pixels.width() / shown.width(), out.pixels.height() / shown.height());
+        // Some legacy pictures mark the terrain with solid alpha. Require agreement
+        // with the aspect fit to within one DDS compression block on each side.
+        const auto& inset = picture->map_inset;
+        const float margin = (out.pixels.width() - shown.width() * scale) * 0.5f;
+        if (!inset.empty() && std::abs(inset.x0 - margin) <= 4 &&
+            std::abs(out.pixels.x1 - inset.x1 - margin) <= 4 &&
+            std::abs(inset.height() - shown.height() * scale) <= 4) {
+            const float units = shown.width() / inset.width();
+            out.world = {shown.x0 - inset.x0 * units, shown.y0,
+                         shown.x1 + (out.pixels.x1 - inset.x1) * units, shown.y1};
+            return out;
+        }
         const float x = (shown.x0 + shown.x1) * 0.5f, y = (shown.y0 + shown.y1) * 0.5f;
         const float w = out.pixels.width() / scale * 0.5f, h = out.pixels.height() / scale * 0.5f;
         out.world = {x - w, y - h, x + w, y + h};
@@ -90,9 +102,10 @@ void HudMinimap::place(const HudData& data, const UiImage* picture, float window
     if (picture && picture->width > 0 && picture->height > 0) {
         if (whole.padded) { // without the margins
             const UiRect map = padded_world(data);
-            const float per_unit = whole.pixels.width() / whole.world.width();
-            pixels = {pixels.x0 + (map.x0 - world_.x0) * per_unit, pixels.y0 + (world_.y1 - map.y1) * per_unit,
-                      pixels.x1 - (world_.x1 - map.x1) * per_unit, pixels.y1 - (map.y0 - world_.y0) * per_unit};
+            const float sx = whole.pixels.width() / whole.world.width();
+            const float sy = whole.pixels.height() / whole.world.height();
+            pixels = {pixels.x0 + (map.x0 - world_.x0) * sx, pixels.y0 + (world_.y1 - map.y1) * sy,
+                      pixels.x1 - (world_.x1 - map.x1) * sx, pixels.y1 - (map.y0 - world_.y0) * sy};
             world_ = map;
             shape = map.width() / map.height();
         } else if (picture->width != picture->height) {

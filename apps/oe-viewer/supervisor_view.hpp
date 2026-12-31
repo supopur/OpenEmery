@@ -63,7 +63,7 @@ class SupervisorView {
     void push(const std::string& name, float seconds);
     // Once per frame after the HUD's update: plays, places the window above the HUD's info bar and
     // handles the pointer. `time`: seconds of real time.
-    void frame(const ui::HudInput& input, const ui::Hud& hud, float width, float height, double time);
+    void frame(const ui::HudInput& input, const ui::Hud& hud, double time);
     void draw(render::UiDrawList& list, double time) const;
     bool captures_mouse() const { return window_ && window_->captures_mouse(); }
     // What plays, for the debug overlay and logs: the file, or "".

@@ -16,6 +16,7 @@ namespace {
 using model::FireType;
 
 constexpr float kPi = std::numbers::pi_v<float>;
+constexpr std::uint32_t kMaxLod = 5;
 constexpr float kGravity = -9.81f * 50; // world units (about 50 per metre) per second squared
 
 float bits(std::uint32_t u) {
@@ -528,12 +529,52 @@ void ParticleLibrary::add(const std::string& name, model::ParticleLayer layer, s
     }
     p.variation = {layer.spin_variation, layer.spin_end_variation, layer.speed_variation,
                    layer.random_angle ? 1.0f : 0.0f};
-    float size = 0;
-    for (const auto& m : p.motion) size = std::max(size, m.x);
-    // Drift counts for clouds that stay near the emitter; `length` of the spread box is generous.
-    const float reach = length(layer.center) + length(layer.radius) + size + distance * layer.lifetime;
-    effects[name].push_back({std::move(layer), index, tile, reach});
+    // Continuous emitters recycle their oldest particle. Even the coarsest LOD
+    // retains one particle, whose age may span a full birth interval at that LOD.
+    float age = layer.lifetime + layer.lifetime_variation;
+    if (layer.continuous) {
+        age = std::min(age, static_cast<float>(std::max(layer.limit, 1u << kMaxLod)) / layer.rate);
+    }
+    // The heading can rotate the spread and velocity around Z, but gravity stays
+    // in world space. Bound its sweep once, not by a sphere in every direction.
+    float size = 0, speed = 0;
+    for (unsigned i = 0; i < 16; ++i) {
+        size = std::max(size, p.motion[i].x + std::abs(p.motion[i].z));
+        speed = std::max(speed, std::abs(layer.speed.sample(static_cast<float>(i) / 15)));
+    }
+    const float travel = (speed + std::abs(layer.speed_variation)) * age;
+    const auto xy = [](Vec3 v) { return std::hypot(v.x, v.y); };
+    const float horizontal = xy(layer.radius) + travel * (xy(layer.direction) + xy(layer.spread));
+    const float vertical = std::abs(layer.radius.z) +
+                           travel * (std::abs(layer.direction.z) + std::abs(layer.spread.z));
+    const Vec3 drift = layer.gravity * (0.5f * age * age);
+    Aabb box{{std::min(0.0f, drift.x) - horizontal, std::min(0.0f, drift.y) - horizontal,
+              std::min(0.0f, drift.z) - vertical},
+             {std::max(0.0f, drift.x) + horizontal, std::max(0.0f, drift.y) + horizontal,
+              std::max(0.0f, drift.z) + vertical}};
+    if (layer.collision == 2 && box.min.z + layer.center.z < 0) {
+        // particles.vert reflects below-ground displacement at the emitter's height.
+        box.max.z = std::max(box.max.z, -0.3f * (box.min.z + layer.center.z) - layer.center.z);
+        box.min.z = -layer.center.z;
+    }
+    // At low detail the billboard can grow to twice its diameter.
+    effects[name].push_back({std::move(layer), index, tile, box, std::numbers::sqrt2_v<float> * size});
 }
+
+namespace {
+
+bool layer_visible(const Frustum& view, Vec3 origin, const ParticleLibrary::Layer& layer) {
+    const Vec3 lo = origin + layer.travel.min, hi = origin + layer.travel.max;
+    for (const auto& plane : view.planes) {
+        const Vec3 corner{plane.x > 0 ? hi.x : lo.x, plane.y > 0 ? hi.y : lo.y, plane.z > 0 ? hi.z : lo.z};
+        if (dot({plane.x, plane.y, plane.z}, corner) + plane.w < -layer.radius) {
+            return false;
+        }
+    }
+    return true;
+}
+
+} // namespace
 
 bool FireEffects::add_effect(const std::string& name, std::uint32_t seed, Vec3 position, float heading,
                              const FireView& view, std::uint32_t group, float age, Vec3 jet, float flow, Vec2 widths) {
@@ -549,9 +590,8 @@ bool FireEffects::add_effect(const std::string& name, std::uint32_t seed, Vec3 p
     const float span = length(jet);
     const bool stream = span > 1;
     const Vec3 mid = position + jet * 0.5f;
-    float reach = 1600;
-    for (const auto& layer : layers) reach = std::max(reach, layer.reach);
-    if (!sphere_visible(view.frustum, mid, reach + span * 0.5f)) return true;
+    // Hose jets follow the nozzle and target rather than the layer's gravity.
+    if (stream && !sphere_visible(view.frustum, mid, 1600 + span * 0.5f)) return true;
     const float distance = length(mid - view.eye);
     const float cs = std::cos(heading), sn = std::sin(heading);
     const auto rotate = [&](Vec3 v) { return Vec3{v.x * cs - v.y * sn, v.x * sn + v.y * cs, v.z}; };
@@ -562,6 +602,8 @@ bool FireEffects::add_effect(const std::string& name, std::uint32_t seed, Vec3 p
         const float variation = stream ? 0.0f : l.lifetime_variation;
         float elapsed = age - l.delay;
         if (elapsed < 0 || (settings_.quality == FireQuality::Low && (l.detail > 1 || l.haze))) continue;
+        const Vec3 origin = position + rotate(l.center);
+        if (!stream && !layer_visible(view.frustum, origin, layer)) continue;
         // Distribute the layer over the whole flight. A faster authored birth
         // rate would recycle the last droplet before it reached the target.
         const float rate = stream ? static_cast<float>(l.limit) / life : l.rate;
@@ -585,7 +627,7 @@ bool FireEffects::add_effect(const std::string& name, std::uint32_t seed, Vec3 p
         p.e.timing[1] = elapsed;
         p.e.timing[2] = 1.0f / rate;
         p.e.timing[3] = std::clamp(flow, 0.0f, 1.0f);
-        set4(p.e.origin, position + rotate(l.center), variation);
+        set4(p.e.origin, origin, variation);
         set4(p.e.velocity, l.direction, static_cast<float>(l.shape));
         set4(p.e.accel, l.gravity, l.prewarm || stream ? life + variation : elapsed);
         set4(p.e.light, cs, sn, static_cast<float>(layer.profile), static_cast<float>(layer.tile));
@@ -646,7 +688,7 @@ std::uint32_t FireEffects::lod_for(float size, float distance, const FireView& v
     if (pixels >= factor) {
         return 0;
     }
-    return std::min<std::uint32_t>(5, static_cast<std::uint32_t>(std::log2(factor / std::max(pixels, 1e-3f)) + 0.5f));
+    return std::min(kMaxLod, static_cast<std::uint32_t>(std::log2(factor / std::max(pixels, 1e-3f)) + 0.5f));
 }
 
 void FireEffects::add_vent(const model::FireEmitter& f, const FireView& view, std::uint32_t group) {

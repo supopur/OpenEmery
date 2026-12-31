@@ -372,6 +372,33 @@ std::optional<render::PartTrack> hinge_track(const model::PropertyNode& child, f
     return render::PartTrack{{}, {{pivot}, {render::affine(turn, hinge)}}, render::inverse_rigid(pivot)};
 }
 
+// Only a compact, single-piece fixture can have a candidate lens tip.
+// A flat top has multiple distinct highest vertices, not a peak.
+std::optional<Vec3> fixture_peak(const Prototype& prototype) {
+    if (prototype.movable || prototype.vehicle || prototype.native || prototype.lights.empty() ||
+        prototype.parts.size() != 1 || !prototype.parts.front().model) {
+        return std::nullopt;
+    }
+    const auto& part = prototype.parts.front();
+    const auto& bounds = part.model->render.bounds;
+    using render::operator-;
+    const Vec3 size = bounds.max - bounds.min;
+    if (std::max({size.x, size.y, size.z}) > render::kUnitsPerMetre) {
+        return std::nullopt;
+    }
+    std::optional<Vec3> tip;
+    for (const auto& v : part.model->render.vertices) {
+        const Vec3 p = v.position;
+        if (std::abs(p.z - bounds.max.z) > 0.01f) continue;
+        if (tip && (std::abs(tip->x - p.x) > 0.01f || std::abs(tip->y - p.y) > 0.01f)) {
+            return std::nullopt;
+        }
+        tip = p;
+    }
+    if (tip) return render::transform_point(part.transform, *tip);
+    return std::nullopt;
+}
+
 float door_swing_limit(std::span<const PrototypePart> parts) {
     constexpr float kCarDoor = 68; // degrees
     Vec3 low{1e30f, 1e30f, 1e30f}, high{-1e30f, -1e30f, -1e30f};
@@ -981,7 +1008,13 @@ std::shared_ptr<const MaterialImages> AssetLoader::load_material_images(const st
 }
 
 std::shared_ptr<const CpuTexture> AssetLoader::texture(const std::string& path) {
-    auto slot = textures_.slot(asset_key(path));
+    const auto key = asset_key(path);
+    // Several original emitters refer to the default sprite by its old directory.
+    if (key == "base:textures/particles/default.dds" && !vfs_.exists(path) &&
+        vfs_.exists("base:Emitters/default.dds")) {
+        return texture("base:Emitters/default.dds");
+    }
+    auto slot = textures_.slot(key);
     return slot->get([&] { return load_texture(path); });
 }
 
@@ -1697,6 +1730,8 @@ std::shared_ptr<const Prototype> AssetLoader::load_prototype(const std::string& 
             p->parts.clear();
         } else if (p->parts.empty()) {
             p->status = Prototype::Status::NoModel;
+        } else {
+            p->light_peak = fixture_peak(*p);
         }
         if (p->status != Prototype::Status::Broken &&
             (!merged.empty() || !merged.patterns.empty() || merged.sync || !merged.blue_switch.empty())) {

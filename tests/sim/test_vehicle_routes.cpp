@@ -146,6 +146,8 @@ TEST_CASE("simulation: a replacement road order wins on its own planning tick") 
     map.objects.push_back(placed(model::MapObjectKind::Vehicle, 7, {-1400, -60, 0}));
     SimSetup setup;
     setup.async_planning = true;
+    SUBCASE("networked: retain the six tick deadline") { setup.multiplayer = true; }
+    SUBCASE("local: accept the replacement next tick") { setup.multiplayer = false; }
     Simulation sim(map, setup);
     const ObjectId car{7};
     sim.submit(cmd::SetOwner{car, PlayerId{1}});
@@ -161,7 +163,7 @@ TEST_CASE("simulation: a replacement road order wins on its own planning tick") 
     const auto second = sim.world().mover(car)->planning;
     REQUIRE(second != 0);
     REQUIRE(second != first);
-    for (int i = 0; i < 5; ++i) {
+    for (int i = 0; i < (setup.multiplayer ? 5 : 0); ++i) {
         sim.tick();
         CHECK(sim.world().mover(car)->planning == second);
     }
@@ -170,6 +172,35 @@ TEST_CASE("simulation: a replacement road order wins on its own planning tick") 
     CHECK(sim.world().mover(car)->route.size() >= 3);
     REQUIRE(run_until_idle(sim, car, 60));
     CHECK(distance_xy(position_of(sim, car), target) < 150);
+}
+
+TEST_CASE("simulation: a local order in the current lane pulls away promptly and redirects without weaving") {
+    auto map = test::flat_map();
+    test::add_street(map, {{-1900, 0, 0}, {0, 0, 0}, {1900, 0, 0}}, 150);
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, 7, {-1800, -150, 0}));
+    SimSetup setup;
+    setup.async_planning = true;
+    Simulation sim(map, setup);
+    const ObjectId car{7};
+    sim.submit(cmd::SetOwner{car, PlayerId{1}});
+    sim.submit(cmd::SetMaxSpeed{car, 600});
+    sim.submit(cmd::MoveTo{car, {800, -150, 0}});
+    const Vec3 target{1800, -150, 0};
+    float drift = 0, peak = 0;
+    for (int tick = 0; tick < 200; ++tick) {
+        if (tick == 30) sim.submit(cmd::MoveTo{car, target});
+        sim.tick();
+        const Mover& m = *sim.world().mover(car);
+        if (tick == 1) CHECK(m.speed > 0);
+        if (tick == 12 || tick == 30 || tick == 31) CHECK(m.speed > 550);
+        drift = std::max(drift, std::abs(position_of(sim, car).y + 150));
+        peak = std::max(peak, m.speed);
+        if (m.actions.empty()) break;
+    }
+    CHECK(peak <= 600);
+    CHECK(drift < 2);
+    CHECK(sim.world().mover(car)->actions.empty());
+    CHECK(distance_xy(position_of(sim, car), target) < 30);
 }
 
 TEST_CASE("simulation: a vehicle without streets drives straight over open ground") {

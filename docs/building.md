@@ -258,6 +258,9 @@ and SDL3, or `-DOE_BUILD_EDITOR=OFF` to skip only the editor.
 
 Run `./build/release/apps/oe-game/oe-game` and choose the installed game directory.
 It also accepts `OE_GAME_DIR` or a path followed by optional mod folders.
+For isolated test preferences, set `OE_PREFS_DIR` to a writable directory. The engine
+creates per-program subfolders there without redirecting the OS profile or GPU caches.
+
 On macOS or Linux, this example uses the original game under `reference/game/`
 from the repository root.
 

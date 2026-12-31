@@ -99,6 +99,105 @@ TEST_CASE("light flash: the legacy curve") {
     }
 }
 
+TEST_CASE("light library: a stage wash keeps its polygon without adding a headlamp on the floor") {
+    std::vector<model::Light> part{lamp(model::LightGroup::Head, {0, 0, 1}, false, 1)};
+    auto wash = quad_polygon();
+    wash.points = {{-500, -250, 1}, {500, -250, 1}, {500, 250, 1}, {-500, 250, 1}};
+    part.front().polygons.push_back(wash);
+    std::uint32_t sources = 0;
+    std::uint32_t washes = 6;
+    SUBCASE("floor overlay only") {}
+    SUBCASE("one station light controls several vertical doors and a ceiling") {
+        auto bay = quad_polygon();
+        bay.points = {{280, -65, 200}, {280, -65, 0}, {280, 120, 0}, {280, 120, 200}};
+        part.front().polygons.push_back(bay);
+        for (auto& point : bay.points) point.y += 225;
+        part.front().polygons.push_back(bay);
+        washes = 18;
+    }
+    SUBCASE("a small lens still illuminates its surroundings") {
+        part.front().polygons.front() = quad_polygon();
+        sources = 1;
+        washes = 0;
+    }
+    LightLibrary lib;
+    const PlacedLights placed[] = {{&part, Mat4{}}};
+    const auto set = lib.add(placed, kBox, textures, nullptr, {.scenery = true, .peak = std::nullopt});
+    REQUIRE(set);
+    CHECK(lib.set(*set).wash_count == washes);
+    CHECK(lib.set(*set).emissive_count == (sources ? 6 : 0));
+    CHECK(lib.set(*set).brighten_count == 6 * part.front().polygons.size());
+    CHECK(lib.set(*set).surface_count == sources);
+}
+
+TEST_CASE("scenery: runway lenses emit independently of coronas but still obey their switches") {
+    std::vector<model::Light> part{lamp(model::LightGroup::Head, {0, 0, 23}, true, 7)};
+    auto panel = quad_polygon();
+    panel.color = {255, 255, 0, 255};
+    part.front().polygons.assign(7, panel);
+    SUBCASE("Head with a corona") {}
+    SUBCASE("Head without a corona") { part.front().corona.reset(); }
+    SUBCASE("night-only Standard") {
+        part.front().group = model::LightGroup::Standard;
+        part.front().schedule = model::LightSchedule::Night;
+    }
+    LightLibrary lib;
+    const PlacedLights placed[] = {{&part, Mat4{}}};
+    const auto set = lib.add(placed, kBox, textures, nullptr, {.scenery = true, .peak = std::nullopt});
+    REQUIRE(set);
+    const auto& s = lib.set(*set);
+    REQUIRE(s.emissive_count == 42);
+    CHECK(s.brighten_count == s.emissive_count);
+    CHECK(s.wash_count == 0);
+    for (std::uint32_t i = 0; i < s.emissive_count; ++i) {
+        const auto& v = lib.vertices()[s.brighten_first + i];
+        CHECK(v.light == s.first_record);
+        CHECK(v.color[0] == 255);
+        CHECK(v.color[1] == 255);
+        CHECK(v.color[2] == 0);
+    }
+    LightFrameBuilder builder;
+    builder.begin(lib, nullptr, 1, 0, false);
+    builder.add(*set, Mat4{}, {});
+    CHECK(builder.end(kLightPolygons, true).draws.empty());
+    builder.begin(lib, nullptr, 1, 0, true);
+    LightSwitches on;
+    on.groups = 1u << static_cast<unsigned>(model::LightGroup::Head);
+    builder.add(*set, Mat4{}, on, true);
+    const std::uint32_t disabled[] = {7};
+    on.disabled = disabled;
+    builder.add(*set, Mat4{}, on);
+    const auto& frame = builder.end(kLightPolygons, true);
+    REQUIRE(frame.objects.size() == 2);
+    CHECK(frame.objects[0].disabled[0] == 0);
+    CHECK(frame.objects[1].disabled[0] == 1);
+}
+
+TEST_CASE("scenery: overlays retain their maps and darken polygons do not emit") {
+    std::vector<model::Light> part{lamp(model::LightGroup::Head, {}, false)};
+    auto& polygons = part.front().polygons;
+    polygons.assign(4, quad_polygon());
+    polygons[0].blend = model::PolygonBlend::Darken;
+    polygons[1].texture = "window.tga";
+    polygons[2].blend = model::PolygonBlend::Glow;
+    const PlacedLights placed[] = {{&part, Mat4{}}};
+    LightLibrary lib;
+    const auto set = lib.add(placed, kBox, textures, nullptr, {.scenery = true, .peak = std::nullopt});
+    REQUIRE(set);
+    const auto& s = lib.set(*set);
+    REQUIRE(s.emissive_count == 6);
+    REQUIRE(s.wash_count == 12);
+    CHECK(s.brighten_count == 18);
+    CHECK(s.darken_count == 6);
+    CHECK(lib.vertices()[s.brighten_first + 6].layer != kNoLightTexture);
+    CHECK(lib.vertices()[s.brighten_first + 12].layer != kNoLightTexture);
+    const auto vehicle = lib.add(placed, kBox, textures);
+    REQUIRE(vehicle);
+    CHECK(lib.set(*vehicle).emissive_count == 0);
+    CHECK(lib.set(*vehicle).wash_count == 0);
+    CHECK(lib.set(*vehicle).brighten_count == 18);
+}
+
 TEST_CASE("light library: coronas first, triangles, textures and bounds") {
     std::vector<model::Light> part;
     part.push_back(lamp(model::LightGroup::Brake, {-190, 30, 60}, false, 5));
@@ -143,7 +242,34 @@ TEST_CASE("light library: coronas first, triangles, textures and bounds") {
     CHECK_FALSE(lib.add(none, kBox, textures));
 }
 
-TEST_CASE("light library: only bright blue-light polygons form the emissive prefix") {
+TEST_CASE("scenery: a lit cap follows the tip of a peaked marker without lifting unrelated panels") {
+    std::vector<model::Light> part{lamp(model::LightGroup::Head, {0, 0, 22}, true)};
+    auto& ring = part.front().polygons.emplace_back().points;
+    ring = {{-4, 6, 23}, {-8, 0, 23}, {-4, -6, 23}, {4, -6, 23}, {8, 0, 23}, {4, 6, 23}};
+    Vec3 tip{0, 0, 27};
+    bool fitted = true;
+    SUBCASE("a shallow peak within the rim") {}
+    SUBCASE("opposite winding") { std::reverse(ring.begin(), ring.end()); }
+    SUBCASE("nearby tip outside the panel") {
+        tip.x = 10;
+        fitted = false;
+    }
+    SUBCASE("unrelated high point") {
+        tip.z = 40;
+        fitted = false;
+    }
+    LightLibrary lib;
+    const PlacedLights placed[] = {{&part, Mat4{}}};
+    const auto set = lib.add(placed, kBox, textures, nullptr, {.scenery = true, .peak = tip});
+    REQUIRE(set);
+    const auto& s = lib.set(*set);
+    REQUIRE(s.emissive_count == (fitted ? 18 : 12));
+    for (std::uint32_t i = 0; i < s.emissive_count; ++i) {
+        CHECK(lib.vertices()[s.brighten_first + i].position[2] == (fitted && i % 3 == 0 ? 27 : 23));
+    }
+}
+
+TEST_CASE("light library: only bright blue-light polygons form the emissive prefix on vehicles") {
     std::vector<model::Light> lamps{lamp(model::LightGroup::Brake, {}, false, 1),
                                     lamp(model::LightGroup::Blue, {}, false, 2)};
     lamps[0].polygons.push_back(quad_polygon());

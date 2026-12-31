@@ -179,9 +179,20 @@ SupervisorWindow::SupervisorWindow(model::UiDialog dialog, UiResources& resource
         button_ = panel_.find("btnClose"); // mpalarm.xml's layout
     }
     const int background = panel_.find("background");
-    frame_ = background >= 0 ? panel_.opaque_rect(background) : panel_.rect(0);
-    if (frame_.empty()) {
-        frame_ = panel_.rect(0);
+    // The background node can cover 1024 x 768 even in a 222 x 161 dialog. Anchor only
+    // what draw() can show, including when opaque_rect falls back to the whole node.
+    frame_ = panel_.rect(0);
+    if (background >= 0) {
+        // The original single-player dialog omits the extension, unlike mpalarm.xml.
+        auto& node = panel_.node(background);
+        const auto& path = node.element->look.image;
+        if (path && same_id(*path, "base:UI/Game/Supervisor/background") && resources.image(*path + ".dds")) {
+            node.image = *path + ".dds";
+        }
+        const UiRect visible = panel_.opaque_rect(background).intersect(frame_);
+        if (!visible.empty()) {
+            frame_ = visible;
+        }
     }
     if (screen_ >= 0) {
         panel_.node(screen_).visible = false; // nothing plays yet
@@ -200,22 +211,35 @@ UiRect SupervisorWindow::to_screen(const UiRect& r) const {
     return {at_.sx(r.x0), at_.sy(r.y0), at_.sx(r.x1), at_.sy(r.y1)};
 }
 
+void SupervisorWindow::update(const HudInput& input, const Hud& hud) {
+    update_at(input, hud.above_infobar(frame_));
+}
+
 void SupervisorWindow::update(const HudInput& input, float scale, float right, float bottom) {
-    if (panel_.empty()) {
-        captures_ = false;
+    update_at(input, {right - frame_.x1 * scale, bottom - frame_.y1 * scale, scale});
+}
+
+void SupervisorWindow::update_at(const HudInput& input, UiPlacement open) {
+    if (panel_.empty() || open.scale <= 0) {
+        at_ = open; // no room this frame; the clip and its sound keep playing
+        held_ = captures_ = false;
         return;
     }
     const auto place = [&] {
-        at_.scale = scale;
+        at_ = open;
         // Collapsed, only the button stays at the right edge; the window slides out to the right
         // (**likely**: the collapsed window is not recorded).
-        const float tab_right = button_ >= 0 ? panel_.rect(button_).x1 : frame_.x0;
-        at_.x = right - (collapsed_ ? tab_right : frame_.x1) * scale;
-        at_.y = bottom - frame_.y1 * scale;
+        if (collapsed_) {
+            const float tab_right = button_ >= 0 ? panel_.rect(button_).x1 : frame_.x0;
+            at_.x += (frame_.x1 - tab_right) * at_.scale;
+        }
     };
     place();
 
-    const Panel::Hit hit = panel_.pick(input.mouse_x, input.mouse_y, at_);
+    Panel::Hit hit;
+    if (to_screen(panel_.rect(0)).contains(input.mouse_x, input.mouse_y)) {
+        hit = panel_.pick(input.mouse_x, input.mouse_y, at_);
+    }
     const bool on_button = button_ >= 0 && hit.node == button_;
     if (input.left_pressed && on_button) {
         held_ = true;
@@ -241,7 +265,7 @@ void SupervisorWindow::update(const HudInput& input, float scale, float right, f
 }
 
 void SupervisorWindow::draw(render::UiDrawList& list, double time) const {
-    if (panel_.empty()) {
+    if (panel_.empty() || at_.scale <= 0) {
         return;
     }
     // The background is 1024 x 768 in the dialog with a smaller picture: cut at the dialog's size, so

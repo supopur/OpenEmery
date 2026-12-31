@@ -242,7 +242,17 @@ TEST_CASE("script: FireStarted and FireExtinguished reach a script handler") {
     setup.fire.materials = &materials;
     setup.fire.prototypes["crate.e4p"] = crate_proto;
 
-    Simulation sim(setup);
+    model::Map map;
+    model::MapEntity area;
+    area.kind = model::MapEntityKind::VirtualObject;
+    area.area = model::MapPolygon{{{1000, 0, 0}, {1100, 0, 0}, {1100, 100, 0}, {1000, 100, 0}}, {}, {}};
+    area.name = "other";
+    map.entities.push_back(area);
+    area.name = "alarm";
+    map.entities.push_back(area);
+    area.area = model::MapPolygon{{{-50, -50, 0}, {50, -50, 0}, {50, 50, 0}, {-50, 50, 0}}, {}, {}};
+    map.entities.push_back(area);
+    Simulation sim(map, setup);
     const ObjectId crate_id = sim.world().next_id();
     sim.execute(cmd::Spawn{ObjectKind::Object, "crate.e4p", "crate_1", {0, 0, 0}, 0, kHostPlayer});
     sim.tick();
@@ -279,6 +289,13 @@ int Setup()
 }
 
 int GetStarted() { return g_started; }
+int Alarm()
+{
+    if (Game::IsBurningObjectInVirtualObject("other")) return -1;
+    if (Game::IsBurningObjectInVirtualObject("missing")) return -2;
+    if (Game::IsBurningObjectInVirtualObject("")) return -3;
+    return Game::IsBurningObjectInVirtualObject("ALARM") ? 1 : 0;
+}
 int GetExtinguished() { return g_extinguished; }
 int GetStartedId() { return g_started_id; }
 int GetExtId() { return g_ext_id; }
@@ -294,6 +311,7 @@ int GetFireId() { return g_fire_id; }
     auto sid = host.load_source("events_fire.script", source);
     REQUIRE_MESSAGE(sid, sid.error().message);
     CHECK(call_int(host, *sid, "Setup") == 1);
+    CHECK(call_int(host, *sid, "Alarm") == 0);
 
     sim.execute(cmd::Ignite{crate_id, {}});
     for (int i = 0; i < 5 && global_int(host, *sid, "g_started") == 0; ++i) {
@@ -303,10 +321,16 @@ int GetFireId() { return g_fire_id; }
     CHECK(call_int(host, *sid, "GetStartedId") == static_cast<int>(crate_id.value));
     CHECK(call_int(host, *sid, "GetFireId") > 0);
     CHECK(global_int(host, *sid, "g_extinguished") == 0);
+    CHECK(call_int(host, *sid, "Alarm") == 1);
+    sim.execute(cmd::SetHidden{crate_id, true});
+    CHECK(call_int(host, *sid, "Alarm") == 0);
+    sim.execute(cmd::SetHidden{crate_id, false});
+    CHECK(call_int(host, *sid, "Alarm") == 1);
 
     sim.execute(cmd::StopBurning{crate_id, {}});
     sim.tick();
     CHECK(global_int(host, *sid, "g_extinguished") == 1);
+    CHECK(call_int(host, *sid, "Alarm") == 0);
     CHECK(call_int(host, *sid, "GetExtId") == static_cast<int>(crate_id.value));
 
     host.set_simulation(nullptr);

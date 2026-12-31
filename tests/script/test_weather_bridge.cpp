@@ -90,6 +90,14 @@ TEST_CASE("script: OEWeather sets and reads the weather") {
     CHECK(sim.weather().fog == doctest::Approx(0.75));
     CHECK(sim.weather().hail);
     CHECK(sim.weather().flash_until > sim.time());
+    // Sim/Weather's Clear preset must reset both layers in the next client snapshot.
+    sim.execute(cmd::SetWeatherTarget{kWeatherAll, {}, 5.0f});
+    CHECK(sim.weather().fog == doctest::Approx(0.75));
+    sim.execute(cmd::SetAtmosphere{});
+    Snapshot cleared;
+    sim.write_snapshot(cleared);
+    CHECK(cleared.weather.fog == 0.0f);
+    CHECK_FALSE(cleared.weather.hail);
     CHECK(call_int(host, *sid, "Set") == 15);
     CHECK(sim.current_weather().now().rain == doctest::Approx(0.5f));
     CHECK(sim.fire().wind_speed() == doctest::Approx(5.0f)); // the fire model's wind

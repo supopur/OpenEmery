@@ -6,6 +6,7 @@
 #include "oe/codec/legacy/ui.hpp"
 #include "oe/render/texture_decode.hpp"
 #include "oe/ui/hud.hpp"
+#include "oe/ui/supervisor.hpp"
 #include "oe/vfs/path.hpp"
 #include "oe/vfs/vfs.hpp"
 
@@ -153,6 +154,48 @@ TEST_CASE("hud: the base game's panels sit where the original shows them" *
     }
     MESSAGE("basewindow collapsed bottom " << max_y_top);
     CHECK(max_y_top < 80);
+}
+
+TEST_CASE("supervisor window uses the stock dialog above the info bar on wide screens" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    auto mount = vfs::DirectoryMount::open(std::filesystem::path(std::getenv("OE_GAME_DIR")) / "Data");
+    REQUIRE(mount.ok());
+    vfs::Vfs v;
+    v.add_mount("base", std::move(*mount));
+    VfsResources res(v);
+    ui::HudDialogs d;
+    d.infobar = dialog(v, "UI/Game/InfoBar/infobar.xml");
+    ui::Hud hud(std::move(d), res, nullptr);
+    auto layout = dialog(v, "UI/Game/Supervisor/supervisor.xml");
+    ui::SupervisorWindow window(std::move(*layout), res);
+    window.show_picture("video", 160, 120); // layout only, no decoder
+    using P = ui::Hud::Part;
+    for (bool folded : {false, true}) {
+        hud.set_collapsed(P::Infobar, folded);
+        hud.update({}, {}, 1920, 1080);
+        window.update({}, hud);
+        const auto frame = window.frame_rect();
+        const auto video = window.screen_rect();
+        const auto tab = hud.element_rect(P::Infobar, folded ? "btnOpen" : "btnClose");
+        CHECK(frame.x1 == doctest::Approx(1920));
+        CHECK(frame.y1 <= hud.screen_rect(P::Infobar).y0 + 0.01f);
+        if (!tab.empty()) {
+            CHECK(frame.y1 <= tab.y0 + 0.01f);
+        }
+        CHECK(video.width() == doctest::Approx(160 * hud.scale()));
+        CHECK(video.x0 >= 1920 - 222 * hud.scale());
+        CHECK(video.y0 >= 0);
+        CHECK(video.y1 <= frame.y1);
+
+        // No video texture in VfsResources. The frame itself must draw, not just the tab.
+        render::UiDrawList list;
+        window.draw(list, 0);
+        bool frame_drawn = false;
+        for (const auto& vertex : list.vertices) {
+            frame_drawn |= vertex.x >= video.x1;
+        }
+        CHECK(frame_drawn);
+    }
 }
 
 TEST_CASE("hud: command buttons, script navigator state and the casualty box" *

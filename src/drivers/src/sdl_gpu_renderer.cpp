@@ -1042,6 +1042,14 @@ Result<model::Image> SdlGpuRenderer::submit_and_download(SDL_GPUCommandBuffer* c
 
 Result<std::string> preferences_folder(std::string_view program) {
     const std::string name(program);
+    // Isolate test preferences without redirecting the OS profile or graphics driver caches.
+    if (const char* root = SDL_getenv("OE_PREFS_DIR"); root && *root) {
+        std::string dir(root);
+        if (dir.back() != '/' && dir.back() != '\\') dir += '/';
+        dir += name;
+        if (!SDL_CreateDirectory(dir.c_str())) return make_error(sdl_gpu::sdl_error("SDL_CreateDirectory"));
+        return dir + '/';
+    }
     char* path = SDL_GetPrefPath("OpenEmery", name.c_str());
     if (!path) {
         return make_error(sdl_gpu::sdl_error("SDL_GetPrefPath"));

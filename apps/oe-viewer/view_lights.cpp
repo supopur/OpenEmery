@@ -78,12 +78,17 @@ void ViewLights::begin(AssetLoader& loader, const render::Camera& camera, float 
 }
 
 void ViewLights::add(const Prototype& prototype, const Mat4& world, render::LightSwitches switches,
-                     bool fixed) {
+                     bool fixed, bool has_switches) {
     auto it = sets_.find(&prototype);
     if (it == sets_.end()) {
         it = sets_.emplace(&prototype, bake(prototype)).first;
     }
     if (it->second) {
+        // Static fixtures (including runway lamps and open-house floors) can
+        // use Head instead of Standard. A script's explicit switches win.
+        if (fixed && !has_switches && builder_.frame().night) {
+            switches.groups |= 1u << static_cast<unsigned>(model::LightGroup::Head);
+        }
         switches.groups |= forced_groups;
         if (!forced_names.empty()) {
             names_.assign(switches.on_groups.begin(), switches.on_groups.end());
@@ -268,10 +273,13 @@ std::optional<std::uint32_t> ViewLights::bake(const Prototype& prototype) {
     for (const PrototypeLights& l : prototype.lights) {
         placed.push_back({&l.lights, l.transform, l.attachment, l.default_enabled});
     }
+    render::LightFixture fixture;
+    fixture.scenery = !prototype.movable && !prototype.vehicle && !prototype.native;
+    fixture.peak = prototype.light_peak;
     return library_.add(
         placed, bounds,
         [this](render::LightTextureKind kind, const std::string& name) { return image(kind, name); },
-        prototype.light_setup.get());
+        prototype.light_setup.get(), fixture);
 }
 
 const render::HeroFrame* ViewLights::heroes(render::InstanceSet& instances,

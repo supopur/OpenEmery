@@ -171,7 +171,8 @@ struct ParticleLibrary {
     struct Layer {
         model::ParticleLayer spec;
         std::uint32_t profile = 0, tile = 0;
-        float reach = 0; // how far from the emitter its particles get, for culling
+        Aabb travel; // displacement from the rotated layer centre, in world axes
+        float radius = 0; // billboard corners at the coarsest detail
     };
     std::unordered_map<std::string, std::vector<Layer>> effects;
     // Fires, jets and explosions use these effects too (the original's fire). Otherwise only what

@@ -737,13 +737,14 @@ void HudView::show_page(float width, float height, float scale, bool covered) {
     state.width = width / scale;
     const float left = data_.navigator_hidden ? 0 : Page::navigator_width(data_.parts, Page::tight(state.width));
     const float right = Page::shows_unit(data_) ? Page::kInfoWidth : 0;
+    constexpr float kInfoTabHeight = 18; // bar.css .tab remains above the folded or open bar
     const auto top = [&](bool shown) { return height - (shown ? Page::kHeight * scale : 0); };
     map_panel_.place(data_, data_.minimap_image.empty() ? nullptr : resources_->image(data_.minimap_image), width, scale,
                      height / scale - Page::kHeight, !data_.radar_hidden && data_.parts.shown(model::InterfacePart::Minimap),
                      data_.parts.shown(model::InterfacePart::MinimapButtons));
     hud_->set_bar(ui::Hud::Bar{{0, top(left > 0 && state.navigator_open), left * scale, height},
                                {width - right * scale, top(right > 0 && state.infobar_open), width, height},
-                               map_panel_.panel()});
+                               map_panel_.panel(), right > 0 ? kInfoTabHeight * scale : 0});
     page_rows_.begin();
     bar_->add_rows(page_rows_, data_, state);
     map_panel_.rows(page_rows_, data_);
@@ -1649,7 +1650,7 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
         ev.camera_delete = map_events.camera_delete;
     }
     if (supervisor_) { // right of the panels, above the info bar: placed after the HUD
-        supervisor_->frame(in, *hud_, static_cast<float>(width), static_cast<float>(height), time);
+        supervisor_->frame(in, *hud_, time);
     }
     const bool over_supervisor = supervisor_ && supervisor_->captures_mouse();
 

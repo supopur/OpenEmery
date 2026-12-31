@@ -1,8 +1,9 @@
 // Sim/Weather: rain, snow, storm and wind of the simulation's weather (docs/sim.md "Weather"), and what
-// they have left on the ground. Every change is a cmd::SetWeatherTarget; the values shown come from
+// they have left on the ground. Clear also resets the legacy atmosphere. The values shown come from
 // the replicated snapshot, so this shows what a client sees. Needs --sim.
 #include "debug_hud.hpp"
 #include "game_link.hpp"
+#include "light_tuning.hpp"
 #include "panels.hpp"
 #include "scene.hpp"
 #include "sim_view.hpp"
@@ -44,10 +45,12 @@ struct Preset {
     const char* name;
     float rain, snow, storm, wind; // wind in m/s
     const char* tip;
+    bool clear_atmosphere = false;
 };
 
 constexpr Preset kPresets[] = {
-    {"Clear", 0.0f, 0.0f, 0.0f, 0.0f, "No rain, snow or storm and no wind. The ground dries and the snow melts slowly."},
+    {"Clear", 0.0f, 0.0f, 0.0f, 0.0f,
+     "Clear fog and hail now. Rain, snow, storms and wind stop over the blend time.", true},
     {"Rain", 0.6f, 0.0f, 0.0f, 3.0f, "Steady rain: the ground gets wet over a couple of minutes."},
     {"Storm", 1.0f, 0.0f, 1.0f, 12.0f, "Heavy rain, lightning and thunder, strong wind."},
     {"Snow", 0.0f, 0.7f, 0.0f, 2.0f, "Snowfall: the ground turns white over a few minutes."},
@@ -89,6 +92,11 @@ void draw_weather_panel(DebugContext& ctx) {
             v.wind_x = std::cos(rad) * preset.wind;
             v.wind_y = std::sin(rad) * preset.wind;
             send(sim::kWeatherAll, v);
+            if (preset.clear_atmosphere) {
+                // Free play fog is independent of rain, snow, storm and wind.
+                game->submit(sim::cmd::SetAtmosphere{});
+                if (ctx.extras) ctx.extras->fog = 0.0f;
+            }
         }
         if (ImGui::IsItemHovered()) {
             ImGui::SetTooltip("%s", preset.tip);

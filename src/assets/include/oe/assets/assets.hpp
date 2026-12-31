@@ -219,6 +219,7 @@ struct Prototype {
     bool house = false;   // under a folder of the compat list house_prototype_folders
     bool casts_shadow = true; // the prototype's CastShadow (default 1)
     bool native = false;      // read from a native file (<name>.oeproto.toml): it holds its light setup
+    std::optional<Vec3> light_peak; // compact fixture tip retained when streaming drops the mesh
 };
 
 struct AssetStats {

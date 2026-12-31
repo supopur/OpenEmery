@@ -59,7 +59,7 @@ class ViewLights {
     // A prototype placed at `world`; `switches` as the simulation has them. `fixed`: a map
     // object that never moves, whose fixed lamps are in the lamp map.
     void add(const Prototype& prototype, const Mat4& world, render::LightSwitches switches = {},
-             bool fixed = false);
+             bool fixed = false, bool has_switches = false);
     // The better look's fixed lamps (street lamps, windows) of a map, baked once it is loaded
     // (render::LampMap). Call every frame that draws them; `all`: bake everything at once. Null
     // while loading, without lamps to show and in the original's look. `hidden`: map ids (sorted)

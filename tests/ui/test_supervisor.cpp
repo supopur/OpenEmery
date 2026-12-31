@@ -18,7 +18,17 @@ constexpr std::uint32_t kVideoTexture = 9;
 
 class TestResources final : public ui::UiResources {
   public:
-    TestResources() {
+    enum class Background { Normal, Oversized, Missing };
+    explicit TestResources(Background background = Background::Normal) {
+        add("tab", 13, 77, 2);
+        add("video", 160, 120, kVideoTexture);
+        if (background == Background::Missing) {
+            return;
+        }
+        if (background == Background::Oversized) {
+            add("bg", 512, 256, 1);
+            return;
+        }
         // The background: 256 x 256, of which the top left 222 x 161 is seen (as the original's).
         std::vector<std::uint8_t> rgba(256 * 256 * 4, 0);
         for (int y = 0; y < 161; ++y) {
@@ -30,8 +40,6 @@ class TestResources final : public ui::UiResources {
         bg.set_alpha_from_rgba(rgba.data(), 256, 256);
         bg.texture = 1;
         images_.emplace("bg", std::move(bg));
-        add("tab", 13, 77, 2);
-        add("video", 160, 120, kVideoTexture);
     }
     const ui::UiImage* image(const std::string& path) override {
         const auto it = images_.find(path);
@@ -210,6 +218,67 @@ TEST_CASE("supervisor window sits above the info bar at the right edge and colla
     // Twice the size: the same place, scaled from the corner.
     w.update(pointer(-1, -1), 2, 2048, 1200);
     CHECK(w.frame_rect() == render::UiRect{1604, 878, 2048, 1200});
+}
+
+TEST_CASE("supervisor window anchors the clipped dialog even with oversized or missing artwork") {
+    using Background = TestResources::Background;
+    for (const auto background : {Background::Oversized, Background::Missing}) {
+        TestResources res(background);
+        ui::SupervisorWindow w = make_window(res);
+        w.show_picture("video", 160, 120);
+        w.update(pointer(900, 500), 1, 1024, 600);
+        CHECK(w.frame_rect() == render::UiRect{802, 439, 1024, 600});
+        CHECK(w.screen_rect() == render::UiRect{841, 459, 1001, 579});
+        CHECK(w.captures_mouse());
+        w.update(pointer(900, 620), 1, 1024, 600);
+        CHECK_FALSE(w.captures_mouse()); // the clipped background must not take the info bar's clicks
+        click(w, 808, 520);
+        CHECK(w.collapsed());
+        CHECK(w.button_rect().x1 == 1024);
+    }
+}
+
+TEST_CASE("supervisor window clears the page's info tab and fits the available right edge") {
+    TestResources res;
+    ui::Hud hud({}, res, nullptr);
+    ui::SupervisorWindow w = make_window(res);
+    w.set_collapsed(true);
+    w.queue().push({"ID_SUPERV_EVENT09"});
+    REQUIRE(w.next(false));
+    w.show_picture("video", 160, 120);
+    const auto place = [&](ui::Hud::Bar bar) {
+        hud.set_bar(bar);
+        hud.update({}, {}, 1920, 1080);
+        w.update(pointer(-1, -1), hud);
+        CHECK(w.frame_rect().x1 == doctest::Approx(1920));
+    };
+
+    place({{}, {1496, 872, 1920, 1080}, {}, 18});
+    CHECK(w.frame_rect().y1 == doctest::Approx(854));
+    CHECK(w.frame_rect().width() == doctest::Approx(222 * hud.scale()));
+    place({{}, {1496, 1080, 1920, 1080}, {}, 18}); // folded, tab still visible
+    CHECK(w.frame_rect().y1 == doctest::Approx(1062));
+    place({}); // nothing selected
+    CHECK(w.frame_rect().y1 == doctest::Approx(1080));
+
+    hud.set_ui_scale(1.5f);
+    place({{}, {1284, 768, 1920, 1080}, {1410, 0, 1920, 580}, 27});
+    CHECK(w.frame_rect().y0 == doctest::Approx(580));
+    CHECK(w.frame_rect().y1 == doctest::Approx(741));
+    CHECK(w.frame_rect().width() == doctest::Approx(222));
+    CHECK(w.screen_rect() == render::UiRect{1737, 600, 1897, 720});
+    CHECK(w.button_rect().x0 == doctest::Approx(1698));
+
+    // No free pixels between panels: do not cover either one or lose the playing clip.
+    place({{}, {1284, 768, 1920, 1080}, {1410, 0, 1920, 741}, 27});
+    w.update(pointer(1800, 670), hud);
+    CHECK_FALSE(w.captures_mouse());
+    render::UiDrawList list;
+    w.draw(list, 0);
+    CHECK(list.empty());
+    place({});
+    CHECK_FALSE(w.screen_rect().empty());
+    CHECK(w.queue().current() != nullptr);
 }
 
 TEST_CASE("supervisor window shows a clip's picture over its screen and opens for it") {

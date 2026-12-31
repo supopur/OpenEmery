@@ -25,6 +25,9 @@ struct ScriptSoundState {
     bool loop = false;
     float volume = 1;
     Bus bus = Bus::Effects;
+
+    // A periodically repositioned sound follows its source but has no reliable velocity.
+    void follow(Vec3 from, Vec3 to, float alpha, float seconds, bool continuous);
 };
 
 struct ScriptSoundSettings {
