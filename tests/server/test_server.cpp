@@ -6,6 +6,7 @@
 #include "oe/net/client.hpp"
 #include "oe/server/mod_config.hpp"
 #include "oe/server/server.hpp"
+#include "oe/sim/vec.hpp"
 
 #include <doctest/doctest.h>
 
@@ -1114,7 +1115,7 @@ void montana_incident(vfs::Vfs& files, server::GameServer& game, Player& host, i
 }
 } // namespace
 
-TEST_CASE("server: Stuttgart incident buttons select dispatch and open the alarm menu" *
+TEST_CASE("server: Stuttgart incident buttons dispatch the Wache 2 group to the scene" *
           doctest::skip(!std::getenv("OE_GAME_DIR") || !std::getenv("OE_STUTTGART_DIR"))) {
     vfs::Vfs files;
     std::vector<std::string> errors;
@@ -1163,10 +1164,40 @@ TEST_CASE("server: Stuttgart incident buttons select dispatch and open the alarm
     // The mission tags each vehicle with the selected incident's target ID.
     const auto incident = world.user_data(world.slot(marker));
     REQUIRE(incident > 0);
+    std::vector<sim::ObjectId> units;
     for (const char* name : {"2101", "2331", "2441", "2442"}) {
         const auto unit = world.find_by_name(name);
         REQUIRE(unit);
         CHECK(world.user_data(world.slot(unit)) == incident);
+        units.push_back(unit);
+    }
+
+    // Let the crew board and the convoy drive. This click is inside a blocked
+    // area, so the units have to stop around it, each in a different place.
+    std::vector<float> response_speed(units.size());
+    for (int tick = 0; tick < static_cast<int>(100 / s.dt()); ++tick) {
+        s.tick();
+        bool done = true;
+        for (std::size_t i = 0; i < units.size(); ++i) {
+            const auto* mover = world.mover(units[i]);
+            REQUIRE(mover);
+            if (!mover->actions.empty()) {
+                const auto& action = mover->actions.front();
+                if (action.type == sim::Action::Type::Move && sim::distance_xy(action.target, target.position) < 1)
+                    response_speed[i] = mover->params.max_speed;
+                done = false;
+            }
+            // Empty queues are normal while the crew walks to the station.
+            if (response_speed[i] == 0) done = false;
+        }
+        if (done) break;
+    }
+    for (std::size_t i = 0; i < units.size(); ++i) {
+        const auto slot = world.slot(units[i]);
+        CAPTURE(world.name(slot));
+        CHECK(response_speed[i] == doctest::Approx(i == 0 ? 700.f : 650.f));
+        CHECK(world.mover(units[i])->actions.empty());
+        CHECK(sim::distance_xy(world.position(slot), target.position) < 1500);
     }
     CHECK(errors.empty());
 }

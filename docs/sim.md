@@ -688,6 +688,7 @@ What the original engine knows by name and the game's files do not say: `model::
 | `[lists]` `trailer_launch` | Launch command, trailer child suffix and boat child suffix in that order. Use lowercase suffixes. An empty list disables the [empty trailer check](boat-launch.md#fuchsburg). |
 | `[lists]` `campaign_sirens`, `campaign_voice_banks` | Dispatch sirens and order replies of a campaign mission |
 | `[lists]` `dialog_click_<dialog ID>` | Map path without a device, replacement dialog ID for `OnClickedElement`, then the button IDs to redirect. IDs match exactly. The server still checks visibility and updates toggles on the original dialog. An empty list disables the rule. See [Stuttgart](legacy/scripts.md#stuttgart-incident-buttons). |
+| `[lists]` `game_string_aliases` | Triples of map path without a device, missing string ID and full string ID. Real IDs take precedence. An empty list disables the aliases. See [Stuttgart response speeds](legacy/scripts.md#stuttgart-response-speeds). |
 | `[lists]` `house_prototype_folders` | Folders under `Prototypes/` whose objects are houses (client only: their windows may reflect in the photographic scene style) |
 | `[lists]` `person_<type>_prototypes`, `_commands`, `rail_vehicle_folders` | Person types; vehicles on rails |
 | `[squad]` | The `--squad` units where the mod has none that fit |
@@ -2334,7 +2335,10 @@ Separate terrain restrictions and the building's own walls still apply.
   destination. When a drive starts, including a script move or the final leg after a purchase,
   the simulation reserves a place in line behind vehicles already headed there. The line
   follows the nearby street or the approach direction off road. Spacing accounts for vehicle
-  size. Followers check every ten ticks for places freed by redirected units. Entry lanes
+  size. The search tries behind the click, then ahead, then to either side. Each direction
+  extends up to three vehicle lengths or 1200 units, whichever is greater. This keeps a
+  blocked queue from sending responders several blocks away from a call.
+  Followers check every ten ticks for places freed by redirected units. Entry lanes
   use following distance instead. Scripted `MoveToPoint` manoeuvres keep their exact targets.
 - A ground vehicle sent beside a street (within the road, or up to its own width past the edge)
   parks parallel to it (maintainer): `Simulation::park_along` ends the route with a lane change and

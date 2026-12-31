@@ -230,7 +230,7 @@ Simulation::Footprint Simulation::footprint_of(const Mover* m, std::uint32_t slo
 
 // Plan against live Move actions, including vehicles waiting for a worker route.
 // A replaced action immediately loses its reservation. Once parked, the physical
-// vehicle takes over from the reservation in place_free().
+// vehicle takes over from the reservation in free_places().
 ParkingSlot Simulation::parking_slot(const Mover& m, const Action& move) const {
     const Vec3 from = world_.position(m.slot);
     const Vec3 target = move.target;
@@ -302,19 +302,42 @@ ParkingSlot Simulation::parking_slot(const Mover& m, const Action& move) const {
     if (!shared) return {target, direction, move.serial, false};
 
     const float heading = heading_to({}, direction);
-    // Keep the head of the line at the click. Try the ordinary lane if the
-    // shoulder is blocked, then the opposite extension at a map boundary.
+    // Keep a short queue behind the click, then try ahead. Extending an
+    // approach line through buildings can put the next truck several blocks
+    // away. If both sides are blocked, look around the click instead.
     const float step = std::max(100.0f, m.params.length * 0.25f);
+    constexpr int reach = 12; // three vehicle lengths, at least 1200 units
+    std::vector<Vec3> candidates;
+    candidates.reserve(4 * reach + 1);
+    const bool shoulder = distance_sq_xy(anchor, target) > 1;
     for (float sign : {-1.0f, 1.0f}) {
-        for (int i = 0; i < 96; ++i) {
+        for (int i = sign < 0 ? 0 : 1; i <= reach; ++i) {
             const Vec3 shift = direction * (sign * step * static_cast<float>(i));
-            const Vec3 p = anchor + shift;
-            if (!available(p)) continue;
-            if (place_free(m.id, p, heading)) return {p, direction, move.serial, i != 0};
-            if (distance_sq_xy(anchor, target) > 1 && available(target + shift) &&
-                place_free(m.id, target + shift, heading)) {
-                return {target + shift, direction, move.serial, i != 0};
+            if (!available(anchor + shift)) continue;
+            candidates.push_back(anchor + shift);
+            if (shoulder && available(target + shift)) candidates.push_back(target + shift);
+        }
+    }
+    // Only followers in the line close gaps. A side spot is not a vacancy
+    // at the front of the line, even though its longitudinal offset is zero.
+    const auto line_end = candidates.size();
+    if (!refresh) {
+        const Vec3 across{direction.y, -direction.x, 0};
+        for (int i = 1; i <= reach; ++i) {
+            const Vec3 shift = across * (step * static_cast<float>(i));
+            for (Vec3 p : {target + shift, target - shift}) {
+                if (available(p)) candidates.push_back(p);
             }
+        }
+    }
+    // Gather obstacles once for the whole queue and stop at the first fit.
+    if (!candidates.empty()) {
+        const auto free = free_places(m.id, candidates, target, heading, 0, candidates.size(), 1);
+        for (std::size_t i = 0; i < free.size(); ++i) {
+            if (!free[i]) continue;
+            const Vec3 p = candidates[i];
+            const bool trailing = i < line_end && distance_sq_xy(p, anchor) > 1 && distance_sq_xy(p, target) > 1;
+            return {p, direction, move.serial, trailing};
         }
     }
     return refresh ? m.parking : ParkingSlot{target, direction, move.serial, false};

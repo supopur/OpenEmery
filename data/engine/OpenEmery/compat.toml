@@ -30,6 +30,9 @@ dialog_click_GuiCMD = [
     "Maps/stuttgart.e4m", "GuiAlarm",
     "bmeldung0", "bmeldung1", "bmeldung2", "b_camfly0", "b_camfly1", "b_camfly2", "b_nachalarm",
 ]
+# Stuttgart's speed commands read a ten-character string ID into char[10].
+# Map path, truncated ID, full ID. Keep the mod's configured speed.
+game_string_aliases = ["Maps/stuttgart.e4m", "truckspee", "truckspeed"]
 # Live assignments used by squad lists, rescue helicopters and decontamination.
 police_commands = ["Arrest", "Aim", "ScoutHouse", "Negotiate", "Shoot"]
 repair_commands = ["Repair"]

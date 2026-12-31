@@ -566,6 +566,20 @@ OpenEmery supplies the dialog ID expected by those seven handlers through
 a [map-specific compatibility rule](../sim.md#compatibility-rules).
 How the original engine resolves this mismatch is **unknown**.
 
+### Stuttgart response speeds
+
+In Open Beta 1.2, `alarm_speed` and `normal_speed` in
+`Scripts/Game/Command/vehicle_actions.script` look up a vehicle's speed in
+two steps. For example, `2441_speed` selects `truckspeed`, which defaults
+to 10 in `Strings/stuttgart.xml`. The response command adds 3.
+
+The intermediate buffer holds ten bytes. With a terminating zero the
+second lookup receives `truckspee`, so the number parses as zero and the
+response speed falls to 3. The shorter `carspeed` fits. OpenEmery keeps
+the bounded write and resolves the shortened ID through a
+[map-specific alias](../sim.md#compatibility-rules), so edits to the
+mod's speed table still apply.
+
 ### What the host must accept
 
 Beyond [engine.md](engine.md#script-dialect-what-cint-accepts-and-mods-rely-on):

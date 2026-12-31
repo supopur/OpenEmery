@@ -299,6 +299,27 @@ TEST_CASE("simulation: shared vehicle orders reserve a line and close a diverted
     if (sim.world().config().empty()) CHECK(position_of(sim, last).y < -170);
 }
 
+TEST_CASE("simulation: a blocked line of vehicles does not send the next arrival blocks away") {
+    auto map = test::flat_map();
+    test::add_street(map, {{-2000, 0, 0}, {2000, 0, 0}}, 50);
+    const ObjectId car{7};
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, car.value, {-1500, -900, 0}));
+    std::uint32_t id = 8;
+    for (float x = -1600; x <= 0; x += 400)
+        map.objects.push_back(placed(model::MapObjectKind::Vehicle, id++, {x, 0, 0}));
+    SUBCASE("room ahead of the click") {}
+    SUBCASE("both ends blocked") {
+        for (float x = 400; x <= 1600; x += 400)
+            map.objects.push_back(placed(model::MapObjectKind::Vehicle, id++, {x, 0, 0}));
+    }
+    Simulation sim(map, {});
+    sim.submit(cmd::MoveTo{car, {}});
+    sim.tick();
+    const auto point = sim.world().mover(car)->parking.point;
+    CHECK(distance_xy(point, {}) > 240);
+    CHECK(distance_xy(point, {}) < 800);
+}
+
 TEST_CASE("simulation: a vehicle sent beside a street parks parallel to it") {
     auto map = test::flat_map();
     // Short pieces, as the maps draw them: the last one alone is no room for a lane change.

@@ -86,8 +86,8 @@ Choose vehicles or a **Löschzug** and press **Alarm**.
 The [mission's dialog IDs](legacy/scripts.md#stuttgart-incident-buttons)
 differ from the button layout. Set `OE_GAME_DIR` and `OE_STUTTGART_DIR`
 (the mod root) to run the `server: Stuttgart` test. It checks the camera
-jump, dispatcher selection, destination and assignment of all four vehicles
-in the Wache 2 group. It does not check their drive to the scene.
+jump, dispatcher selection, assignment, [response speeds](legacy/scripts.md#stuttgart-response-speeds)
+and arrival of all four Wache 2 vehicles near an obstructed destination.
 
 ### Dienst Speciale Interventies
 
