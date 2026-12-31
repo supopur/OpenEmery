@@ -129,6 +129,7 @@ struct FreePlay {
         // Use the server's wall shapes for tests that walk into a station. The fallback
         // footprint treats the entire building as solid, including the garage bays.
         if (load_collision) {
+            setup.person_actions = codec::legacy::equipment_profiles(read, {}, {}).actions;
             // An object's surface can block movement even when the point below it is walkable.
             if (const auto xml = vfs.read("Specs/terrain.xml")) {
                 auto types = codec::legacy::read_terrain_types(*xml);

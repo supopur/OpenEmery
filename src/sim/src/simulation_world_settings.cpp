@@ -57,13 +57,14 @@ bool Simulation::apply_world_settings(const CommandMessage& msg) {
                     } else {
                         auto& area = virtual_areas_[c.area];
                         area.terrain = c.terrain;
+                        refresh_water_areas();
                         if (!nav_mesh_.empty() && !nav_mesh_.set_area_terrain(area.polygon, c.terrain)) {
                             // Detour has a finite area table. Never serve stale paths on overflow.
                             nav_mesh_ = {};
                         }
                         // A flood can activate a whole harbour after its local dive sites.
                         // Preserve the sites in both routing representations.
-                        if (equal_ci(c.terrain, "Deep Water")) {
+                        if (equal_ci(c.terrain, "Deep Water") || equal_ci(c.terrain, "Shallow Water")) {
                             for (const auto& site : virtual_areas_) {
                                 if (site.made || !equal_ci(site.terrain, "Diver")) continue;
                                 grid_.set_area_terrain(site.polygon, site.terrain);

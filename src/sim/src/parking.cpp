@@ -2,6 +2,8 @@
 // glides a unit into the place and rotation of another object, and the search for a free
 // place for a unit, which GameObject::FindFreePosition answers with.
 #include "oe/sim/simulation.hpp"
+#include "movement_rules.hpp"
+#include "simulation_placement.hpp"
 #include "oe/sim/vec.hpp"
 
 #include <algorithm>
@@ -232,6 +234,11 @@ Simulation::Footprint Simulation::footprint_of(const Mover* m, std::uint32_t slo
 ParkingSlot Simulation::parking_slot(const Mover& m, const Action& move) const {
     const Vec3 from = world_.position(m.slot);
     const Vec3 target = move.target;
+    // The trailer's rear must reach the ramp. A shoulder or a queue along the
+    // adjacent road would change the launch location selected by the script.
+    if (move.type == Action::Type::Move && move.path) {
+        if (const auto* stage = trailer_stage(move.path)) return {target, stage->direction * -1.f, move.serial};
+    }
     const bool refresh = m.parking.serial == move.serial && m.parking.trailing;
     const float approach = heading_to(from, target);
     Vec3 direction = refresh ? m.parking.direction : Vec3{std::cos(approach), std::sin(approach), 0};
@@ -401,8 +408,23 @@ std::optional<Vec3> Simulation::nearest_free_place(ObjectId who, Vec3 pos, float
 bool Simulation::crane_spot_free(ObjectId load, Vec3 point) const {
     const std::uint32_t slot = world_.slot(load);
     if (slot == World::kNoSlot) return true;
-    const float ground = ground_height_near(point);
-    Footprint mine = footprint_of(world_.mover(load), slot, point, heading_of(world_.rotation(slot)));
+    const Mover* cargo = world_.mover(load);
+    const Mover* carrier = cargo ? world_.mover(cargo->loaded_on) : nullptr;
+    float heading = heading_of(world_.rotation(slot));
+    Vec3 ground_point = point;
+    if (carrier) {
+        const Vec3 at = world_.position(carrier->slot);
+        ground_point.z = at.z;
+        // The load rotates with the boom. A wreck that fits on the riverbank at its
+        // original angle can overlap the crane or a bystander once it swings ashore.
+        if (const auto* boom = crane(carrier->id); boom && boom->load == load) {
+            const auto local = detail::unrotate(world_.rotation(carrier->slot), point - at);
+            const auto pose = aim_crane(boom->pose.rig, local, local.z + boom->load_top);
+            heading = wrap_angle(carrier->heading + pose.turn + boom->load_heading);
+        }
+    }
+    const float ground = ground_height_near(ground_point);
+    Footprint mine = footprint_of(cargo, slot, point, heading);
     mine.half_length *= 0.85f;
     mine.half_width *= 0.85f;
     const float reach = reach_of(mine);
@@ -428,7 +450,7 @@ bool Simulation::crane_spot_free(ObjectId load, Vec3 point) const {
 std::vector<std::optional<Vec3>> Simulation::free_places(ObjectId who, std::span<const Vec3> points,
                                                          Vec3 centre, float heading,
                                                          float max_radius, std::size_t preferred,
-                                                         std::size_t ring_size) const {
+                                                         std::size_t ring_size, bool ashore) const {
     std::vector<std::optional<Vec3>> result(points.size());
     const std::uint32_t slot = world_.slot(who);
     if (slot == World::kNoSlot || !std::isfinite(centre.x) || !std::isfinite(centre.y) ||
@@ -443,19 +465,26 @@ std::vector<std::optional<Vec3>> Simulation::free_places(ObjectId who, std::span
                            : world_.kind(slot) == ObjectKind::Person       ? MoverClass::Civilian
                                                                            : MoverClass::Car;
 
+    const bool afloat = cls == MoverClass::Boat || cls == MoverClass::Ship;
     // Gather what could be in the way of any place the search may look at.
     std::vector<Footprint> boxes;
     float spread = 0;
     for (const Vec3& p : points) spread = std::max(spread, distance_xy(p, centre));
     const float reach = spread + max_radius + my_reach + kSearchMargin;
-    for (const Footprint& b : building_footprints_) {
-        const std::uint32_t bs = world_.slot(b.id);
-        if ((!nav_mesh_.empty() && b.shaped) || bs == World::kNoSlot || (world_.flags(bs) & kHidden) != 0) {
-            continue;
-        }
-        const float r = reach + reach_of(b);
-        if ((b.x - centre.x) * (b.x - centre.x) + (b.y - centre.y) * (b.y - centre.y) <= r * r) {
-            boxes.push_back(b);
+    // The hull and bank tests below check the actual obstacle heights.
+    // A 2D house outline can cover a river or ramp on a different level.
+    if (!afloat && !ashore) {
+        for (const Footprint& b : building_footprints_) {
+            const std::uint32_t bs = world_.slot(b.id);
+            if (bs == World::kNoSlot || (world_.flags(bs) & kHidden)) continue;
+            if (b.shaped) {
+                if (!nav_mesh_.empty()) continue;
+                if (const auto* building = unit(b.id); building && !building->collision) continue;
+            }
+            const float r = reach + reach_of(b);
+            if ((b.x - centre.x) * (b.x - centre.x) + (b.y - centre.y) * (b.y - centre.y) <= r * r) {
+                boxes.push_back(b);
+            }
         }
     }
     for (const Mover& o : world_.movers()) {
@@ -477,10 +506,23 @@ std::vector<std::optional<Vec3>> Simulation::free_places(ObjectId who, std::span
         }
     }
 
+    // People unloading from a boat need distinct places, including anyone just
+    // disembarked in this same tick. The spatial index is still one frame behind.
+    std::vector<Vec3> occupied;
+    if (ashore) {
+        for (const Mover& person : world_.movers()) {
+            if (person.id == who || person.vehicle || person.house ||
+                world_.kind(person.slot) != ObjectKind::Person ||
+                (world_.flags(person.slot) & (kHidden | kInVehicle | kUnplaced | kCarried))) continue;
+            const Vec3 at = world_.position(person.slot);
+            if (distance_xy(at, centre) <= reach + detail::kPersonSpacing) occupied.push_back(at);
+        }
+    }
+
     const auto search = [&](Vec3 pos) -> std::optional<Vec3> {
     // Keep an off-map spawn marker usable for FindFreePosition, including its
     // second check when the delayed unit appears. Still test all physical blockers.
-    const auto entry = max_radius > 0 && me ? road_entry(*me, pos) : std::nullopt;
+    const auto entry = !afloat && max_radius > 0 && me ? road_entry(*me, pos) : std::nullopt;
     const bool staging = entry && distance_xy(pos, *entry) <= 1500;
     auto free_at = [&](float x, float y) {
         Footprint f = mine;
@@ -491,9 +533,22 @@ std::vector<std::optional<Vec3>> Simulation::free_places(ObjectId who, std::span
         }
         // A second arrival may need a neighbouring staging point with its own way in.
         const Vec3 candidate{x, y, pos.z};
+        if (ashore) {
+            const float ground = ground_height_near(candidate);
+            if (water_at({x, y, ground})) return false;
+            if (nav_mesh_.empty() && static_obstacles_.blocked(
+                    {x, y, f.half_length, f.half_width, heading, ground + 30, ground + 150, who})) return false;
+            for (const auto& at : occupied)
+                if (distance_xy(candidate, at) < detail::kPersonSpacing) return false;
+        }
         const bool at_spawn = staging && ((x == pos.x && y == pos.y) ||
                                           (distance_xy(candidate, *entry) <= 1500 && road_entry(*me, candidate)));
-        if (!nav_mesh_.empty()) {
+        if (afloat) {
+            const float z = water_height(x, y).value_or(pos.z);
+            if (!grid_.passable(cls, x, y) || !water_at({x, y, z})) return false;
+            const Obstacle hull{x, y, f.half_length, f.half_width, heading, z + 30, z + 150, who};
+            if (static_obstacles_.blocked(hull)) return false;
+        } else if (!nav_mesh_.empty()) {
             const float ground = ground_height_near({x, y, pos.z});
             if (!at_spawn &&
                 !nav_mesh_.footprint_passable(cls, {x, y, f.half_length, f.half_width, heading},
@@ -522,7 +577,9 @@ std::vector<std::optional<Vec3>> Simulation::free_places(ObjectId who, std::span
 
     auto on_ground = [&](float x, float y) {
         Vec3 p{x, y, pos.z};
-        if (!grid_.empty() || terrain_.width >= 2) {
+        if (afloat) {
+            p.z = water_height(x, y).value_or(pos.z);
+        } else if (!grid_.empty() || terrain_.width >= 2) {
             p.z = ground_height_near(p);
         }
         return p;

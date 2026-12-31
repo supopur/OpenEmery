@@ -354,3 +354,50 @@ int Check(float bad)
     }
     host.set_simulation(nullptr);
 }
+
+TEST_CASE("script: water stream widths and cooling an unlit target with a monitor") {
+    auto setup = make_bridge_setup();
+    auto& tlf = setup.units["tlf.e4p"];
+    tlf.type = 8; // VT_FIREFIGHTERS_TLF
+    tlf.mover_class = model::MoverClass::Car;
+    Simulation sim(setup);
+    const auto truck = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "tlf.e4p", "monitor", {}, 0, kNoPlayer});
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "car.e4p", "target", {1000, 0, 0}, 0, kNoPlayer});
+    vfs::Vfs vfs;
+    auto host = LegacyScriptHost::create(vfs);
+    REQUIRE(host);
+    (*host)->set_simulation(&sim);
+    auto sid = (*host)->load_source("monitor.script", R"(
+int Spray() {
+    Vehicle v(Game::GetGameObjects("monitor").GetObject(0));
+    Vehicle t(Game::GetGameObjects("target").GetObject(0));
+    t.SetWaterStreamStartWidth(2.f);
+    if (t.GetWaterStreamStartWidth() != -1 || t.GetWaterStreamEndWidth() != -1) return -1;
+    v.SetWaterStreamStartWidth(4.f);
+    v.SetWaterStreamEndWidth(18.f);
+    if (v.GetWaterStreamStartWidth() != 4 || v.GetWaterStreamEndWidth() != 18) return -2;
+    v.PushActionCannonExtinguish(ACTION_NEWLIST, &t, 100.f, true);
+    return 1;
+}
+)");
+    REQUIRE_MESSAGE(sid, sid.error().message);
+    const auto r = (*host)->call_function(*sid, "Spray");
+    REQUIRE(r);
+    REQUIRE(std::get<std::int64_t>(*r) == 1);
+    sim.tick();
+    const auto* mover = sim.world().mover(truck);
+    REQUIRE(mover);
+    REQUIRE_FALSE(mover->actions.empty());
+    CHECK(mover->actions.front().type == Action::Type::Cool);
+    Snapshot frame;
+    sim.write_snapshot(frame);
+    REQUIRE(frame.agent_jets.size() == 1);
+    const auto& jet = frame.agent_jets.front();
+    CHECK(jet.start_width == 4);
+    CHECK(jet.end_width == 18);
+    CHECK_FALSE(jet.hits_fire);
+    CHECK(jet.flow == doctest::Approx(sim.fire().original() ? 100 * sim.fire().params().legacy_flow_per_energy
+                                                            : 4 * sim.fire().params().legacy_cannon_flow));
+    (*host)->set_simulation(nullptr);
+}

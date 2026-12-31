@@ -349,6 +349,16 @@ bool IsInTrigger(const char* name, const Vector& pos) {
     return s && named(name) && s->is_in_trigger(name, bridge::vec_from_legacy(pos));
 }
 
+static bool set_liquid(const char* name, bool active) {
+    const auto* s = bridge::simulation();
+    if (!s || !named(name) || !s->has_liquid(name)) return false;
+    bridge::execute(sim::cmd::SetLiquidActive{name, active});
+    return true;
+}
+
+bool ActivateLiquid(const char* name) { return set_liquid(name, true); }
+bool DeactivateLiquid(const char* name) { return set_liquid(name, false); }
+
 static bool set_waiting_point(const char* name, bool active) {
     const auto* s = bridge::simulation();
     if (!s || !named(name)) return false;

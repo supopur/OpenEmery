@@ -31,6 +31,8 @@ TEST_CASE("sim commands: entered house preserves adjacent IDs above float precis
 TEST_CASE("sim commands: every command survives encode and decode") {
     std::vector<Command> all = {
         cmd::MoveTo{ObjectId{7}, {1.5f, -2, 3}, ActionInsert::Append, true},
+        cmd::MoveTo{ObjectId{7}, {11, 12, 13}, ActionInsert::NewList, false, 777},
+        cmd::MoveTo{ObjectId{7}, {4, 5, 6}, ActionInsert::Insert, false, 0, ObjectId{987}},
         cmd::FollowPath{ObjectId{8}, "traffic_car04", ActionInsert::NewList},
         cmd::Wait{ObjectId{9}, 2.5f, ActionInsert::InsertAfterFirst},
         cmd::Wait{ObjectId{9}, 0, ActionInsert::Append, cmd::WaitKind::Nop},
@@ -184,6 +186,7 @@ TEST_CASE("sim commands: every command survives encode and decode") {
             ObjectId{410}, LadderOp::Install, ObjectId{411}, {1, 2, 3}, 4, true, ActionInsert::Append},
         cmd::WaterAirAction{ObjectId{410}, WaterAirKind::LiftWithRope, ObjectId{411}, 5.5f,
                             ActionInsert::Append},
+        cmd::WaterAirAction{ObjectId{413}, WaterAirKind::CrossBridge, {}, 0, ActionInsert::Append, 70000001},
         cmd::SetWaterAir{ObjectId{412}, WaterAirValue::Floatage, 0.75f},
 
         cmd::SetPhysics{ObjectId{500}, PhysicsValue::Velocity, 1.5f, {1, 2, 3}},
@@ -284,6 +287,9 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::IncMissionCounter{"Injured Persons", 2},
         cmd::SetMissionCounter{"Dead Persons", 3},
         cmd::SetWaitingPointActive{"boatpoint", false},
+        cmd::HitchVehicle{ObjectId{77}, ObjectId{79}, {-8, 0, 0}, {2, 0, 0}, -45, 70, true},
+        cmd::SetHitchAxle{ObjectId{79}, -3.5f},
+        cmd::SetLiquidActive{"floodplain", false},
         cmd::SetAtmosphere{0.5f, {1, 0, 0}, true},
         cmd::FlashNow{false},
         cmd::MissionInput{true, 2, 24, PlayerId{1}},

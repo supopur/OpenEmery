@@ -240,6 +240,7 @@ MapSurfaceCounts add_map_surfaces(AssetLoader& loader, GpuAssets& gpu, drivers::
         }
     }
     std::uint32_t added = 0; // the last mesh add_mesh made
+    render::InstanceSet::Id added_instance{};
     auto add_mesh = [&](const render::RenderMesh& mesh, const char* what) {
         if (mesh.indices.empty()) {
             return false;
@@ -261,7 +262,7 @@ MapSurfaceCounts add_map_surfaces(AssetLoader& loader, GpuAssets& gpu, drivers::
             }
             surface->handles.push_back(*handle);
         } else {
-            instances.add(*handle, Mat4{}, mesh.bounds, 0, render::Mobility::Static, false);
+            added_instance = instances.add(*handle, Mat4{}, mesh.bounds, 0, render::Mobility::Static, false);
         }
         return true;
     };
@@ -284,7 +285,7 @@ MapSurfaceCounts add_map_surfaces(AssetLoader& loader, GpuAssets& gpu, drivers::
             loader.warn("liquid effect '" + e.reference + "' not in shader.vsf; drawn with " + texture_path);
         }
         auto cpu = loader.texture(texture_path);
-        render::RenderMesh mesh = render::build_water_mesh(e.area->points, kLiquidTextureSize);
+        render::RenderMesh mesh = render::build_water_mesh(e, kLiquidTextureSize);
         if (mesh.indices.empty()) {
             loader.warn("liquid '" + e.name + "' has no area");
             continue;
@@ -297,6 +298,10 @@ MapSurfaceCounts add_map_surfaces(AssetLoader& loader, GpuAssets& gpu, drivers::
         m.scroll = look ? look->scroll : LiquidLook{}.scroll;
         if (add_mesh(mesh, "liquid")) {
             ++counts.liquid_meshes;
+            if (!surface && !entity) {
+                const auto index = static_cast<std::uint32_t>(&e - map.entities.data());
+                counts.liquid_instances.emplace_back(index, added_instance);
+            }
             if (rays) {
                 // Reflections see water; its colour is the material's tint.
                 render::RayMaterialSource colour;
@@ -313,8 +318,9 @@ MapSurfaceCounts add_map_surfaces(AssetLoader& loader, GpuAssets& gpu, drivers::
             }
             notes.push_back("liquid '" + e.name + "' " + e.reference + ": level " +
                             std::to_string(mesh.bounds.min.z) + ".." + std::to_string(mesh.bounds.max.z) +
-                            ", terrain at its points from " + std::to_string(lowest) + ", b12[0] " +
-                            std::to_string(extra_float(e.extra, "b12", 0).value_or(-1)));
+                            ", terrain at its points from " + std::to_string(lowest) +
+                            (e.widths.size() == 2 ? ", half-width " + std::to_string(e.widths[0] + e.widths[1])
+                                                  : ", closed outline"));
         }
     }
 

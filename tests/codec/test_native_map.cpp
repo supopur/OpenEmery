@@ -71,6 +71,9 @@ NativeMap full_map() {
     map.time_gradient = "mod:Textures/day.dds";
     map.start_time = 43200.5;
     map.preset = "summer";
+    map.environment.current_direction = {0.6f, -0.8f, 0};
+    map.environment.current_min = 0.4f;
+    map.environment.current_max = 1.2f;
     map.precache = {"mod:Prototypes/a.e4p", "mod:Prototypes/b.e4p"};
     map.cell_grid.assign(256 * 256, 0);
     for (std::size_t i = 0; i < map.cell_grid.size(); i += 7) {
@@ -135,7 +138,7 @@ NativeMap full_map() {
             e.spawn = {1, 14, 5, 6, 0};
         }
         if (kind == K::WaitingPoint) {
-            e.waiting = model::MapWaitingPoint{{1, 0, 0}, {5, 6, 7}, 80, 6};
+            e.waiting = model::MapWaitingPoint{{1, 0, 0}, {5, 6, 7}, 80, 6, 150, false};
         }
         if (kind == K::Decal || kind == K::DetailPolygon) {
             model::Mesh mesh;
@@ -244,6 +247,24 @@ TEST_CASE("native map: early conversions keep vehicle flags and the trapped pers
     CHECK(restored.linked_object == "driver");
     CHECK_FALSE(restored.extra.find("flags"));
     CHECK_FALSE(restored.extra.find("linked_object"));
+}
+
+TEST_CASE("native map: an earlier liquid conversion recovers the open river widths") {
+    auto map = full_map();
+    auto& river = map.map.entities.front();
+    REQUIRE(river.kind == model::MapEntityKind::Liquid);
+    river.widths.clear();
+    river.extra.set("u0", std::int32_t{0x105});
+    river.extra.set("b12", std::string("000016430000484201000000"));
+    const auto files = codec::native::write_map(map);
+    REQUIRE(files);
+    const auto read = codec::native::read_map(*files);
+    REQUIRE(read);
+    const auto& restored = read->map.entities.front();
+    REQUIRE(restored.widths.size() == 2);
+    CHECK(restored.widths[0] == 150);
+    CHECK(restored.widths[1] == 50);
+    CHECK_FALSE(restored.extra.find("b12"));
 }
 
 TEST_CASE("native map: heights keep the original's code, and mountains take a coarser one") {

@@ -1,4 +1,5 @@
 #include "patrol_rescue.hpp"
+#include "base_dive.hpp"
 
 #include "oe/sim/vec.hpp"
 
@@ -144,6 +145,12 @@ TEST_CASE("campaign: Mission 08 flood rescue objectives with forced setup" *
             REQUIRE(person);
             scene.teleport(boat, scene.at(person));
             order(scene, boat, "PickUp", person);
+            INFO("Boat " << scene.at(boat).x << ", " << scene.at(boat).y << ", " << scene.at(boat).z
+                 << " swimmer " << scene.at(person).x << ", " << scene.at(person).y << ", " << scene.at(person).z
+                 << " heading " << world.mover(boat)->heading << " speed " << world.mover(boat)->speed
+                 << " queue length " << world.mover(boat)->actions.size() << " action "
+                 << (world.mover(boat)->actions.empty() ? -1 : static_cast<int>(world.mover(boat)->actions.front().type))
+                 << " transports " << world.mover(boat)->transports.size() << "/" << world.mover(boat)->max_transports);
             REQUIRE(scene.until([&] { return world.mover(person)->vehicle == boat; }, 90));
             scene.teleport(boat, *mooring);
             net::Click click{};
@@ -151,6 +158,7 @@ TEST_CASE("campaign: Mission 08 flood rescue objectives with forced setup" *
             scene.client.send(net::Order{{boat}, "ShipAnchor", click});
             scene.step();
             REQUIRE_FALSE(world.mover(boat)->actions.empty());
+            CHECK(world.mover(person)->params.mover_class == sim::MoverClass::Civilian);
             REQUIRE(scene.until([&] { return !world.mover(person)->vehicle; }, 60));
         }
         for (int i = 1; i <= 3; ++i) {
@@ -167,7 +175,8 @@ TEST_CASE("campaign: Mission 08 flood rescue objectives with forced setup" *
             click.position = scene.at(diver);
             scene.client.send(net::Order{{diver}, "Dive", click, false});
             scene.step();
-            REQUIRE(scene.until([&] { return !(world.flags(world.slot(person)) & sim::kHidden); }, 160));
+            check_base_dive(scene, diver);
+            REQUIRE((world.flags(world.slot(person)) & sim::kHidden) == 0);
             REQUIRE(scene.until([&] { return s.persons().find(person)->carried_by == diver; }, 120));
             scene.teleport(diver, staging);
             s.execute(sim::cmd::UnloadPerson{diver});

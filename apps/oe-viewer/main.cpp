@@ -1114,6 +1114,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
         }
         sim_view.frame(hud.frame(no_input, sim_view, scene, opt.width, opt.height, 0), stream, scene, gpu,
                        opt.width, opt.height);
+        hud.draw_markers(sim_view, scene, stream, static_cast<float>(opt.width), static_cast<float>(opt.height));
         const auto* shadows = scene.shadow_frame(aspect, opt.height, 1.0 / 60);
         auto img =
             gpu.draw_to_image(frame_params(true), scene.visible(aspect), opt.width, opt.height, shadows);
@@ -1540,6 +1541,9 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             report_load();
         }
         scene.advance_sun(dt);
+        std::uint32_t w = opt.width, h = opt.height;
+        if (!opt.offscreen) gpu.drawable_size(w, h);
+        const float aspect = static_cast<float>(std::max(w, 1u)) / static_cast<float>(std::max(h, 1u));
         if (audio) {
             if (const auto* game = sim_view.game()) {
                 const auto game_view = game->view();
@@ -1557,21 +1561,16 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
                 audio->combat(sim_view.combat().cues()); // the last frame's shots and blows
             }
             audio->update(scene.camera, fire.enabled() ? &fire.fire_frame() : nullptr,
-                          static_cast<float>(dt));
+                          static_cast<float>(dt), aspect);
         }
         // After the camera moved and before the frame is built. A pause stops the clock, so no new bolts.
         storm_update(time_ms / 1000.0, audio.get());
         if (!paused) {
             time_ms += dt * 1000.0;
         }
-        std::uint32_t w = opt.width, h = opt.height;
-        if (!opt.offscreen) {
-            gpu.drawable_size(w, h);
-        }
-        const float aspect = static_cast<float>(w) / static_cast<float>(h);
         sim_view.set_target_highlight(graphics.target_highlight.on);
         sim_view.frame(in, stream, scene, gpu, w, h);
-        if (game_hud && !exit_open && !benchmark)
+        if (game_hud && !exit_open && (!benchmark || !pending_shot.empty()))
             hud.draw_markers(sim_view, scene, stream, static_cast<float>(w), static_cast<float>(h));
         if (!benchmark && !sim_fire) {
             fire.control(in, scene, w, h);

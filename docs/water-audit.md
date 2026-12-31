@@ -1,5 +1,7 @@
 # Water in OpenEmery and Fuchsburg
 
+This is the pre-fix baseline. See [water fixes and verification](water-fixes.md) for current behaviour and open questions.
+
 This audit covers the installed base game and Fuchsburg (FUBMP). It compares map and sound
 data, mod commands and OpenEmery source at `cfa1c270` through `252f7fd2`. Measurements below
 use files on disk. A scripted request, a completed action and a result visible to both players

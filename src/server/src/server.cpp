@@ -10,6 +10,7 @@
 #include "oe/script/legacy_command_dispatch.hpp"
 #include "oe/script/legacy_dispatch.hpp"
 #include "oe/script/script_report.hpp"
+#include "oe/sim/boat_launch.hpp"
 #include "oe/sim/vec.hpp"
 
 #include <algorithm>
@@ -674,6 +675,15 @@ struct GameServer::Impl {
         return u && u->house_door(click.door) ? click.door : 0;
     }
 
+    // Both hover and execution need the visible surface at a ground click. Projecting
+    // through a river to its bed can put a ramp or a bridge site outside 3D reach.
+    float click_height(Vec3 at) {
+        const auto& s = sim();
+        const float ground = s.ground_height_near(at);
+        const auto surface = s.water_height(at.x, at.y);
+        return surface ? std::max(*surface, ground) : ground;
+    }
+
     script::CommandChoice resolve_click(std::span<const sim::ObjectId> units, const net::Click& click,
                                         const std::string& command, bool double_click = false) {
         if (units.empty()) {
@@ -683,7 +693,7 @@ struct GameServer::Impl {
         auto& s = sim();
         Vec3 at = click.position;
         if (!click.scenery || !s.aerial(units.front()) || !std::isfinite(at.z)) {
-            at.z = s.ground_height_near(at);
+            at.z = click_height(at);
         }
         auto target = click.target;
         if (click.scenery && target) {
@@ -694,7 +704,7 @@ struct GameServer::Impl {
             }
             target = sim::kNoObject;
             at = click.floor;
-            at.z = s.ground_height_near(at);
+            at.z = click_height(at);
         }
         return script::choose_command(host, s, units, target, at, double_click, command);
     }
@@ -776,7 +786,7 @@ struct GameServer::Impl {
             const Vec3 ground = moving && moving->ground_vehicle() ? below : spots[i];
             Vec3 at = !own && !target ? ground : position;
             if (!scenery || !target || !s.aerial(unit) || !std::isfinite(at.z)) {
-                at.z = s.ground_height_near(at);
+                at.z = click_height(at);
             }
             const auto on = own ? unit : target;
             if (name.empty()) {
@@ -858,6 +868,17 @@ struct GameServer::Impl {
             answer_for(c, m.keys); // scripts show some commands only while Ctrl or Shift is held
             bar.buttons = script::settled_command_bar(*session->scripts, sim(), units, c.bar_shown);
             done_answering();
+        }
+        // Both the stock trailer and scripted carriers advertise this command icon.
+        // Never let an unavailable stage or a dry target turn into an order to drive.
+        if (std::any_of(bar.buttons.begin(), bar.buttons.end(), [](const auto& b) {
+                return b.enabled && b.possible && sim::same_command_name(b.icon, "ShipDropWater");
+            })) {
+            for (const auto& stage : sim().landing_stages()) {
+                if (!stage.active || !stage.trailer || !(stage.click_radius > 0)) continue;
+                if (auto point = sim::launch_target(sim(), stage))
+                    bar.launch_areas.push_back({stage.centre, *point, stage.click_radius});
+            }
         }
         c.bar_shown = bar.buttons;
         if (order_log) {

@@ -515,6 +515,16 @@ TEST_CASE("hud minimap crops transparent margins and maps clicks across the visi
     REQUIRE(click.minimap_jump.has_value());
     CHECK(click.minimap_jump->first == doctest::Approx(-50));
     CHECK(click.minimap_jump->second == doctest::Approx(-50));
+    input.left_down = input.left_pressed = false;
+    data.markers.push_back({-50, -50, {}, "Ramp", 0, 0});
+    hud.update(input, data, 1024, 768);
+    input.right_pressed = true;
+    const auto order = hud.update(input, data, 1024, 768);
+    REQUIRE(order.launch_area.has_value());
+    CHECK(*order.launch_area == 0);
+    CHECK_FALSE(order.minimap_jump.has_value());
+    input.mouse_x += 40;
+    CHECK_FALSE(hud.update(input, data, 1024, 768).launch_area.has_value());
 }
 
 TEST_CASE("hud minimap keeps the shape of a rectangular picture") {

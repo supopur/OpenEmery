@@ -31,8 +31,6 @@ constexpr float kTreatGap = 40;
 constexpr float kDoorGap = 60;
 constexpr float kCraneStandOff = 0.65f; // share of the crane's reach a flatbed keeps from its load
 constexpr float kHoseStandOff = 0.7f;   // share of the hose or cannon range a unit stands off
-// A boat stands this many stage radii from the centre, away from the water, to take a trailer.
-constexpr float kBoatStageFactor = -0.7f;
 // Installing a bridge: close enough to stay where the truck stands, the room it takes before
 // the bank to approach, and how far from those points it looks for ground to stand on. **likely**
 constexpr float kBridgeInstallReach = 400;
@@ -258,6 +256,15 @@ void push_move(const Actor& self, ActionInsertMode mode, oe::Vec3 target, const 
     if (!s) return;
     // A player's order moving its own unit keeps what the unit is doing (sustained.cpp).
     const bool keep = id == bridge::order_unit();
+    if (target_actor && interaction == TARGET_FOLLOW) {
+        const auto* vessel = s->world().mover(id);
+        const auto follow = bridge::as_object(*target_actor);
+        if (vessel && follow && (vessel->params.mover_class == sim::MoverClass::Boat ||
+                                 vessel->params.mover_class == sim::MoverClass::Ship)) {
+            push(sim::cmd::MoveTo{id, target, bridge::insert_mode(mode), keep, 0, follow});
+            return;
+        }
+    }
     const sim::Mover* m = is_kind(*s, id, sim::ObjectKind::Person) ? s->world().mover(id) : nullptr;
     if (m && target_actor && !m->vehicle && (mode == ACTION_NEWLIST || mode == ACTION_APPEND)) {
         sim::ObjectId from = m->house;
@@ -387,13 +394,9 @@ void GameObject::PushActionMove(ActionInsertMode mode, int target_id, TargetPoin
         sim::ObjectId id;
         const auto* s = bound(*this, id);
         if (!s) return;
-        for (const auto& stage : s->landing_stages()) {
-            if (!stage.trailer || stage.id != static_cast<std::uint32_t>(target_id)) continue;
-            if (auto stand = s->landing_point(stage, kBoatStageFactor)) {
-                push_move(*this, mode, *stand);
-                return;
-            }
-            break;
+        if (const auto* stage = s->trailer_stage(static_cast<std::uint32_t>(target_id))) {
+            push(sim::cmd::MoveTo{id, stage->centre, bridge::insert_mode(mode), false, stage->id});
+            return;
         }
         script::report_rejected("PushActionMove: no usable trailer stage " + std::to_string(target_id));
         return;
@@ -405,12 +408,12 @@ void GameObject::PushActionMove(ActionInsertMode mode, int target_id, TargetPoin
         const auto truck = s->world().position(s->world().slot(id));
         for (const auto& site : s->bridge_points()) {
             if (site.id != static_cast<std::uint32_t>(target_id)) continue;
-            const auto bank = sim::distance_xy(truck, site.start) <= sim::distance_xy(truck, site.end)
-                                  ? site.start : site.end;
+            const auto bank = site.nearer_bank(truck);
             // The end of the span can be on the last dry cell. Leave
             // room for the truck's front without exceeding installation reach.
             const float length = sim::distance_xy(bank, site.centre);
-            if (sim::distance_xy(truck, bank) <= kBridgeInstallReach) {
+            const auto offset = truck - bank;
+            if (std::hypot(offset.x, offset.y, offset.z) <= kBridgeInstallReach) {
                 push_move(*this, mode, truck);
                 return;
             }
@@ -615,6 +618,10 @@ bool GameObject::IsCurrentAction(const char* name) const {
     const sim::Mover* m = mover_of(*this);
     if (!m || m->actions.empty()) return false;
     const sim::Action& a = m->actions.front();
+    // A sustained attack continues to draw water during a move.
+    if (m->sustained && (m->sustained->type == sim::Action::Type::Cool ||
+                         m->sustained->type == sim::Action::Type::Extinguish) &&
+        bridge::equal_ci(sim::action_class_name(*m->sustained), name)) return true;
     // EActionFindPath (**likely**): walking or driving to a point, which scripts also test
     // as EActionMove.
     return bridge::equal_ci(sim::action_class_name(a), name) ||

@@ -130,7 +130,10 @@ The river surface stays level while both the bed and stage height vary.
 A global change to water height cannot reconcile those differences.
 Measure hull origin and draft separately from the rendered water surface.
 
-## Where OpenEmery can diverge
+## Where OpenEmery could diverge at the audited revision
+
+The following observations describe the baseline at `252f7fd2`. For current
+behaviour see [boat launch](boat-launch.md) and [navigation](boat-navigation.md).
 
 - **Approach and orientation.** In `src/script/src/api/water_air.cpp`,
   `find_stage` searches within radius + 300. For a primary match it can

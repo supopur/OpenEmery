@@ -7,9 +7,12 @@
 #include "oe/sim/ids.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <string>
 
 namespace oe::sim {
+
+inline constexpr std::uint8_t kDiveDescend = 1, kDiveSubmerged = 2, kDiveSurface = 3;
 
 class Simulation;
 
@@ -35,8 +38,9 @@ enum class WaterAirKind : std::uint8_t {
     LiftWithRope,    // a helicopter hoists `target` (a person) up
     LetDownEngineer, // a helicopter lowers its engineer on the rope
     HeliFollow,      // a helicopter follows `target` until given another order
+    CrossBridge,     // cross an installed span by its map ID
 };
-inline constexpr std::uint8_t kWaterAirKindCount = 5;
+inline constexpr std::uint8_t kWaterAirKindCount = 6;
 
 // A value of an object's WaterAirState that cmd::SetWaterAir changes.
 enum class WaterAirValue : std::uint8_t {
@@ -44,16 +48,21 @@ enum class WaterAirValue : std::uint8_t {
     Floatage,       // GameObject::SetFloatage
     BridgeEmpty,    // 0 or 1: a bridge layer has laid its bridge
     IsBridge,       // 0 or 1: the object is a laid bridge
-    EngineerOnBoard // override the crew query (0 or 1), or resume checking passenger commands (-1)
+    EngineerOnBoard, // override the crew query (0 or 1), or resume checking passenger commands (-1)
+    StreamStartWidth, StreamEndWidth,
 };
-inline constexpr std::uint8_t kWaterAirValueCount = 5;
+inline constexpr std::uint8_t kWaterAirValueCount = 7;
 
 // The water and air state of one object (World::water_air). Defaults for objects never changed.
 struct WaterAirState {
+    float stream_start_width = -1, stream_end_width = -1;
     std::int8_t inside_water = -1; // -1: from the position, 0 or 1: as set
-    float floatage = 0;
+    ObjectId dive_marker{}; // paired marker of a submerged object
+    ObjectId marked_object{}; // inverse link, used when a crane targets the buoy
+    float floatage = 1; // cumulative multiplier on displaced water mass
     bool bridge_empty = false;
     bool is_bridge = false;
+    std::optional<std::uint32_t> bridge_point; // site linked to a launched pontoon section
     std::int8_t engineer_on_board = -1; // -1 scans the passenger commands, 0 or 1 overrides the query
 };
 
@@ -65,7 +74,11 @@ struct LandingStage {
     Vec3 direction; // towards the water
     float radius = 0;
     bool active = true;
-    bool trailer = false; // for the boat trailer (TFMB); otherwise for the fire boat (FMB)
+    bool trailer = false; // for the boat trailer (TFMB); otherwise for the rescue boat (FMB)
+    float click_radius = 0;
+
+    // Authored point, before any navigation or free-place search.
+    Vec3 point(float factor) const;
 };
 
 // A place where a bridge layer can lay its bridge.
@@ -77,6 +90,9 @@ struct BridgePoint {
     bool installed = false;
     std::string segment_prototype{}; // the map's own floating section; empty: compat.bridge_segment
     float half_width = 0;            // of the deck, from the map's record; 0: not given
+
+    float distance_to_span(Vec3 point) const;
+    Vec3 nearer_bank(Vec3 point) const;
 };
 
 } // namespace oe::sim

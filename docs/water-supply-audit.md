@@ -1,5 +1,7 @@
 # Firefighting water, Fuchsburg and volume
 
+This is the pre-fix baseline. See [water fixes and verification](water-fixes.md) for current behaviour and open questions.
+
 Static audit of OpenEmery at `cfa1c270` against the local base game and
 `reference/mods/FUBMP` (Fuchsburg Modifikation, metadata 1.3, comment "Version 2.1").
 Script paths below are relative to `Scripts/Game/Command/`. Quantities come from the

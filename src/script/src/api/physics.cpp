@@ -111,16 +111,9 @@ void GameObject::SetPhysicsFriction(float f) {
 void GameObject::SetPhysicsStatic(bool on) {
     change(*this, sim::PhysicsValue::Static, on ? 1.0f : 0.0f);
 }
-// **likely**: floating means a simulated body standing over water.
 bool GameObject::IsPhysicsObjectFloating() {
-    sim::Simulation* s = bridge::simulation();
-    const sim::ObjectId id = bridge::as_object(*this);
-    oe::Vec3 p;
-    if (!s || !id || !IsPhysicsSimulationEnabled() || !s->physics().body_position(id, p)) {
-        return false;
-    }
-    const auto cell = s->grid().cell_at(p.x, p.y);
-    return cell && s->grid().water_cell(*cell);
+    const auto* s = settings_of(*this);
+    return s && s->enabled && s->simulating && !s->frozen && !s->is_static && s->floating;
 }
 bool GameObject::HasPhysicsCollision() {
     const auto* s = settings_of(*this);

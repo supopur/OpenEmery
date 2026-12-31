@@ -81,6 +81,8 @@ class Scene {
     Aabb world_bounds;              // what the scene covers (for camera paths)
     std::vector<std::string> notes; // printed after loading
     render::InstanceSet instances;
+    std::vector<std::pair<std::uint32_t, render::InstanceSet::Id>> liquid_instances;
+    std::vector<std::uint32_t> inactive_liquids;
     struct GroundChunk {
         render::InstanceSet::Id instance;
         std::uint32_t mesh;

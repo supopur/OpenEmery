@@ -1,5 +1,8 @@
 # Divers, swimmers and underwater rescue
 
+This records the pre-fix baseline. See [campaign water rescues](campaign-water.md)
+for the current routing, dive, recovery, casualty and visibility behaviour and tests.
+
 Source audit of OpenEmery at `cfa1c270`, the installed base game and `reference/mods/FUBMP`
 (Fuchsburg Modifikation, version comment 2.1). Script paths below are relative to
 `Scripts/Game/Command` unless specified. The measurements use the map files. Findings about

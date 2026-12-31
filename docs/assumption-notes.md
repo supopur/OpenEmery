@@ -311,7 +311,7 @@ call in execute_command.cpp and distinguish the position flag in units.cpp.
 - [source](../src/script/src/api/physics.cpp) `GameObject::EnablePhysicsSimulation` — The bools are not understood yet (likely: whether to keep the speed, ...); ignored.
 - [source](../src/script/src/api/physics.cpp) `GameObject::AddExplosionForceField` — likely: the name picks a preset; every name gets a 15 m burst that gives 15 m/s at the centre.
 - [source](../src/script/src/api/physics.cpp) `GameObject::GetPhysicsLinearVelocity` — likely: the int is the body index; only body 0 exists.
-- [source](../src/script/src/api/physics.cpp) `GameObject::IsPhysicsObjectFloating` — likely: floating means a simulated body standing over water.
+- [source](../src/script/src/api/physics.cpp) `GameObject::IsPhysicsObjectFloating` reports displaced volume on the last step. The single-body model is an estimate, including the state while sinking.
 - [source](../src/script/src/api/physics.cpp) `GameObject::GetOBBCollision` — likely: whether the last step touched something with the OBB option on.
 
 ### src/api/placement.cpp

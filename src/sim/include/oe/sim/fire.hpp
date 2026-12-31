@@ -345,6 +345,7 @@ struct AgentJet {
     bool hits_fire = false;  // the target burns now
     std::optional<float> cone_degrees; // adjustable native nozzle
     bool extinguisher = false;
+    float start_width = -1, end_width = -1;
     bool operator==(const AgentJet&) const = default;
 };
 

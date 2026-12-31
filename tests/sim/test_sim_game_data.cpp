@@ -852,3 +852,130 @@ TEST_CASE("sim freeplay: base water approaches and upper windows use the authore
         }
     }
 }
+
+TEST_CASE("Fuchsburg water: current and boat elevations at all three trailer ramps" *
+          doctest::skip(!std::getenv("OE_GAME_DIR") || !std::getenv("OE_FUBMP_DIR"))) {
+    const auto mod = mount(std::filesystem::path(std::getenv("OE_FUBMP_DIR")));
+    REQUIRE(mod);
+    auto data = load(*mod, "Maps/freeplay.e4m");
+    REQUIRE(data);
+    REQUIRE(data->types);
+    const auto read = [&](const std::string& path) -> std::optional<Bytes> {
+        auto bytes = mod->read(path);
+        return bytes.ok() ? std::optional<Bytes>(std::move(*bytes)) : std::nullopt;
+    };
+    const std::string fire = "mod:Prototypes/Vehicles/__ Feuerwehr/MZB_01_1.e4p";
+    const std::string dlrg = "mod:Prototypes/Vehicles/__RD_LANDKREIS/MZB_DLRG.e4p";
+    SimSetup setup;
+    setup.terrain_types = &*data->types;
+    setup.units = codec::legacy::unit_prototypes(read, {}, {}, {fire, dlrg});
+    Simulation sim(data->map, setup);
+    const auto& entities = data->map.entities;
+    const auto river = std::ranges::find(entities, "Fluss", &model::MapEntity::name);
+    const auto stream = std::ranges::find(entities, "BACHC", &model::MapEntity::name);
+    REQUIRE(river != entities.end());
+    REQUIRE(stream != entities.end());
+    CHECK(river->widths.empty());
+    REQUIRE(stream->widths.size() == 2);
+    CHECK(stream->widths[0] == 150);
+    CHECK(stream->widths[1] == 50);
+    REQUIRE(stream->area);
+    REQUIRE(stream->area->points.size() == 23);
+    // Sample both sides of the sloping creek, not just its centreline.
+    const auto& stream_points = stream->area->points;
+    const auto centre = (stream_points[15] + stream_points[16]) * 0.5f;
+    for (float dy : {-75.f, 75.f}) {
+        const auto level = sim.water_height(centre.x, centre.y + dy);
+        REQUIRE(level);
+        CHECK(*level <= stream_points[15].z);
+        CHECK(*level >= stream_points[16].z);
+    }
+    CHECK(sim.water_speed_factor({1, 0, 0}) == doctest::Approx(1));
+    CHECK(sim.water_speed_factor({0, 1, 0}) == doctest::Approx(1));
+    CHECK(sim.water_speed_factor({-1, 0, 0}) == doctest::Approx(0.4));
+    std::vector<Vec3> ramps;
+    for (const auto& stage : sim.landing_stages()) {
+        if (!stage.trailer) continue;
+        CAPTURE(stage.name);
+        const auto p = stage.point(0.7f);
+        const auto height = sim.water_height(p.x, p.y);
+        REQUIRE(height);
+        CHECK(std::abs(*height + 1010.327f) < 0.01f);
+        CHECK(sim.water_at({p.x, p.y, *height}));
+        CHECK(sim.terrain_height(p.x, p.y) < *height);
+        ramps.push_back({p.x, p.y, *height});
+    }
+    REQUIRE(ramps.size() == 3);
+    // Both launched prototypes must be able to cross the actual river in
+    // either direction, including the bridge between the northern ramps.
+    for (const auto& proto : {fire, dlrg}) {
+        CAPTURE(proto);
+        const auto boat = sim.world().next_id();
+        sim.execute(cmd::Spawn{ObjectKind::Vehicle, proto, "", ramps.front(), 0, kNoPlayer});
+        REQUIRE(sim.world().mover(boat));
+        REQUIRE(sim.world().mover(boat)->params.mover_class == MoverClass::Boat);
+        for (const Vec3 from : ramps) {
+            sim.execute(cmd::SetPosition{boat, from});
+            for (const Vec3 to : ramps) {
+                if (to == from) continue;
+                CAPTURE(from.x);
+                CAPTURE(to.x);
+                const auto route = sim.find_vehicle_route(boat, to);
+                REQUIRE(route.size() >= 2);
+                CHECK(distance_xy(route.back(), to) < 1);
+                for (std::size_t n = 1; n < route.size(); ++n) {
+                    CHECK(sim.grid().line_passable(MoverClass::Boat, route[n - 1], route[n]));
+                    CHECK(std::abs(route[n].z + 1010.327f) < 0.01f);
+                }
+            }
+        }
+    }
+}
+
+TEST_CASE("Fuchsburg water: both drowning approaches announce an injured swimmer at river height" *
+          doctest::skip(!std::getenv("OE_GAME_DIR") || !std::getenv("OE_FUBMP_DIR"))) {
+    auto mod = mount(std::filesystem::path(std::getenv("OE_FUBMP_DIR")));
+    REQUIRE(mod);
+    auto data = load(*mod, "Maps/freeplay.e4m");
+    REQUIRE(data);
+    REQUIRE(data->types);
+    SimSetup setup;
+    setup.freeplay = true;
+    setup.terrain_types = &*data->types;
+    setup.compat = codec::native::built_in_compat();
+    // Exercise the native event in isolation, independent of the mod's scripted calls.
+    // Keep the map geometry and other actors, but control which civilian the director finds.
+    std::erase_if(data->map.objects, [](const auto& o) { return o.kind == model::MapObjectKind::Person; });
+    auto& fp = setup.freeplay_params.emplace();
+    fp.initial_event_wait_duration = 0;
+    fp.rating.upper_limit_hard = 100000;
+    auto& event = fp.events.emplace_back();
+    event.enabled = true;
+    event.average_frequency = 100000;
+    event.name = "EFPEventSuicideDrowning";
+    for (const auto* name : {"drowning01", "drowning02"}) {
+        CAPTURE(name);
+        Simulation sim(data->map, setup);
+        const auto& paths = sim.paths();
+        const auto path = std::ranges::find(paths, name, &Simulation::MapPath::name);
+        REQUIRE(path != paths.end());
+        REQUIRE(path->points.size() > 1);
+        const auto person = sim.world().next_id();
+        const auto start = path->points[path->points.size() - 2];
+        sim.execute(cmd::Spawn{ObjectKind::Person, "", "", start, 0, kNoPlayer});
+        sim.tick();
+        REQUIRE(sim.freeplay_events().empty());
+        REQUIRE_FALSE(sim.world().mover(person)->actions.empty());
+        sim.execute(cmd::SetEventFrequency{0});
+        while (sim.time() < 60 && sim.freeplay_events().empty()) sim.tick();
+        REQUIRE(sim.freeplay_events().size() == 1);
+        CHECK(sim.freeplay_events().front().target == person);
+        REQUIRE(sim.persons().find(person));
+        CHECK(sim.persons().find(person)->drowning());
+        CHECK(sim.persons().find(person)->injured);
+        CHECK(sim.inside_water(person));
+        const auto at = sim.world().position(sim.world().slot(person));
+        CHECK(at.z == doctest::Approx(-1010.327).epsilon(0.00001));
+        CHECK(at.z > sim.terrain_height(at.x, at.y) + 100);
+    }
+}

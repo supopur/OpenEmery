@@ -541,3 +541,23 @@ TEST_CASE("person pose: hand attachment offset aligns Z-up props with hand_r") {
     stretcher.running = true;
     CHECK(clips(stretcher)[1] == "paramedicrun2");
 }
+
+TEST_CASE("person poses: divers swim, carry and surface, casualties use the water clips") {
+    PersonPoseInput p;
+    p.swimming = p.diver = true;
+    CHECK(clips(p).front() == "swimidle");
+    p.speed = 90;
+    CHECK(clips(p).front() == "diverswim");
+    p.carrying = true;
+    CHECK(clips(p).front() == "swimperson");
+    p.carrying = false;
+    p.action_clip = "diverup";
+    CHECK(clips(p).front() == "diverup");
+    p.action_clip = {};
+    p.injured = p.drowning = true;
+    CHECK(clips(p).front() == "drown3");
+    p.scripted = "drown2";
+    CHECK(clips(p).front() == "drown2");
+    p.swimming = false;
+    CHECK(clips(p).front() == "layingwounded01");
+}

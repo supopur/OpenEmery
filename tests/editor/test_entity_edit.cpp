@@ -629,6 +629,23 @@ TEST_CASE("entity edit: a bridge point's banks round-trip through the map's byte
     CHECK(moved.bounds->max.x > 400);
 }
 
+TEST_CASE("entity edit: a two point river liquid extends its bounds to both banks") {
+    model::MapEntity river;
+    river.kind = K::Liquid;
+    river.reference = "stream";
+    river.area = model::MapPolygon{{{0, 0, 10}, {400, 0, -20}}, {}, {}};
+    river.widths = {150, 50};
+    editor::finish_entity(river, slope());
+    CHECK(editor::entity_problem(river).empty());
+    REQUIRE(river.bounds);
+    CHECK(river.bounds->min.y == -200);
+    CHECK(river.bounds->max.y == 200);
+    CHECK(river.bounds->min.z == -20);
+    CHECK(river.bounds->max.z == 10);
+    river.widths.clear();
+    CHECK_FALSE(editor::entity_problem(river).empty());
+}
+
 TEST_CASE("entity edit: a new liquid is flat and can be set to a level") {
     const model::Heightfield terrain = slope();
     model::MapEntity e = editor::new_entity(K::Liquid, {{0, 0, 10}, {400, 0, 30}, {400, 400, 20}, {0, 400, 0}}, 1, terrain);

@@ -61,6 +61,12 @@ inline Vec3 rotate(const Mat3& r, Vec3 v) {
             r.m[2][0] * v.x + r.m[2][1] * v.y + r.m[2][2] * v.z};
 }
 
+inline Vec3 unrotate(const Mat3& r, Vec3 v) {
+    return {r.m[0][0] * v.x + r.m[1][0] * v.y + r.m[2][0] * v.z,
+            r.m[0][1] * v.x + r.m[1][1] * v.y + r.m[2][1] * v.z,
+            r.m[0][2] * v.x + r.m[1][2] * v.y + r.m[2][2] * v.z};
+}
+
 inline constexpr std::uint32_t kBlockedPerson = 1u << 31;
 
 // Only the fallback grid needs walls widened to span coarse cell centres.

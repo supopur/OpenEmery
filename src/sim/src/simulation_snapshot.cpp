@@ -61,6 +61,7 @@ std::uint32_t Simulation::action_clip(const Mover& m) {
     switch (a.type) {
     case Action::Type::SwitchAnim: return a.mode == 1 ? a.path : 0;
     case Action::Type::OperatePump: return a.path;
+    case Action::Type::WaterAir: return static_cast<WaterAirKind>(a.mode) == WaterAirKind::Dive ? a.path : 0;
     case Action::Type::Custom: return a.phase == kCustomWorking ? a.path : 0;
     case Action::Type::UseEquipment: return a.phase == 1 ? a.path : 0;
     case Action::Type::Order:
@@ -191,6 +192,8 @@ void Simulation::write_snapshot(Snapshot& out) const {
     out.freeplay_events = freeplay_.active_events;
     out.freeplay_tasks = freeplay_.tasks_view;
     out.freeplay_over = freeplay_.over;
+    out.inactive_liquids.assign(inactive_liquids_.begin(), inactive_liquids_.end());
+    std::sort(out.inactive_liquids.begin(), out.inactive_liquids.end());
     out.script_audio = script_audio_;
     out.weather = freeplay_.weather;
     if (time() < freeplay_.hail_until) {
@@ -278,6 +281,11 @@ void Simulation::write_snapshot(Snapshot& out) const {
             s.flags |= p->carried_by ? kCarried : 0u;
             s.patient = p->carrying;
             write_person_pose(*p, s.pose);
+            if (!m.vehicle && !p->carried_by && !(s.flags & kHidden) && inside_water(m.id)) {
+                set_bit(s.pose, kPoseSwimming);
+                if (world_.find_command(m.slot, "Dive")) set_bit(s.pose, kPoseDiver);
+                if (p->drowning()) set_bit(s.pose, kPoseDrowning);
+            }
         } else if (const float max_energy = fire_.max_energy(m.id); max_energy > 0) {
             s.health = std::clamp(fire_.energy(m.id) / max_energy, 0.0f, 1.0f);
         }

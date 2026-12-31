@@ -58,6 +58,8 @@ int AfterInstall()
     if (!p.IsInDLKBasket() && !p.CanLeaveDLK() && !p.CanUseDLKCannon()) mask |= 4;
     p.PushActionEnterBasket(ACTION_NEWLIST, l.GetObject(0));
     v.PushActionWaterOn(ACTION_NEWLIST);
+    Vehicle waw(Game::GetGameObjects("waw").GetObject(0));
+    waw.PushActionWaterOn(ACTION_NEWLIST);
     return mask;
 }
 
@@ -75,7 +77,10 @@ int InBasket()
     if (!p.CanStopUseDLKCannon()) mask |= 16;
     if (p.GetEnteredCarID() == v.GetID()) mask |= 32;
     if (p.GetEnteredCarTargetID() == -1) mask |= 64;
-    if (v.IsWaterCannonActive()) mask |= 128;
+    Vehicle waw(Game::GetGameObjects("waw").GetObject(0));
+    if (!v.IsWaterCannonActive() && waw.IsWaterCannonActive()) mask |= 128;
+    waw.PushActionWaterOff(ACTION_NEWLIST);
+    p.PushActionUseCannon(ACTION_NEWLIST);
     v.PushActionWaterOff(ACTION_NEWLIST);
     v.PushActionMoveBucket(ACTION_APPEND, l.GetObject(0), false);
     return mask;
@@ -86,11 +91,14 @@ int AfterBucket()
     GameObjectList l("dlk");
     Vehicle v(l.GetObject(0));
     int mask = 0;
-    if (!v.IsWaterCannonActive()) mask |= 1;
+    Vehicle waw(Game::GetGameObjects("waw").GetObject(0));
+    if (!v.IsWaterCannonActive() && !waw.IsWaterCannonActive()) mask |= 1;
     if (!v.IsBucketUp() && !v.IsBucketMoving()) mask |= 2;
     GameObjectList lp("ff");
     Person p(lp.GetObject(0));
-    p.PushActionBasketDown(ACTION_NEWLIST, Vector(1500.f, 0.f, 0.f));
+    if (v.IsCannonInUse() && p.CanStopUseDLKCannon()) mask |= 4;
+    p.PushActionStopUseCannon(ACTION_NEWLIST);
+    p.PushActionBasketDown(ACTION_APPEND, Vector(1500.f, 0.f, 0.f));
     return mask;
 }
 
@@ -147,7 +155,12 @@ TEST_CASE("script: ladder basket, install and bucket bridge") {
     dlk.passengers = 2;
     setup.units["dlk.e4p"] = dlk;
     setup.vehicle_sizes["dlk.e4p"] = {800, 250};
+    model::UnitPrototype waw;
+    waw.type = 18; // VT_POLICE_WAW
+    waw.mover_class = model::MoverClass::Car;
+    setup.units["waw.e4p"] = waw;
     Simulation sim(setup);
+    spawn(sim, ObjectKind::Vehicle, "waw.e4p", "waw", Vec3{0, 4000, 0});
     const ObjectId veh = spawn(sim, ObjectKind::Vehicle, "dlk.e4p", "dlk", Vec3{0, 0, 0});
     spawn(sim, ObjectKind::Person, "ff.e4p", "ff", Vec3{500, 0, 0});
 
@@ -169,7 +182,7 @@ TEST_CASE("script: ladder basket, install and bucket bridge") {
     CHECK(call_int(host, *sid, "InBasket") == 255);
     CHECK(call_int(host, *sid, "Travel") == -1);
     run(sim, 3);
-    CHECK(call_int(host, *sid, "AfterBucket") == 3);
+    CHECK(call_int(host, *sid, "AfterBucket") == 7);
     run(sim, 12);
     CHECK(sim.world().ladder(veh).basket_person == kNoObject);
     CHECK(call_int(host, *sid, "AfterLeaving") == 1);

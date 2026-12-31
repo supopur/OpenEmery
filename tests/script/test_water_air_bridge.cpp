@@ -68,7 +68,10 @@ int TestStages()
     Vector far(-1500, -1500, 0);
     if (Boat->FindLandingStage(true, far, 0.5) < 0) mask |= 4;
     Vector p2(1000, 600, 0);
-    if (!Boat->FindLandingStageFMB(p2, 0.7)) mask |= 8; // only a trailer stage exists
+    // A trailer-only map is a valid anchoring map. The query returns the
+    // authored offset even when the point isn't a navigable bay.
+    if (Boat->FindLandingStageFMB(far, 0.7)) return -1;
+    if (Boat->FindLandingStageFMB(p2, 0.7) && p2.x == 1000 && p2.y == 810 && p2.z == 0) mask |= 8;
     if (Boat->IsInLandingStage(true, p2, 0.0) < 0) mask |= 16; // the boat stands far from it
     return mask;
 }
@@ -137,6 +140,16 @@ int TestObjects()
     return mask;
 }
 
+int EnterAndDive()
+{
+    GameObjectList people("diver");
+    GameObject *p = people.GetObject(0);
+    if (p->IsInsideWater() || p->HasAnyAction()) return -1;
+    p->SetInsideWater(true);
+    p->PushActionDive(ACTION_NEWLIST, 2);
+    return p->IsInsideWater() ? 1 : 0;
+}
+
 int StartJump()
 {
     GameObjectList people("worker");
@@ -179,7 +192,7 @@ TEST_CASE("script: water and air bridge") {
     stage.kind = model::MapEntityKind::WaitingPoint;
     stage.id = 77;
     stage.name = "tfmb1";
-    stage.waiting = model::MapWaitingPoint{{0, 1, 0}, {1000, 600, 0}, 300, 6};
+    stage.waiting = model::MapWaitingPoint{{0, 1, 0}, {1000, 600, 0}, 300, 6, 500};
     map.entities.push_back(stage);
     model::MapEntity br;
     br.kind = model::MapEntityKind::Trigger;
@@ -256,6 +269,11 @@ TEST_CASE("script: water and air bridge") {
     CHECK(sim.world().water_air(diver).inside_water == 0);
     CHECK(sim.world().water_air(diver).floatage == doctest::Approx(0.5f));
     sim.tick();
+    // TestObjects suppressed immersion before issuing Dive. A search site
+    // alone cannot satisfy that action. Enter water and retry through the API.
+    CHECK(call_int(host, *sid, "Dives") == 0);
+    REQUIRE(sim.world().mover(diver)->actions.empty());
+    REQUIRE(call_int(host, *sid, "EnterAndDive") == 1);
     CHECK(call_int(host, *sid, "TestFollowTarget") == 1);
     CHECK(call_int(host, *sid, "Arrivals") == 0);
     for (int i = 0; i < 300; ++i) sim.tick();
@@ -319,7 +337,131 @@ int Launch()
     CHECK(call_int(**host, *sid, "Launch") == 77);
     const auto& queue = sim.world().mover(trailer)->actions;
     REQUIRE(queue.size() == 2);
+    CHECK(queue.front().path == 77);
     CHECK(queue.front().target.y == doctest::Approx(355));
     CHECK(queue.back().target.y == doctest::Approx(5));
+    (*host)->set_simulation(nullptr);
+}
+
+TEST_CASE("script: pontoon sections share their span and interrupted crossings release it") {
+    auto map = sim::test::flat_map();
+    sim::test::set_area(map, 0, 120, 255, 135, 253);
+    model::MapEntity site;
+    site.kind = model::MapEntityKind::Volume;
+    site.points = {{0, -450, 60}, {0, 450, 60}};
+    site.id = 90;
+    site.reference = "pontoon";
+    map.entities.push_back(site);
+    SimSetup setup;
+    setup.units["layer"].type = 2;
+    setup.units["p"].person = model::PersonPrototype{};
+    Simulation sim(map, setup);
+    const auto truck = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "layer", "layer", {0, -600, 0}, 0, PlayerId{1}});
+    vfs::Vfs vfs;
+    auto host = LegacyScriptHost::create(vfs);
+    REQUIRE(host);
+    (*host)->set_simulation(&sim);
+    auto sid = (*host)->load_source("bridge.script", R"(
+int Install()
+{
+    GameObjectList fleet("layer");
+    Vehicle layer(fleet.GetObject(0));
+    Vector high(0, 0, 450);
+    if (layer.GetBridgeInstallPoint(high) >= 0) return -1;
+    Vector bank(0, 0, 60);
+    int site = layer.GetBridgeInstallPoint(bank);
+    if (site < 0 || bank.y >= 0) return -2;
+    layer.PushActionInstall(ACTION_NEWLIST, site);
+    return site;
+}
+
+int Status()
+{
+    GameObjectList objects = Game::GetGameObjects();
+    int count = 0;
+    for (int i = 0; i < objects.GetNumObjects(); i++)
+    {
+        GameObject *part = objects.GetObject(i);
+        if (!part->IsPontonBridge())
+        {
+            if (part->GetBridgeInstallPoint() >= 0) return -1;
+            continue;
+        }
+        if (!part->IsBridge() || !part->IsBridgeInstalled() || part->GetBridgeInstallPoint() != 90) return -2;
+        count += part->IsBridgeInUse() ? 10 : 1;
+    }
+    return count;
+}
+
+int Cross()
+{
+    GameObjectList people("cross");
+    for (int i = 0; i < people.GetNumObjects(); i++)
+        people.GetObject(i)->PushActionCrossBridge(ACTION_NEWLIST, 90);
+    return people.GetNumObjects();
+}
+)");
+    REQUIRE_MESSAGE(sid, sid.error().message);
+    REQUIRE(call_int(**host, *sid, "Install") == 90);
+    for (int i = 0; i < 200; ++i) sim.tick();
+    REQUIRE(call_int(**host, *sid, "Status") == 4);
+    sim.execute(cmd::Remove{truck});
+    const auto first = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "p", "cross", {-180, -700, 0}, 0, PlayerId{1}});
+    const auto second = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "p", "cross", {180, 700, 0}, 0, PlayerId{1}});
+    REQUIRE(call_int(**host, *sid, "Cross") == 2);
+    sim.tick();
+    CHECK(call_int(**host, *sid, "Status") == 40);
+    const auto& a = sim.world().mover(first)->actions;
+    const auto& b = sim.world().mover(second)->actions;
+    REQUIRE_FALSE(a.empty());
+    REQUIRE_FALSE(b.empty());
+    REQUIRE((a.front().phase != 0) != (b.front().phase != 0));
+    const auto active = a.front().phase ? first : second;
+    const auto waiting = active == first ? second : first;
+    sim.execute(cmd::ClearActions{active});
+    CHECK(call_int(**host, *sid, "Status") == 4);
+    sim.tick();
+    CHECK(call_int(**host, *sid, "Status") == 40);
+    for (int i = 0; i < 500; ++i) sim.tick();
+    CHECK(call_int(**host, *sid, "Status") == 4);
+    const auto y = sim.world().position(sim.world().slot(waiting)).y;
+    CHECK(y == doctest::Approx(waiting == first ? 450.f : -450.f));
+    (*host)->set_simulation(nullptr);
+}
+
+TEST_CASE("script: matching liquids switch together without toggling water terrain") {
+    auto map = sim::test::flat_map();
+    sim::test::set_area(map, 0, 120, 255, 135, 253);
+    for (const char* name : {"Flood", "Lake", "fLOOD"}) {
+        auto& e = map.entities.emplace_back();
+        e.name = name;
+        e.kind = model::MapEntityKind::Liquid;
+        const float h = e.name == "Lake" ? 5.f : 20.f;
+        e.area = model::MapPolygon{{{-50, -50, h}, {50, -50, h}, {50, 50, h}, {-50, 50, h}}, {}, {}};
+    }
+    Simulation sim(map, SimSetup{});
+    vfs::Vfs vfs;
+    auto host = LegacyScriptHost::create(vfs);
+    REQUIRE(host);
+    (*host)->set_simulation(&sim);
+    auto sid = (*host)->load_source("flood.script", R"(
+int Drain() { return !Game::DeactivateLiquid("missing") && Game::DeactivateLiquid("FLOOD") ? 1 : 0; }
+int Fill() { return Game::ActivateLiquid("flood") ? 1 : 0; }
+)");
+    REQUIRE_MESSAGE(sid, sid.error().message);
+    CHECK(sim.water_height(0, 0) == 20);
+    REQUIRE(call_int(**host, *sid, "Drain") == 1);
+    Snapshot frame;
+    sim.write_snapshot(frame);
+    CHECK(frame.inactive_liquids == std::vector<std::uint32_t>{0, 2});
+    CHECK(sim.water_height(0, 0) == 5);
+    CHECK(sim.water_at({0, 0, 5}));
+    REQUIRE(call_int(**host, *sid, "Fill") == 1);
+    sim.write_snapshot(frame);
+    CHECK(frame.inactive_liquids.empty());
+    CHECK(sim.water_height(0, 0) == 20);
     (*host)->set_simulation(nullptr);
 }

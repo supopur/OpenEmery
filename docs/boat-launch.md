@@ -1,26 +1,75 @@
 # Rescue boat launch and recovery
 
-The base TFMB is a road vehicle. Its companion FMB is hidden in the
-unit catalogue. The server finds the pair by vehicle type (13, the
-catalogue's hidden vehicle of type 12), not by name. Buying the trailer attaches a separate player-owned
-boat before the dispatch order starts. The boat becomes commandable
-on launch and loses that flag when loaded again.
+Select a loaded carrier. The server lists active trailer stages with a
+water target while the launch command is available. The map shows the
+launch areas. Right-click a marked area to order the carrier to that
+ramp. For each marker the server tries the waterline 0.7 radii out,
+then samples nearby points inside the same click area if that spot is dry.
+The same command goes through the mod's target checks and actions as a
+launch from the command bar.
 
-Select **ShipDropWater** on the transporter and click water near an
-active trailer stage. The command passes a waiting point ID to both
-Move and Unload. It is independent of the IDs of vehicles and scenery.
-The driver heads inland by 0.7 stage radii and the boat launches the
-same distance towards the water. Both endpoints snap to passable
-terrain inside the stage. The stage height approximates the waterline.
-The simulation checks the active stage and trailer distance again
-at release. The extra 150 units of arrival tolerance are estimated.
+## Finding a ramp
 
-Use **ShipAnchor** near the shore to unload survivors onto walkable
-ground. Maps such as Mission 20 and base freeplay have trailer stages
-(type 6) without separate berths (type 7). The boat can use the trailer
-stage there. Return the empty boat to a trailer stage and use
-**ShipUpWater** between the boat and the transporter to load it again.
+Trailer ramps are waiting points of type 6 and berths are type 7.
+`FindLandingStage` picks the closest active centre within the point's
+click radius. `IsInLandingStage` measures from the vehicle using the
+vehicle radius. Both tests include the boundary and height difference.
+They return the centre plus the authored XYZ direction times the vehicle
+radius and requested factor. `FindLandingStageFMB` compares the returned
+positions for both kinds, preferring the ramp on a tie.
+`Game::ExistsFreeLandingStage` checks for an enabled stage of the requested
+kind. A vehicle in the area doesn't disable the stage by itself.
 
-The water and air tests cover the two stage endpoints, interrupted launch,
-recovery, command availability and passenger placement. Run them with
-`ctest --preset check -R 'water air:|script: boat trailer'`.
+`TARGET_UNLOAD_TFMB` keeps the map ID through route planning, separately
+from object IDs. The carrier heads to passable ground 0.7 radii inland,
+skips roadside parking and turns its rear towards the water. This turn
+uses OpenEmery's vehicle turn controller. The precise reversing manoeuvre
+of the original game remains unverified.
+
+## Fuchsburg
+
+Dispatch the DLRG truck with its boat selected or couple the fire
+service truck to the loaded trailer. In free play the mod's `SpawnAll`
+loads the DLRG truck from RD0125 and the fire service truck and trailer
+from FF0111 and FF0115. The trailer prototype has no commands of its
+own. The station queues `VCmdInit`, which reads the
+mod's string table and gives the trailer `IsTrailer`. The mod controls
+which trailer and boat children are visible. `TrailerDropShip` orders
+the approach. `DummyShip` tests the transformed trailer child for water
+and creates a boat using the separate boat child. Its free-position
+search looks on the water surface. The mod sets the owner, speed and
+seats and restores control after launch. Board a crew before moving
+the boat.
+
+Use **ShipAnchor** near the shore to unload survivors. EmptyBoat requires
+a rescue boat within a berth or ramp. Each occupant needs a free dry spot
+within 200 units of the point 0.8 radii inland. When space runs out, people
+already ashore stay there and the rest remain aboard. OpenEmery cancels
+the rest of the boat's action list in this case. This protects the crew
+from a later scripted removal of the hull and lets the player retry once
+the bank is clear. The original game's cancellation behaviour is unknown.
+
+For recovery use **ShipUpWater** between the boat and its carrier while
+the empty trailer is still in the water. The mod moves the boat, unloads
+it, removes the hull and shows the matching boat child again. See the
+[script and prototype survey](water-boats-audit.md) for the two pairs.
+
+## Base game
+
+The server pairs a purchased TFMB (type 13) with the catalogue's hidden
+FMB (type 12). It attaches this separate player-owned boat before
+dispatch. **ShipDropWater** passes a waiting point ID to Move and Unload.
+Release rechecks the active ramp, trailer position and facing and searches
+within 120 units of the point 0.7 radii out on the water. Failure leaves
+the boat attached. Launch makes it commandable and loading removes that
+flag. The full stock trailer transfer animation remains unimplemented.
+On maps with no separate berths, such as Mission 20 and base freeplay,
+use trailer ramps to put people ashore.
+
+The sim and script tests cover ramp selection, blocked launch, passenger
+placement and recovery. Two FUBMP tests use the installed mod and its
+commands on the freeplay river. One dispatches the DLRG carrier, creates
+a DLRG responder on shore, boards them with `EnterCar` and navigates to
+Dive04. The other couples the fire service truck to a detached trailer
+and verifies that the load returns to it after launch and recovery.
+See [building](building.md) for test data setup.

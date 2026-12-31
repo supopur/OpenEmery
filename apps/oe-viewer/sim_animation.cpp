@@ -203,6 +203,9 @@ std::optional<Mat4> SimView::animate_part(drivers::Renderer& renderer, Scene& sc
     in.dead = (state.flags & sim::kDead) != 0;
     in.carried = (state.flags & sim::kCarried) != 0;
     in.stretcher = (state.pose.bits & sim::kPoseStretcher) != 0;
+    in.swimming = (state.pose.bits & sim::kPoseSwimming) != 0;
+    in.diver = (state.pose.bits & sim::kPoseDiver) != 0;
+    in.drowning = (state.pose.bits & sim::kPoseDrowning) != 0;
     if (state.patient) {
         const sim::ObjectState* p = snapshot.find(state.patient);
         in.carrying = p && (p->flags & sim::kCarried) != 0;

@@ -1,4 +1,5 @@
 #include "oe/render/water.hpp"
+#include "oe/model/liquid.hpp"
 
 #include <doctest/doctest.h>
 
@@ -80,8 +81,7 @@ TEST_CASE("build_water_mesh keeps the heights of the points") {
 }
 
 TEST_CASE("build_water_mesh fills every part of an outline that crosses itself") {
-    // Like a river whose closing edge cuts across its bank (base game campaign "river1"):
-    // two triangles of 25 and 75, meeting where the edges cross.
+    // Two triangles of 25 and 75, meeting where the edges cross.
     std::vector<Vec3> p{{0, 0, 0}, {10, 10, 0}, {20, -10, 0}, {0, 10, 0}};
     const auto m = render::build_water_mesh(p, 50);
     double area = 0;
@@ -94,6 +94,27 @@ TEST_CASE("build_water_mesh fills every part of an outline that crosses itself")
         area += twice / 2;
     }
     CHECK(area == doctest::Approx(100));
+}
+
+TEST_CASE("water mesh: two point and bent rivers follow the authored slope without a closing edge") {
+    model::MapEntity river;
+    river.kind = model::MapEntityKind::Liquid;
+    river.widths = {6, 4};
+    river.area = model::MapPolygon{{{0, 0, 30}, {100, 0, 20}}, {}, {}};
+    const auto mesh = render::build_water_mesh(river, 50);
+    auto sample = model::liquid_surface(river);
+    REQUIRE(mesh.indices == sample.indices);
+    REQUIRE(mesh.vertices.size() == sample.vertices.size());
+    for (std::size_t i = 0; i < mesh.vertices.size(); ++i)
+        CHECK(mesh.vertices[i].position == sample.vertices[i]);
+    CHECK(area_of(sample.vertices, sample.indices) == doctest::Approx(2000));
+    CHECK(sample.height(50, -9).value() == doctest::Approx(25));
+    CHECK(sample.height(50, 9).value() == doctest::Approx(25));
+    CHECK_FALSE(sample.height(50, 11));
+    river.area->points.push_back({100, 100, -10});
+    sample = model::liquid_surface(river);
+    CHECK_FALSE(sample.height(60, 40));
+    CHECK(sample.height(100, 50).value() == doctest::Approx(5));
 }
 
 TEST_CASE("the wave normal map tiles and holds unit normals") {

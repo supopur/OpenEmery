@@ -225,6 +225,10 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
     for (const auto& e : map.entities) {
         if (e.kind == model::MapEntityKind::VirtualObject && e.area && e.area->points.size() >= 3) {
             add_virtual_area(e.name, e.area->points, e.reference);
+            if (e.bounds) {
+                virtual_areas_.back().low.z = e.bounds->min.z;
+                virtual_areas_.back().high.z = e.bounds->max.z;
+            }
         }
         if (e.kind == model::MapEntityKind::SpawnPoint) {
             spawn_points_.push_back({e.name, e.points.empty() ? Vec3{} : e.points.front()});
@@ -348,10 +352,13 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
                     interior_houses_.insert(id.value);
                 }
             }
-            if (shapes && building_footprints_.size() > before) {
-                building_footprints_.back().shaped = true; // walkers go by its walls
-            }
-            if (!shapes && building_footprints_.size() > before) {
+            // A prototype with collisions switched off also has an empty
+            // shape list. Keep the outline for range queries but do not
+            // turn it into a solid wall for parking and walking.
+            const auto* building = unit(id);
+            if (building_footprints_.size() > before && (shapes || (building && !building->collision))) {
+                building_footprints_.back().shaped = true; // rely on the explicit collision data
+            } else if (building_footprints_.size() > before) {
                 const Footprint& f = building_footprints_.back();
                 aerial_obstacles_.add({f.x, f.y, f.half_length, f.half_width, f.heading,
                                        o.bounds.min.z, o.bounds.max.z, id});
@@ -436,6 +443,21 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
     }
     build_signals(map);
     build_water_air(map);
+    // A grid-only river needs no per-placement search data.
+    const bool named_dive = !setup_.terrain_types && std::ranges::any_of(virtual_areas_, [](const VirtualArea& area) {
+        return equal_ci(area.terrain, "Diver");
+    });
+    if (dive_area_ && (!water_areas_.empty() || named_dive)) {
+        for (std::size_t i = 0; i < map.objects.size(); ++i) {
+            const auto& o = map.objects[i];
+            if (!map_ids[i] || (o.kind != model::MapObjectKind::Object && o.kind != model::MapObjectKind::Vehicle) ||
+                !(o.bounds.max.z > o.bounds.min.z) || !dive_site(o.position)) continue;
+            // The authored box is in world coordinates. Save the offset so the
+            // upper extent follows a sunken wreck as it settles on the bottom.
+            const auto& up = o.rotation.m[2];
+            dive_placements_[map_ids[i]] = {{up[0], up[1], up[2]}, o.bounds.max.z - o.position.z};
+        }
+    }
     // The delegated constructor built fires for an empty world; now for the map's objects.
     for (std::uint32_t s = 0; s < world_.size(); ++s) {
         fire_.add_object(world_, world_.id(s));

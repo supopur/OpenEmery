@@ -254,6 +254,9 @@ class SimView {
         std::vector<sim::ObjectId> passengers, transports;
         std::uint64_t serial = 0;
     };
+    const sim::CommandButton* launch_command() const;
+    std::span<const net::LaunchArea> launch_areas() const;
+    void launch_at(std::size_t index);
     const CommandBar& command_bar() const { return bar_; }
     // The serial of the latest bar: copy it with command_bar() only when this changed.
     std::uint64_t command_bar_serial() const { return bar_.serial; }
@@ -401,7 +404,8 @@ class SimView {
     void apply_hidden(MapStream& stream, Scene& scene);
     void toggle_lights(const drivers::InputFrame& input, const sim::Snapshot& snapshot);
     void request_pointer(sim::ObjectId target, Vec3 position, double now, const Vec3* floor = nullptr,
-                         const std::vector<sim::ObjectId>& behind = {}, std::int32_t door = 0);
+                         const std::vector<sim::ObjectId>& behind = {}, std::int32_t door = 0,
+                         const sim::CommandButton* launch = nullptr);
     // The target highlight: asks for the picked command's targets around the view when due, and
     // gathers the instances of those the last answer named.
     void request_targets(const Scene& scene, std::uint32_t width, std::uint32_t height, double now);
@@ -556,6 +560,7 @@ class SimView {
 
     // Answers of the server.
     CommandBar bar_;
+    std::vector<net::LaunchArea> launch_areas_;
     Pointer pointer_;
     sim::ObjectId hovered_;
     std::string last_called_;

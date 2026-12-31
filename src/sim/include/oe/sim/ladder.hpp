@@ -29,8 +29,9 @@ enum class LadderOp : std::uint8_t {
     Install,       // vehicle: set up at the house `target` (or here: target is the vehicle itself or none)
     Deinstall,     // vehicle: take the outriggers in
     MoveBucket,    // vehicle: raise (`flag`) or lower the bucket (`target` is what it works at)
+    UseCannon,     // person takes the basket monitor
 };
-inline constexpr std::uint8_t kLadderOpCount = 9;
+inline constexpr std::uint8_t kLadderOpCount = 10;
 
 // Timings and reaches of ladders (SimSetup::ladder).
 struct LadderRules {
@@ -84,6 +85,7 @@ struct LadderState {
     bool aimed = false;           // the person in the basket turned it towards `aim`
     float aim = 0;                // radians from the vehicle's heading
     ObjectId basket_person;       // who stands in the basket
+    bool cannon_held = false;
     bool cannon_in_use = false;   // the person in the basket sprays
     bool water_on = false;        // the water cannon is on (WaterOn/WaterOff)
     bool bucket_up = true;        // a bucket rests raised

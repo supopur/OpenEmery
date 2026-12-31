@@ -320,19 +320,34 @@ the rest are `0xE0..0xFF`.
 Studied on all 141 liquids of the three corpora; drawn by `oe-viewer` (decision
 D-030).
 
-- **Polygon**: the area of the water. Its points carry their own heights: most
-  liquids are flat, but streams slope (KH `BACHC` falls from `−806` to `−1102`
-  along its length) (**confirmed**). The surface is the polygon itself,
-  triangulated; the original also moves its vertices (below).
+- **Points** describe a closed outline or an open river centreline. They
+  carry their own heights. Most liquids are flat, but streams slope.
+  KH and Fuchsburg `BACHC` reach about −806 at the high end and −1102 at
+  the low end.
 - **Head** `28B`: the world bbox, then `u32 0x105` in all 141 (**confirmed**).
   The polygon's 27-byte tail always has color `ffffff` (**confirmed**).
 - **Reference** (`lstr8`): the name of an `EFFECT` in `Data/shader.vsf`:
   `Liquid0..8`, `River0`, `River2`, `River4` (**confirmed**: every name found
   there; no mod ships its own `shader.vsf` or liquid textures).
-- **`12B`** after the polygon: three values; `(150.0, 50.0, 0|1)` is the most common;
-  KH `Fluss` has `(550, 50, 0)`, base freeplay's `River2` `(1050, 1.0, 1)`
-  (**unknown**). Not the depth: KH `Fluss` lies 209 units above the lowest
-  terrain under it, `PoolHotel` 119, yet both other values are 150 and 550.
+- **12 bytes** after the polygon hold two floats and a u32. In all 109 base
+  game liquids the last word agrees with the polygon flag. The 95 closed
+  outlines have polygon flag 1 and last word 0. The 14 open lines have
+  polygon flag 0 and last word 1. Two points suffice for an open line.
+  The closed records preserve these bytes for round trips.
+- For **every open line** in the base game, the sum of the two floats gives
+  the padding on each of the four XY sides of the actor's bounding box
+  relative to the centreline extrema, within 0.001 map units. OpenEmery
+  uses that sum for the distance from the centreline to either outer bank.
+  This reproduces the extent implied by the bounds. The contributions of
+  the individual terms and the original joins and end caps remain unverified.
+  OpenEmery averages neighbouring segment normals at a bend and ends the
+  surface at the first and last cross sections. Each section includes the
+  authored point so the middle of the stream follows its slope.
+- Fuchsburg and KH `Fluss` are closed, with values (550, 50, 0).
+  Their `BACHC` is open (150, 50, 1). The base freeplay river is open
+  (1050, 1, 1). Mission 14's `fluss1` is open (1157.584, 50, 1). The
+  falling carriage and splash effects lie outside the polygon formed by
+  closing its centreline, over the river surface at −142.905.
 - **`6B`** at the end: `u8 1`, `u32` (100, 200, 180, 10, …), `u8 0|1` (**unknown**).
 
 What the shader library says about liquids (read from `shader.vsf`, described in
@@ -629,13 +644,15 @@ KH names them `LandingPoint` (helicopters). The base game has
 `traffic_person` waiting points (**likely**: places where traffic or pedestrians wait).
 The byte at offset 57 of the 77 bytes is the type (**likely**, base and KH maps): 0 civil wait,
 6 landing stage of the boat trailer (`tfmb1`, `LandingStage1`), 7 of the rescue boat (`fmb1`,
-`LandingPoint1`). `model::MapWaitingPoint` is a read-only view of direction, centre, radius and type.
+`LandingPoint1`). The typed view reads offset 56 as the initial enabled byte
+for types 6 and 7.
 
-**The last float can differ from the radius.** Read little-endian floats at offsets 52 and
-73 in each waiting point's `data`. They differ on all 26 type 6 and 7 records across 25
-base maps and all six on FUBMP freeplay. The last can be larger or smaller. At Fuchsburg
-LandingPoint1 the pair is 355.891 and 373.039. The typed view exposes only the first.
-Check both when measuring selection and vehicle reach at a [boat ramp](../water-boats-audit.md).
+**Two radii.** On types 6 and 7 the model reads the little-endian floats at offsets
+52 and 73 as vehicle radius and click radius respectively. These roles are inferred
+from the two ranges used by the stage queries. They differ on all 26 type 6 and 7
+records across 25 base maps and all six on FUBMP freeplay. The last can be larger
+or smaller. At Fuchsburg LandingPoint1 the pair is 355.891 and 373.039. Both ranges
+include height. The [boat ramp](../boat-launch.md) offsets use the first radius.
 
 Bridge installation sites are the volume records above. They name no deck model: the original
 executable holds `mod:Prototypes/Vehicles/TEC/fgrb_ponton_super.e4p` as a fixed string
@@ -673,8 +690,10 @@ editing the current alone in a copy and comparing the resulting fields.
 | m14 | −0.85050, −0.52597, 0 | 0.6, 1.4 |
 | FUBMP freeplay and multiplayer | 1, 0, 0 | 0.4, 1 |
 
-The codec currently preserves the block as opaque `freeplay_bounds`. See the
-[water audit](../water-audit.md) for movement checks.
+The codec reads and writes these as `MapEnvironment::current_direction`,
+`current_min` and `current_max`. A native file imported before these fields
+were decoded can still export the opaque `freeplay_bounds` block if it has no
+direction. See [boat navigation](../boat-navigation.md) for movement checks.
 
 ## Implementation
 

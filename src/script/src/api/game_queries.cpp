@@ -131,14 +131,9 @@ float GetFloorHeight(float x, float y) {
     return s ? s->ground_height(x, y) : 0.0f;
 }
 
-bool IsWater(const Vector& pos, bool /*checkDeepWater*/) {
-    // **likely**: NavGrid::water_cell checks (Boat && !Car), which excludes bridges;
-    // shallow vs deep water is not distinguished separately by NavGrid yet.
-    sim::Simulation* s = bridge::simulation();
-    if (!s) {
-        return false;
-    }
-    return s->water_at(bridge::vec_from_legacy(pos));
+bool IsWater(const Vector& pos, bool check_deep_water) {
+    const auto* s = bridge::simulation();
+    return s && s->water_at(bridge::vec_from_legacy(pos), check_deep_water);
 }
 
 bool GetGameString(const char* name, char* buffer, int max_length) {

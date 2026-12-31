@@ -30,6 +30,26 @@ bool Simulation::apply_movement_orders(const CommandMessage& msg) {
                 } else if (checks.check_mover(c.object)) {
                     Action a = make_action(Action::Type::Move);
                     a.target = c.target;
+                    const auto& mover = *world_.mover(c.object);
+                    if (c.landing_stage) {
+                        const auto* stage = trailer_stage(c.landing_stage);
+                        const auto bank = stage ? landing_point(*stage, -0.7f) : std::nullopt;
+                        if (!bank || !mover.ground_vehicle() || c.follow) {
+                            checks.reject("unusable trailer stage");
+                            return true;
+                        }
+                        a.path = stage->id;
+                        a.target = *bank;
+                    }
+                    if (c.follow) {
+                        const auto cls = mover.params.mover_class;
+                        if ((cls != MoverClass::Boat && cls != MoverClass::Ship) ||
+                            c.follow == c.object || !world_.exists(c.follow)) {
+                            checks.reject("invalid water rescue target");
+                            return true;
+                        }
+                        a.other = c.follow;
+                    }
                     // At a bridge a height says over or under it; make it the ground meant.
                     if (under_bridge_possible(a.target.x, a.target.y)) a.target.z = ground_height_near(a.target);
                     prepare_move(*world_.mover(c.object), c.keep_action, c.insert);

@@ -23,6 +23,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <numbers>
 #include <cmath>
 #include <initializer_list>
 #include <limits>
@@ -967,6 +968,30 @@ void HudView::draw_markers(const SimView& sim, const Scene& scene, const MapStre
         if (!std::isfinite(x) || !std::isfinite(y)) return {};
         return Vec3{x, y, z};
     };
+    // Project the same world-space disc that SimView picks. A dark rim keeps
+    // the ring legible against white foam and light concrete at the bank.
+    for (const auto& ramp : sim.launch_areas()) {
+        const auto centre = project(ramp.centre);
+        if (!centre) continue;
+        constexpr int segments = 64;
+        for (int pass = 0; pass < 2; ++pass) {
+            auto last = project(ramp.centre + Vec3{ramp.radius, 0, 0});
+            for (int i = 1; i <= segments; ++i) {
+                const float a = 2 * std::numbers::pi_v<float> * static_cast<float>(i) / segments;
+                const auto p = project(ramp.centre + Vec3{ramp.radius * std::cos(a), ramp.radius * std::sin(a), 0});
+                if (last && p) {
+                    list_.line(last->x, last->y, p->x, p->y, (pass ? 2 : 5) * hud_->scale(),
+                               pass ? 0xfff1de57u : 0xcc43230cu, screen);
+                }
+                last = p;
+            }
+        }
+        if (const auto* icon = resources_->image("mod:UI/Game/Icons/Commands/shipdropwater_normal.dds")) {
+            const float r = 16 * hud_->scale();
+            list_.quad({centre->x - r, centre->y - r, centre->x + r, centre->y + r},
+                       {0, 0, 1, 1}, icon->texture, 0xffffffffu, screen);
+        }
+    }
     if (const auto snapshot = game.view().latest) {
         for (const auto& o : snapshot->objects) {
             if (!(o.flags & sim::kFleeingSuspect) || (o.flags & (sim::kHidden | sim::kInVehicle))) continue;
@@ -1089,6 +1114,14 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
     ui::HudData& data = data_;
     data.symbols.clear();
     data.markers.clear();
+    if (const auto* command = sim.launch_command()) {
+        for (const auto& area : sim.launch_areas()) {
+            data.markers.push_back({area.centre.x, area.centre.y,
+                                    "mod:UI/Game/Icons/Commands/shipdropwater_normal.dds",
+                                    command->label.empty() ? command->name : command->label, 0,
+                                    data.markers.size()});
+        }
+    }
     data.ticker.clear();
     for (std::string& notice : notices_) {
         data.ticker.push_back(std::move(notice));
@@ -1612,6 +1645,7 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
     if (bar_) {
         take_page_clicks(sim, in.ctrl, ev);
         ev.minimap_jump = map_events.minimap_jump;
+        ev.launch_area = map_events.launch_area;
         ev.camera_delete = map_events.camera_delete;
     }
     if (supervisor_) { // right of the panels, above the info bar: placed after the HUD
@@ -1651,6 +1685,7 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
         const Vec3 place = o ? o->position : t.position;
         scene.focus_ground(place.x, place.y);
     }
+    if (ev.launch_area) sim.launch_at(*ev.launch_area);
     if (ev.minimap_jump) {
         scene.focus_ground(ev.minimap_jump->first, ev.minimap_jump->second);
     }

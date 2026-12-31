@@ -190,13 +190,15 @@ Chain 4 of [legacy/scripts.md](legacy/scripts.md) (`src/sim/src/equipment.cpp`, 
   nozzles still calculate their own throw.
 - **Automatic firefighting.** Idle people with a connected hose or a usable extinguisher
   scan every 0.25 s by default (the same scan interval as combat). They spray the nearest
-  visible burning point within hand range from where they stand, using the configured hand
-  agent and flow. They stop when the flames go out, the target leaves reach or sight, or
+  visible burning point within hand range from where they stand. An installed legacy
+  Extinguish command chooses the action and energy for its target. Without a script
+  the engine uses the configured agent and flow. Typed hoses have their own solver.
+  They stop when the flames go out, the target leaves reach or sight, or
   the supply runs out. The next scan can pick another fire. Any new order takes precedence,
   including an appended order. Manual extinguishing still includes cooling after knockdown.
   A player's Stop (`ClearActions` or `StopMovement` from a player or a player's command
   script) holds this back until the unit gets another order, a hose or other equipment.
-  Idle TLF, FLB and LPF vehicles follow the same rules using cannon range, agent and flow.
+  Idle TLF, FLB and LPF vehicles follow the same rules using cannon range.
   This includes the separate monitor vehicles spawned by mods. An explicitly disabled
   `Extinguish` command blocks automatic use. Other vehicles can target fires while their
   water cannon is switched on. Dry aerials still need their own pump and monitor orders.
@@ -233,7 +235,9 @@ Chain 4 of [legacy/scripts.md](legacy/scripts.md) (`src/sim/src/equipment.cpp`, 
   flags ([formats/e4p.md](formats/e4p.md#unit-data-vehicles-people-open-houses)); `carried_equipment()`. `object_flags()` gives the legacy `ObjectFlag` bits: the prototype's,
   overridden by nonzero placement flags for open houses. People inherit the placement's
   blocked bit. `SetObjectFlags` replaces the bits (game only). Script `GetFlags`
-  includes live visibility and `ToggleFlag` flips each requested bit independently.
+  reads those bits and `ToggleFlag` flips each requested bit independently.
+  Either `OF_HIDDEN` or an explicit `Hide` hides the actor. Clearing the flag leaves
+  the actor hidden until `Show` or a queued reveal clears an explicit hide.
 - **Hydrants:** `UnitPrototype::hydrant` (from the prototype name); in use while a hose is
   on it (`hydrant_in_use()`).
 - **Vehicle connectors:** `UnitPrototype::connectors`, the `connector0..N` children of the
@@ -1403,9 +1407,9 @@ known mods; also `base`, `arm2`..`arm4`) works its boom (`crane.hpp`, `crane.cpp
   within 2 s.
 - An order given once the load hangs ends the lift as done, so a drop can be ordered while the load
   still rises. Before that the lift cannot be replaced.
-- **Drop:** `crane_can_drop` refuses a point out of reach, or one where the load would stand in a
-  vehicle, building or person; the check runs again before the hook goes down. The load keeps the
-  heading it hangs with.
+- **Drop** uses the heading the load will have after the boom turns. `crane_can_drop` refuses a
+  point out of reach or one where the load would overlap a vehicle, building or person.
+  The check runs again before the hook goes down.
 - **After work** the boom folds away by itself after 1.5 s; taking in the outriggers waits for that and
   is refused with a load. An interrupted lift folds up; with a load on the hook it stays as it is.
 - The boom turns only once it is 0.2 rad up. It prefers 0.6 rad and gets steeper near the truck. Every
@@ -1776,7 +1780,7 @@ back (position, rotation; `kUpright` is cleared once an object tips over).
 | `HasPhysicsCollision`, `ActivateOBBCollision`, `GetOBBCollision`, `EnableOnContactCallback` | contact flags of the last step; contacts become `event::Contact` |
 | `StartPhysicsEvent(n)` | Schedules one event after n physics steps on an enabled body. Delivery is at the end of the tick containing the deadline. Disabling physics cancels it. |
 | `CheckCollision(pos)` | the object's shape at `pos` against the ground and other bodies |
-| `IsPhysicsObjectFloating` | simulated body over a water cell (**likely**) |
+| `IsPhysicsObjectFloating` | The dynamic body displaced liquid on the last physics step. See [Water and air](#water-and-air). |
 
 Mission scripts receive `OnPhysicsEvent` from the simulation.
 `SetCollisionResponseByForces` only stores its threshold. Bodies use boxes and require
@@ -2217,8 +2221,12 @@ which are real here, so its `move.script` runs unchanged:
   distant polygons before any rotation or clipping. This catches narrow strips
   inside the body, even across tile seams. Collision shapes at vehicle height
   block walls and props, leaving garage interiors available. Houses without
-  shapes retain their bounds. On maps without a mesh the grid checks nine
-  samples and all houses use their bounds. Other vehicles block placement
+  shapes retain their bounds unless the prototype disables collision.
+  The disabled case matters at Fuchsburg's second ramp, which the hospital's
+  bounds cover. On maps without a mesh the grid checks nine samples and
+  colliding houses use their bounds. Boat and shore searches check obstacles
+  at the water or bank height so overhead structures can leave room beneath.
+  Other vehicles block placement
   except hidden, loaded or non-colliding ones and the unit's own waggons.
   People step aside.
   A positive-radius vehicle search outside the playable area can keep its
@@ -3155,10 +3163,10 @@ call can already be burning.
 (`WaterAirState`: inside-water override, floatage, bridge-layer empty, laid bridge, engineer let
 down), changed by `cmd::SetWaterAir` and bridge installation. Map features include landing
 stages (waiting points of type 6 trailer / 7 boat, see formats/e4m.md), bridge points and
-dive areas (terrain with a diver speed, no car speed, `is_submergible`).
+dive areas (terrain with a positive diver speed, `is_submergible`).
 
 A bridge layer can install once at a [mapped span](formats/e4m.md). Clicking
-within 300 units selects the site and sends the truck to the nearer bank.
+within 300 units of the span in 3D selects the site and sends the truck to the nearer bank.
 The action requires the truck within 500 units of either bank and consumes
 one load. The first truck to finish claims the crossing. It stamps a road
 deck on the ground grid, as wide as the site's record says (164 units on the
@@ -3169,14 +3177,48 @@ sections rounds up, with slight overlap to avoid gaps. Deployment time,
 reach and deck height are approximations. Named `bridge_install*` markers
 without a span still accept an installation but supply no deck geometry.
 
-Boats and ships do not sail through each other: one whose next step would press into another
-vessel's hull stops and waits. After 5 s it passes through that one, so two meeting head on
-in a narrow channel cannot hold each other for good (OpenEmery rule).
+Each pontoon stores the site ID so all sections answer the same installation
+and usage queries even on long spans. `PushActionCrossBridge` takes this map
+ID. The active action reserves the crossing while approaching the nearer bank
+and crossing to the other. Further actions wait. The approach uses normal
+routing and the deck uses a direct walk or vehicle manoeuvre after an obstacle
+check at the mover's width. Completion, interruption and removal release the
+reservation. Ordinary Move orders still use the road and walk grids. The
+assembly boat effects and original deployment and teardown timings remain open.
+
+[Boats and ships](boat-navigation.md) sample the same liquid triangles as the viewer.
+They check hull overlap during movement. After five seconds blocked by another vessel
+they try to back off and pass on either side. Waiting continues if both lanes are blocked.
+
+Water queries use the exact virtual terrain outlines when the map provides water terrain,
+including any newly assigned dive areas. A false second argument to `Game::IsWater`
+requires a point strictly within the area's vertical bounds where those exist. A true
+argument drops this additional height filter. A deck above the liquid separates
+road traffic from the water below. Inside-water checks also account for an object
+standing on a roof above a flooded area. A grid-only map uses the water and diver
+masks of its cells. On a mixed map the bare water cells still count as water for
+objects. In Mission 12 the fireboat can reach the rig in open sea between two
+Deep Water polygons.
+
+Dynamic bodies displace water through Jolt's buoyancy impulse. `SetFloatage` multiplies
+a factor that starts at 1. The input to Jolt is this factor times the mass of water
+displaced by the full shape divided by body mass, using 1,000 kg/m³ for fresh water.
+Jolt calculates submerged volume and the centre of buoyancy. The linear and angular
+drag coefficients are Jolt's suggested 0.5 and 0.01. `IsPhysicsObjectFloating` reports
+whether the body displaced liquid at the start of the last physics step, including
+a sinking object. This model samples the active surface at the body origin and uses
+a horizontal plane through that height. It has one shape per simulated object, so the
+response of independent articulated parts and terrain beyond a shoreline is approximate.
 
 When a script activates Deep Water after a Diver zone, the local dive area remains active
 in both the grid and the navigation mesh. Mission 20 sets up its flooded harbour in this order.
-Water and air orders use `cmd::WaterAirAction`. Dive sends a diver under
-for the requested time in a dive area. EmptyBoat puts everyone ashore.
+Water and air orders use `cmd::WaterAirAction`. [Dive](campaign-water.md)
+starts on the water in a search site, plays the descent, waits underwater
+for the requested time, checks for a marker target and plays the ascent.
+The simulation supports a single route across a bank and into a site,
+including when a mod schedules the search by a second script call.
+EmptyBoat puts occupants ashore
+individually at a [boat stage](boat-launch.md) while space remains.
 `HasEngineerOnBoard` looks for a passenger with a repair command, including
 dynamic assignments and configured aliases. LetDownEngineer reserves a
 walkable landing spot within vertical reach and rejects a descent through
@@ -3202,7 +3244,8 @@ helicopter within that distance of an occupied getaway car, and at least half
 its cruise height up, that has had the moving car in sight for 1 s clears both queues and the
 occupants bail out. A follow
 climbs to cruise height even when the target is near. Other follows keep tracking the target within 400 units until another order.
-A landing stage is free when no vehicle stands in its circle.
+The script query `ExistsFreeLandingStage` checks enabled stages. The
+separate simulation helper `landing_stage_free` checks vehicle occupancy.
 `GetValidLandingAngle` and the coordinate overload `IsValidLandingPosition`
 try 0, 45, 90 and 135 degrees in that order. Both return a negative value
 when the site is blocked. Only police, medical and technical helicopters
@@ -3622,7 +3665,7 @@ Facts to get from play observation of the original game (not to guess):
 
 ## Ladder and basket
 
-`cmd::PushLadder` pushes `Action::Type::Ladder` (`LadderOp`: BasketUp, BasketDown, EnterBasket, StopUseCannon, WaterOn, WaterOff, Install, Deinstall, MoveBucket). Per-vehicle state is `LadderState` (`World::ladder`, `src/sim/include/oe/sim/ladder.hpp`); timings are `SimSetup::ladder` (**likely**: 4 s install, 6 s basket, 2 s bucket; rule `ladder.turn_speed`, 0.6 rad/s). Rules:
+`cmd::PushLadder` pushes `Action::Type::Ladder` (`LadderOp`: BasketUp, BasketDown, EnterBasket, StopUseCannon, WaterOn, WaterOff, Install, Deinstall, MoveBucket, UseCannon). Per-vehicle state is `LadderState` (`World::ladder`, `src/sim/include/oe/sim/ladder.hpp`); timings are `SimSetup::ladder` (**likely**: 4 s install, 6 s basket, 2 s bucket; rule `ladder.turn_speed`, 0.6 rad/s). Rules:
 
 - An installed vehicle does not drive (Move, Fly, FollowPath, ReturnToBase fail) until Deinstall (needs basket down and empty).
 - Pack-up scripts order the vehicle BasketDown and Deinstall with somebody still in the basket (BFERF
@@ -3653,7 +3696,10 @@ Facts to get from play observation of the original game (not to guess):
 - A person in the basket has `Mover::vehicle` = the ladder (not a seat). It may only do cannon work (Extinguish/Cool in cannon reach, no walking), TurnBase (turns the ladder), BasketDown (climb out when the basket is down), EnterHouse (basket up at that house), or a scripted LinkPerson at a stationary raised basket.
   Mission 20 uses DriveAwayPerson at the installed window to attach the civilian.
   The civilian follows the basket down with the firefighter.
-- `cannon_in_use` is true while the basket person's front action is Extinguish or Cool. An interrupted move (action list replaced) settles where it is.
+- The basket operator uses the cannon during Extinguish and Cool or while holding
+  the controls between UseCannon and StopUseCannon. The script WaterOn and
+  WaterOff commands switch the police water cannon (type 18).
+  See [water fixes](water-fixes.md) for monitor widths and cooling.
 - With `water_on`, the cannon sprays ahead when it has no directed jet. An idle vehicle can
   aim it at a fire automatically (see “Automatic firefighting” above). Bucket effects remain open.
 
@@ -3851,7 +3897,8 @@ Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy
   civilian jumps at the bank and the call appears after the splashdown, where
   they landed. OpenEmery projects the last leg
   another 200 world units and requires water there with no bridge deck.
-  Injury and life loss start on entry. Pickup ends drowning and preserves the
+  A jump across the bank uses the active liquid's surface for impact.
+  Injury and life loss start on entry for civilians without Dive. Pickup ends drowning and preserves the
   remaining life. The call stays open until the patient leaves the map.
 - **Window rescue** (`EFPEventSuicideWindow`). A hidden `person_suicide_window`
   marks the position and facing at an open house. The marker stays available for

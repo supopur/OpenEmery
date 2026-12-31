@@ -187,6 +187,9 @@ struct MapWaitingPoint {
     // the names of base and mod waiting points agree (tfmb1, fmb2, LandingStage1, LandingPoint1).
     std::uint8_t type = 0;
 
+    float click_radius = 0; // 0 uses radius on maps with no separate click range
+    bool active = true;
+
     bool operator==(const MapWaitingPoint&) const = default;
 };
 
@@ -259,9 +262,8 @@ struct MapEntryPoint {
 };
 
 // What the editor manual lists under "Map properties" besides the light texture and the map time
-// (which `Map` has). Ours, native maps only: the original keeps these in a 125-byte environment
-// block that is not decoded yet (docs/formats/e4m.md), so a map read from `.e4m` has the defaults
-// and nothing of this is written back to one. Lengths in world units.
+// (which `Map` has). Except for the water current, these are native only. The original keeps most
+// properties in a 125-byte environment block (docs/formats/e4m.md). Lengths in world units.
 struct MapEnvironment {
     float fog_intensity = 0;
     Vec3 fog_colour{0.7f, 0.75f, 0.8f}; // 0..1 per channel
@@ -272,7 +274,8 @@ struct MapEnvironment {
     bool bloom = false;
     std::uint32_t bloom_passes = 2;
     float bloom_bias = 0.5f, bloom_exponent = 2, bloom_scale = 1, bloom_offset = 0;
-    float current_min = 0, current_max = 0; // of the water
+    float current_min = 0, current_max = 0; // factors against and along the water current
+    Vec3 current_direction{}; // unset means no current
 
     bool operator==(const MapEnvironment&) const = default;
 };

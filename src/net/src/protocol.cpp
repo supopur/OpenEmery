@@ -130,8 +130,11 @@ template <class A> void fields(A& a, CameraMarker& m) {
 template <class A> void fields(A& a, State& m) {
     a(m.full, m.paused, m.time_scale, m.stats, m.payload, m.cameras);
 }
+template <class A> void fields(A& a, LaunchArea& area) {
+    a(area.centre, area.target, area.radius);
+}
 template <class A> void fields(A& a, CommandBar& m) {
-    a(m.units, m.buttons, m.passengers, m.transports);
+    a(m.units, m.buttons, m.passengers, m.transports, m.launch_areas);
 }
 template <class A> void fields(A& a, Pointer& m) {
     a(m.target, m.cursor, m.valid, m.label);

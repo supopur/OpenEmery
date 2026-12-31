@@ -55,6 +55,12 @@ outside the installation.
 
 ## In-game interface
 
+To launch a rescue boat, select the carrier with its loaded trailer. When the
+launch command becomes available, trailer ramps appear as rings in the world
+and boat icons on the minimap. Right-click inside a ring or on its icon. In
+Fuchsburg, send a responder aboard before ordering the boat to move.
+See [launch and recovery](boat-launch.md) for the controls at the bank.
+
 **Settings → Game → Interface** chooses the new or the original's ("Legacy") interface for all mods, and another one for the
 current mod. *Automatic* there follows the mod's `mod.toml`, then the choice for all mods. The next game start uses it. When you
 switch to a mod that brings its own panels, which the new interface cannot show, the menu asks once: *Switch to legacy UI* or

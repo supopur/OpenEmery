@@ -13,6 +13,7 @@
 #include "oe/model/script_view.hpp"
 #include "oe/model/daylight.hpp"
 #include "oe/model/map.hpp"
+#include "oe/model/water_surface.hpp"
 #include "oe/model/prototype_data.hpp"
 #include "oe/model/terrain_types.hpp"
 #include "oe/model/jump_pad.hpp"
@@ -211,6 +212,10 @@ struct SimSetup {
     // Defaults for simulations without mounted audio.
     std::string crossing_bell = kCrossingBell, gate_motor = kGateMotor, scout_laptop = kScoutLaptop;
     float scout_laptop_seconds = 0;
+    std::string dive_sound = "mod:Audio/FX/misc/godown01.wav";
+    std::string splash_sound = "mod:Audio/FX/misc/Watersplash01.wav";
+    float dive_seconds = 0, splash_seconds = 0;
+    std::string dive_marker; // optional buoy prototype
     using SoundVariants = std::vector<std::pair<std::string, float>>;
     // Path and length in seconds. The server replaces these with the loaded (or overridden) files.
     SoundVariants demonstration_chants{{"mod:Audio/FX/misc/crowd01.wav", 6.f},
@@ -402,7 +407,11 @@ class Simulation {
         cmd::MapTarget map_target{};
     };
     using CommandHandler = std::function<void(const ScriptCommandCall&)>;
-    void set_command_handler(CommandHandler handler) { command_handler_ = std::move(handler); }
+    using CommandLookup = std::function<bool(std::string_view)>;
+    void set_command_handler(CommandHandler handler, CommandLookup lookup = {}) {
+        command_handler_ = std::move(handler);
+        command_loaded_ = std::move(lookup);
+    }
 
     // A timer that is due (timers.hpp), handed out at the start of a tick's simulation.
     struct TimerCall {
@@ -798,7 +807,8 @@ class Simulation {
     // finish the first usable ring. Unvisited slots stay empty.
     std::vector<std::optional<Vec3>> free_places(ObjectId who, std::span<const Vec3> points, Vec3 centre,
                                                  float heading, float max_radius,
-                                                 std::size_t preferred = 0, std::size_t ring_size = 0) const;
+                                                 std::size_t preferred = 0, std::size_t ring_size = 0,
+                                                 bool ashore = false) const;
     // Name of an animation index (Mover::animation); "" for 0 and unknown indices.
     const std::string& animation_name(std::uint32_t index) const;
     // Whether the shared person animation set (adult_anim.vmo) has a clip of this name.
@@ -900,18 +910,29 @@ class Simulation {
     bool is_hostile_gangster(const PersonState& p) const;
 
     // --- Water and air (water_air.cpp; docs/sim.md, "Water and air") ---
+    bool has_liquid(std::string_view name) const;
+    bool liquid_active(std::uint32_t entity_index) const {
+        return !inactive_liquids_.contains(entity_index);
+    }
     const std::vector<LandingStage>& landing_stages() const { return landing_stages_; }
     const std::vector<BridgePoint>& bridge_points() const { return bridge_points_; }
     // No vehicle stands on the stage / near the bridge point (and no laid bridge on the point).
     bool landing_stage_free(const LandingStage& stage) const;
+    // Script selection and vehicle membership use independent 3D ranges.
+    const LandingStage* stage_at(bool trailer, Vec3 point, bool click) const;
+    const LandingStage* trailer_stage(std::uint32_t id) const;
     // Negative offsets point inland. Positive offsets need navigable water.
     std::optional<Vec3> landing_point(const LandingStage& stage, float factor) const;
     bool bridge_point_free(const BridgePoint& point) const;
+    const BridgePoint* bridge_point(std::uint32_t id) const;
+    bool bridge_in_use(const BridgePoint& point) const;
     // The nearest stage of the kind to `p` (within its radius plus `reach`), or nullptr.
     const LandingStage* nearest_landing_stage(bool trailer, Vec3 p, float reach, bool free_only) const;
     // A diver may go under at `p` (terrain type "Diver" and the like); whether the map has such a place.
     bool is_submergible(Vec3 p) const;
-    bool water_at(Vec3 point) const;
+    bool water_at(Vec3 point, bool check_deep_water = true) const;
+    std::optional<float> water_height(float x, float y) const;
+    float water_speed_factor(Vec3 direction) const;
     bool exists_dive_area() const { return dive_area_; }
     // Script sounds (sounds.hpp): what Audio::PlaySample/PlaySample3D started and has not
     // ended or been stopped, sorted by handle.
@@ -1245,10 +1266,36 @@ class Simulation {
     bool apply_water_air(const CommandMessage& message);
     bool start_water_air(Mover& m, Action& a);
     void water_air_step(Mover& m, Action& a);
+    std::optional<std::uint32_t> dive_site(Vec3 pos) const;
+    void mark_dive_target(Action& a, Vec3 pos);
+    void leave_dive(const Mover& m, const Action& a);
     void build_water_air(const model::Map& map);
+    std::vector<std::pair<std::uint32_t, std::string>> liquid_names_;
+    std::unordered_set<std::uint32_t> inactive_liquids_;
     std::vector<LandingStage> landing_stages_;
     std::vector<BridgePoint> bridge_points_;
     bool dive_area_ = false;
+    struct LiquidSurface {
+        std::uint32_t entity;
+        model::WaterSurface surface;
+    };
+    std::vector<LiquidSurface> liquid_surfaces_;
+    Vec3 current_direction_{};
+    float current_against_ = 1, current_along_ = 1;
+    struct WaterArea {
+        std::uint32_t index;
+        bool dive;
+    };
+    std::vector<WaterArea> water_areas_;
+    // The map's upper extent can differ from the collision hull. It follows
+    // translations and changes of heading, but not a change of pitch or roll.
+    struct DivePlacement {
+        Vec3 vertical;
+        float top_offset;
+    };
+    std::unordered_map<ObjectId, DivePlacement> dive_placements_;
+    void refresh_water_areas();
+    void refresh_water_clearance();
     // Equipment and hose commands (equipment.cpp); false if the command is another one.
     bool apply_equipment(const CommandMessage& message);
     bool start_equipment(Mover& m, Action& a);
@@ -1553,6 +1600,11 @@ class Simulation {
     std::vector<NumberedEvent> recent_combat_events_;
     std::uint32_t next_hose_ = 1, last_hose_ = 0;
     std::unordered_map<ObjectId, std::uint32_t> object_flags_;
+    // Actor.Hide and the OF_HIDDEN flag are independent. Clearing one preserves the other.
+    std::unordered_set<ObjectId> hidden_actors_;
+    static constexpr std::uint32_t kObjectHidden = 8192;
+    void refresh_visibility(ObjectId id);
+    void hide_actor(ObjectId id, bool hidden);
     std::map<ObjectId, Hitch> hitches_; // by follower
     std::unordered_map<ObjectId, ObjectId> attached_; // object -> the person whose equipment location it is at
     std::unordered_map<std::uint64_t, std::int32_t> handed_out_; // (object << 32 | item): count // set by SetObjectFlags
@@ -1750,8 +1802,9 @@ class Simulation {
     PathPlan* begin_plan(const Mover& m, PathPlanner planner, Vec3 from, Vec3 target);
     void end_plan(PathPlan* plan, const Mover& m, bool ok, double milliseconds);
     void sample_explored(PathPlan& plan, const std::vector<std::uint32_t>& expanded, bool cells) const;
-    // A boat or ship gives way to the vessel in front of it (for a while: nothing deadlocks).
+    // Give way to another hull and try to navigate around persistent blockers.
     bool vessel_must_wait(Mover& m, Vec3 to, float old_heading);
+    void detour_vessel(Mover& m);
     // Moves along the route; true when the end is reached.
     bool drive(Mover& m);
     // Getting unstuck by driving through others (SimSetup::unstuck_player_vehicles): begins it, or
@@ -1786,6 +1839,8 @@ class Simulation {
     std::vector<std::pair<ObjectId, bool>> closing_houses_; // (house, operate its entrance)
     // MoveToPoint (parking.cpp): glide towards the target's place and rotation.
     void glide_step(Mover& m, Action& a);
+    void turn_step(Mover& m, Action& a, float goal);
+    void disembark_at(Mover& m, Mover& vehicle, Vec3 point);
     // A rectangle on the ground: what parking keeps clear of (parking.cpp).
     struct Footprint {
         float x = 0, y = 0;             // centre
@@ -2154,6 +2209,7 @@ class Simulation {
     std::vector<Junction> junctions_;
     std::vector<std::pair<std::uint32_t, std::uint32_t>> junction_cells_; // (cell, junction)
     CommandHandler command_handler_;
+    CommandLookup command_loaded_;
     TimerHandler timer_handler_;
     std::vector<std::uint32_t> due_timers_; // scratch of run_timers()
     CustomActionHandler custom_action_handler_;

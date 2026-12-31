@@ -271,6 +271,7 @@ struct PhysicsSystem::Impl {
     struct Rec {
         JPH::BodyID body;
         float mass = 0;
+        float displaced_mass = 0; // kg when completely immersed in fresh water
         Vec3 last_pos;
         Mat3 last_rot;
         JPH::EMotionType motion = JPH::EMotionType::Kinematic;
@@ -406,6 +407,7 @@ struct PhysicsSystem::Impl {
         Rec& r = recs[id];
         r.body = body->GetID();
         r.mass = box.mass;
+        r.displaced_mass = shape->GetVolume() * 1000.f; // cubic metres times kg/m³
         r.last_pos = world.position(slot);
         r.last_rot = world.rotation(slot);
         r.motion = motion;
@@ -767,7 +769,8 @@ void PhysicsSystem::explode(World& world, ObjectId origin, float radius, float s
     }
 }
 
-void PhysicsSystem::update(World& world, const model::Heightfield& terrain, float dt, PhysicsEvents& events) {
+void PhysicsSystem::update(World& world, const model::Heightfield& terrain, float dt, PhysicsEvents& events,
+                           const SurfaceHeight& water) {
     if (!impl_ || !(dt > 0)) {
         return;
     }
@@ -788,6 +791,7 @@ void PhysicsSystem::update(World& world, const model::Heightfield& terrain, floa
             it = settings_.erase(it);
             continue;
         }
+        s.floating = false;
         if (auto r = im.recs.find(id); r != im.recs.end()) {
             Impl::Rec& rec = r->second;
             const Vec3 p = world.position(slot);
@@ -802,6 +806,18 @@ void PhysicsSystem::update(World& world, const model::Heightfield& terrain, floa
                 }
                 rec.last_pos = p;
                 rec.last_rot = rot;
+            }
+            if (water && rec.motion == JPH::EMotionType::Dynamic && rec.mass > 0) {
+                if (const auto z = water(p.x, p.y)) {
+                    // Jolt clips the rotated shape against the water plane and applies the
+                    // impulse at its displaced volume's centre. Use its recommended drag
+                    // coefficients and limit the impulse to Jolt's own velocity bound.
+                    const float factor = rec.displaced_mass / rec.mass * world.water_air(id).floatage;
+                    const float limit = bi.GetMaxLinearVelocity(rec.body) / (kGravity * dt);
+                    s.floating = bi.ApplyBuoyancyImpulse(
+                        rec.body, to_jolt({p.x, p.y, *z}), JPH::Vec3::sAxisZ(), std::min(factor, limit),
+                        0.5f, 0.01f, JPH::Vec3::sZero(), im.system.GetGravity(), dt);
+                }
             }
         }
         s.touched = s.obb_touched = false;

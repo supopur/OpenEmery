@@ -216,6 +216,7 @@ void Simulation::take_person_events() {
                 if (!m->vehicle) {
                     // A hide or show that was due at once still happens: BFERF's patient transports
                     // queue it and injure the patient in the same call.
+                    for (const auto& a : m->actions) leave_dive(*m, a);
                     const bool showing = !m->actions.empty() && m->actions.front().type == Action::Type::ShowHide;
                     m->actions.erase(m->actions.begin() + (showing ? 1 : 0), m->actions.end());
                     m->route.clear();
@@ -514,11 +515,26 @@ void Simulation::rescue_from_water(PersonState& person) {
     constexpr std::uint32_t kFlotsam = 4096;
     if (object_flags(person.id) & kFlotsam) {
         object_flags_[person.id] = object_flags(person.id) & ~kFlotsam;
+        // Mission 8 gives floating people boat terrain to follow their drift
+        // paths. Clear that mobility override along with the flotsam flag so
+        // the search for a disembarkation spot uses a pedestrian footprint.
+        if (auto* mover = world_.mover(person.id)) {
+            auto& cls = mover->params.mover_class;
+            if (cls == MoverClass::Boat || cls == MoverClass::Ship)
+                cls = person.role == PersonRole::Squad ? MoverClass::Squad : MoverClass::Civilian;
+        }
     }
-    world_.edit_water_air(person.id).inside_water = 0;
-    if (person.drowning()) {
+    // While held or aboard the casualty is out of the water. Go back to
+    // positional detection after release, including a second immersion.
+    world_.edit_water_air(person.id).inside_water = -1;
+    if (const auto* mover = world_.mover(person.id)) {
+        const auto& clip = animation_name(mover->animation);
+        if (clip.find("drown") != std::string::npos || clip.starts_with("swim") || clip.starts_with("diver"))
+            apply(CommandMessage{kSystemPlayer, cmd::SetObjectAnimation{person.id, cmd::AnimOp::Stop, {}}});
+    }
+    if (person.role == PersonRole::Drowning) {
         person.role = PersonRole::Civilian;
-        persons_.injure(person.id, InjuryReason::Drown, person_events_);
+        if (!person.dead) persons_.injure(person.id, InjuryReason::Drown, person_events_);
     }
 }
 
@@ -557,7 +573,7 @@ void Simulation::lift_step(Mover& m, Action& a) {
     if (a.timer > 0) {
         return;
     }
-    if (t->drowning()) rescue_from_water(*t);
+    if (t->role == PersonRole::Drowning || inside_water(t->id)) rescue_from_water(*t);
     me->carrying = a.other;
     t->carried_by = m.id;
     m.linked = a.other;

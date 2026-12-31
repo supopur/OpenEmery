@@ -558,7 +558,7 @@ std::size_t remove_points(MapEntity& e, std::vector<std::size_t> indexes) {
     std::sort(indexes.begin(), indexes.end());
     indexes.erase(std::unique(indexes.begin(), indexes.end()), indexes.end());
     const auto* info = entity_info(e.kind);
-    const std::size_t least = info ? info->min_points : 1;
+    const std::size_t least = e.kind == K::Liquid && e.widths.size() == 2 ? 2 : info ? info->min_points : 1;
     std::size_t removed = 0;
     for (auto it = indexes.rbegin(); it != indexes.rend(); ++it) {
         if (*it >= p.size() || p.size() <= least) {
@@ -861,6 +861,13 @@ void finish_entity(MapEntity& e, const model::Heightfield& terrain, const MapEnt
             box.max.z += get_f(e, "height", 0);
         }
         e.area->bounds = box;
+        if (e.kind == K::Liquid && e.widths.size() == 2) {
+            const float width = e.widths[0] + e.widths[1];
+            box.min.x -= width;
+            box.min.y -= width;
+            box.max.x += width;
+            box.max.y += width;
+        }
         e.bounds = box;
     }
     switch (e.kind) {
@@ -925,15 +932,17 @@ void finish_entity(MapEntity& e, const model::Heightfield& terrain, const MapEnt
 std::string entity_problem(const MapEntity& e) {
     const EntityKindInfo* info = entity_info(e.kind);
     const std::vector<Vec3>& p = entity_points(e);
-    if (info && p.size() < info->min_points) {
-        return std::string("needs at least ") + std::to_string(info->min_points) + " points";
+    const bool river = e.kind == K::Liquid && e.widths.size() == 2;
+    const std::size_t least = river ? 2 : info ? info->min_points : 1;
+    if (info && p.size() < least) {
+        return std::string("needs at least ") + std::to_string(least) + " points";
     }
     for (const Vec3& v : p) {
         if (!std::isfinite(v.x) || !std::isfinite(v.y) || !std::isfinite(v.z)) {
             return "a point is not a number";
         }
     }
-    if (info && info->shape == EntityShape::Polygon && self_intersects(p)) {
+    if (info && info->shape == EntityShape::Polygon && !river && self_intersects(p)) {
         return "the outline crosses itself";
     }
     if (e.kind == K::VirtualObject && e.reference.empty()) {

@@ -20,6 +20,7 @@
 namespace oe::viewer {
 
 struct MapSurfaceCounts {
+    std::vector<std::pair<std::uint32_t, render::InstanceSet::Id>> liquid_instances;
     std::size_t liquids = 0, liquid_meshes = 0;
     std::size_t decals = 0, details = 0, overlay_triangles = 0, overlay_batches = 0;
 };

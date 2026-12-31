@@ -6,6 +6,10 @@
 
 #include <doctest/doctest.h>
 
+#include <cstdint>
+#include <limits>
+#include <vector>
+
 using namespace oe;
 using namespace oe::sim;
 
@@ -125,18 +129,118 @@ TEST_CASE("water air: a diver goes under in water only, and surfaces") {
     CHECK(sim.inside_water(out));
 }
 
-TEST_CASE("water air: a boat puts everyone ashore") {
+TEST_CASE("water air: landing stage uses the chosen 3D range and enabled state") {
+    auto map = water_map();
+    auto& point = *map.entities.front().waiting;
+    point.click_radius = 350;
+    point.active = false;
+    Simulation sim(map, setup());
+    CHECK_FALSE(sim.stage_at(true, point.centre, true));
+    sim.execute(cmd::SetWaitingPointActive{"tfmb1", true});
+    REQUIRE(sim.stage_at(true, {1000, 600, 350}, true));
+    CHECK_FALSE(sim.stage_at(true, {1000, 600, 351}, true));
+    CHECK_FALSE(sim.stage_at(true, {1000, 600, 301}, false));
+    REQUIRE(sim.stage_at(true, {1000, 600, 300}, false));
+    CHECK_FALSE(sim.stage_at(false, point.centre, true));
+    CHECK_FALSE(sim.stage_at(true, {1000, 900, 200}, true));
+}
+
+TEST_CASE("water air: a boat outside a stage cannot put people on an arbitrary shore") {
     Simulation sim(water_map(), setup());
+    const ObjectId boat = spawn(sim, ObjectKind::Vehicle, "boat.e4p", {});
+    const ObjectId person = spawn(sim, ObjectKind::Person, "p.e4p", {});
+    sim.execute(cmd::SetMaxPassengers{boat, 1, true});
+    sim.execute(cmd::AddPassenger{boat, person});
+    REQUIRE(sim.world().mover(person)->vehicle == boat);
+    sim.execute(cmd::WaterAirAction{boat, WaterAirKind::EmptyBoat, kNoObject, 0, ActionInsert::NewList});
+    run(sim, 0.5f);
+    CHECK(sim.world().mover(person)->vehicle == boat);
+    CHECK(sim.world().mover(boat)->passengers.size() == 1);
+}
+
+TEST_CASE("water air: hull and crew placement respect house collisions at the landing stage") {
+    auto map = water_map();
+    map.entities.front().waiting = model::MapWaitingPoint{{0, -1, 0}, {0, 130, 0}, 250, 7};
+    auto& building = map.objects.emplace_back();
+    building.kind = model::MapObjectKind::House;
+    building.prototype = "hall";
+    building.bounds = {{-600, -600, 0}, {600, 600, 400}};
+    auto settings = setup();
+    const auto place = [&](bool clear) {
+        Simulation sim(map, settings);
+        const auto boat = spawn(sim, ObjectKind::Vehicle, "boat.e4p", {1000, 0, 0});
+        CHECK(sim.place_free(boat, {}, 0) == clear);
+        const auto crew = spawn(sim, ObjectKind::Person, "p.e4p", {1200, 0, 0});
+        const Vec3 bank{0, 330, 0};
+        const auto spot = sim.free_places(crew, {&bank, 1}, bank, 0, 200, 0, 0, true);
+        REQUIRE(spot.size() == 1);
+        CHECK(spot.front().has_value() == clear);
+    };
+    SUBCASE("a full building occupies both positions") { place(false); }
+    SUBCASE("the prototype disables collision") {
+        settings.units["hall"].collision = false;
+        place(true);
+    }
+    SUBCASE("the actual wall is beside the ramp") {
+        settings.collision["hall"].push_back({model::CollisionShape::Type::Box, {500, 0, 80}, {5, 550, 80}, {}});
+        place(true);
+    }
+}
+
+TEST_CASE("water air: a blocked shore cancels boat removal and a new order can retry") {
+    auto map = water_map();
+    map.entities.front().waiting = model::MapWaitingPoint{{0, -1, 0}, {0, 130, 0}, 250, 7};
+    auto settings = setup();
+    settings.vehicle_sizes["truck.e4p"] = {600, 600};
+    Simulation sim(map, settings);
+    const auto& world = sim.world();
+    const auto boat = spawn(sim, ObjectKind::Vehicle, "boat.e4p", {});
+    const auto crew = spawn(sim, ObjectKind::Person, "p.e4p", {});
+    const auto truck = spawn(sim, ObjectKind::Vehicle, "truck.e4p", {0, 330, 0});
+    sim.execute(cmd::SetMaxPassengers{boat, 1, true});
+    sim.execute(cmd::AddPassenger{boat, crew});
+    REQUIRE(world.mover(crew)->vehicle == boat);
+    const auto recover = [&] {
+        sim.execute(cmd::WaterAirAction{boat, WaterAirKind::EmptyBoat, {}, 0, ActionInsert::NewList});
+        sim.execute(cmd::DeleteOwner{boat, ActionInsert::Append});
+        REQUIRE(world.mover(boat)->actions.size() == 2);
+        run(sim, 0.5f);
+    };
+    recover();
+    REQUIRE(world.exists(boat));
+    REQUIRE(world.exists(crew));
+    CHECK(world.mover(boat)->actions.empty());
+    CHECK(world.mover(crew)->vehicle == boat);
+    sim.execute(cmd::SetPosition{truck, {1500, 330, 0}});
+    recover();
+    CHECK_FALSE(world.exists(boat));
+    REQUIRE(world.exists(crew));
+    CHECK_FALSE(world.mover(crew)->vehicle);
+    CHECK_FALSE(sim.inside_water(crew));
+}
+
+TEST_CASE("water air: a boat puts everyone ashore") {
+    auto map = water_map();
+    map.entities.front().waiting = model::MapWaitingPoint{{0, -1, 0}, {0, 130, 0}, 250, 7};
+    Simulation sim(map, setup());
     const ObjectId boat = spawn(sim, ObjectKind::Vehicle, "boat.e4p", {0, 0, 0});
     const ObjectId p = spawn(sim, ObjectKind::Person, "p.e4p", {10, 0, 0});
     sim.execute(cmd::SetMaxPassengers{boat, 2, true});
     sim.execute(cmd::AddPassenger{boat, p});
+    const auto second = spawn(sim, ObjectKind::Person, "p.e4p", {20, 0, 0});
+    sim.execute(cmd::AddPassenger{boat, second});
+    REQUIRE(sim.world().mover(second)->vehicle == boat);
     REQUIRE(sim.world().mover(p)->vehicle == boat);
     sim.execute(cmd::WaterAirAction{boat, WaterAirKind::EmptyBoat, kNoObject, 0, ActionInsert::NewList});
     run(sim, 0.5f);
     CHECK(!sim.world().mover(p)->vehicle);
     CHECK(sim.world().mover(boat)->passengers.empty());
     const auto shore = sim.world().position(sim.world().slot(p));
+    const auto other = sim.world().position(sim.world().slot(second));
+    CHECK_FALSE(sim.world().mover(second)->vehicle);
+    CHECK(distance_xy(shore, other) >= 45);
+    CHECK(shore.y > 128);
+    CHECK(other.y > 128);
     CHECK(sim.grid().passable(MoverClass::Squad, shore.x, shore.y));
 }
 
@@ -644,6 +748,7 @@ TEST_CASE("water air: one bridge layer opens a crossing and consumes its load") 
         if (part.prototype != "pontoon") continue;
         ++sections;
         CHECK(sim.world().water_air(part.id).is_bridge);
+        CHECK(sim.world().water_air(part.id).bridge_point == point.id);
         REQUIRE(snap.find(part.id));
         CHECK(snap.find(part.id)->position.z == 26);
     }
@@ -675,7 +780,9 @@ TEST_CASE("water air: bridges and empty transporters") {
 }
 
 TEST_CASE("water air: boat rescue uses transport seats and survivors can be treated ashore") {
-    Simulation sim(water_map(), setup());
+    auto map = water_map();
+    map.entities.front().waiting = model::MapWaitingPoint{{0, -1, 0}, {0, 130, 0}, 250, 7};
+    Simulation sim(map, setup());
     const ObjectId boat = spawn(sim, ObjectKind::Vehicle, "boat.e4p", {});
     const ObjectId first = spawn(sim, ObjectKind::Person, "p.e4p", {40, 0, 0});
     const ObjectId second = spawn(sim, ObjectKind::Person, "p.e4p", {80, 0, 0});
@@ -684,7 +791,15 @@ TEST_CASE("water air: boat rescue uses transport seats and survivors can be trea
         sim.execute(cmd::SetPersonValue{id, PersonValue::Role, static_cast<float>(PersonRole::Drowning)});
         sim.execute(cmd::SetWaterAir{id, WaterAirValue::InsideWater, 1});
     }
+    sim.execute(cmd::SetObjectFlags{first, 4096}); // Mission 8 floating casualty
+    sim.execute(cmd::SetMoverClass{first, static_cast<std::uint8_t>(MoverClass::Boat)});
+    sim.execute(cmd::SetObjectAnimation{first, cmd::AnimOp::Play, "drown2"});
     REQUIRE(sim.mission_counter("Drowning") == 2);
+    // SetRole starts both injuries at immersion. Rescue changes the role
+    // of one patient, preserving the injuries and life of both.
+    REQUIRE(sim.persons().find(first)->injured);
+    REQUIRE(sim.persons().find(second)->injured);
+    REQUIRE(sim.mission_counter("Injured Civils") == 2);
     cmd::PushOrder pickup;
     pickup.object = boat;
     pickup.kind = OrderKind::PickUp;
@@ -695,15 +810,52 @@ TEST_CASE("water air: boat rescue uses transport seats and survivors can be trea
     }
     CHECK(sim.world().mover(boat)->carried_objects.empty());
     CHECK(sim.world().mover(first)->vehicle == boat);
+    CHECK_FALSE(sim.inside_water(first));
+    CHECK(sim.world().mover(first)->animation == 0);
+    CHECK(sim.world().mover(first)->params.mover_class == MoverClass::Civilian);
+    CHECK((sim.object_flags(first) & 4096) == 0);
     CHECK(!sim.world().mover(second)->vehicle);
     CHECK(sim.mission_counter("Drowning") == 1);
-    CHECK(sim.mission_counter("Injured Civils") == 1);
+    CHECK(sim.mission_counter("Civils") == 1);
+    CHECK(sim.mission_counter("Injured Civils") == 2);
     sim.execute(cmd::WaterAirAction{boat, WaterAirKind::EmptyBoat, kNoObject, 0, ActionInsert::NewList});
     run(sim, 0.5f);
     CHECK(!sim.world().mover(first)->vehicle);
     CHECK_FALSE(sim.inside_water(first));
     CHECK(sim.persons().find(first)->reason == InjuryReason::Drown);
     CHECK(sim.persons().find(second)->drowning());
+    sim.execute(cmd::SetPosition{first, {400, 0, 0}});
+    CHECK(sim.inside_water(first));
+}
+
+TEST_CASE("water navigation: a pickup stops with a moving swimmer at the bow") {
+    Simulation sim(water_map(), setup());
+    const auto boat = spawn(sim, ObjectKind::Vehicle, "boat.e4p", {-1100, 0, 0});
+    const auto swimmer = spawn(sim, ObjectKind::Person, "p.e4p", {-300, 0, 0});
+    sim.execute(cmd::SetMaxTransports{boat, 1, true});
+    sim.execute(cmd::SetPersonValue{swimmer, PersonValue::Role, static_cast<float>(PersonRole::Drowning)});
+    sim.execute(cmd::MoveTo{boat, {-300, 0, 0}, ActionInsert::NewList, false, 0, swimmer});
+    cmd::PushOrder next;
+    next.object = boat;
+    next.kind = OrderKind::TurnToActor;
+    next.target = swimmer;
+    next.point = {-300, 0, 0};
+    next.insert = ActionInsert::Append;
+    sim.execute(next);
+    next.kind = OrderKind::PickUp;
+    sim.execute(next);
+    Vec3 at{-300, 0, 0};
+    for (int tick = 0; tick < 200 && !sim.world().mover(swimmer)->vehicle; ++tick) {
+        at.x += 100 * sim.dt();
+        sim.execute(cmd::SetPosition{swimmer, at});
+        sim.tick();
+    }
+    REQUIRE(sim.world().mover(swimmer)->vehicle == boat);
+    const auto& hull = *sim.world().mover(boat);
+    const float gap = at.x - sim.world().position(hull.slot).x;
+    CHECK(gap >= hull.params.length * 0.5f - hull.params.max_speed * sim.dt());
+    CHECK(gap <= 600);
+    CHECK_FALSE(sim.persons().find(swimmer)->drowning());
 }
 
 TEST_CASE("water air: lifting a drowning person ends drowning without ending medical care") {
@@ -804,6 +956,16 @@ TEST_CASE("water air: a launch rechecks the stage and trailer before releasing t
     run(sim, 0.5f);
     REQUIRE(sim.world().mover(boat)->loaded_on == trailer);
     sim.execute(cmd::SetWaitingPointActive{"tfmb1", true});
+    sim.execute(cmd::SetHeading{trailer, -kPi / 2});
+    sim.execute(drop);
+    run(sim, 0.5f);
+    REQUIRE(sim.world().mover(boat)->loaded_on == trailer);
+    sim.execute(cmd::SetHeading{trailer, 0});
+    const auto blocker = spawn(sim, ObjectKind::Vehicle, "boat.e4p", *launch);
+    sim.execute(drop);
+    run(sim, 0.5f);
+    REQUIRE(sim.world().mover(boat)->loaded_on == trailer);
+    sim.execute(cmd::Remove{blocker});
     sim.execute(drop);
     run(sim, 0.5f);
     CHECK_FALSE(sim.world().mover(boat)->loaded_on);
@@ -822,6 +984,48 @@ TEST_CASE("water air: a launch rechecks the stage and trailer before releasing t
     CHECK((sim.world().flags(sim.world().slot(boat)) & kNotSelectable) != 0);
 }
 
+TEST_CASE("water navigation: opposing vessels pass without touching") {
+    Simulation sim(water_map(), setup());
+    const auto east = spawn(sim, ObjectKind::Vehicle, "boat.e4p", {-1500, 0, 0});
+    const auto west = spawn(sim, ObjectKind::Vehicle, "boat.e4p", {1500, 0, 0});
+    sim.execute(cmd::SetHeading{west, kPi});
+    sim.execute(cmd::SetMaxSpeed{east, 600});
+    sim.execute(cmd::SetMaxSpeed{west, 350});
+    sim.execute(cmd::MoveTo{east, {1500, 0, 0}});
+    sim.execute(cmd::MoveTo{west, {-1500, 0, 0}});
+    const auto hull = [&](ObjectId id) {
+        const auto* mover = sim.world().mover(id);
+        const auto at = sim.world().position(mover->slot);
+        return Obstacle{at.x, at.y, 300, 60, mover->heading, 30, 150, id};
+    };
+    for (int i = 0; i < static_cast<int>(35 / sim.dt()); ++i) {
+        sim.tick();
+        REQUIRE_FALSE(overlaps(hull(east), hull(west)));
+    }
+    CHECK(hull(east).x == doctest::Approx(1500));
+    CHECK(hull(west).x == doctest::Approx(-1500));
+}
+
+TEST_CASE("water navigation: map current changes the actual cruising speed") {
+    auto map = water_map();
+    map.environment.current_direction = {1, 0, 0};
+    map.environment.current_min = 0.4f;
+    map.environment.current_max = 1.2f;
+    Simulation sim(map, setup());
+    float direction = 1;
+    SUBCASE("downstream") {}
+    SUBCASE("upstream") { direction = -1; }
+    const auto boat = spawn(sim, ObjectKind::Vehicle, "boat.e4p", {-1500 * direction, 0, 0});
+    if (direction < 0) sim.execute(cmd::SetHeading{boat, kPi});
+    sim.execute(cmd::SetMaxSpeed{boat, 350});
+    sim.execute(cmd::MoveTo{boat, {1500 * direction, 0, 0}});
+    run(sim, 3);
+    const auto x = [&] { return sim.world().position(sim.world().slot(boat)).x; };
+    const float before = x();
+    sim.tick();
+    CHECK((x() - before) / sim.dt() == doctest::Approx(direction > 0 ? 420 : -140));
+}
+
 TEST_CASE("water air: a boat waits for the one in its way and then gets past it") {
     Simulation sim(water_map(), setup());
     const ObjectId moored = spawn(sim, ObjectKind::Vehicle, "boat.e4p", {0, 0, 0});
@@ -832,7 +1036,216 @@ TEST_CASE("water air: a boat waits for the one in its way and then gets past it"
     run(sim, 4);
     CHECK(x() > -1400);
     CHECK(x() < -550); // the hulls are 600 long: it has not run into the moored one
-    run(sim, 30);
+    for (int i = 0; i < static_cast<int>(30 / sim.dt()); ++i) {
+        sim.tick();
+        const auto* mover = sim.world().mover(boat);
+        const auto at = sim.world().position(mover->slot);
+        const Obstacle hull{at.x, at.y, 300, 60, mover->heading, 30, 150, boat};
+        const Obstacle fixed{0, 0, 300, 60, 0, 30, 150, moored};
+        REQUIRE_FALSE(overlaps(hull, fixed));
+        REQUIRE(sim.grid().passable(MoverClass::Boat, at.x, at.y));
+    }
     CHECK(x() > 1200);
     CHECK(sim.world().position(sim.world().slot(moored)).x == doctest::Approx(0));
+}
+
+TEST_CASE("water air: the Dive command lets a person cross a bank in both directions at surface height") {
+    auto map = water_map();
+    auto& liquid = map.entities.emplace_back();
+    liquid.kind = model::MapEntityKind::Liquid;
+    liquid.area = model::MapPolygon{{{-800, -128, 25}, {800, -128, 25}, {800, 128, 25}, {-800, 128, 25}}, {}, {}};
+    bool blocked = false;
+    SUBCASE("open bank") {}
+    SUBCASE("no direct connection through an impassable bank") {
+        test::set_area(map, 0, 140, 255, 147, 255);
+        blocked = true;
+    }
+    Simulation sim(map, setup());
+    const Vec3 shore{0, 500, 0};
+    const auto diver = spawn(sim, ObjectKind::Person, "p.e4p", shore);
+    const auto at = [&] { return sim.world().position(sim.world().slot(diver)); };
+    sim.execute(cmd::AssignCommand{diver, "Dive"});
+    sim.execute(cmd::MoveTo{diver, {0, 0, -300}});
+    run(sim, 10);
+    if (blocked) {
+        CHECK(at() == shore);
+        return;
+    }
+    REQUIRE(sim.inside_water(diver));
+    CHECK(at().y == doctest::Approx(0));
+    CHECK(at().z == doctest::Approx(25));
+    sim.execute(cmd::MoveTo{diver, shore});
+    run(sim, 10);
+    CHECK_FALSE(sim.inside_water(diver));
+    CHECK(distance_xy(at(), shore) < sim.grid().cell_size());
+    CHECK(at().z == doctest::Approx(sim.ground_height(shore.x, shore.y)));
+}
+
+TEST_CASE("water air: interruption during a dive restores visibility and the previous water override") {
+    auto options = setup();
+    options.person_actions.clip_seconds["diverdown"] = 0.5f;
+    options.person_actions.clip_seconds["diverup"] = 0.5f;
+    Simulation sim(water_map(), options);
+    const auto diver = spawn(sim, ObjectKind::Person, "p.e4p", {});
+    const auto hidden = [&] { return (sim.world().flags(sim.world().slot(diver)) & kHidden) != 0; };
+    int initial = -1;
+    SUBCASE("position alone") {}
+    SUBCASE("the script forced inside water") {
+        sim.execute(cmd::SetWaterAir{diver, WaterAirValue::InsideWater, 1});
+        initial = 1;
+    }
+    sim.execute(cmd::WaterAirAction{diver, WaterAirKind::Dive, {}, 1, ActionInsert::NewList});
+    run(sim, 0.25f);
+    CHECK_FALSE(hidden());
+    REQUIRE_FALSE(sim.world().mover(diver)->actions.empty());
+    CHECK(sim.animation_name(sim.world().mover(diver)->actions.front().path) == "diverdown");
+    run(sim, 0.5f);
+    REQUIRE(hidden());
+    sim.execute(cmd::ClearActions{diver});
+    CHECK_FALSE(hidden());
+    CHECK(sim.world().water_air(diver).inside_water == initial);
+}
+
+TEST_CASE("water air: a diver marks one object in the site even without a linked occupant") {
+    auto map = water_map();
+    auto& bubbles = map.objects.emplace_back();
+    bubbles.id = 1;
+    bubbles.prototype = bubbles.name = "bubbles";
+    bubbles.position = {100, 0, -5};
+    constexpr float limit = std::numeric_limits<float>::max();
+    bubbles.bounds = {{-limit, -limit, -limit}, {limit, limit, limit}};
+    auto& site = map.entities.emplace_back();
+    site.kind = model::MapEntityKind::VirtualObject;
+    site.reference = "Diver";
+    site.area = model::MapPolygon{{{-50, -100, 0}, {500, -100, 0}, {500, 100, 0}, {-50, 100, 0}}, {}, {}};
+    model::TerrainTypes types;
+    auto& terrain = types.types.emplace_back();
+    terrain.name = site.reference;
+    terrain.speed[static_cast<std::size_t>(MoverClass::Diver)] = 1;
+    auto options = setup();
+    options.terrain_types = &types;
+    options.dive_marker = "buoy";
+    Simulation sim(map, options);
+    const auto diver = spawn(sim, ObjectKind::Person, "p.e4p", {});
+    const auto outside = spawn(sim, ObjectKind::Vehicle, "wreck", {-80, 0, 0});
+    const auto target = spawn(sim, ObjectKind::Vehicle, "wreck", {350, 0, -80});
+    std::vector<MissionCall> results;
+    sim.set_mission_handler([&](const MissionCall& call) {
+        if (call.kind == MissionCall::Kind::PostAction && call.name == "EActionDive") results.push_back(call);
+        return 0;
+    });
+    sim.execute(cmd::SetMissionActive{true});
+    const auto search = [&] {
+        sim.execute(cmd::WaterAirAction{diver, WaterAirKind::Dive, {}, 1, ActionInsert::NewList});
+        run(sim, 1.5f);
+    };
+    search();
+    CHECK((sim.object_flags(sim.world().find_by_name("bubbles")) & 2048) == 0);
+    CHECK((sim.object_flags(outside) & 2048) == 0);
+    CHECK((sim.object_flags(target) & 2048) != 0);
+    const auto marker = sim.world().find_by_name("fgrr_signal");
+    REQUIRE(marker);
+    CHECK(sim.world().water_air(marker).marked_object == target);
+    CHECK(sim.world().water_air(target).dive_marker == marker);
+    REQUIRE(results.size() == 1);
+    CHECK(results[0].object == diver);
+    CHECK(results[0].params[0] == static_cast<std::int32_t>(target.value));
+    CHECK(results[0].params[1] == static_cast<std::int32_t>(marker.value));
+    CHECK(results[0].params[2] == 1);
+    const auto count = sim.world().size();
+    search();
+    CHECK(sim.world().size() == count);
+    REQUIRE(results.size() == 2);
+    CHECK(results[1].params[0] == -1);
+    CHECK(results[1].params[1] == -1);
+    CHECK(results[1].params[2] == 1);
+    sim.execute(cmd::Remove{target});
+    CHECK_FALSE(sim.world().exists(marker));
+}
+
+TEST_CASE("water air: a dive compares the site ceiling with placed bounds before collision hulls") {
+    auto map = water_map();
+    auto& site = map.entities.emplace_back();
+    site.kind = model::MapEntityKind::VirtualObject;
+    site.reference = "Diver";
+    site.area = model::MapPolygon{{{-50, -100, 0}, {500, -100, 0}, {500, 100, 0}, {-50, 100, 0}}, {}, {}};
+    site.bounds = Aabb{{-50, -100, -500}, {500, 100, 0}};
+    model::TerrainTypes types;
+    auto& terrain = types.types.emplace_back();
+    terrain.name = site.reference;
+    terrain.speed[static_cast<std::size_t>(MoverClass::Diver)] = 1;
+    auto& post = map.objects.emplace_back();
+    post.id = 1;
+    post.prototype = post.name = "post";
+    post.position = {150, 0, -50};
+    post.bounds = {{140, -10, -50}, {160, 10, 5}};
+    auto& wreck = map.objects.emplace_back();
+    wreck.id = 2;
+    wreck.kind = model::MapObjectKind::Vehicle;
+    wreck.prototype = wreck.name = "wreck";
+    wreck.position = {350, 0, -200};
+    wreck.bounds = {{250, -50, -210}, {450, 50, -1}};
+    auto options = setup();
+    options.terrain_types = &types;
+    options.collision["wreck"].push_back({model::CollisionShape::Type::Box, {0, 0, 100}, {100, 50, 110}, {}});
+    Simulation sim(map, options);
+    const auto diver = spawn(sim, ObjectKind::Person, "p.e4p", {});
+    sim.execute(cmd::WaterAirAction{diver, WaterAirKind::Dive, {}, 1, ActionInsert::NewList});
+    run(sim, 1.5f);
+    CHECK((sim.object_flags(sim.world().find_by_name("post")) & 2048) == 0);
+    CHECK((sim.object_flags(sim.world().find_by_name("wreck")) & 2048) != 0);
+}
+
+TEST_CASE("water air: the drowning role starts a drain once and preserves subsequent life writes") {
+    Simulation sim(water_map(), setup());
+    const auto swimmer = spawn(sim, ObjectKind::Person, "p.e4p", {});
+    const cmd::SetPersonValue start{swimmer, PersonValue::Role, static_cast<float>(PersonRole::Drowning)};
+    sim.execute(start);
+    const auto* p = sim.persons().find(swimmer);
+    REQUIRE(p);
+    REQUIRE(p->injured);
+    CHECK(p->reason == InjuryReason::Drown);
+    sim.execute(cmd::SetPersonValue{swimmer, PersonValue::Life, 50});
+    sim.execute(cmd::SetPersonValue{swimmer, PersonValue::InjuredLifeDrain, 2});
+    sim.execute(start);
+    CHECK(p->life == doctest::Approx(50));
+    run(sim, 1);
+    CHECK(p->life < 50);
+    CHECK(p->life > 47);
+}
+
+TEST_CASE("water air: a jump finds room on the liquid and only non-divers start drowning") {
+    auto map = water_map();
+    auto& liquid = map.entities.emplace_back();
+    liquid.kind = model::MapEntityKind::Liquid;
+    liquid.area = model::MapPolygon{{{-800, -128, 40}, {800, -128, 40}, {800, 128, 40}, {-800, 128, 40}}, {}, {}};
+    Simulation sim(map, setup());
+    const auto actor = spawn(sim, ObjectKind::Person, "p.e4p", {0, 400, 0});
+    const Vec3 occupied{0, 0, 40};
+    spawn(sim, ObjectKind::Person, "p.e4p", occupied);
+    bool diver = false;
+    SUBCASE("swimmer") {}
+    SUBCASE("diver") {
+        sim.execute(cmd::AssignCommand{actor, "Dive"});
+        diver = true;
+    }
+    cmd::PushOrder jump;
+    jump.object = actor;
+    jump.kind = OrderKind::Jump;
+    jump.point = {0, 0, -600};
+    sim.execute(jump);
+    run(sim, 2);
+    Snapshot view;
+    sim.write_snapshot(view);
+    const auto* shown = view.find(actor);
+    REQUIRE(shown);
+    CHECK(shown->position.z == doctest::Approx(40));
+    CHECK(distance_xy(shown->position, occupied) > 0);
+    CHECK(distance_xy(shown->position, occupied) <= 200);
+    CHECK(sim.inside_water(actor));
+    CHECK(sim.persons().find(actor)->injured == !diver);
+    CHECK(sim.persons().find(actor)->drowning() == !diver);
+    CHECK((shown->pose.bits & kPoseSwimming) != 0);
+    CHECK(((shown->pose.bits & kPoseDiver) != 0) == diver);
+    CHECK(((shown->pose.bits & kPoseDrowning) != 0) == !diver);
 }

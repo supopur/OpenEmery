@@ -138,6 +138,7 @@ bool HudMinimap::update(const HudInput& input, const HudData& data, HudEvents& o
     if (map_.contains(x, y)) {
         for (std::size_t i = data.markers.size(); i-- > 0;) { // the last one is on top
             if (!data.markers[i].tooltip.empty() && marker(data.markers[i]).contains(x, y)) {
+                if (input.right_pressed && !data.radar_disabled) out.launch_area = data.markers[i].launch_area;
                 tip_ = data.markers[i].tooltip;
                 tip_y_ = y / scale_;
                 break;

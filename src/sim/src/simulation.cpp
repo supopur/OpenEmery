@@ -403,7 +403,8 @@ void Simulation::tick() {
         const auto t3 = Clock::now();
         physics_events_.clear();
         update_vehicle_bodies(); // after the driving code, which stops idle vehicles
-        physics_.update(world_, terrain_, dt_, physics_events_);
+        physics_.update(world_, terrain_, dt_, physics_events_,
+                        [this](float x, float y) { return water_height(x, y); });
         take_vehicle_impacts();
         for (const auto& e : physics_events_.physics) {
             events_.push_back(e);

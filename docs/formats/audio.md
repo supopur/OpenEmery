@@ -99,9 +99,11 @@ Facts and quirks (**confirmed**):
 - Map Sound entities are **areas**: an actor header (name, e.g. `river01`), an
   always-zero bounding box, `u0` = 0x101 in all 323, a ground polygon (4 to 72
   points, closed implicitly) and the file name. The polygons cover rivers, forests,
-  town districts or the sea; the original plays the sound when the camera is in or
-  near the area (**likely**; the executable has "AmbientPolygon", "Ambient sound
-  update" and the `e4_ambientsound` switch).
+  town districts or the sea. OpenEmery mixes one loop per distinct decoded clip.
+  Each area marks the map cells whose centres fall within its polygon. Overlapping
+  areas using the same clip count each cell once. Names and filenames both address
+  the shared multiplier. See [water audio](../water-fixes.md#map-ambience) for levels
+  and verification. Separately created positional sounds keep their distance curves.
 - Every named map sound exists in `Audio/Ambient/` except two in BFERF
   (`refugeecamp02.wav`, `weihnachtsmarkt.wav`: missing from the mod).
 - One Sound entity has an empty file name (base `m09`, `townspeople04`).

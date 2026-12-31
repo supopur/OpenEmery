@@ -12,9 +12,6 @@
 namespace oe::legacy_api {
 namespace {
 
-// The legacy ObjectFlag bit of hidden objects, read from the world's hidden flag.
-constexpr std::uint32_t kFlagHidden = 8192; // OF_HIDDEN
-
 sim::Simulation* bound(const Actor& a, sim::ObjectId& id) {
     sim::Simulation* s = bridge::simulation();
     id = bridge::as_object(a);
@@ -32,15 +29,6 @@ GameObject object_handle(sim::ObjectId id) {
 
 template <class C> void push(C c) {
     bridge::execute(std::move(c));
-}
-
-// The flags scripts see: the prototype's (or as set), and hidden as the world has it.
-std::uint32_t flags_of(const sim::Simulation& s, sim::ObjectId id) {
-    std::uint32_t f = s.object_flags(id);
-    if (s.world().flags(s.world().slot(id)) & sim::kHidden) {
-        f |= kFlagHidden;
-    }
-    return f;
 }
 
 void set_flags(const Actor& a, std::uint32_t flags) {
@@ -124,62 +112,40 @@ void GameObject::PushActionUseEquipment(ActionInsertMode mode, const Vector& poi
 bool GameObject::IsFlagSet(int flag) const {
     sim::ObjectId id;
     const sim::Simulation* s = bound(*this, id);
-    return s && flag != 0 && (flags_of(*s, id) & static_cast<std::uint32_t>(flag)) == static_cast<std::uint32_t>(flag);
+    return s && flag != 0 && (s->object_flags(id) & static_cast<std::uint32_t>(flag)) == static_cast<std::uint32_t>(flag);
 }
 
 int GameObject::GetFlags() const {
     sim::ObjectId id;
     const auto* s = bound(*this, id);
-    return s ? static_cast<int>(flags_of(*s, id)) : 0;
+    return s ? static_cast<int>(s->object_flags(id)) : 0;
 }
 
 void GameObject::ToggleFlag(int flag) {
     sim::ObjectId id;
     if (const auto* s = bound(*this, id)) {
-        const auto mask = static_cast<std::uint32_t>(flag);
-        const auto flags = flags_of(*s, id) ^ mask;
-        set_flags(*this, (s->object_flags(id) & ~mask) | (flags & mask));
-        if (mask & kFlagHidden) {
-            bridge::execute(sim::cmd::SetHidden{id, (flags & kFlagHidden) != 0});
-        }
+        set_flags(*this, s->object_flags(id) ^ static_cast<std::uint32_t>(flag));
     }
 }
 
 void GameObject::SetFlag(int flag) {
     sim::ObjectId id;
-    if (const sim::Simulation* s = bound(*this, id)) {
+    if (const auto* s = bound(*this, id))
         set_flags(*this, s->object_flags(id) | static_cast<std::uint32_t>(flag));
-        if (static_cast<std::uint32_t>(flag) & kFlagHidden) { // the flag is how scripts hide, too
-            bridge::execute(sim::cmd::SetHidden{id, true});
-        }
-    }
 }
 
 void GameObject::ClearFlag(int flag) {
     sim::ObjectId id;
-    if (const sim::Simulation* s = bound(*this, id)) {
+    if (const auto* s = bound(*this, id))
         set_flags(*this, s->object_flags(id) & ~static_cast<std::uint32_t>(flag));
-        if (static_cast<std::uint32_t>(flag) & kFlagHidden) {
-            bridge::execute(sim::cmd::SetHidden{id, false});
-        }
-    }
 }
 
 void GameObject::SetFlags(int flags) {
-    sim::ObjectId id;
-    if (bound(*this, id)) {
-        const auto mask = static_cast<std::uint32_t>(flags);
-        set_flags(*this, mask);
-        bridge::execute(sim::cmd::SetHidden{id, (mask & kFlagHidden) != 0});
-    }
+    set_flags(*this, static_cast<std::uint32_t>(flags));
 }
 
 void GameObject::ClearFlags() {
-    sim::ObjectId id;
-    if (bound(*this, id)) {
-        set_flags(*this, 0);
-        bridge::execute(sim::cmd::SetHidden{id, false});
-    }
+    set_flags(*this, 0);
 }
 
 // --- GameObject: hoses and hydrants ------------------------------------------

@@ -427,6 +427,23 @@ void Simulation::auto_extinguish(Mover& m) {
     if (!spray.fire) {
         return;
     }
+    // A mod's Extinguish command chooses the agent energy and reports the
+    // action its pump controller consumes. Execute it at the usual safe script
+    // boundary, outside the mover loop. Typed OE hoses have their own solver.
+    if (command_loaded_ && (!hose || hose->size == HoseSize::None) && command_loaded_("Extinguish")) {
+        // A commandless monitor is driven by scripts on its parent vehicle.
+        const auto* command = world_.find_command(m.slot, "Extinguish");
+        if (command && !command->enabled) return;
+        Action request;
+        request.type = Action::Type::ExecuteCommand;
+        request.command = "Extinguish";
+        request.other = spray.target;
+        request.check_target = true;
+        request.auto_extinguish = true;
+        request.fire = spray.fire;
+        push_action(m.id, std::move(request), ActionInsert::NewList);
+        return;
+    }
     const bool cannon = m.vehicle_like();
     spray.mode = cannon ? ExtinguishMode::Cannon : ExtinguishMode::Hand;
     const float agent = std::round(cannon ? params.cannon_agent : params.hand_agent);
@@ -824,6 +841,7 @@ bool Simulation::apply_equipment(const CommandMessage& msg) {
                 } else if constexpr (std::is_same_v<T, cmd::CoolAction>) {
                     if (check_mover(c.object)) {
                         Action a = action(Action::Type::Cool);
+                        a.plain_order = true;
                         a.other = c.target;
                         a.value = std::max(0.0f, c.rate);
                         a.agent = static_cast<std::uint8_t>(c.agent);
@@ -842,7 +860,9 @@ bool Simulation::apply_equipment(const CommandMessage& msg) {
                                 if (const auto* u = unit(c.object); u && u->entrance_door())
                                     set_house_door(c.object, u->entrance_door()->id, false, (c.flags & locked) != 0);
                             }
+                            const bool visibility_changed = ((object_flags(c.object) ^ c.flags) & kObjectHidden) != 0;
                             object_flags_[c.object] = c.flags;
+                            if (visibility_changed) refresh_visibility(c.object);
                         }
                     }
                 } else if constexpr (std::is_same_v<T, cmd::TurnBase>) {
@@ -1119,7 +1139,12 @@ void Simulation::cool_step(Mover& m, Action& a) {
         return;
     }
     const Vec3 pos = world_.position(m.slot);
-    const Vec3 goal = world_.position(ts);
+    const auto point = a.fire ? fire_.fire(a.fire) : std::nullopt;
+    if (a.fire && !point) {
+        finish_action(m, false);
+        return;
+    }
+    const Vec3 goal = point ? point->position : world_.position(ts);
     const auto mode = static_cast<ExtinguishMode>(a.mode);
     const float reach = mode == ExtinguishMode::Cannon ? fire_.params().cannon_range
                                                        : hand_reach(fire_.params(), hose_of(m.id));
@@ -1136,7 +1161,9 @@ void Simulation::cool_step(Mover& m, Action& a) {
     const auto agent = static_cast<Agent>(std::min<std::uint8_t>(a.agent, kAgentCount - 1));
     const float rate = (a.value > 0.0f ? a.value : 20.0f * fire_.params().legacy_flow_per_energy) * nozzle_share(m);
     add_jet(m, mode, agent, rate, goal, fire_.is_burning(a.other));
-    fire_.cool(a.other, kNoFire, agent, rate * dt_, &pos, m.id, fire_events_);
+    // The dedicated legacy monitor boosts cooling energy, never the jet flow.
+    const float energy = !a.plain_order && mode == ExtinguishMode::Cannon && fire_.original() ? 10.f : 1.f;
+    fire_.cool(a.other, a.fire, agent, rate * dt_ * energy, &pos, m.id, fire_events_);
     ++a.path;
 }
 
@@ -1152,6 +1179,11 @@ void Simulation::add_jet(const Mover& m, ExtinguishMode mode, Agent agent, float
     const Vec3 out = len > 1.0f ? aim * (std::min(len, 60.0f) / len) : Vec3{};
     jets_.push_back({m.id, at + out + Vec3{0, 0, h}, target + Vec3{0, 0, 30}, agent, mode, flow, hits_fire, {},
                      (m.equipment & model::kEquipFireExtinguisher) != 0});
+    if (mode == ExtinguishMode::Cannon && vehicle) {
+        const auto& water = world_.water_air(m.id);
+        jets_.back().start_width = water.stream_start_width;
+        jets_.back().end_width = water.stream_end_width;
+    }
 }
 
 void Simulation::add_idle_cannons() {

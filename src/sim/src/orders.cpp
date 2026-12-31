@@ -4,6 +4,7 @@
 #include "oe/sim/pull.hpp"
 #include "oe/sim/simulation.hpp"
 #include "oe/sim/vec.hpp"
+#include "movement_rules.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -28,7 +29,7 @@ constexpr float kRepairRate = 50;      // energy per simulation second
 constexpr float kRepairReach = 100;    // gap between the worker and vehicle footprints
 constexpr float kEvacuateRadius = 800; // evacuating without a house: people this close to the unit
 constexpr float kHoistReach = 600;     // a flying unit takes one person aboard from this far
-constexpr float kPickUpReach = 600;    // an object is picked up from at most this far
+using detail::kPickUpReach;
 constexpr float kDropGap = 80;         // objects are put down this far in front
 constexpr float kPullGap = 60;         // a dragged object trails this far behind the person's edge (**likely**)
 constexpr float kFlatbedLift = 60;     // a vehicle on a flatbed or trailer sits this high above it (**likely**)
@@ -98,6 +99,10 @@ bool Simulation::start_order(Mover& m, Action& a) {
         const auto* p = persons_.find(m.id);
         if (inside || !p || p->injured || p->carried_by) return false;
         const Vec3 from = world_.position(m.slot);
+        if (water_at(a.target)) {
+            a.target.z = water_height(a.target.x, a.target.y).value_or(ground_height(a.target.x, a.target.y));
+            if (auto free = free_stand_spot(m, a.target)) a.target = *free;
+        }
         a.timer = 0;
         a.value = std::clamp(distance_xy(from, a.target) / kJumpSpeed, kJumpShortest, kJumpLongest);
         a.power = from.z;
@@ -156,8 +161,10 @@ bool Simulation::start_order(Mover& m, Action& a) {
         return static_cast<bool>(m.pulling);
     case OrderKind::LoadUp:
     case OrderKind::LiftWithCrane: {
-        if (kind == OrderKind::LiftWithCrane && !crane_can_take(m.id, a.other))
-            return false;
+        if (kind == OrderKind::LiftWithCrane) {
+            if (auto marked = world_.water_air(a.other).marked_object) a.other = marked;
+            if (!crane_can_take(m.id, a.other)) return false;
+        }
         const std::uint32_t ts = world_.slot(a.other);
         return m.vehicle_like() && !inside && ts != World::kNoSlot && a.other != m.id &&
                !(world_.flags(ts) & kHidden);
@@ -228,6 +235,8 @@ bool Simulation::attach_load(Mover& carrier, ObjectId load) {
         world_.set_flags(ls, (world_.flags(ls) | kNotSelectable) & ~kCommandable);
         deselect_all(ls);
     }
+    if (const auto marker = world_.water_air(load).dive_marker; marker && world_.exists(marker))
+        doomed_.push_back(marker);
     carrier.carried_objects.push_back(load);
     if (lm) {
         lm->loaded_on = carrier.id;
@@ -246,7 +255,7 @@ void Simulation::detach_load(Mover& carrier, ObjectId load, Vec3 spot) {
     if (ls == World::kNoSlot) {
         return;
     }
-    // A landing stage supplies the boat's waterline. The ground below is the riverbed.
+    // A launch supplies the boat's waterline. The ground below is the riverbed.
     if (vehicle_type(carrier.id) != model::vehicle_type::kBoatTrailer)
         spot.z = ground_height_near({spot.x, spot.y, world_.position(carrier.slot).z});
     world_.set_position(ls, spot);
@@ -721,10 +730,17 @@ void Simulation::order_step(Mover& m, Action& a) {
             world_.set_position(m.slot, at);
             break;
         }
+        if (water_at(a.target)) {
+            if (const auto surface = water_height(a.target.x, a.target.y)) a.target.z = *surface;
+        }
         world_.set_position(m.slot, a.target);
         if (auto* p = persons_.find(m.id)) {
             p->fleeing = p->resorting = false;
-            if (p->role == PersonRole::Civilian && inside_water(m.id)) {
+            if (inside_water(m.id) && setup_.splash_seconds > 0) {
+                apply(CommandMessage{kSystemPlayer, cmd::PlaySound{setup_.splash_sound, a.target, true, false,
+                                                                  setup_.splash_seconds, {}}});
+            }
+            if (p->role == PersonRole::Civilian && !world_.find_command(m.slot, "Dive") && inside_water(m.id)) {
                 p->role = PersonRole::Drowning;
                 persons_.injure(m.id, InjuryReason::Drown, person_events_);
             }
@@ -877,13 +893,27 @@ void Simulation::order_step(Mover& m, Action& a) {
         const bool at_point = kind == OrderKind::DropWithCrane;
         const bool launch = kind == OrderKind::Unload && (a.path & 1u);
         if (launch) {
-            const auto* stage = nearest_landing_stage(true, a.target, 0, false);
+            const auto* stage = stage_at(true, a.target, false);
             if (vehicle_type(m.id) != model::vehicle_type::kBoatTrailer || !stage ||
-                distance_xy(stage->centre, pos) > stage->radius + 150 ||
+                m.carried_objects.size() != 1 || vehicle_type(m.carried_objects.front()) != model::vehicle_type::kRescueBoat ||
                 landing_point(*stage, 0.7f) != a.target) {
                 finish_action(m, false);
                 break;
             }
+            const auto delta = pos - stage->centre;
+            const auto facing = std::cos(m.heading) * stage->direction.x + std::sin(m.heading) * stage->direction.y;
+            if (std::hypot(delta.x, delta.y, delta.z) > stage->radius || facing > 0) {
+                finish_action(m, false);
+                break;
+            }
+            // A blocker may have arrived after the trailer set off. Search
+            // from the authored launch point and keep the load if it fails.
+            const auto spot = nearest_free_place(m.carried_objects.front(), stage->point(0.7f), m.heading, 120);
+            if (!spot) {
+                finish_action(m, false);
+                break;
+            }
+            a.target = *spot;
         }
         if (at_point) {
             const CraneState* boom = crane(m.id);

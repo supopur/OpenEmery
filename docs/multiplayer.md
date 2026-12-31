@@ -348,6 +348,17 @@ Zero identifies the object's own fire. Agent jets flag handheld extinguishers an
 aircraft water drops use the numbered fire event stream. Textures, individual
 particles and quality settings stay local. Both peers need the same protocol version.
 
+Protocol 72 carries launch areas with the selected units' command bar. Each area contains
+the map centre, click radius and a water target. The client sends an ordinary order with
+the selected command and the target. Ownership, command checks and placement stay on the
+server. For both hover and execution the server uses the higher of the active liquid
+and the selected ground level. A click on a river therefore stays within 3D reach of
+a ramp or a pontoon site even when the riverbed is far below the surface.
+The shared snapshot carries the sorted indices of inactive liquids, including a
+transition to an empty list. Clients use the same map entity order to hide the corresponding
+surfaces. Water jets carry optional start and end widths. Movement commands distinguish
+map stage IDs from object IDs and can track a moving rescue target.
+
 Version 44 carries control teams in `LobbyRoster` and `Welcome`. The roster and
 `LobbyRequest` carry a revision so an old Ready cannot confirm a new team.
 Only the local host can call `Lobby::set_team`. Both peers need version 44.

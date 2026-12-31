@@ -1912,6 +1912,83 @@ TEST_CASE("server: Rosenburg dispatchers activate separate station and alarm pan
     check(guest, 2);
 }
 
+TEST_CASE("server: FUBMP carrier advertises clickable trailer ramps and launches through the command bar" *
+          doctest::skip(!std::getenv("OE_GAME_DIR") || !std::getenv("OE_FUBMP_DIR"))) {
+    vfs::Vfs vfs;
+    auto game = freeplay_mod(vfs, std::getenv("OE_FUBMP_DIR"));
+    auto& server = *game;
+    auto& s = server.simulation();
+    const auto& world = s.world();
+    Player host(server, "host", true), peer(server, "peer", false);
+    step(server, {&host, &peer});
+    const auto antenna = world.next_id();
+    net::CallUnit call;
+    call.unit = "Leitstelle1_RD";
+    call.service = static_cast<std::uint8_t>(model::Service::Ambulance);
+    REQUIRE(s.fleet().find(call.unit));
+    REQUIRE(s.fleet().find(call.unit)->owned == 2);
+    host.client->send(call);
+    step(server, {&host, &peer});
+    REQUIRE(world.exists(antenna));
+    REQUIRE(world.find_command(world.slot(antenna), "FOXA_116"));
+    host.client->send(net::Order{{antenna}, "FOXA_116", {}, true, 0});
+    step(server, {&host, &peer});
+    REQUIRE(world.find_command(world.slot(antenna), "FOXA_116_alarm"));
+    for (int i = 0; i < 820; ++i) s.tick();
+    host.client->send(net::Order{{antenna}, "VcmdConfirm", {}, true, 0});
+    step(server, {&host, &peer});
+    const auto truck = world.find_by_name("16_93_01");
+    REQUIRE(world.exists(truck));
+    REQUIRE(s.may_command(host.client->player(), truck));
+    host.client->send(net::RequestCommandBar{{truck}, 0});
+    step(server, {&host, &peer});
+    CHECK(host.client->command_bar().launch_areas.empty());
+    const auto& stages = s.landing_stages();
+    const auto ramp = std::find_if(stages.begin(), stages.end(),
+                                   [](const auto& st) { return st.name == "LandingPoint2"; });
+    REQUIRE(ramp != stages.end());
+    net::Order alarm{{truck}, "VCmdAlarm", {}, false, 0};
+    alarm.click.position = ramp->point(-2);
+    host.client->send(alarm);
+    step(server, {&host, &peer});
+    for (int i = 0; i < 4800 && !world.mover(truck)->actions.empty(); ++i) s.tick();
+    REQUIRE(world.find_command(world.slot(truck), "TrailerDropShip"));
+    host.client->send(net::RequestCommandBar{{truck}, 0});
+    step(server, {&host, &peer});
+    const auto& bar = host.client->command_bar();
+    REQUIRE(bar.units == std::vector{truck});
+    const auto button = std::find_if(bar.buttons.begin(), bar.buttons.end(), [](const auto& b) {
+        return b.enabled && b.possible && sim::same_command_name(b.icon, "ShipDropWater");
+    });
+    REQUIRE(button != bar.buttons.end());
+    CHECK(button->name == "TrailerDropShip");
+    REQUIRE(bar.launch_areas.size() == 3);
+    net::Order launch{{truck}, button->name, {}, false, 0};
+    bool found = false;
+    for (const auto& area : bar.launch_areas) {
+        REQUIRE(s.water_at(area.target));
+        const auto surface = s.water_height(area.target.x, area.target.y);
+        REQUIRE(surface);
+        CHECK(area.target.z == doctest::Approx(*surface));
+        const auto* stage = s.stage_at(true, area.target, true);
+        REQUIRE(stage);
+        CHECK(stage->centre == area.centre);
+        CHECK(stage->click_radius == area.radius);
+        if (stage == &*ramp) {
+            found = true;
+            launch.click.position = area.target;
+        }
+    }
+    REQUIRE(found);
+    host.client->send(launch);
+    step(server, {&host, &peer});
+    for (int i = 0; i < 4800 && !world.mover(truck)->actions.empty(); ++i) s.tick();
+    const auto boat = world.find_by_name("16_94_01");
+    REQUIRE(world.exists(boat));
+    CHECK(s.may_command(host.client->player(), boat));
+    CHECK(s.water_at(world.position(world.slot(boat))));
+}
+
 TEST_CASE("server: FUBMP dispatch station belongs to the player calling the antenna" *
           doctest::skip(!std::getenv("OE_GAME_DIR") || !std::getenv("OE_FUBMP_DIR"))) {
     vfs::Vfs vfs;

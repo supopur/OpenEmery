@@ -309,7 +309,8 @@ class FireEffects {
     };
 
     bool add_effect(const std::string& name, std::uint32_t seed, Vec3 position, float heading,
-                    const FireView& view, std::uint32_t group, float age = -1, Vec3 jet = {}, float flow = 1);
+                    const FireView& view, std::uint32_t group, float age = -1, Vec3 jet = {}, float flow = 1,
+                    Vec2 widths = {-1, -1});
     bool authored_fires() const { return library_ && library_->fires; }
     void add_fire(const model::FireEmitter& f, const FireView& view, std::uint32_t group);
     void add_vent(const model::FireEmitter& f, const FireView& view, std::uint32_t group);

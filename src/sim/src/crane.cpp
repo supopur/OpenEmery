@@ -5,6 +5,7 @@
 #include "oe/sim/simulation.hpp"
 #include "oe/sim/vec.hpp"
 #include "simulation_names.hpp"
+#include "simulation_placement.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -40,12 +41,6 @@ Vec3 rotate(const Mat3& r, Vec3 v) {
     return {r.m[0][0] * v.x + r.m[0][1] * v.y + r.m[0][2] * v.z,
             r.m[1][0] * v.x + r.m[1][1] * v.y + r.m[1][2] * v.z,
             r.m[2][0] * v.x + r.m[2][1] * v.y + r.m[2][2] * v.z};
-}
-
-Vec3 unrotate(const Mat3& r, Vec3 v) {
-    return {r.m[0][0] * v.x + r.m[1][0] * v.y + r.m[2][0] * v.z,
-            r.m[0][1] * v.x + r.m[1][1] * v.y + r.m[2][1] * v.z,
-            r.m[0][2] * v.x + r.m[1][2] * v.y + r.m[2][2] * v.z};
 }
 
 Mat3 product(const Mat3& a, const Mat3& b) {
@@ -244,7 +239,7 @@ bool Simulation::work_crane(Mover& m, const CraneRig& rig, Vec3 point, float hei
     s.worked = tick_;
     s.idle = 0;
     const Vec3 at = world_.position(m.slot);
-    const Vec3 local = unrotate(world_.rotation(m.slot), point - at);
+    const Vec3 local = detail::unrotate(world_.rotation(m.slot), point - at);
     const float travel = s.load ? kTravel + s.load_top : height - at.z + 60;
     const CranePose goal = aim_crane(rig, local, std::max(travel, height - at.z) + 40);
     const float dt = dt_;

@@ -57,6 +57,7 @@ MapSettings filled() {
     s.environment.bloom_passes = 3;
     s.environment.object_shadow = 0.5f;
     s.environment.current_max = 4;
+    s.environment.current_direction = {0, 1, 0};
     s.boundaries.push_back(editor::terrain_boundary(flat()));
     s.scoring.budget = 5000;
     s.scoring.rows = {{"Rescued", 100}, {"Burnt house", -250}};

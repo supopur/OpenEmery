@@ -46,11 +46,12 @@ void Simulation::start_water_rescue(const model::FreeplayEventDef& def) {
     const float length = std::hypot(d.x, d.y, d.z);
     if (!std::isfinite(length) || length <= 0) return;
 
-    // Project the last leg past the bank and land on the water surface.
+    // The tracker aims beyond and below the bank. Jump resolves the actual
+    // impact against the liquid when it starts, after the approach.
     auto landing = end + d * (200.f / length);
     const auto cell = grid_.cell_at(landing.x, landing.y);
     if (!cell || !grid_.water_cell(*cell) || grid_.deck_height(landing.x, landing.y)) return;
-    landing.z = ground_height(landing.x, landing.y);
+    landing.z -= 600;
     cmd::PathOptions options;
     options.id = *path + 1;
     const auto before = action_serial_;

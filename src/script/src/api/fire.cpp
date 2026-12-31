@@ -204,7 +204,7 @@ void GameObject::PushActionCool(ActionInsertMode mode, Actor* target) {
     bridge::execute(std::move(cmd));
 }
 
-void GameObject::PushActionCannonExtinguish(ActionInsertMode mode, Actor* target, float energy, bool) {
+void GameObject::PushActionCannonExtinguish(ActionInsertMode mode, Actor* target, float energy, bool cool) {
     sim::Simulation* s = bridge::simulation();
     const sim::ObjectId caller = bridge::as_object(*this);
     if (!s || !caller || !bridge::valid_ptr(target)) {
@@ -230,6 +230,7 @@ void GameObject::PushActionCannonExtinguish(ActionInsertMode mode, Actor* target
     const auto& fp = s->fire().params();
     cmd.agent = agent_from_param(fp.cannon_agent, sim::Agent::WaterJet);
     cmd.mode = sim::ExtinguishMode::Cannon;
+    cmd.cool_target = cool;
     const float scale = (energy <= 0.0f) ? 1.0f : (energy <= 1.0f ? energy / 0.25f : energy / 25.0f);
     cmd.rate = scale * (s->fire().original() ? 25.0f * fp.legacy_flow_per_energy : fp.legacy_cannon_flow);
     cmd.insert = bridge::insert_mode(mode);

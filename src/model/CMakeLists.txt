@@ -1,6 +1,7 @@
 add_library(oe_model
   src/property_tree.cpp
   src/terrain_types.cpp
+  src/water_surface.cpp
   src/fire_data.cpp
   src/ui.cpp
   src/light_convert.cpp

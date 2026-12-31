@@ -377,6 +377,7 @@ void SimView::take_in() {
         bar_answered_ = client.command_bar_serial();
         bar_pending_ = false;
         const net::CommandBar& bar = client.command_bar();
+        launch_areas_ = bar.launch_areas;
         if (bar.buttons != bar_.buttons || bar.units != bar_.units ||
             bar.passengers != bar_.passengers || bar.transports != bar_.transports) {
             bar_ = {bar.buttons, bar.units, bar.passengers, bar.transports, bar_.serial + 1};
@@ -616,6 +617,25 @@ void SimView::request_bar(double now) {
     link_->client().send(net::RequestCommandBar{selected_, keys_});
 }
 
+const sim::CommandButton* SimView::launch_command() const {
+    if (pending_call_ || selected_.empty() || selected_ != bar_.units || launch_areas_.empty()) return nullptr;
+    for (const auto& b : bar_.buttons) {
+        if (b.enabled && b.possible && sim::same_command_name(b.icon, "ShipDropWater") &&
+            (current_.empty() || sim::same_command_name(current_, b.name))) return &b;
+    }
+    return nullptr;
+}
+
+std::span<const net::LaunchArea> SimView::launch_areas() const {
+    return launch_command() ? std::span<const net::LaunchArea>{launch_areas_} : std::span<const net::LaunchArea>{};
+}
+
+void SimView::launch_at(std::size_t index) {
+    const auto* command = launch_command();
+    if (command && index < launch_areas_.size())
+        order(selected_, command->name, sim::kNoObject, launch_areas_[index].target, false);
+}
+
 void SimView::press_command(const sim::CommandButton& button) {
     if (!link_ || !button.enabled || selected_.empty()) {
         return;
@@ -712,7 +732,8 @@ const render::TargetHighlightFrame* SimView::target_frame(const Scene& scene, fl
 }
 
 void SimView::request_pointer(sim::ObjectId target, Vec3 position, double now, const Vec3* floor,
-                              const std::vector<sim::ObjectId>& behind, std::int32_t door) {
+                              const std::vector<sim::ObjectId>& behind, std::int32_t door,
+                              const sim::CommandButton* launch) {
     if (selected_.empty()) {
         pointer_ = {};
         pointer_target_ = {};
@@ -724,7 +745,9 @@ void SimView::request_pointer(sim::ObjectId target, Vec3 position, double now, c
     }
     Aim aim{target, floor != nullptr, position, floor ? *floor : position, behind};
     aim.door = door;
-    if (pointer_matches(aim)) {
+    const auto& command = launch ? launch->name : current_;
+    if (pointer_request_.command == command && (launch ? pointer_request_.click.position == position
+                                                       : pointer_matches(aim))) {
         if (now - pointer_requested_ < 0.15) return;
     } else {
         pointer_target_ = {};
@@ -733,7 +756,7 @@ void SimView::request_pointer(sim::ObjectId target, Vec3 position, double now, c
     pointer_pending_ = true;
     auto& request = pointer_request_;
     request.units = selected_;
-    request.command = current_;
+    request.command = command;
     request.click = {target, position, floor != nullptr, floor ? *floor : position,
                      floor ? behind : std::vector<sim::ObjectId>{}, door};
     request.keys = keys_;
@@ -1003,6 +1026,13 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         return;
     }
     const sim::Snapshot& latest = *view.latest;
+    if (scene.inactive_liquids != latest.inactive_liquids) {
+        scene.inactive_liquids = latest.inactive_liquids;
+        for (const auto& [index, instance] : scene.liquid_instances) {
+            scene.instances.set_visible(instance, !std::binary_search(scene.inactive_liquids.begin(),
+                                                                      scene.inactive_liquids.end(), index));
+        }
+    }
     const sim::Snapshot& previous = view.previous ? *view.previous : latest;
     // The keys command scripts read, sent with orders and pointer questions.
     keys_ = static_cast<std::uint8_t>((in.is_held(drivers::Key::LShift) ? net::kLeftShift : 0) |
@@ -1058,7 +1088,22 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     const double now =
         std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
     const Ray ray = ray_at(scene, in.mouse_x, in.mouse_y, width, height);
-    const Aim aim = aim_at(ray, latest, scene, stream);
+    Aim aim = aim_at(ray, latest, scene, stream);
+    const auto areas = launch_areas();
+    const auto ramp = std::find_if(areas.begin(), areas.end(), [&](const auto& a) {
+        return a.hit(ray.origin, ray.direction);
+    });
+    const auto* launch = ramp == areas.end() ? nullptr : launch_command();
+    if (launch) {
+        // Keep ordinary left-click unit selection. The ring is a ground target even
+        // over bank scenery, and hover and right click must ask the very same script.
+        aim.id = {};
+        aim.scenery = false;
+        aim.door = 0;
+        aim.behind.clear();
+        aim.has_ground = true;
+        aim.floor = aim.point = ramp->target;
+    }
     const sim::ObjectId hovered = aim.id;
     const sim::ObjectId unit_hovered = aim.unit;
     const Vec3* floor = aim.scenery ? &aim.floor : nullptr;
@@ -1106,7 +1151,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         }
     }
     if (!targeting && in.right_clicked && !selected_.empty() && (hovered || ground)) {
-        order(selected_, current_, hovered, point, false, floor, aim.behind, aim.door);
+        order(selected_, launch ? launch->name : current_, hovered, point, false, floor, aim.behind, aim.door);
     }
     if (in.was_pressed(drivers::Key::Escape)) {
         drop_current_command();
@@ -1114,7 +1159,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     request_bar(now);
     request_targets(scene, width, height, now);
     if (!targeting && pointer_over_world_ && (hovered || ground)) {
-        request_pointer(hovered, point, now, floor, aim.behind, aim.door);
+        request_pointer(hovered, point, now, floor, aim.behind, aim.door, launch);
     }
     if (in.was_pressed(drivers::Key::G)) {
         show_roads(scene, !overlay_);

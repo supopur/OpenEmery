@@ -3,9 +3,8 @@
 // tileable wave normal map the water shader animates, and the terrain heights the
 // shader reads to know how deep the water is (docs/presentation.md, D-030).
 //
-// A map's liquid is a polygon whose points carry their own heights (a flowing
-// stream descends along its length), so the surface is that polygon, triangulated,
-// at the heights of its points; see docs/formats/e4m.md.
+// Liquid points carry heights along a closed outline or an open river centreline.
+// See docs/formats/e4m.md.
 
 #include "oe/core/math.hpp"
 #include "oe/model/image.hpp"
@@ -34,6 +33,7 @@ std::vector<std::uint32_t> triangulate_polygon(std::span<const Vec3> points);
 // world size one repeat of the liquid's texture covers). An outline that crosses
 // itself is filled by the even-odd rule. Empty if the polygon has no area.
 RenderMesh build_water_mesh(std::span<const Vec3> points, float texture_size);
+RenderMesh build_water_mesh(const model::MapEntity& liquid, float texture_size);
 
 // A tileable normal map of small waves, `size` x `size` (a power of two), RGBA8:
 // rgb = the normal (x, y, z mapped from -1..1 to 0..255), alpha = the wave height

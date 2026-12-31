@@ -163,6 +163,7 @@ struct Action {
                                       // legacy `fight` flag; FistFight: mode 1 to the end, 2 until
                                       // the target gives up or goes down
                                       // Order: mode is the OrderKind, agent the HaltType (Halt)
+    // Move: path is a landing stage id for a trailer and other is a follow target for a vessel.
     // FollowPath: value is the requested speed, mode the cmd::PathDirection.
     // ExecuteCommand: mode is the cmd::MapTarget::Kind and path the map target index.
     std::uint32_t path = 0; // FollowPath: index into the simulation's paths; SwitchAnim: animation index;
@@ -218,6 +219,8 @@ struct Waypoint {
     float heading = std::numeric_limits<float>::quiet_NaN();
 
     LegLanes lanes = {}; // of a road network's street or path (road_rules.cpp)
+
+    bool swim_route = false; // walk and swim on one route, sampling height on each side of the bank
 
     // To the right of the leg. `lane`: a share of the half width, below 0 while overtaking.
     float lane_distance(float lane) const {
