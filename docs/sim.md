@@ -726,8 +726,8 @@ turning it passes through calm. Game only (a client's command is refused), value
 and are clamped (0..1; wind at most 60 m/s). **No automatic weather cycle.** Who sets it: the map,
 scripts (`OEWeather`, [openemery-api.md](modding/openemery-api.md)) and the debug panel Sim/Weather.
 The host's **Clear** preset also sends `cmd::SetAtmosphere{}` to clear free play fog and hail
-immediately, and resets the viewer's fog light amount. It does not cancel scripted events or
-prevent the next climate transition. Map distance haze is a separate rendering setting.
+immediately, and resets the viewer's fog light amount. It does not cancel scripted events
+(a free play hailstorm goes on until its time is up) or prevent the next climate transition. Map distance haze is a separate rendering setting.
 
 **Start values** come from the map's `model::MapEnvironment` (`rain`, `snow`, `storm_intensity`);
 a legacy `.e4m` has the defaults, so it starts clear. Wind starts calm.
@@ -2486,7 +2486,9 @@ Chases, traffic, boats and walkers still plan on the tick.
 Hidden movers are omitted from the standing obstacles copied into each job. Hidden buildings
 and props are disabled in the static obstacle set and removed from the walk grid. Only the server applies
 results, in submission order, discarding replaced orders. Ordinary solo orders are due on
-the following tick; recovery searches and multiplayer keep the six-tick deadline. A solo
+the following tick, plus one tick for each search still wanted before them (at most six), so that
+ordering a group does not make one tick wait for all its searches. Recovery searches and
+multiplayer keep the six-tick deadline. A solo
 redirect holds the pose during planning, retaining forward speed less braking for the wait.
 It only carries speed onto a compatible heading, never into reverse. A late search can
 still stall that tick. Changes to pathfinder obstacles or area terrain wait for the queue

@@ -434,10 +434,19 @@ void Simulation::wait_for_routes() const {
 }
 
 void Simulation::submit_plan(Mover& m, Vec3 target, bool direct_ok, const PathPlan* plan, bool recovery) {
-    // Keep deterministic FIFO deadlines. A local order has one frame of simulation
-    // to plan; network sessions and background recovery retain the longer budget.
+    // Keep deterministic FIFO deadlines. A local order has one tick to plan, and one more for each
+    // search still wanted before it: a tick must not wait for a whole group's searches. Network
+    // sessions and background recovery always have the full budget.
+    constexpr std::uint64_t kTicks = 6; // long enough for most searches, short enough not to be seen
     const bool local_order = !setup_.multiplayer && !recovery;
-    const std::uint64_t delay = local_order ? 1 : 6;
+    std::uint64_t delay = kTicks;
+    if (local_order) {
+        const auto wanted = std::count_if(plan_jobs_.begin(), plan_jobs_.end(), [&](const PlanJob& j) {
+            const Mover* other = world_.mover(j.id);
+            return other && other->planning == j.serial;
+        });
+        delay = std::min(kTicks, 1 + static_cast<std::uint64_t>(wanted));
+    }
     PlanJob job;
     job.id = m.id;
     job.recovery = recovery;
@@ -530,6 +539,7 @@ void Simulation::apply_plans() {
         }
         if (!result.ok) {
             m->route.clear();
+            m->speed = 0; // a local redirect kept its speed for a route that does not exist
             finish_action(*m, false);
             continue;
         }
