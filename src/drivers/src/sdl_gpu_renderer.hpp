@@ -19,6 +19,7 @@
 
 #include "oe/render/fire.hpp"
 #include "oe/render/slush_map.hpp"
+#include "oe/render/water_ripples.hpp"
 #include "oe/render/math.hpp"
 #include "oe/render/mesh_lod.hpp"
 #include "oe/render/mesh_order.hpp"
@@ -127,7 +128,9 @@ struct WaterUniforms {
     float params[4];   // x: time, y: quality, z: terrain heights bound
     float terrain[4];  // xy: origin, z: 1 / spacing
     float terrain2[4]; // xy: 1 / texture size, z: height scale, w: height offset
+    render::RippleGrid ripples;
 };
+static_assert(sizeof(WaterUniforms) == 2112); // std140, below SDL's 4096 byte limit
 
 inline constexpr SDL_GPUTextureFormat kImageFormat = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
 // The scene's distance from the eye (soft particles, scorch marks), and heat haze offsets.

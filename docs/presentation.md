@@ -250,6 +250,31 @@ reflection data. Opaque LODs pack unchanged ranges after simplified ranges to ke
 each opaque caster in one shadow draw.
 See [performance](performance.md#aubmp-map-overview) for the fixed-camera measurement.
 
+## Water ripples and wakes
+
+With **High** water, `SimView` reuses visible movers' interpolated poses and local
+model bounds. A rescue boat or fireboat sends out long ripples around its hull
+at rest. Under way, two crests spread from the bow and foam breaks behind
+the stern. Individual pulses stay at the points where the boat passed. A
+swimmer leaves smaller rings, with faster pulses for someone struggling.
+Hidden divers, carried people and dead or dying people produce no new rings.
+These effects use the simulation clock, including pauses. The scales and
+frequencies are visual tuning. They have no effect on navigation or physics.
+
+`render::WaterRipples` keeps 2.25 seconds of pulses in fixed storage. Up to 32
+waves fit in the frame, prioritising moving bows and then the newest pulses.
+A 16 × 16 grid covers their world bounds. Each tile has a 32-bit mask, so
+`water.frag` visits only the waves overlapping that tile and skips other
+elevations. The grid occupies 2,064 bytes in the water uniform block (2,112
+bytes total). Without sources the renderer pushes just the first 48 bytes.
+There is no new pass, draw call, texture or network traffic.
+
+Rain also makes rings on rivers and lakes. Close to the camera the shader
+places one possible impact per cell and varies its location and timing.
+The slopes perturb the normals used for highlights, the sky and reflections.
+Small waves fade as their crests approach pixel size. **Low** skips the
+ripples, wakes and foam. **Off** hides the surface.
+
 ## Vehicle water monitors
 
 The viewer turns the `cannon` attachment around its mount toward the replicated water

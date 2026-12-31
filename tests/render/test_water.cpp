@@ -1,4 +1,5 @@
 #include "oe/render/water.hpp"
+#include "oe/render/water_ripples.hpp"
 #include "oe/model/liquid.hpp"
 
 #include <doctest/doctest.h>
@@ -164,4 +165,83 @@ TEST_CASE("the height texture maps the field back to heights") {
     CHECK(t.values[5] == 65535);
     CHECK(t.origin.x == -64);
     CHECK(t.spacing == 64);
+}
+
+TEST_CASE("water ripples: a stroke spreads where it was shed and expires on the simulation clock") {
+    render::WaterRipples ripples;
+    ripples.begin(0);
+    CHECK_FALSE(ripples.finish());
+    ripples.swimmer(5, {10, 20, -40}, true);
+    const auto* grid = ripples.finish();
+    REQUIRE(grid);
+    const auto first = grid->waves[0];
+    CHECK(first.centre.x == 10);
+    CHECK(first.centre.y == 20);
+    CHECK(first.centre.z == -40);
+    ripples.begin(0); // paused
+    ripples.swimmer(5, {10, 20, -40}, true);
+    REQUIRE(ripples.finish());
+    CHECK(grid->waves[0].centre == first.centre);
+    for (auto mask : grid->masks) CHECK(mask <= 1);
+    ripples.begin(1);
+    ripples.swimmer(5, {600, 20, -40}, true);
+    REQUIRE(ripples.finish());
+    CHECK(grid->waves[0].centre.x == 600);
+    CHECK(grid->waves[1].centre.x == 10);
+    CHECK(grid->waves[1].centre.w > first.centre.w);
+    CHECK(grid->waves[1].shape.w < first.shape.w);
+    CHECK(grid->masks.front() == 2);
+    CHECK(grid->masks[render::RippleGrid::kSide / 2] == 0);
+    ripples.begin(4);
+    CHECK_FALSE(ripples.finish());
+}
+
+TEST_CASE("water ripples: hull bounds, direction, wake and a stop") {
+    render::WaterRipples ripples;
+    ripples.begin(0);
+    ripples.hull(1, {12, 0, 40}, {0, 2}, 120, 45, 400);
+    const auto* grid = ripples.finish();
+    REQUIRE(grid);
+    const auto bow = grid->waves[0];
+    CHECK(bow.centre.y > 0);
+    CHECK(bow.shape.y == doctest::Approx(1));
+    CHECK(bow.shape.z == 45);
+    CHECK(bow.shape.w < 0);
+    CHECK(grid->waves[1].centre.y == -120);
+    const auto mask_at = [&](float x, float y) {
+        const auto t = grid->transform;
+        const auto col = static_cast<unsigned>((x - t.x) * t.z);
+        const auto row = static_cast<unsigned>((y - t.y) * t.w);
+        REQUIRE(col < render::RippleGrid::kSide);
+        REQUIRE(row < render::RippleGrid::kSide);
+        return grid->masks[row * render::RippleGrid::kSide + col];
+    };
+    CHECK((mask_at(12, -120) & 2u) != 0);
+    CHECK((mask_at(195, -400) & 1u) != 0);
+    ripples.begin(0.5);
+    REQUIRE(ripples.finish());
+    CHECK(grid->waves[0].centre.y == -120); // stern wash continues without a hull
+    CHECK(grid->waves[0].shape.w > 0);
+    ripples.begin(0); // new timeline
+    CHECK_FALSE(ripples.finish());
+    ripples.hull(1, {}, {1, 0}, 120, 45, 0);
+    REQUIRE(ripples.finish());
+    CHECK(grid->waves[0].shape.w > 0);
+    CHECK(grid->waves[0].shape.z + grid->waves[0].centre.w == 120);
+}
+
+TEST_CASE("water ripples: storage is bounded and invalid positions cannot spoil the tile grid") {
+    render::WaterRipples ripples;
+    ripples.begin(0);
+    ripples.swimmer(1, {NAN, 1, 2}, false);
+    ripples.hull(2, {}, {}, 1, 1, 400);
+    CHECK_FALSE(ripples.finish());
+    for (unsigned i = 0; i < 80; ++i) ripples.swimmer(i, {float(i), 0, 0}, false);
+    const auto* grid = ripples.finish();
+    REQUIRE(grid);
+    CHECK(grid->waves.front().centre.x == 79);
+    CHECK(grid->waves.back().centre.x == 80 - render::RippleGrid::kCapacity);
+    std::uint32_t all = 0;
+    for (auto mask : grid->masks) all |= mask;
+    CHECK(all == 0xffffffffu);
 }

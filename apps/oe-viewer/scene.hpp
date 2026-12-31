@@ -22,6 +22,7 @@
 #include "oe/render/shadows.hpp"
 #include "oe/render/ray_lighting.hpp"
 #include "oe/render/water.hpp"
+#include "oe/render/water_ripples.hpp"
 #include "oe/sim/crane.hpp"
 #include "oe/sim/ladder.hpp"
 #include "oe/sim/vec.hpp"
@@ -162,6 +163,7 @@ class Scene {
     std::unordered_map<render::InstanceSet::Id, DentedMesh> dented_meshes;
 
     // Water and overlays (map_surfaces.hpp); time animates the water.
+    render::WaterRipples ripples;
     render::WaterQuality water = render::WaterQuality::High;
     bool overlays = true;
     double time_s = 0;

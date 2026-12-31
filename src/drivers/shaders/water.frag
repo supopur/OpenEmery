@@ -43,10 +43,81 @@ layout(set = 2, binding = 5) uniform sampler2D terrain_heights; // render::Heigh
 
 // Fragment uniform buffer 3.
 layout(set = 3, binding = 3) uniform Water {
-    vec4 water_params;   // x: time in seconds; y: quality (1 low, 2 high); z: 1 if terrain heights are bound
+    vec4 water_params;   // x: time in seconds; y: quality (1 low, 2 high); z: terrain bound; w: ripple grid active
     vec4 water_terrain;  // xy: world XY of height sample (0, 0); z: 1 / sample spacing
     vec4 water_terrain2; // xy: 1 / texture size; z: height scale; w: height offset
+    vec4 ripple_grid;    // origin and world-to-tile scale (render::RippleGrid)
+    uvec4 ripple_masks[64]; // 16 x 16 tile masks, four per vector for std140
+    vec4 ripple_waves[64]; // centre and shape for each set bit
 };
+
+// Slope of a compact crest and its trough, with a smaller crest following.
+// Zero at both ends. Two polynomial lobes keep even overlapping wakes cheap.
+float wave_train(float x) {
+    vec2 d = clamp(vec2(x - 1.0, x - 2.8), -1.0, 1.0);
+    vec2 e = 1.0 - d * d;
+    return dot(d * e * e, vec2(3.5, 1.65));
+}
+
+// Only the tile beneath this fragment is visited. A negative amplitude
+// denotes the two diverging bow waves and the broken foam between them.
+vec3 local_waves(vec3 at, float noise) {
+    vec2 tile = (at.xy - ripple_grid.xy) * ripple_grid.zw;
+    if (any(lessThan(tile, vec2(0))) || any(greaterThanEqual(tile, vec2(16)))) return vec3(0);
+    int index = int(tile.y) * 16 + int(tile.x);
+    uint bits = ripple_masks[index >> 2][index & 3];
+    vec3 result = vec3(0);
+    while (bits != 0u) {
+        int i = findLSB(bits) * 2;
+        bits &= bits - 1u;
+        vec4 c = ripple_waves[i];
+        if (abs(c.z - at.z) > 40.0) continue; // a pool at a different elevation
+        vec4 s = ripple_waves[i + 1];
+        vec2 d = at.xy - c.xy;
+        float along = dot(d, s.xy);
+        if (s.w < 0.0) {
+            float aft = -along;
+            if (aft <= 0.0 || aft >= c.w) continue;
+            vec2 side = vec2(-s.y, s.x);
+            float across = dot(d, side);
+            float distance_in = s.z * 0.5 + 0.32 * aft - abs(across);
+            float crest = distance_in / (10.0 + 0.018 * aft) + noise * 0.82;
+            float power = -s.w * smoothstep(0.0, s.z, aft) * (1.0 - smoothstep(0.2, 1.0, aft / c.w));
+            result.xy += (side * sign(across) + s.xy * 0.32) * (wave_train(crest) * power);
+            vec2 arms = max(vec2(0), 1.0 - abs(crest - vec2(1.0, 2.8)));
+            float wash = max(0.0, 1.0 - abs(across) / (s.z * 0.55 + aft * 0.06));
+            result.z += power * (dot(arms, vec2(0.82, 0.26)) + wash * 0.72);
+        } else {
+            // A point impact or a capsule following a moored hull's waterline.
+            d -= s.xy * clamp(along, -s.z, s.z);
+            float r2 = dot(d, d);
+            if (r2 >= c.w * c.w) continue;
+            float r = sqrt(max(r2, 0.01));
+            float x = (c.w - r) / 9.0 + 0.38 * noise;
+            float strength = s.w * min(r * 0.12, 1.0);
+            result.xy += d * (strength * wave_train(x) / r);
+            result.z += strength * max(0.0, 1.0 - abs(x - 1.0)) * 0.55;
+        }
+    }
+    return result;
+}
+
+// One impact per cell at most. Keep even the outermost crest inside its
+// cell so no neighbour searches, noise textures or splash particles are needed.
+vec3 rain_waves(vec2 p, float t, float rain) {
+    vec2 cell = p / 56.0;
+    vec3 h = fract(floor(cell).xyx * vec3(0.1031, 0.11369, 0.13787));
+    h += dot(h, h.yzx + 33.33);
+    vec3 seed = fract((h.xxy + h.yzz) * h.zyx);
+    float clock = t * 1.25 + seed.z;
+    float phase = fract(clock);
+    float hit = step(fract(seed.z * 13.73 + floor(clock) * 0.61803), rain);
+    vec2 d = fract(cell) - (0.32 + seed.xy * 0.36);
+    float r = sqrt(max(dot(d, d), 0.00001));
+    float x = (phase * 0.32 - r) * 21.0;
+    float glint = max(0.0, 1.0 - abs(x - 1.0));
+    return vec3(d * (wave_train(x) / max(r, 0.05)), glint) * (hit * (1.0 - phase));
+}
 
 float terrain_at(vec2 xy) {
     vec2 sample_pos = (xy - water_terrain.xy) * water_terrain.z + 0.5;
@@ -83,8 +154,25 @@ void main() {
     const mat2 turn2 = mat2(0.28, 0.96, -0.96, 0.28);
     vec2 slope = wave_slope(p / 1400.0 + (flow1 * 0.6 + vec2(0.009, 0.006)) * t);
     slope += 0.7 * wave_slope(turn1 * p / 560.0 + (flow2 * 1.2 + vec2(-0.016, 0.012)) * t);
+    float crest = 0.0, broken = 0.0;
     if (high) {
-        slope += 0.45 * wave_slope(turn2 * p / 190.0 + vec2(0.034, -0.026) * t);
+        vec2 detail = wave_slope(turn2 * p / 190.0 + vec2(0.034, -0.026) * t);
+        slope += 0.45 * detail;
+        crest = texture(wave_map, p / 300.0 + vec2(0.02, 0.013) * t).a;
+        // Attenuate subpixel waves before they sparkle. Reuse the shore
+        // texture and the wind chop for variations in the breaking crests.
+        vec2 pixel = fwidth(p);
+        float span = max(pixel.x, pixel.y);
+        if (water_params.w > 0.5) {
+            vec3 local = local_waves(in_world, crest - 0.5 + detail.y);
+            slope += local.xy * (1.0 - smoothstep(3.0, 12.0, span));
+            broken = local.z * clamp(0.27 + crest * 0.72 + detail.x * 1.35, 0.0, 1.0);
+        }
+        if (ground_params.z > 0.0 && span < 4.0) {
+            vec3 drop = rain_waves(p, t, ground_params.z) * (1.0 - smoothstep(1.0, 4.0, span));
+            slope += drop.xy * 0.85;
+            broken += drop.z * 0.17;
+        }
     }
     vec3 flat_normal = normalize(in_normal);
     vec3 to_eye = normalize(eye.xyz - in_world);
@@ -133,9 +221,9 @@ void main() {
 
     // Foam where the water is very shallow, broken up by the wave crests.
     if (high) {
-        float crest = texture(wave_map, p / 300.0 + vec2(0.02, 0.013) * t).a;
-        float band = smoothstep(16.0, 3.0, depth) * smoothstep(0.0, 2.0, depth);
+        float band = (1.0 - smoothstep(3.0, 16.0, depth)) * smoothstep(0.0, 2.0, depth);
         float foam = band * smoothstep(0.45, 0.75, crest + band * 0.25) * 0.55;
+        foam = max(foam, min(broken, 0.76));
         rgb = mix(rgb, irradiance * 0.8, foam);
         alpha = mix(alpha, 1.0, foam);
     }

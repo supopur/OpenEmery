@@ -21,6 +21,7 @@ namespace oe::render {
 inline constexpr std::uint32_t kMaxLights =
     16; // per frame (sun, fire lights, ...), until lights are clustered
 
+struct RippleGrid; // oe/render/water_ripples.hpp
 struct ParticleFrame; // oe/render/fire.hpp
 struct UiDrawList;    // oe/render/ui.hpp
 struct LightFrame;    // oe/render/lights.hpp
@@ -106,6 +107,7 @@ struct FrameParams {
     // What else is drawn (oe-viewer --water, --decals): water surfaces (Shading::Water)
     // at this quality, overlays (AlphaMode::Blend) or not.
     std::uint8_t water_quality = 2; // 0 off, 1 low, 2 high (render::WaterQuality)
+    const RippleGrid* ripples = nullptr; // live until the draw returns
     bool overlays = true;
     // Fire, smoke and explosion particles (render::FireEffects), drawn after the
     // scene; null draws none. Must stay alive until the draw call returns.

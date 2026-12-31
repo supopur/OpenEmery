@@ -1351,6 +1351,8 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         lamps_dirty_ = false;
     }
     searchlights_.clear();
+    const bool ripples = scene.water == render::WaterQuality::High && !scene.liquid_instances.empty();
+    scene.ripples.begin(light_time_);
     for (std::size_t i = 0; i < placed.size(); ++i) {
         const sim::ObjectId id{placed[i].map_id};
         if (!placed[i].mover) {
@@ -1705,7 +1707,21 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
             box.shape.half = (bounds.max - bounds.min) * 0.5f;
             box.interval = pick_interval;
         }
+        // Reuse the interpolated transform, visibility test and local bounds. The
+        // simulation already excludes submerged divers and carried people from swimming.
+        if (ripples && seen_px > 0 && !(b->flags & (sim::kUnplaced | sim::kDead | sim::kDying))) {
+            if (b->pose.bits & sim::kPoseSwimming) {
+                scene.ripples.swimmer(id.value, position, (b->pose.bits & sim::kPoseDrowning) != 0);
+            } else if (b->vehicle_type == model::vehicle_type::kRescueBoat ||
+                       b->vehicle_type == model::vehicle_type::kFlb) {
+                auto centre = box.shape.centre;
+                centre.z = 0;
+                scene.ripples.hull(id.value, render::transform_point(world, centre),
+                                   {world.m[0][0], world.m[1][0]}, box.shape.half.x, box.shape.half.y, b->speed);
+            }
+        }
     }
+    scene.lighting.ripples = ripples ? scene.ripples.finish() : nullptr;
     if (slush_.any()) {
         slush_.fade(snow_lies ? frame_dt : frame_dt * 20.0f); // gone quickly with no snow
     }

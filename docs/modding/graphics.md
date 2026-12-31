@@ -43,6 +43,10 @@ added, so there are no new textures and no per-material programs
 ([material maps](materials.md) supply per-material data). The compiler and the game both check
 this. Keep vertex positions consistent with the depth and shadow passes.
 
+The `Water` block in `water.frag` now ends with a [ripple grid](../presentation.md#water-ripples-and-wakes).
+Read it only when `water_params.w` is set. The game also accepts shaders built
+with the original three-vector block. Those shaders keep their own water effects.
+
 `tonemap.frag` may also declare one block of the engine's own:
 
 ```glsl

@@ -367,6 +367,9 @@ Result<void> check_spirv(const BuiltinStage& builtin, const ModShader& shader) {
     for (const auto& [key, shape] : found->resources) {
         const auto own = engine->second.resources.find(key);
         if (own != engine->second.resources.end()) {
+            // The ripple grid extends the old water block after its three original vectors.
+            if (builtin.name == "water.frag" && key == "uniform set 3 binding 3" &&
+                shape == "{water_params@0:v4f32,water_terrain@16:v4f32,water_terrain2@32:v4f32}") continue;
             if (own->second != shape) {
                 return make_error(key + " does not match the engine's (names, types, offsets and order must be "
                                         "kept): " + shape + " instead of " + own->second);
