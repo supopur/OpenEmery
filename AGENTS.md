@@ -140,6 +140,7 @@ Self-test: `python3 -I tests/tools/test_rename_commands.py`.
 | [docs/modding/packaging.md](docs/modding/packaging.md) | Baking a mod into a `.oemod`, exporting it without unused files, the report and the keep list |
 | `examples/` | Small example mods (CC0 or our own content only) |
 | [docs/modding/roads.md](docs/modding/roads.md) | Roads drawn in the editor: names of their textures (plain colours until a mod supplies them), of lamps and parking areas |
+| [docs/modding/interface.md](docs/modding/interface.md) | What a mod can change about the new in-game interface: parts, colours, picture files, liveries |
 | [docs/modding/html-ui.md](docs/modding/html-ui.md) | HTML, CSS and JavaScript interfaces of mods (`OEUI::Document`), example `examples/dispatch` |
 | [docs/modding/ground-texture.md](docs/modding/ground-texture.md) | A sharper map floor: `oe-tool floor-import`, the native floor folder beside a legacy `.eft` (D-127) |
 | `tools/` | Research scripts (Python) used to study formats |

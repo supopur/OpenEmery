@@ -820,6 +820,8 @@ void OEUI::ResetParts(int player = 0);               // back to what mod.toml sa
 also changes what single players had. A player's first change starts from everybody's, or from
 `mod.toml`. `ResetParts(n)` makes player n see `mod.toml`'s parts again, until the next change.
 
+Colours, pictures and the strips behind units' names are files of the mod: [interface.md](interface.md).
+
 ### HTML pages
 
 For larger interfaces, `OEUI::Document(path, player, owner)` opens a page of HTML, CSS and JavaScript with tables

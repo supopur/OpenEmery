@@ -59,7 +59,7 @@ vehicles = "original"
 | `interface.colors.panel`, `.well`, `.button`, `.text`, `.accent`, `.fire`, `.police`, `.ambulance`, `.technical` | string | `"#rrggbb"`. Left out: the interface's own colour |
 | `interface.pictures.vehicles`, `.people`, `.services` | string | `"rendered"` (from the models) or `"original"` (the original game's files). Default rendered; the player's choice wins |
 
-The legacy interface reads only `use`. A bad value is reported and left out; a default is not written back.
+Pictures and strips a mod can supply: [interface.md](../modding/interface.md). The legacy interface reads only `use`. A bad value is reported and left out; a default is not written back.
 
 Paths are game paths, with or without `mod:`. A path that does not exist is as if it was left out, and
 the bake reports it. Pictures fill the window and lose their edges where its shape differs: 1920 × 1080
