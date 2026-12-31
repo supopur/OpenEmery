@@ -1,4 +1,5 @@
 #include "oe/sim/simulation.hpp"
+#include "simulation_animation.hpp"
 #include "simulation_names.hpp"
 #include "command_checks.hpp"
 
@@ -227,10 +228,10 @@ bool Simulation::apply_visual_orders(const CommandMessage& msg) {
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetObjectAnimation>) {
                 if (checks.check(c.object)) {
-                    AnimState& st = world_.edit_anim_state(c.object);
                     Mover* m = world_.mover(c.object);
                     if (m) m->rotor_animation = false;
                     if (c.op == cmd::AnimOp::SetTime) {
+                        AnimState& st = world_.edit_anim_state(c.object);
                         if (std::isfinite(c.time) && !st.animation.empty()) {
                             st.started = time();
                             st.time = std::max(0.0f, c.time);
@@ -238,13 +239,12 @@ bool Simulation::apply_visual_orders(const CommandMessage& msg) {
                             st.playing = c.flag;
                         }
                     } else {
-                        st.started = time();
-                        st.animation = c.op == cmd::AnimOp::Play ? c.animation : std::string{};
-                        st.time = 0;
-                        st.has_time = false;
-                        st.playing = true;
+                        const auto& clip = c.op == cmd::AnimOp::Play ? c.animation : std::string{};
+                        if (detail::start_object_animation(world_, setup_, c.object, clip, time())) {
+                            set_in_pathfinder(c.object, !(world_.flags(world_.slot(c.object)) & kHidden));
+                        }
                         if (m) {
-                            m->animation = animation_index(st.animation);
+                            m->animation = animation_index(clip);
                             ++m->anim_serial;
                         }
                     }

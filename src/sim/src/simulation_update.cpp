@@ -1,4 +1,5 @@
 #include "oe/sim/simulation.hpp"
+#include "simulation_animation.hpp"
 #include "simulation_placement.hpp"
 #include "movement_rules.hpp"
 #include "flight_rules.hpp"
@@ -477,13 +478,9 @@ void Simulation::update(Mover& m) {
             break;
         }
         m.animation = a.path;
-        if (world_.kind(m.slot) != ObjectKind::Person) {
-            auto& st = world_.edit_anim_state(m.id);
-            st.animation = animation_name(a.path);
-            st.started = time();
-            st.time = 0;
-            st.has_time = false;
-            st.playing = true;
+        if (world_.kind(m.slot) != ObjectKind::Person &&
+            detail::start_object_animation(world_, setup_, m.id, animation_name(a.path), time())) {
+            set_in_pathfinder(m.id, !(world_.flags(m.slot) & kHidden));
         }
         ++m.anim_serial;
         finish_action(m, true);

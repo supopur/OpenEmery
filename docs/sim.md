@@ -2273,12 +2273,22 @@ A prototype's surface type (`TerrainNameN`) decides whom its shapes stop: where 
 lets Civilian and Squad in, they are no walk obstacle, and where it lets Car, Truck and
 SquadCar in, no obstacle to ground vehicles (**likely**, from the data: `Barricade` is the
 usual value, and the others are on floors, helipads, street pieces and gates). Unknown
-types block. Animated gates rely on this: the LA mod's `fire_station_gate` is `Road`, its
-shapes never follow the animation, and the script (`LAFireStation.script`) closes and opens
+types block. The LA mod's `fire_station_gate` is `Road`, so its shapes allow passage.
+The script (`LAFireStation.script`) closes and opens
 the way by setting the terrain of a virtual object under the gate to `Barricade` or
 `Freely Accessible`. The LA map places these gates posed `closed` over `Freely accessible`
 areas, so until a script first closes one, movers pass through it. Whether the original does
 the same is **unknown**.
+
+In Manhattan, `fs_gate023` has a single `Barricade` box across the bays of Engine 54
+and Ladder 4. The script changes the terrain of `fs_gate02` and `fs_gate03` out on
+the street, leaving the box across the exit. OpenEmery infers a movable panel from a
+standalone object with both `open` and `close` clips and just one box at least 60 units
+tall and four times as wide as it is thick. Starting `open` or `opened` removes the box
+from pathfinding for walkers and vehicles. Stopping the animation or switching to a
+different pose restores it if the object is visible and still in the pathfinder.
+This changes clearance immediately, without tracking the panel through the animation.
+Separate terrain restrictions and the building's own walls still apply.
 
 - Cells of 64 units over the terrain (512 × 512 for a 32,768-unit map). Each cell has
   a terrain type with a speed factor per mover class (`model::TerrainTypes`, from
