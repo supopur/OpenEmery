@@ -44,7 +44,12 @@ added, so there are no new textures and no per-material programs
 this. Keep vertex positions consistent with the depth and shadow passes.
 
 The `Water` block in `water.frag` now ends with a [ripple grid](../presentation.md#water-ripples-and-wakes).
-Read it only when `water_params.w` is set. The game also accepts shaders built
+Read it only when `water_params.w` is set. In a wave record with negative
+`shape.w`, check the water quality (`water_params.y`). On Low the record
+describes a bow wave aligned with the hull. On High, `centre.xyz` is the
+start of a wake segment, `shape.xy` the displacement to its end, `shape.z`
+and `centre.w` the start and end ages in seconds, and `-shape.w` the half
+beam in world units. The game also accepts shaders built
 with the original three-vector block. Those shaders keep their own water effects.
 
 `tonemap.frag` may also declare one block of the engine's own:

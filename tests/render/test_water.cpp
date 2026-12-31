@@ -245,3 +245,103 @@ TEST_CASE("water ripples: storage is bounded and invalid positions cannot spoil 
     for (auto mask : grid->masks) all |= mask;
     CHECK(all == 0xffffffffu);
 }
+
+TEST_CASE("water ripples: High leaves the old course in place on turns and after a stop") {
+    render::WaterRipples ripples;
+    const auto sample = [&](double time, Vec3 point, Vec2 heading) {
+        ripples.begin(time, render::WaterQuality::High);
+        ripples.hull(1, point, heading, 100, 40, 400);
+        return ripples.finish();
+    };
+    CHECK_FALSE(sample(0, {-85, 0, 0}, {1, 0})); // no course before the boat appeared
+    const auto* grid = sample(0.24, {11, 0, 0}, {1, 0});
+    REQUIRE(grid);
+    CHECK(grid->waves[0].centre.x == 0);
+    CHECK(grid->waves[0].shape.x == 96);
+    REQUIRE(sample(0.48, {96, 11, 0}, {0, 1}));
+    const auto latest = grid->waves[0];
+    CHECK(latest.centre.x == 96);
+    CHECK(latest.centre.y == 0);
+    CHECK(latest.shape.y == 96);
+    CHECK(latest.shape.w == -40);
+    CHECK(grid->waves[1].shape.x == 96);
+    CHECK(grid->waves[1].shape.z == doctest::Approx(0.48));
+    REQUIRE(sample(0.48, {96, 11, 0}, {0, 1})); // paused
+    CHECK(grid->waves[0].shape == latest.shape);
+    ripples.begin(2.8, render::WaterQuality::High);
+    REQUIRE(ripples.finish());
+    CHECK(grid->waves[0].centre.w == doctest::Approx(2.32));
+    CHECK(grid->waves[1].centre.x == 0);
+    const auto t = grid->transform;
+    // The first wave can now travel 350 units across the old heading.
+    const auto x = static_cast<unsigned>((48 - t.x) * t.z);
+    const auto y = static_cast<unsigned>((-350 - t.y) * t.w);
+    REQUIRE(x < render::RippleGrid::kSide);
+    REQUIRE(y < render::RippleGrid::kSide);
+    CHECK((grid->masks[y * render::RippleGrid::kSide + x] & 2u) != 0);
+    ripples.begin(5, render::WaterQuality::High);
+    CHECK_FALSE(ripples.finish());
+}
+
+TEST_CASE("water ripples: High samples the same path through long and short frames") {
+    render::WaterRipples smooth, slow;
+    for (int i = 0; i <= 30; ++i) {
+        for (auto* ripples : {&smooth, &slow}) {
+            if (ripples == &slow && i != 0 && i != 30) continue;
+            ripples->begin(i * 0.02, render::WaterQuality::High);
+            ripples->hull(1, {float(i * 8), 0, 0}, {1, 0}, 100, 40, 400);
+        }
+    }
+    const auto* a = smooth.finish();
+    const auto* b = slow.finish();
+    REQUIRE(a);
+    REQUIRE(b);
+    for (unsigned i = 0; i < 3; ++i) {
+        CHECK(a->waves[i].centre.x == doctest::Approx(b->waves[i].centre.x));
+        CHECK(a->waves[i].shape.x == doctest::Approx(b->waves[i].shape.x));
+        CHECK(a->waves[i].shape.z == doctest::Approx(b->waves[i].shape.z));
+        CHECK(a->waves[i].centre.w == doctest::Approx(b->waves[i].centre.w));
+    }
+    CHECK(b->waves[0].shape.x == doctest::Approx(48));
+    CHECK(b->waves[1].shape.x == doctest::Approx(96));
+    CHECK(b->waves[2].shape.x == doctest::Approx(96));
+}
+
+TEST_CASE("water ripples: High never draws a line through a teleport, hidden boat or tier switch") {
+    render::WaterRipples ripples;
+    const auto move = [&](double time, float x) {
+        ripples.begin(time, render::WaterQuality::High);
+        ripples.hull(1, {x, 0, 0}, {1, 0}, 100, 40, 400);
+        return ripples.finish();
+    };
+    CHECK_FALSE(move(0, 0));
+    CHECK_FALSE(move(0.1, 9000));
+    ripples.begin(0.15, render::WaterQuality::High);
+    CHECK_FALSE(move(0.2, 9050));
+    REQUIRE(move(0.45, 9150));
+    ripples.begin(0.5, render::WaterQuality::Low);
+    CHECK_FALSE(ripples.finish());
+    CHECK_FALSE(move(0.6, 9210));
+    REQUIRE(move(0.7, 9250));
+    CHECK_FALSE(move(0.5, 9300));
+}
+
+TEST_CASE("water ripples: accelerated simulation fills missed samples without extending their life") {
+    render::WaterRipples ripples;
+    ripples.begin(0, render::WaterQuality::High);
+    ripples.hull(1, {0, 0, 0}, {1, 0}, 100, 40, 400);
+    ripples.begin(1.2, render::WaterQuality::High);
+    ripples.hull(1, {480, 0, 0}, {1, 0}, 100, 40, 400);
+    const auto* grid = ripples.finish();
+    REQUIRE(grid);
+    CHECK(grid->waves[4].centre.x == doctest::Approx(85));
+    CHECK(grid->waves[4].centre.w == doctest::Approx(0.96));
+    CHECK(grid->waves[0].centre.x == doctest::Approx(469));
+    ripples.begin(4.8, render::WaterQuality::High);
+    REQUIRE(ripples.finish());
+    for (auto mask : grid->masks) CHECK(mask < 16);
+    ripples.begin(5, render::WaterQuality::Off);
+    ripples.hull(1, {}, {1, 0}, 100, 40, 400);
+    ripples.swimmer(5, {}, true);
+    CHECK_FALSE(ripples.finish());
+}

@@ -252,28 +252,41 @@ See [performance](performance.md#aubmp-map-overview) for the fixed-camera measur
 
 ## Water ripples and wakes
 
-With **High** water, `SimView` reuses visible movers' interpolated poses and local
-model bounds. A rescue boat or fireboat sends out long ripples around its hull
-at rest. Under way, two crests spread from the bow and foam breaks behind
-the stern. Individual pulses stay at the points where the boat passed. A
-swimmer leaves smaller rings, with faster pulses for someone struggling.
-Hidden divers, carried people and dead or dying people produce no new rings.
-These effects use the simulation clock, including pauses. The scales and
-frequencies are visual tuning. They have no effect on navigation or physics.
+**Low** draws a pair of bow waves aligned with the moving hull, pulses
+behind the stern, rings around swimmers and moored boats, shore foam and
+one layer of raindrop impacts. **Off** hides the surface and clears the history.
 
-`render::WaterRipples` keeps 2.25 seconds of pulses in fixed storage. Up to 32
-waves fit in the frame, prioritising moving bows and then the newest pulses.
-A 16 × 16 grid covers their world bounds. Each tile has a 32-bit mask, so
-`water.frag` visits only the waves overlapping that tile and skips other
-elevations. The grid occupies 2,064 bytes in the water uniform block (2,112
-bytes total). Without sources the renderer pushes just the first 48 bytes.
-There is no new pass, draw call, texture or network traffic.
+**High** tracks the actual course of each visible rescue boat and fireboat.
+`SimView` supplies the interpolated hull transform and model bounds.
+The renderer uses these to estimate the bow position. Every 0.24 seconds
+of simulation time, `render::WaterRipples` closes a segment of that path.
+The current partial segment reaches the bow.
+Fast-forward can cross several sample times in one frame. A visibility gap,
+large position jump or height change over 40 world units breaks the path.
+Switching quality or rewinding the clock clears it.
 
-Rain also makes rings on rivers and lakes. Close to the camera the shader
-places one possible impact per cell and varies its location and timing.
-The slopes perturb the normals used for highlights, the sky and reflections.
-Small waves fade as their crests approach pixel size. **Low** skips the
-ripples, wakes and foam. **Off** hides the surface.
+The water shader projects a point onto each nearby segment to find how long
+ago the hull passed. Waves spread away from that course for up to 4.5 seconds,
+including after a turn or stop. Overlapping ends blend neighbouring segments.
+The leading waves travel farther than the smaller trailing crests. Curved
+waves cross the wash between them and broken foam fades behind the stern.
+The same wave texture that animates the open water breaks up the foam.
+Crossing wind ripples, highlights on tilted wave faces, longer trains of
+swimmer rings and a second scale of rain impacts also run on High.
+The wave normals feed lighting, sky and screen-space reflections. Fine
+detail fades as it approaches pixel size. This is an analytic visual effect.
+The speeds and scales are tuned for presentation and do not affect navigation.
+
+Swimmer and moored hull pulses last 2.25 seconds. A struggling swimmer
+produces more frequent pulses. Hidden divers, carried people and dead or
+dying people produce no new rings. The client stores up to 32 wave records
+per frame in fixed storage, prioritising current bows and then the newest
+records. Crowded scenes can therefore have shorter trails. A 16 × 16 grid
+covers the world bounds of the waves. A bit mask in each tile lets
+`water.frag` visit just the records overlapping that tile and skip other
+elevations. The grid occupies 2,064 bytes of the 2,112-byte water uniform
+block. Without sources the renderer pushes just the first 48 bytes.
+There is no extra pass, draw call, texture or network traffic.
 
 ## Vehicle water monitors
 

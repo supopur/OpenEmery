@@ -1351,8 +1351,8 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         lamps_dirty_ = false;
     }
     searchlights_.clear();
-    const bool ripples = scene.water == render::WaterQuality::High && !scene.liquid_instances.empty();
-    scene.ripples.begin(light_time_);
+    const bool ripples = scene.water != render::WaterQuality::Off && !scene.liquid_instances.empty();
+    scene.ripples.begin(light_time_, scene.water);
     for (std::size_t i = 0; i < placed.size(); ++i) {
         const sim::ObjectId id{placed[i].map_id};
         if (!placed[i].mover) {

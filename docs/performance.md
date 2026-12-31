@@ -389,19 +389,26 @@ to 8 MB each. Drawing the whole map at once, when the hour or weather jumps, was
 
 Fuchsburg freeplay, GTX 1070 on Vulkan, check build. Fixed view of the ramp with
 `--offscreen --benchmark 4 --size 1280x720 --camera -857,-1228,-1010,35,48,1400 --graphics high --msaa 1 --time-of-day 14:00`.
-The second pass averaged 2.03 ms before and after the change in clear weather
-(159 draws). With `--rain 0.85` the average went from 2.46 to 2.49 ms
-(162 draws). A separate benchmark supplied a steady wake to the same dry
-view, with a synthetic hull moving along +Y at 360 units/s for 2.4 s to
-(-1220, -1040, -1010.3). Drawing that fixed ripple grid took the second pass
-to 2.08 ms (159 draws). These are whole frames without simulation. The
-Fuchsburg launch and moving boat were checked separately in the viewer.
+The table gives whole-frame timings from the second pass without simulation.
 
-An isolated CPU timing of `WaterRipples` (GCC, `-O3`, 120,000 frames at a
-simulated 60 Hz) took 0.32 µs per frame for one moving hull, 0.65 µs for
-four and 1.12 µs for 32. The hulls travelled parallel at 360 units/s,
+| Water and conditions | Average | Median | 99th percentile | Draws |
+|---|---:|---:|---:|---:|
+| Low, clear | 2.04 ms | 1.98 ms | 2.69 ms | 159 |
+| High, clear | 2.13 ms | 2.03 ms | 2.93 ms | 159 |
+| High, rain 0.85 | 2.56 ms | 2.51 ms | 3.45 ms | 162 |
+| High, clear with a fixed wake | 2.31 ms | 2.23 ms | 3.47 ms | 159 |
+
+For the fixed wake, a benchmark harness supplied a synthetic hull moving
+along +Y at 360 units/s for 2.4 s to (-1220, -1040, -1010.3), sampled at
+60 Hz. It kept the resulting grid in the same position throughout the run.
+The actual Fuchsburg launch and moving boat were checked separately with
+the mod running in the viewer on Low and High.
+
+An isolated CPU timing of High `WaterRipples` (GCC, `-O3`, 120,000 frames at a
+simulated 60 Hz) took 0.49 µs per frame for one moving hull, 0.82 µs for
+four and 1.48 µs for 32. The hulls travelled parallel at 360 units/s,
 260 units apart, with half-length 112 and half-width 52. This includes
-generating pulses and the tile masks. See [water ripples](presentation.md#water-ripples-and-wakes).
+sampling the paths and filling the tile masks. See [water ripples](presentation.md#water-ripples-and-wakes).
 
 ### Rain and snow (graphics plan stages 3 and 4, precipitation session)
 
