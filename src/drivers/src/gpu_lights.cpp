@@ -26,9 +26,12 @@ struct PixelUniforms {
     float eye[4], fog_range[4], screen[4];
 };
 
-enum Kind { kBrighten, kEmissive, kDarken, kGlow };
+enum Kind { kBrighten, kEmissive, kWash, kDarken, kGlow };
 constexpr std::uint32_t kQuadTexels = 32; // lighting.glsl QUAD_TEXELS
 constexpr float kEmissivePeakRadiance = 4.0f; // linear, of a lit lamp polygon in the enhanced look
+// A second, diffuse contribution in linear light. Unlike the lens pass this
+// uses DST_COLOR, keeping black lettering and shadows black on large panels.
+constexpr float kWashGain = 4.0f;
 
 std::string sdl_error(const char* what) {
     return std::string(what) + ": " + SDL_GetError();
@@ -741,7 +744,7 @@ void GpuLights::push_pixel(SDL_GPUCommandBuffer* cmd, int kind) const {
     u.screen[0] = 1.0f / static_cast<float>(std::max(camera_.width, 1u));
     u.screen[1] = 1.0f / static_cast<float>(std::max(camera_.height, 1u));
     u.screen[2] = kind == kDarken ? 1.0f : 0.0f;
-    u.screen[3] = kind == kEmissive ? kEmissivePeakRadiance : 0.0f;
+    u.screen[3] = kind == kEmissive ? kEmissivePeakRadiance : kind == kWash ? kWashGain : 0.0f;
     SDL_PushGPUFragmentUniformData(cmd, 0, &u, sizeof(u));
 }
 
@@ -750,12 +753,13 @@ void GpuLights::draw_ranges(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, 
     for (const render::LightDraw& d : frame_->draws) {
         const render::LightSetRange& s = frame_->library->set(d.set);
         const std::uint32_t emit = frame_->enhanced ? s.emissive_count : 0;
-        const std::uint32_t first = kind == kBrighten   ? s.brighten_first + emit
+        const std::uint32_t first = kind == kBrighten || kind == kWash ? s.brighten_first + emit
                                     : kind == kEmissive ? s.brighten_first
                                     : kind == kDarken   ? s.darken_first
                                                         : s.glow_first;
         const std::uint32_t count = kind == kBrighten   ? s.brighten_count - emit
                                     : kind == kEmissive ? emit
+                                    : kind == kWash     ? s.wash_count
                                     : kind == kDarken   ? s.darken_count
                                     : frame_->enhanced
                                         ? s.glow_kept + (frame_->original_headlights ? s.glow_head : 0)
@@ -781,16 +785,17 @@ void GpuLights::record_polygons(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pa
     if (!frame_ || !(frame_->parts & render::kLightPolygons)) {
         return;
     }
-    SDL_GPUGraphicsPipeline* pipelines[] = {brighten_, emissive_, darken_};
-    bool any[3] = {};
+    SDL_GPUGraphicsPipeline* pipelines[] = {brighten_, emissive_, brighten_, darken_};
+    bool any[kGlow] = {};
     for (const render::LightDraw& d : frame_->draws) {
         const render::LightSetRange& s = frame_->library->set(d.set);
         const std::uint32_t emit = frame_->enhanced ? s.emissive_count : 0;
         any[kBrighten] |= s.brighten_count > emit;
         any[kEmissive] |= emit > 0;
+        any[kWash] |= frame_->enhanced && s.wash_count > 0;
         any[kDarken] |= s.darken_count > 0;
     }
-    for (int kind : {kBrighten, kEmissive, kDarken}) {
+    for (int kind : {kBrighten, kEmissive, kWash, kDarken}) {
         if (!any[kind]) {
             continue;
         }

@@ -379,6 +379,7 @@ class Hud {
     // the original's panels again. From the next update() on.
     struct Bar {
         render::UiRect navigator, infobar, radar;
+        float infobar_tab_height = 0; // above the bar, also when folded; keep the supervisor clear
     };
     void set_bar(std::optional<Bar> bar) { bar_ = bar; }
     float ui_scale() const { return ui_scale_; }
@@ -445,7 +446,8 @@ class Hud {
 
     // Where a panel the HUD does not own goes (the supervisor window, docs/legacy/ui.md "Screen
     // layout"): `frame` (the layout rectangle of its picture) at the right edge, its bottom on the
-    // info bar's top. The HUD's scale; valid after update().
+    // info bar's top (including the fold tab). Fits the right edge at up to the HUD's scale;
+    // zero scale if there is no room. Valid after update().
     UiPlacement above_infobar(const render::UiRect& frame) const;
 
   private:

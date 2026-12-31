@@ -557,6 +557,36 @@ TEST_CASE("particle objects draw their effect, while fires keep their own look")
     CHECK(count_kind(fx.particles(), ParticleKind::Authored) == 0);
 }
 
+TEST_CASE("an offscreen chimney stays active while its plume can drift into view") {
+    auto lib = std::make_shared<render::ParticleLibrary>();
+    model::ParticleLayer smoke;
+    smoke.rate = 2;
+    smoke.limit = 64;
+    smoke.lifetime = 20;
+    smoke.lifetime_variation = 5;
+    smoke.prewarm = true;
+    smoke.gravity = {10, 0, 0};
+    smoke.size.values = {20, 100};
+    smoke.color[3].values = {1, 1};
+    const std::string name = "chimney";
+    lib->add(name, smoke, 0);
+    smoke.gravity.x = -10; // the other layer drifts away from the view
+    lib->add(name, smoke, 1);
+    FireEffects fx;
+    fx.set_library(lib);
+    render::FireView view{};
+    view.frustum.planes[0] = {1, 0, 0, 0}; // only x >= 0 is in view
+    model::FireFrame frame;
+    // At 22 seconds the smoke has travelled 2420 units, past the edge of the view.
+    frame.authored.push_back({1, &name, {-2300, 0, 0}, 0});
+    fx.update(frame, view, 0, 0.05f);
+    REQUIRE(count_kind(fx.particles(), ParticleKind::Authored) == 1);
+    CHECK(fx.particles().emitters.front().light[3] == 0);
+    frame.authored = {{1, &name, {-5000, 0, 0}, 0}};
+    fx.update(frame, view, 0.1, 0.05f);
+    CHECK(fx.particles().emitters.empty());
+}
+
 TEST_CASE("authored fire layers respect delay, lifetime and hose impact") {
     auto lib = std::make_shared<render::ParticleLibrary>();
     model::ParticleLayer layer;

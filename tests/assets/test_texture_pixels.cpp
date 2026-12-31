@@ -50,6 +50,35 @@ std::shared_ptr<const model::Texture> wait_for(assets::TexturePixels& pixels) {
     return nullptr;
 }
 
+TEST_CASE("legacy particle default uses the base emitter sprite only if the named file is missing") {
+    Folder temp;
+    model::Texture bc;
+    bc.format = model::PixelFormat::Bc1;
+    bc.width = bc.height = 4;
+    bc.mip_levels = 1;
+    bc.data = Bytes(8);
+    const auto dds = codec::image::write_dds_bc(bc);
+    REQUIRE(dds);
+    fs::create_directories(temp.path / "Emitters");
+    write(temp.path / "Emitters/default.dds", *dds);
+    const char* name = "base:/Textures/Particles/DEFAULT.dds";
+    for (const bool present : {false, true}) {
+        if (present) {
+            fs::create_directories(temp.path / "Textures/Particles");
+            write(temp.path / "Textures/Particles/default.dds", *dds);
+        }
+        vfs::Vfs files;
+        auto mount = vfs::DirectoryMount::open(temp.path);
+        REQUIRE(mount);
+        files.add_mount("base", std::move(*mount));
+        assets::AssetLoader loader(files, 1);
+        const auto t = loader.texture(name);
+        REQUIRE(t->ok());
+        CHECK((t == loader.texture("base:Emitters/default.dds")) == !present);
+        CHECK_FALSE(loader.texture("base:Textures/Particles/other.dds")->ok());
+    }
+}
+
 TEST_CASE("texture pixels: the large levels are dropped and read again, the small ones stay") {
     Folder temp;
     write(temp.path / "Textures/big.png", picture(512));

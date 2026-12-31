@@ -553,6 +553,17 @@ them first in the brightening range. Enhanced mode draws that prefix additively 
 the authored colour, texture, flash and fog falloff. The result feeds bloom. Surface lights
 still handle illumination of nearby objects. Legacy mode multiplies the whole range as before.
 
+Legacy scenery (not vehicles, people or native prototypes) also puts flat, untextured
+brightening faces at most a metre across in the emitting prefix. For a compact
+single-piece marker with one mesh peak, a nearly horizontal many-sided corona lamp
+outline enclosing that peak just below it can follow the tip instead of being
+occluded by it. This changes the overlay triangles, not the model or depth test.
+In enhanced mode the remaining scenery panels get an extra diffuse pass over the
+same vertices: multiply the lit surface by `1 + 4 * pow(s, 2.2) * level * clarity`.
+This lifts dark room and stage textures without putting a translucent veil over
+the scene. Both passes use the same light record, switches and schedule. Darkening
+polygons still run last.
+
 #### Headlights and surface lighting
 
 Graphics setting `lights.headlights` (`--headlights original|new`, default new). **Original**: the
@@ -2380,7 +2391,8 @@ Built (D-020, `src/audio`):
 - **Script sounds** (`audio/script_sounds.hpp`, D-089): each frame the view hands the
   player the sounds that exist in the simulation ([sim.md](sim.md) "Script sounds and
   messages"), and it starts, moves and stops voices to match, with Doppler from the
-  interpolated movement and silence while paused. How far they carry (full volume to 400
+  interpolated movement and silence while paused. Sounds attached to hidden objects still follow
+  their positions, but jumps of script helpers do not change pitch. How far they carry (full volume to 400
   units, silent at 6,000) is a guess.
 
 - **Thunder** (`audio/thunder.hpp`, D-123): a bolt of the client's lightning schedule

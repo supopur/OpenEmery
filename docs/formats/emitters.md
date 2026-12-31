@@ -19,6 +19,10 @@ counts fall back to start and end values. The reader caps each effect at 64 acti
 layers and each layer at 4096 particles. Nested emitters, restart variation, full
 3D orientation and scene collision remain incomplete. See [GPU rendering](../presentation.md#fire).
 
+Each layer is culled separately. Its bounds include spread, speed, lifetime variation,
+the recycling interval and acceleration in world space, so smoke can drift into view
+from a chimney outside it. Hose jets use their nozzle and target instead.
+
 ## Files and counts
 
 | | Base | BFERF | KH |
@@ -172,8 +176,10 @@ All base fire textures are DXT3 with full mip chains, 64×64 or 128×128
 | `debris*`, `glass_00*`, `flash_00*` (lightning bolts) | 32–128² | |
 
 - **Missing (confirmed):** `base:/textures/particles/default.dds` (used by 10 base
-  emitters incl. `explosionbig01`, `explosioncar01/02`) exists nowhere; BFERF and KH also
-  miss `mod:Emitters/flame00.DDS`. The renderer needs a fallback texture.
+  emitters incl. `explosionbig01`, `explosioncar01/02`) is absent in the games checked.
+  Only when that path is missing, OpenEmery uses the base game's `Emitters/default.dds`
+  instead. BFERF and KH also miss `mod:Emitters/flame00.DDS`; unrelated missing files
+  are not substituted.
 - **Case:** 8 of 146 base references differ in case from the file (e.g. `flame_009.DDS`).
 - **Mods (confirmed):** BFERF/KH replace many base textures with uncompressed 32-bit RGBA
   **without mipmaps**, recoloured deeper red (`flame_003` mean 195,47,0 instead of

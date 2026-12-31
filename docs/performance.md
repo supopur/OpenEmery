@@ -16,6 +16,14 @@ Proposed; adjust when the first benchmarks exist.
 
 ### Measurements
 
+Set `OE_VIEWER_FRAME_LOG=1` for a viewer session to print a summary to standard error
+with each title update (about twice a second). It reports elapsed time, frames, average
+rate, average and worst frame interval, average CPU recording time, and the last frame's
+draw and instance counts. It also shows the fog range (-1 when disabled) and camera
+distance in scene units. Loading intervals are marked. Frame intervals include waits,
+not just drawing. Compare with `OE_VIEWER_VERBOSE=1` server ticks for simulation stalls.
+Use `--benchmark` for repeatable runs; neither variable is needed for normal play.
+
 `oe-viewer --benchmark` (M3), KH `freeplay`, static map: placed objects and
 terrain, no traffic, people moving, scripts, water, decals or shadows yet.
 Release build, 4× MSAA, vsync off, a fixed camera path flown twice.

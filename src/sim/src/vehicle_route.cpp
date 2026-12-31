@@ -435,13 +435,29 @@ bool Simulation::search_open_vehicle(Mover& m, Vec3 from, Vec3 target, bool dire
             const float across = delta.x * right.x + delta.y * right.y;
             return across > 0 && across <= road.half_width && distance_xy(from, road.position) <= road.half_width;
         };
-        if (beside && beside_median()) {
+        // The road search projects onto the centreline, but the driver follows
+        // the offset lane. A click in that lane needs neither a merge nor a
+        // kerb manoeuvre. Keep the actual road legs (and their traffic rules).
+        const auto in_lane = [&](std::size_t leg, Vec3 at, Vec3 point) {
+            const auto& a = m.route[leg];
+            const auto b = m.route[leg + 1].position;
+            const auto offset = right_of(a.position, b) * a.lane_distance(kUsualLane);
+            return view.player_unit && !m.traffic && !m.chasing && !water && a.half_width > 0 &&
+                   distance_xy(at + offset, point) < 15;
+        };
+        if (beside && m.route.size() >= 3 && in_lane(1, m.route[1].position, from)) {
+            m.route.erase(m.route.begin());
+            note("Already in the travel lane.");
+        } else if (beside && beside_median()) {
             m.route.erase(m.route.begin());
             note("Already in the lane beside a blocked centre line.");
         } else if (beside && join_ahead(m, view)) {
             note("The road's nearest point is beside or behind: joins it further ahead.");
         }
-        if (goal->distance > 30 && goal->distance <= kMaxOffroad && vehicle_line_passable(cls, goal->point, target)) {
+        if (goal->distance > 30 && m.route.size() >= 2 &&
+            in_lane(m.route.size() - 2, m.route.back().position, target)) {
+            note("The target is in the travel lane.");
+        } else if (goal->distance > 30 && goal->distance <= kMaxOffroad && vehicle_line_passable(cls, goal->point, target)) {
             // Beside the street it parks parallel to it: out of the lane early, then a straight
             // piece along the street up to the target.
             if (!(m.parking.serial && distance_sq_xy(m.parking.point, target) < 1 &&

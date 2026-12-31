@@ -106,10 +106,26 @@ So `lightvis` cannot mean "drawn only at night" for switched lights: the base bl
 never show by day. **Likely:** `lightvis` decides when a *standard* light is on by itself; for
 the other types the switch decides.
 
+**Scenery compatibility rule (inferred, not verified in the original):** some mods use
+type 3, without radiation, for runway markers, interior floor polygons and stage washes.
+Static objects without an explicit Head switch follow the night clock for that group.
+The viewer supplies this default for untracked scenery. For tracked lamps the server
+includes the group in the snapshot at night unless a script has chosen a state. An
+explicit off is an object record with the bit clear, even if no other switch is active.
+This does not affect vehicle headlights, traffic signals, per-ID disables or the normal
+schedule of type 0 lamps. A fixed Head record with a brightening panel spanning over
+3 m and no corona or radiation draws as overlays, not also as an inferred point
+source. A single record can cover the ceiling and all the doors of a station.
+
+In the enhanced renderer, small flat-colour fixture polygons emit directly; broad
+panels brighten the surfaces underneath. Use `--light-parts polygons --bloom 0`
+to inspect the faces without the coronas or bloom. This does not turn off computed
+surface lighting. See [presentation](../presentation.md) for the rendering rules.
+
 Other switches:
 
 - `id`: unique within a prototype. `GameObject::SetLightEnabled(id, on)` switches single
-  lights (no base or target mod script calls it).
+  lights. A concert controller in a mod uses this alongside group switching.
 - A placed object on a map stores a list of light ids ([formats/e4m.md](../formats/e4m.md)).
   Its meaning is **unknown**: most placed objects with lights store an empty list; mission 9
   (22:50) lists all its night lamps and windows, mission 11 (11:00) none of its lamps but many

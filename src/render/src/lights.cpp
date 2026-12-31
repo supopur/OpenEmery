@@ -546,6 +546,57 @@ bool moving_light(const model::Light& l) {
     return l.group != model::LightGroup::Standard || l.flash.rate_hz > 0 || l.states != 7;
 }
 
+float polygon_span(const model::LitPolygon& poly) {
+    if (poly.points.size() < 3) return 0;
+    Vec3 lo = poly.points.front(), hi = lo;
+    for (Vec3 p : poly.points) {
+        lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+        hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+    }
+    return std::max({hi.x - lo.x, hi.y - lo.y, hi.z - lo.z});
+}
+
+// A station can put the ceiling and every bay door on one switch. Their
+// centroid is not a headlamp and must not throw a hotspot across the floor.
+bool area_wash(const model::Light& l) {
+    if (l.group != model::LightGroup::Head || l.glow || l.corona) return false;
+    return std::any_of(l.polygons.begin(), l.polygons.end(), [](const model::LitPolygon& p) {
+        return p.blend != model::PolygonBlend::Darken && polygon_span(p) > 3 * kUnitsPerMetre;
+    });
+}
+
+enum class PolygonPass { Lens, Brighten, Darken };
+
+PolygonPass polygon_pass(const model::LitPolygon& poly, model::LightGroup group, bool scenery) {
+    if (poly.blend == model::PolygonBlend::Darken) return PolygonPass::Darken;
+    if (group == model::LightGroup::Blue) return PolygonPass::Lens;
+    // Small, flat panels are the luminous faces themselves (e.g. taxiway
+    // markers). A window, lightmap or stage wash should retain surface detail.
+    if (scenery && poly.blend == model::PolygonBlend::Brighten && poly.texture.empty() &&
+        polygon_span(poly) <= kUnitsPerMetre) {
+        return PolygonPass::Lens;
+    }
+    return PolygonPass::Brighten;
+}
+
+// Airfield markers have a flat light outline at the rim of a shallow pointed
+// cap. Fit that outline to the actual tip, not through it. Reject side faces,
+// recessed outlines and tips outside the ring.
+bool covers_peak(std::span<const Vec3> ring, Vec3 tip) {
+    if (ring.size() < 5) return false;
+    float winding = 0;
+    for (std::size_t i = 0; i < ring.size(); ++i) {
+        const Vec3 a = ring[i], b = ring[(i + 1) % ring.size()];
+        if (std::abs(a.z - ring.front().z) > 1 || tip.z <= a.z || tip.z - a.z > 0.1f * kUnitsPerMetre) {
+            return false;
+        }
+        const float side = cross(a - tip, b - tip).z;
+        if (std::abs(side) < 1e-4f || winding * side < 0) return false;
+        winding = side;
+    }
+    return true;
+}
+
 constexpr const char* kGlowName = "__glow"; // made here, not loaded
 
 // The corona and the far ground glow of lights a sidecar adds: a round white spot.
@@ -694,7 +745,8 @@ std::optional<Vec3> emergency_shadow_origin(std::span<const Vec3> lamps) {
 
 std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> parts, const Aabb& bounds,
                                                const LightTextureSource& textures,
-                                               const model::LightSetup* setup) {
+                                               const model::LightSetup* setup, LightFixture fixture) {
+    const bool scenery = fixture.scenery;
     struct Source {
         const model::Light* light;
         const Mat4* transform;
@@ -1057,14 +1109,14 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
                    return !g.model.empty() && g.light == setup->lights[static_cast<std::size_t>(s.setup)].id;
                });
     };
-    const auto polygons = [&](bool darken, bool emissive) {
+    const auto polygons = [&](PolygonPass pass) {
         for (std::size_t i = 0; i < sources.size(); ++i) {
             const Source& s = sources[i];
-            if ((!darken && (s.light->group == model::LightGroup::Blue) != emissive) || modelled(s)) {
+            if (s.light->polygons.empty() || modelled(s)) {
                 continue;
             }
             for (const model::LitPolygon& poly : s.light->polygons) {
-                if ((poly.blend == model::PolygonBlend::Darken) != darken || poly.points.size() < 3) {
+                if (poly.points.size() < 3 || polygon_pass(poly, s.light->group, scenery) != pass) {
                     continue;
                 }
                 points.clear();
@@ -1078,8 +1130,19 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
                 } else if (!poly.texture.empty()) {
                     layer = texture(LightTextureKind::Lightmap, poly.texture, textures);
                 }
-                polygon_uvs(points, uvs);
                 const std::uint32_t light = set.first_record + static_cast<std::uint32_t>(i);
+                if (pass == PolygonPass::Lens && scenery && fixture.peak && s.light->corona &&
+                    s.light->group != model::LightGroup::Blue && layer == kNoLightTexture &&
+                    covers_peak(points, *fixture.peak)) {
+                    extend(*fixture.peak, 0);
+                    for (std::size_t j = 0; j < points.size(); ++j) {
+                        for (Vec3 p : {*fixture.peak, points[j], points[(j + 1) % points.size()]}) {
+                            vertices_.push_back(vertex(p, light, poly.color, 0, 0, layer));
+                        }
+                    }
+                    continue;
+                }
+                polygon_uvs(points, uvs);
                 polygon_triangles(points, projected, [&](std::size_t v) {
                     vertices_.push_back(vertex(points[v], light, poly.color, uvs[v].x, uvs[v].y, layer));
                 });
@@ -1087,12 +1150,13 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
         }
     };
     set.brighten_first = static_cast<std::uint32_t>(vertices_.size());
-    polygons(false, true);
+    polygons(PolygonPass::Lens);
     set.emissive_count = static_cast<std::uint32_t>(vertices_.size()) - set.brighten_first;
-    polygons(false, false);
+    polygons(PolygonPass::Brighten);
     set.brighten_count = static_cast<std::uint32_t>(vertices_.size()) - set.brighten_first;
+    if (scenery) set.wash_count = set.brighten_count - set.emissive_count;
     set.darken_first = static_cast<std::uint32_t>(vertices_.size());
-    polygons(true, false);
+    polygons(PolygonPass::Darken);
     set.darken_count = static_cast<std::uint32_t>(vertices_.size()) - set.darken_first;
 
     // Radiation quads: corners to the image's top right, top left, bottom left, bottom right,
@@ -1350,6 +1414,8 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
             Candidate c = taken_over(i);
             c.need = needs[i];
             surface.push_back(c);
+        } else if (scenery && area_wash(l)) {
+            continue; // the lit polygon is already in the overlay pass
         } else if (moving_light(l)) {
             Candidate c = candidate(i, false);
             c.need = needs[i];

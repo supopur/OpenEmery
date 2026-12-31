@@ -208,10 +208,10 @@ public:
                 }
             }
             if (from && to && between > 0) {
-                const Vec3 step{to->x - from->x, to->y - from->y, to->z - from->z};
-                out.position = {from->x + step.x * view.alpha, from->y + step.y * view.alpha,
-                                from->z + step.z * view.alpha};
-                out.velocity = {step.x / between, step.y / between, step.z / between};
+                // Some mods move a hidden siren helper every few ticks. Its jumps
+                // are not the vehicle's velocity and would pulse the pitch.
+                const bool helper = a && b && ((a->flags | b->flags) & sim::kHidden);
+                out.follow(*from, *to, view.alpha, between, !helper);
             }
             sound_states_.push_back(out);
         }

@@ -77,12 +77,18 @@ void UiImage::set_alpha_from_rgba(const std::uint8_t* rgba, int w, int h) {
     opaque_x1 = 0;
     opaque_y1 = 0;
     bool all_opaque = true;
+    int left = w, right = 0, solid = 0;
     for (int y = 0; y < h; ++y) {
         for (int x = 0; x < w; ++x) {
             const std::size_t i = static_cast<std::size_t>(y) * static_cast<std::size_t>(w) + static_cast<std::size_t>(x);
             const std::uint8_t a = rgba[i * 4 + 3];
             alpha[i] = a;
             all_opaque = all_opaque && a == 255;
+            if (w == 256 && h == 256 && a == 255) {
+                left = std::min(left, x);
+                right = std::max(right, x + 1);
+                ++solid;
+            }
             if (a > 16) {
                 opaque_x0 = std::min(opaque_x0, x);
                 opaque_y0 = std::min(opaque_y0, y);
@@ -92,6 +98,12 @@ void UiImage::set_alpha_from_rgba(const std::uint8_t* rgba, int w, int h) {
         }
     }
     black_margins = all_opaque && w == 256 && h == 256;
+    map_inset = {};
+    // Only trust complete columns with translucent margins on both sides.
+    if (opaque_x0 == 0 && opaque_y0 == 0 && opaque_x1 == 210 && opaque_y1 == 150 &&
+        left > 0 && right < 210 && left < right && solid == (right - left) * 150) {
+        map_inset = {static_cast<float>(left), 0, static_cast<float>(right), 150};
+    }
     for (int y = 0; y < h && black_margins; ++y) {
         for (int x = y < 150 ? 210 : 0; x < w && black_margins; ++x) {
             const std::uint8_t* p = rgba + (static_cast<std::size_t>(y) * 256 + static_cast<std::size_t>(x)) * 4;

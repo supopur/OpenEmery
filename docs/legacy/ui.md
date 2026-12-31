@@ -154,6 +154,11 @@ layer buttons still apply. Hidden units and passengers are omitted.
 
 ### Supervisor window (right)
 
+The single-player dialog names the frame as `base:UI/Game/Supervisor/background` without
+the `.dds` extension. Its background control can be larger than the dialog. OpenEmery clips the visible frame and
+hit area to the dialog, anchors it above the info bar's tab and shrinks it if necessary to
+clear the radar. With no space left the clip keeps playing without covering either panel.
+
 Plays the event's video with its sound: a dispatcher with a headset when Endless Game's first
 event starts (`090708`). The clip is the event's `SupervisorStart` key as a file:
 `Lang/<lang>/Supervisor/<key>.mpg` (the vehicle fire is `ID_SUPERV_EVENT09`; its text is in

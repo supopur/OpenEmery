@@ -83,6 +83,43 @@ TEST_CASE("lights: single lights switch off and on, and go with the object") {
     CHECK(snap.lights.empty());
 }
 
+TEST_CASE("lights: scenery follows the night clock until a script sets its Head group") {
+    Simulation sim(SimSetup{});
+    sim.submit(cmd::Spawn{ObjectKind::Object, "lamp.e4p", "lamp", {}, 0, kNoPlayer});
+    sim.submit(cmd::SetDayCycle{18 * 3600, 7 * 3600});
+    sim.submit(cmd::SetTimeOfDay{23 * 3600});
+    sim.tick();
+    const auto lamp = sim.world().find_by_name("lamp");
+    REQUIRE(lamp);
+    Snapshot snap;
+    sim.write_snapshot(snap);
+    CHECK(snap.night);
+    CHECK_FALSE(in_snapshot(snap, lamp)); // unmanaged: viewer supplies the night default
+
+    sim.submit(cmd::SetLightEnabled{lamp, 7, false});
+    sim.tick();
+    sim.write_snapshot(snap);
+    REQUIRE(in_snapshot(snap, lamp));
+    CHECK(in_snapshot(snap, lamp)->groups == light_bit(model::LightGroup::Head));
+    CHECK(in_snapshot(snap, lamp)->disabled == std::vector<std::uint32_t>{7});
+
+    sim.submit(cmd::SetLightEnabled{lamp, 7, true});
+    sim.submit(cmd::SetLight{lamp, LightKind::Head, 0});
+    sim.tick();
+    sim.write_snapshot(snap);
+    REQUIRE(in_snapshot(snap, lamp)); // an empty override is not an absent override
+    CHECK(in_snapshot(snap, lamp)->groups == 0);
+    CHECK(in_snapshot(snap, lamp)->disabled.empty());
+
+    sim.submit(cmd::SetTimeOfDay{12 * 3600});
+    sim.submit(cmd::SetLight{lamp, LightKind::Head, 1});
+    sim.tick();
+    sim.write_snapshot(snap);
+    REQUIRE(in_snapshot(snap, lamp));
+    CHECK_FALSE(snap.night);
+    CHECK(in_snapshot(snap, lamp)->groups == light_bit(model::LightGroup::Head));
+}
+
 TEST_CASE("lights: a vehicle brakes and blinks by itself while driving") {
     auto map = test::cross_map();
     Simulation sim(map, {});

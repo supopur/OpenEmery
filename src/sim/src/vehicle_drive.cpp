@@ -154,7 +154,9 @@ struct RouteLane {
 bool Simulation::drive(Mover& m) {
     m.running = false;
     if (m.planning) {
-        m.speed = 0; // its route is still being searched
+        // Hold the pose used by the search, but don't discard forward momentum
+        // on a local redirect. Other jobs already stop in submit_plan().
+        m.speed = std::max(0.0f, m.speed - m.params.deceleration * dt_);
         return false;
     }
     auto& r = m.route;
@@ -450,7 +452,8 @@ bool Simulation::drive(Mover& m) {
     // The way on lies behind (out of a parking space, a turn on the road): a three-point turn,
     // backing up with the nose swinging round, instead of a wide loop.
     // A player's vehicle side-on to its route (a "T") does the same.
-    const bool ordered = (is_player_unit(m.id) && !chasing && !following_path) || evading;
+    const bool player_drive = !chasing && !following_path && is_player_unit(m.id);
+    const bool ordered = player_drive || evading;
     const bool side_on = ordered && std::abs(err) > 1.2f &&
                          std::abs(wrap_angle(heading_to(r[seg].position, r[seg + 1].position) - m.heading)) > 1.2f;
     const Vec3 behind{pos.x - std::cos(m.heading) * 60, pos.y - std::sin(m.heading) * 60, pos.z};
@@ -520,7 +523,15 @@ bool Simulation::drive(Mover& m) {
             float along = 0;
             Vec3 tangent;
             const float beside = lane_path.lateral(front, along, tangent);
-            const Vec3 ahead = lane_path.direction_at(along + std::clamp(v * 0.12f, 10.0f, 120.0f));
+            const float sample = along + std::clamp(v * 0.12f, 10.0f, 120.0f);
+            Vec3 ahead = lane_path.direction_at(sample);
+            if (player_drive && local) {
+                // Blend across the short segments of a rounded junction. Don't
+                // average across a folded path or beyond the end of the lane.
+                const float span = std::min(0.35f * steering_radius, 0.5f * wheelbase);
+                const Vec3 chord = lane_path.at(sample + span) - lane_path.at(sample - span);
+                if (chord.x * ahead.x + chord.y * ahead.y > span) ahead = chord;
+            }
             const float lane_heading = std::atan2(ahead.y, ahead.x);
             // Steer along the planned lane change as well as correcting lateral error.
             // Waiting for the front axle to fall behind the moving line clips parked cars.
@@ -828,7 +839,14 @@ bool Simulation::drive(Mover& m) {
         if (held) {
             traffic_blocker = gap.id;
         }
-        m.speed = m.speed < target ? std::min(target, m.speed + accel * dt)
+        // A move order should get a clear road unit up to speed promptly.
+        // Use the *limited* target, never a minimum speed through obstacles.
+        const bool clear = !gap.id && m.lane_free >= 1e29f && std::abs(m.lane_target) < 1 &&
+                           std::abs(m.lane_offset) < 1 && m.overtake_time <= 0;
+        const float pickup = player_drive && local && clear && m.handling.acceleration <= 0 && m.speed >= 0
+                                 ? std::max(accel, top / 0.55f)
+                                 : accel;
+        m.speed = m.speed < target ? std::min(target, m.speed + pickup * dt)
                                    : std::max(target, m.speed - decel * dt);
     }
 

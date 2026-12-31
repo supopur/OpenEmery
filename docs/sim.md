@@ -725,6 +725,9 @@ value moves there in a straight line over `seconds` (0: at once). Wind blends as
 turning it passes through calm. Game only (a client's command is refused), values must be numbers
 and are clamped (0..1; wind at most 60 m/s). **No automatic weather cycle.** Who sets it: the map,
 scripts (`OEWeather`, [openemery-api.md](modding/openemery-api.md)) and the debug panel Sim/Weather.
+The host's **Clear** preset also sends `cmd::SetAtmosphere{}` to clear free play fog and hail
+immediately, and resets the viewer's fog light amount. It does not cancel scripted events or
+prevent the next climate transition. Map distance haze is a separate rendering setting.
 
 **Start values** come from the map's `model::MapEnvironment` (`rain`, `snow`, `storm_intensity`);
 a legacy `.e4m` has the defaults, so it starts clear. Wind starts calm.
@@ -2418,7 +2421,13 @@ what stands in it without bumping into it.
   plus a correction for the planned sideways shift and atan(2.5 × lateral error / (speed + 120)), limited to the turning
   circle. A car on a straight street therefore drives straight down its lane; pure pursuit
   (aiming at a point ahead) turned towards the point and overshot, which made getaway cars
-  weave and hit the kerb.
+  weave and hit the kerb. On a player's ordinary road route a short chord through the
+  look-ahead point blends the headings of consecutive curve samples. A start or target
+  within 15 units of the driven lane need not merge from or park beside the centreline.
+- **Pickup**: on a clear road a player unit without an explicit acceleration setting
+  can reach cruise in 0.55 s. This is a tuning choice, not an original-game measurement.
+  The speed target still includes braking, grip, approach and traffic limits. Following a
+  map path, overtaking, avoiding nearby traffic, reversing and chasing keep their own rates.
 - **Speed for curves**: at each point of the lane the radius of its curve sets a speed,
   √(grip × radius), with grip 450 units/s² (a chase 900); the vehicle brakes in time to be at
   that speed there, and for route corners beyond the lane by the old angle rule.
@@ -2476,7 +2485,10 @@ Chases, traffic, boats and walkers still plan on the tick.
 
 Hidden movers are omitted from the standing obstacles copied into each job. Hidden buildings
 and props are disabled in the static obstacle set and removed from the walk grid. Only the server applies
-results, in submission order six ticks later, discarding replaced orders. A late search can
+results, in submission order, discarding replaced orders. Ordinary solo orders are due on
+the following tick; recovery searches and multiplayer keep the six-tick deadline. A solo
+redirect holds the pose during planning, retaining forward speed less braking for the wait.
+It only carries speed onto a compatible heading, never into reverse. A late search can
 still stall that tick. Changes to pathfinder obstacles or area terrain wait for the queue
 before writing shared navigation data. Shutdown joins the active search and drops queued work.
 
