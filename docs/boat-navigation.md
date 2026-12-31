@@ -1,5 +1,7 @@
 # Boat and ship navigation
 
+See the [water audit](water-audit.md) for Fuchsburg ramp, current, depth and rescue measurements.
+
 The base rescue boat (FMB, vehicle type 12) uses terrain class 5 (Boat).
 The fireboat (FLB, type 10) uses class 6 (Ship). Both are confirmed on
 the installed vehicle prototypes. The base terrain table permits only
