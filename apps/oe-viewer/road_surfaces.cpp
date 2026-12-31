@@ -61,9 +61,9 @@ RoadSurfaces::meshes(const std::vector<const std::vector<roads::SurfacePiece>*>&
     const auto wear = [&](render::Material& to, std::uint32_t id) {
         const auto alpha = to.alpha;
         const auto layer = to.layer;
-        const bool solid = to.maps.solid;
+        const bool was_solid = to.maps.solid;
         to = made[id - kMadeIds];
-        to.maps.solid = solid;
+        to.maps.solid = was_solid;
         to.alpha = alpha;
         to.layer = layer;
     };
