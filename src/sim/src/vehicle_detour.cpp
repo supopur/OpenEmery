@@ -1163,7 +1163,10 @@ void Simulation::detour(Mover& m, Vec3 target, PathPlan* plan, const PlanView& v
     }
     const bool found = known.found;
     const VehiclePlanResult& result = known.result;
-    if (!found || (clear && result.end_distance > distance_xy(end, target) - 100)) {
+    // Without the way round it ends at the target's side of the road route or, where the exit is
+    // blocked, on the street before it. A way that gets less near than that is no gain.
+    const float without = clear ? distance_xy(end, target) - 100 : distance_xy(before, target);
+    if (!found || result.end_distance > without) {
         if (!clear && last > 1) {
             m.route.pop_back(); // stop at the street instead of driving through a blocked exit
         }

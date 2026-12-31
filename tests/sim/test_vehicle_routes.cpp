@@ -325,6 +325,41 @@ TEST_CASE("simulation: a vehicle sent beside a street parks parallel to it") {
     CHECK(distance_xy(position_of(sim, car), {900, y, 0}) < 80);
 }
 
+TEST_CASE("simulation: a blocked parking place beside a street preserves the way along the streets") {
+    auto map = test::flat_map();
+    test::add_street(map, {{-1600, -800, 0}, {1500, -800, 0}, {1500, 800, 0}, {-1600, 800, 0}}, 150);
+    const ObjectId car{7};
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, car.value, {-1200, -800, 0}));
+    // Just off the upper street, near enough to park along it. A car stands where it would roll up.
+    const Vec3 target{-1200, 620, 0};
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, 8, {-960, 620, 0}));
+    SUBCASE("the place can be reached another way") {}
+    SUBCASE("the place is shut in") {
+        std::uint32_t id = 9;
+        for (float x = -1500; x <= -900; x += 100) {
+            for (const float y : {380.f, 760.f}) map.objects.push_back(placed(model::MapObjectKind::Vehicle, id++, {x, y, 0}));
+        }
+        for (const float y : {500.f, 620.f}) map.objects.push_back(placed(model::MapObjectKind::Vehicle, id++, {-1500, y, 0}));
+    }
+    Simulation sim(map, {});
+    sim.trace_path(car);
+    sim.submit(cmd::SetOwner{car, PlayerId{1}});
+    sim.submit(cmd::MoveTo{car, target});
+    sim.tick();
+    REQUIRE_FALSE(sim.traced_plans().empty());
+    std::string log;
+    for (const auto& line : sim.traced_plans().back().log) log += line + "\n";
+    CAPTURE(log);
+    const auto& route = sim.world().mover(car)->route;
+    REQUIRE(route.size() >= 4);
+    // Round the block by the streets, not across it from where the car stands.
+    CHECK(std::any_of(route.begin(), route.end(), [](const Waypoint& point) {
+        return point.position.x > 1400 && point.position.y > 700 && point.half_width > 0;
+    }));
+    // Never farther from the target than the street beside it, but for a queue on the street itself.
+    CHECK(distance_xy(route.back().position, target) < 700);
+}
+
 TEST_CASE("simulation: a vehicle stuck just short of its goal gives up there") {
     Simulation sim(SimSetup{});
     sim.submit(cmd::Spawn{ObjectKind::Vehicle, "car.e4p", "car", {0, 0, 0}, 0, kNoPlayer});

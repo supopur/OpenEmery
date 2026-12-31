@@ -2509,7 +2509,9 @@ fits, interpolating within a long edge. Shorter routes and trips without a road 
 at the vehicle. This retains the road around a block even when the destination is close across the
 block. A blocked approach to the first street is repaired locally by `clear_road`, rejoining the
 route beyond the obstruction. At most 60,000 poses for the final manoeuvre; if the target is not
-reached the vehicle drives as near as was found. Boats and ships do not do this. When a player
+reached the vehicle drives as near as was found, unless the street it leaves from gets at least as
+near: then it stops there. A place to park along the street gets its lane change only while the last
+piece up to it is free, so a blocked one is still approached from the street. Boats and ships do not do this. When a player
 vehicle stalls while steering or driving a manoeuvre, it takes a fresh obstacle snapshot and
 searches up to 20,000 poses, including reverse. The merge point is the first free place at least
 1,000 units or three vehicle lengths along the remaining route, or the end if closer. The solver

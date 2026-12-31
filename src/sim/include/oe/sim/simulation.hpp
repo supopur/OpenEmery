@@ -1636,7 +1636,6 @@ class Simulation {
     void finish_action(Mover& m, bool success);
     bool plan_move(Mover& m, Vec3 target);
     ParkingSlot parking_slot(const Mover& m, const Action& move) const;
-    bool park_along(Mover& m, Vec3 target) const; // vehicle_route.cpp
     // A person walking to a point where another person stands, or is already walking to, stands
     // beside them: the nearest free spot around the point. None when the point is free or there
     // is no room near it (docs/sim.md, "People: the nav grid").
@@ -1673,6 +1672,7 @@ class Simulation {
     };
     PlanView plan_view(const Mover& m) const;
     void detour(Mover& m, Vec3 target, PathPlan* plan, const PlanView& view) const;
+    bool park_along(Mover& m, Vec3 target, const PlanView& view) const; // vehicle_route.cpp
     // Where m.route (its first point the vehicle's place) joins the road: moved on to a point
     // ahead that it can drive to. True if it was moved.
     bool join_ahead(Mover& m, const PlanView& view) const;

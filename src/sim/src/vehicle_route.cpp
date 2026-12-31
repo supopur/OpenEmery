@@ -436,7 +436,7 @@ bool Simulation::search_open_vehicle(Mover& m, Vec3 from, Vec3 target, bool dire
             // piece along the street up to the target.
             if (!(m.parking.serial && distance_sq_xy(m.parking.point, target) < 1 &&
                   goal->distance <= roads_.edges()[goal->edge].half_width + m.params.width &&
-                  park_along(m, target))) {
+                  park_along(m, target, view))) {
                 m.route.back().ground = true;
                 m.route.back().half_width = 0;
             }
@@ -556,7 +556,7 @@ bool Simulation::search_open_vehicle(Mover& m, Vec3 from, Vec3 target, bool dire
 // The route ends on the street beside `target`: replaces its end by a lane change and a straight
 // piece parallel to the street, so the vehicle stands along it on arrival. False (route unchanged)
 // where the street is too short or bends too much for that, or something is in the way.
-bool Simulation::park_along(Mover& m, Vec3 target) const {
+bool Simulation::park_along(Mover& m, Vec3 target, const PlanView& view) const {
     auto& r = m.route;
     if (r.size() < 2 || r[r.size() - 2].half_width <= 0) return false;
     const Vec3 on = r.back().position;
@@ -597,6 +597,9 @@ bool Simulation::park_along(Mover& m, Vec3 target) const {
     const Vec3 along = target - dir * std::min(straight, back * 0.45f);
     const auto cls = m.params.mover_class;
     if (!vehicle_line_passable(cls, entry, along) || !vehicle_line_passable(cls, along, target)) return false;
+    // Something stands on the last piece: detour() plans the approach afresh, and for that it
+    // needs the street up to its end, not a lane change nobody will drive.
+    if (!sweep_free(m, along, target, view.standing, view.touched)) return false;
     r.resize(keep);
     if (before > 100) {
         road.position = middle - dir * std::min(200.0f, before - 50);
