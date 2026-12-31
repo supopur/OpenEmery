@@ -37,6 +37,7 @@ bool Simulation::apply_unit_changes(const CommandMessage& msg) {
                     Mover* v = world_.mover(c.vehicle); // after ensure_mover: it may move movers
                     if (v && !p.vehicle && v->passengers.size() < v->max_passengers) {
                         const std::uint32_t vs = world_.slot(c.vehicle);
+                        for (const auto& action : p.actions) leave_dive(p, action);
                         p.actions.clear();
                         v->passengers.push_back(p.id);
                         p.vehicle = c.vehicle;
@@ -64,6 +65,7 @@ bool Simulation::apply_unit_changes(const CommandMessage& msg) {
                     Mover* v = world_.mover(c.vehicle);
                     if (v && !p.vehicle && v->transports.size() < v->max_transports) {
                         const std::uint32_t vs = world_.slot(c.vehicle);
+                        for (const auto& action : p.actions) leave_dive(p, action);
                         p.actions.clear();
                         v->transports.push_back(p.id);
                         p.vehicle = c.vehicle;
@@ -155,6 +157,7 @@ bool Simulation::apply_unit_changes(const CommandMessage& msg) {
                 if (checks.system_only() && checks.check(c.object) && !c.prototype.empty()) {
                     ensure_prototype(c.prototype);
                     const std::uint32_t s = world_.slot(c.object);
+                    if (world_.prototype(s) != c.prototype) dive_placements_.erase(c.object);
                     world_.set_prototype(s, c.prototype);
                     world_.set_model(s, {});
                     adopt_prototype(c.object, c.prototype);
@@ -171,6 +174,7 @@ bool Simulation::apply_unit_changes(const CommandMessage& msg) {
                 }
             } else if constexpr (std::is_same_v<T, cmd::ChangeModel>) {
                 if (checks.system_only() && checks.check(c.object) && !c.model.empty()) {
+                    dive_placements_.erase(c.object);
                     world_.set_model(world_.slot(c.object), c.model);
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetUserData>) {

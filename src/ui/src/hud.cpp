@@ -1229,6 +1229,7 @@ HudEvents Hud::update(const HudInput& input, const HudData& data, float width, f
     if (hover_part == Part::Radar) { // a marker names itself; the last one is on top
         for (std::size_t i = markers_.size(); i-- > 0;) {
             if (!markers_[i].tooltip.empty() && marker_rect(i).contains(input.mouse_x, input.mouse_y)) {
+                if (input.right_pressed && !data.radar_disabled) out.launch_area = markers_[i].launch_area;
                 marker_tip_ = markers_[i].tooltip;
                 tooltip_ = &marker_tip_;
                 break;

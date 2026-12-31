@@ -97,6 +97,7 @@ bool Simulation::set_made_area_terrain(std::uint32_t index, const std::string& t
         }
     }
     area.terrain = terrain;
+    refresh_water_areas();
     return true;
 }
 

@@ -469,3 +469,71 @@ TEST_CASE("ground flood: measures the way round a wall and does not get into a c
     CHECK(flood.distance({-900, 0, 0}) < 0);
     CHECK(flood.tried() > 0);
 }
+
+TEST_CASE("water navigation: exact polygon edges, strict heights and changed dive sites") {
+    auto map = test::flat_map();
+    model::TerrainTypes types;
+    auto& deep = types.types.emplace_back();
+    deep.name = "Deep Water";
+    deep.speed[static_cast<std::size_t>(MoverClass::Boat)] = 1;
+    auto& dive = types.types.emplace_back();
+    dive.name = "Diver";
+    dive.speed[static_cast<std::size_t>(MoverClass::Diver)] = 1;
+    auto& site = map.entities.emplace_back();
+    site.kind = model::MapEntityKind::VirtualObject;
+    site.reference = "Deep Water";
+    site.bounds = Aabb{{-105, -100, -10}, {105, 100, 20}};
+    site.area.emplace().points = {{-105, -100, -10}, {105, -100, -10}, {105, 100, -10}, {-105, 100, -10}};
+    SimSetup setup;
+    setup.terrain_types = &types;
+    Simulation sim(map, setup);
+    CHECK(sim.water_at({104, 0, 0}, false));
+    CHECK_FALSE(sim.water_at({106, 0, 0}));
+    CHECK_FALSE(sim.water_at({104, 0, -10}, false));
+    CHECK_FALSE(sim.water_at({104, 0, 20}, false));
+    CHECK(sim.water_at({104, 0, 20}, true));
+    CHECK_FALSE(sim.exists_dive_area());
+    sim.execute(cmd::SetAreaTerrain{0, "Diver"});
+    CHECK(sim.exists_dive_area());
+    CHECK(sim.is_submergible({104, 0, 0}));
+    CHECK_FALSE(sim.is_submergible({106, 0, 0}));
+    sim.execute(cmd::SetAreaTerrain{0, "Deep Water"});
+    CHECK_FALSE(sim.exists_dive_area());
+}
+
+TEST_CASE("water navigation: boats ride the sloping mesh under a bridge and follow a drifting target") {
+    auto map = test::flat_map();
+    test::set_area(map, 0, 96, 255, 159, 253);
+    auto& river = map.entities.emplace_back();
+    river.kind = model::MapEntityKind::Liquid;
+    river.name = "river";
+    river.area.emplace().points = {{-2000, -512, 100}, {2000, -512, 300},
+                                   {2000, 512, 300}, {-2000, 512, 100}};
+    test::add_street(map, {{0, -1300, 500}, {0, 1300, 500}}, 120, "bridge");
+    map.environment.current_direction = {1, 0, 0};
+    map.environment.current_min = 0.4f;
+    map.environment.current_max = 1.2f;
+    SimSetup setup;
+    setup.units["vessel"].mover_class = MoverClass::Boat;
+    Simulation sim(map, setup);
+    REQUIRE(sim.grid().passable(MoverClass::Boat, 0, 0));
+    CHECK(sim.grid().passable(MoverClass::Car, 0, 0));
+    CHECK(sim.water_at({0, 0, 200}));
+    CHECK_FALSE(sim.water_at({0, 0, 500}));
+    CHECK(sim.water_speed_factor({-1, 1, 0}) == doctest::Approx(0.7f));
+    const auto id = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "vessel", "", {-1000, 0, 150}, 0, kNoPlayer});
+    const auto swimmer = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "", {600, 0, 230}, 0, kNoPlayer});
+    sim.execute(cmd::MoveTo{id, {600, 0, 230}, ActionInsert::NewList, false, 0, swimmer});
+    const auto position = [&] { return sim.world().position(sim.world().slot(id)); };
+    for (int i = 0; i < 250; ++i) {
+        if (i == 20) sim.execute(cmd::SetPosition{swimmer, {1300, 0, 265}});
+        sim.tick();
+        CHECK(position().z == doctest::Approx(200 + 0.05f * position().x).epsilon(0.0001));
+    }
+    CHECK(position().x == doctest::Approx(1300));
+    sim.execute(cmd::SetLiquidActive{"river", false});
+    CHECK_FALSE(sim.water_height(0, 0));
+    CHECK_FALSE(sim.grid().passable(MoverClass::Boat, 0, 0));
+}

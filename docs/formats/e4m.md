@@ -264,7 +264,7 @@ Unless noted, each counted list begins with `u32 count`, and each actor entry be
 | 8 | `0x4000` SpawnPoint | 338 | actor header + `24B` + `u32 0x103` + `u32 kind` + `f32 interval` + `f32 limit` + `u8 1` + `u8 active` + `lstr16 path` + `lstr16` + `3f position` + `f32 100` + `u32 n_sp` + `n_sp×(lstr16 proto + f32 weight)` + `f32 speed` + `u32` | **confirmed** (layout) |
 | 9 | Time / EntryPoints | 32 maps | No `actor_hdr`: `12B` (time h,m,s) + `u32 n_ep` + `n_ep×44B` + `23B` + `lstr8 timegradient` (e.g. `"Textures/Timegradients/timegradient_satur.tga"`) | **confirmed** |
 | 10 | `0x8000` DetailPolygon | 1,564 | `28B` + `poly` + `20B` + `lstr8 tex` + `5B` + `u32 n` + `n×108B`: `n` unindexed triangles of 3 vertices of 36 bytes: `3f` position, `u32` color, `2f` uv, `3f` normal (see below) | **confirmed** |
-| 11 | `0x10000` WaitingPoint | 382 | `77B`: bbox `6f`, `u32 0x104`, direction `3f`, centre `3f`, radius `f32`, then bytes and floats, ending with the radius again (**likely**, see below) | **confirmed** |
+| 11 | `0x10000` WaitingPoint | 382 | `77B`: bbox `6f`, `u32 0x104`, direction `3f`, centre `3f`, radius `f32`, then bytes and floats, ending with a second, independent float (see below) | **confirmed** |
 | 12 | `0x20000` Sound | 323 | `28B` + `poly` + `lstr16 wav` (e.g. `"Wind01.wav"`) | **confirmed** |
 | 13 | Cameras & reply groups | 32 maps | No `actor_hdr`: `24B` start cam + `u32 n_cam×(lstr8 + 24B)` (the 24 bytes of a start or named camera are `3f` eye, `f32` yaw, `f32` pitch, `f32` roll: see "Named cameras") + `u32 n_grp×(lstr8 + u32 n_mem×lstr16)` + `lstr8 preset` | **confirmed** |
 | 14 | `0x40000` Bridge install point (`m08,m13,m14`) | 3 | Before `actor_hdr`: `u32 sub_ver (0x102)` + `actor_hdr` + `118B` (see below) | **confirmed** |
@@ -273,7 +273,7 @@ Unless noted, each counted list begins with `u32 count`, and each actor entry be
 | 17 | `0x100000` Decal | 8,908 | `24B` bbox + `u32 dver (0x102)` + `lstr16 dds` + `24B` + `u32 nv, u32 ni, u32 nt` + `nv×32B` (`3f pos, 2f uv, 3f normal`) + `ni×u16` + `24B` bbox. `ni = 3 × nt`, a triangle list (**confirmed**, all decals). Vertices and the final bbox are offsets from the position in the `24B` placement block before the counts (see "Decals" below) | **confirmed** |
 | 18 | Env Config & 256×256 Grid | 32 maps | `125B` (mission incident weights + fog/light floats) + `65,536B` (`256×256` `u8` area grid: outside / land / water, see below) | **confirmed** |
 | 19 | Post-grid Extras (`m03,m04`) | 2 | `u32 n_extra` + `n_extra×(lstr8 + u8 flag + (8B if 0 else 76B))` (`n_extra=1` in `m03, m04`, `0` elsewhere) | **confirmed** |
-| 20 | Freeplay Bounds & Regions | 32 maps | `20B` (`5 × f32`); if `v2 >= 0x123`: `24B` (`3f` pos + `f32` `1200.0` + `u32, u32`) + `u32 n_reg` + `n_reg×(lstr8 name + 3f pos + u32 id)`; finally the trailer below (16 bytes without conditions) | **confirmed** |
+| 20 | Direction, two factors and regions | 32 maps | `20B` (`5 × f32`); if `v2 >= 0x123`: `24B` (`3f` pos + `f32` `1200.0` + `u32, u32`) + `u32 n_reg` + `n_reg×(lstr8 name + 3f pos + u32 id)`; finally the trailer below (16 bytes without conditions) | **confirmed** |
 
 The final five bytes of section 16 were zero in the initial corpus. Emergency3 MOD
 1.0.5 free play has a length of 18, an ASCII identifier and a NUL in that position.
@@ -320,19 +320,34 @@ the rest are `0xE0..0xFF`.
 Studied on all 141 liquids of the three corpora; drawn by `oe-viewer` (decision
 D-030).
 
-- **Polygon**: the area of the water. Its points carry their own heights: most
-  liquids are flat, but streams slope (KH `BACHC` falls from `−806` to `−1102`
-  along its length) (**confirmed**). The surface is the polygon itself,
-  triangulated; the original also moves its vertices (below).
+- **Points** describe a closed outline or an open river centreline. They
+  carry their own heights. Most liquids are flat, but streams slope.
+  KH and Fuchsburg `BACHC` reach about −806 at the high end and −1102 at
+  the low end.
 - **Head** `28B`: the world bbox, then `u32 0x105` in all 141 (**confirmed**).
   The polygon's 27-byte tail always has color `ffffff` (**confirmed**).
 - **Reference** (`lstr8`): the name of an `EFFECT` in `Data/shader.vsf`:
   `Liquid0..8`, `River0`, `River2`, `River4` (**confirmed**: every name found
   there; no mod ships its own `shader.vsf` or liquid textures).
-- **`12B`** after the polygon: three values; `(150.0, 50.0, 0|1)` is the most common;
-  KH `Fluss` has `(550, 50, 0)`, base freeplay's `River2` `(1050, 1.0, 1)`
-  (**unknown**). Not the depth: KH `Fluss` lies 209 units above the lowest
-  terrain under it, `PoolHotel` 119, yet both other values are 150 and 550.
+- **12 bytes** after the polygon hold two floats and a u32. In all 109 base
+  game liquids the last word agrees with the polygon flag. The 95 closed
+  outlines have polygon flag 1 and last word 0. The 14 open lines have
+  polygon flag 0 and last word 1. Two points suffice for an open line.
+  The closed records preserve these bytes for round trips.
+- For **every open line** in the base game, the sum of the two floats gives
+  the padding on each of the four XY sides of the actor's bounding box
+  relative to the centreline extrema, within 0.001 map units. OpenEmery
+  uses that sum for the distance from the centreline to either outer bank.
+  This reproduces the extent implied by the bounds. The contributions of
+  the individual terms and the original joins and end caps remain unverified.
+  OpenEmery averages neighbouring segment normals at a bend and ends the
+  surface at the first and last cross sections. Each section includes the
+  authored point so the middle of the stream follows its slope.
+- Fuchsburg and KH `Fluss` are closed, with values (550, 50, 0).
+  Their `BACHC` is open (150, 50, 1). The base freeplay river is open
+  (1050, 1, 1). Mission 14's `fluss1` is open (1157.584, 50, 1). The
+  falling carriage and splash effects lie outside the polygon formed by
+  closing its centreline, over the river surface at −142.905.
 - **`6B`** at the end: `u8 1`, `u32` (100, 200, 180, 10, …), `u8 0|1` (**unknown**).
 
 What the shader library says about liquids (read from `shader.vsf`, described in
@@ -624,12 +639,21 @@ for byte. After the actor header:
 | `u32` | 0 | | **unknown** |
 
 **WaitingPoints (`0x10000`, 77 bytes).** bbox `6f`, `u32 0x104`, a direction `3f`, the
-centre `3f`, a radius `f32`, then bytes and floats (0.4/0.7/1.0, 5.0, 3.0), ending with
-the radius again. KH names them `LandingPoint` (helicopters); base has
+centre `3f`, a radius `f32`, then bytes and floats (0.4/0.7/1.0, 5.0, 3.0).
+KH names them `LandingPoint` (helicopters). The base game has
 `traffic_person` waiting points (**likely**: places where traffic or pedestrians wait).
 The byte at offset 57 of the 77 bytes is the type (**likely**, base and KH maps): 0 civil wait,
-6 landing stage of the boat trailer (`tfmb1`, `LandingStage1`), 7 of the fire boat (`fmb1`,
-`LandingPoint1`). `model::MapWaitingPoint` is a read-only view of direction, centre, radius and type.
+6 landing stage of the boat trailer (`tfmb1`, `LandingStage1`), 7 of the rescue boat (`fmb1`,
+`LandingPoint1`). The typed view reads offset 56 as the initial enabled byte
+for types 6 and 7.
+
+**Two radii.** On types 6 and 7 the model reads the little-endian floats at offsets
+52 and 73 as vehicle radius and click radius respectively. These roles are inferred
+from the two ranges used by the stage queries. They differ on all 26 type 6 and 7
+records across 25 base maps and all six on FUBMP freeplay. The last can be larger
+or smaller. At Fuchsburg LandingPoint1 the pair is 355.891 and 373.039. Both ranges
+include height. The [boat ramp](../boat-launch.md) offsets use the first radius.
+
 Bridge installation sites are the volume records above. They name no deck model: the original
 executable holds `mod:Prototypes/Vehicles/TEC/fgrb_ponton_super.e4p` as a fixed string
 (**likely** the only source), which OpenEmery keeps in its compat rules (`bridge_segment`,
@@ -649,6 +673,27 @@ Row 0 lies at **−Y** (the heightmap's row 0 is at +Y): with this order 11 KH v
 and persons stand on water (boats, wrecks, people on bridges), with the other order
 102 (**likely**). Rivers and lakes are also drawn as virtual objects with the terrain
 type `Deep Water` (KH: 12,000 cells of 64 units), which the grid does not show.
+
+### Possible water current settings
+
+Section 20 starts with **five little-endian floats** following the counted post-grid extras.
+In [the survey reader](../../tools/e4m_survey.py), inspect the 20 bytes immediately before
+the version-dependent region header. Across 25 base maps and both installed Fuchsburg maps
+the first three values form a horizontal unit vector to rounding precision. The last two
+are 1 and 1 on 23 base maps. The [editor manual](../legacy/editor-manual.md) describes
+minimum and maximum water current settings. This interpretation is **likely**. Confirm by
+editing the current alone in a copy and comparing the resulting fields.
+
+| Map | Direction XYZ | Factors |
+|---|---|---|
+| m08 | 0.98676, −0.16218, 0 | 0.2, 1 |
+| m14 | −0.85050, −0.52597, 0 | 0.6, 1.4 |
+| FUBMP freeplay and multiplayer | 1, 0, 0 | 0.4, 1 |
+
+The codec reads and writes these as `MapEnvironment::current_direction`,
+`current_min` and `current_max`. A native file imported before these fields
+were decoded can still export the opaque `freeplay_bounds` block if it has no
+direction. See [boat navigation](../boat-navigation.md) for movement checks.
 
 ## Implementation
 

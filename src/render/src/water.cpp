@@ -1,6 +1,9 @@
 #include "oe/render/water.hpp"
 
 #include "oe/render/math.hpp"
+#include "oe/model/liquid.hpp"
+
+#include <utility>
 
 #include <algorithm>
 #include <cmath>
@@ -17,198 +20,20 @@ const char* to_string(WaterQuality quality) {
     return "?";
 }
 
-namespace {
-
-// Twice the signed area of triangle (a, b, c) in XY; positive if counter-clockwise.
-double cross2(const Vec3& a, const Vec3& b, const Vec3& c) {
-    return (static_cast<double>(b.x) - a.x) * (static_cast<double>(c.y) - a.y) -
-           (static_cast<double>(b.y) - a.y) * (static_cast<double>(c.x) - a.x);
-}
-
-bool inside_triangle(const Vec3& p, const Vec3& a, const Vec3& b, const Vec3& c) {
-    // Counter-clockwise triangle: inside or on an edge if left of (or on) all three edges.
-    return cross2(a, b, p) >= 0 && cross2(b, c, p) >= 0 && cross2(c, a, p) >= 0;
-}
-
-// Whether two edges of the closed outline cross each other (touching does not count).
-bool crosses_itself(std::span<const Vec3> points) {
-    const std::size_t n = points.size();
-    for (std::size_t i = 0; i < n; ++i) {
-        const Vec3 &a = points[i], &b = points[(i + 1) % n];
-        for (std::size_t j = i + 2; j < n; ++j) {
-            const Vec3 &c = points[j], &d = points[(j + 1) % n];
-            if (cross2(a, b, c) * cross2(a, b, d) < 0 && cross2(c, d, a) * cross2(c, d, b) < 0) {
-                return true;
-            }
-        }
-    }
-    return false;
-}
-
-// Fills an outline that crosses itself (even-odd rule), which ear clipping cannot: it is cut
-// into horizontal bands at every corner and crossing, and each band's inside is made of
-// trapezoids. Heights follow the edges.
-void fill_bands(std::span<const Vec3> points, RenderMesh& mesh) {
-    const std::size_t n = points.size();
-    std::vector<double> ys;
-    for (std::size_t i = 0; i < n; ++i) {
-        const Vec3 &a = points[i], &b = points[(i + 1) % n];
-        ys.push_back(a.y);
-        for (std::size_t j = i + 2; j < n; ++j) {
-            const Vec3 &c = points[j], &d = points[(j + 1) % n];
-            const double sc = cross2(a, b, c), sd = cross2(a, b, d);
-            if (sc * sd < 0 && cross2(c, d, a) * cross2(c, d, b) < 0) {
-                ys.push_back(c.y + (static_cast<double>(d.y) - c.y) * (sc / (sc - sd)));
-            }
-        }
-    }
-    std::sort(ys.begin(), ys.end());
-    ys.erase(std::unique(ys.begin(), ys.end()), ys.end());
-
-    struct Side {
-        double mid;
-        Vec3 low, high; // where the edge meets the band's bottom and top
-    };
-    std::vector<Side> sides;
-    auto triangle = [&](const Vec3& a, const Vec3& b, const Vec3& c) {
-        if (cross2(a, b, c) <= 0) {
-            return; // the two sides meet in this corner
-        }
-        for (const Vec3& p : {a, b, c}) {
-            Vertex v;
-            v.position = p;
-            v.normal = {0, 0, 1};
-            mesh.indices.push_back(static_cast<std::uint32_t>(mesh.vertices.size()));
-            mesh.vertices.push_back(v);
-        }
-    };
-    for (std::size_t band = 0; band + 1 < ys.size(); ++band) {
-        const double y0 = ys[band], y1 = ys[band + 1], ym = (y0 + y1) / 2;
-        sides.clear();
-        for (std::size_t i = 0; i < n; ++i) {
-            const Vec3 &a = points[i], &b = points[(i + 1) % n];
-            if ((a.y < ym) == (b.y < ym)) {
-                continue;
-            }
-            auto at = [&](double y) {
-                const double t = std::clamp((y - a.y) / (static_cast<double>(b.y) - a.y), 0.0, 1.0);
-                return Vec3{static_cast<float>(a.x + (static_cast<double>(b.x) - a.x) * t), static_cast<float>(y),
-                            static_cast<float>(a.z + (static_cast<double>(b.z) - a.z) * t)};
-            };
-            sides.push_back({at(ym).x, at(y0), at(y1)});
-        }
-        std::sort(sides.begin(), sides.end(), [](const Side& a, const Side& b) { return a.mid < b.mid; });
-        for (std::size_t i = 0; i + 1 < sides.size(); i += 2) {
-            const Side &left = sides[i], &right = sides[i + 1];
-            triangle(left.low, right.low, right.high);
-            triangle(left.low, right.high, left.high);
-        }
-    }
-}
-
-} // namespace
-
 std::vector<std::uint32_t> triangulate_polygon(std::span<const Vec3> points) {
-    std::vector<std::uint32_t> out;
-    // Distinct consecutive points (the last may repeat the first).
-    std::vector<std::uint32_t> ring;
-    ring.reserve(points.size());
-    for (std::uint32_t i = 0; i < points.size(); ++i) {
-        const Vec3& p = points[i];
-        if (!std::isfinite(p.x) || !std::isfinite(p.y)) {
-            continue;
-        }
-        if (!ring.empty() && points[ring.back()].x == p.x && points[ring.back()].y == p.y) {
-            continue;
-        }
-        ring.push_back(i);
-    }
-    while (ring.size() > 1 && points[ring.front()].x == points[ring.back()].x &&
-           points[ring.front()].y == points[ring.back()].y) {
-        ring.pop_back();
-    }
-    if (ring.size() < 3) {
-        return out;
-    }
-    double area = 0;
-    for (std::size_t i = 0; i < ring.size(); ++i) {
-        const Vec3& a = points[ring[i]];
-        const Vec3& b = points[ring[(i + 1) % ring.size()]];
-        area += static_cast<double>(a.x) * b.y - static_cast<double>(b.x) * a.y;
-    }
-    if (area == 0) {
-        return out;
-    }
-    if (area < 0) {
-        std::reverse(ring.begin(), ring.end()); // counter-clockwise from here on
-    }
-    out.reserve((ring.size() - 2) * 3);
-    // Ear clipping: a convex corner whose triangle holds no other corner is cut off.
-    std::size_t misses = 0;
-    std::size_t i = 0;
-    while (ring.size() > 3 && misses < ring.size()) {
-        const std::size_t n = ring.size();
-        const std::size_t ia = (i + n - 1) % n, ib = i % n, ic = (i + 1) % n;
-        const Vec3& a = points[ring[ia]];
-        const Vec3& b = points[ring[ib]];
-        const Vec3& c = points[ring[ic]];
-        const double turn = cross2(a, b, c);
-        bool ear = turn > 0;
-        for (std::size_t k = 0; ear && k < n; ++k) {
-            if (k == ia || k == ib || k == ic) {
-                continue;
-            }
-            const Vec3& p = points[ring[k]];
-            if ((p.x == a.x && p.y == a.y) || (p.x == b.x && p.y == b.y) || (p.x == c.x && p.y == c.y)) {
-                continue;
-            }
-            ear = !inside_triangle(p, a, b, c);
-        }
-        if (ear || turn == 0) {
-            // A collinear corner is dropped without a triangle.
-            if (turn != 0) {
-                out.insert(out.end(), {ring[ia], ring[ib], ring[ic]});
-            }
-            ring.erase(ring.begin() + static_cast<std::ptrdiff_t>(ib));
-            misses = 0;
-            i = ib == 0 ? 0 : ib - 1;
-        } else {
-            ++misses;
-            ++i;
-        }
-    }
-    if (ring.size() == 3 && cross2(points[ring[0]], points[ring[1]], points[ring[2]]) > 0) {
-        out.insert(out.end(), {ring[0], ring[1], ring[2]});
-    }
-    return out;
+    return model::triangulate_polygon(points);
 }
 
-RenderMesh build_water_mesh(std::span<const Vec3> points, float texture_size) {
+static RenderMesh mesh_from_surface(model::WaterSurface surface, float texture_size) {
     RenderMesh mesh;
     mesh.materials.resize(1);
-    std::vector<Vec3> outline;
-    outline.reserve(points.size());
-    for (const Vec3& p : points) {
-        if (std::isfinite(p.x) && std::isfinite(p.y)) {
-            outline.push_back(p);
-        }
-    }
-    if (crosses_itself(outline)) {
-        // Some rivers of the base game do (campaign "river1").
-        fill_bands(outline, mesh);
-    } else {
-        // Only the points the triangles use, renumbered.
-        std::vector<std::uint32_t> remap(outline.size(), 0xffffffffu);
-        for (const std::uint32_t i : triangulate_polygon(outline)) {
-            if (remap[i] == 0xffffffffu) {
-                remap[i] = static_cast<std::uint32_t>(mesh.vertices.size());
-                Vertex v;
-                v.position = outline[i];
-                v.normal = {0, 0, 1};
-                mesh.vertices.push_back(v);
-            }
-            mesh.indices.push_back(remap[i]);
-        }
+    mesh.indices = std::move(surface.indices);
+    mesh.vertices.reserve(surface.vertices.size());
+    for (const auto& p : surface.vertices) {
+        Vertex v;
+        v.position = p;
+        v.normal = {0, 0, 1};
+        mesh.vertices.push_back(v);
     }
     if (mesh.indices.empty()) {
         return mesh;
@@ -220,6 +45,14 @@ RenderMesh build_water_mesh(std::span<const Vec3> points, float texture_size) {
     mesh.submeshes.push_back({0, static_cast<std::uint32_t>(mesh.indices.size()), 0});
     mesh.bounds = compute_bounds(mesh.vertices);
     return mesh;
+}
+
+RenderMesh build_water_mesh(std::span<const Vec3> points, float texture_size) {
+    return mesh_from_surface(model::water_surface(points), texture_size);
+}
+
+RenderMesh build_water_mesh(const model::MapEntity& liquid, float texture_size) {
+    return mesh_from_surface(model::liquid_surface(liquid), texture_size);
 }
 
 model::Image build_wave_normal_map(std::uint32_t size, std::uint32_t seed) {

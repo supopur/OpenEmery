@@ -1843,9 +1843,9 @@ void LegacyScriptHost::bind_simulation(sim::Simulation* sim, bool continuing)
     impl_->current_command.clear();
     detail::set_bridge_simulation(sim, continuing);
     if (sim != nullptr) {
-        sim->set_command_handler([](const sim::Simulation::ScriptCommandCall& call) {
-            detail::execute_queued_command(call);
-        });
+        sim->set_command_handler(
+            [](const sim::Simulation::ScriptCommandCall& call) { detail::execute_queued_command(call); },
+            [this](std::string_view name) { return find_command(name) != nullptr; });
         sim->set_timer_handler(
             [](const sim::Simulation::TimerCall& call) { detail::run_timer_callback(call); });
         sim->set_custom_action_handler([](const sim::Simulation::CustomActionCall& call) {

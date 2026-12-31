@@ -179,7 +179,7 @@ std::string_view action_class_name(const Action& action) {
         static constexpr const char* kNames[kLadderOpCount] = {
             "EActionBasketUp", "EActionBasketDown", "EActionEnterBasket", "EActionStopUseCannon",
             "EActionWaterOn",  "EActionWaterOff",   "EActionInstall",     "EActionDeinstall",
-            "EActionMoveBucket"};
+            "EActionMoveBucket", "EActionUseCannon"};
         return action.mode < kLadderOpCount ? kNames[action.mode] : "";
     }
     case T::Move: return "EActionMove";
@@ -226,7 +226,9 @@ std::string_view action_class_name(const Action& action) {
     case T::UseEquipment: return "EActionUseEquipment";
     case T::CheckFreeConnector: return "EActionCheckFreeConnector";
     case T::MoveWithHose: return "EActionMoveWithHose";
-    case T::Cool: return "EActionCool";
+    case T::Cool:
+        return !action.plain_order && static_cast<ExtinguishMode>(action.mode) == ExtinguishMode::Cannon
+                   ? "EActionCannonExtinguish" : "EActionCool";
     case T::TurnBase: return "EActionTurnBase";
     case T::Heal: return "EActionTreatPerson"; // as BFERF and KH test it
     case T::Lift: return "EActionLiftPerson";
@@ -253,7 +255,7 @@ std::string_view action_class_name(const Action& action) {
     case T::WaterAir: {
         static constexpr const char* kWater[kWaterAirKindCount] = {
             "EActionDive", "EActionEmptyBoat", "EActionLiftWithRope", "EActionLetDownEngineer",
-            "EActionHeliFollow"};
+            "EActionHeliFollow", "EActionCrossBridge"};
         return action.mode < kWaterAirKindCount ? kWater[action.mode] : "";
     }
     }
@@ -296,12 +298,18 @@ void Simulation::continue_mission_from(Simulation& previous) {
     continue_economy_from(previous);
 }
 
+bool Simulation::has_liquid(std::string_view name) const {
+    return std::any_of(liquid_names_.begin(), liquid_names_.end(),
+                       [&](const auto& liquid) { return same_ci(liquid.second, name); });
+}
+
 bool Simulation::apply_mission(const CommandMessage& msg) {
     using MissionCommands = CommandSet<
         cmd::AddMissionObjective, cmd::RemoveMissionObjective, cmd::RemoveAllMissionObjectives,
         cmd::SetMissionObjectiveState, cmd::StartMissionTimer, cmd::StopMissionTimer,
         cmd::SetMissionTimerPaused, cmd::StartMissionCountdown, cmd::StopMissionCountdown,
-        cmd::SetMissionCountdownColor, cmd::IncMissionCounter, cmd::SetMissionCounter, cmd::SetWaitingPointActive, cmd::SetTriggerActive,
+        cmd::SetMissionCountdownColor, cmd::IncMissionCounter, cmd::SetMissionCounter, cmd::SetWaitingPointActive,
+        cmd::SetLiquidActive, cmd::SetTriggerActive,
         cmd::SetMissionCommentPlaying, cmd::SetMissionActive, cmd::ResetMissionCounters,
         cmd::PauseMissionCountdown, cmd::ModifyMissionTimer, cmd::SetMissionCutscene,
         cmd::SetMissionBlackBars, cmd::EndMission, cmd::SetMissionUpdateOnPause, cmd::AnnounceSquadArrival,
@@ -407,6 +415,17 @@ bool Simulation::apply_mission(const CommandMessage& msg) {
         mission_.counter_offsets.clear();
         mission_.injuries = {};
         mission_.deaths = {};
+    } else if (const auto* liquid = msg.command.get_if<cmd::SetLiquidActive>()) {
+        bool changed = false;
+        for (const auto& [index, name] : liquid_names_) {
+            if (!same_ci(name, liquid->name)) continue;
+            if (liquid->active) changed |= inactive_liquids_.erase(index) != 0;
+            else changed |= inactive_liquids_.insert(index).second;
+        }
+        if (changed) {
+            wait_for_routes();
+            refresh_water_clearance();
+        }
     } else if (const auto* point = msg.command.get_if<cmd::SetWaitingPointActive>()) {
         for (auto& stage : landing_stages_) {
             if (same_ci(stage.name, point->name)) stage.active = point->active;
@@ -1069,13 +1088,10 @@ MissionCall Simulation::action_call(MissionCall::Kind kind, const Mover& m, cons
     if (a.type == Action::Type::WaterAir && static_cast<WaterAirKind>(a.mode) == WaterAirKind::Dive) {
         // The script compares slot 2 with the dive area's actor ID. A smaller
         // Diver polygon can overlap a much larger body of Deep Water.
-        call.params[2] = 0;
-        for (std::size_t i = 0; i < virtual_areas_.size(); ++i) {
-            if (same_ci(virtual_areas_[i].terrain, "Diver") && is_in_virtual_object(i, world_.position(m.slot))) {
-                call.params[2] = static_cast<std::int32_t>(i + 1);
-                break;
-            }
-        }
+        call.params[0] = a.other ? static_cast<std::int32_t>(a.other.value) : -1;
+        call.params[1] = a.subject ? static_cast<std::int32_t>(a.subject.value) : -1;
+        const auto site = dive_site(world_.position(m.slot));
+        call.params[2] = site ? static_cast<std::int32_t>(*site + 1) : -1;
     }
     return call;
 }

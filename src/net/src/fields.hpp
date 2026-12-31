@@ -447,7 +447,8 @@ template <class A> void fields(A& a, sim::NumberedEvent& n) {
     a(n.seq, n.event);
 }
 template <class A> void fields(A& a, sim::AgentJet& j) {
-    a(j.source, j.nozzle, j.target, j.agent, j.mode, j.flow, j.hits_fire, j.cone_degrees, j.extinguisher);
+    a(j.source, j.nozzle, j.target, j.agent, j.mode, j.flow, j.hits_fire, j.cone_degrees, j.extinguisher,
+      j.start_width, j.end_width);
 }
 template <class A> void fields(A& a, sim::FireStats& s) {
     a(s.ms, s.spread_ms, s.objects_ms, s.fires, s.active, s.burning, s.spread_pairs);

@@ -83,7 +83,7 @@ bool Simulation::apply_fire_orders(const CommandMessage& msg) {
                 }
             } else if constexpr (std::is_same_v<T, cmd::ExtinguishAction>) {
                 if (checks.check_mover(c.object)) {
-                    Action a = make_action(Action::Type::Extinguish);
+                    Action a = make_action(c.cool_target ? Action::Type::Cool : Action::Type::Extinguish);
                     a.other = c.target;
                     a.fire = c.fire;
                     a.target = c.point;

@@ -383,7 +383,7 @@ model::SceneDef tend(model::SceneOn on) {
 } // namespace
 
 TEST_CASE("sim scene: two work on a patient, an object or a house") {
-    for (const auto [on, kind] : {std::pair{model::SceneOn::Person, ObjectKind::Person},
+    for (const auto& [on, kind] : {std::pair{model::SceneOn::Person, ObjectKind::Person},
                                   std::pair{model::SceneOn::Object, ObjectKind::Object},
                                   std::pair{model::SceneOn::House, ObjectKind::House}}) {
         CAPTURE(static_cast<int>(on));

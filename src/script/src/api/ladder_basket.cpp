@@ -33,6 +33,10 @@ void push(const Actor& self, sim::LadderOp op, ActionInsertMode mode, sim::Objec
     if (!id) {
         return;
     }
+    if (op == sim::LadderOp::WaterOn || op == sim::LadderOp::WaterOff) {
+        const auto* s = bridge::simulation();
+        if (!s || !s->world().exists(id) || s->vehicle_type(id) != VT_POLICE_WAW) return;
+    }
     sim::cmd::PushLadder c;
     c.object = id;
     c.op = op;
@@ -48,7 +52,34 @@ sim::ObjectId target_id(Actor* t) {
     return bridge::valid_ptr(t) ? bridge::as_object(*t) : sim::kNoObject;
 }
 
+bool has_monitor(const Vehicle& v) {
+    const auto* s = bridge::simulation();
+    const auto id = bridge::as_object(v);
+    if (!s || !id || !s->world().exists(id)) return false;
+    const auto type = s->vehicle_type(id);
+    return type == model::vehicle_type::kTlf || type == model::vehicle_type::kFlb ||
+           type == model::vehicle_type::kLpf;
+}
+
 } // namespace
+
+void Vehicle::SetWaterStreamStartWidth(float width) {
+    if (has_monitor(*this))
+        bridge::execute(sim::cmd::SetWaterAir{bridge::as_object(*this), sim::WaterAirValue::StreamStartWidth, width});
+}
+
+void Vehicle::SetWaterStreamEndWidth(float width) {
+    if (has_monitor(*this))
+        bridge::execute(sim::cmd::SetWaterAir{bridge::as_object(*this), sim::WaterAirValue::StreamEndWidth, width});
+}
+
+float Vehicle::GetWaterStreamStartWidth() const {
+    return has_monitor(*this) ? bridge::simulation()->world().water_air(bridge::as_object(*this)).stream_start_width : -1;
+}
+
+float Vehicle::GetWaterStreamEndWidth() const {
+    return has_monitor(*this) ? bridge::simulation()->world().water_air(bridge::as_object(*this)).stream_end_width : -1;
+}
 
 // --- GameObject --------------------------------------------------------------
 
@@ -66,6 +97,10 @@ void GameObject::PushActionEnterBasket(ActionInsertMode mode, Actor* vehicle) {
     if (const sim::ObjectId v = target_id(vehicle)) {
         push(*this, sim::LadderOp::EnterBasket, mode, v);
     }
+}
+
+void GameObject::PushActionUseCannon(ActionInsertMode mode) {
+    push(*this, sim::LadderOp::UseCannon, mode);
 }
 
 void GameObject::PushActionStopUseCannon(ActionInsertMode mode) {

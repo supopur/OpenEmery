@@ -24,6 +24,7 @@ add_library(oe_render
   src/range_allocator.cpp
   src/texture_streaming.cpp
   src/water.cpp
+  src/water_ripples.cpp
   src/overlays.cpp
   src/fire.cpp
   src/combat.cpp

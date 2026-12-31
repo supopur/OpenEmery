@@ -489,3 +489,38 @@ int ClearAll()
     CHECK((sim.world().flags(sim.world().slot(crate)) & kHidden) == 0);
     host.set_simulation(nullptr);
 }
+
+TEST_CASE("script: clearing a wreck occupant's hidden flag preserves a delayed reveal") {
+    Simulation sim(setup());
+    const auto person = spawn(sim, ObjectKind::Person, "patient", "swimmer", {});
+    vfs::Vfs empty;
+    auto host = LegacyScriptHost::create(empty);
+    REQUIRE(host);
+    (*host)->set_simulation(&sim);
+    const auto script = (*host)->load_source("Scripts/Game/Command/delayed_reveal.script", R"(
+int Prepare()
+{
+    Person p(Game::GetGameObjects("swimmer").GetObject(0));
+    if (p.CanDive()) return -1;
+    p.AssignCommand("Dive");
+    if (!p.CanDive()) return -2;
+    p.SetFlag(OF_HIDDEN);
+    if (!p.IsHidden()) return -3;
+    p.Hide();
+    p.ClearFlag(OF_HIDDEN);
+    if (p.IsFlagSet(OF_HIDDEN) || !p.IsHidden()) return -4;
+    p.PushActionWait(ACTION_NEWLIST, 1.0f);
+    p.PushActionShowHide(ACTION_APPEND, false);
+    return 1;
+}
+)");
+    REQUIRE(script);
+    REQUIRE(call_int(**host, *script, "Prepare") == 1);
+    const auto hidden = [&] { return (sim.world().flags(sim.world().slot(person)) & kHidden) != 0; };
+    REQUIRE(hidden());
+    for (int tick = 0; tick < static_cast<int>(0.5f / sim.dt()); ++tick) sim.tick();
+    CHECK(hidden());
+    REQUIRE(run_until_idle(sim, person, 2));
+    CHECK_FALSE(hidden());
+    (*host)->set_simulation(nullptr);
+}

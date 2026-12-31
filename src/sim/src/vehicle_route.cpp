@@ -91,20 +91,33 @@ std::optional<Vec3> Simulation::free_stand_spot(const Mover& m, Vec3 target, std
     // nearest the walker, so people coming from one side fill that side first.
     const Vec3 from = world_.position(m.slot);
     const MoverClass cls = m.params.mover_class;
+    const bool jumping = !m.actions.empty() && m.actions.front().type == Action::Type::Order &&
+                         m.actions.front().mode == static_cast<std::uint8_t>(OrderKind::Jump);
+    const bool afloat = !m.house && (jumping || world_.find_command(m.slot, "Dive")) && water_at(target);
+    const auto site = afloat ? dive_site(target) : std::nullopt;
     for (int ring = 1; ring <= kRings; ++ring) {
         const int count = 6 * ring;
         const float radius = kPersonSpacing * static_cast<float>(ring);
+        if (jumping && radius > 200) break;
         const float turn = ring % 2 == 1 ? 0.5f : 0.0f; // odd rings half a step round: no spokes
         std::optional<Vec3> best;
         float best_d = 0;
         for (int k = 0; k < count; ++k) {
             const float angle = 2 * kPi * (static_cast<float>(k) + turn) / static_cast<float>(count);
             Vec3 spot{target.x + radius * std::cos(angle), target.y + radius * std::sin(angle), target.z};
-            if (!m.house) spot.z = ground_height_near(spot); // on the target's level
-            const bool passable = nav_mesh_.empty() ? grid_.empty() || grid_.passable(cls, spot.x, spot.y)
-                                                    : nav_mesh_.speed(cls, spot.x, spot.y, *nav_scratch_, spot.z) > 0;
-            if (!passable || !free(spot)) {
-                continue;
+            if (!free(spot)) continue;
+            if (afloat) {
+                // A second rescuer needs room on the same side of the bank and in the same site.
+                if (site && !is_in_virtual_object(*site, spot)) continue;
+                if (!grid_.passable(MoverClass::Boat, spot.x, spot.y) &&
+                    !grid_.passable(MoverClass::Diver, spot.x, spot.y)) continue;
+                spot.z = water_height(spot.x, spot.y).value_or(target.z);
+                if (!water_at(spot)) continue;
+            } else {
+                if (!m.house) spot.z = ground_height_near(spot);
+                const bool passable = nav_mesh_.empty() ? grid_.empty() || grid_.passable(cls, spot.x, spot.y)
+                    : nav_mesh_.speed(cls, spot.x, spot.y, *nav_scratch_, spot.z) > 0;
+                if (!passable) continue;
             }
             const float d = distance_sq_xy(from, spot);
             if (!best || d < best_d) {
@@ -124,7 +137,7 @@ bool Simulation::plan_vehicle(Mover& m, Vec3 from, Vec3 target) {
     ++stats_.routes_planned;
     const MoverClass cls = m.params.mover_class;
     const bool water = cls == MoverClass::Boat || cls == MoverClass::Ship;
-    target.z = water ? from.z : ground_height_near(target);
+    target.z = water ? water_height(target.x, target.y).value_or(from.z) : ground_height_near(target);
     m.route.clear();
     m.next = 1;
     m.ghost_time = 0;
@@ -183,13 +196,14 @@ bool Simulation::plan_vehicle(Mover& m, Vec3 from, Vec3 target) {
     }
     if (water) {
         // Flooded areas and rivers need not have an authored waterway. Use
-        // the class-specific grid, keeping the hull at its launch elevation.
+        // the class-specific grid and the liquid at each waypoint.
         if (direct_ok) return straight();
-        const auto goal = grid_.nearest_passable(cls, target, 600);
+        auto goal = grid_.nearest_passable(cls, target, 600);
         if (!goal) {
             note("No navigable water near the target.");
             return done(false);
         }
+        goal->z = water_height(goal->x, goal->y).value_or(from.z);
         expanded_.clear();
         if (grid_.find_path(cls, from, *goal, grid_scratch_, walk_points_, kGridBudget,
                             plan ? &expanded_ : nullptr)) {
@@ -197,13 +211,13 @@ bool Simulation::plan_vehicle(Mover& m, Vec3 from, Vec3 target) {
             note("Follows navigable water to the target or its nearest bank.");
             m.route.push_back({from, 0, false});
             for (auto point : walk_points_) {
-                point.z = from.z;
+                point.z = water_height(point.x, point.y).value_or(from.z);
                 m.route.push_back({point, 0, false});
             }
             return done(true);
         }
-        // Bridge decks can interrupt water cells along an authored channel.
-        // Never invoke the land vehicle detour or unstuck planner on a failed search.
+        // A mapped channel may span a longer distance than the grid search budget.
+        // It must still be navigable at every segment and both endpoints.
         const auto start = roads_.nearest(from, true, kRoadReach, m.heading);
         const auto end = roads_.nearest(*goal, true, kMaxOffroad);
         if (!start || !end || !grid_.line_passable(cls, from, start->point) ||
@@ -218,16 +232,12 @@ bool Simulation::plan_vehicle(Mover& m, Vec3 from, Vec3 target) {
             // Waterways are shared by both classes, but ships cannot
             // inherit a smaller boat's access to shallow water.
             const Vec3 last = m.route.back().position;
-            const Vec3 next{point.position.x, point.position.y, from.z};
-            const float length = distance_xy(last, next);
-            const int steps = std::max(1, static_cast<int>(std::ceil(length / (grid_.cell_size() * 0.5f))));
-            for (int i = 1; i <= steps; ++i) {
-                const auto q = lerp(last, next, static_cast<float>(i) / static_cast<float>(steps));
-                if (!grid_.passable(cls, q.x, q.y) && !grid_.deck_height(q.x, q.y)) {
-                    m.route.clear();
-                    note("The channel crosses terrain this vessel cannot enter.");
-                    return done(false);
-                }
+            const Vec3 next{point.position.x, point.position.y,
+                            water_height(point.position.x, point.position.y).value_or(from.z)};
+            if (!grid_.line_passable(cls, last, next)) {
+                m.route.clear();
+                note("The channel crosses terrain this vessel cannot enter.");
+                return done(false);
             }
             m.route.push_back({next, 0, false});
         }

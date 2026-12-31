@@ -65,6 +65,7 @@ struct PersonPoseInput {
     bool police = false;   // a police squad member
     bool contaminated = false; // lies in its own pose when injured
     bool coughing = false;     // a contaminated person in the middle of a cough
+    bool swimming = false, diver = false, drowning = false;
     std::uint32_t variant = 0; // a number per person (its id): picks among equal clips
 };
 

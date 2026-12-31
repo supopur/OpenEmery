@@ -22,6 +22,7 @@
 #include "oe/render/shadows.hpp"
 #include "oe/render/ray_lighting.hpp"
 #include "oe/render/water.hpp"
+#include "oe/render/water_ripples.hpp"
 #include "oe/sim/crane.hpp"
 #include "oe/sim/ladder.hpp"
 #include "oe/sim/vec.hpp"
@@ -81,6 +82,8 @@ class Scene {
     Aabb world_bounds;              // what the scene covers (for camera paths)
     std::vector<std::string> notes; // printed after loading
     render::InstanceSet instances;
+    std::vector<std::pair<std::uint32_t, render::InstanceSet::Id>> liquid_instances;
+    std::vector<std::uint32_t> inactive_liquids;
     struct GroundChunk {
         render::InstanceSet::Id instance;
         std::uint32_t mesh;
@@ -160,6 +163,7 @@ class Scene {
     std::unordered_map<render::InstanceSet::Id, DentedMesh> dented_meshes;
 
     // Water and overlays (map_surfaces.hpp); time animates the water.
+    render::WaterRipples ripples;
     render::WaterQuality water = render::WaterQuality::High;
     bool overlays = true;
     double time_s = 0;

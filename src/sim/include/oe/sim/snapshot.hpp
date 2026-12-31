@@ -97,6 +97,9 @@ enum PoseBit : std::uint16_t {
     kPoseLightGun = 1u << 8, // its rifle is a light long gun (LongGun::Smg, Carbine): aims standing
     kPoseStretcher = 1u << 9, // carried lying on a paramedic team's stretcher (Simulation::begin_stretcher)
     kPoseActionClip = 1u << 10, // animation belongs to the current action, overriding the idle pose
+    kPoseSwimming = 1u << 12,
+    kPoseDiver = 1u << 13,
+    kPoseDrowning = 1u << 14,
     kPoseRunning = 1u << 11, // run even during the first steps below walking speed
 };
 // Counters only grow (they wrap at 256): a view plays one clip per new shot, blow, hit or throw
@@ -428,6 +431,8 @@ struct SnapshotBase {
     // Effects scripts placed (effects.hpp), those to draw, sorted by id.
     std::vector<ScriptEffect> effects;
     model::ScriptCamera script_camera;
+    // Entity indices in the map shared by server and client, sorted for delta replication.
+    std::vector<std::uint32_t> inactive_liquids;
     model::ScriptAudio script_audio;
     std::vector<MissionObjective> mission_objectives;
     MissionCountdown mission_countdown;

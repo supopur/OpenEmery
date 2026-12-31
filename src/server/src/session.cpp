@@ -872,6 +872,10 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     };
     setup.crossing_bell_seconds = effect_sound("crossing_bell", setup.crossing_bell);
     setup.scout_laptop_seconds = effect_sound("scout_laptop", setup.scout_laptop);
+    constexpr auto buoy = "mod:Prototypes/Objects/Misc/buoy01.e4p";
+    if (vfs.exists(buoy)) setup.dive_marker = buoy;
+    setup.dive_seconds = effect_sound("dive_sound", setup.dive_sound);
+    setup.splash_seconds = effect_sound("splash_sound", setup.splash_sound);
     setup.gate_seconds = effect_sound("gate_motor", setup.gate_motor);
     auto profiles = codec::legacy::equipment_profiles(read, compat.deployed_jumppad, compat.packed_jumppad);
     setup.jump_pad = std::move(profiles.jump_pad);

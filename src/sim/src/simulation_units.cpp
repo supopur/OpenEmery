@@ -589,6 +589,13 @@ void Simulation::remove_object(ObjectId id) {
         if (auto* leader = world_.mover(p->led_by); leader && leader->linked == id) leader->linked = {};
         if (auto* leader = persons_.find(p->led_by); leader && leader->leading == id) leader->leading = {};
     }
+    hidden_actors_.erase(id);
+    object_flags_.erase(id);
+    dive_placements_.erase(id);
+    const auto marker = world_.water_air(id).dive_marker;
+    if (marker && world_.exists(marker)) remove_object(marker);
+    if (const auto target = world_.water_air(id).marked_object; target && world_.exists(target))
+        world_.edit_water_air(target).dive_marker = {};
     if (const auto* pad = house_jumppad(id)) {
         remove_object(pad->object);
     }

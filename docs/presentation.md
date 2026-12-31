@@ -251,6 +251,44 @@ reflection data. Opaque LODs pack unchanged ranges after simplified ranges to ke
 each opaque caster in one shadow draw.
 See [performance](performance.md#aubmp-map-overview) for the fixed-camera measurement.
 
+## Water ripples and wakes
+
+**Low** draws a pair of bow waves aligned with the moving hull, pulses
+behind the stern, rings around swimmers and moored boats, shore foam and
+one layer of raindrop impacts. **Off** hides the surface and clears the history.
+
+**High** tracks the actual course of each visible rescue boat and fireboat.
+`SimView` supplies the interpolated hull transform and model bounds.
+The renderer uses these to estimate the bow position. Every 0.24 seconds
+of simulation time, `render::WaterRipples` closes a segment of that path.
+The current partial segment reaches the bow.
+Fast-forward can cross several sample times in one frame. A visibility gap,
+large position jump or height change over 40 world units breaks the path.
+Switching quality or rewinding the clock clears it.
+
+The water shader projects a point onto each nearby segment to find how long
+ago the hull passed. Waves spread away from that course for up to 4.5 seconds,
+including after a turn or stop. Overlapping ends blend neighbouring segments.
+The leading waves travel farther than the smaller trailing crests. Curved
+waves cross the wash between them and broken foam fades behind the stern.
+The same wave texture that animates the open water breaks up the foam.
+Crossing wind ripples, highlights on tilted wave faces, longer trains of
+swimmer rings and a second scale of rain impacts also run on High.
+The wave normals feed lighting, sky and screen-space reflections. Fine
+detail fades as it approaches pixel size. This is an analytic visual effect.
+The speeds and scales are tuned for presentation and do not affect navigation.
+
+Swimmer and moored hull pulses last 2.25 seconds. A struggling swimmer
+produces more frequent pulses. Hidden divers, carried people and dead or
+dying people produce no new rings. The client stores up to 32 wave records
+per frame in fixed storage, prioritising current bows and then the newest
+records. Crowded scenes can therefore have shorter trails. A 16 × 16 grid
+covers the world bounds of the waves. A bit mask in each tile lets
+`water.frag` visit just the records overlapping that tile and skip other
+elevations. The grid occupies 2,064 bytes of the 2,112-byte water uniform
+block. Without sources the renderer pushes just the first 48 bytes.
+There is no extra pass, draw call, texture or network traffic.
+
 ## Vehicle water monitors
 
 The viewer turns the `cannon` attachment around its mount toward the replicated water

@@ -911,6 +911,7 @@ void write_shared(const SharedState* base, const SharedState& next, Bytes& out) 
     write_keyed(w, was ? &was->scene_actors : nullptr, s.scene_actors, [](const auto& v) { return v.id; }, equal);
     write_keyed(w, was ? &was->child_states.read() : nullptr, s.child_states.read(), [](const auto& v) { return v.id; },
                 equal);
+    write_if_changed(w, was ? &was->inactive_liquids : nullptr, s.inactive_liquids);
     write_if_changed(w, was ? &was->script_audio : nullptr, s.script_audio);
     // Mod settings: whole when one changed (they change seldom).
     static const model::ConfigList kNoSettings;
@@ -1080,6 +1081,7 @@ Result<void> read_state(ByteView payload, bool full, SharedState& state, sim::Na
     read_keyed(r, s.vehicle_parts, [](const auto& v) { return v.id; }, ignore);
     read_keyed(r, s.scene_actors, [](const auto& v) { return v.id; }, ignore);
     read_shared_list(r, s.child_states, [](const auto& v) { return v.id; });
+    read_if_changed(r, s.inactive_liquids);
     read_if_changed(r, s.script_audio);
     bool config_changed = false;
     r(config_changed);

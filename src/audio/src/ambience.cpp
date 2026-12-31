@@ -1,4 +1,5 @@
 #include "oe/audio/ambience.hpp"
+#include "oe/audio/library.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -23,6 +24,98 @@ std::string sound_key(std::string_view text, bool file) {
 
 } // namespace
 
+float ambient_gain(std::size_t hits, std::size_t visible, float multiplier) {
+    if (hits <= 10 || hits > visible || !(multiplier > 0)) return 0;
+    const double coverage = static_cast<double>(hits) * multiplier / (static_cast<double>(visible) + 1);
+    const double level = std::min(-700.0, std::round(5000 * (std::log1p(std::expm1(1.0) * coverage) - 1)));
+    return static_cast<float>(std::pow(10.0, level / 2000));
+}
+
+AmbientMap AmbientMap::load(const model::Map& map, SoundLibrary& library) {
+    std::vector<AmbientArea> areas;
+    for (const auto& e : map.entities) {
+        if (e.kind != model::MapEntityKind::Sound) {
+            continue;
+        }
+        if (e.reference.empty() || !e.area) {
+            continue;
+        }
+        AmbientArea a;
+        a.name = e.name;
+        a.file = e.reference;
+        float z = 0;
+        for (const Vec3& p : e.area->points) {
+            a.polygon.push_back({p.x, p.y});
+            z += p.z;
+        }
+        a.height = e.area->points.empty() ? 0 : z / static_cast<float>(e.area->points.size());
+        a.clip = library.clip("mod:Audio/Ambient/" + e.reference); // null if missing: logged once
+        if (a.clip) {
+            areas.push_back(std::move(a));
+        }
+    }
+    return build(map, std::move(areas));
+}
+
+AmbientMap AmbientMap::build(const model::Map& map, std::vector<AmbientArea> areas) {
+    AmbientMap out;
+    const auto& t = map.terrain;
+    auto size = model::cell_grid_size(map);
+    if (t.width < 2 || t.height < 2 || t.heights.size() != std::size_t(t.width) * t.height ||
+        !(t.spacing > 0) || areas.empty()) return out;
+    if (!size.count()) size = {t.width - 1, t.height - 1};
+    const float dx = static_cast<float>(t.width - 1) / static_cast<float>(size.x);
+    const float dy = static_cast<float>(t.height - 1) / static_cast<float>(size.y);
+    out.centres.reserve(size.count());
+    for (std::uint32_t y = 0; y < size.y; ++y) {
+        const float row = (static_cast<float>(y) + 0.5f) * dy;
+        const auto iy = std::min(t.height - 1, static_cast<std::uint32_t>(row));
+        for (std::uint32_t x = 0; x < size.x; ++x) {
+            const float column = (static_cast<float>(x) + 0.5f) * dx;
+            const auto ix = std::min(t.width - 1, static_cast<std::uint32_t>(column));
+            out.centres.push_back({t.origin.x + column * t.spacing, t.origin.y + row * t.spacing,
+                                   t.heights[std::size_t(iy) * t.width + ix]});
+        }
+    }
+    // Scan the polygon by rows. Shared clips count each visible cell only once.
+    std::vector<float> crossings;
+    for (auto& a : areas) {
+        if (!a.clip || a.polygon.size() < 3) continue;
+        auto it = std::find_if(out.slots.begin(), out.slots.end(),
+                               [&](const auto& s) { return s.area.clip == a.clip; });
+        if (it == out.slots.end()) {
+            out.slots.push_back({a, {}, {}});
+            it = out.slots.end() - 1;
+        }
+        it->names.push_back(sound_key(a.name, false));
+        for (std::uint32_t y = 0; y < size.y; ++y) {
+            const auto first = out.centres.begin() + std::size_t(y) * size.x;
+            const float py = first->y;
+            crossings.clear();
+            Vec2 p = a.polygon.back();
+            for (const Vec2 q : a.polygon) {
+                if ((p.y > py) != (q.y > py)) {
+                    const float x = p.x + (q.x - p.x) * ((py - p.y) / (q.y - p.y));
+                    if (std::isfinite(x)) crossings.push_back(x);
+                }
+                p = q;
+            }
+            std::sort(crossings.begin(), crossings.end());
+            for (std::size_t i = 1; i < crossings.size(); i += 2) {
+                const auto begin = std::lower_bound(first, first + size.x, crossings[i - 1],
+                                                     [](Vec3 v, float x) { return v.x < x; });
+                for (auto cell = begin; cell != first + size.x && cell->x < crossings[i]; ++cell)
+                    it->cells.push_back(static_cast<std::uint32_t>(cell - out.centres.begin()));
+            }
+        }
+    }
+    for (auto& s : out.slots) {
+        std::sort(s.cells.begin(), s.cells.end());
+        s.cells.erase(std::unique(s.cells.begin(), s.cells.end()), s.cells.end());
+    }
+    return out;
+}
+
 AmbientField::AmbientField(Engine& engine, AmbienceSettings settings) : engine_(engine), settings_(settings) {}
 
 AmbientField::~AmbientField() {
@@ -34,10 +127,10 @@ void AmbientField::start(Item& item) {
     seed_ = seed_ * 1664525u + 1013904223u;
     VoiceParams p;
     p.bus = Bus::Ambience;
-    p.volume = item.area.volume;
+    p.volume = item.gain;
     p.priority = settings_.priority;
     p.loop = true;
-    p.positional = true;
+    p.positional = !item.mapped;
     p.attenuation = settings_.attenuation;
     p.position = item.sent_position;
     p.spread = std::max(item.sent_spread, 0.0f);
@@ -52,6 +145,32 @@ void AmbientField::add(AmbientArea area) {
     }
     Item item;
     item.area = std::move(area);
+    add_item(std::move(item));
+}
+
+void AmbientField::add_map(AmbientMap map) {
+    std::erase_if(items_, [&](const Item& item) {
+        if (item.mapped) engine_.stop(item.voice, 0);
+        return item.mapped;
+    });
+    centres_ = std::move(map.centres);
+    for (auto& slot : map.slots) {
+        Item item;
+        item.area = std::move(slot.area);
+        item.names = std::move(slot.names);
+        item.cells = std::move(slot.cells);
+        item.mapped = true;
+        add_item(std::move(item));
+    }
+}
+
+bool AmbientField::matches(const Item& item, bool by_file, std::string_view key) {
+    if (by_file) return sound_key(item.area.file, true) == key;
+    if (!item.mapped) return sound_key(item.area.name, false) == key;
+    return std::find(item.names.begin(), item.names.end(), key) != item.names.end();
+}
+
+void AmbientField::add_item(Item item) {
     // Until the first update: the middle of the area.
     Vec2 c{};
     for (const Vec2& q : item.area.polygon) {
@@ -61,11 +180,14 @@ void AmbientField::add(AmbientArea area) {
     const float n = static_cast<float>(item.area.polygon.size());
     item.sent_position = {c.x / n, c.y / n, item.area.height};
     for (const Volume& v : volumes_) {
-        if (sound_key(v.by_file ? item.area.file : item.area.name, v.by_file) == v.name) {
+        if (matches(item, v.by_file, v.name)) {
             item.area.volume = v.volume;
         }
     }
-    start(item);
+    if (!item.mapped) {
+        item.gain = item.area.volume;
+        start(item);
+    }
     items_.push_back(std::move(item));
 }
 
@@ -81,9 +203,12 @@ void AmbientField::set_volume(std::string_view name, bool by_file, float volume)
         it->volume = volume;
     }
     for (Item& item : items_) {
-        if (sound_key(by_file ? item.area.file : item.area.name, by_file) == key) {
+        if (matches(item, by_file, key)) {
             item.area.volume = volume;
-            engine_.set_volume(item.voice, volume);
+            if (!item.mapped) {
+                item.gain = volume;
+                engine_.set_volume(item.voice, volume);
+            }
         }
     }
 }
@@ -93,13 +218,43 @@ void AmbientField::clear(float fade_seconds) {
         engine_.stop(item.voice, fade_seconds);
     }
     items_.clear();
+    centres_.clear();
     inside_ = 0;
+}
+
+void AmbientField::update_map(std::span<const std::uint8_t> visible) {
+    if (visible.size() != centres_.size()) return;
+    const auto total = static_cast<std::size_t>(std::count_if(visible.begin(), visible.end(),
+                                                              [](auto v) { return v != 0; }));
+    for (Item& item : items_) {
+        if (!item.mapped) continue;
+        std::size_t hits = 0;
+        for (auto i : item.cells) hits += i < visible.size() && visible[i] != 0;
+        const float gain = ambient_gain(hits, total, item.area.volume);
+        item.inside = hits > 0;
+        if (gain == 0) {
+            if (item.gain > 0) engine_.stop(item.voice, settings_.fade_in_seconds);
+            item.voice = {};
+        } else if (!engine_.playing(item.voice)) {
+            item.gain = gain;
+            start(item);
+        } else if (item.gain != gain) {
+            engine_.set_volume(item.voice, gain);
+        }
+        item.gain = gain;
+    }
 }
 
 void AmbientField::update(const Listener& listener) {
     inside_ = 0;
     const Vec2 lp{listener.position.x, listener.position.y};
     for (Item& item : items_) {
+        if (item.mapped) {
+            inside_ += item.inside;
+            // A higher-priority voice may have evicted a loop while the view stood still.
+            if (item.gain > 0 && !engine_.playing(item.voice)) start(item);
+            continue;
+        }
         bool in = false;
         const Vec2 q = nearest_point_in_polygon(item.area.polygon, lp, &in);
         Vec3 pos;
@@ -142,7 +297,7 @@ void AmbientField::areas(std::vector<AreaInfo>& out) const {
             item.area.name,
             item.sent_position,
             std::max(item.sent_spread, 0.0f),
-            item.area.volume,
+            item.gain,
             item.distance,
             item.inside,
             item.voice,

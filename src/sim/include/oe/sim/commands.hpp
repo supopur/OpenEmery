@@ -155,6 +155,8 @@ struct MoveTo {
     // Shoot, Extinguish or Cool goes on while the person walks (SimSetup::move_keeps_action,
     // docs/sim.md "Move keeps the action").
     bool keep_action = false;
+    std::uint32_t landing_stage = 0; // TARGET_UNLOAD_TFMB: map waiting point, separate from object IDs
+    ObjectId follow{};               // TARGET_FOLLOW: maintain contact with a moving rescue target
 };
 enum class PathDirection : std::uint8_t { Map, Forward, Backward };
 struct PathOptions {
@@ -391,6 +393,7 @@ struct ExtinguishAction {
     // PushActionExtinguish on a vehicle: the monitor delivers (mode Cannon), but scripts still
     // see EActionExtinguish, not EActionCannonExtinguish.
     bool plain_order = false;
+    bool cool_target = false; // directed monitor cooling, including before ignition
 };
 // Applies fire heat or water cooling to a person (Person::ReceiveEnergy).
 struct ReceivePersonEnergy {
@@ -1272,6 +1275,7 @@ struct WaterAirAction {
     ObjectId target;
     float value = 0;
     ActionInsert insert = ActionInsert::NewList;
+    std::uint32_t bridge_point = 0; // CrossBridge uses a map ID independent of world objects
 };
 // Changes one value of an object's WaterAirState (WaterAirValue); the game only.
 struct SetWaterAir {
@@ -1618,6 +1622,10 @@ struct IncMissionCounter {
 struct SetMissionCounter {
     std::string name;
     std::int32_t value = 0;
+};
+struct SetLiquidActive {
+    std::string name;
+    bool active = true;
 };
 struct SetWaitingPointActive {
     std::string name;
@@ -2064,7 +2072,7 @@ using CommandTypes = detail::TypeList<
     cmd::PlaceEffect, cmd::ChangeEffect, cmd::StopEffect, cmd::FreeEnclosedPerson,
     cmd::JoinScene, cmd::CancelScene, cmd::SetUiField, cmd::RemoveUiRows, cmd::SetUiAction,
     cmd::SendUiNote, cmd::UiAction, cmd::HoseOrder, cmd::SwitchParticles,
-    cmd::SetInterface, cmd::HitchVehicle, cmd::SetHitchAxle>;
+    cmd::SetInterface, cmd::HitchVehicle, cmd::SetHitchAxle, cmd::SetLiquidActive>;
 
 // A command: one of the alternatives of CommandTypes. Works like a std::variant of them
 // (index(), get_if, holds, get, visit), except that its code lives in commands.cpp.

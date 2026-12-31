@@ -743,3 +743,18 @@ TEST_CASE("e4m: legacy scoring table is decoded from environment bytes") {
     REQUIRE(again);
     CHECK(*again == *bytes);
 }
+
+TEST_CASE("e4m: water current has a direction and two independent speed factors") {
+    auto map = minimal_map();
+    map.environment.current_direction = {0, -1, 0};
+    map.environment.current_min = 0.4f;
+    map.environment.current_max = 1.4f;
+    auto bytes = write_e4m(map);
+    REQUIRE(bytes);
+    const auto decoded = read_e4m(*bytes);
+    REQUIRE(decoded);
+    CHECK(decoded->environment == map.environment);
+    const auto saved = write_e4m(*decoded);
+    REQUIRE(saved);
+    CHECK(*saved == *bytes);
+}

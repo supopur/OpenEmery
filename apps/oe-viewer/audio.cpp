@@ -9,6 +9,7 @@
 #include "audio.hpp"
 
 #include "oe/audio/ambience.hpp"
+#include "oe/render/culling.hpp"
 #include "oe/audio/engine.hpp"
 #include "oe/audio/fire.hpp"
 #include "oe/audio/library.hpp"
@@ -156,38 +157,13 @@ public:
             if (!map) {
                 return;
             }
-            std::vector<audio::AmbientArea> areas;
-            std::size_t entities = 0, unnamed = 0;
-            for (const auto& e : map->entities) {
-                if (e.kind != model::MapEntityKind::Sound) {
-                    continue;
-                }
-                ++entities;
-                if (e.reference.empty() || !e.area) {
-                    ++unnamed;
-                    continue;
-                }
-                audio::AmbientArea a;
-                a.name = e.name;
-                a.file = e.reference;
-                float z = 0;
-                for (const Vec3& p : e.area->points) {
-                    a.polygon.push_back({p.x, p.y});
-                    z += p.z;
-                }
-                a.height = e.area->points.empty() ? 0 : z / static_cast<float>(e.area->points.size());
-                a.clip = library_.clip("mod:Audio/Ambient/" + e.reference); // null if missing: logged once
-                if (a.clip) {
-                    areas.push_back(std::move(a));
-                }
-            }
+            auto coverage = audio::AmbientMap::load(*map, library_);
             const auto st = library_.stats();
             std::fprintf(stderr,
-                         "audio: %zu sound areas in the map, %zu playing (%zu without a sound name, %zu files "
-                         "missing or broken), %zu sounds decoded (%.1f MB)\n",
-                         entities, areas.size(), unnamed, st.failed, st.clips, static_cast<double>(st.bytes) / 1e6);
+                         "audio: %zu distinct map loops, %zu missing or broken files, %zu decoded (%.1f MB)\n",
+                         coverage.slots.size(), st.failed, st.clips, static_cast<double>(st.bytes) / 1e6);
             std::lock_guard lock(mutex_);
-            pending_ = std::move(areas);
+            pending_ = std::move(coverage);
             ready_ = true;
         });
     }
@@ -198,6 +174,7 @@ public:
             return;
         }
         const sim::Snapshot& latest = *view.latest;
+        if (script_audio_.ambient != latest.script_audio.ambient) volume_changed_ = true;
         script_audio_ = latest.script_audio;
         for (const model::AmbientVolume& v : script_audio_.ambient) {
             field_.set_volume(v.name, v.by_file, v.volume);
@@ -243,7 +220,7 @@ public:
     }
     const audio::ScriptSoundPlayer& script_sound_player() const override { return scripted_; }
 
-    void update(const render::Camera& camera, const model::FireFrame* fire, float dt) override {
+    void update(const render::Camera& camera, const model::FireFrame* fire, float dt, float aspect) override {
         {
             std::lock_guard lock(mutex_);
             if (fire_ready_) {
@@ -259,10 +236,9 @@ public:
                 combat_ready_ = false;
             }
             if (ready_) {
-                for (auto& a : pending_) {
-                    field_.add(std::move(a));
-                }
-                pending_.clear();
+                field_.add_map(std::move(pending_));
+                visible_.resize(field_.map_cells().size());
+                last_view_.reset();
                 ready_ = false;
             }
         }
@@ -283,6 +259,23 @@ public:
         // No listener velocity: camera jumps would make every sound warble (Doppler).
         last_listener_ = l;
         engine_.set_listener(l);
+        // The script can change the multiplier even while the camera stands still.
+        if (!visible_.empty()) {
+            if (!last_view_ || camera != *last_view_ || aspect != last_aspect_) {
+                using namespace render;
+                const auto f = frustum_from(camera.projection(aspect) * camera.view());
+                const auto cells = field_.map_cells();
+                std::transform(cells.begin(), cells.end(), visible_.begin(),
+                               [&](Vec3 p) { return sphere_visible(f, p, 0); });
+                last_view_ = camera;
+                last_aspect_ = aspect;
+                volume_changed_ = true;
+            }
+            if (volume_changed_) {
+                field_.update_map(visible_);
+                volume_changed_ = false;
+            }
+        }
         field_.update(l);
         if (fire_) {
             const auto t0 = std::chrono::steady_clock::now();
@@ -391,7 +384,11 @@ private:
     std::unique_ptr<drivers::AudioDevice> device_;
     std::thread loader_;
     std::mutex mutex_;
-    std::vector<audio::AmbientArea> pending_;
+    audio::AmbientMap pending_;
+    std::vector<std::uint8_t> visible_;
+    std::optional<render::Camera> last_view_;
+    float last_aspect_ = 0;
+    bool volume_changed_ = false;
     bool ready_ = false;
     audio::FireSoundSet fire_set_;
     bool fire_ready_ = false;

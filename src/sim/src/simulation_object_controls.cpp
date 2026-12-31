@@ -8,6 +8,36 @@
 
 namespace oe::sim {
 
+void Simulation::hide_actor(ObjectId id, bool hidden) {
+    if (hidden) hidden_actors_.insert(id);
+    else hidden_actors_.erase(id);
+    refresh_visibility(id);
+}
+
+void Simulation::refresh_visibility(ObjectId id) {
+    const auto slot = world_.slot(id);
+    if (slot == World::kNoSlot) return;
+    const bool hidden = hidden_actors_.contains(id) || (object_flags(id) & kObjectHidden);
+    if (!hidden) {
+        const auto* mover = world_.mover(id);
+        if (mover && (mover->vehicle || mover->loaded_on)) return;
+        if (mover && !mover->actions.empty()) {
+            const auto& a = mover->actions.front();
+            if (a.type == Action::Type::WaterAir && a.mode == static_cast<std::uint8_t>(WaterAirKind::Dive) &&
+                a.phase == kDiveSubmerged) return;
+        }
+    }
+    const auto flags = world_.flags(slot);
+    world_.set_flags(slot, hidden ? flags | kHidden : flags & ~kHidden);
+    set_in_pathfinder(id, !hidden);
+    if (hidden) {
+        if (world_.lights(id).blue)
+            world_.events().raise({"ResponseInterrupted", id, {}, 0, 0, 0.0f, {}, 0});
+        deselect_all(slot);
+        if (!(flags & kHidden)) stop_attached_loops(id);
+    }
+}
+
 bool Simulation::apply_object_controls(const CommandMessage& msg) {
     using Commands = CommandSet<
         cmd::SetPosition, cmd::SetHeading, cmd::SetRotation, cmd::SetMaxSpeed, cmd::SetHidden,
@@ -86,24 +116,7 @@ bool Simulation::apply_object_controls(const CommandMessage& msg) {
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetHidden>) {
                 if (checks.check(c.object)) {
-                    if (!c.hidden) {
-                        if (const Mover* mv = world_.mover(c.object); mv && (mv->vehicle || mv->loaded_on)) {
-                            return true; // passengers and loaded units stay hidden until they disembark
-                        }
-                    }
-                    const std::uint32_t s = world_.slot(c.object);
-                    const std::uint32_t f = world_.flags(s);
-                    world_.set_flags(s, c.hidden ? f | kHidden : f & ~kHidden);
-                    set_in_pathfinder(c.object, !c.hidden);
-                    if (c.hidden) {
-                        if (world_.lights(c.object).blue) {
-                            world_.events().raise({"ResponseInterrupted", c.object, {}, 0, 0, 0.0f, {}, 0});
-                        }
-                        deselect_all(s);
-                        // Hiding ends the loops attached to it (**likely**): BFERF's fire and burglar
-                        // alarms attach theirs, stop a wrong handle and hide the alarm.
-                        if (!(f & kHidden)) stop_attached_loops(c.object);
-                    }
+                    hide_actor(c.object, c.hidden);
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetCameraLimit>) {
                 if (checks.system_only() && std::isfinite(c.z) && c.z >= 0) {

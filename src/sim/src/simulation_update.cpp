@@ -131,6 +131,32 @@ bool Simulation::fly(Mover& m, Action& a) {
     return done;
 }
 
+void Simulation::turn_step(Mover& m, Action& a, float goal) {
+    if (world_.kind(m.slot) == ObjectKind::Person) m.speed = 0;
+    const float err = wrap_angle(goal - m.heading);
+    const float rate = m.vehicle_like() ? detail::kVehicleTurnRate : m.params.turn_rate;
+    const float heading = wrap_angle(m.heading + std::clamp(err, -rate * dt_, rate * dt_));
+    const Vec3 at = world_.position(m.slot);
+    if (a.mode == 0 && m.ground_vehicle() && collides(m, at, at, heading)) {
+        // Scripts straighten a vehicle in its station bay, between walls and neighbours. It
+        // turns through what is in the way when it fits once turned, or when it already
+        // stands in something; only a turn into something is given up.
+        Mover turned = m; // collides() sweeps from the mover's own heading
+        turned.heading = goal;
+        if (collides(turned, at, at, turned.heading) && !collides(m, at, at, m.heading)) {
+            finish_action(m, false);
+            return;
+        }
+        a.mode = 1; // decided once, for the whole turn
+    }
+    m.heading = heading;
+    world_.set_rotation(m.slot, rotation_z(m.heading));
+    world_.set_flags(m.slot, world_.flags(m.slot) | kUpright);
+    if (std::abs(err) < 0.02f) {
+        finish_action(m, true);
+    }
+}
+
 void Simulation::update(Mover& m) {
     // Objects picked up ride along with the carrier (a vehicle's load is placed in tick()).
     if (!m.vehicle_like()) {
@@ -181,7 +207,8 @@ void Simulation::update(Mover& m) {
         a.type != Action::Type::DeleteOwner && a.type != Action::Type::SwitchAnim &&
         a.type != Action::Type::ShowHide) {
         if (const PersonState* p = persons_.find(m.id);
-            p && (p->injured || p->carried_by || p->led_by || p->arrest_by || p->gave_up > 0)) {
+            p && ((p->injured && !(p->drowning() && a.type == Action::Type::FollowPath && a.assigned_track)) ||
+                  p->carried_by || p->led_by || p->arrest_by || p->gave_up > 0)) {
             // SendDog queues the handler's release and the dog's search together. The dog
             // may tick first, while it is still walking at heel.
             if (a.type == Action::Type::DogSearch && p->led_by) {
@@ -231,6 +258,48 @@ void Simulation::update(Mover& m) {
         break;
     case Action::Type::Move:
     case Action::Type::MoveWithHose:
+        if (a.type == Action::Type::Move && a.path && a.phase == 1) {
+            const auto* stage = trailer_stage(a.path);
+            if (!stage) {
+                finish_action(m, false);
+                break;
+            }
+            // The stage arrow points into the water. Position the rear of the
+            // carrier along it before the mod reads the transformed child.
+            turn_step(m, a, std::atan2(-stage->direction.y, -stage->direction.x));
+            break;
+        }
+        if (a.type == Action::Type::Move && a.other &&
+            (m.params.mover_class == MoverClass::Boat || m.params.mover_class == MoverClass::Ship)) {
+            const auto target = world_.slot(a.other);
+            if (target == World::kNoSlot || world_.flags(target) & (kHidden | kInVehicle)) {
+                finish_action(m, false);
+                break;
+            }
+            const Vec3 now = world_.position(target);
+            // A swimmer alongside the bow is close enough to turn and pick
+            // up. Pursuing their exact centre would keep circling a drifter
+            // or drive the hull over them before the pickup gets its turn.
+            const auto next = std::find_if(m.actions.begin() + 1, m.actions.end(), [](const Action& order) {
+                return order.type != Action::Type::TurnTo;
+            });
+            if (next != m.actions.end() && next->type == Action::Type::Order &&
+                next->mode == static_cast<std::uint8_t>(OrderKind::PickUp) && next->other == a.other &&
+                distance_xy(world_.position(m.slot), now) <=
+                    std::min(detail::kPickUpReach, 0.5f * m.params.length + world_.radius_xy(target))) {
+                m.speed = 0;
+                finish_action(m, true);
+                break;
+            }
+            // Refresh a drifting pickup target after it leaves the planned destination cell.
+            if (distance_xy(a.target, now) >= grid_.cell_size()) {
+                a.target = now;
+                if (!plan_move(m, now)) {
+                    finish_action(m, false);
+                    break;
+                }
+            }
+        }
         // Only followers need to check for a vacancy. Stagger the checks, and
         // never restart a search merely because a passing car occupies the spot.
         if (m.parking.trailing && m.parking.serial == a.serial && !m.planning &&
@@ -256,6 +325,14 @@ void Simulation::update(Mover& m) {
                 a.mode = 0;
                 m.parking = parking_slot(m, a);
                 if (!plan_move(m, m.parking.point)) finish_action(m, false);
+            } else if (a.type == Action::Type::Move && a.path) {
+                const auto* stage = trailer_stage(a.path);
+                if (!stage || distance_xy(world_.position(m.slot), stage->centre) > stage->radius) {
+                    finish_action(m, false);
+                    break;
+                }
+                m.speed = 0;
+                a.phase = 1;
             } else {
                 finish_action(m, true);
             }
@@ -412,12 +489,7 @@ void Simulation::update(Mover& m) {
         finish_action(m, true);
         break;
     case Action::Type::ShowHide: {
-        const std::uint32_t f = world_.flags(m.slot);
-        world_.set_flags(m.slot, a.value != 0 ? f | kHidden : f & ~kHidden);
-        set_in_pathfinder(m.id, a.value == 0);
-        if (a.value != 0) {
-            deselect_all(m.slot);
-        }
+        hide_actor(m.id, a.value != 0);
         finish_action(m, true);
         break;
     }
@@ -517,32 +589,9 @@ void Simulation::update(Mover& m) {
         if (done) finish_action(m, true);
         break;
     }
-    case Action::Type::TurnTo: {
-        if (world_.kind(m.slot) == ObjectKind::Person) m.speed = 0;
-        const float err = wrap_angle(heading_to(world_.position(m.slot), a.target) - m.heading);
-        const float rate = m.vehicle_like() ? 1.5f : m.params.turn_rate;
-        const float heading = wrap_angle(m.heading + std::clamp(err, -rate * dt_, rate * dt_));
-        const Vec3 at = world_.position(m.slot);
-        if (a.mode == 0 && m.ground_vehicle() && collides(m, at, at, heading)) {
-            // Scripts straighten a vehicle in its station bay, between walls and neighbours. It
-            // turns through what is in the way when it fits once turned, or when it already
-            // stands in something; only a turn into something is given up.
-            Mover turned = m; // collides() sweeps from the mover's own heading
-            turned.heading = heading_to(at, a.target);
-            if (collides(turned, at, at, turned.heading) && !collides(m, at, at, m.heading)) {
-                finish_action(m, false);
-                break;
-            }
-            a.mode = 1; // decided once, for the whole turn
-        }
-        m.heading = heading;
-        world_.set_rotation(m.slot, rotation_z(m.heading));
-        world_.set_flags(m.slot, world_.flags(m.slot) | kUpright);
-        if (std::abs(err) < 0.02f) {
-            finish_action(m, true);
-        }
+    case Action::Type::TurnTo:
+        turn_step(m, a, heading_to(world_.position(m.slot), a.target));
         break;
-    }
     case Action::Type::EnterVehicle: {
         if (!walk(m, 1)) {
             break;

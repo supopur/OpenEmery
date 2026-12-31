@@ -536,7 +536,7 @@ void ParticleLibrary::add(const std::string& name, model::ParticleLayer layer, s
 }
 
 bool FireEffects::add_effect(const std::string& name, std::uint32_t seed, Vec3 position, float heading,
-                             const FireView& view, std::uint32_t group, float age, Vec3 jet, float flow) {
+                             const FireView& view, std::uint32_t group, float age, Vec3 jet, float flow, Vec2 widths) {
     const auto it = library_->effects.find(name);
     if (it == library_->effects.end() || it->second.empty()) return false;
     const auto& layers = it->second;
@@ -592,6 +592,7 @@ bool FireEffects::add_effect(const std::string& name, std::uint32_t seed, Vec3 p
         set4(p.e.extra, l.radius, 0);
         set4(p.e.wall, l.spread, l.world ? 1.0f : 0.0f);
         set4(p.e.color0, jet, position.z);
+        if (stream) set4(p.e.color1, widths.x, widths.y, 0, 0);
         p.e.shape[0] = 1.0f;
         frame_.haze |= l.haze;
     }
@@ -972,7 +973,8 @@ void FireEffects::add_stream(const model::AgentStream& s, const FireView& view, 
     const float g = kGravity * look.gravity;
     const Vec3 v0 = (s.target - s.nozzle) * (1.0f / flight) - Vec3{0, 0, 0.5f * g * flight};
     if (authored_fires() && s.kind == model::AgentKind::Water &&
-        add_effect("waterjet01", seed, s.nozzle, 0, view, group, -1, s.target - s.nozzle, flow)) {
+        add_effect("waterjet01", seed, s.nozzle, 0, view, group, -1, s.target - s.nozzle, flow,
+                   {s.start_width, s.end_width})) {
         add_effect("watersplashes01", seed ^ 71u, s.target, 0, view, group, -1, {}, flow);
         return;
     }
@@ -984,7 +986,7 @@ void FireEffects::add_stream(const model::AgentStream& s, const FireView& view, 
     set4(p.e.velocity, v0, scatter);
     set4(p.e.accel, Vec3{0, 0, g}, 0);
     const float size1 = look.size1 * (1.0f + (look.spray_size - 1.0f) * spray);
-    set4(p.e.shape, look.size0, size1, 0, 0);
+    set4(p.e.shape, s.start_width >= 0 ? s.start_width : look.size0, s.end_width >= 0 ? s.end_width : size1, 0, 0);
     const float opacity = look.opacity * (1.0f - 0.30f * spray);
     set4(p.e.color0, look.color, opacity);
     set4(p.e.color1, look.color, opacity * (s.kind == model::AgentKind::CO2 ? 0.08f : 0.35f));

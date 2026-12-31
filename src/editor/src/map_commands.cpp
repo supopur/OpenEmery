@@ -695,8 +695,15 @@ void write_settings(ByteWriter& out, const MapSettings& m) {
                           e.current_min, e.current_max}) {
         out.f32(v);
     }
-    out.u8(e.bloom ? 1 : 0);
+    // Old journals have just the bloom bit. Bit 1 adds a current direction.
+    const bool direction = e.current_direction != Vec3{};
+    out.u8(static_cast<std::uint8_t>((e.bloom ? 1 : 0) | (direction ? 2 : 0)));
     out.u32(e.bloom_passes);
+    if (direction) {
+        out.f32(e.current_direction.x);
+        out.f32(e.current_direction.y);
+        out.f32(e.current_direction.z);
+    }
     out.u32(static_cast<std::uint32_t>(m.boundaries.size()));
     for (const model::MapPolygon& p : m.boundaries) {
         write_polygon(out, p);
@@ -745,8 +752,13 @@ bool read_settings(ByteReader& in, MapSettings& m) {
     if (!bloom || !passes) {
         return false;
     }
-    e.bloom = *bloom != 0;
+    e.bloom = (*bloom & 1) != 0;
     e.bloom_passes = *passes;
+    if (*bloom & 2) {
+        const auto x = in.f32(), y = in.f32(), z = in.f32();
+        if (!x || !y || !z) return false;
+        e.current_direction = {*x, *y, *z};
+    }
     const auto polygons = read_count(in, 16);
     if (!polygons) {
         return false;

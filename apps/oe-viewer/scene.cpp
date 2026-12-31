@@ -1168,8 +1168,8 @@ Result<void> MapStream::start(AssetLoader& loader, GpuAssets& gpu, drivers::Rend
 
     // Water, decals and detail polygons.
     if (!view.editable_surfaces) {
-        add_map_surfaces(loader, gpu, renderer, *map, scene.instances, scene.notes, nullptr, nullptr,
-                         &scene.ray_models);
+        scene.liquid_instances = add_map_surfaces(loader, gpu, renderer, *map, scene.instances, scene.notes,
+                                                  nullptr, nullptr, &scene.ray_models).liquid_instances;
     }
 
     // Centre previews and maps without a usable starting view.

@@ -683,6 +683,19 @@ void SimFire::add_particles(const sim::Snapshot& previous, const sim::Snapshot& 
                                        render::transform_point(at, {0, 0, 0}), std::atan2(at.m[1][0], at.m[0][0])});
         }
     }
+    // Use the mod's emitters at the same interpolated position as the swimmer.
+    // Hidden divers, carried patients and people who have come ashore no longer
+    // have the swimming pose. A person in a coma or dead makes no splashes.
+    static const std::string waves = "waves01";
+    static const std::string splashes = "watersplashes01";
+    for (const auto& person : latest.objects) {
+        if (!(person.pose.bits & sim::kPoseSwimming) || (person.flags & (sim::kDead | sim::kDying))) continue;
+        const auto at = drawn_at(person.id, previous, latest, alpha, link);
+        if (!at) continue;
+        const auto* effect = (person.pose.bits & sim::kPoseDiver) ? &waves : &splashes;
+        frame_.authored.push_back({person.id.value * 16 + 15, effect, render::transform_point(*at, {}),
+                                   std::atan2(at->m[1][0], at->m[0][0])});
+    }
     // The stream keeps them in no order; particles are drawn in the same one every frame.
     std::ranges::sort(frame_.authored, {}, &model::FireFrame::Authored::source);
 }

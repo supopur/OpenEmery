@@ -137,6 +137,21 @@ int CheckPotentialCollisions()
     return 1;
 }
 
+int CheckWaterQueries()
+{
+    GameObject *caller = Find("boat");
+    Vector pos(0, 0, 200);
+    if (!Game::IsWater(pos) || Game::IsWater(pos, false)) return -1;
+    if (!Game::FindFreePosition(caller, pos, 0.0f)) return -2;
+    if (pos.z != 120 || !Game::IsWater(pos, false)) return -3;
+    Vehicle boat(caller);
+    Vector reachable;
+    if (!boat.FindReachablePosition(Find("near"), reachable)) return -4;
+    if (reachable.z != 120) return -5;
+    if (boat.FindReachablePosition(Find("other_lake"), reachable)) return -6;
+    return 1;
+}
+
 int CheckMapQueries()
 {
     GameObject *inside = Find("inside_person");
@@ -210,6 +225,41 @@ TEST_CASE("script: range, collision, stop, command-range and free position queri
     CHECK(call_int(host, sid, "CheckPotentialCollisions") == 1);
 
     host.set_simulation(nullptr);
+}
+
+TEST_CASE("script: water placement height and disconnected lakes") {
+    auto map = make_test_map();
+    map.entities.clear();
+    model::TerrainTypes types;
+    auto& deep = types.types.emplace_back();
+    deep.name = "Deep Water";
+    deep.speed[static_cast<std::size_t>(MoverClass::Boat)] = 1;
+    for (const float x : {-500.f, 1000.f}) {
+        model::MapEntity lake;
+        lake.kind = model::MapEntityKind::VirtualObject;
+        lake.reference = deep.name;
+        lake.bounds = Aabb{{x - 700, -600, 0}, {x + 700, 600, 200}};
+        lake.area.emplace().points = {{x - 700, -600, 120}, {x + 700, -600, 120},
+                                      {x + 700, 600, 120}, {x - 700, 600, 120}};
+        map.entities.push_back(lake);
+        lake.kind = model::MapEntityKind::Liquid;
+        map.entities.push_back(lake);
+    }
+    SimSetup setup;
+    setup.terrain_types = &types;
+    setup.units["vessel"].mover_class = MoverClass::Boat;
+    Simulation sim(map, setup);
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "vessel", "boat", {-700, 0, 120}, 0, PlayerId{1}});
+    spawn(sim, ObjectKind::Object, "near", {-200, 0, 120});
+    spawn(sim, ObjectKind::Object, "other_lake", {1000, 0, 120});
+    vfs::Vfs vfs;
+    auto host = LegacyScriptHost::create(vfs);
+    REQUIRE(host);
+    (*host)->set_simulation(&sim);
+    auto sid = (*host)->load_source("Scripts/Game/Command/water_queries.script", kScript);
+    REQUIRE(sid);
+    CHECK(call_int(**host, *sid, "CheckWaterQueries") == 1);
+    (*host)->set_simulation(nullptr);
 }
 
 TEST_CASE("script: IsInsideMap, FindAvailablePosition and Vehicle::FindReachablePosition on map") {

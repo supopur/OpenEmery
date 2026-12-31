@@ -67,6 +67,7 @@ bool protected_action(const Action& a) {
 } // namespace
 
 void Simulation::abort_actions(const Mover& m) {
+    for (const auto& a : m.actions) leave_dive(m, a);
     if (!mission_running()) return;
     for (const auto& a : m.actions) {
         // An order given while the load rises (put it down there) ends the lift as done, not aborted.
@@ -172,7 +173,11 @@ void Simulation::move_group(const cmd::MoveGroup& c) {
             const float angle = 2 * kPi * static_cast<float>(k) / static_cast<float>(count);
             Vec3 spot = c.target + Vec3{std::cos(angle), std::sin(angle), 0} * (spacing * static_cast<float>(ring));
             const auto cls = m->params.mover_class;
-            if (auto p = m->vehicle_like() || nav_mesh_.empty()
+            if (!m->vehicle_like() && world_.find_command(m->slot, "Dive") && water_at(c.target)) {
+                const auto site = dive_site(c.target);
+                if (!water_at(spot) || (site && !is_in_virtual_object(*site, spot))) spot = c.target;
+                spot.z = water_height(spot.x, spot.y).value_or(c.target.z);
+            } else if (auto p = m->vehicle_like() || nav_mesh_.empty()
                              ? grid_.nearest_passable(cls, spot, spacing * 2)
                              : nav_mesh_.nearest_passable(cls, spot, spacing * 2, *nav_scratch_)) {
                 spot = *p;
@@ -202,6 +207,7 @@ void Simulation::finish_action(Mover& m, bool success) {
 
 void Simulation::remove_finished_action(Mover& m, std::size_t index, bool success) {
     const Action& done = m.actions[index];
+    leave_dive(m, done);
     if (success && done.custom) done.custom->finished = true;
     if (success && freeplay_.car_theft && freeplay_.car_theft->boarding == done.serial)
         freeplay_.car_theft->boarding = 0;
@@ -318,12 +324,38 @@ void Simulation::dispatch_action_completions() {
             const bool hostage = person && person->role == PersonRole::Civilian &&
                                  person->behaviour == kBehaviourCivilianHostage;
             const Action& a = *current;
-            const ScriptCommandCall call{id, a.command, a.other, a.fire, a.target, a.has_pos, a.child_id,
-                                         a.check_target, {static_cast<cmd::MapTarget::Kind>(a.mode), a.path}};
+            // Offer the script the burning object, retaining the chosen fire child
+            // for the automatic range and visibility checks after it queues an attack.
+            const FireId automatic = a.auto_extinguish ? a.fire : FireId{};
+            current->auto_extinguish = false;
+            const ScriptCommandCall call{id, a.command, a.other, automatic ? FireId{} : a.fire, a.target,
+                                         a.has_pos, a.child_id, a.check_target,
+                                         {static_cast<cmd::MapTarget::Kind>(a.mode), a.path}};
             executing_command_ = id;
             command_serial_ = action_serial_;
             const PlayerId previous_player = std::exchange(script_player_, a.script_player);
             command_handler_(call);
+            if (automatic) {
+                if (auto* actor = world_.mover(id)) {
+                    auto& q = actor->actions;
+                    const auto attack = std::find_if(q.begin(), q.end(), [&](const Action& queued) {
+                        return queued.serial > command_serial_ && queued.type == Action::Type::Extinguish &&
+                               queued.other == call.target;
+                    });
+                    if (attack != q.end()) {
+                        if (!attack->fire) attack->fire = automatic;
+                        attack->auto_extinguish = true;
+                        // The manual command may start with a walk to an attack position.
+                        // Idle targeting has already checked reach and sight from here.
+                        // Let the delivery action face the fire without relocating a hose.
+                        const auto first = std::ranges::find(q, deferred_list_, &Action::serial);
+                        if (first < attack && std::all_of(first, attack, [](const Action& step) {
+                                return step.type == Action::Type::Move || step.type == Action::Type::TurnTo ||
+                                       step.type == Action::Type::MoveWithHose;
+                            })) deferred_list_ = attack->serial;
+                    }
+                }
+            }
             if (hostage) {
                 const auto* after = persons_.find(id);
                 released_witness = after && after->behaviour == 0;
@@ -382,41 +414,57 @@ void Simulation::dispatch_action_completions() {
     action_completions_.clear();
 }
 
+void Simulation::disembark_at(Mover& m, Mover& v, Vec3 door) {
+    const ObjectId vehicle = m.vehicle;
+    // A carried person leaves in the same action, still carried. An escort
+    // link (an officer leading a suspect) is separate and ends at boarding.
+    if (PersonState* me = persons_.find(m.id)) {
+        if (me->carrying) {
+            Mover* carried = world_.mover(me->carrying);
+            PersonState* other = persons_.find(me->carrying);
+            if (carried && other && other->carried_by == m.id && carried->vehicle == vehicle &&
+                std::erase(v.transports, carried->id) > 0) {
+                carried->vehicle = kNoObject;
+                m.linked = carried->id;
+                world_.set_position(carried->slot, door);
+                const auto flags = world_.flags(carried->slot);
+                world_.set_flags(carried->slot, (flags & ~(kHidden | kInVehicle | kUnplaced)) | kCarried);
+                events_.push_back(event::LeftVehicle{carried->id, vehicle});
+            }
+        }
+        // A script may instead order the carried person out independently.
+        if (me->carried_by) {
+            auto* carrier = persons_.find(me->carried_by);
+            if (carrier && carrier->carrying == m.id) carrier->carrying = kNoObject;
+            if (auto* mover = world_.mover(me->carried_by); mover && mover->linked == m.id)
+                mover->linked = kNoObject;
+            me->carried_by = kNoObject;
+        }
+    }
+    std::erase(v.passengers, m.id);
+    std::erase(v.transports, m.id);
+    m.vehicle = kNoObject;
+    world_.set_position(m.slot, door);
+    world_.set_flags(m.slot, world_.flags(m.slot) & ~(kHidden | kInVehicle | kUnplaced | kCarried));
+    events_.push_back(event::LeftVehicle{m.id, vehicle});
+}
+
 bool Simulation::start_action(Mover& m, Action& a) {
     const Vec3 pos = world_.position(m.slot);
     const bool inside = static_cast<bool>(m.vehicle);
     if (a.type == Action::Type::TurnTo && aerial(m.id) && aerial(m.id)->active()) return false;
-    // A ladder (or crane) that is set up stays put until its outriggers are in.
-    if (m.vehicle_like() && (world_.ladder(m.id).installed ||
-                              (aerial(m.id) && (aerial(m.id)->active() || hose_of(m.id))))) {
-        switch (a.type) {
-        case Action::Type::Move:
-        case Action::Type::Fly:
-        case Action::Type::FollowPath:
-        case Action::Type::ReturnToBase:
-        case Action::Type::Pursue:
-        case Action::Type::MoveToPoint:
+    const bool moves = a.type == Action::Type::Move || a.type == Action::Type::Fly ||
+                       a.type == Action::Type::FollowPath || a.type == Action::Type::ReturnToBase ||
+                       a.type == Action::Type::Pursue || a.type == Action::Type::MoveToPoint ||
+                       (a.type == Action::Type::WaterAir &&
+                        static_cast<WaterAirKind>(a.mode) == WaterAirKind::CrossBridge);
+    if (moves && m.vehicle_like()) {
+        // A ladder or crane stays put until its outriggers are in.
+        if (world_.ladder(m.id).installed || (aerial(m.id) && (aerial(m.id)->active() || hose_of(m.id))))
             return false;
-        default:
-            break;
-        }
-    }
-    // A vehicle with hoses on its connectors stays put (HoseRules::vehicle_drives_with_hoses).
-    if (m.vehicle_like() && (!setup_.hoses.vehicle_drives_with_hoses || water_tank(m.id))) {
-        switch (a.type) {
-        case Action::Type::Move:
-        case Action::Type::Fly:
-        case Action::Type::FollowPath:
-        case Action::Type::ReturnToBase:
-        case Action::Type::Pursue:
-        case Action::Type::MoveToPoint:
-            if ((water_tank(m.id) && water_tank(m.id)->attendant) || hose_at(m.id)) {
-                return false;
-            }
-            break;
-        default:
-            break;
-        }
+        const auto* tank = water_tank(m.id);
+        if ((!setup_.hoses.vehicle_drives_with_hoses || tank) && ((tank && tank->attendant) || hose_at(m.id)))
+            return false;
     }
     switch (a.type) {
     case Action::Type::GetEquipment:
@@ -446,6 +494,10 @@ bool Simulation::start_action(Mover& m, Action& a) {
         // Match both ends so an ordinary order cannot drive straight to an arbitrary target.
         if (a.type == Action::Type::Move && m.vehicle_like()) {
             a.mode = 0;
+            if (a.path) {
+                if (!trailer_stage(a.path)) return false;
+                a.phase = 0;
+            }
             for (const auto& [from, to] : setup_.entry_lanes) {
                 if (distance_sq_xy(pos, from) < 1 && distance_sq_xy(a.target, to) < 1) {
                     a.mode = kEntryLane;
@@ -713,11 +765,16 @@ bool Simulation::start_action(Mover& m, Action& a) {
     }
     case Action::Type::LeaveVehicle: {
         Mover* v = world_.mover(m.vehicle);
-        if (!inside || !v || v->airborne || v->enclosed_person == m.id || v->stretcher_patient == m.id) {
+        if (!inside || !v || v->enclosed_person == m.id || v->stretcher_patient == m.id) {
             return false;
         }
+        // A script can queue LeaveCar directly, and commands can change while waiting.
+        const auto exit = crew_exit(v->id, m.id);
+        if (exit == CrewExit::Blocked) return false;
+        const bool swim = exit == CrewExit::Swim;
         const Vec3 vp = world_.position(v->slot);
         Vec3 door = vehicle_door(*v, vp, uses_rear_door(m));
+        if (swim) door.z = vp.z;
         constexpr float kBodyGap = 8; // closer to a body than this counts as in it; gaps are narrow
         const auto in_body = [&](const Mover& o, Vec3 spot) {
             const Vec3 op = world_.position(o.slot);
@@ -740,12 +797,20 @@ bool Simulation::start_action(Mover& m, Action& a) {
         const float out_len = std::max(1.0f, std::hypot(out_x, out_y));
         const Vec3 away{out_x / out_len, out_y / out_len, 0};
         const auto walkable = [&](Vec3 spot) {
+            if (swim) {
+                spot.z = water_height(spot.x, spot.y).value_or(vp.z);
+                return spot;
+            }
             const auto cls = m.params.mover_class;
             const auto p = nav_mesh_.empty() ? grid_.nearest_passable(cls, spot, 300)
                                              : nav_mesh_.nearest_passable(cls, spot, 300, *nav_scratch_);
             return p ? *p : spot;
         };
         const auto taken = [&](Vec3 spot) {
+            if (swim && (!water_at(spot) || (!grid_.passable(MoverClass::Boat, spot.x, spot.y) &&
+                                             !grid_.passable(MoverClass::Diver, spot.x, spot.y)))) {
+                return true;
+            }
             return std::any_of(world_.movers().begin(), world_.movers().end(), [&](const Mover& o) {
                 if (o.vehicle_like()) {
                     return in_body(o, spot);
@@ -768,47 +833,25 @@ bool Simulation::start_action(Mover& m, Action& a) {
                 stand = spot;
             }
         }
-        door = stand;
-        door.z = ground_height_near({door.x, door.y, world_.position(v->slot).z});
-        swing_door(*v, door, uses_rear_door(m));
-        const ObjectId vehicle = m.vehicle;
-        a.other = vehicle; // EActionLeaveCar still needs the source after the person is outside.
-        // A carried person leaves in the same action, still carried. An escort
-        // link (an officer leading a suspect) is separate and ends at boarding.
-        if (PersonState* me = persons_.find(m.id)) {
-            if (me->carrying) {
-                Mover* carried = world_.mover(me->carrying);
-                PersonState* other = persons_.find(me->carrying);
-                if (carried && other && other->carried_by == m.id && carried->vehicle == vehicle &&
-                    std::erase(v->transports, carried->id) > 0) {
-                    carried->vehicle = kNoObject;
-                    m.linked = carried->id;
-                    world_.set_position(carried->slot, door);
-                    const auto flags = world_.flags(carried->slot);
-                    world_.set_flags(carried->slot, (flags & ~(kHidden | kInVehicle | kUnplaced)) | kCarried);
-                    events_.push_back(event::LeftVehicle{carried->id, vehicle});
-                }
-            }
-            // A script may instead order the carried person out independently.
-            if (me->carried_by) {
-                auto* carrier = persons_.find(me->carried_by);
-                if (carrier && carrier->carrying == m.id) carrier->carrying = kNoObject;
-                if (auto* mover = world_.mover(me->carried_by); mover && mover->linked == m.id)
-                    mover->linked = kNoObject;
-                me->carried_by = kNoObject;
-            }
+        if (swim) {
+            if (taken(stand)) return false;
+        } else {
+            stand.z = ground_height_near({stand.x, stand.y, vp.z});
+            swing_door(*v, stand, uses_rear_door(m));
         }
-        std::erase(v->passengers, m.id);
-        std::erase(v->transports, m.id);
-        m.vehicle = kNoObject;
-        world_.set_position(m.slot, door);
-        world_.set_flags(m.slot, world_.flags(m.slot) & ~(kHidden | kInVehicle | kUnplaced | kCarried));
-        events_.push_back(event::LeftVehicle{m.id, vehicle});
+        a.other = m.vehicle; // EActionLeaveCar still needs the source after the person is outside.
+        disembark_at(m, *v, stand);
         return true;
     }
     case Action::Type::ContaminationByObject:
     case Action::Type::Wait:
     case Action::Type::TurnTo:
+        if (a.other && (m.params.mover_class == MoverClass::Boat || m.params.mover_class == MoverClass::Ship)) {
+            const auto target = world_.slot(a.other);
+            if (target == World::kNoSlot) return false;
+            a.target = world_.position(target);
+        }
+        return true;
     case Action::Type::Scene:
         return true;
     case Action::Type::Custom:
@@ -857,6 +900,7 @@ bool Simulation::start_action(Mover& m, Action& a) {
         if (mode == ExtinguishMode::Air) return m.params.mover_class == MoverClass::Airplane;
         const float d = distance_xy(pos, goal);
         if (d > reach) {
+            if (a.auto_extinguish) return false;
             const Vec3 spot = d > 1 ? goal + (pos - goal) * ((reach * 0.8f) / d) : goal;
             const auto cls = m.params.mover_class;
             if (cls == MoverClass::Ship || cls == MoverClass::Boat) {

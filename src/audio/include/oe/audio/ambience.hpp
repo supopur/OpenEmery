@@ -2,14 +2,14 @@
 // AmbientField: looping sounds that belong to ground areas (a river, a forest, a
 // town square), as the original game's map Sound entities are (docs/formats/audio.md).
 //
-// Each area plays one looping voice. Inside the area the sound surrounds the
-// listener at full volume; outside it comes from the nearest point of the area
-// and fades with distance, turning from all-around into a point as the listener
-// moves away. Distant areas are virtual voices and cost almost nothing.
+// Map sounds share a loop by clip. Visible polygon coverage sets the gain.
+// Separately added spatial areas use the nearest edge and listener distance.
 
 #include "oe/audio/engine.hpp"
 #include "oe/core/math.hpp"
 #include "oe/model/sound.hpp"
+#include "oe/model/map.hpp"
+#include <span>
 
 #include <cstddef>
 #include <cstdint>
@@ -28,6 +28,23 @@ struct AmbientArea {
     float volume = 1;
     std::string file; // the sound's file name, for scripts that name it
 };
+
+// Shared by every polygon referencing a map sound. Cells are sampled once
+// at load time. The viewer supplies visibility, keeping camera code out of audio.
+class SoundLibrary;
+struct AmbientMap {
+    struct Slot {
+        AmbientArea area;
+        std::vector<std::string> names;
+        std::vector<std::uint32_t> cells;
+    };
+    std::vector<Vec3> centres;
+    std::vector<Slot> slots;
+    static AmbientMap load(const model::Map& map, SoundLibrary& library);
+    static AmbientMap build(const model::Map& map, std::vector<AmbientArea> areas);
+};
+
+float ambient_gain(std::size_t hits, std::size_t visible, float multiplier);
 
 struct AmbienceSettings {
     Attenuation attenuation{300, 6000, 1};
@@ -49,6 +66,9 @@ public:
     // areas that share a sound do not play in unison). Areas without a sound or
     // with fewer than 3 points are ignored.
     void add(AmbientArea area);
+    void add_map(AmbientMap map);
+    std::span<const Vec3> map_cells() const { return centres_; }
+    void update_map(std::span<const std::uint8_t> visible);
     void clear(float fade_seconds = 0.5f);
 
     // The volume (0 to 1) of the areas with this name, or with this file (`by_file`;
@@ -78,11 +98,18 @@ private:
         VoiceId voice;
         Vec3 sent_position;
         float sent_spread = -1;
+        float gain = 0;
+        std::vector<std::string> names;
+        std::vector<std::uint32_t> cells;
+        bool mapped = false;
         float distance = 0;
         bool inside = false;
     };
 
     void start(Item& item);
+    void add_item(Item item);
+    static bool matches(const Item& item, bool by_file, std::string_view key);
+    std::vector<Vec3> centres_;
 
     Engine& engine_;
     AmbienceSettings settings_;

@@ -1,4 +1,5 @@
 #include "patrol_rescue.hpp"
+#include "base_dive.hpp"
 
 #include <cmath>
 #include <optional>
@@ -141,16 +142,22 @@ void recover_wrecks(Scene& scene, std::initializer_list<const char*> names) {
             scene.client.send(net::Order{{diver}, "Dive", dive, false});
             scene.step();
             REQUIRE_FALSE(world.mover(diver)->actions.empty());
-            REQUIRE(scene.until([&] { return world.mover(diver)->actions.empty(); }, 180));
+            check_base_dive(scene, diver);
+            REQUIRE(world.mover(diver)->actions.empty());
         }
         REQUIRE((s.object_flags(wreck) & 2048) != 0);
-        const auto bank = s.grid().nearest_passable(sim::MoverClass::SquadCar, site, sim::kCraneReach);
+        // A road can run over a submerged wreck. Place the whole crane on dry ground,
+        // using the deck's elevation as the initial hint instead of the wreck's depth.
+        const Vec3 above{site.x, site.y, s.ground_height(site.x, site.y)};
+        const auto bank = s.free_places(crane, {&above, 1}, above, world.mover(crane)->heading,
+                                        sim::kCraneReach, 0, 0, true).front();
         REQUIRE(bank);
         scene.teleport(crane, *bank);
+        REQUIRE_FALSE(s.inside_water(crane));
         order(scene, crane, "LiftWithCrane", wreck);
         REQUIRE(scene.until([&] { return world.mover(wreck)->loaded_on == crane; }, 1200));
         net::Click drop{};
-        auto dest = *bank;
+        auto dest = scene.at(crane);
         dest.y += 500;
         // The nearest free ground to `dest` where the load fits beside the crane and the scenery.
         std::optional<Vec3> clear;
@@ -159,13 +166,29 @@ void recover_wrecks(Scene& scene, std::initializer_list<const char*> names) {
                 const float turn = static_cast<float>(i) * 0.3927f, out = static_cast<float>(ring) * 100;
                 const auto at = s.grid().nearest_passable(
                     sim::MoverClass::SquadCar, {dest.x + out * std::cos(turn), dest.y + out * std::sin(turn), dest.z}, 100);
-                if (at && s.crane_can_drop(crane, *at)) clear = at;
+                if (!at) continue;
+                // A driveable cell can still lie inside the authored water volume. Test the
+                // actual ground click that DropWithCrane.script will receive from the server.
+                const Vec3 point{at->x, at->y, s.ground_height_near({at->x, at->y, dest.z})};
+                if (!s.water_at(point, false) && !s.water_at(point) && s.crane_can_drop(crane, point)) clear = point;
             }
         }
         REQUIRE(clear);
         drop.position = *clear;
+        CHECK_FALSE(s.water_at(drop.position, false));
+        CAPTURE(drop.position.x);
+        CAPTURE(drop.position.y);
+        CAPTURE(drop.position.z);
+        (void)scene.client.take_order_results();
         scene.client.send(net::Order{{crane}, "DropWithCrane", drop, false});
         scene.step();
+        const auto replies = scene.client.take_order_results();
+        REQUIRE(replies.size() == 1);
+        REQUIRE(replies.front().drop_current);
+        REQUIRE_FALSE(world.mover(crane)->actions.empty());
+        INFO("crane at " << scene.at(crane).x << ", " << scene.at(crane).y << ", " << scene.at(crane).z
+             << " clearance " << s.crane_can_drop(crane, drop.position)
+             << " actions " << world.mover(crane)->actions.size());
         REQUIRE(scene.until([&] { return !world.mover(wreck)->loaded_on; }, 1200));
         CHECK_FALSE(s.inside_water(wreck));
     }
@@ -209,6 +232,15 @@ TEST_CASE("campaign: Mission 13 bridge rescue objectives with forced setup" *
         scene.teleport(pontoon, *bank);
         net::Click click{};
         click.position = site.centre;
+        // The middle of this river is over 400 below the bridge at the bed.
+        // A surface click is in range for installation, a riverbed click is not.
+        const auto water = s.water_height(click.position.x, click.position.y);
+        REQUIRE(water);
+        click.position.z = *water;
+        CHECK(site.distance_to_span(click.position) < 300);
+        Vec3 bed = click.position;
+        bed.z = s.ground_height_near(bed);
+        CHECK(site.distance_to_span(bed) > 300);
         scene.client.send(net::Order{{pontoon}, "Install", click, false});
         scene.step();
         REQUIRE_FALSE(scene.world.mover(pontoon)->actions.empty());
@@ -243,7 +275,17 @@ TEST_CASE("campaign: Mission 14 derailment rescue objectives with forced setup" 
         force_release(scene, true);
         rescue_swimmers(scene, 4);
         REQUIRE(scene.until([&] { return scene.s.mission_status().cutscene; }, 300));
-        REQUIRE(scene.until([&] { return !scene.s.mission_status().cutscene; }, 800));
+        const auto carriage = scene.world.find_by_name("waggon_fall");
+        REQUIRE(carriage);
+        // The script waits for a real impact before it starts the second
+        // camera transition. The river follows an open centreline here.
+        bool floated = false;
+        const auto completed = scene.until([&] {
+            if (const auto* body = scene.s.physics().find(carriage)) floated |= body->floating;
+            return !scene.s.mission_status().cutscene;
+        }, 800);
+        REQUIRE(floated);
+        REQUIRE(completed);
         clear_scene(scene);
     });
 }

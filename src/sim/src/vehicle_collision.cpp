@@ -5,6 +5,7 @@
 #include "vehicle_geometry.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <utility>
@@ -22,7 +23,6 @@ namespace {
 
 constexpr float kTunnel = 80; // a street this far below the terrain is a tunnel/underpass
 
-constexpr float kVesselWait = 5;           // seconds a vessel gives way before it passes through the other
 constexpr float kPhaseLeast = 3;         // at least this long, to get moving into what holds it
 constexpr float kPhaseLimit = 30;        // and for how long at most
 
@@ -628,37 +628,91 @@ bool Simulation::vessel_must_wait(Mover& m, Vec3 to, float old_heading) {
         if (other.id == m.id || (cls != MoverClass::Boat && cls != MoverClass::Ship) || other.loaded_on ||
             other.vehicle || !other.collides || tows(m, other.id)) return;
         const Obstacle body = mover_box(world_.position(e.slot), other);
-        if (body.z_max <= next.z_min || body.z_min >= next.z_max || !overlaps(next, body)) return;
-        // Hulls that already overlap may part, never press further together.
-        if (overlaps(now, body) && overlap_depth(next, body) <= overlap_depth(now, body)) return;
+        if (body.z_max <= next.z_min || body.z_min >= next.z_max) return;
+        // A fast boat can sweep through a whole hull in one tick. Include the motion of the bow.
+        const float turn = wrap_angle(m.heading - old_heading);
+        const float travel = distance_xy(from, to) + std::abs(turn) * std::hypot(now.half_length, now.half_width);
+        const int steps = std::max(1, static_cast<int>(std::ceil(travel / std::min(body.half_width, now.half_width))));
+        float depth = overlaps(now, body) ? overlap_depth(now, body) : 0;
+        bool blocked = false;
+        for (int i = 1; i <= steps; ++i) {
+            const float t = static_cast<float>(i) / static_cast<float>(steps);
+            const auto pose = vehicle_box(lerp(from, to, t), old_heading + turn * t, m.params);
+            const float overlap = overlaps(pose, body) ? overlap_depth(pose, body) : 0;
+            if (overlap > depth) {
+                blocked = true;
+                break;
+            }
+            depth = overlap;
+        }
+        if (!blocked) return;
         if (!blocker || other.id < blocker) blocker = other.id;
     };
     const auto& index = world_.spatial();
     const float range = std::hypot(next.half_length, next.half_width) +
                         std::max(200.f, index.max_reach(SpatialGroup::Vehicle));
-    index.for_box(SpatialGroup::Vehicle, to.x - range, to.y - range, to.x + range, to.y + range, check);
+    index.for_box(SpatialGroup::Vehicle, std::min(from.x, to.x) - range, std::min(from.y, to.y) - range,
+                  std::max(from.x, to.x) + range, std::max(from.y, to.y) + range, check);
 
-    // The one it gave up waiting for: pass it until the hulls are clear.
-    if (m.ghost_time > 0) {
-        m.ghost_time = std::max(0.0f, m.ghost_time - dt_);
-        if (blocker == m.ghost_through) {
-            m.ghost_time = std::max(m.ghost_time, dt_);
-            return false;
-        }
-    }
-    if (!blocker) {
-        m.blocker = kNoObject;
-        m.blocked_time = 0;
-        return false;
-    }
+    if (m.blocker != blocker) m.blocked_time = 0;
     m.blocker = blocker;
-    m.blocked_time += dt_;
-    if (m.blocked_time < kVesselWait) return true;
-    // Two vessels meeting head on would both wait for ever.
-    m.ghost_through = blocker;
-    m.ghost_time = dt_;
-    m.blocked_time = 0;
-    return false;
+    if (blocker) m.blocked_time += dt_;
+    return static_cast<bool>(blocker);
+}
+
+void Simulation::detour_vessel(Mover& m) {
+    const auto* other = world_.mover(m.blocker);
+    if (!other || m.next >= m.route.size()) return;
+    const auto here = world_.position(m.slot);
+    const auto there = world_.position(other->slot);
+    const auto body = mover_box(there, *other);
+    const auto own = mover_box(here, m);
+    const auto goal = m.route[m.next].position;
+    const auto along = heading_to(here, goal);
+    const Vec3 forward{std::cos(along), std::sin(along), 0};
+    const Vec3 side{forward.y, -forward.x, 0};
+    const float cos_angle = std::abs(std::cos(other->heading - along));
+    const float sin_angle = std::abs(std::sin(other->heading - along));
+    // Clear the other hull even while turning at either end of the parallel leg.
+    const float reach = cos_angle * body.half_length + sin_angle * body.half_width +
+                        std::hypot(own.half_length, own.half_width) + 1;
+    const float offset = sin_angle * body.half_length + cos_angle * body.half_width + own.half_width + 1;
+    const float run = 2 * own.half_length;
+    // Keep the reverse leg on our own centreline. Turning towards the other
+    // boat's centreline at this distance can put the bow straight into it.
+    const auto delta = there - here;
+    const float gap = delta.x * forward.x + delta.y * forward.y;
+    const Vec3 start = here - forward * std::max(0.f, reach + run - gap);
+    const auto clear = [&](Vec3 a, Vec3 b) {
+        return grid_.line_passable(m.params.mover_class, a, b);
+    };
+    // Back away before turning. Try starboard first so oncoming vessels separate.
+    for (const float sign : {1.f, -1.f}) {
+        const auto lane = there + side * (sign * offset);
+        const std::array<Vec3, 5> leg{here, start, lane - forward * reach, lane + forward * reach, goal};
+        bool valid = true;
+        for (std::size_t i = 1; i < leg.size() && valid; ++i) {
+            const Vec3 a = leg[i - 1], b = leg[i];
+            if (!clear(a, b)) {
+                valid = false;
+                break;
+            }
+            const float heading = i == 1 ? heading_to(b, a) : heading_to(a, b);
+            const int steps = std::max(1, static_cast<int>(std::ceil(distance_xy(a, b) / own.half_width)));
+            for (int step = 0; step <= steps; ++step) {
+                const auto p = lerp(a, b, static_cast<float>(step) / static_cast<float>(steps));
+                if (overlaps(vehicle_box(p, heading, m.params), body)) {
+                    valid = false;
+                    break;
+                }
+            }
+        }
+        if (!valid) continue;
+        m.route.erase(m.route.begin(), m.route.begin() + static_cast<std::ptrdiff_t>(m.next));
+        m.route.insert(m.route.begin(), {{here, 0, false, -1}, {start}, {leg[2]}, {leg[3]}});
+        m.next = 1;
+        return;
+    }
 }
 
 } // namespace oe::sim

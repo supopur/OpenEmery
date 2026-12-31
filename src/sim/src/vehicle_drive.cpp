@@ -168,7 +168,17 @@ bool Simulation::drive(Mover& m) {
         // Follow the track or water corridor exactly. Car steering cuts
         // across narrow banks and ground alignment sinks boats to the riverbed.
         Vec3 pos = world_.position(m.slot);
-        const float speed = m.object_path_speed > 0 ? m.object_path_speed : m.params.max_speed;
+        float speed = m.object_path_speed > 0 ? m.object_path_speed : m.params.max_speed;
+        const bool steer = afloat && !track;
+        if (steer) {
+            Vec3 travel = r[m.next].position - pos;
+            travel.z = 0;
+            speed *= water_speed_factor(travel);
+            // Slow for the end of the run and for changes between reverse and forward.
+            if (m.next + 1 == r.size() || (m.next > 0 && r[m.next - 1].gear != r[m.next].gear)) {
+                speed = std::min(speed, std::sqrt(2 * m.params.deceleration * length_xy(travel)));
+            }
+        }
         m.speed = track ? speed : std::min(speed, std::max(m.speed, 0.f) + m.params.acceleration * dt_);
         float remaining = m.speed * dt_;
         const float old_heading = m.heading;
@@ -176,7 +186,22 @@ bool Simulation::drive(Mover& m) {
         while (m.next < r.size()) {
             const Vec3 to = r[m.next].position;
             const float length = distance_xy(pos, to);
-            if (length > 0) m.heading = heading_to(pos, to);
+            const bool reverse = steer && m.next > 0 && r[m.next - 1].gear < 0;
+            if (length > 0) {
+                const float desired = reverse ? heading_to(to, pos) : heading_to(pos, to);
+                if (steer) {
+                    const float turn = wrap_angle(desired - old_heading);
+                    const float limit = detail::kVehicleTurnRate * dt_;
+                    m.heading = wrap_angle(old_heading + std::clamp(turn, -limit, limit));
+                    if (std::abs(turn) > limit) {
+                        // Rotate at the waypoint instead of cutting the bank on a tight corner.
+                        m.speed = 0;
+                        break;
+                    }
+                } else {
+                    m.heading = desired;
+                }
+            }
             if (length > remaining) {
                 pos = lerp(pos, to, remaining / length);
                 break;
@@ -184,12 +209,35 @@ bool Simulation::drive(Mover& m) {
             pos = to;
             remaining -= length;
             ++m.next;
+            if (steer && reverse && (m.next == r.size() || r[m.next - 1].gear >= 0)) {
+                m.speed = 0;
+                break;
+            }
+            if (steer) break; // take the next turn at the corner itself
         }
-        if (afloat && !track && vessel_must_wait(m, pos, old_heading)) {
-            m.speed = 0;
-            m.heading = old_heading;
-            m.next = old_next;
-            return false;
+        if (track && world_.kind(m.slot) == ObjectKind::Person) {
+            if (const auto* person = persons_.find(m.id); person && person->drowning())
+                pos.z = water_height(pos.x, pos.y).value_or(pos.z);
+        }
+        if (steer) {
+            pos.z = water_height(pos.x, pos.y).value_or(pos.z);
+            if (vessel_must_wait(m, pos, old_heading)) {
+                m.speed = 0;
+                m.heading = old_heading;
+                m.next = old_next;
+                if (m.blocked_time >= 5) {
+                    // Opposing boats must both make room. Otherwise one drives
+                    // forward into the exact space the other backed out of.
+                    if (auto* other = world_.mover(m.blocker);
+                        other && other->blocker == m.id && other->blocked_time > 0) {
+                        detour_vessel(*other);
+                        other->blocked_time = 0;
+                    }
+                    detour_vessel(m);
+                    m.blocked_time = 0;
+                }
+                return false;
+            }
         }
         place(m, pos);
         world_.set_rotation(m.slot, rotation_z(m.heading));

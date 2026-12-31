@@ -39,8 +39,6 @@ bool Game::ExistsFreeSquadVehicle(VehicleType, int, int) { return false; }
 bool Game::ExistsFreeSquadVehicle(VehicleType, VehicleType, int, int) { return false; }
 bool Game::ExistsFreeSquadVehicle(VehicleType, VehicleType, VehicleType, int, int) { return false; }
 bool Game::ExistsFreeSquadVehicle(VehicleType, VehicleType, VehicleType, VehicleType, int, int) { return false; }
-bool Game::ActivateLiquid(const char*) { return false; }
-bool Game::DeactivateLiquid(const char*) { return false; }
 void Game::ActivateSceneLens(bool) {}
 void Game::SetMapBoundsBlockCamera(bool) {}
 void Game::ForceShowContextMenu(bool) {}
@@ -87,9 +85,6 @@ bool GameObject::OccludesSightLine(GameObject&) { return false; }
 float GameObject::GetSpeedFactor(const Vector&) const { return 0; }
 float GameObject::GetTerrainSpeed(GameObject*) { return 0; }
 bool GameObject::IsBarricade() { return false; }
-bool GameObject::IsPontonBridge() { return false; }
-bool GameObject::IsBridgeInstalled() { return false; }
-bool GameObject::IsBridgeInUse() { return false; }
 bool GameObject::IsWaitingPointCreationEnabled() const { return false; }
 void GameObject::EnableWaitingPointCreation(bool) {}
 bool GameObject::HasWaitingPoint() const { return false; }
@@ -104,11 +99,9 @@ void GameObject::PushActionPlanate(ActionInsertMode, Actor*) {}
 void GameObject::PushActionAim(ActionInsertMode, Actor*, float) {}
 void GameObject::PushActionMoveWithDog(ActionInsertMode, const Vector&) {}
 void GameObject::PushActionOpenDoor(ActionInsertMode, Actor*, int) {}
-void GameObject::PushActionUseCannon(ActionInsertMode) {}
 void GameObject::PushActionEnableEffect(ActionInsertMode, bool) {}
 void GameObject::PushActionLetDownOnRope(ActionInsertMode, const Vector&) {}
 void GameObject::PushActionJumpOnPad(ActionInsertMode, Actor*) {}
-void GameObject::PushActionCrossBridge(ActionInsertMode, int) {}
 void GameObject::PushActionExamineVehicle(ActionInsertMode, Actor*) {}
 void GameObject::PushActionWolfpackWait(ActionInsertMode, Actor*, int) {}
 void GameObject::PushActionUnloadTransEvac(ActionInsertMode) {}
@@ -140,7 +133,6 @@ bool Path::GetOnFinishDeleteObject() const { return false; }
 void Path::SetPathType(PathType) {}
 PathType Path::GetPathType() const { return static_cast<PathType>(0); }
 bool Person::IsGazing() const { return false; }
-bool Person::CanDive() const { return false; }
 void Person::Arrested(bool, GameObject*) {}
 bool Person::IsPsychologist() const { return false; }
 bool Person::IsRescueDogLeader() const { return false; }
@@ -170,10 +162,6 @@ void Vehicle::ShootOutOfGetawayCar(GameObject*, float) {}
 bool Vehicle::CanUnloadTransEvac() const { return false; }
 bool Vehicle::AddSquad(Person*) { return false; }
 void Vehicle::SetSirenFile(const char*) {}
-void Vehicle::SetWaterStreamStartWidth(float) {}
-float Vehicle::GetWaterStreamStartWidth() const { return 0; }
-void Vehicle::SetWaterStreamEndWidth(float) {}
-float Vehicle::GetWaterStreamEndWidth() const { return 0; }
 const char* GameDialog::TextEdit_GetText(const char*) { return ""; }
 bool GameDialog::TextEdit_SetText(const char*, const char*) { return false; }
 void System::Break() {}

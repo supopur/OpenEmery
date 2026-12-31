@@ -94,6 +94,7 @@ struct AgentStream {
     bool monitor = false;    // a vehicle's water cannon or a ground monitor, not a hand line
     bool hits_fire = false;  // the target is burning: steam (water) or a cloud (powder)
     bool extinguisher = false;
+    float start_width = -1, end_width = -1; // world units, negative uses the effect profile
 };
 
 // Effects a script placed in the world (OEEffect, docs/sim.md "Script effects"): looks only, they

@@ -692,7 +692,11 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
         bind_shadow_maps(pass, shadows);
         water_.params[0] = static_cast<float>(std::fmod(frame.time, 4096.0));
         water_.params[1] = static_cast<float>(frame.water_quality);
-        SDL_PushGPUFragmentUniformData(cmd, 3, &water_, sizeof(water_));
+        water_.params[3] = frame.ripples ? 1.f : 0.f;
+        if (frame.ripples) water_.ripples = *frame.ripples;
+        // With no visible sources the shader only reads the original three vectors.
+        SDL_PushGPUFragmentUniformData(cmd, 3, &water_,
+                                       frame.ripples ? sizeof(water_) : offsetof(WaterUniforms, ripples));
         const SDL_GPUTextureSamplerBinding maps[2] = {{wave_map_, sampler_},
                                                       {terrain_heights_, clamp_linear_}};
         SDL_BindGPUFragmentSamplers(pass, 4, maps, 2);

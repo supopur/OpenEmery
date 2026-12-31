@@ -102,6 +102,9 @@ class NavGrid {
     bool water_under_street(std::uint32_t cell) const {
         return cell < water_bridge_.size() && water_bridge_[cell];
     }
+    // Bridges have two independently traversable layers. Keep the actual terrain below
+    // the deck so a shallow-water passage can still exclude big ships.
+    void set_water_clearance(std::uint32_t cell, bool clear) { water_clear_[cell] = clear; }
     // Speed factor of `c` at a world position (0 outside the grid).
     float speed(MoverClass c, float x, float y) const;
     bool passable(MoverClass c, float x, float y) const { return speed(c, x, y) > 0; }
@@ -139,7 +142,7 @@ class NavGrid {
     float road_share(Vec3 centre, float half_length, float half_width, float heading) const;
 
     // True if a straight line from a to b crosses only cells `c` may enter.
-    bool line_passable(MoverClass c, Vec3 a, Vec3 b) const;
+    bool line_passable(MoverClass c, Vec3 a, Vec3 b, bool swim = false) const;
 
     // The passable cell centre nearest to `p` within `max_distance` (a ring search), or nullopt.
     std::optional<Vec3> nearest_passable(MoverClass c, Vec3 p, float max_distance) const;
@@ -150,9 +153,11 @@ class NavGrid {
     // scratch buffers have grown.
     // `expanded`, when given, gets every expanded cell (debug view); `scratch.cells` then holds
     // the unshortened cell path of a search that found one.
+    // A swimmer keeps its own walking class on land and can cross surface water and dive sites.
+    // The complete route, including the bank crossing, is checked by one search.
     bool find_path(MoverClass c, Vec3 from, Vec3 to, GridSearchScratch& scratch, std::vector<Vec3>& out,
                    std::uint32_t max_cells = 200000,
-                   std::vector<std::uint32_t>* expanded = nullptr) const;
+                   std::vector<std::uint32_t>* expanded = nullptr, bool swim = false) const;
 
   private:
     struct Layer {
@@ -191,7 +196,13 @@ class NavGrid {
     std::vector<float> deck_;                 // per cell: street height, NaN off the streets
     std::vector<std::uint8_t> ground_;        // per cell: the area grid's type, under areas and streets
     std::vector<bool> street_;                // per cell: a street crosses it
-    std::vector<bool> water_bridge_;          // per cell: a street crosses water (a bridge)
+    std::vector<std::uint8_t> water_bridge_;  // per cell: water terrain beneath a deck, or 0
+    std::vector<bool> water_clear_;           // enough clearance for the hull
+    std::uint8_t travel_type(MoverClass c, std::uint32_t cell) const {
+        if ((c == MoverClass::Boat || c == MoverClass::Ship) && types_[cell] == kRoad &&
+            water_clear_[cell]) return water_bridge_[cell];
+        return types_[cell];
+    }
     std::vector<std::uint16_t> built_;        // per cell: how many obstacles stand on it
     std::vector<bool> closed_;                // per cell: a script closed it to road traffic
     std::vector<model::TerrainType> table_;   // terrain types

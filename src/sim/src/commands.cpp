@@ -13,7 +13,7 @@ constexpr std::uint32_t kMaxString = 4096;
 
 // The fields of each command, listed once for writing and reading.
 template <class A> void fields(A& a, cmd::MoveTo& c) {
-    a(c.object, c.target, c.insert, c.keep_action);
+    a(c.object, c.target, c.landing_stage, c.follow, c.keep_action, c.insert);
 }
 template <class A> void fields(A& a, cmd::FollowPath& c) {
     a(c.object, c.path, c.insert, c.options.speed, c.options.direction, c.options.id);
@@ -132,7 +132,7 @@ template <class A> void fields(A& a, cmd::SetRule& c) {
     a(c.name, c.value);
 }
 template <class A> void fields(A& a, cmd::ExtinguishAction& c) {
-    a(c.object, c.target, c.fire, c.point, c.agent, c.mode, c.rate, c.insert, c.plain_order);
+    a(c.object, c.target, c.fire, c.point, c.agent, c.mode, c.rate, c.insert, c.plain_order, c.cool_target);
 }
 template <class A> void fields(A& a, cmd::AssignCommand& c) {
     a(c.object, c.name);
@@ -646,6 +646,9 @@ template <class A> void fields(A& a, cmd::IncMissionCounter& c) {
 template <class A> void fields(A& a, cmd::SetMissionCounter& c) {
     a(c.name, c.value);
 }
+template <class A> void fields(A& a, cmd::SetLiquidActive& c) {
+    a(c.name, c.active);
+}
 template <class A> void fields(A& a, cmd::SetWaitingPointActive& c) {
     a(c.name, c.active);
 }
@@ -767,7 +770,7 @@ template <class A> void fields(A& a, cmd::PushLadder& c) {
     a(c.object, c.op, c.target, c.point, c.number, c.flag, c.insert);
 }
 template <class A> void fields(A& a, cmd::WaterAirAction& c) {
-    a(c.object, c.kind, c.target, c.value, c.insert);
+    a(c.object, c.kind, c.target, c.value, c.bridge_point, c.insert);
 }
 template <class A> void fields(A& a, cmd::SetWaterAir& c) {
     a(c.object, c.what, c.value);
@@ -2032,6 +2035,9 @@ std::string describe(const Command& command) {
         }
         std::string operator()(const cmd::SetMissionCounter& c) const {
             return "SetMissionCounter " + c.name + " " + std::to_string(c.value);
+        }
+        std::string operator()(const cmd::SetLiquidActive& c) const {
+            return std::string(c.active ? "ActivateLiquid " : "DeactivateLiquid ") + c.name;
         }
         std::string operator()(const cmd::SetWaitingPointActive& c) const {
             return std::string(c.active ? "ActivateWaitingPoint " : "DeactivateWaitingPoint ") + c.name;

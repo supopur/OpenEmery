@@ -251,6 +251,7 @@ bool Simulation::apply_ladder(const CommandMessage& msg) {
     case LadderOp::EnterBasket:
         fits = person && c->target && world_.kind(world_.slot(c->target)) == ObjectKind::Vehicle;
         break;
+    case LadderOp::UseCannon:
     case LadderOp::StopUseCannon: fits = person; break;
     }
     if (!fits) {
@@ -379,6 +380,7 @@ bool Simulation::start_ladder(Mover& m, Action& a) {
         a.value = rules.enter_wait;
         return true;
     }
+    case LadderOp::UseCannon:
     case LadderOp::StopUseCannon:
         return in_basket(m);
     case LadderOp::WaterOn:
@@ -395,8 +397,8 @@ bool Simulation::start_ladder(Mover& m, Action& a) {
                 return false;
             }
             const auto truck = world_.position(m.slot);
-            const float reach = std::min(distance_xy(truck, point->start), distance_xy(truck, point->end));
-            if (reach > kBridgeReach) return false;
+            const auto offset = truck - point->nearer_bank(truck);
+            if (std::hypot(offset.x, offset.y, offset.z) > kBridgeReach) return false;
         }
         ObjectId house;
         if (a.other && a.other != m.id) {
@@ -531,7 +533,13 @@ void Simulation::ladder_step(Mover& m, Action& a) {
         }
         break;
     }
+    case LadderOp::UseCannon:
     case LadderOp::StopUseCannon:
+        if (!in_basket(m)) {
+            finish_action(m, false);
+            break;
+        }
+        world_.edit_ladder(m.vehicle).cannon_held = op == LadderOp::UseCannon;
         finish_action(m, true);
         break;
     case LadderOp::WaterOn:
@@ -571,6 +579,7 @@ void Simulation::ladder_step(Mover& m, Action& a) {
                 const float half_width = point->half_width > 0 ? point->half_width : kBridgeHalfWidth;
                 wait_for_routes();
                 grid_.install_bridge(start, end, half_width);
+                refresh_water_clearance();
                 drop_bridge_decks();
                 const auto side = Vec3{start.y - end.y, end.x - start.x, 0} * (half_width / length);
                 const std::array deck{start + side, end + side, end - side, start - side};
@@ -596,6 +605,7 @@ void Simulation::ladder_step(Mover& m, Action& a) {
                         if (world_.exists(segment)) {
                             set_in_pathfinder(segment, false);
                             execute(cmd::SetWaterAir{segment, WaterAirValue::IsBridge, 1});
+                            world_.edit_water_air(segment).bridge_point = point->id;
                         }
                     }
                 }
@@ -663,17 +673,17 @@ void Simulation::update_ladders() {
             ls.turn = !rig.parts || std::abs(left) <= step ? goal : wrap_angle(ls.turn + std::copysign(step, left));
         }
         if (!ls.basket_person) {
-            ls.cannon_in_use = false;
+            ls.cannon_held = ls.cannon_in_use = false;
             continue;
         }
         Mover* p = world_.mover(ls.basket_person);
         if (!v || !p || p->vehicle != id) { // the person went away by other means
             ls.basket_person = kNoObject;
-            ls.cannon_in_use = false;
+            ls.cannon_held = ls.cannon_in_use = false;
             continue;
         }
-        ls.cannon_in_use = !p->actions.empty() && (p->actions.front().type == Action::Type::Extinguish ||
-                                                   p->actions.front().type == Action::Type::Cool);
+        ls.cannon_in_use = ls.cannon_held || (!p->actions.empty() &&
+            (p->actions.front().type == Action::Type::Extinguish || p->actions.front().type == Action::Type::Cool));
         world_.set_position(p->slot, basket_position(id));
         if (!ls.cannon_in_use) {
             p->heading = wrap_angle(v->heading + ls.turn);

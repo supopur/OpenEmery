@@ -120,7 +120,8 @@ NavGrid NavGrid::build(const model::Map& map, const Options& options) {
     g.deck_.assign(g.types_.size(), std::numeric_limits<float>::quiet_NaN());
     g.ground_ = g.types_;
     g.street_.assign(g.types_.size(), false);
-    g.water_bridge_.assign(g.types_.size(), false);
+    g.water_bridge_.assign(g.types_.size(), 0);
+    g.water_clear_.assign(g.types_.size(), false);
     g.built_.assign(g.types_.size(), 0);
     g.closed_.assign(g.types_.size(), false);
     // 2. Areas with a terrain type that restricts someone (rivers drawn as "Deep Water"...).
@@ -219,7 +220,7 @@ void NavGrid::install_bridge(Vec3 a, Vec3 b, float half) {
             const bool replaceable = under == kLand || under == kRoad || was_water;
             if (replaceable && segment_distance_sq(center.x, center.y, a, b) <= half * half) {
                 if (was_water && cell < water_bridge_.size()) {
-                    water_bridge_[cell] = true;
+                    water_bridge_[cell] = under;
                 }
                 types_[cell] = kRoad;
                 const float dx = b.x - a.x, dy = b.y - a.y, len = dx * dx + dy * dy;
@@ -464,32 +465,40 @@ float NavGrid::speed(MoverClass c, float x, float y) const {
     const auto cell = cell_at(x, y);
     if (!cell) return 0;
     if (!rail_gates_.empty() && rail_gates_[*cell]) return table_[barricade_].speed_of(c);
-    return table_[types_[*cell]].speed[idx(c)];
+    return table_[travel_type(c, *cell)].speed[idx(c)];
 }
 
 bool NavGrid::terrain_passable(MoverClass c, float x, float y) const {
     const auto cell = cell_at(x, y);
-    return cell && table_[types_[*cell]].speed_of(c) > 0;
+    return cell && table_[travel_type(c, *cell)].speed_of(c) > 0;
 }
 
-bool NavGrid::line_passable(MoverClass c, Vec3 a, Vec3 b) const {
+bool NavGrid::line_passable(MoverClass c, Vec3 a, Vec3 b, bool swim) const {
     const float len = distance_xy(a, b);
     const float step = cell_ * 0.5f;
     const int n = std::max(1, static_cast<int>(std::ceil(len / step)));
-    const std::uint16_t bit = static_cast<std::uint16_t>(1u << idx(c));
+    const auto bit = (1u << idx(c)) | (swim ? (1u << idx(MoverClass::Boat)) | (1u << idx(MoverClass::Diver)) : 0u);
+    std::optional<std::uint32_t> previous;
     for (int i = 0; i <= n; ++i) {
         const float t = static_cast<float>(i) / static_cast<float>(n);
         const auto cell = cell_at(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
-        if (!cell || (class_mask_[types_[*cell]] & bit) == 0) {
+        if (!cell || (class_mask_[travel_type(c, *cell)] & bit) == 0) {
             return false;
         }
+        // A diagonal crossing between samples must respect the same corner rule as A*.
+        if ((swim || c == MoverClass::Boat || c == MoverClass::Ship) && previous && *previous / width_ != *cell / width_ && *previous % width_ != *cell % width_) {
+            const auto across = *previous / width_ * width_ + *cell % width_;
+            const auto along = *cell / width_ * width_ + *previous % width_;
+            if (!(class_mask_[travel_type(c, across)] & bit) || !(class_mask_[travel_type(c, along)] & bit)) return false;
+        }
+        previous = cell;
     }
     return true;
 }
 
 std::optional<Vec3> NavGrid::nearest_passable(MoverClass c, Vec3 p, float max_distance) const {
     const std::uint16_t bit = static_cast<std::uint16_t>(1u << idx(c));
-    if (const auto cell = cell_at(p.x, p.y); cell && (class_mask_[types_[*cell]] & bit)) {
+    if (const auto cell = cell_at(p.x, p.y); cell && (class_mask_[travel_type(c, *cell)] & bit)) {
         return p;
     }
     const auto pc = static_cast<std::int64_t>(std::floor((p.x - origin_.x) / cell_));
@@ -505,7 +514,7 @@ std::optional<Vec3> NavGrid::nearest_passable(MoverClass c, Vec3 p, float max_di
                     continue;
                 }
                 const auto cell = static_cast<std::uint32_t>(r * width_ + c2);
-                if ((class_mask_[types_[cell]] & bit) == 0) {
+                if ((class_mask_[travel_type(c, cell)] & bit) == 0) {
                     continue;
                 }
                 const Vec3 q = cell_center(cell);
@@ -525,16 +534,17 @@ std::optional<Vec3> NavGrid::nearest_passable(MoverClass c, Vec3 p, float max_di
 
 bool NavGrid::find_path(MoverClass mover, Vec3 from, Vec3 to, GridSearchScratch& s, std::vector<Vec3>& out,
                         std::uint32_t max_cells,
-                        std::vector<std::uint32_t>* expanded_cells) const {
+                        std::vector<std::uint32_t>* expanded_cells, bool swim) const {
     out.clear();
     s.cells.clear();
     const auto start = cell_at(from.x, from.y);
     const auto goal = cell_at(to.x, to.y);
-    const std::uint16_t bit = static_cast<std::uint16_t>(1u << idx(mover));
-    if (!start || !goal || (class_mask_[types_[*goal]] & bit) == 0) {
+    const auto bit = (1u << idx(mover)) |
+                     (swim ? (1u << idx(MoverClass::Boat)) | (1u << idx(MoverClass::Diver)) : 0u);
+    if (!start || !goal || (class_mask_[travel_type(mover, *goal)] & bit) == 0) {
         return false;
     }
-    if (line_passable(mover, from, to)) {
+    if (line_passable(mover, from, to, swim)) {
         out.push_back(to);
         return true;
     }
@@ -590,18 +600,21 @@ bool NavGrid::find_path(MoverClass mover, Vec3 from, Vec3 to, GridSearchScratch&
                 continue;
             }
             const auto next = static_cast<std::uint32_t>(nr) * width_ + static_cast<std::uint32_t>(nc);
-            const auto& type = table_[types_[next]];
-            if ((class_mask_[types_[next]] & bit) == 0) {
+            const auto& type = table_[travel_type(mover, next)];
+            if ((class_mask_[travel_type(mover, next)] & bit) == 0) {
                 continue;
             }
             if (k >= 4) { // no cutting corners
                 const auto side_a = static_cast<std::uint32_t>(cr) * width_ + static_cast<std::uint32_t>(nc);
                 const auto side_b = static_cast<std::uint32_t>(nr) * width_ + static_cast<std::uint32_t>(cc);
-                if ((class_mask_[types_[side_a]] & bit) == 0 || (class_mask_[types_[side_b]] & bit) == 0) {
+                if ((class_mask_[travel_type(mover, side_a)] & bit) == 0 || (class_mask_[travel_type(mover, side_b)] & bit) == 0) {
                     continue;
                 }
             }
-            const float step = (k >= 4 ? 1.41421356f : 1.0f) * cell_ / std::max(type.speed[idx(mover)], 0.05f);
+            float speed = type.speed_of(mover);
+            if (swim && speed <= 0)
+                speed = std::max(type.speed_of(MoverClass::Boat), type.speed_of(MoverClass::Diver));
+            const float step = (k >= 4 ? 1.41421356f : 1.0f) * cell_ / std::max(speed, 0.05f);
             const float cost = s.cost[cell] + step;
             if (s.stamp[next] == gen && s.cost[next] <= cost) {
                 continue;
@@ -626,7 +639,7 @@ bool NavGrid::find_path(MoverClass mover, Vec3 from, Vec3 to, GridSearchScratch&
     std::size_t i = 0;
     while (i < s.cells.size()) {
         std::size_t j = i;
-        while (j + 1 < s.cells.size() && line_passable(mover, anchor, cell_center(s.cells[j + 1]))) {
+        while (j + 1 < s.cells.size() && line_passable(mover, anchor, j + 2 == s.cells.size() ? to : cell_center(s.cells[j + 1]), swim)) {
             ++j;
         }
         if (j + 1 == s.cells.size()) {

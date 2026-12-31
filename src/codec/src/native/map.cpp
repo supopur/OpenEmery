@@ -2,6 +2,7 @@
 
 #include "oe/codec/native/map.hpp"
 #include "oe/codec/native/roads.hpp"
+#include "../legacy/liquid.hpp"
 
 #include "oe/core/parallel.hpp"
 
@@ -879,6 +880,8 @@ Result<Table> entity_table(const MapEntity& e, std::uint64_t id) {
         put(w, "centre", value_of(e.waiting->centre));
         put(w, "radius", number(e.waiting->radius));
         put(w, "type", Value(static_cast<std::int64_t>(e.waiting->type)));
+        if (e.waiting->click_radius != 0) put(w, "click_radius", number(e.waiting->click_radius));
+        if (!e.waiting->active) put(w, "active", Value(false));
         put(t, "waiting", Value(std::move(w)));
     }
     put_extra(t, "extra", e.extra);
@@ -930,10 +933,13 @@ void read_entity(const Table& table, const FileSet& files, Problem& problem, con
         point.centre = w.vec3("centre");
         point.radius = w.real("radius");
         point.type = static_cast<std::uint8_t>(w.integer("type", 0, 255));
+        point.click_radius = w.real("click_radius");
+        if (const auto* active = w.typed<bool>("active", "true or false")) point.active = *active;
         w.done();
         e.waiting = point;
     }
     e.extra = f.node("extra");
+    if (e.kind == MapEntityKind::Liquid && !table.find("widths")) legacy::promote_liquid_widths(e);
     unknown = f.unknown();
 }
 
@@ -1296,6 +1302,7 @@ Result<FileSet> write_map(const NativeMap& native) {
         put(env, "bloom_exponent", number(e.bloom_exponent));
         put(env, "bloom_scale", number(e.bloom_scale));
         put(env, "bloom_offset", number(e.bloom_offset));
+        put(env, "current_direction", value_of(e.current_direction));
         put(env, "current_min", number(e.current_min));
         put(env, "current_max", number(e.current_max));
         put(head, "environment", Value(std::move(env)));
@@ -1557,6 +1564,7 @@ Result<NativeMap> read_map(const FileSet& files) {
             env.bloom_exponent = e.real("bloom_exponent", env.bloom_exponent);
             env.bloom_scale = e.real("bloom_scale", env.bloom_scale);
             env.bloom_offset = e.real("bloom_offset", env.bloom_offset);
+            env.current_direction = e.vec3("current_direction", env.current_direction);
             env.current_min = e.real("current_min", env.current_min);
             env.current_max = e.real("current_max", env.current_max);
             e.done();

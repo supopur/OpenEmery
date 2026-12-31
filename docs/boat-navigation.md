@@ -1,5 +1,7 @@
 # Boat and ship navigation
 
+See the [water audit](water-audit.md) for Fuchsburg ramp, current, depth and rescue measurements.
+
 The base rescue boat (FMB, vehicle type 12) uses terrain class 5 (Boat).
 The fireboat (FLB, type 10) uses class 6 (Ship). Both are confirmed on
 the installed vehicle prototypes. The base terrain table permits only
@@ -8,28 +10,67 @@ classes can cross Deep Water and Diver sites. The simulation applies these class
 when a map vehicle or a newly dispatched unit is initialized. They skip
 car parking, street lane offsets and off-road recovery.
 
-A move first checks straight-line access for the hull's terrain class.
-If blocked, it uses the terrain grid, including flooded areas without
-authored waterways. A click on a bank can snap to a water cell within
-600 world units, an estimate based on pickup range. A bridge deck may
-cut the grid in two. In that case the vessel can follow an authored
-waterway if both ends are reachable from the water.
+## Routing, elevation and current
 
-The vessel follows the route at its starting elevation. This assumes a
-level water surface. Map path and entry lane orders supply their own
-heights. Routing checks the centre of the hull and relies on mapped
-waterways for bridge clearance. Hull separation, turning radius and
-changing surface levels remain approximate.
+A move first checks straight-line access for the hull's terrain class. If
+blocked, it uses the terrain grid, including flooded areas without authored
+waterways. A click on a bank can snap to a water cell within 600 world
+units, an estimate based on pickup range. Route shortening checks corners.
+A street over water keeps the underlying water terrain. A vessel can use
+that layer if its collision box fits below the deck, using the same top
+height as vehicle collisions (150 units). A submerged slipway also permits
+boat travel. In Fuchsburg the end of Turingstrasse is 98 units underwater
+near LandingPoint2. A mapped channel must pass the same class and
+clearance checks as open water.
 
-The simulation test `water navigation: boats and ships move around an
-island at launch height` checks both terrain classes on a synthetic map
-without waterways and a second order aimed at the shore.
+The simulation shares the renderer's triangulation, including sloping
+water, self-crossing outlines and [open rivers](formats/e4m.md#liquids-0x20).
+A two-point river runs between two banks. A bend follows consecutive
+centreline segments without a closing edge. At an XY position it interpolates the
+highest active liquid triangle. Disabling a liquid removes it from height
+queries and updates bridge clearance. This has no effect on separate
+virtual terrain types. Placement and normal travel use the water height,
+falling back to the supplied Z on grid-only maps. The sampled surface is
+the movement origin. A prototype-specific draft has not been measured.
 
-The fireboat keeps the water entry's elevation. When the shoreward
-approach for a cannon order is on land, the boat searches for water
-within cannon range of the target. On Mission 12 the installed dispatch
-test shuts off the oil supply, orders the ship to extinguish a fire
-on the rig and sends it back through the water exit.
+The map supplies a direction and two [speed factors](formats/e4m.md#possible-water-current-settings).
+The speed cap changes linearly with the angle from the current direction.
+It equals the maximum factor downstream, 1 across and the minimum factor
+upstream. Fuchsburg gives 1, 1 and 0.4 respectively. No current is applied
+without a usable direction. Assigned tracks keep their authored speed and
+height. These factors describe directed movement. They provide no velocity
+for a stationary object to drift with.
+
+## Hull movement and encounters
+
+The hull slows on the final leg and turns at waypoints at the simulation's
+vehicle turn rate. For a rescue follow order the boat keeps the target ID
+and updates the route when the target moves one grid cell from the planned
+position. A deleted or boarded target ends the follow. When a pickup follows
+the approach, the boat stops within the bow's reach of the casualty, capped
+by the pickup action's range. A queued turn faces the casualty's position
+at the start of that turn. This prevents a drifting person already beside
+the hull from leading the boat back and forth over them.
+
+Each step checks oriented boxes against other vessels, sampling the motion
+of the bow as well as the centre. Existing overlaps can decrease. A
+persistent blocker prompts a detour after five seconds. The boat backs
+off, checks passing lanes on either side against the grid and the blocking
+hull and rejoins its route. Both parties try starboard first. The five
+seconds and manoeuvre are OpenEmery rules. A channel too narrow for a
+detour can remain blocked. Bank tests use the navigation grid at the
+centre of the hull. A side can still overhang the shoreline. Static
+geometry is checked at free placement. Navigation uses terrain, class
+and deck clearance and does not model every underwater obstacle.
+
+Checks include the island and shallow channel tests in `test_navigation.cpp`,
+a sloped river and a moving pickup. In `test_water_air.cpp` moored and
+oncoming hulls must stay separate each tick, and a cruising boat's
+displacement reflects the current in both directions. `Fuchsburg water` reads the
+installed mod's freeplay map with `OE_GAME_DIR` and `OE_FUBMP_DIR` and checks
+the current factors, the river at each launch point and both boat prototypes'
+routes between all three trailer ramps. The Mission 12
+dispatch test sends the fireboat to a rig fire and back through the water exit.
 
 ## Reaching a landing stage across a flood
 

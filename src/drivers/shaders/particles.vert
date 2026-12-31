@@ -142,7 +142,9 @@ void authored(Emitter e, uint flags, uint h, float age, uint corner) {
         float stepLength = span / max(e.shape.w, 1.0);
         float extent = max(3.0 * stepLength, size * t);
         float along = clamp(t + c.y * 0.5 * extent / span, 0.0, 1.0);
-        size = mix(5.0, clamp(size, 15.0, 160.0), along);
+        float startWidth = e.color1.x >= 0.0 ? e.color1.x : 5.0;
+        float endWidth = e.color1.y >= 0.0 ? e.color1.y : clamp(size, 15.0, 160.0);
+        size = max(0.001, mix(startWidth, endWidth, along));
         rotated = vec2(c.x, 2.0 * (along - t) * span / size);
     } else if ((flags & 128u) != 0u && pos.z < e.color0.w) {
         pos.z = e.color0.w + (e.color0.w - pos.z) * 0.3;

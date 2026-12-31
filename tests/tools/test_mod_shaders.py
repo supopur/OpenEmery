@@ -103,6 +103,28 @@ def test(mod):
     assert "Nothing to ship" in ok(mod).stdout
     (folder / "bloom_up.frag").unlink()
 
+    # The original water uniform remains usable, with the original layout only.
+    old = """#version 450
+layout(set = 3, binding = 3) uniform Water {
+    vec4 water_params;
+    vec4 water_terrain;
+    vec4 water_terrain2;
+};
+layout(location = 0) out vec4 out_color;
+layout(location = 1) out float out_distance;
+layout(location = 2) out vec4 out_reflect;
+void main() {
+    out_color = vec4(water_params.y);
+    out_distance = water_terrain.x;
+    out_reflect = water_terrain2;
+}
+"""
+    (folder / "water.frag").write_text(old)
+    ok(mod)
+    assert header(folder / "water.frag.oes") == (10, 5, 4)
+    (folder / "water.frag").write_text(old.replace("water_terrain2", "other"))
+    refused(mod, "differs")
+
     # The example builds.
     example = mod / "example"
     shutil.copytree(ROOT / "examples" / "photographic", example)

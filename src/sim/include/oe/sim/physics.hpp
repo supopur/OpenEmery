@@ -16,6 +16,8 @@
 #include "oe/sim/ids.hpp"
 
 #include <cstdint>
+#include <functional>
+#include <optional>
 #include <map>
 #include <memory>
 #include <span>
@@ -64,6 +66,7 @@ struct PhysicsSettings {
     bool contact_callback = false;
     std::uint32_t event_steps = 0; // physics steps remaining, zero when unscheduled
     // Results of the last step.
+    bool floating = false;       // a simulated body displaced liquid on this step
     bool touched = false;        // the body touched something (HasPhysicsCollision)
     bool obb_touched = false;    // ... and the OBB option was on (GetOBBCollision)
 };
@@ -150,7 +153,9 @@ class PhysicsSystem {
 
     // One fixed step. Writes dynamic bodies back into `world`. `terrain` is the ground (flat at
     // 0 if empty); it is read once, when the first body appears.
-    void update(World& world, const model::Heightfield& terrain, float dt, PhysicsEvents& events);
+    using SurfaceHeight = std::function<std::optional<float>(float, float)>;
+    void update(World& world, const model::Heightfield& terrain, float dt, PhysicsEvents& events,
+                const SurfaceHeight& water = {});
 
     // --- Queries (state of the last step) ---
     bool linear_velocity(ObjectId id, Vec3& out) const;

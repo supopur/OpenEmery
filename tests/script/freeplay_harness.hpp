@@ -12,6 +12,7 @@
 #include "oe/codec/legacy/terrain_types.hpp"
 #include "oe/codec/legacy/ui.hpp"
 #include "oe/codec/legacy/units.hpp"
+#include "oe/codec/native/compat.hpp"
 #include "oe/script/legacy_command_dispatch.hpp"
 #include "oe/script/legacy_host.hpp"
 #include "oe/sim/simulation.hpp"
@@ -117,6 +118,7 @@ struct FreePlay {
         REQUIRE(seats);
         SimSetup setup;
         setup.freeplay = true;
+        setup.compat = codec::native::built_in_compat();
         setup.person_traits = codec::legacy::person_traits;
         if (director) {
             const auto params_bytes = vfs.read("Specs/fp_params_endless.xml");
@@ -129,6 +131,7 @@ struct FreePlay {
         // Use the server's wall shapes for tests that walk into a station. The fallback
         // footprint treats the entire building as solid, including the garage bays.
         if (load_collision) {
+            setup.person_actions = codec::legacy::equipment_profiles(read, {}, {}).actions;
             // An object's surface can block movement even when the point below it is walkable.
             if (const auto xml = vfs.read("Specs/terrain.xml")) {
                 auto types = codec::legacy::read_terrain_types(*xml);

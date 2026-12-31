@@ -3,6 +3,7 @@
 // through a sim command.
 #include "api/bridge.hpp"
 #include "oe/model/vehicle_type.hpp"
+#include "oe/sim/vec.hpp"
 
 #include "legacy_api.hpp"
 
@@ -12,7 +13,8 @@
 namespace oe::legacy_api {
 namespace {
 
-constexpr float kLandingReach = 300; // likely: a click this far outside a stage's circle still finds it
+using sim::operator-;
+
 constexpr float kBridgeSiteReach = 300; // likely: how far from a bridge site still means that site
 
 sim::Simulation* sim_of(const Actor& a, sim::ObjectId& id) {
@@ -38,49 +40,35 @@ void set_value(sim::ObjectId id, sim::WaterAirValue what, float v) {
     bridge::execute(sim::cmd::SetWaterAir{id, what, v});
 }
 
-// likely: the point of a stage where a boat floats is `factor` radii out from the centre along the
-// stage's direction (towards the water); a negative factor goes the other way.
-oe::Vec3 stage_point(const sim::LandingStage& s, float factor) {
-    const float len = std::hypot(s.direction.x, s.direction.y);
-    const float dx = len > 1e-4f ? s.direction.x / len : 0.0f, dy = len > 1e-4f ? s.direction.y / len : 0.0f;
-    return {s.centre.x + dx * s.radius * factor, s.centre.y + dy * s.radius * factor, s.centre.z};
-}
-
-// Shared by the Vector and the three-float overloads: finds the stage near `pos` and rewrites it.
-int find_stage(const Vehicle& v, bool trailer, bool free_only, Vector& pos, float factor) {
+// FMB anchoring accepts both kinds of stage. Compare returned mooring points after
+// resolving each kind against its own click radius. The script does the actual move.
+int find_stage(const Vehicle& v, bool trailer, bool both, Vector& pos, float factor) {
     sim::ObjectId id;
-    const sim::Simulation* s = sim_of(v, id);
-    if (!s) {
-        return -1;
-    }
+    const auto* s = sim_of(v, id);
+    if (!s || !std::isfinite(factor)) return -1;
     const auto click = bridge::vec_from_legacy(pos);
-    const auto* st = s->nearest_landing_stage(trailer, click, kLandingReach, free_only);
-    if (!st && !trailer && !free_only) {
-        // Some maps only have trailer stages, and the anchor command accepts both types.
-        st = s->nearest_landing_stage(true, click, kLandingReach, false);
-        if (!st || !s->landing_point(*st, factor)) return -1;
+    const auto* stage = s->stage_at(trailer, click, true);
+    if (both) {
+        const auto* ramp = s->stage_at(true, click, true);
+        const auto distance = [&](const sim::LandingStage& site) {
+            const auto delta = site.point(factor) - click;
+            return std::hypot(delta.x, delta.y, delta.z);
+        };
+        if (ramp && (!stage || distance(*ramp) <= distance(*stage))) stage = ramp;
     }
-    if (!st) {
-        return -1;
-    }
-    pos = bridge::vec_to_legacy(s->landing_point(*st, factor).value_or(stage_point(*st, factor)));
-    return static_cast<int>(st->id);
+    if (!stage) return -1;
+    pos = bridge::vec_to_legacy(stage->point(factor));
+    return static_cast<int>(stage->id);
 }
 
 int in_stage(const Vehicle& v, bool trailer, Vector& pos, float factor) {
     sim::ObjectId id;
-    const sim::Simulation* s = sim_of(v, id);
-    if (!s) {
-        return -1;
-    }
-    const oe::Vec3 p = s->world().position(s->world().slot(id));
-    for (const sim::LandingStage& st : s->landing_stages()) {
-        if (st.active && st.trailer == trailer && std::hypot(p.x - st.centre.x, p.y - st.centre.y) <= st.radius) {
-            pos = bridge::vec_to_legacy(stage_point(st, factor));
-            return static_cast<int>(st.id);
-        }
-    }
-    return -1;
+    const auto* s = sim_of(v, id);
+    if (!s || !std::isfinite(factor)) return -1;
+    const auto* stage = s->stage_at(trailer, s->world().position(s->world().slot(id)), false);
+    if (!stage) return -1;
+    pos = bridge::vec_to_legacy(stage->point(factor));
+    return static_cast<int>(stage->id);
 }
 
 } // namespace
@@ -93,7 +81,7 @@ bool Game::ExistsFreeLandingStage(bool trailer) {
         return false;
     }
     for (const sim::LandingStage& st : s->landing_stages()) {
-        if (st.trailer == trailer && s->landing_stage_free(st)) {
+        if (st.trailer == trailer && st.active && st.radius > 0) {
             return true;
         }
     }
@@ -169,20 +157,38 @@ bool GameObject::IsBridge() const {
     return bridge::starts_with_ci(proto.substr(proto.find_last_of("/\\") == std::string::npos ? 0 : proto.find_last_of("/\\") + 1), "bridge");
 }
 
-// likely: the id of the bridge point the object lies on, -1 if none.
+// A pontoon section carries the installation site's map ID. An unrelated
+// object near a bank must not inherit that ID from its position.
 int GameObject::GetBridgeInstallPoint() {
     sim::ObjectId id;
-    const sim::Simulation* s = sim_of(*this, id);
-    if (!s) {
-        return -1;
+    const auto* s = sim_of(*this, id);
+    if (!s) return -1;
+    const auto& state = s->world().water_air(id);
+    return state.is_bridge && state.bridge_point ? static_cast<int>(*state.bridge_point) : -1;
+}
+
+bool GameObject::IsPontonBridge() {
+    return GetBridgeInstallPoint() >= 0;
+}
+
+bool GameObject::IsBridgeInstalled() {
+    const int point = GetBridgeInstallPoint();
+    const auto* site = point >= 0 ? bridge::simulation()->bridge_point(static_cast<std::uint32_t>(point)) : nullptr;
+    return site && site->installed;
+}
+
+bool GameObject::IsBridgeInUse() {
+    const int point = GetBridgeInstallPoint();
+    const auto* site = point >= 0 ? bridge::simulation()->bridge_point(static_cast<std::uint32_t>(point)) : nullptr;
+    return site && bridge::simulation()->bridge_in_use(*site);
+}
+
+void GameObject::PushActionCrossBridge(ActionInsertMode mode, int point) {
+    const auto id = bridge::as_object(*this);
+    if (id && point >= 0) {
+        push({id, sim::WaterAirKind::CrossBridge, {}, 0, bridge::insert_mode(mode),
+              static_cast<std::uint32_t>(point)});
     }
-    const oe::Vec3 p = s->world().position(s->world().slot(id));
-    for (const sim::BridgePoint& b : s->bridge_points()) {
-        if (std::hypot(p.x - b.centre.x, p.y - b.centre.y) <= kBridgeSiteReach) {
-            return static_cast<int>(b.id);
-        }
-    }
-    return -1;
 }
 
 void GameObject::PushActionJump(ActionInsertMode mode, const Vector& point, bool) {
@@ -241,19 +247,14 @@ int Vehicle::GetBridgeInstallPoint(Vector& pos) const {
     const sim::BridgePoint* best = nullptr;
     float distance = kBridgeSiteReach;
     for (const auto& site : s->bridge_points()) {
-        const float dx = site.end.x - site.start.x, dy = site.end.y - site.start.y;
-        const float len = dx * dx + dy * dy;
-        const float x = click.x - site.start.x, y = click.y - site.start.y;
-        const float t = len > 0 ? std::clamp((x * dx + y * dy) / len, 0.f, 1.f) : 0;
-        const float d = std::hypot(x - dx * t, y - dy * t);
+        const float d = site.distance_to_span(click);
         if (d < distance && s->bridge_point_free(site)) {
             distance = d;
             best = &site;
         }
     }
     if (!best) return -1;
-    const auto reach = [&](Vec3 p) { return std::hypot(truck.x - p.x, truck.y - p.y); };
-    pos = bridge::vec_to_legacy(reach(best->start) <= reach(best->end) ? best->start : best->end);
+    pos = bridge::vec_to_legacy(best->nearer_bank(truck));
     return static_cast<int>(best->id);
 }
 
@@ -298,12 +299,12 @@ bool Vehicle::IsValidEngineerDropPosition(GameObject*, const Vector& pos) const 
 }
 
 int Vehicle::FindLandingStage(bool trailer, Vector& pos, float factor) const {
-    return find_stage(*this, trailer, true, pos, factor);
+    return find_stage(*this, trailer, false, pos, factor);
 }
 
 int Vehicle::FindLandingStage(bool trailer, float& x, float& y, float& z, float factor) {
     Vector p(x, y, z);
-    const int r = find_stage(*this, trailer, true, p, factor);
+    const int r = find_stage(*this, trailer, false, p, factor);
     x = p.x;
     y = p.y;
     z = p.z;
@@ -311,12 +312,12 @@ int Vehicle::FindLandingStage(bool trailer, float& x, float& y, float& z, float 
 }
 
 bool Vehicle::FindLandingStageFMB(Vector& pos, float factor) const {
-    return find_stage(*this, false, false, pos, factor) >= 0;
+    return find_stage(*this, false, true, pos, factor) >= 0;
 }
 
 bool Vehicle::FindLandingStageFMB(float& x, float& y, float& z, float factor) {
     Vector p(x, y, z);
-    const bool r = find_stage(*this, false, false, p, factor) >= 0;
+    const bool r = find_stage(*this, false, true, p, factor) >= 0;
     x = p.x;
     y = p.y;
     z = p.z;

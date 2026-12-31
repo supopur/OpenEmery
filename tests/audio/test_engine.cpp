@@ -2,6 +2,10 @@
 // distance, Doppler, the voice limit, streaming, and bad input.
 
 #include "oe/audio/ambience.hpp"
+#include "oe/audio/library.hpp"
+#include "oe/codec/legacy/e4m.hpp"
+#include <cstdlib>
+#include <filesystem>
 #include "oe/audio/engine.hpp"
 
 #include <doctest/doctest.h>
@@ -372,6 +376,44 @@ TEST_CASE("streams decode on the engine's own thread") {
     CHECK(e.stats().stream_underruns == 0);
 }
 
+TEST_CASE("map ambience: overlapping water zones share one capped loop and honour script volume") {
+    oe::model::Map map;
+    map.terrain.width = map.terrain.height = 11;
+    map.terrain.origin = {};
+    map.terrain.spacing = 1;
+    map.terrain.heights.resize(121);
+    AmbientArea left;
+    left.name = "West";
+    left.clip = constant(0.5f, 4800);
+    left.polygon = {{0, 0}, {6, 0}, {6, 10}, {0, 10}};
+    AmbientArea right = left;
+    right.name = "East";
+    right.polygon = {{4, 0}, {10, 0}, {10, 10}, {4, 10}};
+    auto coverage = AmbientMap::build(map, {left, right});
+    REQUIRE(coverage.slots.size() == 1);
+    CHECK(coverage.slots.front().cells.size() == 100);
+    Engine e(offline());
+    AmbienceSettings settings;
+    settings.fade_in_seconds = 0;
+    AmbientField field(e, settings);
+    field.add_map(std::move(coverage));
+    std::vector<std::uint8_t> visible(100);
+    std::fill_n(visible.begin(), 10, 1);
+    field.update_map(visible);
+    CHECK(render(e, 2048)[3000] == 0);
+    std::fill(visible.begin(), visible.end(), 1);
+    field.update_map(visible);
+    CHECK(render(e, 2048)[3000] == doctest::Approx(0.5 * kHalf * std::pow(10., -0.35)).epsilon(0.001));
+    field.set_volume("east", false, 0);
+    field.update_map(visible);
+    CHECK(render(e, 2048)[3000] == 0);
+    for (const auto& [hits, level] : std::vector<std::pair<std::size_t, int>>{
+             {11, -4142}, {25, -3228}, {50, -1922}, {75, -888}, {90, -700}, {100, -700}}) {
+        CAPTURE(hits);
+        CHECK(ambient_gain(hits, 100, 1) == doctest::Approx(std::pow(10., level / 2000.)));
+    }
+}
+
 TEST_CASE("ambient areas: full and all around inside, quieter and to one side outside") {
     Engine e(offline());
     AmbienceSettings s;
@@ -483,4 +525,58 @@ TEST_CASE("ambient areas expose AreaInfo with inside and distance") {
     CHECK(areas[0].name == "river");
     CHECK_FALSE(areas[0].inside);
     CHECK(areas[0].distance == doctest::Approx(200.0f));
+}
+
+TEST_CASE("FUBMP: water ambience uses one river loop with gain determined by coverage" *
+          doctest::skip(!std::getenv("OE_GAME_DIR") || !std::getenv("OE_FUBMP_DIR"))) {
+    oe::vfs::Vfs files;
+    auto base = oe::vfs::DirectoryMount::open(std::filesystem::path(std::getenv("OE_GAME_DIR")) / "Data");
+    auto mod = oe::vfs::DirectoryMount::open(std::filesystem::path(std::getenv("OE_FUBMP_DIR")));
+    REQUIRE(base);
+    REQUIRE(mod);
+    files.add_mount("base", std::move(*base));
+    files.add_mount("mod", std::move(*mod));
+    auto data = files.read("mod:Maps/freeplay.e4m");
+    REQUIRE(data);
+    auto map = oe::codec::legacy::read_e4m(*data);
+    REQUIRE(map);
+    SoundLibrary library(files);
+    auto coverage = AmbientMap::load(*map, library);
+    REQUIRE(coverage.slots.size() == 10);
+    const auto river = std::find_if(coverage.slots.begin(), coverage.slots.end(), [](const auto& s) {
+        return s.area.name == "Fluss";
+    });
+    REQUIRE(river != coverage.slots.end());
+    REQUIRE(river->area.file == "atmo_river_fast_loop.wav");
+    REQUIRE(river->cells.size() > 100);
+    std::vector<std::uint8_t> visible(coverage.centres.size());
+    // Isolate visibility from camera movement so the real sound polygons and
+    // file lookup can be checked against the measured buffer levels.
+    for (auto index : river->cells) visible[index] = 1;
+    auto dry = visible;
+    std::size_t count = 0;
+    for (auto& cell : dry) {
+        cell = static_cast<std::uint8_t>(!cell && count < 75);
+        count += cell;
+    }
+    REQUIRE(count == 75);
+    for (int i = 0; i < 25; ++i) dry[river->cells[static_cast<std::size_t>(i)]] = 1;
+    Engine engine(offline());
+    AmbientField field(engine);
+    field.add_map(std::move(coverage));
+    const auto volume = [&] {
+        std::vector<AmbientField::AreaInfo> areas;
+        field.areas(areas);
+        for (const auto& a : areas) {
+            if (a.name == "Fluss") return a.volume;
+        }
+        return -1.f;
+    };
+    field.update_map(visible);
+    CHECK(volume() == doctest::Approx(std::pow(10., -700. / 2000)));
+    field.update_map(dry);
+    CHECK(volume() == doctest::Approx(std::pow(10., -3228. / 2000)));
+    field.set_volume("Fluss", false, 0);
+    field.update_map(visible);
+    CHECK(volume() == 0);
 }

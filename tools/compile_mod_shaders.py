@@ -89,6 +89,10 @@ def check_interface(name, engine, mod):
     for key, value in used.items():
         label = " ".join(str(k) for k in key)
         if key in own:
+            # The old Water block is the exact 48-byte prefix preceding the
+            # optional ripple grid. Match the runtime's check_spirv.
+            if name == "water.frag" and key == ("ubos", 3, 3) and value == (own[key][0][:3], (), 48, False):
+                continue
             if own[key] != value:
                 raise SystemExit(f"{name}: {label} differs from the engine's. Keep its member names, "
                                  f"types, order, bindings and layout.\n  engine: {own[key][0]}\n"

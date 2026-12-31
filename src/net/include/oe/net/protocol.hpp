@@ -71,7 +71,8 @@ namespace oe::net {
 // 70: contaminated people, decontamination vehicles at work and switched particle objects
 //     (Snapshot::contaminated, decontaminating, particle_switches; cmd::SwitchParticles).
 // 71: the parts of the new interface scripts show (Snapshot::interface_parts, cmd::SetInterface).
-inline constexpr std::uint32_t kProtocolVersion = 71;
+// 72: landing-stage orders and launch areas, liquid activation and water rescue state.
+inline constexpr std::uint32_t kProtocolVersion = 72;
 inline constexpr std::uint8_t kMaxLobbySeats = 16;
 
 // One team per frozen seat. Zero is private, including between two zeroes.
@@ -308,9 +309,23 @@ struct State {
     Bytes payload;
     std::vector<CameraMarker> cameras;
 };
+// A right click inside the displayed disc targets the stage's water-side point.
+// The server checks the normal script against this point again at order time.
+struct LaunchArea {
+    Vec3 centre{}, target{};
+    float radius = 0;
+    bool operator==(const LaunchArea&) const = default;
+    bool hit(Vec3 eye, Vec3 ray) const {
+        if (!(ray.z < 0 && eye.z > centre.z && radius > 0)) return false;
+        const float t = (centre.z - eye.z) / ray.z;
+        const float x = eye.x + t * ray.x - centre.x, y = eye.y + t * ray.y - centre.y;
+        return x * x + y * y <= radius * radius;
+    }
+};
 struct CommandBar {
     std::vector<sim::ObjectId> units;
     std::vector<sim::CommandButton> buttons;
+    std::vector<LaunchArea> launch_areas;
     std::vector<sim::ObjectId> passengers, transports; // first selected vehicle, empty seats are kNoObject
 };
 struct Pointer {

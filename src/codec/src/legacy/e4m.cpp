@@ -6,6 +6,7 @@
 // (`if constexpr (IO::kReading)`), so the writer can work on a const map.
 
 #include "oe/codec/legacy/e4m.hpp"
+#include "liquid.hpp"
 
 #include "oe/codec/native/baked.hpp"
 
@@ -736,6 +737,10 @@ std::optional<model::MapWaitingPoint> waiting_point_view(const PropertyNode& ext
     w.centre = {f32(40), f32(44), f32(48)};
     w.radius = f32(52);
     w.type = (*b)[57];
+    if (w.type == 6 || w.type == 7) {
+        w.active = (*b)[56] != 0;
+        if (b->size() >= 77) w.click_radius = f32(73);
+    }
     return w;
 }
 
@@ -1045,7 +1050,19 @@ template <class IO> void map_layout(IO& io, Map& m) {
         optional_aabb(io, e.bounds);
         x_u32(io, e.extra, "u0");
         optional_polygon(io, e.area, true);
-        x_bytes(io, e.extra, "b12", 12);
+        // An open liquid stores two transverse widths and a centreline flag.
+        // Closed polygons keep the same record but use their outline directly.
+        if constexpr (IO::kReading) {
+            x_bytes(io, e.extra, "b12", 12);
+            promote_liquid_widths(e);
+        } else if (e.widths.size() == 2) {
+            io.f32(e.widths[0]);
+            io.f32(e.widths[1]);
+            std::uint32_t river = 1;
+            io.u32(river);
+        } else {
+            x_bytes(io, e.extra, "b12", 12);
+        }
         io.lstr8(e.reference);
         x_bytes(io, e.extra, "b6", 6);
     });
@@ -1283,7 +1300,25 @@ template <class IO> void map_layout(IO& io, Map& m) {
         }
         x_bytes(io, p, "data", flag == 0 ? 8 : 76);
     });
-    x_bytes(io, m.extra, "freeplay_bounds", 20);
+    // The current vector and speed factors follow the extra records on every full map.
+    // Older native imports only retain the bytes in the original extra property.
+    if constexpr (IO::kReading) {
+        Bytes raw;
+        io.bytes(raw, 20);
+        if (!io.ok()) return;
+        m.extra.set("freeplay_bounds", to_hex(raw));
+        In current(raw);
+        vec3(current, m.environment.current_direction);
+        current.f32(m.environment.current_min);
+        current.f32(m.environment.current_max);
+    } else if (m.environment.current_direction == Vec3{} && m.environment.current_min == 0 &&
+               m.environment.current_max == 0 && m.extra.get_string("freeplay_bounds")) {
+        x_bytes(io, m.extra, "freeplay_bounds", 20);
+    } else {
+        vec3(io, m.environment.current_direction);
+        io.f32(m.environment.current_min);
+        io.f32(m.environment.current_max);
+    }
     if (version >= 0x123) {
         x_bytes(io, m.extra, "freeplay_camera", 24);
         list(io, m.regions, 21, [&](model::MapRegion& r) {
@@ -1318,6 +1353,21 @@ template <class IO> void map_layout(IO& io, Map& m) {
 }
 
 } // namespace
+
+void promote_liquid_widths(model::MapEntity& entity) {
+    if (!entity.widths.empty() || entity.extra.get_int("u0") != 0x105) return;
+    const auto bytes = from_hex(entity.extra.get_string("b12").value_or(""));
+    if (!bytes || bytes->size() != 12) return;
+    In fields(*bytes);
+    float first = 0, second = 0;
+    std::uint32_t river = 0;
+    fields.f32(first);
+    fields.f32(second);
+    fields.u32(river);
+    if (river != 1 || !std::isfinite(first) || !std::isfinite(second) || first < 0 || second < 0) return;
+    entity.widths = {first, second};
+    std::erase_if(entity.extra.properties, [](const auto& property) { return property.key == "b12"; });
+}
 
 Result<model::Map> read_e4m(ByteView data) {
     // A baked mod holds the native map under the name missions and scripts use. It was converted

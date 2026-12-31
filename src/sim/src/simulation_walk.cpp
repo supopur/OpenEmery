@@ -47,18 +47,17 @@ bool Simulation::plan_walk(Mover& m, Vec3 from, Vec3 target) {
         m.next = 1;
         return true;
     }
-    // Dive orders queue a normal move first. A diver on land uses the squad
-    // terrain class, which would otherwise snap this leg back onto the shore.
-    const auto diving = static_cast<std::uint8_t>(WaterAirKind::Dive);
+    // A scripted search can be requested only after arrival (through ExecuteCommand).
+    // Route by the person's real command list. A native Dive is itself an explicit order
+    // to enter the water. A person already afloat can also approach another swimmer.
     const bool dive = moving && purpose && purpose->type == Action::Type::WaterAir &&
-                      purpose->mode == diving && is_submergible(target);
-    // A diver swims on the surface for a drowning victim, and can replan as the casualty drifts.
-    // Deep water allows surface travel but only dive sites allow submerging.
+                      purpose->mode == static_cast<std::uint8_t>(WaterAirKind::Dive) && is_submergible(target);
     const PersonState* swimmer =
         purpose && purpose->type == Action::Type::Lift ? persons_.find(purpose->other) : nullptr;
     const auto casualty = swimmer && swimmer->drowning() ? world_.slot(swimmer->id) : World::kNoSlot;
-    const bool swim = casualty != World::kNoSlot && grid_.passable(MoverClass::Boat, target.x, target.y);
-    const MoverClass cls = dive ? MoverClass::Diver : swim ? MoverClass::Boat : m.params.mover_class;
+    const bool swim = !m.house && (dive || (casualty != World::kNoSlot && inside_water(m.id)) ||
+                       (world_.find_command(m.slot, "Dive") && (water_at(target) || water_at(from))));
+    const MoverClass cls = m.params.mover_class;
     m.route.clear();
     m.next = 1;
     bool ok = false;
@@ -71,8 +70,14 @@ bool Simulation::plan_walk(Mover& m, Vec3 from, Vec3 target) {
     expanded_.clear();
     // Inside a building without an interior mesh the walk grid does not apply: walk straight.
     const bool house_mesh = m.house && interior_houses_.contains(m.house.value) && !nav_mesh_.empty();
-    const bool use_grid = !m.house && (dive || swim || nav_mesh_.empty());
-    auto goal = use_grid ? grid_.nearest_passable(cls, target, 600) : std::optional<Vec3>{};
+    const bool use_grid = !m.house && (swim || nav_mesh_.empty());
+    std::optional<Vec3> goal;
+    if (swim && water_at(target)) {
+        if (grid_.passable(MoverClass::Boat, target.x, target.y) ||
+            grid_.passable(MoverClass::Diver, target.x, target.y)) goal = target;
+    } else if (use_grid) {
+        goal = grid_.nearest_passable(cls, target, 600);
+    }
     if (m.house && !house_mesh) {
         walk_points_ = {target};
         ok = true;
@@ -95,12 +100,12 @@ bool Simulation::plan_walk(Mover& m, Vec3 from, Vec3 target) {
         // Standing on an obstacle (next to a wall, just out of a building): from the nearest
         // spot people may stand on.
         Vec3 start = from;
-        if (!grid_.passable(cls, from.x, from.y)) {
+        if (!swim && !grid_.passable(cls, from.x, from.y)) {
             start = grid_.nearest_passable(cls, from, 1200).value_or(from);
             note("Stands on impassable ground: starts from the nearest passable cell.");
         }
         const bool found = grid_.find_path(cls, start, *goal, grid_scratch_, walk_points_, kGridBudget,
-                                           plan ? &expanded_ : nullptr);
+                                           plan ? &expanded_ : nullptr, swim);
         if (plan) {
             sample_explored(*plan, expanded_, true);
             if (found && expanded_.empty()) {
@@ -140,13 +145,19 @@ bool Simulation::plan_walk(Mover& m, Vec3 from, Vec3 target) {
     if (ok) {
         const bool on_ground = !swim && !m.house;
         m.route.push_back({from, 0, on_ground});
+        m.route.back().swim_route = swim;
         float level = from.z; // grid points carry no height: they stay on the walker's level
         for (std::size_t i = 0; i < walk_points_.size(); ++i) {
             Vec3 p = walk_points_[i];
             if (!m.house) {
                 // Mesh points carry the height of their layer; the order's target its own.
                 if (use_grid) p.z = i + 1 == walk_points_.size() ? target.z : level;
-                p.z = swim ? world_.position(casualty).z : ground_height_near(p);
+                if (swim && water_at(p)) {
+                    const float fallback = casualty != World::kNoSlot ? world_.position(casualty).z : target.z;
+                    p.z = water_height(p.x, p.y).value_or(fallback);
+                } else {
+                    p.z = ground_height_near(p);
+                }
                 level = p.z;
             } else if (house_mesh && i + 1 == walk_points_.size()) {
                 if (const auto snapped = nav_mesh_.nearest_passable(cls, p, 60, *nav_scratch_)) {
@@ -154,6 +165,7 @@ bool Simulation::plan_walk(Mover& m, Vec3 from, Vec3 target) {
                 }
             }
             m.route.push_back({p, 0, on_ground});
+            m.route.back().swim_route = swim;
         }
     }
     const double ms = ms_since(t0);
@@ -164,6 +176,7 @@ bool Simulation::plan_walk(Mover& m, Vec3 from, Vec3 target) {
 
 bool Simulation::walk_clear(const Mover& m, Vec3 from, Vec3 to) const {
     const auto cls = m.params.mover_class;
+    if (!m.route.empty() && m.route.front().swim_route) return grid_.line_passable(cls, from, to, true);
     return nav_mesh_.empty() ? grid_.empty() || grid_.line_passable(cls, from, to)
                              : nav_mesh_.line_passable(cls, from, to, *nav_scratch_);
 }
@@ -439,7 +452,9 @@ bool Simulation::walk(Mover& m, float factor) {
     Vec3 pos = world_.position(m.slot);
     const MoverParams& p = m.params;
     const float dt = dt_;
-    const bool run = factor >= 1 && runs_now(m);
+    const bool swimming = r.front().swim_route && water_at(pos);
+    if (swimming) factor *= water_speed_factor(r[m.next].position - pos);
+    const bool run = !swimming && factor >= 1 && runs_now(m);
     m.running = run || factor > 1; // fleeing, chasing or catching up can request a faster pace
     if (run) {
         factor = std::max(factor, setup_.behaviour.run_factor);
@@ -494,7 +509,13 @@ bool Simulation::walk(Mover& m, float factor) {
         return false;
     }
     const std::size_t seg = std::min<std::size_t>(m.next, r.size() - 1) - 1;
-    if (r[seg].ground) {
+    if (r[seg].swim_route) {
+        // The ground can be hundreds of units below the water. Never interpolate to the
+        // riverbed on a leg that crosses the bank. Bare terrain maps may lack a liquid.
+        const auto dest = r[seg + 1].position;
+        const float fallback = water_at(dest) ? dest.z : began.z;
+        pos.z = water_at(pos) ? water_height(pos.x, pos.y).value_or(fallback) : ground_height_near(pos);
+    } else if (r[seg].ground) {
         pos.z = ground_height_near(pos);
     } else {
         const Vec3 a = r[seg].position, b = r[seg + 1].position;

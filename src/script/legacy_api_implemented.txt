@@ -363,6 +363,7 @@ Person::IsDead() const
 Person::IsWoundedSquad() const
 Person::GetInjuryReason() const
 Person::GetResistance(InjuryReason) const
+Person::CanDive() const
 Person::IsDrowning() const
 Person::IsHealing() const
 Person::IsBeingHealed() const
@@ -807,6 +808,11 @@ Vehicle::RemoveTrainWaggon(GameObject*)
 GameObject::PushActionBasketUp(ActionInsertMode)
 GameObject::PushActionBasketDown(ActionInsertMode,const Vector&)
 GameObject::PushActionEnterBasket(ActionInsertMode,Actor*)
+GameObject::PushActionUseCannon(ActionInsertMode)
+Vehicle::SetWaterStreamStartWidth(float)
+Vehicle::SetWaterStreamEndWidth(float)
+Vehicle::GetWaterStreamStartWidth() const
+Vehicle::GetWaterStreamEndWidth() const
 GameObject::PushActionStopUseCannon(ActionInsertMode)
 GameObject::PushActionWaterOn(ActionInsertMode)
 GameObject::PushActionWaterOff(ActionInsertMode)
@@ -851,6 +857,10 @@ GameObject::IsInsideWater() const
 GameObject::SetInsideWater(bool)
 GameObject::SetFloatage(float)
 GameObject::IsBridge() const
+GameObject::IsPontonBridge()
+GameObject::IsBridgeInstalled()
+GameObject::IsBridgeInUse()
+GameObject::PushActionCrossBridge(ActionInsertMode,int)
 GameObject::GetBridgeInstallPoint()
 Game::ExistsFreeLandingStage(bool)
 Game::ExistsDiveArea()
@@ -1528,6 +1538,8 @@ ScriptInterface::DidUserHitOK()
 # Partial: the latest text only. Mode, x and y are ignored.
 ScriptInterface::ShowTutorialInstruction(const char*,int,float,float)
 ScriptInterface::CloseTutorialInstruction(int)
+Game::ActivateLiquid(const char*)
+Game::DeactivateLiquid(const char*)
 Game::ActivateWaitingPoint(const char*)
 Game::DeactivateWaitingPoint(const char*)
 Weather::SetFogColor(int,unsigned char)

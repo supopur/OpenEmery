@@ -242,6 +242,7 @@ struct HudData {
         std::string icon;    // a picture path; empty: a dot
         std::string tooltip; // a text or a string table id
         std::uint32_t color = 0; // packed RGBA; 0: the usual one (a picture as it is)
+        std::optional<std::size_t> launch_area{};
     };
     std::vector<Marker> markers;
     float camera_x = 0, camera_y = 0;
@@ -309,6 +310,7 @@ struct HudEvents {
     int select_group = 0; // 1..9: select the group (the original's panel has 1..6)
     int assign_group = 0; // 1..9: put the selection into the group
     int camera_save = 0, camera_restore = 0, camera_delete = 0; // 1..3
+    std::optional<std::size_t> launch_area;
     std::optional<std::pair<float, float>> minimap_jump;         // world x, y to look at
     // The purchase panel's send buttons: deploy `call_count` of this unit (a UnitEntry id). They drive
     // in from the map's entry; `call_to_target`: to a point the player clicks next in the world.

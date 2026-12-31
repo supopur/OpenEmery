@@ -91,6 +91,21 @@ SharedState sample() {
 
 } // namespace
 
+TEST_CASE("net: launch rings preserve the water target and include their boundary") {
+    CommandBar bar;
+    bar.units = {sim::ObjectId{42}};
+    bar.launch_areas = {{{1, 2, 3}, {4, 2, 1}, 5}};
+    const auto decoded = decode_server(encode(ServerMessage{bar}));
+    REQUIRE(decoded);
+    const auto* result = std::get_if<CommandBar>(&*decoded);
+    REQUIRE(result);
+    REQUIRE(result->launch_areas == bar.launch_areas);
+    const auto& ring = result->launch_areas.front();
+    CHECK(ring.hit({1, 2, 4}, {3, 4, -1}));
+    CHECK_FALSE(ring.hit({1, 2, 4}, {3, 4.1f, -1}));
+    CHECK_FALSE(ring.hit({1, 2, 4}, {0, 0, 1}));
+}
+
 TEST_CASE("self-click activation reaches the selected units") {
     OrderDone done;
     done.activate = "Heal";
@@ -903,6 +918,7 @@ TEST_CASE("net: removed vehicle parts, scene actors and the scene commands reach
     first.snapshot.scene_actors = {{sim::ObjectId{3}, 0, 12.5}, {sim::ObjectId{4}, 1, 12.5}};
     first.snapshot.contaminated = {{sim::ObjectId{3}, 5}};
     first.snapshot.decontaminating = {{sim::ObjectId{9}, 0.5f}};
+    first.snapshot.inactive_liquids = {0, 5};
     first.snapshot.particle_switches = {{sim::ObjectId{12}, false}};
     SharedState client;
     sim::NavigatorState navigator;
@@ -911,10 +927,12 @@ TEST_CASE("net: removed vehicle parts, scene actors and the scene commands reach
     CHECK(client.snapshot.scene_actors == first.snapshot.scene_actors);
     CHECK(client.snapshot.contaminated == first.snapshot.contaminated);
     CHECK(client.snapshot.decontaminating == first.snapshot.decontaminating);
+    CHECK(client.snapshot.inactive_liquids == first.snapshot.inactive_liquids);
     CHECK(client.snapshot.particle_switches == first.snapshot.particle_switches);
 
     SharedState second = first;
     second.snapshot.contaminated.clear();
+    second.snapshot.inactive_liquids.clear();
     second.snapshot.particle_switches[0].on = true;
     second.snapshot.scene_actors.clear();
     second.snapshot.vehicle_parts[0].parts.pop_back();
@@ -922,6 +940,7 @@ TEST_CASE("net: removed vehicle parts, scene actors and the scene commands reach
     CHECK(client.snapshot.vehicle_parts == second.snapshot.vehicle_parts);
     CHECK(client.snapshot.scene_actors.empty());
     CHECK(client.snapshot.contaminated.empty());
+    CHECK(client.snapshot.inactive_liquids.empty());
     CHECK(client.snapshot.particle_switches == second.snapshot.particle_switches);
 
     for (const sim::Command& command : {sim::Command{sim::cmd::JoinScene{sim::ObjectId{3}, "door_removal",

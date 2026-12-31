@@ -127,10 +127,18 @@ bool has_overlap_xy(const std::vector<Blocker>& blockers, Vec3 pos) {
     });
 }
 
-std::optional<Vec3> search_free_ring(const sim::NavGrid& grid, sim::MoverClass mc, Vec3 center,
+bool placement_terrain(const sim::Simulation& s, sim::MoverClass mc, Vec3 pos) {
+    if (s.grid().empty()) return true;
+    if (!s.grid().passable(mc, pos.x, pos.y)) return false;
+    if (!is_water_class(mc)) return true;
+    pos.z = s.water_height(pos.x, pos.y).value_or(pos.z);
+    return s.water_at(pos);
+}
+
+std::optional<Vec3> search_free_ring(const sim::Simulation& s, sim::MoverClass mc, Vec3 center,
                                      float radius, float obj_radius, const std::vector<Blocker>& blockers) {
     const auto free_at = [&](Vec3 pos) {
-        return (grid.empty() || grid.passable(mc, pos.x, pos.y)) && !has_overlap_xy(blockers, pos);
+        return placement_terrain(s, mc, pos) && !has_overlap_xy(blockers, pos);
     };
     if (free_at(center)) {
         return center;
@@ -375,7 +383,9 @@ bool Vehicle::FindReachablePosition(GameObject* target, Vector& out_pos) const {
     const sim::MoverClass mc = mover_class_of(*s, vehi_id, vehi_slot);
 
     auto finish = [&](Vec3 p) {
-        if (!s->grid().empty()) {
+        if (is_water_class(mc)) {
+            p.z = s->water_height(p.x, p.y).value_or(p.z);
+        } else if (!s->grid().empty()) {
             p.z = s->ground_height(p.x, p.y);
         }
         out_pos = bridge::vec_to_legacy(p);
@@ -393,11 +403,16 @@ bool Vehicle::FindReachablePosition(GameObject* target, Vector& out_pos) const {
         return finish(target_pos);
     }
 
-    const bool water = is_water_class(mc);
-    if ((water || is_road_vehicle_class(mc)) && !s->roads().edges().empty()) {
-        const auto dst = s->roads().nearest(target_pos, water, 1e6f);
+    if (is_water_class(mc)) {
+        // Waterways on the road graph don't know whether a hull fits through
+        // shallows or under a deck. Ask the same planner as the subsequent move.
+        const auto path = s->find_vehicle_route(vehi_id, target_pos);
+        return !path.empty() && finish(path.back());
+    }
+    if (is_road_vehicle_class(mc) && !s->roads().edges().empty()) {
+        const auto dst = s->roads().nearest(target_pos, false, 1e6f);
         if (dst) {
-            if (const auto src = s->roads().nearest(vehi_pos, water, 1e6f)) {
+            if (const auto src = s->roads().nearest(vehi_pos, false, 1e6f)) {
                 sim::RouteScratch scratch;
                 std::vector<sim::RoutePoint> route;
                 if (s->roads().find_route(*src, *dst, scratch, route)) {
@@ -476,13 +491,17 @@ bool FindFreePosition(GameObject* obj, Vector& pos, float radius) {
         }
         return found.has_value();
     }
+    if (obj_id && s->persons().find(obj_id) && s->inside_water(obj_id) && s->water_at(center))
+        mc = sim::MoverClass::Boat; // surface placement, even away from a dive site
     const auto blockers = blockers_in(s->world(), obj_id, center, radius, obj_r, true);
-    const auto found = search_free_ring(s->grid(), mc, center, radius, obj_r, blockers);
+    const auto found = search_free_ring(*s, mc, center, radius, obj_r, blockers);
     if (!found) {
         return false;
     }
     Vec3 out = *found;
-    if (!s->grid().empty()) {
+    if (is_water_class(mc)) {
+        out.z = s->water_height(out.x, out.y).value_or(center.z);
+    } else if (!s->grid().empty()) {
         out.z = s->ground_height(out.x, out.y);
     }
     pos = bridge::vec_to_legacy(out);
@@ -502,10 +521,14 @@ bool FindAvailablePosition(GameObject* obj, Vector& pos, float radius, bool chec
     float obj_r;
     extract_object_info(*s, obj, obj_id, mc, obj_r);
     const Vec3 center = bridge::vec_from_legacy(pos);
+    if (obj_id && s->persons().find(obj_id) && s->inside_water(obj_id) && s->water_at(center))
+        mc = sim::MoverClass::Boat; // surface placement, even away from a dive site
     const auto blockers = blockers_in(s->world(), obj_id, center, radius, obj_r, check_collision);
 
     auto finish = [&](Vec3 p) {
-        if (!s->grid().empty()) {
+        if (is_water_class(mc)) {
+            p.z = s->water_height(p.x, p.y).value_or(p.z);
+        } else if (!s->grid().empty()) {
             p.z = s->ground_height(p.x, p.y);
         }
         pos = bridge::vec_to_legacy(p);
@@ -515,13 +538,13 @@ bool FindAvailablePosition(GameObject* obj, Vector& pos, float radius, bool chec
     const bool water = is_water_class(mc);
     if ((water || is_road_vehicle_class(mc)) && !s->roads().edges().empty()) {
         if (const auto road_pt = s->roads().nearest(center, water, radius)) {
-            if (!has_overlap_xy(blockers, road_pt->point)) {
+            if ((!water || placement_terrain(*s, mc, road_pt->point)) && !has_overlap_xy(blockers, road_pt->point)) {
                 return finish(road_pt->point);
             }
         }
     }
 
-    if (const auto found = search_free_ring(s->grid(), mc, center, radius, obj_r, blockers)) {
+    if (const auto found = search_free_ring(*s, mc, center, radius, obj_r, blockers)) {
         return finish(*found);
     }
     // Keep arbitrarily distant script coordinates out of the grid's integer cell conversion.
@@ -531,7 +554,7 @@ bool FindAvailablePosition(GameObject* obj, Vector& pos, float radius, bool chec
         center.x <= origin.x + static_cast<float>(grid.width()) * grid.cell_size() + radius &&
         center.y <= origin.y + static_cast<float>(grid.height()) * grid.cell_size() + radius) {
         if (const auto nearest = grid.nearest_passable(mc, center, radius)) {
-            if (!has_overlap_xy(blockers, *nearest)) {
+            if ((!water || placement_terrain(*s, mc, *nearest)) && !has_overlap_xy(blockers, *nearest)) {
                 return finish(*nearest);
             }
         }

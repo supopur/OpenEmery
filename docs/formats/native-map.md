@@ -102,21 +102,29 @@ Objects are `[[object]]` blocks, everything else a block named by its kind (`[[d
   it also moves the last byte of a ten-byte `extra.vehicle_a` to `parked`.
   An explicit `parked` value takes priority.
 - others: `name`, `reference`, `bounds`, `points`, `widths`, `path_mode`, `spawn_*`, `area`,
-  `choice`, `mesh`, `waiting`.
+  `choice`, `mesh`, `waiting`. The `waiting` table has `direction`, `centre`,
+  `radius`, `type`, optional `click_radius` (defaults to the vehicle radius for
+  [boat stages](../boat-launch.md)) and optional `active` (default true).
+- Liquids store their points in `area`. Empty or omitted `widths` gives a
+  closed outline. A pair of widths gives an open river centreline, whose
+  outer half-width is their sum. The native reader also recovers the pair
+  from earlier imports with `extra.b12`. See [liquid records](e4m.md#liquids-0x20).
 - `extra`: what the legacy record has that has no name yet, kept as it is (long byte runs as hex).
 
 Values that are the default are left out.
 
 ## Properties of the map (ours)
 
-These keys of `map.toml` are not in the legacy map; a legacy map has none of them and a legacy
-export drops them. All are optional and left out when they are the default.
+These keys of `map.toml` are optional and left out when they are the default. Only the
+water current below also has a decoded legacy representation.
 
 - `[environment]`: `fog_intensity`, `fog_colour` (3 numbers), `storm_intensity`, `storm_speed`,
   `storm_flashes`, `snow`, `rain`, `lightning_flash`, `object_shadow`, `terrain_shadow` (0 to 1,
   1 is as dark as usual), `bloom`, `bloom_passes`, `bloom_bias`, `bloom_exponent`, `bloom_scale`,
-  `bloom_offset`, `current_min`, `current_max`. The original keeps weather in a 125-byte block that
-  is not decoded (e4m.md); these are ours.
+  `bloom_offset`, `current_direction` (3 numbers), `current_min`, `current_max`. The [water
+  current](../boat-navigation.md) controls movement speed against and along the given
+  direction. A zero direction disables it. The original keeps weather in a separate
+  125-byte block.
 - `[scoring]`: `budget` and `[[scoring.row]]` with `name` and `points`.
 - `[[condition]]`: `positive` (true: win, false: lose), `counter`, `comparison` (`==`, `!=`, `<`,
   `<=`, `>`, `>=`), `value`, `objective`, `text`. Counters (ours, **likely** what the manual lists):

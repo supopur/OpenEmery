@@ -1,7 +1,11 @@
 // Water and air: landing stages, diving, boats, rescue helicopters and bridge points
 // (docs/sim.md, "Water and air"). Everything the original does that is not documented is
 // marked likely.
+#include "movement_rules.hpp"
+#include "simulation_names.hpp"
+#include "oe/model/liquid.hpp"
 #include "oe/model/vehicle_type.hpp"
+#include "oe/sim/boat_launch.hpp"
 #include "oe/sim/crew.hpp"
 #include "oe/sim/simulation.hpp"
 #include "oe/sim/vec.hpp"
@@ -9,6 +13,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <numbers>
 #include <string_view>
 #include <type_traits>
 #include <utility>
@@ -22,6 +27,16 @@ constexpr float kEngineerSeconds = 2;  // before the engineer leaves the passeng
 constexpr float kFollowDistance = 400; // preferred following distance
 constexpr float kFollowArrival = 1000;
 constexpr float kBridgePointRadius = 300;
+
+// Use the grid's copy. The caller that loaded the terrain table need not
+// keep the source data alive as scripts change the map.
+const model::TerrainType* area_type(const NavGrid& grid, const std::string& name) {
+    const auto& types = grid.types();
+    const auto found = std::find_if(types.begin(), types.end(), [&](const auto& t) {
+        return detail::equal_ci(t.name, name);
+    });
+    return found == types.end() ? nullptr : &*found;
+}
 
 ObjectId engineer_passenger(const Simulation& sim, ObjectId vehicle) {
     const auto& world = sim.world();
@@ -51,6 +66,16 @@ bool starts_with_ci(std::string_view s, std::string_view prefix) {
 } // namespace
 
 void Simulation::build_water_air(const model::Map& map) {
+    inactive_liquids_.clear();
+    liquid_names_.clear();
+    liquid_surfaces_.clear();
+    for (std::size_t i = 0; i < map.entities.size(); ++i) {
+        const auto& e = map.entities[i];
+        if (e.kind == model::MapEntityKind::Liquid && e.area && e.area->points.size() >= 2)
+            liquid_surfaces_.push_back({static_cast<std::uint32_t>(i), model::liquid_surface(e)});
+        if (e.kind == model::MapEntityKind::Liquid && !e.name.empty())
+            liquid_names_.emplace_back(static_cast<std::uint32_t>(i), e.name);
+    }
     landing_stages_.clear();
     bridge_points_.clear();
     for (const auto& e : map.entities) {
@@ -62,6 +87,8 @@ void Simulation::build_water_air(const model::Map& map) {
             s.direction = e.waiting->direction;
             s.radius = e.waiting->radius;
             s.trailer = e.waiting->type == 6;
+            s.active = e.waiting->active;
+            s.click_radius = e.waiting->click_radius > 0 ? e.waiting->click_radius : s.radius;
             landing_stages_.push_back(std::move(s));
             continue;
         }
@@ -95,26 +122,169 @@ void Simulation::build_water_air(const model::Map& map) {
             bridge_points_.push_back({e.id, e.name, c, c, c});
         }
     }
-    dive_area_ = false;
-    for (std::uint32_t c = 0; c < grid_.width() * grid_.height() && !dive_area_; ++c) {
-        dive_area_ = grid_.types()[grid_.type_of_cell(c)].speed_of(MoverClass::Diver) > 0;
+    const auto& env = map.environment;
+    const auto d = env.current_direction;
+    const float len = std::hypot(d.x, d.y, d.z);
+    if (len > 0 && std::isfinite(len) && std::isfinite(env.current_max) &&
+        env.current_min >= 0 && env.current_max >= env.current_min) {
+        current_direction_ = d * (1 / len);
+        current_against_ = env.current_min;
+        current_along_ = env.current_max;
     }
+    refresh_water_areas();
+    refresh_water_clearance();
+}
+
+void Simulation::refresh_water_clearance() {
+    // The top of the simulation's vehicle collision box is 150 units above the origin.
+    for (std::uint32_t c = 0; c < grid_.width() * grid_.height(); ++c) {
+        if (!grid_.water_under_street(c)) continue;
+        const Vec3 at = grid_.cell_center(c);
+        const auto water = water_height(at.x, at.y);
+        const auto deck = grid_.deck_height(at.x, at.y);
+        // A slipway slopes below the liquid, a bridge crosses above it.
+        // A boat can pass over the first or fit under the second.
+        grid_.set_water_clearance(c, water && deck && (*deck < *water || *deck >= *water + 150));
+    }
+}
+
+void Simulation::refresh_water_areas() {
+    water_areas_.clear();
+    dive_area_ = false;
+    for (std::uint32_t i = 0; i < virtual_areas_.size(); ++i) {
+        const auto& area = virtual_areas_[i];
+        if (area.removed || area.terrain.empty()) continue;
+        const auto* t = area_type(grid_, area.terrain);
+        if (!t) continue;
+        const bool dive = t->speed_of(MoverClass::Diver) > 0;
+        const bool vessel = t->speed_of(MoverClass::Boat) > 0 || t->speed_of(MoverClass::Ship) > 0;
+        if (dive || (vessel && t->speed_of(MoverClass::Car) == 0)) {
+            water_areas_.push_back({i, dive});
+            dive_area_ |= dive;
+        }
+    }
+    // A grid-only map has no virtual terrain. Its water type supplies the diver mask.
+    if (water_areas_.empty() && !grid_.empty() && grid_.types()[NavGrid::kWater].speed_of(MoverClass::Diver) > 0) {
+        for (std::uint32_t c = 0; c < grid_.width() * grid_.height() && !dive_area_; ++c)
+            dive_area_ = grid_.type_of_cell(c) == NavGrid::kWater;
+    }
+}
+
+std::optional<float> Simulation::water_height(float x, float y) const {
+    std::optional<float> top;
+    for (const auto& liquid : liquid_surfaces_) {
+        if (!liquid_active(liquid.entity)) continue;
+        if (const auto z = liquid.surface.height(x, y); z && (!top || *z > *top)) top = *z;
+    }
+    return top;
+}
+
+float Simulation::water_speed_factor(Vec3 direction) const {
+    if (current_against_ == 1 && current_along_ == 1) return 1;
+    const float len = std::hypot(direction.x, direction.y, direction.z);
+    if (!(len > 0)) return 1;
+    const auto d = current_direction_;
+    const float cosine = (direction.x * d.x + direction.y * d.y + direction.z * d.z) / len;
+    const float angle = std::acos(std::clamp(cosine, -1.0f, 1.0f)) * (2 / std::numbers::pi_v<float>);
+    return angle < 1 ? std::lerp(current_along_, 1.f, angle) : std::lerp(1.f, current_against_, angle - 1);
 }
 
 // --- Queries ------------------------------------------------------------------------
 
+Vec3 LandingStage::point(float factor) const {
+    return centre + direction * (factor * radius);
+}
+
+const LandingStage* Simulation::stage_at(bool trailer, Vec3 point, bool click) const {
+    const LandingStage* best = nullptr;
+    float nearest = 0;
+    for (const auto& stage : landing_stages_) {
+        if (!stage.active || stage.trailer != trailer || !(stage.radius > 0)) continue;
+        const Vec3 delta = point - stage.centre;
+        const float distance = std::hypot(delta.x, delta.y, delta.z);
+        if (distance <= (click ? stage.click_radius : stage.radius) && (!best || distance < nearest)) {
+            nearest = distance;
+            best = &stage;
+        }
+    }
+    return best;
+}
+
+const LandingStage* Simulation::trailer_stage(std::uint32_t id) const {
+    for (const auto& stage : landing_stages_) {
+        if (stage.id == id && stage.active && stage.trailer) return &stage;
+    }
+    return nullptr;
+}
+
 std::optional<Vec3> Simulation::landing_point(const LandingStage& stage, float factor) const {
     if (!stage.active || !(stage.radius > 0) || !std::isfinite(factor)) return std::nullopt;
-    const float len = std::hypot(stage.direction.x, stage.direction.y);
-    Vec3 point = stage.centre;
-    if (len > 0.0001f) {
-        point.x += stage.direction.x / len * factor * stage.radius;
-        point.y += stage.direction.y / len * factor * stage.radius;
-    }
+    const Vec3 point = stage.point(factor);
     const auto cls = factor > 0 ? MoverClass::Boat : MoverClass::SquadCar;
     auto stand = grid_.nearest_passable(cls, point, std::min(stage.radius, 600.f));
     if (!stand || distance_xy(*stand, stage.centre) > stage.radius) return std::nullopt;
+    if (factor > 0) stand->z = water_height(stand->x, stand->y).value_or(stage.centre.z);
     return stand;
+}
+
+Simulation::CrewExit Simulation::crew_exit(ObjectId vehicle, ObjectId person) const {
+    const auto* carrier = world_.mover(vehicle);
+    const auto* crew = world_.mover(person);
+    if (!carrier || !crew || crew->vehicle != vehicle || carrier->airborne) return CrewExit::Blocked;
+    const auto cls = carrier->params.mover_class;
+    if (cls != MoverClass::Boat && cls != MoverClass::Ship &&
+        vehicle_type(vehicle) != model::vehicle_type::kRescueBoat) {
+        return CrewExit::Door;
+    }
+    // A normal door exit also takes a carried patient out. Keep them aboard
+    // for the landing stage transfer instead of dropping them into the water.
+    const auto* state = persons_.find(person);
+    if (!state || state->carrying || state->carried_by || !world_.find_command(crew->slot, "Dive")) {
+        return CrewExit::Blocked;
+    }
+    // Fuchsburg gives Dive to boat crews too. Its Dive.CheckPossible requires
+    // this extra qualification, which the base game does not declare.
+    const auto& lists = compat_rules().lists;
+    if (const auto it = lists.find("diver_markers"); command_loaded_ && it != lists.end()) {
+        bool qualified_only = false;
+        for (const auto& marker : it->second) {
+            if (!command_loaded_(marker)) continue;
+            if (world_.find_command(crew->slot, marker)) return CrewExit::Swim;
+            qualified_only = true;
+        }
+        if (qualified_only) return CrewExit::Blocked;
+    }
+    return CrewExit::Swim;
+}
+
+std::optional<Vec3> launch_target(const Simulation& sim, const LandingStage& stage) {
+    if (!stage.active || !stage.trailer || !(stage.click_radius > 0) || sim.grid().empty()) return std::nullopt;
+    const auto desired = stage.point(0.7f);
+    const auto candidate = [&](Vec3 p) -> std::optional<Vec3> {
+        p.z = sim.water_height(p.x, p.y).value_or(stage.centre.z);
+        const auto* match = sim.stage_at(true, p, true);
+        if (!match || match->id != stage.id || !sim.water_at(p)) return std::nullopt;
+        return p;
+    };
+    if (const auto click = candidate(desired)) return click;
+    // The logical water area can end short of the painted river or a
+    // bridge deck can cover the nominal click. Search on both sides of
+    // the ramp at half-cell intervals, bounded even on oversized maps.
+    const auto step = std::max(sim.grid().cell_size() * 0.5f, stage.click_radius / 16);
+    std::optional<Vec3> best;
+    float distance = 0;
+    for (int y = -16; y <= 16; ++y) {
+        for (int x = -16; x <= 16; ++x) {
+            const auto p = stage.centre + Vec3{static_cast<float>(x) * step, static_cast<float>(y) * step, 0};
+            const auto d = distance_sq_xy(p, desired);
+            if ((best && d >= distance) || distance_xy(p, stage.centre) > stage.click_radius) continue;
+            if (const auto click = candidate(p)) {
+                best = click;
+                distance = d;
+            }
+        }
+    }
+    return best;
 }
 
 bool Simulation::landing_stage_free(const LandingStage& stage) const {
@@ -127,13 +297,44 @@ bool Simulation::landing_stage_free(const LandingStage& stage) const {
     return true;
 }
 
+float BridgePoint::distance_to_span(Vec3 point) const {
+    const auto offset = point - start;
+    const auto span = end - start;
+    const auto length_sq = span.x * span.x + span.y * span.y + span.z * span.z;
+    const auto dot = offset.x * span.x + offset.y * span.y + offset.z * span.z;
+    const auto closest = length_sq > 0 ? span * std::clamp(dot / length_sq, 0.f, 1.f) : Vec3{};
+    const auto d = offset - closest;
+    return std::hypot(d.x, d.y, d.z);
+}
+
+Vec3 BridgePoint::nearer_bank(Vec3 point) const {
+    const auto a = point - start, b = point - end;
+    return std::hypot(a.x, a.y, a.z) <= std::hypot(b.x, b.y, b.z) ? start : end;
+}
+
+const BridgePoint* Simulation::bridge_point(std::uint32_t id) const {
+    const auto it = std::ranges::find(bridge_points_, id, &BridgePoint::id);
+    return it != bridge_points_.end() ? &*it : nullptr;
+}
+
+bool Simulation::bridge_in_use(const BridgePoint& point) const {
+    // The active action owns the crossing. Interrupting or removing the
+    // actor releases the reservation even when no completion callback runs.
+    return std::ranges::any_of(world_.movers(), [&](const Mover& m) {
+        if (m.actions.empty()) return false;
+        const auto& a = m.actions.front();
+        return a.type == Action::Type::WaterAir && a.mode == static_cast<std::uint8_t>(WaterAirKind::CrossBridge) &&
+               a.started && a.phase && a.path == point.id;
+    });
+}
+
 bool Simulation::bridge_point_free(const BridgePoint& point) const {
     if (point.installed) return false;
     for (std::uint32_t s = 0; s < world_.size(); ++s) {
-        if (world_.water_air(world_.id(s)).is_bridge &&
-            distance_xy(world_.position(s), point.centre) < kBridgePointRadius) {
-            return false;
-        }
+        const auto& state = world_.water_air(world_.id(s));
+        if (!state.is_bridge) continue;
+        if (state.bridge_point ? *state.bridge_point == point.id :
+            point.distance_to_span(world_.position(s)) < kBridgePointRadius) return false;
     }
     return true;
 }
@@ -154,22 +355,58 @@ const LandingStage* Simulation::nearest_landing_stage(bool trailer, Vec3 p, floa
     return best;
 }
 
-bool Simulation::is_submergible(Vec3 p) const {
-    return !grid_.empty() && grid_.speed(MoverClass::Diver, p.x, p.y) > 0 && grid_.speed(MoverClass::Car, p.x, p.y) == 0;
+std::optional<std::uint32_t> Simulation::dive_site(Vec3 p) const {
+    const auto contains = [&](const VirtualArea& area) {
+        return p.x >= area.low.x && p.x <= area.high.x && p.y >= area.low.y && p.y <= area.high.y &&
+               point_in_area(area.polygon, p);
+    };
+    for (const auto site : water_areas_) {
+        if (site.dive && contains(virtual_areas_[site.index])) return site.index;
+    }
+    // A map loaded without a terrain table can still name a search area for
+    // callbacks. Traversability and admission to Dive then come from the grid.
+    if (!setup_.terrain_types) {
+        for (std::uint32_t i = 0; i < virtual_areas_.size(); ++i) {
+            const auto& area = virtual_areas_[i];
+            if (!area.removed && same_command_name(area.terrain, "Diver") && contains(area))
+                return i;
+        }
+    }
+    return std::nullopt;
 }
 
-bool Simulation::water_at(Vec3 point) const {
+bool Simulation::is_submergible(Vec3 p) const {
+    if (water_areas_.empty())
+        return grid_.speed(MoverClass::Diver, p.x, p.y) > 0 && grid_.speed(MoverClass::Car, p.x, p.y) == 0;
+    return dive_site(p).has_value();
+}
+
+bool Simulation::water_at(Vec3 point, bool check_deep_water) const {
+    if (!std::isfinite(point.z)) return false;
     const auto cell = grid_.cell_at(point.x, point.y);
-    if (!cell || !grid_.water_cell(*cell))
-        return false;
-    // On a bridge there is no water; under it there is.
-    if (const auto deck = grid_.deck_height(point.x, point.y); deck && point.z >= *deck - 50)
-        return false;
-    // The flood footprint can extend under a raised casualty. Only discount
-    // the water when a solid surface separates the person from it.
-    if (point.z > terrain_height(point.x, point.y) + 20) {
-        const auto support = engineer_support(point + Vec3{0, 0, 20});
-        if (support && *support > terrain_height(point.x, point.y)) return false;
+    if (!cell) return false;
+    if (water_areas_.empty()) {
+        if (!grid_.water_cell(*cell) && !grid_.water_under_street(*cell)) return false;
+    } else {
+        const auto contains = [&](const WaterArea& site) {
+            const auto& a = virtual_areas_[site.index];
+            if (point.x < a.low.x || point.x > a.high.x || point.y < a.low.y || point.y > a.high.y)
+                return false;
+            if (!check_deep_water && a.low.z < a.high.z && !(a.low.z < point.z && point.z < a.high.z))
+                return false;
+            // A custom site that permits cars can be dived at but is not water for Game::IsWater.
+            if (site.dive) {
+                const auto* t = area_type(grid_, a.terrain);
+                if (!t || t->speed_of(MoverClass::Car) > 0) return false;
+            }
+            return point_in_area(a.polygon, point);
+        };
+        if (!std::any_of(water_areas_.begin(), water_areas_.end(), contains)) return false;
+    }
+    // A flooded crossing is water. Only a road above it separates the two levels.
+    if (const auto deck = grid_.deck_height(point.x, point.y); deck && point.z >= *deck - 50) {
+        const auto surface = water_height(point.x, point.y);
+        if (!surface || *deck > *surface) return false;
     }
     return true;
 }
@@ -180,14 +417,28 @@ bool Simulation::inside_water(ObjectId object) const {
         return st.inside_water != 0;
     }
     const std::uint32_t s = world_.slot(object);
-    if (s == World::kNoSlot || grid_.empty()) {
+    if (s == World::kNoSlot || grid_.empty() || (world_.flags(s) & (kInVehicle | kCarried))) {
         return false;
     }
     const Vec3 p = world_.position(s);
-    if (!water_at(p)) return false;
-    // A wreck on a high trestle may overhang the river with no road deck
-    // under its centre. Allow for deep riverbeds until surface heights are known.
-    return world_.kind(s) != ObjectKind::Vehicle || p.z <= terrain_height(p.x, p.y) + 800;
+    // At sea, maps can use the coarse water mask beyond the polygons.
+    // A ship can sail there (Mission 12). The mask must not widen a
+    // virtual object's exact boundary for Game::IsWater.
+    const auto cell = grid_.cell_at(p.x, p.y);
+    const bool open_water = cell && grid_.type_of_cell(*cell) == NavGrid::kWater;
+    if (!open_water && !water_at(p)) return false;
+    // An object can stand on a roof in the flood area. Only a surface above
+    // the liquid supports it out of the water. Submerged props do not.
+    const auto surface = water_height(p.x, p.y);
+    const float level = surface.value_or(terrain_height(p.x, p.y));
+    if (p.z > level + 20) {
+        const auto support = engineer_support(p + Vec3{0, 0, 20});
+        if (support && *support > level) return false;
+    }
+    if (world_.kind(s) != ObjectKind::Vehicle) return true;
+    // A high trestle may overhang the river with no deck under the vehicle's centre.
+    // On maps with no liquid mesh keep the terrain-relative clearance for deep riverbeds.
+    return p.z <= surface.value_or(level + 800);
 }
 
 std::int32_t Simulation::vehicle_type(ObjectId object) const {
@@ -331,6 +582,7 @@ bool Simulation::apply_water_air(const CommandMessage& msg) {
                         Action a;
                         a.type = Action::Type::WaterAir;
                         a.mode = static_cast<std::uint8_t>(c.kind);
+                        if (c.kind == WaterAirKind::CrossBridge) a.path = c.bridge_point;
                         a.other = c.target;
                         a.value = std::max(0.0f, c.value);
                         push_action(c.object, a, c.insert);
@@ -344,9 +596,19 @@ bool Simulation::apply_water_air(const CommandMessage& msg) {
                         WaterAirState& st = world_.edit_water_air(c.object);
                         switch (c.what) {
                         case WaterAirValue::InsideWater: st.inside_water = c.value < 0 ? -1 : (c.value != 0 ? 1 : 0); break;
-                        case WaterAirValue::Floatage: st.floatage = c.value; break;
+                        case WaterAirValue::Floatage:
+                            if (c.value < 0 || !std::isfinite(st.floatage * c.value))
+                                reject("invalid floatage factor");
+                            else
+                                st.floatage *= c.value;
+                            break;
                         case WaterAirValue::BridgeEmpty: st.bridge_empty = c.value != 0; break;
-                        case WaterAirValue::IsBridge: st.is_bridge = c.value != 0; break;
+                        case WaterAirValue::IsBridge:
+                            st.is_bridge = c.value != 0;
+                            if (!st.is_bridge) st.bridge_point.reset();
+                            break;
+                        case WaterAirValue::StreamStartWidth: st.stream_start_width = c.value; break;
+                        case WaterAirValue::StreamEndWidth: st.stream_end_width = c.value; break;
                         case WaterAirValue::EngineerOnBoard:
                             st.engineer_on_board = c.value < 0 ? -1 : (c.value != 0 ? 1 : 0);
                             break;
@@ -365,10 +627,18 @@ bool Simulation::start_water_air(Mover& m, Action& a) {
     const Vec3 pos = world_.position(m.slot);
     const bool flier = m.params.mover_class == MoverClass::Airplane;
     switch (static_cast<WaterAirKind>(a.mode)) {
+    case WaterAirKind::CrossBridge: {
+        const auto* site = bridge_point(a.path);
+        if (!site || !site->installed || site->start == site->end ||
+            m.vehicle || m.loaded_on || m.house || (!m.ground_vehicle() && !persons_.find(m.id))) return false;
+        a.phase = 0;
+        a.target = site->nearer_bank(pos);
+        return true;
+    }
     case WaterAirKind::Dive:
-        return persons_.find(m.id) && !m.vehicle && is_submergible(pos);
+        return persons_.find(m.id) && !m.vehicle && inside_water(m.id) && is_submergible(pos);
     case WaterAirKind::EmptyBoat:
-        return m.vehicle_like();
+        return vehicle_type(m.id) == model::vehicle_type::kRescueBoat;
     case WaterAirKind::LiftWithRope: {
         const Mover* t = world_.mover(a.other);
         if (!flier || !t || !persons_.find(a.other) || t->vehicle || t->vehicle_like() ||
@@ -411,61 +681,208 @@ bool Simulation::start_water_air(Mover& m, Action& a) {
     return false;
 }
 
+namespace {
+constexpr std::uint32_t kRecoverable = 2048;
+} // namespace
+
+void Simulation::leave_dive(const Mover& m, const Action& a) {
+    if (a.type != Action::Type::WaterAir || static_cast<WaterAirKind>(a.mode) != WaterAirKind::Dive ||
+        !a.phase) return;
+    if (a.phase == kDiveSubmerged && !m.vehicle && !m.loaded_on &&
+        !hidden_actors_.contains(m.id) && !(object_flags(m.id) & kObjectHidden))
+        world_.set_flags(m.slot, world_.flags(m.slot) & ~kHidden);
+    if (!a.agent && world_.water_air(m.id).inside_water == 1) world_.edit_water_air(m.id).inside_water = -1;
+}
+
+void Simulation::mark_dive_target(Action& a, Vec3 pos) {
+    a.other = a.subject = kNoObject;
+    const auto site = dive_site(pos);
+    // In a mapped site, the area itself determines which wrecks can be marked. A grid-only
+    // map has no search polygon, so use the nearest occupied wreck in the local water.
+    float best = 250;
+    for (std::uint32_t slot = 0; slot < world_.size(); ++slot) {
+        const auto kind = world_.kind(slot);
+        if ((kind != ObjectKind::Vehicle && kind != ObjectKind::Object) ||
+            (world_.flags(slot) & (kHidden | kUnplaced))) continue;
+        const auto at = world_.position(slot);
+        const auto id = world_.id(slot);
+        if (site) {
+            const auto& area = virtual_areas_[*site];
+            if (at.x < area.low.x || at.y < area.low.y || at.x > area.high.x || at.y > area.high.y ||
+                !is_in_virtual_object(*site, at)) continue;
+            if (same_command_name(world_.name(slot), "fgrr_signal")) {
+                a.other = kNoObject;
+                return;
+            }
+            // Bubble effects over a wreck have an origin below the surface but
+            // unbounded map extents. They cannot fit under the site's ceiling.
+            if (a.other || !std::isfinite(world_.radius(slot))) continue;
+            if (area.high.z > area.low.z) {
+                float top = at.z;
+                const auto& up = world_.rotation(slot).m[2];
+                if (const auto placed = dive_placements_.find(id); placed != dive_placements_.end() &&
+                    placed->second.vertical == Vec3{up[0], up[1], up[2]}) {
+                    top += placed->second.top_offset;
+                } else if (const auto shapes = setup_.collision.find(detail::lower_ascii(world_.prototype(slot)));
+                           shapes != setup_.collision.end()) {
+                    for (const auto& shape : shapes->second)
+                        top = std::max(top, obstacle_of(shape, at, world_.rotation(slot), id).z_max);
+                }
+                if (top > area.high.z) continue;
+            }
+        }
+        const Mover* mover = world_.mover(id);
+        if ((mover && mover->loaded_on) || vehicle_type(id) == model::vehicle_type::kRescueBoat) continue;
+        if (site) {
+            if (inside_water(id)) a.other = id;
+        } else if (mover && mover->enclosed_person && distance_xy(pos, at) < best && inside_water(id)) {
+            a.other = id;
+            best = distance_xy(pos, at);
+        }
+    }
+    if (!a.other) return;
+    object_flags_[a.other] = object_flags(a.other) | kRecoverable;
+    if (setup_.dive_marker.empty() || !site) return;
+    auto& wreck = world_.edit_water_air(a.other);
+    if (world_.exists(wreck.dive_marker)) {
+        a.subject = wreck.dive_marker;
+        return;
+    }
+    auto at = world_.position(world_.slot(a.other));
+    at.z = water_height(at.x, at.y).value_or(pos.z);
+    const auto marker = world_.next_id();
+    apply(CommandMessage{kSystemPlayer, cmd::Spawn{ObjectKind::Object, setup_.dive_marker,
+                                                  "fgrr_signal", at, 0, kNoPlayer}});
+    if (world_.exists(marker)) {
+        a.subject = marker;
+        wreck.dive_marker = marker;
+        world_.edit_water_air(marker).marked_object = a.other;
+        object_flags_[marker] = object_flags(marker) | kRecoverable;
+    }
+}
+
 void Simulation::water_air_step(Mover& m, Action& a) {
     const Vec3 pos = world_.position(m.slot);
     switch (static_cast<WaterAirKind>(a.mode)) {
-    case WaterAirKind::Dive:
-        world_.edit_water_air(m.id).inside_water = 1;
-        a.value -= dt_;
-        if (a.value <= 0) {
-            world_.edit_water_air(m.id).inside_water = -1;
-            // A completed dive identifies the closest occupied wreck for the
-            // crane. Approximate the search by a small circle around the diver.
-            a.other = kNoObject;
-            float best = 250.0f;
-            for (const auto& wreck : world_.movers()) {
-                if (!wreck.enclosed_person || wreck.loaded_on || (world_.flags(wreck.slot) & kHidden)) continue;
-                const float distance = distance_xy(pos, world_.position(wreck.slot));
-                if (distance < best && inside_water(wreck.id)) {
-                    a.other = wreck.id;
-                    best = distance;
-                }
-            }
-            if (a.other) {
-                constexpr std::uint32_t kRecoverable = 2048;
-                object_flags_[a.other] = object_flags(a.other) | kRecoverable;
-            }
-            finish_action(m, true);
-        }
-        break;
-    case WaterAirKind::EmptyBoat: {
-        std::vector<ObjectId> out = m.passengers;
-        out.insert(out.end(), m.transports.begin(), m.transports.end());
-        // Find the bank before clearing either list. A failed approach must
-        // leave the people on board, even when the next queued action runs.
-        const auto shore = grid_.nearest_passable(MoverClass::Squad, pos, 800);
-        if (!shore) {
+    case WaterAirKind::CrossBridge: {
+        const auto* site = bridge_point(a.path);
+        if (!site || !site->installed) {
             finish_action(m, false);
             break;
         }
-        m.passengers.clear();
-        m.transports.clear();
-        float angle = 0;
-        for (const ObjectId p : out) {
-            Mover* pm = world_.mover(p);
-            if (!pm) {
-                continue;
+        if (!a.phase) {
+            if (bridge_in_use(*site)) break;
+            if (!plan_move(m, a.target)) {
+                finish_action(m, false);
+                break;
             }
-            pm->vehicle = kNoObject;
-            world_.set_flags(pm->slot, world_.flags(pm->slot) & ~(kHidden | kInVehicle | kUnplaced));
-            const auto around = *shore + Vec3{std::cos(angle) * 100, std::sin(angle) * 100, 0};
-            Vec3 spot = grid_.nearest_passable(MoverClass::Squad, around, 150).value_or(*shore);
-            spot.z = ground_height(spot.x, spot.y);
-            world_.set_position(pm->slot, spot);
-            angle += 1.0f;
-            events_.push_back(event::LeftVehicle{p, m.id});
+            a.phase = 1;
+        }
+        if (!(m.vehicle_like() ? drive(m) : walk(m, 1))) break;
+        const auto at = world_.position(m.slot);
+        const float reach = std::max(grid_.cell_size(), m.params.width * 0.5f);
+        const bool reached = distance_xy(at, a.target) <= reach && std::abs(at.z - a.target.z) < kUnderBridge;
+        if (!reached || a.phase == 2) {
+            finish_action(m, reached);
+            break;
+        }
+        // Keep to the installed span, even when a different road would win
+        // a second route search. Use the normal collision-aware motion down it.
+        const auto goal = a.target == site->start ? site->end : site->start;
+        const float half_width = (m.vehicle_like() ? m.params.width : detail::kPersonSpacing) * 0.5f;
+        const Obstacle corridor{site->centre.x, site->centre.y, distance_xy(site->start, site->end) * 0.5f,
+                                half_width, heading_to(a.target, goal), std::min(a.target.z, goal.z),
+                                std::max(a.target.z, goal.z) + kUnderBridge, m.id};
+        bool blocked = false;
+        static_obstacles_.near(corridor.x, corridor.y, corridor.half_length + half_width, [&](const Obstacle& o) {
+            if (o.id != m.id && o.z_max > corridor.z_min && o.z_min < corridor.z_max &&
+                !world_.water_air(o.id).is_bridge && overlaps(corridor, o)) blocked = true;
+        });
+        if (blocked) break;
+        a.phase = 2;
+        a.target = goal;
+        m.route = {{at}, {goal}};
+        if (m.vehicle_like()) m.route.front().gear = 1;
+        m.next = 1;
+        break;
+    }
+    case WaterAirKind::Dive: {
+        const auto clip = [&](const char* name) {
+            const auto& times = setup_.person_actions.clip_seconds;
+            const auto it = times.find(name);
+            a.timer = it != times.end() ? it->second : 0;
+            a.path = animation_index(name);
+            ++m.anim_serial;
+        };
+        if (!a.phase) {
+            const auto* person = persons_.find(m.id);
+            if (!person || person->carrying || m.linked || (world_.flags(m.slot) & kHidden)) {
+                finish_action(m, false);
+                break;
+            }
+            // Remember a prior explicit override. A temporary dive must not remove one.
+            a.agent = world_.water_air(m.id).inside_water == 1;
+            world_.edit_water_air(m.id).inside_water = 1;
+            a.phase = kDiveDescend;
+            clip("diverdown");
+            if (setup_.dive_seconds > 0)
+                apply(CommandMessage{kSystemPlayer, cmd::PlaySound{setup_.dive_sound, pos, true, false,
+                                                                  setup_.dive_seconds, {}}});
+        }
+        // Carry tick overshoot through phases so absent clips cost no artificial waiting time.
+        a.timer -= dt_;
+        if (a.timer > 0) break;
+        if (a.phase == kDiveDescend) {
+            a.phase = kDiveSubmerged;
+            a.path = 0;
+            world_.set_flags(m.slot, world_.flags(m.slot) | kHidden);
+            a.timer += a.value;
+            if (a.timer > 0) break;
+        }
+        if (a.phase == kDiveSubmerged) {
+            const float overshoot = a.timer;
+            a.phase = kDiveSurface;
+            refresh_visibility(m.id);
+            clip("diverup");
+            a.timer += overshoot;
+            if (setup_.splash_seconds > 0)
+                apply(CommandMessage{kSystemPlayer, cmd::PlaySound{setup_.splash_sound, pos, true, false,
+                                                                  setup_.splash_seconds, {}}});
+            if (inside_water(m.id) && is_submergible(pos)) mark_dive_target(a, pos);
+            if (a.timer > 0) break;
         }
         finish_action(m, true);
+        break;
+    }
+    case WaterAirKind::EmptyBoat: {
+        const auto failed_unload = [&] {
+            finish_action(m, false);
+            if (m.passengers.empty() && m.transports.empty()) return;
+            // A transfer can end in DeleteOwner, which removes passengers
+            // with the hull. Cancel the sequence if someone is still aboard.
+            abort_actions(m);
+            m.actions.clear();
+        };
+        const auto* stage = stage_at(false, pos, false);
+        if (!stage) stage = stage_at(true, pos, false);
+        if (!stage) {
+            failed_unload();
+            break;
+        }
+        // Each person gets a separate free-place search at the selected bank.
+        // Leave the remaining seats occupied if there is no more space.
+        const Vec3 shore = stage->point(-0.8f);
+        std::vector<ObjectId> out = m.passengers;
+        out.insert(out.end(), m.transports.begin(), m.transports.end());
+        for (const ObjectId p : out) {
+            auto* pm = world_.mover(p);
+            if (!pm || pm->vehicle != m.id) continue; // already left with a carrier
+            const auto place = free_places(p, {&shore, 1}, shore, pm->heading, 200, 0, 0, true).front();
+            if (!place) break;
+            disembark_at(*pm, m, *place);
+        }
+        if (m.passengers.empty() && m.transports.empty()) finish_action(m, true);
+        else failed_unload();
         break;
     }
     case WaterAirKind::LiftWithRope: {
@@ -502,7 +919,7 @@ void Simulation::water_air_step(Mover& m, Action& a) {
             finish_action(m, false);
             break;
         }
-        if (person->drowning()) rescue_from_water(*person);
+        if (person->role == PersonRole::Drowning || inside_water(person->id)) rescue_from_water(*person);
         // Whatever they were doing ends: nobody stays carried, led or hose in hand behind them.
         abort_actions(*t);
         if (t->sustained) end_sustained(*t, false);

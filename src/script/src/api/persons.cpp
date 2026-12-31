@@ -161,9 +161,22 @@ float Person::GetResistance(InjuryReason reason) const {
     return p && r >= 0 && r < sim::kInjuryReasonCount ? p->resistance[static_cast<std::size_t>(r)] : 0.0f;
 }
 
+bool Person::CanDive() const {
+    const auto* s = bridge::simulation();
+    const auto id = bridge::as_object(*this);
+    return s && s->persons().find(id) && s->world().find_command(s->world().slot(id), "Dive");
+}
+
 bool Person::IsDrowning() const {
-    const sim::PersonState* p = state_of(*this);
-    return p && p->drowning();
+    const auto* s = bridge::simulation();
+    const auto id = bridge::as_object(*this);
+    const auto* p = s ? s->persons().find(id) : nullptr;
+    if (!p) return false;
+    if (p->role == sim::PersonRole::Drowning) return true;
+    const auto* m = s->world().mover(id);
+    if (!m) return false;
+    const auto action = sim::Simulation::action_clip(*m);
+    return s->animation_name(action ? action : m->animation).find("drown") != std::string::npos;
 }
 
 bool Person::IsHealing() const {

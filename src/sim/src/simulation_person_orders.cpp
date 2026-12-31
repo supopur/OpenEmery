@@ -47,7 +47,13 @@ bool Simulation::apply_person_orders(const CommandMessage& msg) {
                 if (checks.system_only() && checks.check(c.person)) {
                     PersonState* p = persons_.find(c.person);
                     const float life = p ? p->life : 0;
+                    const bool drowning = p && p->role == PersonRole::Drowning;
                     persons_.set_value(c.person, c.what, c.value);
+                    // Changing into the drowning role starts a real casualty. Repeated calls
+                    // must not restart the patient's life or send further injury events.
+                    if (c.what == PersonValue::Role && !drowning && p && p->drowning()) {
+                        persons_.injure(c.person, InjuryReason::Drown, person_events_);
+                    }
                     // A script raising the life of a patient inside a vehicle treats it there
                     // (BFERF's BehandelnRTW).
                     if (c.what == PersonValue::Life && p && p->injured && !p->dead && p->life > life) {

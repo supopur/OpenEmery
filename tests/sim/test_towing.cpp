@@ -459,6 +459,12 @@ TEST_CASE("crane: a boom reaches over, hooks on, swings the load and sets it dow
     run(sim, 1);
     CHECK(idle());
     CHECK(sim.world().mover(wreck)->loaded_on == crane);
+    // Swinging to this bank points the long end of the load roughly north.
+    // The clearance check must already account for that turn before the drop starts.
+    sim.execute(cmd::SetPosition{ff, {-500, 700, 0}});
+    CHECK_FALSE(sim.crane_can_drop(crane, {-500, 600, 0}));
+    sim.execute(cmd::SetPosition{ff, {-390, 600, 0}});
+    CHECK(sim.crane_can_drop(crane, {-500, 600, 0}));
     sim.execute(cmd::SetPosition{ff, {3000, 0, 0}});
     sim.execute(order(crane, OrderKind::DropWithCrane, kNoObject, {-500, 600, 0}));
     const float took = until(idle);

@@ -336,3 +336,30 @@ TEST_CASE("physics: bodies without a shape report no impacts") {
     rig.run(20);
     CHECK(rig.impacts.empty());
 }
+
+TEST_CASE("water physics: floating requires actual immersion and repeated floatage factors compose") {
+    model::Map map;
+    auto& liquid = map.entities.emplace_back();
+    liquid.name = "reservoir";
+    liquid.kind = model::MapEntityKind::Liquid;
+    liquid.area.emplace().points = {{-1000, -1000, 500}, {1000, -1000, 500},
+                                   {1000, 1000, 500}, {-1000, 1000, 500}};
+    Simulation sim(map, SimSetup{});
+    const auto high = spawn_crate(sim, {0, 0, 900});
+    const auto light = spawn_crate(sim, {-300, 0, 300});
+    const auto heavy = spawn_crate(sim, {300, 0, 300});
+    for (const auto id : {high, light, heavy}) set(sim, id, PhysicsValue::Simulating);
+    sim.execute(cmd::SetWaterAir{heavy, WaterAirValue::Floatage, 0.5f});
+    sim.execute(cmd::SetWaterAir{heavy, WaterAirValue::Floatage, 0.5f});
+    CHECK(sim.world().water_air(heavy).floatage == doctest::Approx(0.25f));
+    sim.tick();
+    CHECK_FALSE(sim.physics().find(high)->floating);
+    CHECK(sim.physics().find(light)->floating);
+    CHECK(sim.physics().find(heavy)->floating);
+    CHECK(pos(sim, light).z > 300);
+    CHECK(pos(sim, heavy).z < 300);
+    sim.execute(cmd::SetLiquidActive{"RESERVOIR", false});
+    sim.tick();
+    CHECK_FALSE(sim.physics().find(light)->floating);
+    CHECK_FALSE(sim.physics().find(heavy)->floating);
+}

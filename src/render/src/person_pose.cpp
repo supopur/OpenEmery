@@ -56,7 +56,16 @@ std::span<const std::string_view> person_clips(const PersonPoseInput& in, std::s
     const bool equipped = in.equipment != model::kEquipNone;
     const bool pistol = has(in.equipment, model::kEquipPistol);
     const bool rifle = has(in.equipment, model::kEquipRifle);
-    if (in.dead) {
+    if (in.swimming && !in.carried) {
+        add(in.action_clip);
+        if (in.scripted.starts_with("drown") || in.scripted.starts_with("swim") ||
+            in.scripted.starts_with("diver")) add(in.scripted);
+        if (in.injured || in.dead || in.drowning) add("drown3");
+        if (in.carrying) add("swimperson");
+        if (move && in.diver) add("diverswim");
+        add(move ? "swim" : "swimidle");
+        add("idle");
+    } else if (in.dead) {
         add("unconscious01");
     } else if (in.carried && in.stretcher) {
         add("layingwounded02"); // lying straight on its back
@@ -392,14 +401,14 @@ PersonFrame PersonAnimator::update(const PersonPoseInput& input, PoseCounters co
     auto in = input;
     const double dt = std::max(0.0, dt_ms);
     fade_left_ = std::max(0.0, fade_left_ - dt);
-    const bool override_pose = signalling(in.activity) || !in.action_clip.empty();
+    const bool override_pose = in.swimming || signalling(in.activity) || !in.action_clip.empty();
     if (override_pose) {
         in.aim = false;
         in.kneel = false;
     }
     const bool move = moving(in.speed) && !signalling(in.activity);
-    const bool busy = move || in.activity != PersonActivity::None || in.carried || in.carrying ||
-                      in.injured || in.dead || in.led || in.leading;
+    const bool busy = !in.swimming && (move || in.activity != PersonActivity::None || in.carried ||
+                                        in.carrying || in.injured || in.dead || in.led || in.leading);
     if (!in.action_clip.empty()) {
         scripted_.cover(in.anim_serial, busy);
     } else {
@@ -407,7 +416,7 @@ PersonFrame PersonAnimator::update(const PersonPoseInput& input, PoseCounters co
         in.scripted = scripted_.update(name, name.empty() || clips.clip_loops(name),
                                        name.empty() ? 0 : clips.clip_length(name), dt, in.anim_serial, busy);
     }
-    const bool down = (in.injured || in.dead) && !in.carried;
+    const bool down = (in.injured || in.dead) && !in.carried && !in.swimming;
     const bool kneeling = person_kneels(in);
     const bool rifle = has(in.equipment, model::kEquipRifle);
     if (!started_) {
