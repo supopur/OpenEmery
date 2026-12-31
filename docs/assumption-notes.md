@@ -278,7 +278,7 @@ call in execute_command.cpp and distinguish the position flag in units.cpp.
 
 ### src/api/object_queries.cpp
 
-- [source](../src/script/src/api/object_queries.cpp) `GameObject::GetSpeed` — likely: the top speed SetSpeed sets (or the unit's own), in m/s, also while it stands; 0 for an object that cannot move. Every script that calls it passes the value back to SetSpeed (KH: `SetSpeed(GetSpeed() + 3)`, `SetSpeed(GetSpeed() * 0.6f)`, its parking command keeps the speed in a childID to restore it), which only makes sense for the set speed, not the present one.
+- [source](../src/script/src/api/object_queries.cpp) `GameObject::GetSpeed` returns the person's pace with gait and load applied, even at rest ([911 speed rules](legacy/behaviour.md#movement-and-shooting-distances)). For vehicles OpenEmery uses the configured top speed. KH's parking command keeps it in a childID to restore it. An object without a mover returns zero.
 - [source](../src/script/src/api/object_queries.cpp) `GameObject::GetDestination` — For script compatibility, return false even when all three outputs are filled. The choice of route endpoint or queued target is still an approximation.
 
 ### src/api/objects.cpp

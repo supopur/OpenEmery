@@ -777,8 +777,8 @@ Choices where the original's meaning is not known:
 `RelativeToWorldPosition`, and `GetLookatDir` are real. `GetPrototypeName` returns the
 prototype's name with its filename stem as fallback. `GetModelFileName` returns the
 `ChangeModel` override or the prototype's model path, preserving its spelling.
-`GetSpeed` returns the set top speed, also
-standing ([sim.md](../sim.md#script-speeds), **likely**), and OpenEmery uses the action queue
+`GetSpeed` returns the vehicle's top speed or the person's pace with gait and
+load applied, even standing ([script speeds](../sim.md#script-speeds)). OpenEmery uses the action queue
 for `IsIdle` and `IsWaiting`. `GetDestination` can write coordinates even when
 it returns false. `HasArrived(path, radius)` is true within `radius` of the path's last point
 (ground plane), and false while the mover follows a different path; what the original tests

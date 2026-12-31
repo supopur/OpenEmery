@@ -2253,7 +2253,7 @@ which are real here, so its `move.script` runs unchanged:
   ring at the requested radius if it falls between steps. Placement rings stop at
   3200 units (128 vehicle rings) to bound work for extreme script radii. Houses without
   usable bounds supply no fallback rectangle. Explicit collision shapes still apply.
-- **`GetSpeed`** is the top speed (see "Script speeds"): KH keeps it in a childID while
+- **`GetSpeed`** is the vehicle's top speed (see "Script speeds"): KH keeps it in a childID while
   it glides slowly and restores it after.
 
 KH's `MoveToOrient` (Ctrl + right click with a vehicle selected) places the marker,
@@ -2838,11 +2838,19 @@ The [911 measurements](legacy/behaviour.md#movement-and-shooting-distances)
 cover two route updates before collision or arrival constraints. Other systems
 can use their own scale.
 
-In OpenEmery `GetSpeed` returns the set top speed, also while the unit stands: every script
-that calls it gives the value back to `SetSpeed` or to a movement (`SetSpeed(GetSpeed() * 0.6f)`
-for a stretcher bearer, `GetSpeed() + 3`, KH's `FOXPuma` gliding at `GetSpeed()`, KH's parking
-keeping it in a childID), which only works with the set speed. Until 2026-12-17 it returned the
-present speed.
+For a person, `SetSpeed` sets the unladen running speed. The simulation stores
+half that value as the walking speed. Its normal run factor of 2 restores the
+supplied value. Mods can change `behaviour.run_factor`. A value of zero passed to
+`SetSpeed` stops movement and a positive speed lets the person continue.
+`GetSpeed` reports the pace for an ordinary move, including gait, heavy tools and
+pulling, even while standing. For example, a walking person given 2.81 reports
+1.405. A script copying that value to another person's `SetSpeed` sets the
+recipient's running speed. The [911 person speed table](legacy/behaviour.md#movement-and-shooting-distances)
+gives examples. Special action speeds and path speeds have their own rules.
+
+For vehicles `GetSpeed` returns the set top speed even at rest. KH's parking
+command saves it in a childID and restores it after gliding. Zero passed to
+`SetSpeed` restores the vehicle's default.
 
 ## Script sounds and messages
 

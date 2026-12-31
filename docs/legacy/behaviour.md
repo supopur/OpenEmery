@@ -764,6 +764,25 @@ modifiers. `GetCurrentPathSpeed` reads a separate value. Consequently
 a configured speed alone does not predict displacement on a particular
 route. The factor above does not establish a universal physical scale.
 
+For ordinary movement on foot, a person's `SetSpeed` supplies the **running**
+speed before modifiers. The default is 4. Walking halves the supplied value.
+Shears or a chainsaw multiply it by 0.75, and pulling multiplies it by 0.5.
+`GetSpeed` includes the gait and load even at rest. Zero sets the base speed
+to zero. The child skeleton scale does not enter this calculation.
+
+| Unladen person | Running `GetSpeed` | Walking `GetSpeed` | Running units/s | Walking units/s |
+|---|---:|---:|---:|---:|
+| Default | 4 | 2 | 200 | 100 |
+| `SetSpeed(2.81)` | 2.81 | 1.405 | 140.5 | 70.25 |
+| `SetSpeed(1)` | 1 | 0.5 | 50 | 25 |
+| `SetSpeed(0)` | 0 | 0 | 0 | 0 |
+
+These are calculated targets for straight travel. A separate mission check on
+flat ground compared a firefighter and civilians with parallel move orders.
+Over ten updates at steady speed the firefighter covered about 100 units by
+default and 70 with 2.81. A civilian with 2.81 covered about 35. The firefighter
+with zero stayed at the start. See [AUBMP squad speed](animations.md#playback-in-openemery).
+
 For each of the six person roles, the same input 12.75 was supplied to
 `SetShootRange`, `SetShootPower` and `SetShootFrequency`. Only
 `ROLE_GANGSTER` accepted the changes. Range and power retained 12.75

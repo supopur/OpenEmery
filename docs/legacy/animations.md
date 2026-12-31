@@ -159,12 +159,11 @@ own animation file and uses the shared gait clips. In OpenEmery the scale change
 the length of each stride while travel speed and clip duration stay the same.
 
 `Change_Helper::AdjustPerson` in AUBMP's `FOXBFEPers.script` sets speed to 2.81
-when creating crew. OpenEmery treats this as the walking speed (140.5 world units/s)
-and doubles it for a normal unladen run (281 units/s). At steady speed that covers
-about 225 units per 799 ms run cycle, against 160 for a default full-size runner.
-Whether 911 applies the running multiplier to an explicit person `SetSpeed` is
-unverified. To check, time the same unladen squad member over a straight stretch
-at full speed with and without `SetSpeed(2.81)`, keeping the prototype fixed.
+when creating crew. Under the [person speed rules](behaviour.md#movement-and-shooting-distances)
+this gives 140.5 world units/s running and 70.25 walking. At steady speed the
+firefighter covers about 112 units per 799 ms run cycle, about 70% of the 160
+units a default runner covers. Applying the model scale to travel as well would
+slow the crew twice.
 
 An axe, extinguisher or starter flag uses `walkequipped2` and `runequipped2`.
 A jump pad or jackhammer uses the pair ending in `3`. Shears and chainsaws request

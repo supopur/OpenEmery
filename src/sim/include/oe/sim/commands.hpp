@@ -267,7 +267,8 @@ struct SetHeading {
     ObjectId object;
     float heading = 0; // radians around +Z, 0 along +X
 };
-// Top speed in world units per second; 0 restores the default of the object's kind.
+// World units per second. For people this sets the unladen running speed, including
+// zero to stop. For other movers zero restores the default top speed.
 struct SetMaxSpeed {
     ObjectId object;
     float speed = 0;

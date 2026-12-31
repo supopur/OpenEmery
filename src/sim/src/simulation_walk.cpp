@@ -25,7 +25,24 @@ namespace {
 
 constexpr float kDoorwayWait = 5;        // seconds somebody waits for room behind a door
 
+float person_speed(const Mover& m, float factor) {
+    if (m.equipment == model::kEquipShears || m.equipment == model::kEquipChainsaw) {
+        factor *= 0.75f;
+    }
+    if (m.pulling) {
+        factor *= 0.5f;
+    }
+    return m.params.max_speed * factor;
+}
+
 } // namespace
+
+float Simulation::movement_speed(ObjectId unit) const {
+    const Mover* m = world_.mover(unit);
+    if (!m) return 0;
+    if (world_.kind(m->slot) != ObjectKind::Person) return m->params.max_speed;
+    return person_speed(*m, runs_now(*m) ? setup_.behaviour.run_factor : 1.0f);
+}
 
 bool Simulation::plan_walk(Mover& m, Vec3 from, Vec3 target) {
     const auto t0 = Clock::now();
@@ -402,13 +419,7 @@ bool Simulation::walk(Mover& m, float factor) {
     if (run) {
         factor = std::max(factor, setup_.behaviour.run_factor);
     }
-    if (m.equipment == model::kEquipShears || m.equipment == model::kEquipChainsaw) {
-        factor *= 0.75f;
-    }
-    if (m.pulling) {
-        factor *= 0.5f;
-    }
-    m.speed = std::min(p.max_speed * factor, m.speed + p.acceleration * dt);
+    m.speed = std::min(person_speed(m, factor), m.speed + p.acceleration * dt);
     float step = m.speed * dt;
     const Vec3 began = pos;
     const auto original_next = m.next;

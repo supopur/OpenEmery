@@ -112,7 +112,13 @@ bool Simulation::apply_object_controls(const CommandMessage& msg) {
             } else if constexpr (std::is_same_v<T, cmd::SetMaxSpeed>) {
                 if (checks.check_mover(c.object)) {
                     Mover* m = world_.mover(c.object);
-                    m->params.max_speed = c.speed > 0 ? c.speed : m->default_max_speed;
+                    if (world_.kind(m->slot) == ObjectKind::Person) {
+                        // The walker stores the walking pace. SetSpeed supplies the running
+                        // pace before gait, equipment and pulling modifiers.
+                        m->params.max_speed = std::max(0.0f, c.speed) * 0.5f;
+                    } else {
+                        m->params.max_speed = c.speed > 0 ? c.speed : m->default_max_speed;
+                    }
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetHidden>) {
                 if (checks.check(c.object)) {
