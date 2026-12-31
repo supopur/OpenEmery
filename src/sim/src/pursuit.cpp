@@ -627,23 +627,13 @@ void Simulation::plan_evasion(Mover& m) {
         }
         const float heading = std::atan2(b.y - a.y, b.x - a.x);
         const int steps = std::clamp(static_cast<int>(len / 120.0f), 2, 16);
-        const float hl = std::max(m.params.length, 100.0f) * 0.5f;
-        const float hw = std::max(m.params.width, 60.0f) * 0.5f;
         for (int i = 1; i < steps; ++i) {
             const Vec3 p = lerp(a, b, static_cast<float>(i) / static_cast<float>(steps));
             if (!grid_.empty() && !grid_.passable(m.params.mover_class, p.x, p.y)) {
                 return 5000.0f;
             }
             if (!static_obstacles_.empty()) {
-                Obstacle box;
-                box.x = p.x;
-                box.y = p.y;
-                box.heading = heading;
-                box.half_length = hl;
-                box.half_width = hw;
-                const float gz = ground_height(p.x, p.y);
-                box.z_min = gz + 30.0f;
-                box.z_max = gz + 150.0f;
+                const auto box = vehicle_box({p.x, p.y, ground_height(p.x, p.y)}, heading, m.params);
                 if (static_obstacles_.blocked(box)) {
                     return 5000.0f;
                 }

@@ -2691,14 +2691,24 @@ passed while reversing. Distances and manoeuvre geometry are OpenEmery choices.
 Vehicle sizes come from the prototypes' models (`codec::legacy::vehicle_sizes`: the
 model's x extent is the length, y the width), filled in by the apps into
 `SimSetup::vehicle_sizes`; placed vehicles without one fall back to the map bounds.
+Walking, driving and the debug view use those sizes even for small stationary
+units. Montana's fire station control panel (#242449) is a vehicle with collision
+enabled. Its footprint measures 20.89 × 56.12 units. Valid dimensions are bounded
+to 1–3000 units long and 1–600 wide.
 
 **Walkers and vehicles** (`Simulation::walk_aim`, `outside_vehicles`): a walker whose way crosses
 a vehicle takes the shortest way over the corners of the footprints nearby and makes for its first
 corner. The boxes have fixed sizes, so walking along that way does not change which way is
-shortest (choosing a corner by where the walker stands made them turn back and forth). The walker
-is round (18 units): it is pushed out of a footprint and slides past its corners. It is let through
-to a vehicle it is going to, and after 20 seconds of failing to get round, so that nobody stays
-stuck for good.
+shortest (choosing a corner by where the walker stands made them turn back and forth). A vehicle
+can cover an intermediate waypoint, as at Montana's control panel. The walker then aims around
+the vehicle towards the next uncovered point. It skips the covered bend only once the walk mesh
+allows the shortcut. Only the final destination grants access to the vehicle.
+
+The walker has an 18-unit radius and slides past vehicle corners. Both steering around a corner
+and being pushed out of a footprint count towards the 20-second recovery timer, including when
+no corner is reachable. Time spent walking freely reduces the timer by half a second per second.
+At the limit the walker can pass through vehicles for two seconds. Clearing the route resets
+the timer and the remembered corner.
 
 ### Closures and signals
 

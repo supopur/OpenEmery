@@ -87,7 +87,7 @@ void note_changes(State& s, const sim::PathLive& now) {
         event(now.ghost_time > 0 ? "Passes through the blocker (gridlock)" : "Passing through over");
     }
     if (now.phasing != was.phasing) {
-        event(now.phasing ? "Stuck: drives through everything" : "Unstuck");
+        event(now.phasing ? "Stuck: passing through traffic" : "Unstuck");
     }
 }
 
@@ -117,24 +117,39 @@ const sim::PathPlan* shown_plan(const State& s) {
     return s.plans.empty() ? nullptr : &s.plans.back();
 }
 
+std::string walk_step(bool blocked, sim::ObjectId by) {
+    if (by) return "vehicle #" + std::to_string(by.value);
+    return blocked ? "blocked by navigation" : "free";
+}
+
 // Everything the panel knows about the unit, to the console: for reading a stuck vehicle's state
 // from the log after play (Print, and by itself when a locked vehicle has stood 3 s).
 void print_state(const State& s, const char* why) {
     const sim::PathLive& l = s.live;
-    std::printf("path: unit #%u (%s): pos %.0f %.0f, heading %.0f deg, speed %.0f, box %.0f x %.0f\n",
+    std::printf("path: unit #%u (%s): pos %.0f %.0f, heading %.0f deg, speed %.0f, ",
                 s.unit.value, why, l.position.x, l.position.y, l.heading * 180 / std::numbers::pi_v<float>,
-                l.speed, l.length, l.width);
-    std::printf("path:   action %u, chasing %d, waypoint %u of %zu, gear %d, lane %.0f -> %.0f, lane free %.0f\n",
-                l.action, l.chasing ? 1 : 0, l.next, l.route.size(), l.gear, l.lane_offset, l.lane_target,
-                l.lane_free);
-    std::printf("path:   blocked %.1f s, jammed %.1f s, stall %.1f s, recovery delay %.1f s, yield %.1f s, "
-                "reverse %.1f s, ghost %.1f s, overtake %.1f s%s%s%s\n",
-                l.blocked_time, l.jam_time, l.stall_time, l.recovery_delay, l.yield_time, l.reverse_time,
-                l.ghost_time, l.overtake_time, l.queued ? ", held back" : "", l.backing ? ", backing" : "",
-                l.phasing ? ", unsticking" : "");
-    std::printf("path:   ahead: %s #%u gap %.0f; a step forwards %s (by #%u), backwards %s (by #%u)\n",
-                l.gap >= 0 ? "vehicle" : "none", l.blocker.value, l.gap, l.forward_refused ? "REFUSED" : "free",
-                l.forward_by.value, l.back_refused ? "REFUSED" : "free", l.back_by.value);
+                l.speed);
+    if (l.vehicle) {
+        std::printf("box %.0f x %.0f\n", l.length, l.width);
+        std::printf("path:   action %u, chasing %d, waypoint %u of %zu, gear %d, lane %.0f -> %.0f, lane free %.0f\n",
+                    l.action, l.chasing ? 1 : 0, l.next, l.route.size(), l.gear, l.lane_offset, l.lane_target,
+                    l.lane_free);
+        std::printf("path:   blocked %.1f s, jammed %.1f s, stall %.1f s, recovery delay %.1f s, yield %.1f s, "
+                    "reverse %.1f s, ghost %.1f s, overtake %.1f s%s%s%s\n",
+                    l.blocked_time, l.jam_time, l.stall_time, l.recovery_delay, l.yield_time, l.reverse_time,
+                    l.ghost_time, l.overtake_time, l.queued ? ", held back" : "", l.backing ? ", backing" : "",
+                    l.phasing ? ", unsticking" : "");
+        std::printf("path:   ahead: %s #%u gap %.0f; a step forwards %s (by #%u), backwards %s (by #%u)\n",
+                    l.gap >= 0 ? "vehicle" : "none", l.blocker.value, l.gap, l.forward_refused ? "REFUSED" : "free",
+                    l.forward_by.value, l.back_refused ? "REFUSED" : "free", l.back_by.value);
+    } else {
+        std::printf("walking radius %.0f\n", l.radius);
+        std::printf("path:   action %u, waypoint %u of %zu, avoidance %.1f s%s\n",
+                    l.action, l.next, l.route.size(), l.blocked_time, l.phasing ? ", passing through" : "");
+        std::printf("path:   10 units forwards: %s, backwards: %s\n",
+                    walk_step(l.forward_refused, l.forward_by).c_str(),
+                    walk_step(l.back_refused, l.back_by).c_str());
+    }
     for (std::size_t i = l.next; i < l.route.size() && i < l.next + 8; ++i) {
         std::printf("path:   route[%zu] %.0f %.0f\n", i, l.route[i].x, l.route[i].y);
     }
@@ -151,8 +166,9 @@ void print_state(const State& s, const char* why) {
     for (const sim::PathBox& o : l.others) {
         const float d = std::hypot(o.position.x - l.position.x, o.position.y - l.position.y);
         if (d < 800) {
-            std::printf("path:   vehicle #%u at %.0f %.0f (%.0f away), heading %.0f deg\n", o.id.value,
-                        o.position.x, o.position.y, d, o.heading * 180 / std::numbers::pi_v<float>);
+            std::printf("path:   vehicle #%u at %.0f %.0f (%.0f away), %.1f x %.1f, heading %.0f deg\n",
+                        o.id.value, o.position.x, o.position.y, d, o.length, o.width,
+                        o.heading * 180 / std::numbers::pi_v<float>);
         }
     }
     const std::size_t from = s.plans.size() > 4 ? s.plans.size() - 4 : 0;
@@ -245,7 +261,8 @@ void draw_overlay(const State& s, const Scene& scene) {
     }
     if (s.others) {
         for (const sim::PathBox& other : live.others) {
-            const bool blocker = live.gap >= 0 && other.id == live.blocker;
+            const bool blocker = live.vehicle ? live.gap >= 0 && other.id == live.blocker
+                                              : other.id == live.forward_by || other.id == live.back_by;
             paint.box(other.position, other.heading, other.length, other.width,
                       blocker ? IM_COL32(255, 40, 40, 255) : IM_COL32(180, 180, 180, 170), blocker ? 3.0f : 1.0f);
         }
@@ -393,8 +410,12 @@ void draw_path_panel(State& s, DebugContext& ctx) {
                     live.backing ? "backing  " : "", live.ghost_time > 0 ? "passing through  " : "",
                     live.phasing ? "unsticking" : "");
     } else {
-        ImGui::Text("Radius %.0f, speed %.0f, waypoint %u of %zu", live.radius, live.speed, live.next,
-                    live.route.size());
+        ImGui::Text("Walking radius %.0f, speed %.0f, waypoint %u of %zu", live.radius, live.speed,
+                    live.next, live.route.size());
+        ImGui::Text("10 units forwards: %s, backwards: %s",
+                    walk_step(live.forward_refused, live.forward_by).c_str(),
+                    walk_step(live.back_refused, live.back_by).c_str());
+        ImGui::Text("Avoidance %.1f s%s", live.blocked_time, live.phasing ? ", passing through" : "");
     }
 
     ImGui::SeparatorText("Plans");

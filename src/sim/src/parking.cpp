@@ -328,8 +328,7 @@ std::optional<Vec3> Simulation::road_entry(const Mover& m, Vec3 from) const {
     const auto cell = grid_.cell_at(from.x, from.y);
     // About half the body outside counts as staged there. With less, the normal planner turns
     // the vehicle back in by itself.
-    if (cell && !grid_.reaches_outside(from, m.heading, std::max(m.params.length, 100.0f) * 0.125f,
-                                       std::max(m.params.width, 60.0f) * 0.125f)) {
+    if (cell && !grid_.reaches_outside(from, m.heading, m.params.length * 0.125f, m.params.width * 0.125f)) {
         return std::nullopt;
     }
     constexpr float kReach = 3200;

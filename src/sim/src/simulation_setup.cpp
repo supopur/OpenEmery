@@ -23,6 +23,17 @@ using detail::rotate;
 using detail::kBlockedPerson;
 using detail::kTurnRadius;
 
+namespace {
+
+// Some vehicle units are small stationary controls. Keep their measured dimensions
+// while bounding bad data and keeping both axes usable for collision sweeps.
+void set_vehicle_size(MoverParams& p, std::pair<float, float> size) {
+    p.length = std::isfinite(size.first) && size.first > 0 ? std::clamp(size.first, 1.f, 3000.f) : 50.f;
+    p.width = std::isfinite(size.second) && size.second > 0 ? std::clamp(size.second, 1.f, 600.f) : 30.f;
+}
+
+} // namespace
+
 MoverParams Simulation::default_params(ObjectKind kind) {
     MoverParams p;
     if (kind == ObjectKind::Vehicle) {
@@ -272,8 +283,7 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
             if (!setup.mover_params && spec.kind == ObjectKind::Vehicle &&
                 !setup.vehicle_sizes.contains(lower_ascii(o.prototype))) {
                 if (auto f = footprint(o.bounds, heading_of(o.rotation))) {
-                    p.length = std::clamp(f->first, 50.0f, 3000.0f);
-                    p.width = std::clamp(f->second, 30.0f, 600.0f);
+                    set_vehicle_size(p, *f);
                 }
             }
         }
@@ -634,8 +644,7 @@ MoverParams Simulation::vehicle_params(const std::string& prototype) const {
     MoverParams p = default_params(ObjectKind::Vehicle);
     const std::string key = lower_ascii(prototype);
     if (const auto it = setup_.vehicle_sizes.find(key); it != setup_.vehicle_sizes.end()) {
-        p.length = std::clamp(it->second.first, 50.0f, 3000.0f);
-        p.width = std::clamp(it->second.second, 30.0f, 600.0f);
+        set_vehicle_size(p, it->second);
     }
     if (const auto it = setup_.units.find(key); it != setup_.units.end() && it->second.speed > 0) {
         // unit.xml / vehicles.xml nominal speed (e.g. 120 for NEF/STW) -> world units/s:
