@@ -21,6 +21,9 @@ A picture repeats every 4 m (`paving`: 2 m), so it must tile. It is lit and grad
 very dark; an average brightness of 80 to 110 of 255 looks like ordinary asphalt. Normal, height and roughness maps work as for
 every other texture ([materials.md](materials.md)), named after the picture: `Textures/Roads/asphalt.png.surface.png`.
 
+Better than a picture is a material ([materials.md](materials.md)) with the surface's name, `Materials/Roads/asphalt.oemat.toml`: it is
+used instead of the picture, and its size in metres says how often it repeats. Its break-up hides the repeats of long roads.
+
 A road with the surface **Invisible** draws nothing and only carries traffic, for maps whose ground picture already shows it.
 
 ## Traffic lights

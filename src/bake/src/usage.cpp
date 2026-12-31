@@ -8,6 +8,7 @@
 #include "oe/codec/native/compat.hpp"
 #include "oe/codec/native/lights.hpp"
 #include "oe/codec/native/markers.hpp"
+#include "oe/codec/native/material.hpp"
 #include "oe/codec/native/prototype.hpp"
 #include "oe/core/text.hpp"
 #include "oe/vfs/path.hpp"
@@ -79,6 +80,7 @@ constexpr std::string_view kKeptFolders[] = {
     "emitters/", "fonts/", "video/", "bridges/", "maps/", "audio/fx/voices/", "audio/ambient/",
     "audio/soundtracks/", "textures/coronas/", "textures/lightmaps/", "textures/detailpoly/",
     "textures/timegradients/", "textures/smut/", "textures/dirtspots/", "prototypes/objects/equipment/",
+    "materials/roads/",
 };
 
 std::string fold(std::string_view path) { return vfs::fold_case(vfs::normalize(path)); }
@@ -109,6 +111,7 @@ struct Ref {
     std::string text;
     bool material = false; // a model's material texture
     bool translucency = false; // ... of a material that looks for translucency in it at load
+    bool source = false;       // a picture a material (.oemat.toml) is made of; a whole path
 };
 
 struct Extracted {
@@ -259,6 +262,60 @@ bool parseable(std::string_view key) {
                    ".smu", ".info"});
 }
 
+// What a material names: its pictures, the material it extends and its layers. The pictures of the layers
+// count as its own, so that they stay if its textures cannot be made.
+void material_refs(const vfs::Vfs& files, const std::string& path, ByteView data, Extracted& out) {
+    const native::MaterialReader read = [&](const std::string& p) { return files.read(p); };
+    const native::MaterialExists exists = [&](const std::string& p) { return files.exists(p); };
+    const auto maps = [&](const model::SurfaceMaterial& m) {
+        for (const model::MapRef* map : {&m.base_color, &m.normal, &m.roughness, &m.metallic, &m.height,
+                                         &m.occlusion, &m.alpha, &m.emission}) {
+            if (!map->empty()) {
+                out.refs.push_back({map->path, false, false, true});
+            }
+        }
+    };
+    const auto material = native::read_material(path, read, exists);
+    if (!material) {
+        out.warning = path + ": " + material.error().message;
+        quoted_strings(oe::text::decode_legacy_text(data), true, out.refs);
+        return;
+    }
+    maps(*material);
+    const auto with_suffix = [](std::string name) {
+        if (!native::is_material_path(name)) {
+            name += native::kMaterialSuffix;
+        }
+        return name;
+    };
+    if (const std::string parent = native::material_parent(data); !parent.empty()) {
+        out.refs.push_back({with_suffix(parent)});
+    }
+    for (const model::MaterialLayer& layer : material->layers) {
+        out.refs.push_back({with_suffix(layer.material)});
+        if (!layer.mask.empty()) {
+            out.refs.push_back({layer.mask.path, false, false, true});
+        }
+        if (const auto inner = native::read_material(with_suffix(layer.material), read, exists)) {
+            maps(*inner);
+        }
+    }
+}
+
+// The JSON of a .glb: names of buffers beside it, which the codec's reference list does not give.
+void glb_strings(ByteView data, std::vector<Ref>& out) {
+    if (data.size() < 20) {
+        return;
+    }
+    std::uint32_t length = 0;
+    for (int i = 3; i >= 0; --i) {
+        length = (length << 8) | data[12 + static_cast<std::size_t>(i)];
+    }
+    if (length <= data.size() - 20) {
+        quoted_strings({reinterpret_cast<const char*>(data.data()) + 20, length}, false, out);
+    }
+}
+
 Extracted extract(const vfs::Vfs& files, const std::string& path, const std::string& key) {
     Extracted out;
     const auto data = files.read(path);
@@ -277,7 +334,9 @@ Extracted extract(const vfs::Vfs& files, const std::string& path, const std::str
             out.warning = path + ": " + refs.error().message;
         }
     };
-    if (ext == ".e4p" || ext == ".e3p" || ext == ".oeproto") {
+    if (native::is_material_path(key)) {
+        material_refs(files, path, bytes, out);
+    } else if (ext == ".e4p" || ext == ".e3p" || ext == ".oeproto") {
         references(model::AssetKind::Prototype, false);
         auto doc = legacy::read_prototype_tree(
             [&](const std::string& p) -> std::optional<Bytes> {
@@ -303,9 +362,22 @@ Extracted extract(const vfs::Vfs& files, const std::string& path, const std::str
         }
     } else if (ext == ".glb") {
         references(model::AssetKind::Model, false);
+        glb_strings(bytes, out.refs);
     } else if (ext == ".e4m") {
         references(model::AssetKind::Map, false);
         binary_strings(bytes, out.refs);
+        // Materials on polygons: not an asset kind of the legacy codec.
+        if (auto map = legacy::read_e4m(bytes)) {
+            for (const auto& entity : map->entities) {
+                if (entity.mesh) {
+                    for (const auto& material : entity.mesh->materials) {
+                        if (native::is_material_path(material.texture)) {
+                            out.refs.push_back({material.texture});
+                        }
+                    }
+                }
+            }
+        }
     } else if (ext == ".oemap") {
         if (auto map = native::read_baked_map(bytes)) {
             for (const auto& object : map->map.objects) {
@@ -406,7 +478,11 @@ class Scan {
                     out.warnings.push_back(results[i].warning);
                 }
                 for (const Ref& ref : results[i].refs) {
-                    match(node.path, node.key, ref);
+                    if (ref.source) {
+                        material_source(node.path, node.key, ref);
+                    } else {
+                        match(node.path, node.key, ref);
+                    }
                 }
                 for (const std::string& wheel : results[i].wheels) {
                     out.wheels.insert(fold(vfs::parse(wheel).path));
@@ -426,6 +502,11 @@ class Scan {
                 file.why = "nothing refers to it";
             }
             file.model_texture_only = file.used && !file.by_pattern && material_.contains(key) && !other_.contains(key);
+            if (const auto at = source_users_.find(key); at != source_users_.end() && file.used && !file.by_pattern &&
+                                                         !other_.contains(key) && !material_.contains(key) &&
+                                                         !replaced_.contains(key)) {
+                file.source_of.assign(at->second.begin(), at->second.end());
+            }
             out.files.push_back(file);
         }
         return out;
@@ -455,7 +536,7 @@ class Scan {
     }
 
     // `node` is used because of `why`.
-    void hit(Node& node, How how, const std::string& why, bool material) {
+    void hit(Node& node, How how, const std::string& why, bool material, bool source = false) {
         if (node.file) {
             UsageFile& file = *node.file;
             if (!file.used) {
@@ -466,7 +547,9 @@ class Scan {
                 file.by_pattern = false;
                 file.why = why;
             }
-            (material ? material_ : other_).insert(node.key);
+            if (!source) {
+                (material ? material_ : other_).insert(node.key);
+            }
             file.opacity_inferred |= translucent_;
         }
         const bool first = !node.queued;
@@ -474,6 +557,18 @@ class Scan {
         if (first) {
             sidecars(node, how);
         }
+    }
+
+    // A picture a material is made of: exactly the file it names.
+    void material_source(const std::string& referrer, const std::string& referrer_key, const Ref& ref) {
+        const auto at = nodes_.find(vfs::fold_case(vfs::parse(ref.text).path));
+        if (at == nodes_.end()) {
+            return;
+        }
+        if (at->second.file) {
+            source_users_[at->first].insert(referrer_key);
+        }
+        hit(at->second, How::Direct, "a picture of " + referrer, false, true);
     }
 
     bool direct(const std::string& key, How how, const std::string& why, bool material) {
@@ -525,8 +620,18 @@ class Scan {
         direct(key + ".response.png", how, why, false);
         direct(key + ".oelod", how, why, false); // the stored levels of detail of a baked model
         folder(key + ".materials/", how, why);
+        if (native::is_material_path(key)) {
+            folder(stem + ".baked/", how, why); // textures the mod already has made
+        }
         direct(fold(native::marker_path(key)), how, why, false);
         if (ext == ".v3o" || ext == ".glb" || ext == ".gltf" || ext == ".oemesh") {
+            const std::string slots(native::kSlotsSuffix);
+            direct(key + slots, how, why, false);
+            if (ext == ".oemesh") { // its slots are named after the source
+                for (const std::string_view source : {".v3o", ".glb", ".gltf"}) {
+                    direct(stem + std::string(source) + slots, how, why, false);
+                }
+            }
             direct(stem + ".vmo", how, why, false);
             direct(stem + ".import.toml", how, why, false);
             direct(stem + ".oemesh", how, why, false);
@@ -627,6 +732,8 @@ class Scan {
                 found |= named(fold(vfs::parse(candidate).path), How::Direct, why, ref.material);
             }
         } else if (ext.empty() && (slashed || s.find(' ') == std::string::npos)) {
+            // A material named without its ending.
+            found |= direct(s + std::string(native::kMaterialSuffix), How::Direct, why, false);
             for (const std::string_view suffix : {".e4p", ".e4m", ".v3o", ".dds", ".png", ".tga", ".jpg", ".bmp",
                                                   ".wav", ".ogg", ".mpg", ".xml", ".script", ".smu", ".vmo", ".toml",
                                                   ".oes", ".eft"}) {
@@ -698,6 +805,7 @@ class Scan {
                 if (first) {
                     sidecars(node, How::Direct);
                 }
+                replaced_.insert(key);
                 break;
             }
         }
@@ -726,7 +834,9 @@ class Scan {
             }
             if (is_script_key(key)) {
                 why = "a script";
-            } else if (one_of(ext, {".xml", ".toml", ".cfg", ".def"})) {
+            } else if (one_of(ext, {".xml", ".toml", ".cfg", ".def"}) && !native::is_material_path(key) &&
+                       !key.ends_with(native::kSlotsSuffix)) {
+                // A material is kept if something names it, a model's slots if the model is.
                 why = "a settings file";
             } else if (slash == std::string::npos &&
                        (key.starts_with("e4mod.") || key == kKeepFile || key == "shader.vsf")) {
@@ -782,7 +892,8 @@ class Scan {
     std::map<std::string, Node> nodes_;    // every visible file
     std::unordered_multimap<std::string, Node*> names_;
     std::vector<Node*> queue_;
-    std::unordered_set<std::string> seen_, material_, other_, patterns_;
+    std::unordered_set<std::string> seen_, material_, other_, patterns_, replaced_;
+    std::map<std::string, std::set<std::string>> source_users_; // picture -> the materials made of it
     bool translucent_ = false;
 };
 

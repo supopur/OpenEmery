@@ -116,6 +116,7 @@ void EditorApp::viewport_panel(double time, float dt) {
                                ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight |
                                    ImGuiButtonFlags_MouseButtonMiddle);
         ui_mark("viewport");
+        material_drop(at, extent);
         // Flying has the pointer: its clicks only end it.
         const bool consumed = !controls_.flying() && marker_viewport(at, extent);
         if (!consumed && tools_ && !controls_.flying()) {
@@ -147,6 +148,7 @@ void EditorApp::viewport_panel(double time, float dt) {
         }
         view_->draw_overlay(*draw, {from.x, from.y}, {picture_size.x, picture_size.y});
         draw_markers(*draw, {from.x, from.y}, {picture_size.x, picture_size.y});
+        draw_drop_target(*draw, at, extent);
         if (tools_) {
             tools_->draw(*draw, {from.x, from.y}, {picture_size.x, picture_size.y});
         }

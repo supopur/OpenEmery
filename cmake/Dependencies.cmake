@@ -363,3 +363,50 @@ else()
   target_compile_options(oe_quickjs PRIVATE -w -funsigned-char)
   target_link_libraries(oe_quickjs PRIVATE m Threads::Threads)
 endif()
+
+# Material maps (D-198). bc7enc_rdo (MIT or public domain): the BC7 encoder and, in rgbcx, the BC5 one.
+# bcdec (MIT or public domain, one header): decodes both for pictures the processor looks at. No
+# releases: pinned to a commit. Only codec/image includes them. The encoder is optimised in every
+# build: a debug one would take minutes for a material.
+FetchContent_Declare(bc7enc
+  URL https://github.com/richgel999/bc7enc_rdo/archive/b9438627eef73a1157e84201b6fa6eb2ffd6d9f0.tar.gz
+  URL_HASH SHA256=bbb33d1dbb6178a3a2c044956c3cc0b8ea9fc2f2903824379dd86f87d53b64c6
+  SOURCE_SUBDIR oe-library-only)
+FetchContent_Declare(bcdec
+  URL https://github.com/iOrange/bcdec/archive/80859ed3b7afb1c527a2a99d70c61457bea72d0c.tar.gz
+  URL_HASH SHA256=c54b589fd1db768994c8bb4bbe9dbd658fb9401ce56cb7a1c544cb1ca2c0a033
+  SOURCE_SUBDIR oe-header-only)
+# OpenEXRCore (BSD-3), the C part of OpenEXR alone, with libdeflate (MIT) which it needs: reads EXR
+# pictures, DWAA included. Its own CMake would bring Imath and the C++ libraries, which it does not need.
+FetchContent_Declare(openexr
+  URL https://github.com/AcademySoftwareFoundation/openexr/archive/refs/tags/v3.3.9.tar.gz
+  URL_HASH SHA256=733221f30175434534bcb1070e6f6d0c66880ccede79c1de77de3dbea3f8c198
+  SOURCE_SUBDIR oe-library-only)
+FetchContent_Declare(libdeflate
+  URL https://github.com/ebiggers/libdeflate/archive/refs/tags/v1.22.tar.gz
+  URL_HASH SHA256=7f343c7bf2ba46e774d8a632bf073235e1fd27723ef0a12a90f8947b7fe851d6
+  SOURCE_SUBDIR oe-library-only)
+FetchContent_MakeAvailable(bc7enc bcdec openexr libdeflate)
+
+add_library(oe_bc STATIC "${bc7enc_SOURCE_DIR}/bc7enc.cpp" "${bc7enc_SOURCE_DIR}/rgbcx.cpp")
+target_include_directories(oe_bc SYSTEM PUBLIC "${bc7enc_SOURCE_DIR}" "${bcdec_SOURCE_DIR}")
+
+file(GLOB _oe_exr_sources "${openexr_SOURCE_DIR}/src/lib/OpenEXRCore/*.c")
+file(GLOB _oe_deflate_sources "${libdeflate_SOURCE_DIR}/lib/*.c" "${libdeflate_SOURCE_DIR}/lib/arm/*.c"
+  "${libdeflate_SOURCE_DIR}/lib/x86/*.c")
+add_library(oe_exr STATIC ${_oe_exr_sources} ${_oe_deflate_sources})
+target_include_directories(oe_exr SYSTEM PUBLIC "${CMAKE_CURRENT_LIST_DIR}/openexr"
+  "${openexr_SOURCE_DIR}/src/lib/OpenEXRCore" "${libdeflate_SOURCE_DIR}")
+
+foreach(target oe_bc oe_exr)
+  set_target_properties(${target} PROPERTIES C_STANDARD 11)
+  if(MSVC)
+    # /RTC1 of a debug build does not go with optimising.
+    target_compile_options(${target} PRIVATE /w $<$<CONFIG:Debug>:/O2 /RTC->)
+  else()
+    target_compile_options(${target} PRIVATE -w $<$<CONFIG:Debug>:-O2>)
+  endif()
+  if(UNIX)
+    target_link_libraries(${target} PRIVATE m)
+  endif()
+endforeach()

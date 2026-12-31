@@ -235,6 +235,11 @@ class MapDocument final : public Document {
     void set_group(ElementId id, std::uint64_t group);
     void set_object(ElementId id, const model::MapObject& object);
 
+    // Which models got another list of material slots (a file beside the document, changed by a command):
+    // the view loads them again.
+    void touch_material_slots(std::string model) { touched_slots_.push_back(std::move(model)); }
+    std::vector<std::string> take_material_slot_changes() { return std::exchange(touched_slots_, {}); }
+
     // The slots changed since the last call (each once), for the view. Selecting changes nothing.
     void take_changes(std::vector<std::uint32_t>& out);
     // Counts every change.
@@ -281,6 +286,7 @@ class MapDocument final : public Document {
     std::map<std::string, codec::native::Table> unknown_of_file_;
     void build(const std::vector<codec::native::NativeObject>& objects,
                const std::vector<std::uint64_t>& entities);
+    std::vector<std::string> touched_slots_;
 };
 
 } // namespace oe::editor

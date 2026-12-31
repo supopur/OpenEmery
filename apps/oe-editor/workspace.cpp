@@ -43,6 +43,9 @@ void Workspace::mount() {
             files.add_mount(root.mod ? "mod" : "base", std::move(*mounted));
         }
     }
+    auto top = std::make_unique<LiveMount>();
+    live = top.get();
+    files.add_mount("mod", std::move(top));
 }
 
 void Workspace::remount(drivers::Renderer& renderer) {

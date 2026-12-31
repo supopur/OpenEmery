@@ -16,7 +16,10 @@
 #include "oe/codec/native/compat.hpp"
 #include "oe/codec/native/lights.hpp"
 #include "oe/codec/native/map.hpp"
+#include "oe/codec/native/material.hpp"
 #include "oe/codec/native/prototype.hpp"
+#include "oe/materials/convert.hpp"
+#include "oe/render/lights.hpp"
 #include "oe/render/texture_decode.hpp"
 #include "oe/render/animation.hpp"
 #include "oe/render/math.hpp"
@@ -33,6 +36,7 @@
 #include <cstdio>
 #include <numbers>
 #include <exception>
+#include <fstream>
 #include <sstream>
 
 namespace oe::assets {
@@ -104,6 +108,81 @@ class LoadedTextures final : public render::MaterialTextures {
     const std::vector<std::shared_ptr<const CpuTexture>>& textures_;
     mutable std::vector<std::shared_ptr<const model::Texture>> held_; // what pixels() gave out
 };
+
+// "cache:<file>": a texture made from a material (AssetLoader::set_material_cache).
+constexpr std::string_view kCachePrefix = "cache:";
+
+std::filesystem::path cache_path(std::string_view path) {
+    path.remove_prefix(kCachePrefix.size());
+    return std::filesystem::path(std::u8string(path.begin(), path.end()));
+}
+
+std::string cache_name(const std::filesystem::path& file) {
+    const auto text = file.u8string();
+    return std::string(kCachePrefix) + std::string(text.begin(), text.end());
+}
+
+std::optional<Bytes> read_file(const std::filesystem::path& file) {
+    std::ifstream in(file, std::ios::binary | std::ios::ate);
+    if (!in) {
+        return std::nullopt;
+    }
+    const auto size = in.tellg();
+    if (size < 0) {
+        return std::nullopt;
+    }
+    Bytes out(static_cast<std::size_t>(size));
+    in.seekg(0);
+    in.read(reinterpret_cast<char*>(out.data()), size);
+    return in ? std::optional<Bytes>(std::move(out)) : std::nullopt;
+}
+
+// Written under another name first: another program may read the cache, or this one may be stopped.
+bool write_file(const std::filesystem::path& file, const Bytes& bytes) {
+    std::filesystem::path part = file;
+    part += "." + std::to_string(std::hash<std::thread::id>{}(std::this_thread::get_id())) + ".part";
+    std::error_code ec;
+    {
+        std::ofstream out(part, std::ios::binary | std::ios::trunc);
+        out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        out.close();
+        if (!out) {
+            std::filesystem::remove(part, ec);
+            return false;
+        }
+    }
+    std::filesystem::rename(part, file, ec);
+    if (ec) {
+        std::filesystem::remove(part, ec);
+        return false;
+    }
+    return true;
+}
+
+// Places a glTF or slot material's texture on the model's UVs. A vertex that surfaces with different
+// transforms share keeps the first one's (modellers split UVs there anyway).
+void transform_uvs(model::Mesh& mesh, const std::vector<std::optional<model::SurfaceMaterial>>& surfaces) {
+    std::vector<bool> done(mesh.vertices.size(), false);
+    for (const auto& t : mesh.triangles) {
+        if (t.material >= surfaces.size() || !surfaces[t.material]) {
+            continue;
+        }
+        const model::SurfaceMaterial& m = *surfaces[t.material];
+        if (m.uv_scale == Vec2{1, 1} && m.uv_offset == Vec2{} && m.rotation == 0) {
+            continue;
+        }
+        const float a = m.rotation * std::numbers::pi_v<float> / 180.0f, c = std::cos(a), s = std::sin(a);
+        for (const std::uint32_t v : t.vertices) {
+            if (v >= done.size() || done[v]) {
+                continue;
+            }
+            done[v] = true;
+            Vec2& uv = mesh.vertices[v].uv;
+            const float x = uv.x * m.uv_scale.x, y = uv.y * m.uv_scale.y;
+            uv = {c * x + s * y + m.uv_offset.x, c * y - s * x + m.uv_offset.y};
+        }
+    }
+}
 
 constexpr std::uint32_t kKeptSize = 256; // longer side of the largest level that stays in memory
 
@@ -388,6 +467,179 @@ void AssetLoader::invalidate_model(const std::string& path) {
     prototypes_.erase(key);
 }
 
+void AssetLoader::invalidate_material(const std::string& path) {
+    surface_materials_.erase(asset_key(path));
+}
+
+void AssetLoader::set_material_cache(std::filesystem::path folder) {
+    material_cache_ = std::move(folder);
+    // The oldest go when it grows too large; they are only converted again.
+    constexpr std::uintmax_t kMost = std::uintmax_t{4} << 30;
+    struct Entry {
+        std::filesystem::path path;
+        std::filesystem::file_time_type time;
+        std::uintmax_t size;
+    };
+    std::vector<Entry> entries;
+    std::uintmax_t total = 0;
+    std::error_code ec;
+    for (std::filesystem::directory_iterator it(material_cache_, ec), end; !ec && it != end; it.increment(ec)) {
+        std::error_code skip;
+        const std::string name = it->path().filename().string();
+        // Only what make_material wrote: folders named by a fingerprint.
+        if (!it->is_directory(skip) || name.size() != 32 ||
+            name.find_first_not_of("0123456789abcdef") != std::string::npos) {
+            continue;
+        }
+        Entry e{it->path(), it->last_write_time(skip), 0};
+        for (std::filesystem::directory_iterator f(it->path(), skip), last; !skip && f != last; f.increment(skip)) {
+            std::error_code unknown;
+            const auto size = f->file_size(unknown);
+            e.size += unknown ? 0 : size;
+        }
+        total += e.size;
+        entries.push_back(std::move(e));
+    }
+    std::sort(entries.begin(), entries.end(), [](const Entry& a, const Entry& b) { return a.time < b.time; });
+    for (const Entry& e : entries) {
+        if (total <= kMost) {
+            break;
+        }
+        std::error_code skip;
+        std::filesystem::remove_all(e.path, skip);
+        total -= e.size;
+    }
+}
+
+Result<model::SurfaceMaterial> AssetLoader::read_material(const std::string& path) {
+    std::vector<std::string> warnings;
+    auto out = codec::native::read_material(
+        path, [&](const std::string& file) { return vfs_.read(file); },
+        [&](const std::string& file) { return vfs_.exists(file); }, &warnings);
+    for (const auto& w : warnings) {
+        warn(w);
+    }
+    return out;
+}
+
+std::shared_ptr<const CpuMaterial> AssetLoader::material(const std::string& path, float world_size_m) {
+    return surface_materials_.slot(asset_key(path))->get([&]() -> std::shared_ptr<const CpuMaterial> {
+        const auto source = read_material(path);
+        if (!source) {
+            warn("material " + path + ": " + source.error().message);
+            auto broken = std::make_shared<CpuMaterial>();
+            broken->path = path;
+            return broken;
+        }
+        return make_material(path, *source, [&](const std::string& file) { return vfs_.read(file); }, world_size_m,
+                             true);
+    });
+}
+
+std::shared_ptr<const CpuMaterial> AssetLoader::material(const std::string& key, const model::SurfaceMaterial& source,
+                                                         float world_size_m) {
+    return surface_materials_.slot(asset_key(key))->get([&] {
+        return make_material(key, source, [&](const std::string& file) { return vfs_.read(file); }, world_size_m,
+                             false);
+    });
+}
+
+std::shared_ptr<const CpuMaterial>
+AssetLoader::make_material(const std::string& key, const model::SurfaceMaterial& source,
+                           const std::function<Result<Bytes>(const std::string&)>& read, float world_size_m,
+                           bool file) {
+    auto out = std::make_shared<CpuMaterial>();
+    out->path = key;
+    out->source = source;
+    out->emissive_layout = materials::emissive_layout(source);
+    guarded(*this, key, [&] {
+        std::shared_ptr<const CpuTexture>* const parts[] = {&out->color, &out->surface, &out->response};
+        constexpr materials::Part kParts[] = {materials::Part::Color, materials::Part::Surface,
+                                              materials::Part::Response};
+        constexpr const char* kNames[] = {"color.dds", "surface.dds", "response.dds"};
+        // A baked mod has the textures, not the pictures.
+        if (file) {
+            bool baked = false;
+            for (std::size_t i = 0; i < 3; ++i) {
+                const std::string path = materials::baked_file(key, kParts[i]);
+                if (use_baked_mesh(vfs_, key, path)) {
+                    *parts[i] = texture(path);
+                    baked = true;
+                }
+            }
+            if (baked) {
+                out->ok = true;
+                return;
+            }
+        }
+        const materials::MaterialLookup lookup = [&](const std::string& path) { return read_material(path); };
+        std::filesystem::path folder;
+        std::error_code ec;
+        if (!material_cache_.empty()) {
+            const std::string name = materials::fingerprint(source, read, lookup, world_size_m);
+            if (!name.empty()) { // empty: a picture is missing; convert() says which
+                folder = material_cache_ / name;
+            }
+        }
+        // "done" is written last: a folder without it was left half full.
+        if (!folder.empty() && std::filesystem::exists(folder / "done", ec)) {
+            bool all = true;
+            for (std::size_t i = 0; i < 3 && all; ++i) {
+                if (!std::filesystem::exists(folder / kNames[i], ec)) {
+                    continue;
+                }
+                const std::string path = cache_name(folder / kNames[i]);
+                auto pixels = read_texture(path);
+                all = pixels != nullptr;
+                if (all) {
+                    auto t = std::make_shared<CpuTexture>();
+                    t->path = path;
+                    t->pixels = hold(std::move(pixels), path);
+                    *parts[i] = std::move(t);
+                }
+            }
+            if (all) {
+                out->ok = true;
+                return;
+            }
+            out->color = out->surface = out->response = nullptr;
+        }
+        auto set = materials::convert(source, read, lookup, materials::kMaxSide, world_size_m);
+        if (!set) {
+            warn("material " + key + ": " + set.error().message);
+            return;
+        }
+        for (const auto& w : set->warnings) {
+            warn("material " + key + ": " + w);
+        }
+        if (!folder.empty()) {
+            std::filesystem::create_directories(folder, ec);
+        }
+        bool stored = !folder.empty() && !ec;
+        std::optional<model::Texture>* const made[] = {&set->color, &set->surface, &set->response};
+        for (std::size_t i = 0; i < 3; ++i) {
+            if (!*made[i]) {
+                continue;
+            }
+            std::string path;
+            if (stored) {
+                const auto dds = codec::image::write_dds_bc(**made[i]);
+                stored = dds && write_file(folder / kNames[i], *dds);
+                path = stored ? cache_name(folder / kNames[i]) : std::string();
+            }
+            auto t = std::make_shared<CpuTexture>();
+            t->path = path.empty() ? key + "#" + kNames[i] : path;
+            t->pixels = hold(std::make_shared<const model::Texture>(std::move(**made[i])), path);
+            *parts[i] = std::move(t);
+        }
+        if (stored) {
+            (void)write_file(folder / "done", Bytes{'1'});
+        }
+        out->ok = true;
+    });
+    return out;
+}
+
 void AssetLoader::invalidate_prototype(const std::string& path) {
     prototypes_.erase(asset_key(path));
 }
@@ -516,6 +768,18 @@ std::shared_ptr<TexturePixels> AssetLoader::hold(std::shared_ptr<const model::Te
 
 std::shared_ptr<const model::Texture> AssetLoader::read_texture(const std::string& path, std::string* error) {
     std::shared_ptr<const model::Texture> out;
+    if (path.starts_with(kCachePrefix)) { // a converted material's texture, a file outside the game
+        guarded(*this, path, [&] {
+            if (const auto bytes = read_file(cache_path(path))) {
+                if (auto r = codec::image::read_dds(*bytes)) {
+                    out = std::make_shared<const model::Texture>(std::move(*r));
+                } else if (error) {
+                    *error = r.error().message;
+                }
+            }
+        });
+        return out;
+    }
     guarded(*this, path, [&] {
         // From a pack: the levels stay where they are in the mapped file.
         const auto shared = vfs_.share(path);
@@ -927,6 +1191,10 @@ std::shared_ptr<const CpuModel> AssetLoader::load_model(const std::string& path,
         std::shared_ptr<const model::SkeletalAnimationSet> own_anims;
         // A glTF / .oemesh model's own images (a .glb carries them), per material.
         std::vector<std::shared_ptr<const CpuTexture>> embedded;
+        // The materials its surfaces wear, and where each finds its pictures.
+        std::vector<std::optional<model::SurfaceMaterial>> worn;
+        std::vector<std::string> worn_files; // empty: the glTF's own
+        std::vector<codec::gltf::Image> own_images;
         bool loaded_from_baked = false;
         const bool try_baked = is_baked ? vfs_.exists(baked_path)
                                         : !baked_path.empty() && use_baked_mesh(vfs_, path, baked_path);
@@ -1015,6 +1283,13 @@ std::shared_ptr<const CpuModel> AssetLoader::load_model(const std::string& path,
                 if (!imported->animations.clips.empty()) {
                     own_anims = std::make_shared<model::SkeletalAnimationSet>(std::move(imported->animations));
                 }
+                worn.resize(imported->mesh.materials.size());
+                for (std::size_t i = 0; i < worn.size() && i < imported->surfaces.size(); ++i) {
+                    if (codec::gltf::has_pbr(imported->surfaces[i])) {
+                        worn[i] = imported->surfaces[i];
+                    }
+                }
+                own_images = std::move(imported->images);
                 loaded = std::move(imported->mesh);
             } else {
                 auto mesh = codec::legacy::read_v3o(*data, &codec_warnings);
@@ -1024,6 +1299,32 @@ std::shared_ptr<const CpuModel> AssetLoader::load_model(const std::string& path,
                 }
                 loaded = std::move(*mesh);
             }
+        }
+        if (const std::string slots_path = path + std::string(codec::native::kSlotsSuffix); vfs_.exists(slots_path)) {
+            const auto text = read(slots_path);
+            const auto slots = text ? codec::native::read_material_slots(*text)
+                                    : Result<std::vector<codec::native::MaterialSlot>>(make_error("cannot be read"));
+            if (!slots) {
+                warn(slots_path + ": " + slots.error().message);
+            } else {
+                worn.resize(loaded.materials.size());
+                worn_files.resize(loaded.materials.size());
+                for (std::size_t i = 0; i < loaded.materials.size(); ++i) {
+                    const std::string file = codec::native::slot_material(*slots, loaded.materials[i].name, i);
+                    if (file.empty()) {
+                        continue;
+                    }
+                    if (auto source = read_material(file)) {
+                        worn[i] = std::move(*source);
+                        worn_files[i] = file;
+                    } else {
+                        warn("material " + file + ": " + source.error().message);
+                    }
+                }
+            }
+        }
+        if (!worn.empty()) {
+            transform_uvs(loaded, worn);
         }
         auto out = std::make_shared<CpuModel>();
         out->path = path;
@@ -1036,7 +1337,58 @@ std::shared_ptr<const CpuModel> AssetLoader::load_model(const std::string& path,
                                    ? embedded[i]
                                    : texture_for_model(path, out->mesh.materials[i].texture);
         }
+        for (std::size_t i = 0; i < worn.size() && i < out->render.materials.size(); ++i) {
+            if (!worn[i]) {
+                continue;
+            }
+            // How much of the world one repeat covers decides how large its textures need to be.
+            float across = 0;
+            for (const auto& sm : out->render.submeshes) {
+                if (sm.material == i) {
+                    across = std::max(across, render::texture_world_size(out->render, sm) / render::kUnitsPerMetre);
+                }
+            }
+            std::shared_ptr<const CpuMaterial> made;
+            if (i < worn_files.size() && !worn_files[i].empty()) {
+                made = material(worn_files[i], across);
+            } else {
+                const std::string key = path + "#material/" + std::to_string(i);
+                made = surface_materials_.slot(asset_key(key))->get([&] {
+                    const std::string dir = parent_path(path);
+                    return make_material(
+                        key, *worn[i],
+                        [&](const std::string& name) -> Result<Bytes> {
+                            if (!name.starts_with('#')) {
+                                return vfs_.read(join(dir, name));
+                            }
+                            std::size_t k = 0;
+                            for (const char c : std::string_view(name).substr(1)) {
+                                if (c < '0' || c > '9' || k > own_images.size()) {
+                                    return make_error("no such picture");
+                                }
+                                k = k * 10 + static_cast<std::size_t>(c - '0');
+                            }
+                            return k < own_images.size() && !own_images[k].data.empty()
+                                       ? Result<Bytes>(own_images[k].data)
+                                       : Result<Bytes>(make_error("no such picture"));
+                        },
+                        across, false);
+                });
+            }
+            if (!made->ok) {
+                continue; // warned about: it keeps the look it had
+            }
+            out->surfaces.resize(out->render.materials.size());
+            out->textures[i] = made->color;
+            out->surfaces[i] = std::move(made);
+        }
         render::apply_material_rules(out->mesh, out->render, reflective, LoadedTextures(out->textures));
+        for (std::size_t i = 0; i < out->surfaces.size(); ++i) {
+            if (out->surfaces[i]) {
+                out->render.materials[i] = render::Material{};
+                GpuAssets::apply_values(out->render.materials[i], out->surfaces[i]->source);
+            }
+        }
         if (!out->mesh.skin.empty() && !out->mesh.bones.empty()) {
             std::size_t truncated = 0;
             out->render.skinned_vertices = render::build_skinned_vertices(out->mesh, &truncated);
@@ -1436,13 +1788,14 @@ GpuModel GpuAssets::placeholder(const Aabb& bounds) const {
     return g;
 }
 
-GpuAssets::TextureEntry& GpuAssets::entry(const CpuTexture& t) {
+GpuAssets::TextureEntry& GpuAssets::entry(const CpuTexture& t, bool srgb) {
     const auto [it, fresh] = textures_.try_emplace(&t);
     TextureEntry& e = it->second;
     if (fresh) {
         e.handle = checker_;
         if (t.ok()) {
-            auto h = t.pixels ? renderer_.create_streamed_texture(t.pixels) : renderer_.create_texture(*t.image);
+            auto h = t.pixels ? renderer_.create_streamed_texture(t.pixels, srgb)
+                              : renderer_.create_texture(*t.image, srgb);
             if (h) {
                 e.handle = *h;
             } else {
@@ -1463,6 +1816,109 @@ std::uint32_t GpuAssets::texture(const CpuTexture* t) {
     TextureEntry& e = entry(*t);
     e.stays = true;
     return e.handle;
+}
+
+std::uint32_t GpuAssets::use(const CpuTexture* t, bool srgb, std::vector<const CpuTexture*>* counted) {
+    if (!t || !t->ok()) {
+        return render::kNoTexture;
+    }
+    TextureEntry& e = entry(*t, srgb);
+    if (counted) {
+        ++e.uses;
+        counted->push_back(t);
+    } else {
+        e.stays = true;
+    }
+    return e.handle;
+}
+
+void GpuAssets::apply_values(render::Material& to, const model::SurfaceMaterial& from) {
+    const model::SurfaceMaterial m = materials::drawn_values(from);
+    const auto linear = [](float v) {
+        return v <= 0.04045f ? v / 12.92f : std::pow((v + 0.055f) / 1.055f, 2.4f);
+    };
+    const bool glass = m.type == model::MaterialType::Glass;
+    const bool leaves = m.type == model::MaterialType::Foliage;
+    const auto alpha = glass                                                      ? model::MaterialAlpha::Blend
+                       : leaves && m.alpha_mode == model::MaterialAlpha::Opaque ? model::MaterialAlpha::Cutout
+                                                                                  : m.alpha_mode;
+    to.color = {linear(m.color.x), linear(m.color.y), linear(m.color.z),
+                alpha == model::MaterialAlpha::Opaque ? 1.0f : m.color.w};
+    to.alpha = alpha == model::MaterialAlpha::Blend    ? render::AlphaMode::Blend
+               : alpha == model::MaterialAlpha::Cutout ? render::AlphaMode::Test
+                                                       : render::AlphaMode::Opaque;
+    to.shading = alpha == model::MaterialAlpha::Blend ? render::Shading::Glass : render::Shading::Surface;
+    to.maps.pbr = true;
+    render::SurfaceValues& v = to.maps.values;
+    v.roughness_min = m.roughness.empty() ? m.roughness_value : m.roughness_min;
+    v.roughness_max = m.roughness.empty() ? m.roughness_value : m.roughness_max;
+    v.metallic = m.metallic_value;
+    v.occlusion = m.occlusion_strength;
+    v.normal_strength = m.normal_strength;
+    v.height_level = m.height_level;
+    v.depth = m.height.empty() ? 0.0f : std::min(m.height_cm * 0.01f / std::max(m.size_m[0], 0.02f), 0.2f);
+    const float f = (m.ior - 1) / (m.ior + 1);
+    v.f0 = f * f;
+    v.emission = Vec3{linear(m.emission_color.x), linear(m.emission_color.y), linear(m.emission_color.z)} *
+                 m.emission_strength;
+    v.coat = m.type == model::MaterialType::CarPaint && m.coat == 0 ? 1.0f : m.coat;
+    v.coat_roughness = m.coat_roughness;
+    v.flakes = m.flakes;
+    v.translucency = leaves && m.translucency == 0 ? 0.5f : m.translucency;
+    v.absorbs = m.absorbs;
+    v.edge_blend = m.edge_blend;
+    v.cutoff = m.alpha_cutoff;
+    v.break_up = static_cast<std::uint8_t>(m.break_up);
+    v.emissive_layout = materials::emissive_layout(m);
+}
+
+render::Material GpuAssets::material(const std::shared_ptr<const CpuMaterial>& made) {
+    // Textures are known by their address, so what is here must stay alive: a new picture could get the
+    // place in memory of a freed one, and would be drawn as that.
+    auto& kept = laid_[asset_key(made->path)];
+    if (kept != made) {
+        if (kept) {
+            replaced_.push_back(std::move(kept));
+        }
+        kept = made;
+    }
+    const CpuMaterial& material = *made;
+    render::Material out;
+    if (!material.ok) {
+        out.texture = checker_;
+        return out;
+    }
+    apply_values(out, material.source);
+    out.texture = use(material.color.get(), true, nullptr);
+    out.maps.surface = use(material.surface.get(), false, nullptr);
+    out.maps.response = use(material.response.get(), false, nullptr);
+    return out;
+}
+
+void GpuAssets::drop_replaced_materials() {
+    const auto worn = [&](const CpuTexture* t) {
+        return std::any_of(laid_.begin(), laid_.end(), [&](const auto& l) {
+            const CpuMaterial& m = *l.second;
+            return m.color.get() == t || m.surface.get() == t || m.response.get() == t;
+        });
+    };
+    std::erase_if(replaced_, [&](const std::shared_ptr<const CpuMaterial>& old) {
+        if (old.use_count() > 1) {
+            return false; // a model wears it still
+        }
+        for (const auto* part : {&old->color, &old->surface, &old->response}) {
+            const auto at = textures_.find(part->get());
+            if (at == textures_.end() || at->second.uses > 0 || worn(at->first)) {
+                continue;
+            }
+            if (at->second.handle != checker_) {
+                renderer_.destroy_texture(at->second.handle);
+            }
+            bytes_ -= at->second.bytes;
+            textures_.erase(at);
+        }
+        return true;
+    });
 }
 
 render::MaterialMaps GpuAssets::material_maps(const std::string& path) {
@@ -1495,6 +1951,13 @@ void GpuAssets::bind_materials(render::RenderMesh& mesh, const CpuModel& model) 
 void GpuAssets::bind(render::RenderMesh& mesh, const CpuModel& model, std::vector<const CpuTexture*>* counted) {
     for (std::size_t i = 0; i < mesh.materials.size(); ++i) {
         auto& m = mesh.materials[i];
+        if (i < model.surfaces.size() && model.surfaces[i]) {
+            const CpuMaterial& own = *model.surfaces[i];
+            m.texture = use(own.color.get(), true, counted);
+            m.maps.surface = use(own.surface.get(), false, counted);
+            m.maps.response = use(own.response.get(), false, counted);
+            continue;
+        }
         if (i < model.textures.size()) {
             const auto* t = model.textures[i].get();
             if (t && counted) {

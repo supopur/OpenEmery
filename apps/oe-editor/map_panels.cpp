@@ -2,6 +2,10 @@
 // preview and the quick search.
 
 #include "editor_app.hpp"
+#include "picture_picker.hpp"
+
+#include "oe/codec/native/material.hpp"
+#include "oe/editor/material_document.hpp"
 
 #include "area_tool.hpp"
 #include "ui_script.hpp"
@@ -683,8 +687,36 @@ void EditorApp::entity_fields(editor::MapDocument& document, ElementId primary, 
 
     if (section("Fields")) {
         for (const editor::EntityField& f : editor::entity_fields(entity.kind)) {
+            // A surface's picture can be a material of the editor, which has a size of its own and no blending.
+            bool material = false;
+            if (entity.kind == model::MapEntityKind::DetailPolygon) {
+                const editor::EntityField* texture = editor::find_field(entity.kind, "texture");
+                material = texture && codec::native::is_material_path(texture->text(entity));
+                if (material && std::string_view(f.id) == "blend") {
+                    continue;
+                }
+                if (std::string_view(f.id) == "texture") {
+                    ImGui::PushID(f.id);
+                    std::string value = f.text(entity);
+                    const editor::AssetIndex* assets = workspace_ ? workspace_->index.get() : nullptr;
+                    Thumbnails* thumbnails = workspace_ ? workspace_->thumbnails.get() : nullptr;
+                    bool changed = picture_picker(prop("Material"), assets, thumbnails, PickSet::Surface, value);
+                    ui_mark("inspector.field.texture");
+                    if (auto dropped = accept_picture_drop(PickSet::Surface)) {
+                        value = std::move(*dropped);
+                        changed = true;
+                    }
+                    ImGui::PopID();
+                    if (changed) {
+                        edit.edit_entities(ids, [&](model::MapEntity& e) { editor::set_surface_texture(e, value); },
+                                           "Set material");
+                        break; // `entity` is read again next frame
+                    }
+                    continue;
+                }
+            }
             ImGui::PushID(f.id);
-            prop(f.label);
+            prop(material && std::string_view(f.id) == "repeat" ? "Scale" : f.label);
             const std::string label = std::string("Set ") + f.label;
             const std::string mark = std::string("inspector.field.") + f.id;
             switch (f.type) {

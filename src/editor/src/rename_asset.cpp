@@ -89,6 +89,9 @@ Result<Renamed> rename_asset(const fs::path& mod_folder, const AssetIndex& index
     if (a.kind == model::AssetKind::Map) {
         return make_error("maps cannot be renamed here");
     }
+    if (a.kind == model::AssetKind::Material) { // its two-part ending and the maps' surfaces are not handled
+        return make_error("materials cannot be renamed here");
+    }
     if (!good_name(name)) {
         return make_error("that is not a file name");
     }

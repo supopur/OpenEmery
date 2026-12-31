@@ -17,6 +17,7 @@
 #include "log.hpp"
 #include "map_tools.hpp"
 #include "map_view.hpp"
+#include "material_panel.hpp"
 #include "bug_dialog.hpp"
 #include "new_map_dialog.hpp"
 #include "package_dialog.hpp"
@@ -108,6 +109,8 @@ class EditorApp {
     void request_quit();
     bool quit_requested() const { return quit_; }
     BugDialog& bug_dialog() { return bug_dialog_; }
+    // Files let go on the window: a zip, folder or pictures of a material are imported.
+    void drop_files(std::vector<std::filesystem::path> files);
     // A fixed series of edits of the test document, for a picture or a check without a person.
     void make_test_edits();
     // Whether the last frame's picture was complete: the shadow cache fills a few tiles a frame, the
@@ -204,6 +207,24 @@ class EditorApp {
     void view_action(Action action); // axis views, orbit steps and zoom
     bool road_tools_open() const;
     void asset_panel();
+    // Materials (material_glue.cpp).
+    struct SlotEdit {
+        std::string file;  // in the mod
+        std::string model; // whose slots it lists
+        std::filesystem::path disk;
+        std::optional<std::string> before, after; // the file's text; none: no file
+    };
+    MaterialPanel* materials(); // null without a workspace
+    void materials_frame();
+    void materials_written(std::vector<std::string> paths);
+    void ask_before_materials(std::function<void()> then);
+    void choose_material_source(bool folder);
+    void take_material_choice();
+    void set_slot(const MaterialTarget& target, const std::string& material);
+    void apply_slots(const SlotEdit& edit, const std::optional<std::string>& text);
+    bool slot_history(Action action); // undo and redo of a shown model's materials
+    void material_drop(Vec2 from, Vec2 size);
+    void draw_drop_target(ImDrawList& draw, Vec2 from, Vec2 size);
     void new_prototype(const NewPrefill& prefill);
     void new_prototype_popup();
     void edit_new_prototype(); // once the created one is shown
@@ -266,6 +287,12 @@ class EditorApp {
     bool show_problems_ = false;
     WorkspaceSetup setup_;
     std::unique_ptr<Workspace> workspace_;
+    std::unique_ptr<MaterialPanel> materials_; // reads workspace_'s files: declared after it
+    std::optional<MaterialTarget> drop_target_;
+    std::filesystem::path dropped_; // a source to import
+    bool picking_material_ = false;
+    std::vector<SlotEdit> slot_undo_, slot_redo_;
+    std::string slot_view_; // the model those are of
     std::unique_ptr<MapView> view_; // reads workspace_'s files: declared after it
     std::string view_path_;         // what to show, kept when the mod changes
     bool view_is_map_ = false;

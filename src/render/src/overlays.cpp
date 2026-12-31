@@ -204,8 +204,9 @@ void OverlayBatcher::add(const model::Mesh& mesh, Vec3 offset, std::uint32_t tex
                          const model::Heightfield* terrain) {
     const bool project = replacement && replacement->period > 0;
     const float radians = project ? replacement->degrees * std::numbers::pi_v<float> / 180.0f : 0;
-    const float u = project ? std::cos(radians) / replacement->period : 0;
-    const float v_axis = project ? std::sin(radians) / replacement->period : 0;
+    const float along = project ? 1 / replacement->period : 0;
+    const float across = project && replacement->period_v > 0 ? 1 / replacement->period_v : along;
+    const float c = std::cos(radians), s = std::sin(radians);
     const auto nv = static_cast<std::uint32_t>(mesh.vertices.size());
     bool any = false;
     for (const auto& t : mesh.triangles) {
@@ -245,7 +246,7 @@ void OverlayBatcher::add(const model::Mesh& mesh, Vec3 offset, std::uint32_t tex
             }
             if (replacement) {
                 if (project) {
-                    v.uv = {p[k].x * u + p[k].y * v_axis, p[k].x * v_axis - p[k].y * u};
+                    v.uv = {(p[k].x * c + p[k].y * s) * along, (p[k].x * s - p[k].y * c) * across};
                 }
                 // The old grayscale multiplier's tint must not recolor the new base color.
                 const float alpha = static_cast<float>(v.color >> 24) * replacement->opacity;

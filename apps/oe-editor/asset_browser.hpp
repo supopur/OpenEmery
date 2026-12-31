@@ -17,6 +17,13 @@
 
 namespace oe::editor_app {
 
+// What the browser asks for about materials.
+struct MaterialRequest {
+    enum class Kind : std::uint8_t { Open, New, Variant, FromTexture, Import, ImportFolder };
+    Kind kind = Kind::Open;
+    std::string path; // of the material or texture; New: the folder, "" for Materials
+};
+
 class AssetBrowser {
   public:
     // The panel's content, inside its window.
@@ -54,6 +61,7 @@ class AssetBrowser {
     std::string take_reimport() { return std::exchange(reimport_, {}); }
     // A file of the mod that "Rename" was asked for, as its path in the mod; else "".
     std::string take_rename() { return std::exchange(rename_, {}); }
+    std::optional<MaterialRequest> take_material() { return std::exchange(material_, std::nullopt); }
     // Another workspace: the results are of the old one.
     void reset() { results_.clear(), shown_.reset(), dirty_ = true; }
 
@@ -68,6 +76,10 @@ class AssetBrowser {
     void asset_cell(Workspace& workspace, std::uint32_t at, float picture, float pad);
     void folder_cell(std::uint32_t folder, float picture, float pad);
     void item_menu(const editor::Asset& asset);
+    void material_menu_items(); // new and import, for menus of the grid
+    void ask_material(MaterialRequest::Kind kind, std::string path = {}) {
+        material_ = MaterialRequest{kind, std::move(path)};
+    }
     void open_folder(const std::string& path) { folder_ = path, reveal_ = true, selected_.clear(); }
     // "Prototypes/..." of the open folder, or "" outside them.
     std::string prototype_folder() const;
@@ -86,8 +98,10 @@ class AssetBrowser {
     editor::AssetFolders folders_;
     std::string folder_;          // the open folder of the folder view
     bool folder_mode_ = true;
+    bool left_folders_ = false; // the Materials button switched to the flat list
     bool reveal_ = true;          // open the tree down to folder_
     std::optional<NewPrefill> new_;
+    std::optional<MaterialRequest> material_;
     std::string selected_; // a path, so that it survives a new index
     std::string open_map_;
     std::string place_;

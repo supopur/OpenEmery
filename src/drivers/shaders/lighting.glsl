@@ -76,6 +76,44 @@ float material_height = 0.5;
 float material_roughness = -1.0; // below 0: not mapped
 // The material's ambient occlusion: takes from the ambient light only, never from the sun or the lamps.
 float material_occlusion = 1.0;
+// How much of the water a material takes up: rain darkens soil and brick, not tiles and metal.
+float material_absorbs = 0.5;
+// How much of the sun its relief lets through (material_maps.glsl).
+float material_sunlit = 1.0;
+// Editor materials on the ground: how well they hold puddles (below 0: not one of them, the colour and the
+// roughness say it), the mesh's own normal, which standing water takes, and how much of it lies here.
+float material_holds = -1.0;
+vec3 material_up = vec3(0.0, 0.0, 1.0);
+float material_flooded = 0.0;
+// The highlights of the lamps on a mapped material, without its reflectance (mesh_fragment.glsl adds it).
+vec3 material_glints = vec3(0.0);
+
+// The GGX highlight, D * V * n.l, times pi: the engine's lights are not divided by pi for diffuse
+// surfaces (albedo * irradiance), so the highlight must not be either.
+float ggx_glint(vec3 n, vec3 v, vec3 l, float roughness) {
+    // GGX distribution and height-correlated Smith visibility.
+    float nl = max(dot(n, l), 0.0);
+    float nv = max(dot(n, v), 0.001);
+    vec3 h = (l + v) * inversesqrt(max(dot(l + v, l + v), 0.0001));
+    float nh = clamp(dot(n, h), 0.0, 1.0);
+    float a = roughness * roughness;
+    float a2 = a * a;
+    float d = nh * nh * (a2 - 1.0) + 1.0;
+    float vis = nl * sqrt(nv * nv * (1.0 - a2) + a2) +
+                nv * sqrt(nl * nl * (1.0 - a2) + a2);
+    return nl * a2 / max(2.0 * d * d * vis, 0.00001);
+}
+
+// A lamp's highlight on a mapped material. Lamps are points here: a floor on the roughness keeps a
+// polished surface from showing them as single pixels.
+void add_glint(Surface s, vec3 to_light, vec3 light) {
+#ifndef OE_PLAIN
+    if (material_roughness >= 0.0) {
+        float rough = max(material_roughness, 0.12);
+        material_glints += light * min(ggx_glint(s.normal, normalize(eye.xyz - s.position), to_light, rough), 12.0);
+    }
+#endif
+}
 // Set by evaluate_lighting for the mesh shaders: the irradiance that lit the surface, and whether wet
 // ground already reflects the scene here (a material's own reflection must not repeat it).
 vec3 surface_irradiance = vec3(0.0);
@@ -119,7 +157,7 @@ vec3 surface_mirror = vec3(0.0, 0.0, 1.0);
 float traced_shadow = 0.0;
 float light_visibility(int index, Surface s, float n_dot_l) {
     float visibility = index == int(shadow_params2.w) ? sun_shadow(s, n_dot_l) : 1.0;
-    return index == 0 ? min(visibility, 1.0 - traced_shadow) : visibility;
+    return index == 0 ? min(visibility, 1.0 - traced_shadow) * material_sunlit : visibility;
 }
 
 // Ambient light: a sky/ground hemisphere. Hook for ambient occlusion.
@@ -256,6 +294,7 @@ vec3 hero_lighting(Surface s, inout vec3 retro, out vec3 lost) {
             c *= visible;
             retro += min(c * 2.0, vec3(1.0)) * smoothstep(0.0, 0.35, n_dot_l);
             light += c * sqrt(n_dot_l);
+            add_glint(s, toward, c);
         }
     }
     return light;
@@ -279,6 +318,7 @@ vec3 lamp_lighting(Surface s, vec3 lost, inout vec3 retro) {
     to.z = max(to.z, 1.0);
     float n_dot_l = max(dot(s.normal, normalize(to)), 0.0);
     retro += min(light * 2.0, vec3(1.0)) * smoothstep(0.0, 0.35, n_dot_l);
+    add_glint(s, normalize(to), light);
     return max(light * sqrt(n_dot_l) - lost, vec3(0.0));
 }
 #endif
@@ -496,6 +536,7 @@ vec3 cluster_lighting(Surface s, float wet, float puddle, out vec3 retro, out ve
         light *= open;
 #endif
         diffuse += light * (lambert / (dist2 + softening * range2));
+        add_glint(s, to_light, light / (dist2 + softening * range2));
         if (wet > 0.0 && dot(mirrored.xy, to_light.xy) > 0.0) {
             float across = dot(side, to_light.xy) / across_width;
             float along = (mirrored.z - to_light.z) / 0.3;
@@ -629,7 +670,8 @@ void ground_weather(inout Surface s, out float wet, out float puddle, out float 
     bool own = surface_snow >= 0.0; // a vehicle, a prop or a person: not the ground
     // Wet lies on what is nearly flat (normal.z over 0.9), snow on what faces up (0.55 on the ground,
     // 0.78 on a vehicle).
-    bool wet_on = ground_flags.x != 0u && s.normal.z > 0.9;
+    float level_z = material_holds >= 0.0 ? material_up.z : s.normal.z; // stones may lean, their ground is flat
+    bool wet_on = ground_flags.x != 0u && level_z > 0.9;
     bool snow_on = (own ? surface_snow > 0.0 : ground_flags.z != 0u) && s.normal.z > (own ? 0.78 : 0.55);
     if (!wet_on && !snow_on) {
         // Walls and leaves in the rain, detailed: darker, with darker runs where water comes down.
@@ -685,8 +727,9 @@ void ground_weather(inout Surface s, out float wet, out float puddle, out float 
                      (1.0 - smoothstep(0.30, 0.50, luma));
 
         if (material_roughness >= 0.0) grey = 1.0 - material_roughness;
+        if (material_holds >= 0.0) grey = material_holds;
         // Wet: flat surfaces, patchy while it dries, and not under snow.
-        float flat_up = smoothstep(0.9, 0.98, s.normal.z);
+        float flat_up = smoothstep(0.9, 0.98, level_z);
         float patchy = nz.r;
         wet = smoothstep(0.5 * patchy, 0.5 * patchy + 0.35, cover.x) * flat_up * (1.0 - snow);
         surface_streak = 0.7 + 0.6 * nz.a;
@@ -700,6 +743,15 @@ void ground_weather(inout Surface s, out float wet, out float puddle, out float 
             grey * flat_roof > 0.0) {
             float edge = 0.9 - 0.25 * level;
             puddle = smoothstep(edge, edge + (detailed ? 0.16 : 0.08), nz.g + 0.5 - material_height) * wet * grey * flat_roof;
+            if (material_holds >= 0.0) {
+                // The water rises out of the joints: what is under it is seen through a flat surface.
+                puddle = min(puddle * 1.5, 1.0);
+                material_flooded = puddle;
+                s.normal = normalize(mix(s.normal, material_up, puddle));
+                mirror_normal = s.normal;
+                material_occlusion = mix(material_occlusion, 1.0, 0.7 * puddle);
+                material_sunlit = mix(material_sunlit, 1.0, 0.7 * puddle);
+            }
         }
         // Rings on standing water; detailed, also faint ones in the film of water on hard ground.
         float film = detailed && !own ? max(puddle, 0.22 * wet * grey) : puddle;
@@ -710,7 +762,7 @@ void ground_weather(inout Surface s, out float wet, out float puddle, out float 
             surface_ripple = detailed ? mirror_normal.xy - s.normal.xy : vec2(0.0);
         }
         surface_grain = luma;
-        s.albedo *= 1.0 - 0.3 * wet - (detailed ? 0.4 : 0.25) * puddle;
+        s.albedo *= 1.0 - 0.6 * material_absorbs * wet - (detailed ? 0.4 : 0.25) * puddle;
         // The sky shows in wet grey ground; coloured ground (grass) only darkens, a little shine, and
         // leaves lying flat hardly that: they would look like scraps of glass.
         shine = wet * mix(surface_puddles > 0.5 ? 0.15 : 0.03, 1.0, surface_puddles > 0.5 ? grey : 0.0);

@@ -38,7 +38,8 @@ EditorApp::EditorApp(drivers::Renderer& renderer, editor::Preferences& preferenc
     : renderer_(renderer), preferences_(preferences), log_(log), setup_(std::move(setup)) {
     apply_theme(ImGui::GetStyle().FontScaleDpi);
     browser_.set_folder_mode(preferences_.asset_folders);
-    browser_.set_kinds(preferences_.asset_kinds);
+    // 31 was every kind before materials.
+    browser_.set_kinds(preferences_.asset_kinds == 31 ? editor::kAllAssetKinds : preferences_.asset_kinds);
     browser_.set_icon_size(preferences_.asset_icon);
     browser_.set_from(static_cast<editor::AssetFrom>(preferences_.asset_from));
     browser_.set_folder(preferences_.asset_folder);
@@ -94,6 +95,10 @@ void EditorApp::switch_workspace() {
     tools_.reset();
     lights_.reset();
     view_.reset(); // it reads the workspace's files
+    materials_.reset(); // so do its previews
+    drop_target_.reset();
+    slot_undo_.clear();
+    slot_redo_.clear();
     renderer_.release_scene();
     workspace_.reset(); // before the next: it lets go of locks and pictures
     workspace_ = std::make_unique<Workspace>(renderer_, setup_, std::move(next_project_));
@@ -173,6 +178,9 @@ void EditorApp::load_view() {
         view_.reset();
         renderer_.release_scene();
         if (std::exchange(files_stale_, false)) {
+            if (materials_) {
+                materials_->stop_reading();
+            }
             workspace_->remount(renderer_);
         }
         std::filesystem::path spill; // where old undo steps go when memory is full
@@ -334,13 +342,15 @@ void EditorApp::open_test_document(const std::filesystem::path& file) {
 }
 
 void EditorApp::ask_before(std::function<void()> then) {
-    ask_before_map([this, then = std::move(then)] {
-        if (document_ && document_->dirty() && !document_->recovery_available()) {
-            ask_unsaved_ = true;
-            after_ask_ = then;
-        } else {
-            then();
-        }
+    ask_before_materials([this, then = std::move(then)] {
+        ask_before_map([this, then] {
+            if (document_ && document_->dirty() && !document_->recovery_available()) {
+                ask_unsaved_ = true;
+                after_ask_ = then;
+            } else {
+                then();
+            }
+        });
     });
 }
 
@@ -378,6 +388,7 @@ void EditorApp::frame(double time, float dt) {
         }
         workspace_->thumbnails->new_frame();
     }
+    take_material_choice();
     if (dialog_ != Dialog::None) { // else the "New prototype" window's, if it asked
         if (auto chosen = renderer_.take_chosen_folder()) {
             std::snprintf(folder_edit_.data(), folder_edit_.size(), "%s", chosen->c_str());
@@ -386,6 +397,7 @@ void EditorApp::frame(double time, float dt) {
     // A map's tools come once it has loaded.
     if (!tools_ && view_ && view_->document() && view_->loaded()) {
         tools_ = std::make_unique<MapTools>(*view_, tool_settings_, log_);
+        tools_->thumbnails = workspace_->thumbnails.get();
     }
     const bool asking = after_markers_ || ask_unsaved_ || ask_map_ || ask_new_map_ || !rename_asset_.empty() || ask_lights_ ||
                         ask_legacy_save_ || palette_open_ || package_.is_open() || dialog_ != Dialog::None ||
@@ -542,6 +554,7 @@ void EditorApp::frame(double time, float dt) {
     lights_popups();
     palette_popup();
     package_.draw(renderer_, log_);
+    materials_frame();
     if (editor::OpenDocument* file = lights_ ? lights_->file() : nullptr) {
         file->tick(time);
         for (const auto& problem : file->take_problems()) {
@@ -594,6 +607,23 @@ bool EditorApp::view_settled() const {
 }
 
 void EditorApp::run(Action action) {
+    if (materials_ && materials_->focused()) { // its window has the keys of a document
+        if (action == Action::Save) {
+            materials_->save();
+            return;
+        }
+        if (action == Action::Undo) {
+            materials_->undo();
+            return;
+        }
+        if (action == Action::Redo) {
+            materials_->redo();
+            return;
+        }
+    }
+    if ((action == Action::Undo || action == Action::Redo) && slot_history(action)) {
+        return;
+    }
     switch (action) {
     case Action::NewPrototype:
         new_prototype(NewPrefill{});
@@ -962,6 +992,18 @@ void EditorApp::menu_bar() {
         ImGui::BeginDisabled(!workspace_ || workspace_->roots.empty());
         menu_item(Action::NewPrototype);
         ImGui::EndDisabled();
+        const bool can_import = workspace_ && workspace_->project && !workspace_->project->read_only();
+        if (ImGui::MenuItem("New material", nullptr, false, can_import)) {
+            materials()->create({});
+        }
+        ui_mark("menu.new_material");
+        if (ImGui::MenuItem("Import material...", nullptr, false, can_import)) {
+            choose_material_source(false);
+        }
+        ui_mark("menu.import_material");
+        if (ImGui::MenuItem("Import folder...", nullptr, false, can_import)) {
+            choose_material_source(true);
+        }
         ImGui::Separator();
         const bool map = view_ && view_->document();
         auto* markers = marker_draft(true);

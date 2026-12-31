@@ -1,8 +1,11 @@
 #include "map_tools.hpp"
+#include "picture_picker.hpp"
 #include "ui_script.hpp"
 #include "widgets.hpp"
 #include "keymap.hpp"
 #include "oe/codec/image/image.hpp"
+#include "oe/codec/native/material.hpp"
+#include "oe/editor/material_document.hpp"
 #include "imgui.h"
 
 #include <algorithm>
@@ -22,7 +25,6 @@ constexpr float kMaxHeightMetres = editor::kMaxUsualHeight / kUnitsPerMetre;
 constexpr float kStopLineDepth = 20;   // along the street, world units
 constexpr float kMastSetback = 35;     // of a signal mast beyond the kerb, world units
 constexpr float kSteepGrade = 12;      // percent; steeper streets get a note
-constexpr std::string_view kTextureFolder = "textures/", kDetailFolder = "textures/detailpoly/";
 
 // Comparing paths without regard to ASCII case, without a copy: the pickers run every frame.
 bool same_letter(char a, char b) {
@@ -57,23 +59,18 @@ void height_slider(const char* label, float& value) {
     value = std::clamp(value, editor::kMinHeight, editor::kMaxHeight);
 }
 
-void picker(const editor::AssetIndex* assets, bool height, std::string& value, char (&filter)[96]) {
-    if (!ImGui::BeginCombo(prop(height ? "PNG" : "Texture"), value.empty() ? "Choose..." : value.c_str())) return;
+void heightmap_picker(const editor::AssetIndex* assets, std::string& value, char (&filter)[96]) {
+    if (!ImGui::BeginCombo(prop("PNG"), value.empty() ? "Choose..." : value.c_str())) return;
     ImGui::InputTextWithHint("##filter", "Search mounted textures", filter, sizeof filter);
     if (assets) {
         for (const auto& asset : assets->assets()) {
-            if (asset.kind != model::AssetKind::Texture || !contains_ci(asset.path, filter)) continue;
-            if (height ? !ends_with_ci(asset.path, ".png") : !starts_with_ci(asset.path, kTextureFolder)) {
+            if (asset.kind != model::AssetKind::Texture || !contains_ci(asset.path, filter) ||
+                !ends_with_ci(asset.path, ".png")) {
                 continue;
             }
-            // A texture is named from its folder, a heightmap by its whole path.
-            const std::size_t folder = height ? 0
-                                       : starts_with_ci(asset.path, kDetailFolder) ? kDetailFolder.size()
-                                                                                   : kTextureFolder.size();
-            const auto name = std::string_view(asset.path).substr(folder);
-            const bool chosen = height ? names_asset(value, asset) : name == value;
-            if (ImGui::Selectable(asset.path.c_str(), chosen)) {
-                value = height ? editor::asset_vfs_path(asset) : std::string(name);
+            // A heightmap is named by its whole path.
+            if (ImGui::Selectable(asset.path.c_str(), names_asset(value, asset))) {
+                value = editor::asset_vfs_path(asset);
             }
         }
     }
@@ -106,8 +103,13 @@ template <std::size_t N> std::array<Vec3, N> circle(Vec3 at, float radius) {
 } // namespace
 
 void MapTools::texture_picker(const editor::AssetIndex* assets) {
-    picker(assets, false, texture_, texture_filter_);
-    ImGui::SliderFloat(prop("Repeat"), &repeat_, 0.1f, 50, "%.1f", kClamp);
+    picture_picker(prop("Material"), assets, thumbnails, PickSet::Surface, texture_);
+    if (auto dropped = accept_picture_drop(PickSet::Surface)) texture_ = std::move(*dropped);
+    if (codec::native::is_material_path(texture_)) {
+        ImGui::SliderFloat(prop("Scale"), &material_scale_, 0.1f, 10, "%.2f", kClamp);
+    } else {
+        ImGui::SliderFloat(prop("Repeat"), &repeat_, 0.1f, 50, "%.1f", kClamp);
+    }
 }
 
 bool MapTools::terrain_panel(const editor::AssetIndex* assets) {
@@ -123,7 +125,7 @@ bool MapTools::terrain_panel(const editor::AssetIndex* assets) {
     }
     ImGui::BeginDisabled(stroke_.has_value());
     int mode = painting_ ? 6 : static_cast<int>(brush_.mode);
-    if (ImGui::Combo(prop("Brush"), &mode, "Raise\0Lower\0Smooth\0Level\0Noise\0Terrace\0Paint texture\0")) {
+    if (ImGui::Combo(prop("Brush"), &mode, "Raise\0Lower\0Smooth\0Level\0Noise\0Terrace\0Paint\0")) {
         painting_ = mode == 6;
         if (!painting_) brush_.mode = static_cast<Sculpt>(mode);
         else brush_.radius = std::clamp(brush_.radius, editor::kMinPaintRadius, editor::kMaxPaintRadius);
@@ -134,7 +136,7 @@ bool MapTools::terrain_panel(const editor::AssetIndex* assets) {
                     (painting_ ? editor::kMaxPaintRadius : editor::kMaxSculptRadius) / kUnitsPerMetre);
     if (painting_) {
         texture_picker(assets);
-        help("Pick a texture, then drag. A stroke becomes a detail polygon; "
+        help("Pick a material, then drag. A stroke becomes a detail polygon; "
              "leaving the ground starts another.");
         if (paint_.full()) ImGui::TextDisabled("Stroke full");
     } else {
@@ -161,7 +163,7 @@ bool MapTools::terrain_panel(const editor::AssetIndex* assets) {
         help(platform_keys("Drag to sculpt. Shift smooths. Ctrl-click samples a level. [ and ] resize.").c_str());
     }
     if (section("Import heightmap", false)) {
-        picker(assets, true, png_, png_filter_);
+        heightmap_picker(assets, png_, png_filter_);
         ImGui::SliderFloat(prop("Black"), &low_, kMinHeightMetres, kMaxHeightMetres, "%.2f m");
         ImGui::SliderFloat(prop("White"), &high_, kMinHeightMetres, kMaxHeightMetres, "%.2f m");
         ImGui::Checkbox(prop("Top row is north"), &flip_);
@@ -190,8 +192,9 @@ void MapTools::add_surface(std::vector<Vec3> outline) {
     const auto id = edit_.create_entity(K::DetailPolygon, std::move(outline), true, "Add surface");
     edit_.edit_entities({id}, [&](model::MapEntity& e) {
         e.extra.set("oe_follow_ground", std::int32_t{1});
-        editor::find_field(e.kind, "texture")->set_text(e, texture_);
-        editor::find_field(e.kind, "repeat")->set_number(e, repeat_);
+        editor::set_surface_texture(e, texture_);
+        editor::find_field(e.kind, "repeat")->set_number(
+            e, codec::native::is_material_path(texture_) ? material_scale_ : repeat_);
     }, "Surface texture");
     view_.set_shown(editor::MapLayer::DetailPolygons, true);
 }

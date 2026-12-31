@@ -25,9 +25,10 @@ be empty or not exist. Neither output may be inside the mod.
 | native map folder | `Maps/<name>.oemap` | as it is |
 | `.e4p` prototype | baked prototype, **same name** | `.oeproto.toml` (see below) |
 | `.v3o` model | baked mesh, **same name** | as it is |
-| the mod's `.glb`/`.gltf` | `.oemesh` | as it is |
+| the mod's `.glb`/`.gltf` | `.oemesh` (kept as it is when it has [PBR materials](#materials)) | as it is |
 | texture used only by models (PNG, TGA, BMP, JPEG, uncompressed DDS; sides a multiple of 4) | BC1 DDS (opaque) or BC3 DDS (with transparency) with all mip levels, **same name** (lossy). Mips that a DDS brings are kept | as it is |
 | BC1 (opaque) or BC3 DDS without mips, used only by models | its own blocks with the mip levels added, **same name** | as it is |
+| material `.oemat.toml` | the file, and its textures ([below](#materials)) | as it is, with its pictures |
 | `.script` | the script, and its preprocessed form beside it (`.script.oec`) | as it is |
 | `e4mod.info` | as it is | as it is, and [`mod.toml`](../formats/native-mod.md) beside it |
 | everything else | as it is | as it is |
@@ -49,6 +50,25 @@ attachments: the engine reads a native file differently there. It keeps `.v3o`: 
 
 A mod loaded **on top of an export** cannot replace an exported prototype with an `.e4p` of the
 same name (a native file wins over a legacy one in any mod). It can on top of a `.oemod`.
+
+## Materials
+
+A [material](materials.md) (`.oemat.toml`) that something uses keeps its file, and the bake writes its
+textures beside it, as `<name>.oemat.baked/color.dds`, `surface.dds` and `response.dds` (only those it
+needs), so that players never read your source pictures. The pictures of a baked material are **left
+out** of the `.oemod`, unless something else names them too. A material nothing names is dropped with
+its pictures, and `<model file>.materials.toml` is kept when its model is.
+
+If a material cannot be converted, or one of its maps cannot be read, its pictures stay and the report
+says why. The report lists how large the materials' pictures were and what came out. `mod-export` keeps
+the material files and the pictures as they are.
+
+A mod on top of your `.oemod` can use a baked material, but cannot make a variant (`extends`) or a layer
+of it, because the pictures are not there. Publish such a material's pictures by naming them in
+`oe-keep.txt`.
+
+A `.glb` or `.gltf` whose materials have more than a colour picture (normal map, roughness and so on) is
+packed as it is, with the files beside it, instead of as `.oemesh`, which cannot hold them.
 
 ## Pictures
 
@@ -84,7 +104,8 @@ files kept only by a pattern. **Read it before you publish.** The scan cannot se
 script computes entirely at run time.
 
 - Always read as referrers: every file of the game and lower mods (so a replaced game texture is
-  kept), every script, `.xml`, `.toml`, `.cfg`, `.def`, and every map.
+  kept), every script, `.xml`, `.toml`, `.cfg`, `.def`, and every map. Material files and
+  `.materials.toml` count only when something uses them.
 - Kept folders (the engine lists them or computes names): `Scripts`, `Specs`, `UI`, `Lang`,
   `Strings`, `Units`, `Config`, `OpenEmery`, `Supervisor`, `Emitters`, `Fonts`, `Video`, `Bridges`,
   `Maps`, `Audio/FX/voices`, `Audio/Ambient`, `Audio/Soundtracks`, `Textures/{Coronas, Lightmaps,
@@ -92,8 +113,9 @@ script computes entirely at run time.
   `Prototypes/Objects/Equipment`.
 - Files the engine names in its code (`kEngineNames` in `src/bake/src/usage.cpp`; keep that list in
   step when the engine gets a new fixed name) and in its built-in compat rules.
-- Files beside a used file: `.surface.png`, `.response.png`, `.materials/`, `.oelod`, `.vmo`,
-  `.import.toml`, `.oelights.toml`, `.oemarkers.toml`, `.floor/`, `<prototype>injured.e4p`.
+- Files beside a used file: `.surface.png`, `.response.png`, `.materials/`, `.materials.toml`, `.oelod`,
+  `.vmo`, `.import.toml`, `.oelights.toml`, `.oemarkers.toml`, `.floor/`, `.baked/` of a material,
+  `<prototype>injured.e4p`.
 - Strings in scripts (comments do not count), XML and TOML count with or without extension, in any
   letter case, with `\` or `/`, with `mod:` or `base:`. A folder (`".../Folder/"`), a `%s` or `%d`
   pattern and the start of a path (`"mod:Prototypes/Vehicles/fire_"`) keep all they can name; in

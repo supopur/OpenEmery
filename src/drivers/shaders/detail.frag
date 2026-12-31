@@ -56,7 +56,7 @@ void main() {
     if (material_mapped()) {
         vec3 n = normalize(in_normal);
         MapSample maps = sample_material(in_uv, in_world, n, eye.xyz);
-        factor = min(textureGrad(albedo_map, maps.uv, dFdx(in_uv), dFdy(in_uv)).rgb * strength,
+        factor = min(material_albedo(maps, dFdx(in_uv), dFdy(in_uv)).rgb * strength,
                      vec3(4.0));
         if (map_flags.x > 0.5 && light_count.x > 0u && lights[0].position.w == 0.0) {
             vec3 to_sun = -lights[0].position.xyz;

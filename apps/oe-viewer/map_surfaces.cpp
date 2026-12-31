@@ -2,7 +2,9 @@
 #include "road_surfaces.hpp"
 
 #include "oe/codec/legacy/vsf.hpp"
+#include "oe/codec/native/material.hpp"
 #include "oe/core/parallel.hpp"
+#include "oe/render/lights.hpp"
 #include "oe/render/overlays.hpp"
 #include "oe/render/terrain.hpp"
 #include "oe/render/terrain_lod.hpp"
@@ -373,8 +375,48 @@ MapSurfaceCounts add_map_surfaces(AssetLoader& loader, GpuAssets& gpu, drivers::
         textures.emplace(key, handle);
         return handle;
     };
+    // Polygons with a material of the editor. Two may use the same texture with different values (or none at
+    // all), so the batches are told apart by numbers that no texture has.
+    constexpr std::uint32_t kMadeIds = 0x40000000u;
+    std::vector<render::Material> made;
+    struct Laid {
+        std::uint32_t id;
+        render::GroundMaterial ground;
+    };
+    std::unordered_map<std::string, Laid> laid;
+    const auto laid_for = [&](const std::string& name) -> const Laid& {
+        auto [slot, fresh] = laid.try_emplace(asset_key(name));
+        if (!fresh) return slot->second;
+        const auto material = loader.material(name);
+        render::Material look = gpu.material(material);
+        look.shading = render::Shading::Surface;
+        look.maps.ground = true;
+        auto& ground = slot->second.ground;
+        ground.albedo = name;
+        ground.period = material->source.size_m[0] * render::kUnitsPerMetre;
+        ground.period_v = material->source.size_m[1] * render::kUnitsPerMetre;
+        ground.degrees = material->source.rotation;
+        ground.conform = true;
+        slot->second.id = kMadeIds + static_cast<std::uint32_t>(made.size());
+        made.push_back(look);
+        return slot->second;
+    };
     for (const auto& e : entities) {
         if (!e.mesh || e.mesh->materials.empty()) {
+            continue;
+        }
+        if (e.kind == model::MapEntityKind::DetailPolygon &&
+            codec::native::is_material_path(e.mesh->materials[0].texture)) {
+            const Laid& found = laid_for(e.mesh->materials[0].texture);
+            // Laid by the world, so that neighbours continue each other; the polygon's own factor scales it.
+            const float scale = extra_float(e.extra, "b20", 4).value_or(1);
+            render::GroundMaterial ground = found.ground;
+            if (scale > 0.01f && scale < 100) {
+                ground.period *= scale;
+                ground.period_v *= scale;
+            }
+            overlays.add(*e.mesh, {}, found.id, 1, 1, &ground, &map.terrain);
+            ++counts.details;
             continue;
         }
         if (e.kind == model::MapEntityKind::DetailPolygon) {
@@ -414,7 +456,14 @@ MapSurfaceCounts add_map_surfaces(AssetLoader& loader, GpuAssets& gpu, drivers::
     }
     for (auto& batch : batches) {
         auto& material = batch.materials[0];
-        if (auto it = maps.find(material.texture); it != maps.end()) material.maps = it->second;
+        if (material.texture >= kMadeIds && material.texture - kMadeIds < made.size()) {
+            const std::uint8_t layer = material.layer;
+            material = made[material.texture - kMadeIds];
+            material.alpha = render::AlphaMode::Blend;
+            material.layer = layer;
+        } else if (auto it = maps.find(material.texture); it != maps.end()) {
+            material.maps = it->second;
+        }
         if (batch.materials[0].layer == 0) {
             batch.materials[0].shading = render::Shading::Detail;
         } else if (batch.materials[0].layer == kModulateLayer) {

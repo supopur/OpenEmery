@@ -42,6 +42,7 @@
 #include <deque>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -99,6 +100,12 @@ struct MaterialUniforms {
     float extra[4];  // water: texture scroll
     float map_uv[4]{};
     float map_flags[4]{};
+    // Editor materials (render::SurfaceValues), named as in material_maps.glsl.
+    float map_values[4]{};
+    float map_shape[4]{};
+    float map_glow[4]{};
+    float map_coat[4]{};
+    float map_look[4]{};
     bool operator==(const MaterialUniforms&) const = default;
 };
 struct VertexFrameUniforms {
@@ -286,6 +293,8 @@ struct DrawItem {
     std::uint32_t instance_count;
     std::uint8_t level = 0;  // of the mesh's detail (shadow casters: chosen when drawn)
     std::uint64_t order = 0; // what is bound for it: block, then texture (opaque and tested surfaces)
+    bool ground = false;     // of an editor material on the ground: material_pipeline
+    bool full = false;       // drawn with the full surface shaders: its material has maps, or the frame needs them
 };
 
 // A run of opaque triangles in the depth pre-pass, across materials: they do not matter there.
@@ -315,6 +324,7 @@ struct ScenePipelines {
     SDL_GPUGraphicsPipeline* after_prepass_pipelines[kSurfaceSets][2] = {};
     SDL_GPUGraphicsPipeline* dry_pipelines[kSurfaceSets][2] = {};
     SDL_GPUGraphicsPipeline* overlay_pipeline[kSurfaceSets] = {};
+    SDL_GPUGraphicsPipeline* material_pipeline = nullptr; // the full overlay's, with its own reflection data
     SDL_GPUGraphicsPipeline* detail_pipeline[kSurfaceSets] = {};
     SDL_GPUGraphicsPipeline* water_pipeline[kSurfaceSets] = {};
     // The target highlight (D-131): static, skinned; blended over the scene's own surfaces.
@@ -383,7 +393,8 @@ class SdlGpuRenderer final : public Renderer {
         }
     }
     void destroy_texture(std::uint32_t texture) override;
-    Result<std::uint32_t> create_streamed_texture(std::shared_ptr<render::TextureSource> source) override;
+    Result<std::uint32_t> create_streamed_texture(std::shared_ptr<render::TextureSource> source,
+                                                  bool srgb = true) override;
     std::uint64_t stream_ui_image(std::uint32_t handle) const override {
         return handle < textures_.size() ? reinterpret_cast<std::uintptr_t>(textures_[handle]) : 0;
     }
@@ -452,7 +463,12 @@ class SdlGpuRenderer final : public Renderer {
     SDL_GPUShader* make_shader(const shaders::ShaderCode& code, SDL_GPUShaderStage stage);
     // kPlainSurfaces: every pipeline; the other sets: the surface pipelines only.
     Result<void> create_pipelines(int surfaces = kPlainSurfaces);
+    // The set for surfaces without material maps; those with maps always take the full set.
     int surfaces_for(const render::FrameParams& frame) const;
+    int overlay_layer(const DrawItem& item) const;
+    static bool mapped(const render::Material& m) {
+        return m.maps.used();
+    }
     Result<void> create_shadow_pipelines();
     // Makes the mesh, shadow, tone-mapping and interface pipelines again, with the current mod shaders.
     Result<void> rebuild_core_pipelines();
@@ -513,7 +529,7 @@ class SdlGpuRenderer final : public Renderer {
     // Draws `items` with the pipeline bound; materials and textures per item.
     void draw_depth(SDL_GPURenderPass* pass, const std::vector<DepthItem>& items);
     enum class MapBindings { Mesh, Detail, Water, None };
-    void draw_items(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, const std::vector<DrawItem>& items,
+    void draw_items(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd, std::span<const DrawItem> items,
                     bool bind_materials, float alpha_cutoff, int only_layer = -1,
                     MapBindings maps = MapBindings::Mesh);
     void bind_shadow_maps(SDL_GPURenderPass* pass, const render::ShadowFrame* shadows);
@@ -754,6 +770,7 @@ class SdlGpuRenderer final : public Renderer {
     std::string debug_ui_ini_path_;
     Target view_targets_[kViews];
     std::vector<SDL_GPUTexture*> ui_images_;
+    std::vector<SDL_GPUTexture*> dead_ui_images_; // destroyed, freed when the next frame begins
     // Shared with a dialog that may answer after the renderer is gone.
     std::shared_ptr<FolderChoice> folder_ = std::make_shared<FolderChoice>();
 };

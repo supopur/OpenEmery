@@ -52,8 +52,9 @@ These cost little now and are expensive to retrofit:
 The mesh, water and detail fragment shaders are compiled three times (`PLAIN` in `tools/compile_shaders.py`):
 plain (`OE_PLAIN`: no ray tracing or material maps, classic style), the same in the photographic style
 (`OE_PHOTO` too) and full. `mesh.frag` also has a dry build of the first two (`OE_DRY`). The renderer
-(`surfaces_for`) draws with the full set only while ray tracing, a material map or mod shaders need it, and
-makes the pipelines of a set when a frame first asks for it. A uniform branch is not enough: with the
+(`surfaces_for`) draws the whole frame with the full set only while ray tracing or mod shaders need it. Material maps
+and editor materials choose it **per draw** (`DrawItem::full`, `draw_items` in runs): one mapped mesh no longer makes
+every other one slower. The pipelines of a set are made when a frame first asks for it. A uniform branch is not enough: with the
 features off, the full set cost 14 % (day) to 19 % (wet night) more frame time on a GTX 1070 (2026-12-25),
 and it cannot use the foliage pre-pass or the dry build, which made the photographic style 2.3 times as
 slow as it is now ([performance.md](performance.md) "Scene style and colour presets"). New code of an
@@ -1280,6 +1281,33 @@ The display curve (`photographic_curve`, D-161) is a camera's: a soft toe, middl
 0.20, a long shoulder to white at 6. Each channel bends by itself, so bright light fades towards white, and
 part of the hue is kept for coloured beacons. The interface is drawn afterwards.
 No new full-resolution render targets or mod assets are required.
+
+## Material maps
+
+Materials made in the editor ([format](formats/native-material.md), [for modders](modding/materials.md), D-198) are drawn by the full
+surface shaders with a real-time subset of Blender's Principled BSDF: GGX, Smith and Schlick over Lambert, metallic workflow, clear coat,
+emission, translucency.
+
+- **Textures** (`oe::materials::convert`): base colour as BC7. The rest takes two more: normal XY as BC5 with occlusion, roughness, metallic
+  and height as BC7, or, with an emission map, two BC7 (`convert.hpp` has the layouts). Mips of the data are averaged as data; where
+  normals average away, the roughness grows. All three are streamed like other textures.
+- **Size**: a picture of up to 16384 px is shrunk to what one repeat can show, 512 px a metre, 512 to 4096 px (up to 8192 only if the
+  material says so). One conversion runs at a time. The results are kept in the player's cache folder (4 GB, by the pictures' content);
+  a baked mod has them ready.
+- **Values** (sliders) are uniforms (`render::SurfaceValues`, `map_*` in `material_maps.glsl`), not baked in, except in layered materials:
+  layers are mixed once, at conversion, and cost nothing to draw.
+- **Height**: parallax occlusion in 4 to 16 steps, fading out where the relief is less than about a pixel deep. The relief shades itself
+  from the sun (4 steps), and low places get less light from the sky. Silhouettes stay flat. An import sets the depth by how much of its
+  range the height map uses.
+- **Rain**: water rises out of the joints by the height map (`material_holds`, `material_flooded` in `lighting.glsl`), lies flat and hides the
+  relief under it. Ground materials write their own reflection data (`material_pipeline`); other overlays leave that of what is under them.
+- **Break-up**: *natural* mixes two places of the picture by noise (two reads a map instead of one), *patterned* only varies the tone.
+- **Lamps** (vehicle lights, searchlights, street lamps) make highlights on mapped materials (`add_glint`), old `.surface.png` pairs too.
+  Unmapped surfaces are lit as before.
+- Detail polygons with a material are laid by the world in metres, follow the terrain and replace the ground's colour. Their soft border can
+  follow the height map (`edge_blend`). Polygons with a picture are drawn as before.
+
+The older `<texture>.surface.png` and `.response.png` pairs keep their layout and are still uploaded uncompressed (limit 512 MB).
 
 ## Map markings and object depth
 

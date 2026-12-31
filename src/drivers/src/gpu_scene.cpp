@@ -67,17 +67,21 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
     update_detail_sampler();
     // The full surface shaders cost GPU time even with their features off, so they are used only when needed.
     const int surfaces = surfaces_for(frame);
-    if (!scene_.water_pipeline[surfaces]) {
-        if (auto r = create_pipelines(surfaces); !r) {
-            // A lazy build owns only its own set. Release partial results
-            // before retrying, preserving the shared depth and highlight passes.
+    // Only the surfaces with material maps pay for the full shaders; the others keep the slim ones.
+    for (const int set : {surfaces, material_maps_used_ ? kFullSurfaces : surfaces}) {
+        if (scene_.water_pipeline[set]) {
+            continue;
+        }
+        if (auto r = create_pipelines(set); !r) {
+            // Half a set would be bound as if it were whole: give back what was made.
             ScenePipelines partial;
-            std::swap(partial.pipelines[surfaces], scene_.pipelines[surfaces]);
-            std::swap(partial.after_prepass_pipelines[surfaces], scene_.after_prepass_pipelines[surfaces]);
-            std::swap(partial.dry_pipelines[surfaces], scene_.dry_pipelines[surfaces]);
-            std::swap(partial.overlay_pipeline[surfaces], scene_.overlay_pipeline[surfaces]);
-            std::swap(partial.detail_pipeline[surfaces], scene_.detail_pipeline[surfaces]);
-            std::swap(partial.water_pipeline[surfaces], scene_.water_pipeline[surfaces]);
+            std::swap(partial.pipelines[set], scene_.pipelines[set]);
+            std::swap(partial.after_prepass_pipelines[set], scene_.after_prepass_pipelines[set]);
+            std::swap(partial.dry_pipelines[set], scene_.dry_pipelines[set]);
+            std::swap(partial.overlay_pipeline[set], scene_.overlay_pipeline[set]);
+            if (set == kFullSurfaces) std::swap(partial.material_pipeline, scene_.material_pipeline);
+            std::swap(partial.detail_pipeline[set], scene_.detail_pipeline[set]);
+            std::swap(partial.water_pipeline[set], scene_.water_pipeline[set]);
             partial.release(device_);
             return r;
         }
@@ -224,7 +228,9 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
             const auto& sm = parts[s];
             const render::Material mat =
                 sm.material < m.materials.size() ? m.materials[sm.material] : render::Material{};
-            const DrawItem item{range.mesh, s, range.first, range.count, level};
+            DrawItem item{range.mesh, s, range.first, range.count, level};
+            item.full = surfaces == kFullSurfaces || mapped(mat);
+            item.ground = mat.maps.ground;
             if (mat.shading == render::Shading::Water && !m.skinned) {
                 if (frame.water_quality == 0) {
                     continue;
@@ -249,7 +255,9 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
                 const int kind = (alpha ? kStaticAlpha : kStaticOpaque) + (m.skinned ? 1 : 0);
                 auto& bucket = kind == kStaticOpaque && m.ground ? ground_items_ : buckets_[kind];
                 bucket.push_back(item);
-                bucket.back().order = std::uint64_t{m.block} << 32 | mat.texture;
+                // The full shaders' items last: `full` splits the list in two runs.
+                bucket.back().order = std::uint64_t{item.full} << 63 |
+                                      std::uint64_t{m.block & 0x7fffffffu} << 32 | mat.texture;
                 if (!alpha) {
                     if (depth.size() > first_run && depth.back().first_index + depth.back().index_count ==
                                                         m.first_index + sm.first_index) {
@@ -499,16 +507,33 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
     // shader), which the pre-pass cannot know: alpha-tested surfaces are then tested and shaded at once.
     const bool prepass = depth_prepass_;
     const bool dry =
-        surfaces != kFullSurfaces && lu.ground_flags[0] == 0 && lu.ground_flags[2] == 0 &&
+        lu.ground_flags[0] == 0 && lu.ground_flags[2] == 0 &&
         frame.ground.rain <= 0 &&
         std::none_of(list.instances.begin(), list.instances.end(), [](const auto& i) { return i.snow > 0; });
-    const auto in_prepass = [&](int bucket) {
-        return prepass && (surfaces != kFullSurfaces || (bucket != kStaticAlpha && bucket != kSkinnedAlpha));
+    const auto in_prepass = [&](int bucket, bool full) {
+        return prepass && (!full || (bucket != kStaticAlpha && bucket != kSkinnedAlpha));
+    };
+    // Calls `draw(items, set of shaders)` for every run of items that share their shaders, in order.
+    const auto for_runs = [&](std::span<const DrawItem> items, auto&& draw) {
+        for (std::size_t from = 0; from < items.size();) {
+            std::size_t to = from + 1;
+            while (to < items.size() && items[to].full == items[from].full && items[to].ground == items[from].ground) {
+                ++to;
+            }
+            draw(items.subspan(from, to - from), items[from].full ? kFullSurfaces : surfaces);
+            from = to;
+        }
     };
     if (prepass) {
         for (int bucket : {kStaticOpaque, kSkinnedOpaque, kStaticAlpha, kSkinnedAlpha}) {
-            const bool empty = buckets_[bucket].empty() && (bucket != kStaticOpaque || ground_items_.empty());
-            if (empty || !in_prepass(bucket)) {
+            const bool alpha = bucket == kStaticAlpha || bucket == kSkinnedAlpha;
+            std::span<const DrawItem> tested;
+            if (alpha) { // those of the slim shaders, which come first
+                const auto& items = buckets_[bucket];
+                const auto end = std::find_if(items.begin(), items.end(), [](const DrawItem& i) { return i.full; });
+                tested = std::span(items).first(static_cast<std::size_t>(end - items.begin()));
+            }
+            if (alpha ? tested.empty() : depth_items_[bucket == kSkinnedOpaque ? 1 : 0].empty()) {
                 continue;
             }
             SDL_BindGPUGraphicsPipeline(pass, scene_.prepass_pipelines[bucket]);
@@ -519,9 +544,8 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
                 SDL_BindGPUVertexStorageBuffers(pass, 0, &bones_, 1);
             }
             const std::uint32_t before = stats_.draws;
-            const bool alpha = bucket == kStaticAlpha || bucket == kSkinnedAlpha;
             if (alpha) {
-                draw_items(pass, cmd, buckets_[bucket], true, kAlphaCutoff, -1, MapBindings::None);
+                draw_items(pass, cmd, tested, true, kAlphaCutoff, -1, MapBindings::None);
             } else {
                 draw_depth(pass, depth_items_[bucket == kSkinnedOpaque ? 1 : 0]);
             }
@@ -529,22 +553,21 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
         }
     }
 
-    const auto draw_surfaces = [&](int bucket, const std::vector<DrawItem>& items) {
-        if (items.empty()) {
-            return;
-        }
+    const auto draw_surfaces = [&](int bucket, const std::vector<DrawItem>& all_items) {
         const bool skinned = bucket == kSkinnedOpaque || bucket == kSkinnedAlpha;
         const bool tested = bucket == kStaticAlpha || bucket == kSkinnedAlpha;
-        SDL_BindGPUGraphicsPipeline(
-            pass, in_prepass(bucket) ? (dry ? scene_.dry_pipelines
-                                            : scene_.after_prepass_pipelines)[surfaces][skinned ? 1 : 0]
-                                     : scene_.pipelines[surfaces][bucket]);
-        push_frame();
-        bind_shadow_maps(pass, shadows);
-        if (skinned) {
-            SDL_BindGPUVertexStorageBuffers(pass, 0, &bones_, 1);
-        }
-        draw_items(pass, cmd, items, true, !tested ? 0 : in_prepass(bucket) ? kMatteCutoff : kAlphaCutoff);
+        for_runs(all_items, [&](std::span<const DrawItem> items, int set) {
+            const bool full = set == kFullSurfaces, first = in_prepass(bucket, full);
+            const auto& after = dry && !full ? scene_.dry_pipelines : scene_.after_prepass_pipelines;
+            SDL_BindGPUGraphicsPipeline(pass,
+                                        first ? after[set][skinned ? 1 : 0] : scene_.pipelines[set][bucket]);
+            push_frame();
+            bind_shadow_maps(pass, shadows);
+            if (skinned) {
+                SDL_BindGPUVertexStorageBuffers(pass, 0, &bones_, 1);
+            }
+            draw_items(pass, cmd, items, true, !tested ? 0 : first ? kMatteCutoff : kAlphaCutoff);
+        });
     };
     draw_surfaces(kStaticOpaque, ground_items_);
 
@@ -561,41 +584,57 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
 
     // Detail polygons, multiplied onto the surfaces; then overlays, layer by layer.
     if (!detail_items_.empty()) {
-        SDL_BindGPUGraphicsPipeline(pass, scene_.detail_pipeline[surfaces]);
-        push_frame();
-        bind_shadow_maps(pass, shadows); // the sun's, for the relief of surface maps
         const std::uint32_t before = stats_.draws;
-        draw_items(pass, cmd, detail_items_, true, 0, -1, MapBindings::Detail);
+        for_runs(detail_items_, [&](std::span<const DrawItem> items, int set) {
+            SDL_BindGPUGraphicsPipeline(pass, scene_.detail_pipeline[set]);
+            push_frame();
+            bind_shadow_maps(pass, shadows); // the sun's, for the relief of surface maps
+            draw_items(pass, cmd, items, true, 0, -1, MapBindings::Detail);
+        });
         stats_.overlay_draws += stats_.draws - before;
     }
-    const auto draw_overlays = [&](const std::vector<DrawItem>& items) {
-        if (items.empty()) {
+    // `layers`: how many to draw, one after the other; 0: all items in the order of the list.
+    const auto draw_overlays = [&](const std::vector<DrawItem>& all_items, int layers) {
+        if (all_items.empty()) {
             return;
         }
-        SDL_BindGPUGraphicsPipeline(pass, scene_.overlay_pipeline[surfaces]);
-        push_frame();
-        bind_shadow_maps(pass, shadows);
-        const std::uint32_t before = stats_.draws;
-        for (int layer = 0; layer < overlay_layers; ++layer) {
-            draw_items(pass, cmd, items, true, kOverlayAlphaCutoff, layer);
+        int bound = -1;
+        for (int layer = layers > 0 ? 0 : -1; layer < layers; ++layer) {
+            for_runs(all_items, [&](std::span<const DrawItem> items, int set) {
+                const bool any = layer < 0 || std::any_of(items.begin(), items.end(), [&](const DrawItem& i) {
+                    return overlay_layer(i) == layer;
+                });
+                if (!any) {
+                    return;
+                }
+                const int wanted = items[0].ground ? kSurfaceSets : set;
+                if (wanted != bound) {
+                    SDL_BindGPUGraphicsPipeline(pass, items[0].ground ? scene_.material_pipeline
+                                                                     : scene_.overlay_pipeline[set]);
+                    push_frame();
+                    bind_shadow_maps(pass, shadows);
+                    bound = wanted;
+                }
+                draw_items(pass, cmd, items, true, kOverlayAlphaCutoff, layer);
+            });
         }
-        stats_.overlay_draws += stats_.draws - before;
     };
-    draw_overlays(ground_overlays_);
+    const std::uint32_t before_overlays = stats_.draws;
+    draw_overlays(ground_overlays_, overlay_layers);
+    stats_.overlay_draws += stats_.draws - before_overlays;
 
     // Ground paint never writes depth. Every object competes with the actual ground,
     // independent of the paint's authored height, depth bias and the depth pre-pass.
     for (int bucket : {kStaticOpaque, kSkinnedOpaque, kStaticAlpha, kSkinnedAlpha}) {
         draw_surfaces(bucket, buckets_[bucket]);
     }
-    draw_overlays(overlay_items_); // Object overlays such as lit windows.
+    const std::uint32_t before_object_overlays = stats_.draws;
+    draw_overlays(overlay_items_, overlay_layers); // Object overlays such as lit windows.
+    stats_.overlay_draws += stats_.draws - before_object_overlays;
 
     if (!glass_items_.empty()) {
-        SDL_BindGPUGraphicsPipeline(pass, scene_.overlay_pipeline[surfaces]);
         vfu.params[0] = 0; // glass has no decal bias
-        push_frame();
-        bind_shadow_maps(pass, shadows);
-        draw_items(pass, cmd, glass_items_, true, kOverlayAlphaCutoff);
+        draw_overlays(glass_items_, 0);
     }
 
     // Lit polygons of lamps: they light what lies under them.
@@ -603,7 +642,10 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
 
     // Water last: it is seen through, over everything under it.
     if (!water_items_.empty()) {
-        SDL_BindGPUGraphicsPipeline(pass, scene_.water_pipeline[surfaces]);
+        // Water is few, large pieces: all of it takes the full shaders when one piece has maps.
+        const bool full = std::any_of(water_items_.begin(), water_items_.end(),
+                                      [](const DrawItem& i) { return i.full; });
+        SDL_BindGPUGraphicsPipeline(pass, scene_.water_pipeline[full ? kFullSurfaces : surfaces]);
         push_frame();
         bind_shadow_maps(pass, shadows);
         water_.params[0] = static_cast<float>(std::fmod(frame.time, 4096.0));
@@ -788,8 +830,14 @@ void SdlGpuRenderer::draw_depth(SDL_GPURenderPass* pass, const std::vector<Depth
     }
 }
 
+int SdlGpuRenderer::overlay_layer(const DrawItem& item) const {
+    const GpuMesh& m = meshes_[item.mesh];
+    const auto material = m.parts(item.level)[item.submesh].material;
+    return material < m.materials.size() ? std::min(m.materials[material].layer, kMaxOverlayLayers) : 0;
+}
+
 void SdlGpuRenderer::draw_items(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
-                                const std::vector<DrawItem>& items, bool bind_materials, float alpha_cutoff,
+                                std::span<const DrawItem> items, bool bind_materials, float alpha_cutoff,
                                 int only_layer, MapBindings maps) {
     std::uint32_t bound_block = 0xffffffff;
     SDL_GPUTexture* bound_texture = nullptr;
@@ -833,6 +881,9 @@ void SdlGpuRenderer::draw_items(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* c
                                      ? 1.0f
                                      : 0.0f},
                                 {mat.scroll.x, mat.scroll.y, mat.scroll.z, mat.scroll.w}};
+            if (mat.maps.pbr && mat.alpha == render::AlphaMode::Test && alpha_cutoff == kAlphaCutoff) {
+                mu.params[0] = mat.maps.values.cutoff;
+            }
             if (maps != MapBindings::None) {
                 // Surface map and response map; where they are bound depends on the shader. A mesh's
                 // response map takes the slot of the legacy shine picture, which it replaces.
@@ -859,6 +910,29 @@ void SdlGpuRenderer::draw_items(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* c
                 mu.map_flags[1] = bind(response_slot, bound_response, mat.maps.response, response_fallback);
                 mu.map_flags[2] = mat.maps.relief;
                 mu.map_flags[3] = mat.maps.clamp_uv ? 1.0f : 0.0f;
+                if (mat.maps.pbr) {
+                    const render::SurfaceValues& v = mat.maps.values;
+                    mu.map_values[0] = v.roughness_min;
+                    mu.map_values[1] = v.roughness_max;
+                    mu.map_values[2] = v.metallic;
+                    mu.map_values[3] = v.occlusion;
+                    mu.map_shape[0] = v.normal_strength;
+                    mu.map_shape[1] = v.height_level;
+                    mu.map_shape[2] = v.depth;
+                    mu.map_shape[3] = v.f0;
+                    mu.map_glow[0] = v.emission.x;
+                    mu.map_glow[1] = v.emission.y;
+                    mu.map_glow[2] = v.emission.z;
+                    mu.map_glow[3] = v.emissive_layout ? 2.0f : 1.0f;
+                    mu.map_coat[0] = v.coat;
+                    mu.map_coat[1] = v.coat_roughness;
+                    mu.map_coat[2] = v.flakes;
+                    mu.map_coat[3] = v.translucency;
+                    mu.map_look[0] = v.absorbs;
+                    mu.map_look[1] = static_cast<float>(v.break_up);
+                    mu.map_look[2] = v.edge_blend;
+                    mu.map_look[3] = mat.maps.ground ? 1.0f : 0.0f;
+                }
                 const auto uv = mat.maps.uv;
                 mu.map_uv[0] = uv.x;
                 mu.map_uv[1] = uv.y;

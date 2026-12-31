@@ -32,7 +32,16 @@ struct Output {
     vfs::ContentHash hash{};
 };
 
+// What became of one material (.oemat.toml).
+struct MaterialResult {
+    std::string path;
+    bool complete = false;                         // its textures hold every map: the pictures can go
+    std::uint32_t source_side = 0, baked_side = 0; // pixels, the longer side; 0: not known
+    std::uint64_t source_bytes = 0, baked_bytes = 0;
+};
+
 struct Converted {
+    std::optional<MaterialResult> material;
     std::vector<Output> outputs;
     std::string conversion;  // what was done, "" if copied
     std::string kept_legacy; // why a convertible file was copied

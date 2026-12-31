@@ -1,4 +1,99 @@
-# Material maps
+# Materials
+
+A **material** is one file that says how a surface looks: its pictures (colour, normal map,
+roughness and so on), a few sliders and how large it is in the world. Put it on detail polygons and
+on the surfaces of models. It changes only the picture, never how the game plays. Every map except
+the colour is optional. Where there is none, a slider stands in.
+
+A plain picture still works on a detail polygon as before, and so do the older
+[material maps](#material-maps-the-older-way) and `.material` files.
+
+## Making one from a download
+
+Sites such as Poly Haven and ambientCG give a zip of pictures. In the editor, show only **Materials**
+in the asset browser and press **Import**, then choose the zip (or **Import folder...**, or a single
+picture). The dialog shows a ball with the material, the maps it recognised and the size of one
+repeat; change what is wrong and press **Import**. **New material** starts an empty one.
+
+Without the editor:
+
+```sh
+oe-tool material-import cobblestone_floor_01_2k.blend.zip <mod dir> [name]
+```
+
+It copies the pictures it uses into `<mod>/Materials/<name>/` and writes
+`<name>.oemat.toml` there. It says what it decided, and it does not overwrite files without `--force`.
+
+The maps are told by the words in their file names: `diff`, `albedo`, `color` (the colour),
+`nor_gl`, `normal` (preferred over `nor_dx`), `rough`, `gloss`, `disp` or `height`, `ao`, `metal`,
+`opacity`, `emission`, and packed pictures named `arm`, `orm` or `rma`. Specular maps are not used.
+A single picture without such a word is the colour.
+
+## Putting it on something
+
+Drag a material from the asset browser onto a detail polygon or onto a surface of an object in the
+map, or choose it in the detail polygon's material field. A model's choice is kept beside the model in
+`<model file>.materials.toml`; the model file is not changed.
+
+## The sliders
+
+Names and ranges are those of Blender's Principled BSDF. **With a map, a slider changes what the map
+says**; without one it is the value.
+
+| In the editor | What it does |
+|---|---|
+| Base Color | Colour, multiplied with the colour picture |
+| Metallic | 0 for brick, wood or plastic, 1 for bare metal |
+| Roughness | 0 a mirror, 1 matte. With a map, two ends the map is stretched between |
+| Occlusion | How strongly the occlusion map darkens |
+| Normal: Strength, Flip Green | Depth of the bumps. Flip Green for DirectX normal maps that look dented |
+| Height: Depth, Level | Depth in centimetres from the lowest to the highest point, and which grey of the map is the surface itself. Import sets Level to the middle of your map |
+| Alpha, Blending, Cutoff | Holes (Cutout) or see-through (Blend) |
+| Emission | Glow: colour and power |
+| Coat, Flakes | Clear varnish and metal flakes, as on car paint |
+| Wetness | How much rain darkens the surface |
+
+## Size in the world
+
+**Size** (`size_m`) says how many metres one repeat covers, for surfaces laid by the world such as
+detail polygons. A repeat of cobblestones is usually about 2 m, a brick wall 1 to 3 m. On a model the
+model's own UVs are used; `uv_scale` and `uv_offset` in the file move them. On a detail polygon,
+its repeat setting multiplies the material's size.
+
+## Very large pictures
+
+Pictures up to 16384 pixels on a side are accepted, and your files are never changed. What the game
+draws is made only as large as the surface can show: 512 pixels for each metre of a repeat, rounded
+up to a power of two, from 512 to 4096 and never larger than your picture. `resolution` under
+`[mapping]` in the material file overrides this, up to 8192. Memory counts: keep it on automatic unless you see a difference.
+EXR, PNG, JPEG, TGA, BMP and DDS pictures work.
+
+## Layers
+
+A material of type **Layered** puts up to four other materials on top of its own, for example moss on
+stone. Each layer has an **Amount**, an optional **Mask** picture that says where it lies, and
+**Height Blend** that lets it settle into the low parts first.
+
+## Hiding the tiling
+
+Under **Mapping**, **Break-up** hides that a picture repeats: *natural* mixes random pieces (grass,
+gravel), *patterned* keeps the picture whole and varies brightness (bricks). **Rotation** turns it,
+and **Edge blend** lets the soft border of a ground polygon follow the height map. **Seamless** joins
+a picture that does not tile by itself.
+
+## Checking and publishing
+
+```sh
+oe-tool material-check <mod dir>...                      # problems and texture sizes of every material
+oe-tool material-ball <mod dir> <material> out.png 256   # the ball, as a picture
+```
+
+[Packing the mod](packaging.md#materials) makes the textures once and leaves your source pictures
+out. The file format, for editing by hand, is [native-material.md](../formats/native-material.md).
+
+# Material maps (the older way)
+
+This still works.
 
 The viewer and game read two optional RGBA data textures per material.
 Use linear, straight-alpha PNGs up to 8192 pixels on either side. The

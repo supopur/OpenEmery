@@ -62,12 +62,37 @@ enum class Shading : std::uint8_t {
 // What a surface looks like, independent of the source format: legacy material
 // data (texture, SRF flags) is mapped to this, not to the original's shaders. New
 // properties (normal maps, roughness, emissive) are added here as lighting grows.
+// The values of an editor material (model::SurfaceMaterial), as the shaders take them. Colours are linear.
+struct SurfaceValues {
+    float roughness_min = 0.5f, roughness_max = 0.5f; // what 0 and 1 of the roughness map mean
+    float metallic = 0, occlusion = 1, normal_strength = 1;
+    float height_level = 0.5f;
+    float depth = 0; // from the lowest to the highest point, in repeats of the texture; 0: no parallax
+    float f0 = 0.04f;
+    Vec3 emission{};
+    float coat = 0, coat_roughness = 0.1f, flakes = 0;
+    float translucency = 0;
+    float absorbs = 0.5f;    // how much rain darkens it
+    float edge_blend = 0;    // overlays: their soft border follows the height
+    float cutoff = 0.5f;     // of an alpha test
+    std::uint8_t break_up = 0; // model::BreakUp
+    bool emissive_layout = false; // the maps' second layout (materials/convert.hpp)
+    bool operator==(const SurfaceValues&) const = default;
+};
+
 struct MaterialMaps {
     std::uint32_t surface = kNoTexture;  // tangent XY, height, roughness
     std::uint32_t response = kNoTexture; // metallic, occlusion, emission, dielectric F0
     Vec4 uv{1, 1, 0, 0}; // scale, offset into a whole-map texture
     float relief = 2;      // parallax depth of the surface map's height, in its texels (0: none)
     bool clamp_uv = false; // the mesh UVs are one tile (a floor chunk): parallax must not leave it
+    // An editor material: `values` apply, and the maps (if any) have the layouts of materials/convert.hpp
+    // instead of the one above.
+    bool ground = false; // an editor material laid on the terrain: holds puddles, hides what is under it
+    bool pbr = false;
+    SurfaceValues values{};
+    // Does drawing it need the full surface shaders?
+    bool used() const { return pbr || surface != kNoTexture || response != kNoTexture; }
 };
 
 struct Material {

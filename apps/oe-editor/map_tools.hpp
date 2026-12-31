@@ -38,12 +38,16 @@ struct ToolSettings {
 // The name of the drag and drop payload that carries a prototype's vfs path.
 inline constexpr const char* kPrototypePayload = "oe.prototype";
 
+class Thumbnails;
+
 class MapTools {
   public:
     // `view` must hold an open map and outlive this, as must the others.
     MapTools(MapView& view, ToolSettings& settings, Log& log);
 
     editor::MapEdit& edit() { return edit_; }
+    // The tiles of the paint brush's picker; may be null.
+    Thumbnails* thumbnails = nullptr;
     // A prototype the map's menu asked to open on its own, once; else "".
     std::string take_edit() { return std::exchange(edit_prototype_, {}); }
 
@@ -131,7 +135,8 @@ class MapTools {
     bool roadside_panel(editor::ElementId id, const editor::AssetIndex* assets, float length);
     bool reverse_lanes_ = true, flip_ = true;
     std::string texture_, png_, feedback_;
-    char texture_filter_[96]{}, png_filter_[96]{};
+    float material_scale_ = 1; // a painted material's "Scale"
+    char png_filter_[96]{};
 
     MapView& view_;
     ToolSettings& settings_;

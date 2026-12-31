@@ -26,6 +26,7 @@ std::unordered_map<std::string, Rect> g_marks;
 ImGuiKey key_of(const std::string& name) {
     static const std::pair<const char*, ImGuiKey> kKeys[] = {{"enter", ImGuiKey_Enter},
                                                              {"f1", ImGuiKey_F1},
+                                                             {"f4", ImGuiKey_F4},
                                                              {"f9", ImGuiKey_F9},
                                                              {"escape", ImGuiKey_Escape},
                                                              {"backspace", ImGuiKey_Backspace},

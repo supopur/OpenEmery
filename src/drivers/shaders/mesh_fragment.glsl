@@ -55,16 +55,24 @@ void main() {
     vec3 facing = normalize(in_normal);
     if (dot(facing, eye.xyz - in_world) < 0.0) facing = -facing;
     bool mapped = material_mapped();
-    bool own_response = response_mapped();
+    bool own_response = response_mapped() || editor_material();
     MapSample maps = unmapped_material(in_uv, facing);
     vec4 texel;
     if (mapped) {
         maps = sample_material(in_uv, in_world, facing, eye.xyz);
-        texel = textureGrad(albedo_map, maps.uv, dFdx(in_uv), dFdy(in_uv));
+        texel = material_albedo(maps, dFdx(in_uv), dFdy(in_uv));
     } else {
         texel = texture(albedo_map, in_uv);
     }
     vec4 c = texel * material_color * in_color;
+#ifdef BLEND
+    if (editor_material() && map_look.z > 0.0) {
+        // Where the polygon fades out, its high points stay longest: stones reach into the grass.
+        float by_height = clamp((in_color.a * 1.15 - (1.0 - maps.height)) / 0.15, 0.0, 1.0);
+        c.a *= mix(1.0, by_height / max(in_color.a, 0.01), map_look.z);
+        c.a = min(c.a, 1.0);
+    }
+#endif
 #if defined(ALPHA_TEST) || defined(BLEND)
     if (c.a < material_params.x) {
         discard;
@@ -171,6 +179,17 @@ void main() {
         material_roughness = maps.roughness;
         material_height = maps.height;
         material_occlusion = maps.response.g;
+        if (editor_material()) {
+            material_absorbs = map_look.x;
+#ifdef BLEND
+            if (map_look.w > 0.5) { // laid on the ground
+                material_holds = 1.0 - 0.5 * map_look.x;
+                material_up = facing;
+                material_height = clamp(0.5 + maps.height - map_shape.y, 0.0, 1.0); // from the mesh's surface
+            }
+#endif
+        }
+        material_sunlit = maps.sunlit;
     }
     Surface s = Surface(in_world, n, c.rgb);
     vec3 rgb = material_params.y > 0.5 ? c.rgb : shadow_debug_view(evaluate_lighting(s), s);
@@ -193,10 +212,42 @@ void main() {
         vec3 spec = reflected * f * material_occlusion;
         if (light_count.x > 0u && lights[0].position.w == 0.0) {
             float glint = sun_glint(n, view, -lights[0].position.xyz, max(maps.roughness, 0.06));
+            if (map_coat.z > 0.0) {
+                // Metal flakes: small mirrors, each tilted its own way, seen up close.
+                vec3 cell = floor(in_world * 2.5);
+                vec3 tilt = fract(sin(vec3(dot(cell, vec3(127.1, 311.7, 74.7)), dot(cell, vec3(269.5, 183.3, 246.1)),
+                                           dot(cell, vec3(113.5, 271.9, 124.6)))) * 43758.5453) - 0.5;
+                float close = 1.0 - smoothstep(400.0, 1600.0, distance(eye.xyz, in_world));
+                glint += map_coat.z * close * min(sun_glint(normalize(n + tilt * 0.5), view, -lights[0].position.xyz, 0.18), 6.0);
+            }
             spec += lights[0].color.rgb * photo_sun * min(glint, GLINT_LIMIT) * f;
         }
+        spec += material_glints * f;
+        spec *= 1.0 - material_flooded; // under water: that mirrors, not the stone
+        f *= 1.0 - material_flooded;
         vec3 diffuse = rgb * (1.0 - maps.response.r) * (1.0 - f);
-        rgb = mix(rgb, diffuse + spec + c.rgb * maps.response.b, exposed);
+        vec3 glowing = (editor_material() ? map_glow.rgb : c.rgb) * maps.response.b;
+        vec3 shaded = diffuse + spec;
+        if (map_coat.w > 0.0 && light_count.x > 0u && lights[0].position.w == 0.0) {
+            // A leaf with the sun behind it.
+            float behind = max(-dot(n, -lights[0].position.xyz), 0.0);
+            shaded += c.rgb * lights[0].color.rgb * (map_coat.w * 0.5 * behind);
+        }
+        if (map_coat.x > 0.0) {
+            // Clear coat: a smooth layer over it all, in the mesh's own normal.
+            float cf = map_coat.x * schlick(0.04, dot(view, facing));
+            vec3 above = mix(sky_radiance(reflect(-view, facing), map_coat.y), ray_image, mirror);
+            shaded = shaded * (1.0 - cf) + above * cf * material_occlusion;
+            if (light_count.x > 0u && lights[0].position.w == 0.0) {
+                shaded += lights[0].color.rgb * (photo_sun * cf *
+                          min(sun_glint(facing, view, -lights[0].position.xyz, max(map_coat.y, 0.06)), GLINT_LIMIT));
+            }
+        }
+#ifdef BLEND
+        // What a pane mirrors does not let the light behind it through.
+        if (editor_material() && material_params.w > 0.5) c.a = mix(c.a, 1.0, clamp(photo_luma(f), 0.0, 1.0));
+#endif
+        rgb = mix(rgb, shaded + glowing, exposed);
         traced_coat = mirror;
     } else if (!mapped && photographic() && material_params.y < 0.5 && in_burn.y >= 0.0) {
         rgb = photo_coat(rgb, s, in_burn.w > 0.5, material_params.w > 0.5, in_burn.x, traced_coat);
@@ -267,6 +318,13 @@ void main() {
                 }
             }
         }
+    }
+#elif defined(BLEND)
+    // Ground of an editor material covers what is under it, with its puddles (material_pipeline writes this).
+    if (material_holds >= 0.0 && reflect_flags.x != 0u && c.a > 0.5 && surface_reflectance > 0.0) {
+        reflectance = surface_reflectance * (1.0 - maps.response.r * (1.0 - material_flooded));
+        roughness = surface_roughness;
+        reflect_normal = surface_mirror;
     }
 #endif
     out_reflect = vec4(encode_reflect_normal(reflect_normal), reflectance * (1.0 - traced_coat), roughness);

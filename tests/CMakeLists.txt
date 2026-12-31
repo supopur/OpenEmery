@@ -52,6 +52,14 @@ if(TARGET oe_assets)
   )
 endif()
 
+oe_add_tests(materials
+  LIBS oe::materials oe::codec
+  SOURCES
+    materials/test_convert.cpp
+    materials/test_import.cpp
+    materials/test_material_file.cpp
+)
+
 oe_add_tests(core
   LIBS oe::core oe::model
   SOURCES
@@ -108,6 +116,7 @@ oe_add_tests(codec
     codec/test_floor_import.cpp
     codec/test_native_prototype.cpp
     codec/test_gltf.cpp
+    codec/test_gltf_materials.cpp
     codec/test_native_prototype_game_data.cpp
     codec/test_fire_game_data.cpp
     codec/test_v3o.cpp
@@ -144,6 +153,8 @@ oe_add_tests(image
     image/test_png.cpp
     image/test_dds.cpp
     image/test_bc1.cpp
+    image/test_block.cpp
+    image/test_exr.cpp
     image/test_truetype.cpp
     image/test_dds_game_data.cpp
 )
@@ -449,6 +460,7 @@ oe_add_tests(editor
     editor/test_project.cpp
     editor/test_bake.cpp
     editor/test_mod_bake.cpp
+    bake/test_bake_materials.cpp
     editor/test_vehicle_import.cpp
     editor/test_vehicle_edit.cpp
     editor/test_native_map.cpp
@@ -468,6 +480,7 @@ oe_add_tests(editor
     editor/test_new_prototype.cpp
     editor/test_asset_folders.cpp
     editor/test_pick_list.cpp
+    editor/test_material_document.cpp
 )
 
 # The author tools. The shader one needs glslangValidator and spirv-cross and is skipped without.

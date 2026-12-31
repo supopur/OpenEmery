@@ -23,6 +23,7 @@ void ScenePipelines::release(SDL_GPUDevice* device) {
     }
     for (auto& p : highlight_pipelines) drop(p);
     for (auto& p : overlay_pipeline) drop(p);
+    drop(material_pipeline);
     for (auto& p : detail_pipeline) drop(p);
     for (auto& p : water_pipeline) drop(p);
 }
@@ -33,7 +34,7 @@ SDL_GPUShader* SdlGpuRenderer::make_shader(const shaders::ShaderCode& code, SDL_
 
 int SdlGpuRenderer::surfaces_for(const render::FrameParams& frame) const {
     // A mod's shaders replace the full stages only.
-    const bool full = !mods_.set.stages.empty() || material_maps_used_ || frame.ray_debug != 0 ||
+    const bool full = !mods_.set.stages.empty() || frame.ray_debug != 0 ||
                       (frame.ray_ao && ray_side_ != 0) ||
                       (frame.ray_texture < textures_.size() && textures_[frame.ray_texture]);
     return full ? kFullSurfaces : frame.photographic ? kPhotoSurfaces : kPlainSurfaces;
@@ -247,6 +248,14 @@ Result<void> SdlGpuRenderer::create_pipelines(int surfaces) {
     pi.vertex_shader = overlay_vs;
     pi.fragment_shader = overlay_fs;
     scene_.overlay_pipeline[surfaces] = create_graphics_pipeline(device_, &pi);
+    if (full) {
+        overlay_targets[2] = reflect_write;
+        scene_.material_pipeline = create_graphics_pipeline(device_, &pi);
+        overlay_targets[2] = reflect_masked;
+        if (!scene_.material_pipeline) {
+            return failed();
+        }
+    }
     SDL_GPUColorTargetDescription multiply = blended;
     multiply.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_DST_COLOR;
     multiply.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_COLOR;

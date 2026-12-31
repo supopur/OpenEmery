@@ -29,6 +29,7 @@ namespace oe::render {
 struct GroundMaterial {
     std::string albedo;
     float period = 0;
+    float period_v = 0; // across; 0: as `period`
     float degrees = 0;
     float opacity = 1;
     bool conform = false;

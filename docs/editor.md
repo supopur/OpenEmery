@@ -409,6 +409,30 @@ The inspector reports length, maximum grade, steep sections and nearly coinciden
   Adjust the mast's orientation after placement if needed. The simulation uses the
   [traffic light naming convention](sim.md) and derives phases at load.
 
+## Materials
+
+Materials are `.oemat.toml` files (docs/formats/native-material.md), one of the asset browser's kinds.
+Their tiles are balls, drawn on a worker.
+
+- **Make:** "New material" (File menu, the browser's grid menu, or its button with the Materials
+  filter alone), "Variant" of a material, "Make material" on a picture (nothing is copied), or
+  "Import material..." / "Import folder..." for a zip, folder or pictures. The import card shows the
+  recognised maps, which can be changed, the name and the size, and writes `Materials/<name>/`.
+- **Edit:** double click opens a window with the ball, presets, and the groups Surface, Normal,
+  Height, Coat, Emission, Mapping and Type. A row's round socket is hollow without a map and filled
+  with one; it opens the picture picker ("Clear" removes it), and a picture can be dropped on the
+  row. Single values offer the channel of a packed picture. Ctrl/Cmd+S, undo and redo act on the
+  material while its window has the focus. The map and the shown model change on saving.
+- **Surfaces:** a detail polygon's "Material" is a picker of materials and of the pictures under
+  `Textures/`, as before; the paint brush has the same. With a material "Repeat" is "Scale", a
+  multiplier of the material's size, and there is no blend mode.
+- **Drag and drop** from the browser: onto a detail polygon or its "Material" field; onto a model, on
+  the map or shown alone, which writes `<model>.materials.toml` into the mod. That changes every
+  instance of the model. Each drop is one undo step. A picture can be dropped on polygons only.
+  Where polygons overlap, the one made last takes the drop.
+- The Materials filter lists all balls at once, without folders. A zip, folder or picture dropped onto the window from the system opens
+  the import card (the first one, if several). Materials cannot be renamed in the editor.
+
 ## Position markers
 
 On a map, choose **Add → Position marker** and click the terrain. Hold Shift to

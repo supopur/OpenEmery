@@ -148,6 +148,9 @@ SdlGpuRenderer::~SdlGpuRenderer() {
         for (auto* t : ui_images_) {
             SDL_ReleaseGPUTexture(device_, t);
         }
+        for (auto* t : dead_ui_images_) {
+            SDL_ReleaseGPUTexture(device_, t);
+        }
         for (auto& b : blocks_) {
             SDL_ReleaseGPUBuffer(device_, b.vertices);
             SDL_ReleaseGPUBuffer(device_, b.indices);

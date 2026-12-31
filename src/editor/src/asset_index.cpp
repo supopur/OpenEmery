@@ -273,6 +273,11 @@ AssetIndex list_assets(const std::vector<AssetRoot>& roots) {
             }
             const std::u8string relative8 = it->path().lexically_relative(root.folder).generic_u8string();
             const std::string relative(relative8.begin(), relative8.end());
+            // What baking made of a material is part of it.
+            if (it->is_directory(error) && vfs::fold_case(relative).ends_with(".oemat.baked")) {
+                it.disable_recursion_pending();
+                continue;
+            }
             // A native map is one asset: its folder's files (floor tiles and all) are not listed.
             std::error_code missing;
             if (it->is_directory(error) && vfs::fold_case(relative).starts_with("maps/") &&
@@ -319,7 +324,8 @@ void read_asset_references(AssetIndex& index, const std::vector<AssetRoot>& root
         for (std::size_t i = next++; i < assets.size() && !stop; i = next++) {
             const Asset& a = assets[i];
             const bool names_others = a.kind == model::AssetKind::Prototype ||
-                                      a.kind == model::AssetKind::Model || a.kind == model::AssetKind::Map;
+                                      a.kind == model::AssetKind::Model || a.kind == model::AssetKind::Map ||
+                                      a.kind == model::AssetKind::Material;
             if (names_others) {
                 const std::size_t old = cache ? cache->find(a.path) : 0;
                 if (cache && old < cache->size() && cache->assets()[old].size == a.size &&

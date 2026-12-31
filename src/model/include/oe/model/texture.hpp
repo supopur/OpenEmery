@@ -19,6 +19,8 @@ enum class PixelFormat : std::uint8_t {
     Bc1,   // block compression 1 (DXT1): 8 bytes per 4x4 block
     Bc2,   // block compression 2 (DXT3): 16 bytes per 4x4 block, explicit 4-bit alpha
     Bc3,   // block compression 3 (DXT5): 16 bytes per 4x4 block, interpolated alpha
+    Bc5,   // block compression 5: 16 bytes per 4x4 block, two channels (normal maps)
+    Bc7,   // block compression 7: 16 bytes per 4x4 block, colour and alpha at high quality
     R16,   // one unsigned 16-bit channel per pixel, little-endian (height data)
 };
 
@@ -31,6 +33,8 @@ inline std::size_t texture_level_size(PixelFormat format, std::uint32_t width, s
         return bw * bh * 8;
     case PixelFormat::Bc2:
     case PixelFormat::Bc3:
+    case PixelFormat::Bc5:
+    case PixelFormat::Bc7:
         return bw * bh * 16;
     case PixelFormat::Rgba8:
         return std::size_t{width} * height * 4;

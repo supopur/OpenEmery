@@ -481,6 +481,20 @@ The shared part is encoded once per tick however many clients there are; each fu
 adds its own part and a copy of the bytes. 5.5 KB a tick is 110 KB/s for each client, fine on a
 LAN; quantizing positions and headings is the first thing to do for slower links.
 
+### Editor materials (D-198), 2026-12-31
+
+Mac (Metal), 1280 × 720 offscreen, MSAA 4, m05 with a car park of cobbles that fills most of the picture, steady state, each a mean of
+several noisy runs (± 1 ms). A map without materials draws the same picture as before, byte for byte, in the same time.
+
+| | High | Low |
+|---|---|---|
+| Detail polygons with pictures | 8.4 to 9.9 ms | 6.1 ms |
+| Materials without height | 10.8 to 12.1 ms | |
+| Materials with relief | 12.1 to 12.2 ms | 10.4 ms |
+
+Most of the cost is that the ground is lit twice: once itself, then again for the material over it. A pass that skips the ground under an opaque
+material is not built. Two 2K materials: 37 MB of pictures, 8.4 MB baked.
+
 ### Hoses (D-189)
 
 2026-12-29, reference laptop, Release. `oe-sim hose-bench`: hoses of 104 points across 400 standing cars, `hose.pressure` and

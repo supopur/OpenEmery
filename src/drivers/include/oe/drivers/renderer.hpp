@@ -94,6 +94,7 @@ struct InputFrame {
     model::ControlState controls{}; // bound gameplay actions, after the window and debug UI
     // Typing and editing keys, with repeats, in order; only while Renderer::set_text_input is on.
     std::vector<model::TextInputEvent> typed{};
+    std::vector<std::string> dropped{}; // files and folders dropped onto the window from the system, UTF-8
 
     // A text field has the keyboard: no game key or hotkey sees anything.
     void claim_keyboard() {
@@ -238,12 +239,13 @@ class Renderer {
     // to the GPU as they are; images get mipmaps.
     virtual Result<std::uint32_t> create_texture(const model::Texture& texture, bool srgb = true) = 0;
     virtual Result<std::uint32_t> create_texture(const model::Image& image, bool srgb = true) = 0;
-    // A colour texture for meshes of the scene, with its mips: the GPU holds only the levels the
+    // A colour texture (srgb = false: a data map) for meshes of the scene, with its mips: the GPU holds only the levels the
     // screen needs, loaded as the camera comes closer (docs/presentation.md "Texture streaming"). The
     // renderer keeps `source` for that. Only for textures drawn through meshes of a DrawList.
-    virtual Result<std::uint32_t> create_streamed_texture(std::shared_ptr<render::TextureSource> source) {
+    virtual Result<std::uint32_t> create_streamed_texture(std::shared_ptr<render::TextureSource> source,
+                                                                bool srgb = true) {
         const auto all = source->fetch(true);
-        return all ? create_texture(*all) : Result<std::uint32_t>(make_error("texture cannot be read"));
+        return all ? create_texture(*all, srgb) : Result<std::uint32_t>(make_error("texture cannot be read"));
     }
 
     // Meshes. The materials are copied. A mesh with skinned_vertices is skinned on
@@ -284,7 +286,8 @@ class Renderer {
     virtual void release_scene() {}
 
     // Pictures for the user interface (RendererConfig::debug_ui): shown as they are, returned as
-    // an ImTextureID for ImGui::Image until destroyed.
+    // an ImTextureID for ImGui::Image until destroyed. Destroying one that this frame already shows
+    // is allowed: it is freed when the next interface frame begins.
     virtual Result<std::uint64_t> create_ui_image(const model::Image& image) = 0;
     virtual void destroy_ui_image(std::uint64_t image) = 0;
 

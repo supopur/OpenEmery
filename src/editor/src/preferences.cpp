@@ -51,7 +51,7 @@ constexpr TextKey kTexts[] = {{"game_dir", &Preferences::game_dir},
                               {"last_prototype", &Preferences::last_prototype},
                               {"asset_folder", &Preferences::asset_folder}};
 constexpr NumberKey kNumbers[] = {{"tool", &Preferences::tool, 3},
-                                  {"asset_kinds", &Preferences::asset_kinds, 31},
+                                  {"asset_kinds", &Preferences::asset_kinds, 63},
                                   {"asset_from", &Preferences::asset_from, 2}};
 constexpr RealKey kReals[] = {{"grid_m", &Preferences::grid_m},
                               {"angle_degrees", &Preferences::angle_degrees},

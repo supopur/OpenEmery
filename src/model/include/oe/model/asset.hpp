@@ -9,8 +9,8 @@
 
 namespace oe::model {
 
-enum class AssetKind : std::uint8_t { Prototype, Model, Texture, Sound, Map };
-inline constexpr std::size_t kAssetKinds = 5;
+enum class AssetKind : std::uint8_t { Prototype, Model, Texture, Sound, Map, Material };
+inline constexpr std::size_t kAssetKinds = 6;
 
 // What the menus of a mod show. Paths are game paths ("mod:UI/menu.jpg", "Maps/a.e4m").
 struct ModMenu {

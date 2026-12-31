@@ -341,6 +341,9 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
     const unsigned threads =
         opt.threads ? opt.threads : std::clamp(std::thread::hardware_concurrency(), 2u, 9u) - 1;
     oe::viewer::AssetLoader loader(vfs, threads);
+    if (const auto folder = oe::drivers::preferences_folder("materials")) {
+        loader.set_material_cache(to_path(*folder));
+    }
     oe::viewer::GpuAssets assets(gpu, loader);
 
     if (opt.check_prototypes) {

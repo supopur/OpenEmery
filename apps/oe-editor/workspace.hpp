@@ -2,6 +2,7 @@
 // What is open in the editor: the base game, the mod project over it, the asset database of both
 // and their thumbnails. Replaced as a whole when another mod is opened.
 
+#include "live_mount.hpp"
 #include "thumbnails.hpp"
 
 #include "oe/drivers/mod_session.hpp"
@@ -36,6 +37,8 @@ struct Workspace {
 
     std::unique_ptr<editor::Project> project;
     vfs::Vfs files;
+    // Files made while the editor runs, on top of `files` (which lists its folders once). Owned by `files`.
+    LiveMount* live = nullptr;
     std::vector<editor::AssetRoot> roots;
     std::unique_ptr<editor::AssetScan> scan;
     std::shared_ptr<const editor::AssetIndex> index; // null until the first listing

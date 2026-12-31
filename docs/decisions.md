@@ -3,6 +3,17 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-198 — 2026-12-31 — Editor materials: one Principled-like shader, three compressed textures, no node graph
+Modders make materials in the editor: an `.oemat.toml` with maps and sliders named as in Blender. All types (Standard, Car Paint, Glass,
+Foliage, Layered) are one shader with values, so that no mod brings slow shaders of its own. Pictures are converted once to at most three
+block-compressed textures of the size they can show, so a 16K picture on a small object costs what a small one does.
+Layers are mixed at conversion, not per pixel. Detail polygons still take plain pictures, and legacy looks do not change.
+New dependencies, all built in and only used by `src/codec`: **bc7enc_rdo** (MIT or public domain; BC5 and BC7 encoder), **bcdec** (MIT or
+public domain; decoder), **OpenEXRCore 3.3.9** (BSD-3) with **libdeflate** (MIT), because Poly Haven ships normal maps as DWAA-compressed EXR.
+Rejected: a node graph (each graph is a shader to compile and optimise); texture arrays (all maps would need one size and format; the two
+layouts already fit the 16 samplers); TinyEXR (cannot read DWAA); the C++ part of OpenEXR (brings Imath); KTX2 (our DDS reader and packs already hold BC5
+and BC7); MikkTSpace tangents in the vertices (24 to 32 bytes a vertex; the shader derives them from the screen, slightly less exact).
+
 ## D-197 — 2026-12-31 — A script engine of our own runs the legacy scripts, with CINT as the fallback
 When a script loads, `src/script/src/vm_compiler.cpp` turns its functions into compact typed instructions, and `vm.cpp` runs them. Names,
 types and overloads are worked out once, where CINT reads the text again on every call. It is ordinary C++ in our program, so it is the

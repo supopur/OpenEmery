@@ -33,12 +33,15 @@ oe_set_warnings(oe_codec)
 # codec/image: common image formats (DDS, PNG, JPEG, TGA, BMP), not specific to the original game.
 target_sources(oe_codec PRIVATE
   src/image/bc1.cpp
+  src/image/block.cpp
   src/image/dds.cpp
+  src/image/exr.cpp
   src/image/image.cpp
   src/image/png.cpp
   src/image/truetype.cpp
 )
-target_link_libraries(oe_codec PRIVATE oe::stb)
+# oe_bc: BC5 and BC7; oe_exr: OpenEXR (D-198).
+target_link_libraries(oe_codec PRIVATE oe::stb oe_bc oe_exr)
 
 # codec/audio: sound files (WAV, Ogg Vorbis through stb_vorbis), not specific to the original game.
 target_sources(oe_codec PRIVATE
@@ -65,6 +68,7 @@ target_sources(oe_codec PRIVATE
   src/native/mod_info.cpp
   src/native/compat.cpp
   src/native/look.cpp
+  src/native/material.cpp
   src/legacy/asset_refs.cpp
 )
 # The compatibility rules of data/engine, built in (oe/codec/native/compat.hpp): a server mounts

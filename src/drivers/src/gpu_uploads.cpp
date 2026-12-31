@@ -224,7 +224,7 @@ void SdlGpuRenderer::destroy_ui_image(std::uint64_t image) {
         return static_cast<std::uint64_t>(reinterpret_cast<std::uintptr_t>(t)) == image;
     });
     if (it != ui_images_.end()) {
-        SDL_ReleaseGPUTexture(device_, *it);
+        dead_ui_images_.push_back(*it); // widgets of this frame may show it still: debug_ui_begin() frees it
         ui_images_.erase(it);
     }
 }
@@ -279,7 +279,7 @@ Result<std::uint32_t> SdlGpuRenderer::create_mesh(const render::RenderMesh& give
     g.submeshes = mesh.submeshes;
     g.materials = mesh.materials;
     for (const render::Material& m : mesh.materials) {
-        material_maps_used_ |= m.maps.surface != render::kNoTexture || m.maps.response != render::kNoTexture;
+        material_maps_used_ |= m.maps.used();
     }
     g.center = {(mesh.bounds.min.x + mesh.bounds.max.x) * 0.5f, (mesh.bounds.min.y + mesh.bounds.max.y) * 0.5f,
                 (mesh.bounds.min.z + mesh.bounds.max.z) * 0.5f};
