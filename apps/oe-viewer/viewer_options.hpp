@@ -55,6 +55,7 @@ struct Options {
     model::PictureSource hud_vehicles = model::PictureSource::Unset, hud_people = model::PictureSource::Unset,
                          hud_services = model::PictureSource::Unset;
     bool debug_overlay = false;  // --debug-overlay: the original's frame rate and script log lines
+    float edge_scroll = 1;      // --edge-scroll: multiplier, zero disables
     float ui_scale = 1;          // --ui-scale: the HUD's size on top of its even scale
     std::string debug_panel;     // --debug-panel: a panel of it open from the start
     bool measure_lights = false; // --measure-lights

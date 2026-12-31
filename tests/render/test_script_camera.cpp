@@ -44,6 +44,33 @@ TEST_CASE("render script camera: a map starts looking at the terrain from its sa
     CHECK(camera == valid);
 }
 
+TEST_CASE("render map scrolling follows the heading and samples the ground ahead") {
+    // Looking east, the ground rises by one unit for every ten units travelled.
+    const model::Heightfield slope{2, 2, 10000, {-5000, -5000}, {-500, 500, -500, 500}};
+    Camera camera = player_camera();
+    camera.look_along(1.5707963f, 0.8f);
+    const Vec3 eye = camera.eye();
+    const float ground = (eye.x + 4500 * camera.forward().x) / 10;
+    const float height = eye.z - ground;
+    scroll_map_camera(camera, {0.1f, 0.2f}, slope);
+    CHECK(camera.pivot.x == doctest::Approx(height * 0.2f));
+    CHECK(camera.pivot.y == doctest::Approx(-height * 0.1f));
+}
+
+TEST_CASE("render map scrolling stops at the boundary and allows a view outside to return") {
+    const model::Heightfield ground{2, 2, 1000, {-500, -500}, {0, 0, 0, 0}};
+    Camera camera = player_camera();
+    camera.look_along(0, 0);
+    scroll_map_camera(camera, {5, -5}, ground);
+    CHECK(camera.pivot.x == 500);
+    CHECK(camera.pivot.y == -500);
+    camera.pivot.x = 900;
+    scroll_map_camera(camera, {1, 0}, ground);
+    CHECK(camera.pivot.x == 900);
+    scroll_map_camera(camera, {-1, 0}, ground);
+    CHECK(camera.pivot.x == doctest::Approx(700));
+}
+
 TEST_CASE("render script camera: a short opening move finished before the first frame") {
     ScriptCameraDriver driver;
     Camera camera = player_camera();

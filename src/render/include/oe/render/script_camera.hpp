@@ -21,6 +21,10 @@ void set_camera_pose(Camera& camera, Vec3 eye, Vec3 forward,
 // Leave the fallback view intact if the saved camera does not look down onto the map.
 void set_map_camera(Camera& camera, const model::MapCameraView& start, const model::Heightfield& terrain);
 
+// Slide the pivot horizontally, relative to the heading. Travel is measured in fractions
+// of camera height above the terrain. The caller follows the ground after all input.
+void scroll_map_camera(Camera& camera, Vec2 travel, const model::Heightfield& terrain);
+
 // The camera's view direction, length 1.
 Vec3 camera_direction(const Camera& camera);
 

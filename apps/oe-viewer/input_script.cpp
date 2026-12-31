@@ -68,6 +68,7 @@ bool InputScript::load(const std::string& path, std::string& error) {
 std::vector<InputScript::Action> InputScript::apply(drivers::InputFrame& in, double t, float width,
                                                     float height) {
     std::vector<Action> out;
+    in.pointer_active = x_ >= 0;
     if (x_ >= 0) {
         in.mouse_x = x_;
         in.mouse_y = y_;
@@ -107,6 +108,7 @@ std::vector<InputScript::Action> InputScript::apply(drivers::InputFrame& in, dou
             s.verb == "double") {
             in.mouse_dx = s.x * width - (x_ >= 0 ? x_ : s.x * width);
             in.mouse_dy = s.y * height - (y_ >= 0 ? y_ : s.y * height);
+            in.pointer_active = true;
             x_ = in.mouse_x = s.x * width;
             y_ = in.mouse_y = s.y * height;
             if (s.verb == "right") {

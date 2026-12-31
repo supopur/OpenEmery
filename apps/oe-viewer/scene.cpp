@@ -611,7 +611,7 @@ void Scene::focus_ground(float x, float y) {
     }
 }
 
-void Scene::control(const drivers::InputFrame& in, float dt, bool simulating) {
+void Scene::control(const drivers::InputFrame& in, float dt, bool simulating, Vec2 edge) {
     const Vec3 previous = camera.pivot;
     using drivers::Key;
     // The viewer is a game view: upright, short of straight down and up, panning over the ground.
@@ -638,6 +638,10 @@ void Scene::control(const drivers::InputFrame& in, float dt, bool simulating) {
         const float vertical = static_cast<float>(held(C::Up) - held(C::Down));
         const bool rotate = held(C::ToggleRotate);
         if (!rotate) camera.slide(horizontal * speed, vertical * speed);
+        // A key already moving this axis takes precedence over the pointer.
+        if (horizontal != 0) edge.x = 0;
+        if (vertical != 0) edge.y = 0;
+        if (terrain && edge != Vec2{}) render::scroll_map_camera(camera, edge, *terrain);
         const float tilt = static_cast<float>(held(C::TiltCamDown) - held(C::TiltCamUp)) +
                            (rotate ? vertical : 0);
         if (tilt != 0 || (rotate && horizontal != 0))

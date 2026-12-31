@@ -1280,6 +1280,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             }
         }
     };
+    drivers::EdgeScroll edge_scroll;
     for (;;) {
         if (auto changing = sim_view.take_map_change()) {
             sequence.server = std::move(changing);
@@ -1313,6 +1314,8 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
         report_mod_shaders();
         oe::drivers::InputFrame in;
         gpu.poll_input(in);
+        std::uint32_t w = opt.width, h = opt.height;
+        if (!opt.offscreen) gpu.drawable_size(w, h);
         std::erase_if(opt.board, [&](const auto& b) { return sim_view.board_by_name(b.first, b.second); });
         if (select_pending && sim_view.select_by_name(opt.select)) {
             select_pending = false;
@@ -1321,14 +1324,10 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             if (!script_start) {
                 script_start = Clock::now();
             }
-            std::uint32_t sw = opt.width, sh = opt.height;
-            if (!opt.offscreen) {
-                gpu.drawable_size(sw, sh);
-            }
             const double t = sequence.input_elapsed +
                              std::chrono::duration<double>(Clock::now() - *script_start).count();
             bool quit = false;
-            for (const auto& a : script.apply(in, t, static_cast<float>(sw), static_cast<float>(sh))) {
+            for (const auto& a : script.apply(in, t, static_cast<float>(w), static_cast<float>(h))) {
                 using Kind = oe::viewer::InputScript::Action::Kind;
                 if (a.kind == Kind::Quit) {
                     quit = true;
@@ -1440,24 +1439,22 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
         const double frame_time = std::chrono::duration<double, std::milli>(now - last).count();
         const float dt = std::min(0.1f, static_cast<float>(frame_time / 1000));
         last = now;
+        if (!sim_view.running() || !load_reported || scene.camera_pan_locked || opt.edge_scroll == 0)
+            in.pointer_active = false;
         if (hud.loaded() && !game_hud) {
             gpu.show_cursor(true);
         }
         if (hud.loaded() && game_hud) {
             // The interface first: what it takes of the mouse does not reach the world.
-            std::uint32_t hw = opt.width, hh = opt.height;
-            if (!opt.offscreen) {
-                gpu.drawable_size(hw, hh);
-            }
             hud.set_frame_stats(frame_time, gpu.stats().triangles); // the last frame's, for --debug-overlay
             const double seconds = std::chrono::duration<double>(now - start_time).count();
-            in = hud.frame(in, sim_view, scene, hw, hh, seconds);
+            in = hud.frame(in, sim_view, scene, w, h, seconds);
             if (exit_open) {
                 using Exit = oe::viewer::HudView::Exit;
                 auto action = Exit::Open;
                 if (own_menu) {
                     using Choice = oe::viewer::GameMenu::Choice;
-                    const Choice choice = own_menu->frame(menu_input, hw, hh);
+                    const Choice choice = own_menu->frame(menu_input, w, h);
                     menu_picture = choice == Choice::None && own_menu->wants_picture();
                     if (choice == Choice::None && !menu_picture) { // else its textures may go before this frame is drawn
                         hud.draw_over(own_menu->list());
@@ -1468,7 +1465,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
                              : choice == Choice::Desktop ? Exit::Desktop
                                                          : Exit::Open;
                 } else {
-                    action = hud.exit_panel(menu_input, static_cast<float>(hw), static_cast<float>(hh),
+                    action = hud.exit_panel(menu_input, static_cast<float>(w), static_cast<float>(h),
                                             seconds);
                 }
                 sim_view.set_pointer_over_world(false);
@@ -1536,7 +1533,8 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
                 scene.next_clip(-1);
                 time_ms = 0;
             }
-            scene.control(in, dt, sim_view.running());
+            const Vec2 edge = edge_scroll.step(in, w, h, dt, opt.edge_scroll);
+            scene.control(in, dt, sim_view.running(), edge);
             scene.control_sun(in, dt);
             // The keys O (shadows) and H (water) change the scene: the settings follow them.
             graphics.shadows.sun = scene.shadows.quality();
@@ -1546,8 +1544,6 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             report_load();
         }
         scene.advance_sun(dt);
-        std::uint32_t w = opt.width, h = opt.height;
-        if (!opt.offscreen) gpu.drawable_size(w, h);
         const float aspect = static_cast<float>(std::max(w, 1u)) / static_cast<float>(std::max(h, 1u));
         if (audio) {
             if (const auto* game = sim_view.game()) {

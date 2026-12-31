@@ -1642,6 +1642,25 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
     if (over_panel) {
         leave_mouse();
     }
+    // The direction arrow follows the pointer immediately, even while the view is slowing down.
+    const ui::UiImage* arrow = nullptr;
+    const bool allow_scroll = shortcuts && !text_focused_ && !nav.cursor_hidden;
+    if (allow_scroll && !input.left_button) {
+        const auto dir = drivers::EdgeScroll::direction(input, width, height);
+        if (dir && *dir != Vec2{}) {
+            static const std::string paths[3][3] = {
+                {"mod:UI/Game/Icons/Cursor/cursor_direction_northwest01.dds",
+                 "mod:UI/Game/Icons/Cursor/cursor_direction_north01.dds",
+                 "mod:UI/Game/Icons/Cursor/cursor_direction_northeast01.dds"},
+                {"mod:UI/Game/Icons/Cursor/cursor_direction_west01.dds", "",
+                 "mod:UI/Game/Icons/Cursor/cursor_direction_east01.dds"},
+                {"mod:UI/Game/Icons/Cursor/cursor_direction_southwest01.dds",
+                 "mod:UI/Game/Icons/Cursor/cursor_direction_south01.dds",
+                 "mod:UI/Game/Icons/Cursor/cursor_direction_southeast01.dds"}};
+            arrow = resources_->image(paths[1 - static_cast<int>(dir->y)][1 + static_cast<int>(dir->x)]);
+            if (arrow) data.cursor.clear();
+        }
+    }
     ui::HudEvents ev = hud_->update(in, data, static_cast<float>(width), static_cast<float>(height));
     if (bar_) {
         take_page_clicks(sim, in.ctrl, ev);
@@ -1741,7 +1760,7 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
                           open_service() == model::Service::Technical});
     // The command's cursor replaces the system's over the world.
     if (renderer_) {
-        renderer_->show_cursor(!nav.cursor_hidden &&
+        renderer_->show_cursor(!nav.cursor_hidden && !arrow &&
                                (data.cursor.empty() || hud_->captures_mouse() || over_panel || over_supervisor));
     }
     const bool captured = hud_->captures_mouse() || over_panel || over_supervisor;
@@ -1765,6 +1784,10 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
     // The world gets the mouse only where the HUD is not.
     drivers::InputFrame world = input;
     if (!shortcuts) world.controls = {};
+    // Allow scrolling across the bottom bar, but never while dragging a HUD control.
+    if (!allow_scroll || ev.call_to_target ||
+        (captured && (input.left_button || input.middle_button || input.right_button)))
+        world.pointer_active = false;
     if (captured || ev.call_to_target) {
         world.left_clicked = world.right_clicked = world.left_double_clicked = world.right_double_clicked = false;
         world.left_pressed = world.right_pressed = false;
@@ -1778,6 +1801,13 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
         world.mouse_y = screen_height / 2;
     }
     letterbox();
+    if (arrow) {
+        const float dx = static_cast<float>(arrow->width) * hud_->scale();
+        const float dy = static_cast<float>(arrow->height) * hud_->scale();
+        const float x = std::clamp(input.mouse_x - dx / 2, 0.f, std::max(0.f, w - dx));
+        const float y = std::clamp(input.mouse_y - dy / 2, 0.f, std::max(0.f, screen_height - dy));
+        list_.quad({x, y, x + dx, y + dy}, {0, 0, 1, 1}, arrow->texture, 0xffffffffu, screen_rect);
+    }
     return world;
 }
 

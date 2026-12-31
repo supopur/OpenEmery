@@ -76,6 +76,7 @@ struct InputFrame {
     float pinch = 1;                  // a touchpad's pinch: how much apart the fingers got
     bool left_button = false, right_button = false, middle_button = false;
     float mouse_x = 0, mouse_y = 0; // cursor in drawable pixels from the top left
+    bool pointer_active = false; // focused window with an absolute pointer, never a cleared frame
     // A button went down and up again within click_slop (a click, not a drag).
     float click_slop = kClickSlop; // kClickSlop in drawable pixels
     bool left_clicked = false, right_clicked = false;
@@ -109,6 +110,18 @@ struct InputFrame {
 
     bool debug_ui_mouse = false;    // ImGui wants the mouse this frame
     bool debug_ui_keyboard = false; // ImGui wants the keyboard this frame
+};
+
+// Per view. The two axes ease independently, so a corner scrolls along both.
+class EdgeScroll {
+  public:
+    // Immediate direction for the cursor. An inactive pointer cancels any remaining motion.
+    static std::optional<Vec2> direction(const InputFrame& input, std::uint32_t width, std::uint32_t height);
+    // Right and forward travel in fractions of the view height above ground.
+    Vec2 step(const InputFrame& input, std::uint32_t width, std::uint32_t height, float dt, float speed);
+
+  private:
+    Vec2 velocity_{};
 };
 
 // Shared across successive renderers on the main thread. The window outlives scene

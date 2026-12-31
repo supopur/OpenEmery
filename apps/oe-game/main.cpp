@@ -278,7 +278,8 @@ void Game::play(std::string target, std::vector<std::string> extra) {
         return;
     }
     loading_map = target;
-    launch = {"--graphics", "saved", "--ui-scale", std::to_string(prefs.scale), "--sim"};
+    launch = {"--graphics", "saved", "--ui-scale", std::to_string(prefs.scale),
+              "--edge-scroll", kEdgeScroll[prefs.edge_scroll], "--sim"};
     if (!prefs.original_fire)
         launch.push_back("--realistic-fire");
     if (!prefs.unstuck_vehicles)

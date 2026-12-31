@@ -181,6 +181,7 @@ R"(  --lan-host               host a four-player LAN game (implies --sim)
   --squad                  with --sim: a test squad near the camera (fire engine, ambulance,
                            rescue helicopter, two firefighters, two paramedics)
   --no-hud                 with --sim: without the game's interface
+  --edge-scroll <speed>    with --sim: off, slow, medium (default) or fast
   --map-view <view>        start: the map's own first view without --sim; top: all of it from above
   --ui-scale <x>           with --sim: the interface's size, 0.5 to 2 (1: the panels as high,
                            relative to the window, as the original's; they keep their shape and
@@ -819,6 +820,16 @@ std::optional<int> parse_options(std::span<const std::string> argv, Options& opt
             opt.lan.unstuck_vehicles = false;
         } else if (a == "--no-full-response") {
             opt.lan.blue_lights_full_response = false;
+        } else if (a == "--edge-scroll") {
+            const auto speed = vfs::fold_case(next());
+            if (speed == "off") opt.edge_scroll = 0;
+            else if (speed == "slow") opt.edge_scroll = 0.5f;
+            else if (speed == "medium") opt.edge_scroll = 1;
+            else if (speed == "fast") opt.edge_scroll = 2;
+            else {
+                std::fprintf(stderr, "--edge-scroll needs off, slow, medium or fast\n");
+                return 2;
+            }
         } else if (a == "--dynamic-walk") {
             opt.lan.squad_always_run = false;
         } else if (a == "--traffic") {

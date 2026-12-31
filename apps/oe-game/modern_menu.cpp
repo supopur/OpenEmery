@@ -972,6 +972,7 @@ void ModernMenu::settings() {
         }
         rows.toggle("vsync", "Vertical sync", p.vsync);
         rows.toggle("hud", "Game interface", p.hud);
+        rows.choice("edge_scroll", "Edge scrolling", kEdgeScroll, p.edge_scroll, kEdgeScrollHelp);
         rows.slider("scale", "Interface scale", p.scale, 0.5f, 2.0f, "%.2f", 0.05f);
         constexpr const char* kFire[] = {"Original", "Realistic"};
         int fire = p.original_fire ? 0 : 1;

@@ -126,10 +126,15 @@ below are relative to OpenEmery's preferences folder.
 
 | Page | Controls |
 |---|---|
-| Game | Fullscreen, window size, vertical sync, game interface visibility and scale, civilian traffic, player name and the [in-game interface](#in-game-interface) |
+| Game | Fullscreen, window size, vertical sync, game interface visibility and scale, edge scrolling, civilian traffic, player name and the [in-game interface](#in-game-interface) |
 | Graphics | Quality presets and individual renderer settings, shared with the F12 Graphics panel through `graphics/graphics.toml` |
 | Sound | Enable audio, master volume, effects, ambience, music, voice, interface and Doppler scale |
 | Mods | Settings declared by the active mod through [OEConfig](sim.md#mod-settings), loaded by the server at game start |
+
+**Game → Edge scrolling** controls how fast the camera pans when you hold the pointer
+at a screen edge. Choose Slow, Medium (the default), Fast or Off. Corners move the view
+diagonally. Hold **Shift** to scroll four times faster. The setting is local to each
+player and leaves keyboard and drag controls unchanged.
 
 Under **Graphics → Appearance**, choose [Photographic](presentation.md#photographic-shading)
 for enhanced shading on any map or Classic for the original lighting.

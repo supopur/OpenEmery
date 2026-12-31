@@ -71,6 +71,7 @@ std::vector<bool> children_left_off(const Prototype& p, model::MapObjectKind kin
 class Scene {
   public:
     render::Camera camera;
+    bool camera_pan_locked = false; // script controls the view
     render::FrameParams lighting;
     float zoom_min = 1, zoom_max = 1e6f;
     // What ray tracing knows of each mesh handle it should see.
@@ -204,7 +205,7 @@ class Scene {
     void update(drivers::Renderer& renderer, double time_ms);
     // Camera control from input.
     void focus_ground(float x, float y);
-    void control(const drivers::InputFrame& input, float dt, bool simulating);
+    void control(const drivers::InputFrame& input, float dt, bool simulating, Vec2 edge);
     // Sun and shadow keys: J L azimuth, I K elevation, T time of day, O quality, V debug view;
     // H water quality, B decals on / off.
     void control_sun(const drivers::InputFrame& input, float dt);

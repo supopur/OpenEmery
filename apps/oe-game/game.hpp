@@ -40,7 +40,12 @@ struct Mod {
     bool packed = false; // a .oemod file
 };
 
+inline constexpr const char* kEdgeScroll[] = {"Off", "Slow", "Medium", "Fast"};
+inline constexpr const char* kEdgeScrollHelp =
+    "Move the pointer to a screen edge to pan the camera. Hold Shift to scroll four times faster.";
+
 struct Preferences {
+    int edge_scroll = 2; // Medium
     bool original_fire = true;
     bool unstuck_vehicles = true;
     bool send_script_errors = false; // without asking each time

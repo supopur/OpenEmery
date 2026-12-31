@@ -193,6 +193,7 @@ void MenuLogic::reset_page() {
         p.people_pictures = fresh.people_pictures;
         p.service_pictures = fresh.service_pictures;
         p.scale = fresh.scale;
+        p.edge_scroll = fresh.edge_scroll;
         p.original_fire = fresh.original_fire;
         p.traffic = fresh.traffic;
         p.unstuck_vehicles = fresh.unstuck_vehicles;

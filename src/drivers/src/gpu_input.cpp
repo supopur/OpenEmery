@@ -168,6 +168,8 @@ void SdlGpuRenderer::poll_input(InputFrame& input) {
     const float density = window_ ? SDL_GetWindowPixelDensity(window_) : 1.0f;
     input.mouse_x = mx * (density > 0 ? density : 1.0f);
     input.mouse_y = my * (density > 0 ? density : 1.0f);
+    input.pointer_active = window_ && SDL_GetMouseFocus() == window_ && SDL_GetKeyboardFocus() == window_ &&
+                           !SDL_GetWindowRelativeMouseMode(window_);
     input.click_slop = kClickSlop * (density > 0 ? density : 1.0f);
     input.left_button = (buttons & SDL_BUTTON_LMASK) != 0;
     input.right_button = (buttons & SDL_BUTTON_RMASK) != 0;

@@ -82,10 +82,12 @@ void preferences(codec::native::Table& table, Preferences& p, bool load) {
     if (load) {
         p.width = static_cast<int>(std::clamp<std::int64_t>(table.get_int("width", 1280), 800, 7680));
         p.height = static_cast<int>(std::clamp<std::int64_t>(table.get_int("height", 720), 600, 4320));
+        p.edge_scroll = static_cast<int>(std::clamp<std::int64_t>(table.get_int("edge_scroll", 2), 0, 3));
         p.player = table.get_string("player", "Player");
     } else {
         table.set("width", p.width);
         table.set("height", p.height);
+        table.set("edge_scroll", p.edge_scroll);
         table.set("player", p.player);
     }
 }
@@ -345,6 +347,9 @@ void Menu::settings() {
         if (option_stepper("new_interface", "In-game interface", p.new_interface ? "New" : "Legacy") != 0)
             p.new_interface = !p.new_interface;
         option_slider("hud_scale", "Interface Scale", p.scale, 0.5f, 2.0f, "%.2fx");
+        if (const int step = option_stepper("edge_scroll", "Edge Scrolling", kEdgeScroll[p.edge_scroll],
+                                            true, kEdgeScrollHelp))
+            p.edge_scroll = (p.edge_scroll + step + 4) % 4;
         if (option_stepper("fire_rules", "Fire Simulation", p.original_fire ? "Original" : "Realistic",
                            true, "The host chooses fire rules and effects for everyone in multiplayer.") != 0)
             p.original_fire = !p.original_fire;

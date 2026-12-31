@@ -289,6 +289,9 @@ See [fire modes](fire.md#fire-simulation-setting).
 
 **Controls.** Right drag or WASD pans, the wheel zooms and Q and E turn. Left drag orbits
 outside simulation. With `--sim`, middle drag orbits and left drag selects a group.
+Hold the pointer in the outer two pixels of the game view to scroll. Corners pan
+diagonally and Shift multiplies the speed by four. Use `--edge-scroll off|slow|medium|fast`
+to change the default of Medium.
 On a touchpad two fingers zoom, and with **Option** (Alt) held they tilt (up: towards the sky) and turn the
 camera; Alt + mouse wheel tilts too.
 Ctrl or Cmd adds a dragged group or toggles one clicked unit. Shift + click selects visible

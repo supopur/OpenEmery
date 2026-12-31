@@ -538,7 +538,17 @@ The omitted bindings stay unassigned.
 
 - The [default controls](#default-controls) list the camera bindings. The base file does
   not list WASD or Q, E, R and F.
-- Edge scrolling on by default; adjustable and switchable in the settings.
+- Edge scrolling is on by default. The outer two pixels of each edge request movement
+  along the camera's heading or sideways. Both axes run at full speed in a corner.
+  The direction cursor tracks the pointer immediately. The velocity on each axis closes
+  half the gap to its target every 0.1 seconds, including when leaving an edge.
+- At Medium, each axis covers 30% of the camera's height above the ground per second
+  at steady speed. Slow halves this and Fast doubles it. Shift multiplies travel by
+  four. The ground reference is sampled 4,500 world units along the viewing direction.
+- OpenEmery uses its terrain heightfield for that sample, falling back to the pivot
+  height outside the map. Its free camera can look level, so the height used for
+  scrolling has a minimum of 20% of the eye-to-pivot distance. Edge motion stops at
+  the terrain bounds. The [Game settings](../game.md#settings) also offer Off.
 - Zoom: yes.
 - Rotation: the original's limits are restrictive. OpenEmery allows free rotation,
   limited only so the camera never looks into the sky or under the map.

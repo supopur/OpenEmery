@@ -68,6 +68,26 @@ void set_map_camera(Camera& camera, const model::MapCameraView& start, const mod
     if (saved.distance > 1 && terrain_height(terrain, saved.pivot.x, saved.pivot.y)) camera = saved;
 }
 
+void scroll_map_camera(Camera& camera, Vec2 travel, const model::Heightfield& terrain) {
+    // Sample the floor ahead of the eye. Off the map, use the ground at the pivot.
+    const Vec3 eye = camera.eye();
+    const Vec3 ahead = eye + camera.forward() * 4500.0f;
+    const float ground = terrain_height(terrain, ahead.x, ahead.y).value_or(camera.pivot.z);
+    // OpenEmery permits a level view. Keep it possible to pan there too.
+    const float altitude = std::max(camera.distance * 0.2f, eye.z - ground);
+    const Vec3 from = camera.pivot;
+    camera.slide(travel.x * altitude, travel.y * altitude);
+
+    // Keep a parked pointer from losing the map. A scripted view outside can pan back in.
+    if (terrain.width < 2 || terrain.height < 2 || terrain.spacing <= 0) return;
+    const auto limit = [&](float value, float start, float origin, std::uint32_t count) {
+        const float end = origin + static_cast<float>(count - 1) * terrain.spacing;
+        return std::clamp(value, std::min(start, origin), std::max(start, end));
+    };
+    camera.pivot.x = limit(camera.pivot.x, from.x, terrain.origin.x, terrain.width);
+    camera.pivot.y = limit(camera.pivot.y, from.y, terrain.origin.y, terrain.height);
+}
+
 void ScriptCameraDriver::place(const Camera& camera) {
     held_ = camera;
     shake_offset_ = {};
