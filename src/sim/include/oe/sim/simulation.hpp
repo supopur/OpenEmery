@@ -969,6 +969,8 @@ class Simulation {
     // over the walk grid for a person; -1 if it cannot get there or cannot move. Answers
     // are remembered until the next tick.
     float driving_distance(ObjectId unit, Vec3 to);
+    // Speed for an ordinary move in world units/s, including gait and load even at rest.
+    float movement_speed(ObjectId unit) const;
     // driving_distance at the unit's top speed, in seconds; -1 as above.
     float driving_time(ObjectId unit, Vec3 to);
     // The points of the route a move order would plan from where the vehicle is to `to`

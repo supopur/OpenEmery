@@ -1,4 +1,5 @@
 #include "oe/sim/simulation.hpp"
+#include "simulation_animation.hpp"
 #include "simulation_names.hpp"
 #include "simulation_placement.hpp"
 #include "oe/sim/vec.hpp"
@@ -180,6 +181,10 @@ void Simulation::set_in_pathfinder(ObjectId object, bool in) {
     if (slot != World::kNoSlot &&
         (world_.kind(slot) == ObjectKind::Vehicle || world_.kind(slot) == ObjectKind::Person)) {
         return; // Only the standing snapshot contains movers. It filters hidden ones.
+    }
+    if (in && detail::open_pose(world_.anim_state(object).animation) &&
+        detail::gate_panel(world_, setup_, object)) {
+        in = false; // showing a raised gate must not restore the closed panel
     }
     wait_for_routes();
     aerial_obstacles_.set_enabled(object, in);

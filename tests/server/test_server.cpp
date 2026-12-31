@@ -6,6 +6,7 @@
 #include "oe/net/client.hpp"
 #include "oe/server/mod_config.hpp"
 #include "oe/server/server.hpp"
+#include "oe/sim/vec.hpp"
 
 #include <doctest/doctest.h>
 
@@ -1064,21 +1065,27 @@ std::filesystem::path montana_dir() {
     return {};
 }
 
-void montana_click(vfs::Vfs& files, server::GameServer& game, Player& host,
-                   std::string_view dialog, std::string_view button) {
-    CAPTURE(button);
+const model::Widget& dialog_widget(const Player& host, std::string_view dialog) {
+    CAPTURE(dialog);
     REQUIRE(host.state().script_ui);
     const auto& widgets = host.state().script_ui->widgets;
     const auto panel = std::ranges::find_if(widgets, [&](const model::Widget& w) {
         return w.kind == model::WidgetKind::Dialog && w.icon.ends_with(dialog);
     });
     REQUIRE(panel != widgets.end());
+    return *panel;
+}
+
+void dialog_click(vfs::Vfs& files, server::GameServer& game, Player& host,
+                  std::string_view dialog, std::string_view button) {
+    CAPTURE(button);
+    const auto& panel = dialog_widget(host, dialog);
     const auto read = [&](std::string_view path) -> std::optional<Bytes> {
         auto bytes = files.read(path);
         if (!bytes) return {};
         return std::move(*bytes);
     };
-    const auto layout = codec::load_dialog(panel->icon, read);
+    const auto layout = codec::load_dialog(panel.icon, read);
     REQUIRE(layout);
     int node = -1;
     const auto find = [&](auto& visit, const model::UiElement& e) -> bool {
@@ -1089,7 +1096,7 @@ void montana_click(vfs::Vfs& files, server::GameServer& game, Player& host,
         return false;
     };
     REQUIRE(find(find, layout->dialog.root));
-    host.client->command(sim::cmd::UiInput{panel->id, model::UiInputKind::Click, node});
+    host.client->command(sim::cmd::UiInput{panel.id, model::UiInputKind::Click, node});
     step(game, {&host}, 2);
 }
 
@@ -1099,7 +1106,7 @@ void montana_incident(vfs::Vfs& files, server::GameServer& game, Player& host, i
     host.client->send(net::Order{{police}, "DebugScript", {}, true, 0});
     step(game, {&host}, 2);
     const auto click = [&](std::string_view button) {
-        montana_click(files, game, host, "DebugMenu.xml", button);
+        dialog_click(files, game, host, "DebugMenu.xml", button);
     };
     for (int i = 0; i < type; ++i) click("btnDebugCallTypeUp");
     for (int i = 0; i < difficulty; ++i) click("btnDebugCallDifficultyUp");
@@ -1107,6 +1114,93 @@ void montana_incident(vfs::Vfs& files, server::GameServer& game, Player& host, i
     click("btnOkDebug");
 }
 } // namespace
+
+TEST_CASE("server: Stuttgart incident buttons dispatch the Wache 2 group to the scene" *
+          doctest::skip(!std::getenv("OE_GAME_DIR") || !std::getenv("OE_STUTTGART_DIR"))) {
+    vfs::Vfs files;
+    std::vector<std::string> errors;
+    auto game = mod_server(files, std::getenv("OE_STUTTGART_DIR"), "Maps/stuttgart.e4m", false, &errors, 42);
+    Player host(*game, "host", true);
+    step(*game, {&host});
+    auto& s = game->simulation();
+    const auto& world = s.world();
+    const auto dispo = world.find_by_name("dispo");
+    REQUIRE(dispo);
+    // The first call arrives after 10 to 14 simulation seconds.
+    for (int i = 0; i < 600 && s.time() < 16; ++i) s.tick();
+    step(*game, {&host}, 2);
+    const auto hidden = [&](std::string_view dialog, std::string_view id) {
+        return std::ranges::any_of(dialog_widget(host, dialog).items, [&](const auto& item) {
+            return item.text == id && (item.user & model::kDialogHidden);
+        });
+    };
+    const auto click = [&](std::string_view dialog, std::string_view button) {
+        dialog_click(files, *game, host, dialog, button);
+    };
+    REQUIRE_FALSE(hidden("GuiCMD.xml", "list0"));
+    const auto before = host.state().camera_jump;
+    click("GuiCMD.xml", "b_camfly0");
+    CHECK(host.state().camera_jump == before + 1);
+    click("GuiCMD.xml", "bmeldung0");
+    REQUIRE(selected(host, dispo));
+    REQUIRE(hidden("GuiAlarm.xml", "alarm_fw"));
+
+    // Right-clicking the ground runs the dispatcher's default command.
+    net::Click target;
+    target.position = {250, 300, 0};
+    host.client->send(net::Order{host.state().selected, "", target});
+    step(*game, {&host}, 2);
+    const auto marker = world.find_by_name("target");
+    REQUIRE(marker);
+    CHECK(world.position(world.slot(marker)).x == target.position.x);
+    CHECK(world.position(world.slot(marker)).y == target.position.y);
+    for (int i = 0; i < 30; ++i) s.tick();
+    step(*game, {&host}, 2);
+    REQUIRE_FALSE(hidden("GuiAlarm.xml", "alarm_fw"));
+    click("GuiAlarm.xml", "lz2");
+    click("GuiAlarm.xml", "setalarm");
+    step(*game, {&host}, 4);
+    CHECK(hidden("GuiAlarm.xml", "alarm_fw"));
+    // The mission tags each vehicle with the selected incident's target ID.
+    const auto incident = world.user_data(world.slot(marker));
+    REQUIRE(incident > 0);
+    std::vector<sim::ObjectId> units;
+    for (const char* name : {"2101", "2331", "2441", "2442"}) {
+        const auto unit = world.find_by_name(name);
+        REQUIRE(unit);
+        CHECK(world.user_data(world.slot(unit)) == incident);
+        units.push_back(unit);
+    }
+
+    // Let the crew board and the convoy drive. This click is inside a blocked
+    // area, so the units have to stop around it, each in a different place.
+    std::vector<float> response_speed(units.size());
+    for (int tick = 0; tick < static_cast<int>(100 / s.dt()); ++tick) {
+        s.tick();
+        bool done = true;
+        for (std::size_t i = 0; i < units.size(); ++i) {
+            const auto* mover = world.mover(units[i]);
+            REQUIRE(mover);
+            if (!mover->actions.empty()) {
+                const auto& action = mover->actions.front();
+                if (action.type == sim::Action::Type::Move && sim::distance_xy(action.target, target.position) < 1)
+                    response_speed[i] = mover->params.max_speed;
+                done = false;
+            }
+            // Empty queues are normal while the crew walks to the station.
+            if (response_speed[i] == 0) done = false;
+        }
+        if (done) break;
+    }
+    for (std::size_t i = 0; i < units.size(); ++i) {
+        const auto slot = world.slot(units[i]);
+        CAPTURE(world.name(slot));
+        CHECK(response_speed[i] == doctest::Approx(i == 0 ? 700.f : 650.f));
+        CHECK(world.mover(units[i])->actions.empty());
+        CHECK(sim::distance_xy(world.position(slot), target.position) < 1500);
+    }
+    CHECK(errors.empty());
+}
 
 TEST_CASE("server: Montana stages police incidents through its mission and debug menu" *
           doctest::skip(montana_dir().empty())) {
@@ -1187,7 +1281,7 @@ TEST_CASE("server: Montana dispatches an engineer and clears the electric box ca
     // Mission initialization runs before the first navigator report.
     step(*game, {&host}, 6);
     const auto click = [&](std::string_view dialog, std::string_view button) {
-        montana_click(files, *game, host, dialog, button);
+        dialog_click(files, *game, host, dialog, button);
     };
     const auto dispatch = [&](const char* button, const char* name) {
         CAPTURE(name);

@@ -865,3 +865,29 @@ TEST_CASE("simulation: squad_always_run and unit speed scaling") {
     CHECK(snap.find(sq)->speed == doctest::Approx(always_run ? 150.0f : 75.0f));
     CHECK(((snap.find(sq)->pose.bits & kPoseRunning) != 0) == always_run);
 }
+
+TEST_CASE("simulation: a person's explicit speed sets the run pace and zero stops travel") {
+    SimSetup setup;
+    SUBCASE("running") { setup.behaviour.squad_always_run = true; }
+    SUBCASE("walking") { setup.behaviour.squad_always_run = false; }
+    const float expected = setup.behaviour.squad_always_run ? 140.5f : 70.25f;
+    Simulation sim(setup);
+    const ObjectId id = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "crew", {}, 0, PlayerId{1}});
+    sim.execute(cmd::SetMaxSpeed{id, 140.5f});
+    CHECK(sim.movement_speed(id) == doctest::Approx(expected));
+    sim.execute(cmd::MoveTo{id, {1000, 0, 0}});
+    for (int i = 0; i < 20; ++i) sim.tick();
+    const auto at = position_of(sim, id);
+    for (int i = 0; i < 20; ++i) sim.tick();
+    CHECK(distance_xy(at, position_of(sim, id)) == doctest::Approx(expected));
+
+    sim.execute(cmd::SetMaxSpeed{id, 0});
+    const auto stopped = position_of(sim, id);
+    for (int i = 0; i < 10; ++i) sim.tick();
+    CHECK(sim.movement_speed(id) == 0);
+    CHECK(distance_xy(stopped, position_of(sim, id)) == 0);
+    sim.execute(cmd::SetMaxSpeed{id, 140.5f});
+    sim.tick();
+    CHECK(distance_xy(stopped, position_of(sim, id)) > 0);
+}

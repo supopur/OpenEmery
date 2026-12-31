@@ -238,6 +238,12 @@ int HoseMoves()
     return ff->GetNumActions();
 }
 
+int EngineInstalled()
+{
+    Vehicle gtf(Find("gtf"));
+    return gtf.IsInstalled() ? 1 : 0;
+}
+
 int Queries()
 {
     GameObject *ff = Find("ff");
@@ -349,6 +355,7 @@ TEST_CASE("script: a hose from a vehicle to a hydrant puts a fire out") {
     REQUIRE(sim.hose_of(ff));
     CHECK(sim.hydrant_in_use(hydrant));
     CHECK(call_int(host, sid, "Queries") == 1);
+    CHECK(call_int(host, sid, "EngineInstalled") == 0);
     REQUIRE(call_int(host, sid, "HoseMoves") == 3);
     {
         const auto& moves = sim.world().mover(ff)->actions;
@@ -369,6 +376,7 @@ TEST_CASE("script: a hose from a vehicle to a hydrant puts a fire out") {
     REQUIRE(sim.hose_of(ff2));
     CHECK(sim.hose_of(ff2)->source == gtf);
     CHECK(sim.used_connectors(gtf) == 1);
+    CHECK(call_int(host, sid, "EngineInstalled") == 1);
 
     // Extinguish: walk into reach dragging the hose, spray until the fire is out.
     REQUIRE(check(host, sid, "TExtinguish", ff, crate));
@@ -405,6 +413,7 @@ TEST_CASE("script: a hose from a vehicle to a hydrant puts a fire out") {
     order(host, sid, "TRemove", ff2, ff2);
     REQUIRE(run_until_idle(sim, ff2, 60));
     CHECK(sim.used_connectors(gtf) == 0);
+    CHECK(call_int(host, sid, "EngineInstalled") == 0);
 
     // Put the hose away.
     order(host, sid, "TPutDown", ff, ff);

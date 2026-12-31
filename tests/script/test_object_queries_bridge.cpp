@@ -118,8 +118,8 @@ int CheckStateAndSpeed()
         return -4;
     if (!Near(gx, 1.0f) || !Near(gy, 2.0f) || !Near(gz, 3.0f))
         return -11;
-    // Standing, it still has its top speed (what SetSpeed sets).
-    if (p->GetSpeed() < 0.5f)
+    // The squad member would run, even though it is still standing.
+    if (!Near(p->GetSpeed(), 4.0f))
         return -5;
 
     // Wait action: not idle, is waiting, no destination.
@@ -140,8 +140,8 @@ int CheckStateAndSpeed()
     if (!Near(gx, 250.0f) || !Near(gy, 0.0f) || !Near(gz, 0.0f))
         return -10;
 
-    p->SetSpeed(3.0f); // metres per second
-    if (!Near(p->GetSpeed(), 3.0f))
+    p->SetSpeed(2.81f);
+    if (!Near(p->GetSpeed(), 2.81f))
         return -11;
     return 1;
 }
@@ -151,8 +151,25 @@ int CheckMovingSpeed()
     GameObject *p = Find("mover");
     if (!p->IsValid())
         return -1;
-    // After ticking, moving or not, GetSpeed is the top speed SetSpeed gave.
-    return Near(p->GetSpeed(), 3.0f) ? 1 : -2;
+    return Near(p->GetSpeed(), 2.81f) ? 1 : -2;
+}
+
+int CheckWalkingSpeed()
+{
+    GameObject *p = Find("walker");
+    if (!Near(p->GetSpeed(), 2.0f)) return -1;
+    p->SetSpeed(2.81f);
+    if (!Near(p->GetSpeed(), 1.405f)) return -2;
+    GameObject *v = Find("obj_a");
+    v->SetSpeed(2.81f);
+    if (!Near(v->GetSpeed(), 2.81f)) return -3;
+    return 1;
+}
+
+int CheckLoadedSpeed()
+{
+    GameObject *p = Find("mover");
+    return Near(p->GetSpeed(), 2.1075f) ? 1 : -1;
 }
 )";
 
@@ -166,11 +183,17 @@ std::int64_t call_int(LegacyScriptHost& host, ScriptId sid, const char* fn) {
 } // namespace
 
 TEST_CASE("script: GameObject queries (distance, prototype, lookat, relative, state, speed)") {
-    Simulation sim(SimSetup{});
+    SimSetup setup;
+    auto& crew = setup.units["crew"].person.emplace();
+    crew.role = static_cast<std::int32_t>(PersonRole::Squad);
+    crew.gender = 2; // AUBMP's child-sized responders use the same speed rules.
+    setup.units["civilian"].person.emplace().role = static_cast<std::int32_t>(PersonRole::Civilian);
+    Simulation sim(setup);
     spawn(sim, ObjectKind::Vehicle, "mod:Prototypes/Vehicles/Fire Department/rw.e4p", "obj_a", {0, 0, 0});
     spawn(sim, ObjectKind::Object, "base:Prototypes/Objects/Street/hydrant01.e4p", "obj_b", {30, 40, 120});
     spawn(sim, ObjectKind::Object, "", "rot_obj", {100, 200, 10}, std::numbers::pi_v<float> * 0.5f);
-    const ObjectId mover = spawn(sim, ObjectKind::Person, "", "mover", {0, 0, 0});
+    const ObjectId mover = spawn(sim, ObjectKind::Person, "crew", "mover", {-500, 0, 0});
+    spawn(sim, ObjectKind::Person, "civilian", "walker", {0, 500, 0});
 
     vfs::Vfs empty_vfs;
     auto host_res = LegacyScriptHost::create(empty_vfs);
@@ -184,16 +207,18 @@ TEST_CASE("script: GameObject queries (distance, prototype, lookat, relative, st
 
     CHECK(call_int(host, sid, "CheckDistancesAndPrototypes") == 1);
     CHECK(call_int(host, sid, "CheckTransformAndLookat") == 1);
+    CHECK(call_int(host, sid, "CheckWalkingSpeed") == 1);
     CHECK(call_int(host, sid, "CheckStateAndSpeed") == 1);
 
     const Mover* m = sim.world().mover(mover);
     REQUIRE(m != nullptr);
-    CHECK(m->params.max_speed == doctest::Approx(3.0f * 50.0f));
-
-    for (int i = 0; i < 5; ++i) {
+    for (int i = 0; i < 15; ++i) {
         sim.tick();
     }
+    CHECK(m->speed == doctest::Approx(140.5f));
     CHECK(call_int(host, sid, "CheckMovingSpeed") == 1);
+    sim.execute(cmd::SetEquipment{mover, model::kEquipShears});
+    CHECK(call_int(host, sid, "CheckLoadedSpeed") == 1);
 
     host.set_simulation(nullptr);
 }

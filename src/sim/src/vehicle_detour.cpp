@@ -39,8 +39,8 @@ void enter_ground(const NavGrid& grid, const Mover& m, VehiclePlanRequest& reque
     if (grid.empty()) return;
     const Vec3 forward{std::cos(request.heading), std::sin(request.heading), 0};
     const Vec3 side{-forward.y, forward.x, 0};
-    const float length = std::max(m.params.length, 100.f);
-    const float width = std::max(m.params.width, 60.f) * 0.5f + kMargin;
+    const float length = m.params.length;
+    const float width = m.params.width * 0.5f + kMargin;
     for (const float direction : {1.f, -1.f}) {
         if (direction < 0 && !request.reverse) break;
         const Vec3 trailing = request.start - forward * (direction * length * 0.5f);
@@ -124,15 +124,9 @@ bool Simulation::vehicle_line_passable(MoverClass cls, Vec3 from, Vec3 to) const
 
 bool Simulation::footprint_free(const Mover& m, Vec3 position, float heading, const ObstacleSet& standing,
                                 const std::vector<ObjectId>& ignore, bool any_ground) const {
-    Obstacle box;
-    box.x = position.x;
-    box.y = position.y;
-    box.heading = heading;
-    box.half_length = std::max(m.params.length, 100.0f) * 0.5f;
-    box.half_width = std::max(m.params.width, 60.0f) * 0.5f + kMargin;
-    const float ground = ground_height_near(position); // position.z says which side of a bridge
-    box.z_min = ground + 30;
-    box.z_max = ground + 150;
+    position.z = ground_height_near(position); // position.z says which side of a bridge
+    auto box = vehicle_box(position, heading, m.params);
+    box.half_width += kMargin;
     // The boxes are far cheaper to ask than the ground.
     if (static_obstacles_.blocked(box, &ignore) || standing.blocked(box, &ignore)) {
         return false;
@@ -144,7 +138,7 @@ bool Simulation::footprint_free(const Mover& m, Vec3 position, float heading, co
         if (!nav_mesh_.footprint_passable(m.params.mover_class,
                                          {box.x, box.y, box.half_length, box.half_width, heading},
                                            under_bridge_possible(box.x, box.y)
-                                               ? ground : std::numeric_limits<float>::quiet_NaN())) {
+                                               ? position.z : std::numeric_limits<float>::quiet_NaN())) {
             return false;
         }
     } else if (!grid_.empty()) {
@@ -165,8 +159,8 @@ bool Simulation::footprint_free(const Mover& m, Vec3 position, float heading, co
 int Simulation::ground_points(const Mover& m, Vec3 position, float heading) const {
     constexpr int kAlong = 2, kAcross = 1;
     const float c = std::cos(heading), s = std::sin(heading);
-    const float length = std::max(m.params.length, 100.0f) * 0.5f / kAlong;
-    const float width = std::max(m.params.width, 60.0f) * 0.5f / kAcross;
+    const float length = m.params.length * 0.5f / kAlong;
+    const float width = m.params.width * 0.5f / kAcross;
     int on = 0;
     for (int i = -kAlong; i <= kAlong; ++i) {
         for (int j = -kAcross; j <= kAcross; ++j) {
@@ -292,16 +286,11 @@ bool Simulation::sweep_free(const Mover& m, Vec3 a, Vec3 b, const ObstacleSet& s
 
 // What the vehicle already touches: it may drive out of it.
 std::vector<ObjectId> Simulation::touching(const Mover& m, const ObstacleSet& standing) const {
-    Obstacle box;
-    const Vec3 p = world_.position(m.slot);
-    box.x = p.x;
-    box.y = p.y;
-    box.heading = m.heading;
-    box.half_length = std::max(m.params.length, 100.0f) * 0.5f;
-    box.half_width = std::max(m.params.width, 60.0f) * 0.5f + kMargin;
+    auto box = vehicle_box(world_.position(m.slot), m.heading, m.params);
+    box.half_width += kMargin;
     std::vector<ObjectId> out;
     for (const ObstacleSet* set : {&static_obstacles_, &standing}) {
-        set->near(box.x, box.y, box.half_length, [&](const Obstacle& o) {
+        set->near(box.x, box.y, box.half_length + box.half_width, [&](const Obstacle& o) {
             if (overlaps(box, o)) {
                 out.push_back(o.id);
             }
@@ -910,14 +899,7 @@ std::optional<Vec3> Simulation::clear_road(Mover& m, PathPlan* plan, const PlanV
             if (s.segment == 0 && leg.ground) {
                 return !footprint_free(m, s.at, s.heading, view.standing, ignore);
             }
-            Obstacle box;
-            box.x = s.at.x;
-            box.y = s.at.y;
-            box.heading = s.heading;
-            box.half_length = std::max(m.params.length, 100.0f) * 0.5f;
-            box.half_width = std::max(m.params.width, 60.0f) * 0.5f;
-            box.z_min = s.at.z + 30;
-            box.z_max = s.at.z + 150;
+            const auto box = vehicle_box(s.at, s.heading, m.params);
             return static_obstacles_.blocked(box, &ignore) ||
                    (s.along <= kTrafficReach && view.vehicles.blocked(box, &ignore));
         };
@@ -931,7 +913,7 @@ std::optional<Vec3> Simulation::clear_road(Mover& m, PathPlan* plan, const PlanV
             const float grid = kStep * slope;
             constexpr int kSide = 24;
             constexpr std::size_t kLevels = 2 * kSide + 1;
-            const float body = std::max(m.params.width, 60.0f) * 0.5f;
+            const float body = m.params.width * 0.5f;
             std::array<bool, kLevels> reach{};
             int start = 0;
             if (from == 0) { // where it stands beside the lane

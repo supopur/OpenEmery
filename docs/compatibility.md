@@ -75,6 +75,20 @@ search and the arrival of 821 with six crew. The search used to show
 a vehicle unavailable hint before it had checked all candidates. See
 the [interpreter changes](../third_party/cint/README.md).
 
+### Stuttgart Modifikation (Open Beta 1.2)
+
+Start **STGT** in Campaign. The mission schedules the first call after
+10–14 simulation seconds. Click the crosshair beside a call to jump to it.
+Click the incident text to select the dispatcher, then **right-click the
+destination on the ground**. The alarm menu opens half a second later.
+Choose vehicles or a **Löschzug** and press **Alarm**.
+
+The [mission's dialog IDs](legacy/scripts.md#stuttgart-incident-buttons)
+differ from the button layout. Set `OE_GAME_DIR` and `OE_STUTTGART_DIR`
+(the mod root) to run the `server: Stuttgart` test. It checks the camera
+jump, dispatcher selection, assignment, [response speeds](legacy/scripts.md#stuttgart-response-speeds)
+and arrival of all four Wache 2 vehicles near an obstructed destination.
+
 ### Dienst Speciale Interventies
 
 The phone displays the first alert after 30 simulation seconds. The keypad is

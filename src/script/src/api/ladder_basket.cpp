@@ -142,8 +142,13 @@ void GameObject::PushActionMoveBucket(ActionInsertMode mode, Actor* target, bool
 // --- Vehicle -----------------------------------------------------------------
 
 bool Vehicle::IsInstalled() {
-    const sim::LadderState* l = ladder_of(*this);
-    return l && l->installed;
+    const auto* s = bridge::simulation();
+    const auto id = bridge::as_object(*this);
+    if (!s || !id || !s->world().exists(id)) return false;
+    // A GTF sets up by connecting a hose. Limited water scripts check this
+    // before counting working lines, even on a pump with no outriggers.
+    return s->world().ladder(id).installed ||
+           (s->vehicle_type(id) == model::vehicle_type::kFireSquad && s->hose_at(id));
 }
 
 // -1 when set up in the open (or not at all).

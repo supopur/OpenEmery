@@ -141,6 +141,16 @@ game. The server publishes a background vehicle search only once its result is
 applied. The panel caches each serial once, so publishing the temporary pair of
 identical start points would hide the final route or failure. The reported search
 time for a background plan measures the worker's computation.
+
+For people, **Now** and **Print** show the 18-unit walking radius, the vehicle
+avoidance timer and clearance 10 units forwards and backwards along the current
+heading. Each probe reports free space, blocked navigation or a vehicle ID. These
+are straight steps, so a walker steering sideways can still make progress.
+Speed is the requested pace before the simulation pushes the walker out of a
+vehicle footprint. A stationary control panel can be a vehicle, as in Montana.
+**Vehicles near** shows collidable vehicles for walkers too. The printed list
+includes their footprint dimensions.
+
 Drawn over the world with ImGui (so through buildings), while the panel is open and not
 collapsed:
 
@@ -154,7 +164,7 @@ collapsed:
 | green | remaining route in the intended lane, with lane crossings at corners. Temporary sideways shifts and corner rounding are omitted |
 | red crosses | cells near the unit its mover class may not enter |
 | cyan | buildings and props a vehicle drives round (their collision shapes) |
-| grey / red boxes | vehicles near / the one in the way |
+| grey / red boxes | nearby vehicles / the one ahead of a driver or those overlapping a walker's forward or backward step |
 
 The panel lists the plans with each one's decisions in words, what holds the vehicle up now
 (gap ahead, lane offset, jam time, overtaking, reversing, passing through) and a log of changes

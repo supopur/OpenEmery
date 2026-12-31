@@ -552,6 +552,34 @@ Mission conditions use the engine's counters (`Mission::GetCounter("Burning Hous
 float, float)` and `OnObjectPlaced()` returning `ScriptResult` (exe strings, **confirmed**). The
 terrain scripts do their work in the constructor and end with `Process::Kill()`.
 
+### Stuttgart incident buttons
+
+Stuttgart Open Beta 1.2 puts the three incident rows (`bmeldung0` to
+`bmeldung2`), their camera buttons (`b_camfly0` to `b_camfly2`) and the
+reinforcement button (`b_nachalarm`) in `UI/Game/GUI/GuiCMD.xml`.
+In both `Scripts/Game/Mission/1.script` and its preprocessed copy,
+`OnClickedElement` handles those IDs only in the `GuiAlarm` branch.
+Passing `GuiCMD` therefore leaves the dispatcher unselected. The other
+command buttons still need `GuiCMD`.
+
+OpenEmery supplies the dialog ID expected by those seven handlers through
+a [map-specific compatibility rule](../sim.md#compatibility-rules).
+How the original engine resolves this mismatch is **unknown**.
+
+### Stuttgart response speeds
+
+In Open Beta 1.2, `alarm_speed` and `normal_speed` in
+`Scripts/Game/Command/vehicle_actions.script` look up a vehicle's speed in
+two steps. For example, `2441_speed` selects `truckspeed`, which defaults
+to 10 in `Strings/stuttgart.xml`. The response command adds 3.
+
+The intermediate buffer holds ten bytes. With a terminating zero the
+second lookup receives `truckspee`, so the number parses as zero and the
+response speed falls to 3. The shorter `carspeed` fits. OpenEmery keeps
+the bounded write and resolves the shortened ID through a
+[map-specific alias](../sim.md#compatibility-rules), so edits to the
+mod's speed table still apply.
+
 ### What the host must accept
 
 Beyond [engine.md](engine.md#script-dialect-what-cint-accepts-and-mods-rely-on):
@@ -749,8 +777,8 @@ Choices where the original's meaning is not known:
 `RelativeToWorldPosition`, and `GetLookatDir` are real. `GetPrototypeName` returns the
 prototype's name with its filename stem as fallback. `GetModelFileName` returns the
 `ChangeModel` override or the prototype's model path, preserving its spelling.
-`GetSpeed` returns the set top speed, also
-standing ([sim.md](../sim.md#script-speeds), **likely**), and OpenEmery uses the action queue
+`GetSpeed` returns the vehicle's top speed or the person's pace with gait and
+load applied, even standing ([script speeds](../sim.md#script-speeds)). OpenEmery uses the action queue
 for `IsIdle` and `IsWaiting`. `GetDestination` can write coordinates even when
 it returns false. `HasArrived(path, radius)` is true within `radius` of the path's last point
 (ground plane), and false while the mover follows a different path; what the original tests

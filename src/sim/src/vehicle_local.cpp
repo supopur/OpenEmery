@@ -111,8 +111,8 @@ Simulation::LaneProbe Simulation::probe_lane(const Mover& m, const LanePath& lan
         return out;
     }
     const Vec3 here = world_.position(m.slot);
-    const float hl = std::max(m.params.length, 100.0f) * 0.5f;
-    const float hw = std::max(m.params.width, 60.0f) * 0.5f;
+    const float hl = m.params.length * 0.5f;
+    const float hw = m.params.width * 0.5f;
     const float step = std::clamp(hl * 0.6f, 40.0f, 90.0f);
     // With a siren, traffic is judged at the speed it wants to drive: behind a car it has slowed
     // for, its own speed would never bring it there.
@@ -235,15 +235,7 @@ void Simulation::choose_lane_shift(Mover& m, const LanePath& lane, float left, f
     const float reach = std::clamp(std::abs(m.speed) * 1.6f + m.params.length, 750.0f, 1200.0f);
     std::vector<ObjectId> touched;
     if (!static_obstacles_.empty()) {
-        Obstacle box;
-        const Vec3 p = world_.position(m.slot);
-        box.x = p.x;
-        box.y = p.y;
-        box.heading = m.heading;
-        box.half_length = std::max(m.params.length, 100.0f) * 0.5f;
-        box.half_width = std::max(m.params.width, 60.0f) * 0.5f;
-        box.z_min = p.z + 30;
-        box.z_max = p.z + 150;
+        const auto box = vehicle_box(world_.position(m.slot), m.heading, m.params);
         static_obstacles_.near(box.x, box.y, box.half_length + box.half_width, [&](const Obstacle& o) {
             if (overlaps(box, o)) {
                 touched.push_back(o.id);

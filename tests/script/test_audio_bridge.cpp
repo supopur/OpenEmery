@@ -232,6 +232,47 @@ TEST_CASE("script: mission dialog toggles change before the callback and reset o
     host.set_simulation(nullptr);
 }
 
+TEST_CASE("script: dialog callback aliases are scoped to one map and the listed buttons") {
+    Files files;
+    SimSetup setup;
+    setup.compat.lists["dialog_click_options"] = {"Maps/test", "dispatch", "*first"};
+    bool matches = false;
+    SUBCASE("same map on a mounted device") {
+        setup.map_asset = "mod:Maps/TEST";
+        matches = true;
+    }
+    SUBCASE("another map") { setup.map_asset = "Maps/other"; }
+    Simulation sim(std::move(setup));
+    auto created = LegacyScriptHost::create(files.vfs);
+    REQUIRE(created);
+    auto& host = **created;
+    host.set_simulation(&sim);
+    const auto id = sim.world().script_ui().next_id();
+    const auto sid = host.load_source("menu.script", R"(
+        GameDialog settings;
+        int answer = 0;
+        object Menu : MissionScript {
+            void OnClickedElement(const char *dialog, const char *element) {
+                if (!settings.Togglebutton_GetValue(element)) return;
+                if (StrCompare(dialog, "dispatch") == 0) answer = 2;
+                if (StrCompare(dialog, "options") == 0) answer = 1;
+            }
+        };
+        int Load() { return settings.Load("base:options.xml") ? 1 : 0; }
+        int TakeAnswer() { int value = answer; answer = 0; return value; }
+    )");
+    REQUIRE(sid);
+    REQUIRE(call_int(host, *sid, "Load") == 1);
+    const auto click = [&](int node) {
+        sim.submit(CommandMessage{PlayerId{1}, cmd::UiInput{id, model::UiInputKind::Click, node}});
+        sim.tick();
+        return call_int(host, *sid, "TakeAnswer");
+    };
+    CHECK(click(2) == (matches ? 2 : 1));
+    CHECK(click(3) == 1);
+    host.set_simulation(nullptr);
+}
+
 TEST_CASE("script: deleting an editor dialog releases its panel before a host reset") {
     Files files;
     Simulation sim(SimSetup{});

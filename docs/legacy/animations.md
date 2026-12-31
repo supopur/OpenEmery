@@ -153,6 +153,18 @@ into the new cycle, wrapping at its duration. For example, 915 ms into a walk be
 116 ms into a run. Special orders can set their own pace. The rules for when a squad
 member or civilian decides to run are [OpenEmery settings](../sim.md#behaviour-and-fleeing).
 
+**AUBMP squad speed.** AUBMP uses the [0.7 child scale](../formats/e4p.md#person-data)
+on 57 of its 58 squad prototypes. Its firefighter `FWM` has only a bind pose in its
+own animation file and uses the shared gait clips. In OpenEmery the scale changes
+the length of each stride while travel speed and clip duration stay the same.
+
+`Change_Helper::AdjustPerson` in AUBMP's `FOXBFEPers.script` sets speed to 2.81
+when creating crew. Under the [person speed rules](behaviour.md#movement-and-shooting-distances)
+this gives 140.5 world units/s running and 70.25 walking. At steady speed the
+firefighter covers about 112 units per 799 ms run cycle, about 70% of the 160
+units a default runner covers. Applying the model scale to travel as well would
+slow the crew twice.
+
 An axe, extinguisher or starter flag uses `walkequipped2` and `runequipped2`.
 A jump pad or jackhammer uses the pair ending in `3`. Shears and chainsaws request
 `walkequipped2` or `runequipped5` followed immediately by the pair ending in `3`.

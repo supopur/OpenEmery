@@ -28,6 +28,7 @@
 #include "oe/server/map_source.hpp"
 #include "oe/server/mod_config.hpp"
 #include "oe/sim/vec.hpp"
+#include "oe/vfs/path.hpp"
 
 #include <algorithm>
 #include <array>
@@ -1201,6 +1202,15 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
         for (const auto& [key, text] : strings->entries) {
             const auto [it, unique] = folded.emplace(lower_ascii(key), &text);
             if (!unique) it->second = nullptr;
+        }
+        // A script may pass a truncated buffer back as a string ID. Keep the
+        // bounded write and resolve known aliases only when no real ID exists.
+        const auto& aliases = compat_list(compat, "game_string_aliases");
+        const auto map_path = lower_ascii(vfs::parse(options.map).path);
+        for (std::size_t i = 0; i + 2 < aliases.size(); i += 3) {
+            if (lower_ascii(aliases[i]) != map_path) continue;
+            if (const auto* text = strings->find(aliases[i + 2]))
+                folded.try_emplace(lower_ascii(aliases[i + 1]), text);
         }
         auto game_string = [strings, folded = std::move(folded)](std::string_view key)
                                      -> std::optional<std::string> {

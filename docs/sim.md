@@ -243,6 +243,9 @@ Chain 4 of [legacy/scripts.md](legacy/scripts.md) (`src/sim/src/equipment.cpp`, 
 - **Vehicle connectors:** `UnitPrototype::connectors`, the `connector0..N` children of the
   prototype; free or taken by one hose each (`connector_free()`, `free_connector()`,
   `used_connectors()`, `connector_position()`, `connector_stand_point()`).
+  A GTF with a hose on it reports `Vehicle::IsInstalled()` even without an Install
+  action. This follows the [limited water scripts](water-fixes.md#legacy-fire-engine-tanks)
+  and their use of the same query when packing up after the last hose comes off.
 - **Hoses:** `Hose {id, holder, source, connector}`, from a hydrant or a vehicle connector
   to the person holding it; ids count up from 1 (the scripts' `GetFirehoseID`). The
   snapshot has a `HoseLine` per hose (holder and source positions, connector and path).
@@ -687,6 +690,8 @@ What the original engine knows by name and the game's files do not say: `model::
 | `[lists]` `diver_markers` | If scripts declare any of these commands, a diver needs one of the declared markers to leave a boat individually. An empty list requires only `Dive`. |
 | `[lists]` `trailer_launch` | Launch command, trailer child suffix and boat child suffix in that order. Use lowercase suffixes. An empty list disables the [empty trailer check](boat-launch.md#fuchsburg). |
 | `[lists]` `campaign_sirens`, `campaign_voice_banks` | Dispatch sirens and order replies of a campaign mission |
+| `[lists]` `dialog_click_<dialog ID>` | Map path without a device, replacement dialog ID for `OnClickedElement`, then the button IDs to redirect. IDs match exactly. The server still checks visibility and updates toggles on the original dialog. An empty list disables the rule. See [Stuttgart](legacy/scripts.md#stuttgart-incident-buttons). |
+| `[lists]` `game_string_aliases` | Triples of map path without a device, missing string ID and full string ID. Real IDs take precedence. An empty list disables the aliases. See [Stuttgart response speeds](legacy/scripts.md#stuttgart-response-speeds). |
 | `[lists]` `house_prototype_folders` | Folders under `Prototypes/` whose objects are houses (client only: their windows may reflect in the photographic scene style) |
 | `[lists]` `person_<type>_prototypes`, `_commands`, `rail_vehicle_folders` | Person types; vehicles on rails |
 | `[squad]` | The `--squad` units where the mod has none that fit |
@@ -2248,7 +2253,7 @@ which are real here, so its `move.script` runs unchanged:
   ring at the requested radius if it falls between steps. Placement rings stop at
   3200 units (128 vehicle rings) to bound work for extreme script radii. Houses without
   usable bounds supply no fallback rectangle. Explicit collision shapes still apply.
-- **`GetSpeed`** is the top speed (see "Script speeds"): KH keeps it in a childID while
+- **`GetSpeed`** is the vehicle's top speed (see "Script speeds"): KH keeps it in a childID while
   it glides slowly and restores it after.
 
 KH's `MoveToOrient` (Ctrl + right click with a vehicle selected) places the marker,
@@ -2276,12 +2281,22 @@ A prototype's surface type (`TerrainNameN`) decides whom its shapes stop: where 
 lets Civilian and Squad in, they are no walk obstacle, and where it lets Car, Truck and
 SquadCar in, no obstacle to ground vehicles (**likely**, from the data: `Barricade` is the
 usual value, and the others are on floors, helipads, street pieces and gates). Unknown
-types block. Animated gates rely on this: the LA mod's `fire_station_gate` is `Road`, its
-shapes never follow the animation, and the script (`LAFireStation.script`) closes and opens
+types block. The LA mod's `fire_station_gate` is `Road`, so its shapes allow passage.
+The script (`LAFireStation.script`) closes and opens
 the way by setting the terrain of a virtual object under the gate to `Barricade` or
 `Freely Accessible`. The LA map places these gates posed `closed` over `Freely accessible`
 areas, so until a script first closes one, movers pass through it. Whether the original does
 the same is **unknown**.
+
+In Manhattan, `fs_gate023` has a single `Barricade` box across the bays of Engine 54
+and Ladder 4. The script changes the terrain of `fs_gate02` and `fs_gate03` out on
+the street, leaving the box across the exit. OpenEmery infers a movable panel from a
+standalone object with both `open` and `close` clips and just one box at least 60 units
+tall and four times as wide as it is thick. Starting `open` or `opened` removes the box
+from pathfinding for walkers and vehicles. Stopping the animation or switching to a
+different pose restores it if the object is visible and still in the pathfinder.
+This changes clearance immediately, without tracking the panel through the animation.
+Separate terrain restrictions and the building's own walls still apply.
 
 - Cells of 64 units over the terrain (512 × 512 for a 32,768-unit map). Each cell has
   a terrain type with a speed factor per mover class (`model::TerrainTypes`, from
@@ -2326,7 +2341,10 @@ the same is **unknown**.
   destination. When a drive starts, including a script move or the final leg after a purchase,
   the simulation reserves a place in line behind vehicles already headed there. The line
   follows the nearby street or the approach direction off road. Spacing accounts for vehicle
-  size. Followers check every ten ticks for places freed by redirected units. Entry lanes
+  size. The search tries behind the click, then ahead, then to either side. Each direction
+  extends up to three vehicle lengths or 1200 units, whichever is greater. This keeps a
+  blocked queue from sending responders several blocks away from a call.
+  Followers check every ten ticks for places freed by redirected units. Entry lanes
   use following distance instead. Scripted `MoveToPoint` manoeuvres keep their exact targets.
 - A ground vehicle sent beside a street (within the road, or up to its own width past the edge)
   parks parallel to it (maintainer): `Simulation::park_along` ends the route with a lane change and
@@ -2705,14 +2723,24 @@ passed while reversing. Distances and manoeuvre geometry are OpenEmery choices.
 Vehicle sizes come from the prototypes' models (`codec::legacy::vehicle_sizes`: the
 model's x extent is the length, y the width), filled in by the apps into
 `SimSetup::vehicle_sizes`; placed vehicles without one fall back to the map bounds.
+Walking, driving and the debug view use those sizes even for small stationary
+units. Montana's fire station control panel (#242449) is a vehicle with collision
+enabled. Its footprint measures 20.89 × 56.12 units. Valid dimensions are bounded
+to 1–3000 units long and 1–600 wide.
 
 **Walkers and vehicles** (`Simulation::walk_aim`, `outside_vehicles`): a walker whose way crosses
 a vehicle takes the shortest way over the corners of the footprints nearby and makes for its first
 corner. The boxes have fixed sizes, so walking along that way does not change which way is
-shortest (choosing a corner by where the walker stands made them turn back and forth). The walker
-is round (18 units): it is pushed out of a footprint and slides past its corners. It is let through
-to a vehicle it is going to, and after 20 seconds of failing to get round, so that nobody stays
-stuck for good.
+shortest (choosing a corner by where the walker stands made them turn back and forth). A vehicle
+can cover an intermediate waypoint, as at Montana's control panel. The walker then aims around
+the vehicle towards the next uncovered point. It skips the covered bend only once the walk mesh
+allows the shortcut. Only the final destination grants access to the vehicle.
+
+The walker has an 18-unit radius and slides past vehicle corners. Both steering around a corner
+and being pushed out of a footprint count towards the 20-second recovery timer, including when
+no corner is reachable. Time spent walking freely reduces the timer by half a second per second.
+At the limit the walker can pass through vehicles for two seconds. Clearing the route resets
+the timer and the remembered corner.
 
 ### Closures and signals
 
@@ -2810,11 +2838,19 @@ The [911 measurements](legacy/behaviour.md#movement-and-shooting-distances)
 cover two route updates before collision or arrival constraints. Other systems
 can use their own scale.
 
-In OpenEmery `GetSpeed` returns the set top speed, also while the unit stands: every script
-that calls it gives the value back to `SetSpeed` or to a movement (`SetSpeed(GetSpeed() * 0.6f)`
-for a stretcher bearer, `GetSpeed() + 3`, KH's `FOXPuma` gliding at `GetSpeed()`, KH's parking
-keeping it in a childID), which only works with the set speed. Until 2026-12-17 it returned the
-present speed.
+For a person, `SetSpeed` sets the unladen running speed. The simulation stores
+half that value as the walking speed. Its normal run factor of 2 restores the
+supplied value. Mods can change `behaviour.run_factor`. A value of zero passed to
+`SetSpeed` stops movement and a positive speed lets the person continue.
+`GetSpeed` reports the pace for an ordinary move, including gait, heavy tools and
+pulling, even while standing. For example, a walking person given 2.81 reports
+1.405. A script copying that value to another person's `SetSpeed` sets the
+recipient's running speed. The [911 person speed table](legacy/behaviour.md#movement-and-shooting-distances)
+gives examples. Special action speeds and path speeds have their own rules.
+
+For vehicles `GetSpeed` returns the set top speed even at rest. KH's parking
+command saves it in a childID and restores it after gliding. Zero passed to
+`SetSpeed` restores the vehicle's default.
 
 ## Script sounds and messages
 

@@ -23,6 +23,8 @@ inline void reset_route(Mover& m) {
     m.route.clear();
     m.next = 0;
     m.planning = 0;
+    m.avoiding = false;
+    m.avoid_time = 0;
 }
 
 // A script can turn an ordinary traffic car into a getaway before police give chase.
