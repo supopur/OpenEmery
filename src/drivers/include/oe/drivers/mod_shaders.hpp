@@ -28,7 +28,7 @@ namespace oe::drivers {
 // Raised when the engine changes what a mod shader means without changing its layout (layout
 // changes are found by comparing interfaces). src/drivers/shaders/mod_interface.version holds the
 // same number for tools/compile_mod_shaders.py.
-inline constexpr std::uint32_t kModInterfaceVersion = 5;
+inline constexpr std::uint32_t kModInterfaceVersion = 6;
 inline constexpr std::size_t kMaxModShaderBytes = std::size_t{8} << 20;
 inline constexpr std::size_t kModShaderHeader = 40;
 

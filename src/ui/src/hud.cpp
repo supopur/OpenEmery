@@ -488,13 +488,22 @@ UiRect Hud::element_rect(Part p, const std::string& id) const {
 }
 
 UiPlacement Hud::above_infobar(const UiRect& frame) const {
-    UiPlacement at;
-    at.scale = scale_;
-    at.x = width_ - frame.x1 * scale_;
-    const Slot& info = slot(Part::Infobar);
-    const float bottom = bar_ ? bar_->infobar.y0 : info.panel.empty() ? height_ : info.at.sy(info.frame.y0);
-    at.y = bottom - frame.y1 * scale_;
-    return at;
+    const UiRect info = screen_rect(Part::Infobar);
+    float bottom = info.empty() ? height_ : std::min(height_, info.y0);
+    if (bar_) {
+        bottom -= bar_->infobar_tab_height;
+    } else if (!info.empty()) {
+        const Slot& s = slot(Part::Infobar);
+        const int tab = collapsed(Part::Infobar) ? s.open : s.close;
+        if (tab >= 0) {
+            bottom = std::min(bottom, s.at.sy(s.panel.rect(tab).y0));
+        }
+    }
+    // At large UI scales the two right-hand panels can leave less than a full window between them.
+    const UiRect upper = screen_rect(Part::Radar);
+    const float gap = bottom - (upper.empty() ? 0 : std::max(0.0f, upper.y1));
+    const float k = frame.height() > 0 ? std::clamp(gap / frame.height(), 0.0f, scale_) : scale_;
+    return {width_ - frame.x1 * k, bottom - frame.y1 * k, k};
 }
 
 UiRect Hud::speed_sign_rect() const {

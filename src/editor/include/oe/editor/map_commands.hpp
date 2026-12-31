@@ -8,7 +8,9 @@
 
 #include "oe/editor/map_document.hpp"
 
+#include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -81,6 +83,14 @@ std::unique_ptr<Command> set_settings(MapSettings before, MapSettings after, std
 
 // The map picture (a PNG, or empty for none), before and after.
 std::unique_ptr<Command> set_picture(Bytes before, Bytes after, std::string label);
+
+// A list of material slots beside a model (`<model>.materials.toml`, a file of the mod): its text before
+// and after; none: there is no file. `model` is the model's path as the loader knows it.
+std::unique_ptr<Command> set_material_slots(std::filesystem::path file, std::string model,
+                                            std::optional<std::string> before, std::optional<std::string> after,
+                                            std::string label);
+// Writes the text, or removes the file.
+Result<void> write_slot_file(const std::filesystem::path& file, const std::optional<std::string>& text);
 
 // The loaders of the commands above.
 const CommandRegistry& map_commands();

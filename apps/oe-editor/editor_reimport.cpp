@@ -23,6 +23,9 @@ void EditorApp::reimport_pending() {
         return;
     }
     const std::string path = std::exchange(reimport_, {});
+    if (materials_) {
+        materials_->stop_reading(); // the files are mounted anew below
+    }
     if (!shown) {
         if (!view_) {
             workspace_->remount(renderer_);

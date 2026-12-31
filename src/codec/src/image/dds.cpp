@@ -1,5 +1,7 @@
 #include "oe/codec/image/dds.hpp"
 
+#include "oe/codec/image/block.hpp"
+
 #include <algorithm>
 #include <bit>
 #include <cstring>
@@ -115,6 +117,13 @@ Result<model::Texture> read_dds(ByteView data, std::shared_ptr<const void> owner
             case 78:
                 cc = fourcc("DXT5");
                 break;
+            case 83:
+                cc = fourcc("ATI2");
+                break;
+            case 98:
+            case 99:
+                cc = fourcc("BC7 ");
+                break;
             case 28:
             case 29:
                 cc = 0, pixel_bits = 32, masks[0] = 0xff, masks[1] = 0xff00, masks[2] = 0xff0000,
@@ -135,6 +144,10 @@ Result<model::Texture> read_dds(ByteView data, std::shared_ptr<const void> owner
             t.format = model::PixelFormat::Bc2, compressed = true;
         } else if (cc == fourcc("DXT4") || cc == fourcc("DXT5")) {
             t.format = model::PixelFormat::Bc3, compressed = true;
+        } else if (cc == fourcc("ATI2") || cc == fourcc("BC5U")) {
+            t.format = model::PixelFormat::Bc5, compressed = true;
+        } else if (cc == fourcc("BC7 ")) { // only from the DX10 header above
+            t.format = model::PixelFormat::Bc7, compressed = true;
         } else if (cc != 0) {
             char name[5] = {char(cc & 0xff), char(cc >> 8 & 0xff), char(cc >> 16 & 0xff), char(cc >> 24), 0};
             return make_error(std::string("unsupported DDS compression '") + name + "'");
@@ -297,6 +310,10 @@ Result<model::Image> decode_level(const model::Texture& texture, std::uint32_t m
         std::copy_n(data, bytes, image.rgba.begin());
         return image;
     }
+    if (format == PixelFormat::Bc5 || format == PixelFormat::Bc7) {
+        decode_blocks(format, data, width, height, image.rgba.data());
+        return image;
+    }
     const std::size_t block_bytes = format == PixelFormat::Bc1 ? 8 : 16;
     for (std::uint32_t y = 0; y < height; y += 4) {
         for (std::uint32_t x = 0; x < width; x += 4) {
@@ -316,10 +333,12 @@ Result<model::Image> decode_level(const model::Texture& texture, std::uint32_t m
 }
 
 Result<Bytes> write_dds_bc(const model::Texture& texture) {
-    if ((texture.format != model::PixelFormat::Bc1 && texture.format != model::PixelFormat::Bc3) || texture.width == 0 || texture.height == 0 ||
+    const bool extended = texture.format == model::PixelFormat::Bc5 || texture.format == model::PixelFormat::Bc7;
+    if ((texture.format != model::PixelFormat::Bc1 && texture.format != model::PixelFormat::Bc3 && !extended) ||
+        texture.width == 0 || texture.height == 0 ||
         texture.width > 16384 || texture.height > 16384 || texture.mip_levels == 0 ||
         texture.mip_levels > 15) {
-        return make_error("not a BC1 or BC3 texture");
+        return make_error("not a BC1, BC3, BC5 or BC7 texture");
     }
     std::size_t expected = 0;
     for (std::uint32_t level = 0; level < texture.mip_levels; ++level) {
@@ -330,7 +349,7 @@ Result<Bytes> write_dds_bc(const model::Texture& texture) {
         return make_error("the texture's data does not fit its size");
     }
     Bytes out;
-    out.reserve(128 + texture.data.size());
+    out.reserve(148 + texture.data.size());
     const auto u32 = [&](std::uint32_t v) {
         for (int shift = 0; shift < 32; shift += 8) {
             out.push_back(static_cast<std::uint8_t>(v >> shift));
@@ -351,13 +370,22 @@ Result<Bytes> write_dds_bc(const model::Texture& texture) {
     u32(32);  // of the pixel format
     u32(0x4); // four character code
     const bool bc1 = texture.format == model::PixelFormat::Bc1;
-    out.insert(out.end(), {'D', 'X', 'T', static_cast<std::uint8_t>(bc1 ? '1' : '5')});
+    if (extended) {
+        out.insert(out.end(), {'D', 'X', '1', '0'});
+    } else {
+        out.insert(out.end(), {'D', 'X', 'T', static_cast<std::uint8_t>(bc1 ? '1' : '5')});
+    }
     for (int i = 0; i < 5; ++i) {
         u32(0);
     }
     u32(0x1000 | (mips ? 0x400008 : 0));
     for (int i = 0; i < 4; ++i) {
         u32(0);
+    }
+    if (extended) { // DXGI format, 2D, no flags, one picture, alpha as it is
+        for (const std::uint32_t v : {texture.format == model::PixelFormat::Bc5 ? 83u : 98u, 3u, 0u, 1u, 0u}) {
+            u32(v);
+        }
     }
     out.insert(out.end(), texture.data.begin(), texture.data.end());
     return out;

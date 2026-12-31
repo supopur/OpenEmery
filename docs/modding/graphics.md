@@ -25,6 +25,8 @@ reads a changed include gets a new [pack](../formats/oes.md). The compute and ra
 programs cannot be replaced, so they keep the engine's includes.
 
 Ship the `.oes` files. Rebuild them when a new engine refuses them.
+Interface version 6 (2026-12-31) added the values of [editor materials](materials.md) to the material block of the mesh, water
+and detail shaders, so packs built before it must be built again.
 
 The [example](../../examples/photographic/OpenEmery/Shaders/tonemap.frag) has its own tone curve
 and depth-dependent colour balance:

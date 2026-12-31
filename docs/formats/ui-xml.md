@@ -155,6 +155,9 @@ the pictures) and to which screen edge OpenEmery anchors it (`ui::Hud::place`, "
   the picture, and free-play pictures show the whole terrain. **Likely**: pictures of smaller playable
   areas show the bounding box of the outer boundary polygon and about 800 units more on each side.
   They are made by hand ([editor manual](../legacy/editor-manual.md)), so a few are some pixels off.
+  For pictures with a complete rectangle of opaque terrain between translucent grid strips,
+  both HUDs use its actual edges if they match the expected fit to within one 4-pixel block.
+  This accounts for slightly asymmetric margins without changing maps with ambiguous alpha.
 - **Messages panel ids:** `btn1`–`btn5` (the five tabs, toggle buttons whose labels the game
   sets), `boxMessageTicker/messagetext` (the running message line), and one box per tab, all
   at (33, 48), 542 × 386: `boxQuests` (`q_button`/`q_text`/`q_buy` 0–9, 35 apart),

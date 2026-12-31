@@ -16,6 +16,14 @@ Proposed; adjust when the first benchmarks exist.
 
 ### Measurements
 
+Set `OE_VIEWER_FRAME_LOG=1` for a viewer session to print a summary to standard error
+with each title update (about twice a second). It reports elapsed time, frames, average
+rate, average and worst frame interval, average CPU recording time, and the last frame's
+draw and instance counts. It also shows the fog range (-1 when disabled) and camera
+distance in scene units. Loading intervals are marked. Frame intervals include waits,
+not just drawing. Compare with `OE_VIEWER_VERBOSE=1` server ticks for simulation stalls.
+Use `--benchmark` for repeatable runs; neither variable is needed for normal play.
+
 `oe-viewer --benchmark` (M3), KH `freeplay`, static map: placed objects and
 terrain, no traffic, people moving, scripts, water, decals or shadows yet.
 Release build, 4× MSAA, vsync off, a fixed camera path flown twice.
@@ -505,6 +513,40 @@ five houses on fire, traffic. Mean / 99th percentile, per 50 ms tick.
 The shared part is encoded once per tick however many clients there are; each further client
 adds its own part and a copy of the bytes. 5.5 KB a tick is 110 KB/s for each client, fine on a
 LAN; quantizing positions and headings is the first thing to do for slower links.
+
+### Editor materials (D-198), 2026-12-31
+
+Mac (Metal), 1280 × 720 offscreen, MSAA 4, m05 with a car park of cobbles that fills most of the picture, steady state, each a mean of
+several noisy runs (± 1 ms). A map without materials draws the same picture as before, byte for byte, in the same time.
+
+| | High | Low |
+|---|---|---|
+| Detail polygons with pictures | 8.4 to 9.9 ms | 6.1 ms |
+| Materials without height | 10.8 to 12.1 ms | |
+| Materials with relief | 12.1 to 12.2 ms | 10.4 ms |
+
+Those times were before D-199, when the ground was lit twice. Two 2K materials: 37 MB of pictures, 8.4 MB baked.
+
+### Ground under materials, and painted ground (D-199), 2026-12-31
+
+Same machine and size, average of the first pass in two runs, ± 1 ms. The map without materials still draws the same picture byte for
+byte, in the same time.
+
+| Car park of cobbles with relief | High | Low |
+|---|---|---|
+| Detail polygons with pictures | 10.2 ms | 6.4 ms |
+| Materials with relief | 9.7 ms | 7.6 ms |
+
+A view by the railway, High, at noon, mean of eight passes. The last two rows are harsher than a real map: all ground is painted.
+
+| | High |
+|---|---|
+| Not painted | 8.4 ms |
+| One material with relief everywhere | 10.6 ms |
+| Two materials without relief, wide soft edges | 11.7 ms |
+| Two materials with relief, wide soft edges | 13.6 ms |
+
+What costs is the relief, and soft edges, where both materials are lit. A hard brush and a depth of 0 are cheaper.
 
 ### Hoses (D-189)
 

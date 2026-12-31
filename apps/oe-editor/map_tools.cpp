@@ -671,6 +671,9 @@ void MapTools::viewport(Vec2 from, Vec2 size) {
 }
 
 std::string MapTools::hint() const {
+    if (sculpting_ && (painting_ == Painting::Paint || painting_ == Painting::Erase)) {
+        return "Drag: paint · Shift: erase · Ctrl+click: pick material · [ ]: radius · Esc: stop";
+    }
     if (sculpting_) return "Drag: brush · Shift: smooth · Ctrl+click: take height · [ ]: radius · Esc: stop";
     if (road_.active()) return road_.hint();
     if (area_.busy()) {
@@ -753,15 +756,25 @@ void MapTools::shelf(const std::function<void()>& add_marker, float size) {
     }
     ui_mark("tool.Add");
     tip("Add");
-    if (icon_button("Terrain", Icon::Terrain, sculpting_, size)) {
-        const bool start = !sculpting_;
-        cancel();
-        area_.cancel();
-        settings_.measuring = false;
-        sculpting_ = start;
+    const bool paints = painting_ == Painting::Paint || painting_ == Painting::Erase;
+    if (icon_button("Terrain", Icon::Terrain, sculpting_ && !paints, size)) {
+        if (sculpting_ && !paints) {
+            cancel();
+        } else {
+            start_terrain(paints ? Painting::None : painting_);
+        }
     }
     ui_mark("tool.Terrain");
     tip("Terrain");
+    if (icon_button("Paint", Icon::Paint, sculpting_ && paints, size)) {
+        if (sculpting_ && paints) {
+            cancel();
+        } else {
+            start_terrain(Painting::Paint);
+        }
+    }
+    ui_mark("tool.Paint");
+    tip("Paint ground");
     if (icon_button("Road", Icon::Road, road_.active(), size)) {
         run(Action::Roads);
     }
@@ -813,7 +826,7 @@ void MapTools::show_layer_of(model::MapEntityKind kind) {
 
 bool MapTools::run(Action action) {
     editor::MapDocument& d = *view_.document();
-    if (drag_ || stroke_) {
+    if (drag_ || stroke_ || ground_stroke_) {
         return true; // nothing else happens in the middle of a drag
     }
     if (modal_ || area_.grabbing()) {
@@ -1048,15 +1061,13 @@ void MapTools::keys(float dt) {
     }
     if (sculpting_) {
         if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
-            if (stroke_) finish_stroke(false);
+            if (stroke_ || ground_stroke_) finish_stroke(false);
             else cancel();
         }
-        if (!stroke_) {
+        if (!stroke_ && !ground_stroke_) {
             if (ImGui::IsKeyPressed(ImGuiKey_LeftBracket)) brush_.radius /= editor::kBrushKeyStep;
             if (ImGui::IsKeyPressed(ImGuiKey_RightBracket)) brush_.radius *= editor::kBrushKeyStep;
-            brush_.radius = std::clamp(brush_.radius,
-                                       painting_ ? editor::kMinPaintRadius : editor::kMinSculptRadius,
-                                       painting_ ? editor::kMaxPaintRadius : editor::kMaxSculptRadius);
+            brush_.radius = std::clamp(brush_.radius, brush_range().first, brush_range().second);
         }
         return;
     }

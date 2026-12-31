@@ -1,8 +1,11 @@
 #include "map_surfaces.hpp"
+#include "paint_surfaces.hpp"
 #include "road_surfaces.hpp"
 
 #include "oe/codec/legacy/vsf.hpp"
+#include "oe/codec/native/material.hpp"
 #include "oe/core/parallel.hpp"
+#include "oe/render/lights.hpp"
 #include "oe/render/overlays.hpp"
 #include "oe/render/terrain.hpp"
 #include "oe/render/terrain_lod.hpp"
@@ -216,6 +219,22 @@ Vec4 water_tint(const CpuTexture& t) {
 
 } // namespace
 
+render::Material ground_look(AssetLoader& loader, GpuAssets& gpu, const std::string& name,
+                             render::GroundMaterial& ground) {
+    const auto material = loader.material(name);
+    render::Material look = gpu.material(material);
+    ground.albedo = name;
+    ground.period = material->source.size_m[0] * render::kUnitsPerMetre;
+    ground.period_v = material->source.size_m[1] * render::kUnitsPerMetre;
+    ground.degrees = material->source.rotation;
+    ground.conform = true;
+    ground.solid = look.maps.pbr && look.alpha == render::AlphaMode::Opaque && look.color.w >= 1 &&
+                   look.shading == render::Shading::Surface;
+    look.shading = render::Shading::Surface;
+    look.maps.ground = true;
+    return look;
+}
+
 void EditableSurface::clear(drivers::Renderer& renderer, render::InstanceSet& instances) {
     for (std::size_t i = 0; i < handles.size(); ++i) {
         instances.set_visible(slots[i], false);
@@ -379,8 +398,40 @@ MapSurfaceCounts add_map_surfaces(AssetLoader& loader, GpuAssets& gpu, drivers::
         textures.emplace(key, handle);
         return handle;
     };
+    // Polygons with a material of the editor. Two may use the same texture with different values (or none at
+    // all), so the batches are told apart by numbers that no texture has.
+    constexpr std::uint32_t kMadeIds = 0x40000000u;
+    std::vector<render::Material> made;
+    struct Laid {
+        std::uint32_t id;
+        render::GroundMaterial ground;
+    };
+    std::unordered_map<std::string, Laid> laid;
+    // One of another scale is another one: where they overlap, the later polygon has to win as a whole.
+    const auto laid_for = [&](const std::string& name, float scale) -> const Laid& {
+        auto [slot, fresh] = laid.try_emplace(asset_key(name) + "|" + std::to_string(scale));
+        if (!fresh) return slot->second;
+        const render::Material look = ground_look(loader, gpu, name, slot->second.ground);
+        slot->second.id = kMadeIds + static_cast<std::uint32_t>(made.size());
+        made.push_back(look);
+        return slot->second;
+    };
     for (const auto& e : entities) {
         if (!e.mesh || e.mesh->materials.empty()) {
+            continue;
+        }
+        if (e.kind == model::MapEntityKind::DetailPolygon &&
+            codec::native::is_material_path(e.mesh->materials[0].texture)) {
+            // Laid by the world, so that neighbours continue each other; the polygon's own factor scales it.
+            const float scale = extra_float(e.extra, "b20", 4).value_or(1);
+            const Laid& found = laid_for(e.mesh->materials[0].texture, scale);
+            render::GroundMaterial ground = found.ground;
+            if (scale > 0.01f && scale < 100) {
+                ground.period *= scale;
+                ground.period_v *= scale;
+            }
+            overlays.add(*e.mesh, {}, found.id, kPolygonLayer, 1, &ground, &map.terrain);
+            ++counts.details;
             continue;
         }
         if (e.kind == model::MapEntityKind::DetailPolygon) {
@@ -390,10 +441,10 @@ MapSurfaceCounts add_map_surfaces(AssetLoader& loader, GpuAssets& gpu, drivers::
             const auto tex = replacement ? replacement->texture : texture_of(path, "Textures/" + name);
             // The last float of the 20-byte block: how often the texture repeats (likely).
             const float repeat = extra_float(e.extra, "b20", 4).value_or(1);
-            // Layer 0 multiplies the ground twice, 1 draws lit color (the Blend mode and replacements), 2 and 3
-            // are roads, 4 draws decals. kModulateLayer multiplies once, together with layer 0.
+            // Layer 0 multiplies the ground twice, kPolygonLayer draws lit color (the Blend mode and
+            // replacements). kModulateLayer multiplies once, together with layer 0.
             const auto blend = blend_of(e.extra);
-            const std::uint8_t layer = replacement || blend == model::DetailBlend::Blend ? 1
+            const std::uint8_t layer = replacement || blend == model::DetailBlend::Blend ? kPolygonLayer
                                        : blend == model::DetailBlend::Modulate           ? kModulateLayer
                                                                                          : 0;
             overlays.add(*e.mesh, {}, tex, layer, repeat > 0 && repeat < 1000 ? repeat : 1,
@@ -420,7 +471,16 @@ MapSurfaceCounts add_map_surfaces(AssetLoader& loader, GpuAssets& gpu, drivers::
     }
     for (auto& batch : batches) {
         auto& material = batch.materials[0];
-        if (auto it = maps.find(material.texture); it != maps.end()) material.maps = it->second;
+        if (material.texture >= kMadeIds && material.texture - kMadeIds < made.size()) {
+            const std::uint8_t layer = material.layer;
+            const bool solid = material.maps.solid;
+            material = made[material.texture - kMadeIds];
+            material.alpha = render::AlphaMode::Blend;
+            material.layer = layer;
+            material.maps.solid = solid;
+        } else if (auto it = maps.find(material.texture); it != maps.end()) {
+            material.maps = it->second;
+        }
         if (batch.materials[0].layer == 0) {
             batch.materials[0].shading = render::Shading::Detail;
         } else if (batch.materials[0].layer == kModulateLayer) {
@@ -431,6 +491,7 @@ MapSurfaceCounts add_map_surfaces(AssetLoader& loader, GpuAssets& gpu, drivers::
     if (entity) {
         return counts;
     }
+    PaintSurfaces(loader, gpu, renderer).build(map.paint, map.terrain, instances);
     RoadSurfaces(loader, gpu, renderer).build(map.roads, map.terrain, instances);
     if (overlays.unconformed()) {
         notes.push_back("ground materials: " + std::to_string(overlays.unconformed()) +

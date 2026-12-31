@@ -1840,6 +1840,9 @@ void OEUI::ResetParts(int player = 0);               // back to what mod.toml sa
 also changes what single players had. A player's first change starts from everybody's, or from
 `mod.toml`. `ResetParts(n)` makes player n see `mod.toml`'s parts again, until the next change.
 
+The mod's files choose its colours (`[interface.colors]` in `mod.toml`), pictures of units (`OpenEmery/Units/<unit>.png`) and the strip
+behind a unit's name (`OELivery` of its prototype, a picture such as `OpenEmery/Liveries/north.png`, 848 x 102).
+
 #### Text fields
 
 ```cpp

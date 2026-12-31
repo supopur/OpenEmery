@@ -229,6 +229,33 @@ void MapDocument::set_native(codec::native::NativeMap native) {
     build(native.objects, native.entity_ids);
 }
 
+void MapDocument::set_paint_layers(const std::vector<std::pair<std::uint32_t, std::string>>& layers) {
+    std::vector<model::PaintLayer> next;
+    for (const auto& [id, material] : layers) {
+        const auto old = std::find_if(map_.paint.layers.begin(), map_.paint.layers.end(),
+                                      [&](const auto& l) { return l.id == id; });
+        next.push_back({id, material, old == map_.paint.layers.end() ? decltype(old->tiles){} : std::move(old->tiles)});
+    }
+    map_.paint.layers = std::move(next);
+    ++revision_;
+}
+
+void MapDocument::set_paint_tile(std::uint32_t layer, model::PaintChunk chunk, const model::PaintTile& tile) {
+    for (auto& l : map_.paint.layers) {
+        if (l.id != layer) continue;
+        if (tile.empty()) {
+            l.tiles.erase(chunk);
+        } else {
+            l.tiles[chunk] = tile;
+        }
+    }
+    // Its samples are also corners of the chunks before it.
+    for (int dy = 0; dy < 2; ++dy) {
+        for (int dx = 0; dx < 2; ++dx) changed_paint_.push_back({chunk.first - dx, chunk.second - dy});
+    }
+    ++revision_;
+}
+
 codec::native::NativeMap MapDocument::native() const {
     codec::native::NativeMap out;
     // Everything but the objects and entities, which are taken one by one below.
@@ -244,6 +271,7 @@ codec::native::NativeMap MapDocument::native() const {
     out.map.preset = m.preset;
     out.map.cell_grid = m.cell_grid;
     out.map.roads = m.roads;
+    out.map.paint = m.paint;
     out.map.environment = m.environment;
     out.map.scoring = m.scoring;
     out.map.legacy_scoring = m.legacy_scoring;
@@ -306,6 +334,7 @@ void MapDocument::build(const std::vector<codec::native::NativeObject>& objects,
     folded_.clear();
     changed_.clear();
     changed_heights_.clear();
+    changed_paint_.clear();
     is_changed_.clear();
     counts_.fill(0);
     selection().clear();

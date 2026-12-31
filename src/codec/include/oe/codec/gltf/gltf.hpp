@@ -7,13 +7,15 @@
 // normals, the first UV set and vertex colours, placed by their node transforms; skins (joints,
 // inverse bind matrices, per-vertex influences) and skeletal animations; materials (base colour
 // texture, alpha mode, double sided); named empty nodes as attachment points (wheel centres, door
-// hinges, light positions). **Not yet:** morph targets (a warning says so), tangents, other
-// materials' maps, cameras and lights.
+// hinges, light positions). Each material also becomes a model::SurfaceMaterial with its PBR maps and
+// factors (docs/formats/native-material.md "glTF"). **Not yet:** morph targets (a warning says so),
+// tangents, cameras and lights.
 
 #include "oe/core/bytes.hpp"
 #include "oe/core/result.hpp"
 #include "oe/model/animation.hpp"
 #include "oe/model/mesh.hpp"
+#include "oe/model/surface_material.hpp"
 
 #include <functional>
 #include <optional>
@@ -52,6 +54,9 @@ struct Import {
     std::vector<Image> images;
     // Per mesh material: which of `images` is its base colour texture, or -1.
     std::vector<std::int32_t> material_image;
+    // Per mesh material: its PBR maps and values. A MapRef's path is the image's `uri` (relative to the
+    // model's folder), or "#<index into images>" for an embedded image.
+    std::vector<model::SurfaceMaterial> surfaces;
     std::vector<Attachment> attachments;
     std::vector<std::string> warnings;
 };
@@ -61,6 +66,12 @@ struct Import {
 using ExternalReader = std::function<std::optional<Bytes>(const std::string&)>;
 Result<Import> read_gltf(ByteView data, const ImportSettings& settings = {},
                          const ExternalReader& read_external = {});
+
+// Does an imported surface (Import::surfaces) say more than a base colour picture and defaults, so that
+// it should be drawn as PBR? Otherwise a plain old model keeps its present path. glTF's factors default
+// to metallic 1 and roughness 1, which is what a file that says nothing gives: both below 1 means that
+// the exporter wrote them. Blender's untouched defaults (0 and 0.5) do not count.
+bool has_pbr(const model::SurfaceMaterial& surface);
 
 // A binary glTF of a mesh (static or skinned: positions, normals, UVs, joints/weights, materials
 // with their texture file names as image uris, vertex colours, and optional skeletal animations).

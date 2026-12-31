@@ -158,8 +158,15 @@ void Simulation::write_lights(Snapshot& out) const {
               [](const SearchlightState& a, const SearchlightState& b) { return a.id < b.id; });
     std::size_t n = 0;
     for (const auto& [id, l] : world_.light_states()) {
-        const std::uint16_t groups = l.groups();
-        if ((groups == 0 && l.disabled.empty() && !l.extended()) || !world_.exists(id)) {
+        if (!world_.exists(id)) continue;
+        const auto kind = world_.kind(world_.slot(id));
+        const bool fixed = kind != ObjectKind::Vehicle && kind != ObjectKind::Person;
+        // No snapshot record means automatic night lighting on static scenery.
+        // Preserve an explicit off even with no other switches, and don't let
+        // disabling just one lamp turn off the rest of an automatic group.
+        std::uint16_t groups = l.groups();
+        if (fixed && !l.head_controlled && night()) groups |= light_bit(model::LightGroup::Head);
+        if (groups == 0 && l.disabled.empty() && !l.extended() && !(fixed && l.head_controlled)) {
             continue;
         }
         if (n == lights.size()) {

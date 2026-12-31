@@ -19,6 +19,7 @@ The map is `Maps/<name>/` in a mod; its path is that of `map.toml`.
 | `floor/floor.toml` | the floor's tile grid: which tile each terrain chunk shows: 16 × 16 for the usual size, at most 128 × 128 |
 | `floor/tile_NNN.dds` | the tiles, BC1, as many pixels as the map wants (the legacy `.eft` holds 512), with or without mip levels; see "Floor" below |
 | `network/streets.toml`, `network/paths.toml` | streets and paths. Optional path `widths` give the right-hand vehicle offset per segment, including the closing leg of loops. |
+| `paint.toml`, `chunks/<chunk>/paint_<id>.png` | ground painted with materials; see "Painted ground" below |
 | `network/roads.toml` | the roads drawn in the editor; see "Roads" below |
 | `areas/{triggers,virtual,liquids,ambient,detail,waiting,volumes,stopping}.toml` | areas by kind |
 | `spawns.toml`, `fire_objects.toml` | spawn points, fire objects |
@@ -187,3 +188,11 @@ The editor's journal and autosave hold the whole map as one block (`OEMAPSET`).
 
 `oe-tool map-import --base <dir> [--mod <dir>]... --out <folder> <map.e4m>` converts a legacy map
 and checks that it reads back and saves the same.
+
+## Painted ground
+
+`paint.toml` (`kind = "map.paint"`, D-199) lists the materials, the lowest first: `[[layer]]` with `id` (1 or more, its own) and `material`
+(an `.oemat.toml`). At most 64. The weights of layer 3 in a chunk are `chunks/x###_y###/paint_003.png`: 8-bit grey, 64 × 64, a sample every
+32 units, 255 for only this material. Column 0, row 0 is the chunk's lowest X and Y. The weights of a sample add up to at most 255; what is
+missing shows the floor. Files of layers that are not listed, or of another size, are errors. A map that is not painted has none
+of these files. Exporting to `.e4m` leaves paint out.

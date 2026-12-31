@@ -6,6 +6,7 @@
 #include "oe/codec/legacy/xml.hpp"
 #include "oe/codec/gltf/gltf.hpp"
 #include "oe/codec/native/baked.hpp"
+#include "oe/codec/native/material.hpp"
 #include "oe/codec/native/prototype.hpp"
 
 #include <algorithm>
@@ -62,6 +63,26 @@ class References {
             }
         }
     }
+    // As add_native, for a material: "arm.png:g" names a channel of a picture.
+    void add_material(const native::Value& value, int depth = 0) {
+        if (const auto* s = std::get_if<std::string>(&value.data)) {
+            std::string_view text = *s;
+            if (text.size() > 2 && text[text.size() - 2] == ':') {
+                text.remove_suffix(2);
+            }
+            add(text);
+        } else if (depth > 8) {
+            return;
+        } else if (const auto* a = std::get_if<native::Array>(&value.data)) {
+            for (const auto& item : *a) {
+                add_material(item, depth + 1);
+            }
+        } else if (const auto* t = std::get_if<native::Table>(&value.data)) {
+            for (const auto& entry : t->entries) {
+                add_material(entry.second, depth + 1);
+            }
+        }
+    }
     void add(const model::PropertyNode& node, int depth = 0) {
         for (const auto& p : node.properties) {
             if (const auto* s = std::get_if<std::string>(&p.value)) {
@@ -88,6 +109,13 @@ std::optional<model::AssetKind> asset_kind(std::string_view path) {
     if (lower(path).ends_with(native::kPrototypeExtension)) {
         return model::AssetKind::Prototype;
     }
+    if (native::is_material_path(path)) {
+        return model::AssetKind::Material;
+    }
+    // Pictures of materials; the original game knows none, so not in kImages.
+    if (ext == "exr") {
+        return model::AssetKind::Texture;
+    }
     if (ext == "e4p" || ext == "e3p") {
         return model::AssetKind::Prototype;
     }
@@ -108,7 +136,13 @@ std::optional<model::AssetKind> asset_kind(std::string_view path) {
 
 Result<std::vector<std::string>> asset_references(model::AssetKind kind, ByteView data) {
     References refs;
-    if (kind == model::AssetKind::Prototype && native::is_baked_prototype(data)) {
+    if (kind == model::AssetKind::Material) {
+        auto table = native::read_table(data);
+        if (!table) {
+            return table.error();
+        }
+        refs.add_material(native::Value(std::move(*table)));
+    } else if (kind == model::AssetKind::Prototype && native::is_baked_prototype(data)) {
         auto table = native::read_baked_prototype(data);
         if (!table) {
             return table.error();

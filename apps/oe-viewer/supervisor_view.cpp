@@ -304,7 +304,7 @@ void SupervisorView::advance(double dt) {
     }
 }
 
-void SupervisorView::frame(const ui::HudInput& input, const ui::Hud& hud, float width, float height, double time) {
+void SupervisorView::frame(const ui::HudInput& input, const ui::Hud& hud, double time) {
     const double dt = last_time_ < 0 ? 0.0 : std::clamp(time - last_time_, 0.0, 0.25);
     last_time_ = time;
     if (!window_ || window_->empty()) {
@@ -323,10 +323,7 @@ void SupervisorView::frame(const ui::HudInput& input, const ui::Hud& hud, float 
 
     advance(dt);
 
-    // Above the info bar at the right edge.
-    const render::UiRect info = hud.screen_rect(ui::Hud::Part::Infobar);
-    const float bottom = info.empty() ? height : info.y0;
-    window_->update(input, hud.scale(), width, bottom);
+    window_->update(input, hud);
 }
 
 void SupervisorView::draw(render::UiDrawList& list, double time) const {

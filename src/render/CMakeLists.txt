@@ -11,6 +11,7 @@ add_library(oe_render
   src/person_pose.cpp
   src/terrain.cpp
   src/terrain_lod.cpp
+  src/ground_paint.cpp
   src/object_cards.cpp
   src/floor_tiles.cpp
   src/camera.cpp

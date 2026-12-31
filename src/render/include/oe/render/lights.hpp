@@ -121,7 +121,8 @@ struct LightSetRange {
     std::uint32_t first_record = 0, record_count = 0;
     std::uint32_t corona_count = 0; // the first records
     std::uint32_t brighten_first = 0, brighten_count = 0; // vertices of lit polygons
-    std::uint32_t emissive_count = 0; // blue-light prefix of brighten, additive in enhanced mode
+    std::uint32_t emissive_count = 0; // lenses first: additive instead of multiplying in enhanced mode
+    std::uint32_t wash_count = 0; // next: scenery overlays, diffuse gain in enhanced mode
     std::uint32_t darken_first = 0, darken_count = 0;
     std::uint32_t glow_first = 0, glow_count = 0; // vertices of radiation quads
     std::uint32_t glow_kept = 0; // of those, the first ones stay in the better look (static lamps)
@@ -195,6 +196,11 @@ enum class LightTextureKind : std::uint8_t { Corona, Lightmap, PolygonGlow };
 // Where the library gets a texture from; nullptr if there is none (that part is not drawn).
 using LightTextureSource = std::function<const model::Image*(LightTextureKind, const std::string&)>;
 
+struct LightFixture {
+    bool scenery = false;
+    std::optional<Vec3> peak; // single tip of a small fixture, in object space
+};
+
 // The lights of every prototype seen so far. Grows while a map streams in; `version` changes with
 // every change, for the renderer to upload it.
 class LightLibrary {
@@ -211,7 +217,7 @@ class LightLibrary {
     // nothing to draw.
     std::optional<std::uint32_t> add(std::span<const PlacedLights> parts, const Aabb& bounds,
                                      const LightTextureSource& textures,
-                                     const model::LightSetup* setup = nullptr);
+                                     const model::LightSetup* setup = nullptr, LightFixture fixture = {});
 
     const LightSetRange& set(std::uint32_t i) const { return sets_[i]; }
     std::size_t set_count() const { return sets_.size(); }

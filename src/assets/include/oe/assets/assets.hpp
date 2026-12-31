@@ -21,6 +21,7 @@
 #include "oe/model/map.hpp"
 #include "oe/model/mesh.hpp"
 #include "oe/model/property_tree.hpp"
+#include "oe/model/surface_material.hpp"
 #include "oe/model/texture.hpp"
 #include "oe/render/animation.hpp"
 #include "oe/render/mesh.hpp"
@@ -32,6 +33,7 @@
 #include <atomic>
 #include <condition_variable>
 #include <deque>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -121,6 +123,15 @@ struct CpuTexture {
     bool ok() const { return pixels != nullptr || image.has_value(); }
 };
 
+// A material of the editor (docs/formats/native-material.md) with its textures ready for the renderer.
+struct CpuMaterial {
+    std::string path;
+    model::SurfaceMaterial source;
+    std::shared_ptr<const CpuTexture> color, surface, response; // null: it has no such map
+    bool emissive_layout = false; // surface and response of materials::convert's second layout
+    bool ok = false;              // false: missing or broken; draw the checker
+};
+
 struct CpuModel {
     std::string path;
     model::Mesh mesh;
@@ -128,6 +139,9 @@ struct CpuModel {
     // Per material: the texture, or null for none; a texture that is not ok() was
     // referenced but is missing or broken.
     std::vector<std::shared_ptr<const CpuTexture>> textures;
+    // Per material: what it wears instead (a slot of `<model>.materials.toml`, or its own glTF material), or
+    // null. Empty if no material does. Then `textures` has its base colour.
+    std::vector<std::shared_ptr<const CpuMaterial>> surfaces;
     std::optional<model::Texture> cards; // the picture of the mesh's picture cards (render/object_cards.hpp)
     bool skinned = false;        // skinned on the GPU (render.skinned_vertices)
     std::vector<Mat4> bind_pose; // model-space bone transforms; empty if none was found
@@ -205,6 +219,7 @@ struct Prototype {
     bool house = false;   // under a folder of the compat list house_prototype_folders
     bool casts_shadow = true; // the prototype's CastShadow (default 1)
     bool native = false;      // read from a native file (<name>.oeproto.toml): it holds its light setup
+    std::optional<Vec3> light_peak; // compact fixture tip retained when streaming drops the mesh
 };
 
 struct AssetStats {
@@ -254,6 +269,15 @@ class AssetLoader {
     // `reflective`: for a prototype with AlphaReflection, a copy whose texture alpha is a shine mask.
     std::shared_ptr<const CpuModel> model(const std::string& path, bool reflective = false);
     std::shared_ptr<const CpuTexture> texture(const std::string& path);
+    // An .oemat.toml, converted on the calling thread (from the cache or a baked mod if it is there). Never
+    // null; a problem is warned about once. `world_size_m`: materials::target_side.
+    std::shared_ptr<const CpuMaterial> material(const std::string& path, float world_size_m = 0);
+    // A material that is not a file: what a glTF model brings, or one being edited. `key` names it.
+    std::shared_ptr<const CpuMaterial> material(const std::string& key, const model::SurfaceMaterial& source,
+                                                float world_size_m = 0);
+    void invalidate_material(const std::string& path);
+    // Where converted textures are kept between runs; empty (the default): nowhere, only in memory.
+    void set_material_cache(std::filesystem::path folder);
     // The maps beside `path`, or null when there are none (or material_maps_uploaded was called).
     // Workers load those of a model's materials with the model.
     std::shared_ptr<const MaterialImages> material_images(const std::string& path);
@@ -312,6 +336,11 @@ class AssetLoader {
 
     std::shared_ptr<const CpuModel> load_model(const std::string& path, bool reflective);
     std::shared_ptr<const CpuTexture> load_texture(const std::string& path);
+    // `read`: where its pictures are. `file`: it is a file of its own, which may have been baked.
+    std::shared_ptr<const CpuMaterial> make_material(const std::string& key, const model::SurfaceMaterial& source,
+                                                     const std::function<Result<Bytes>(const std::string&)>& read,
+                                                     float world_size_m, bool file);
+    Result<model::SurfaceMaterial> read_material(const std::string& path);
     // Pixels that no file of their own holds (a picture inside a model) stay in memory.
     std::shared_ptr<TexturePixels> hold(std::shared_ptr<const model::Texture> texture, std::string path = {});
     std::shared_ptr<const Prototype> load_prototype(const std::string& path);
@@ -338,6 +367,8 @@ class AssetLoader {
     std::mutex materials_mutex_;
     std::unordered_map<std::string, bool> uploaded_materials_;
     std::atomic<std::uint64_t> material_bytes_{0};
+    Cache<CpuMaterial> surface_materials_;
+    std::filesystem::path material_cache_;
     Cache<Prototype> prototypes_;
     Cache<model::SkeletalAnimationSet> animations_;
     AssetStats stats_;
@@ -396,6 +427,14 @@ class GpuAssets {
     static std::uint64_t bytes_of(const CpuModel& m); // without textures
 
     render::MaterialMaps material_maps(const std::string& path);
+    // What the renderer draws for a material; its textures stay. A broken one gives the checker. The size of a
+    // repeat is the caller's (material.source.size_m), because only it knows how its UVs are made.
+    render::Material material(const std::shared_ptr<const CpuMaterial>& material);
+    // Frees the textures of materials that material() has since been given anew (invalidate_material). Call
+    // when everything that wore the old ones has been made again.
+    void drop_replaced_materials();
+    // Only the values (sliders): a new look for meshes that already wear the material.
+    static void apply_values(render::Material& to, const model::SurfaceMaterial& from);
     void bind_materials(render::RenderMesh& mesh, const CpuModel& model); // its textures stay
 
     std::uint32_t checker_texture() const { return checker_; }
@@ -423,13 +462,16 @@ class GpuAssets {
         std::uint64_t bytes = 0;
     };
     ModelEntry& entry(const CpuModel& m);
-    TextureEntry& entry(const CpuTexture& t);
+    TextureEntry& entry(const CpuTexture& t, bool srgb = true);
+    std::uint32_t use(const CpuTexture* t, bool srgb, std::vector<const CpuTexture*>* counted);
     void bind(render::RenderMesh& mesh, const CpuModel& model, std::vector<const CpuTexture*>* counted);
 
     std::unordered_map<const CpuModel*, ModelEntry> models_;
     std::unordered_map<const CpuTexture*, TextureEntry> textures_;
     std::uint64_t bytes_ = 0;
     std::unordered_map<std::string, render::MaterialMaps> maps_;
+    std::unordered_map<std::string, std::shared_ptr<const CpuMaterial>> laid_; // given to material(), by path
+    std::vector<std::shared_ptr<const CpuMaterial>> replaced_;
     std::uint32_t checker_ = render::kNoTexture;
     std::uint32_t box_ = 0, cable_ = 0;
 };

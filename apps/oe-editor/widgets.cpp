@@ -39,6 +39,7 @@ const char* file_of(Icon icon) {
     case Icon::Unlock: return "unlock";
     case Icon::Dropdown: return "dropdown";
     case Icon::Terrain: return "terrain_tool";
+    case Icon::Paint: return "paint_tool";
     case Icon::Road: return "road_tool";
     case Icon::Up: return "up_arrow";
     case Icon::Left: return "left_arrow";

@@ -474,3 +474,22 @@ TEST_CASE("native map recovery accepts only canonical floor tile paths") {
     CHECK_FALSE(is_map_file("floor/tile_custom.dds"));
     CHECK_FALSE(is_map_file("floor/tile_000/other.dds"));
 }
+
+TEST_CASE("native map: painted ground is written and read back, and its files are the map's") {
+    codec::native::NativeMap map;
+    map.map.terrain = {3, 3, 50, {0, 0}, std::vector<float>(9)};
+    model::PaintTile tile(model::kPaintSamples);
+    for (std::size_t i = 0; i < tile.size(); ++i) tile[i] = static_cast<std::uint8_t>(i * 7);
+    map.map.paint.layers = {{1, "Materials/a.oemat.toml", {{{0, -1}, tile}}}, {7, "Materials/b.oemat.toml", {{{0, 0}, tile}}}};
+    auto files = codec::native::write_map(map);
+    REQUIRE(files.ok());
+    REQUIRE(files->contains("chunks/x000_y-01/paint_001.png"));
+    for (const auto& [path, bytes] : *files) CHECK(codec::native::is_map_file(path));
+    CHECK_FALSE(codec::native::is_map_file("chunks/x000_y000/paint_1.png"));
+    CHECK_FALSE(codec::native::is_map_file("chunks/x000_y000/paint_000.png"));
+    const auto read = codec::native::read_map(*files);
+    REQUIRE(read.ok());
+    CHECK(read->map.paint == map.map.paint);
+    files->erase("paint.toml");
+    CHECK_FALSE(codec::native::read_map(*files).ok()); // weights without a material
+}

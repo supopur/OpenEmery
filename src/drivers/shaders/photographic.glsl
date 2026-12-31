@@ -9,21 +9,10 @@ float photo_luma(vec3 c) {
     return dot(c, vec3(0.2126, 0.7152, 0.0722));
 }
 
-// The GGX sun highlight, D * V * n.l, times pi: the engine's lights are not divided by pi for diffuse
-// surfaces (albedo * irradiance), so the highlight must not be either.
+// The sun's highlight (ggx_glint in lighting.glsl). The caller's floor on the roughness keeps small roof
+// and ladder facets from sparkling.
 float sun_glint(vec3 n, vec3 v, vec3 l, float roughness) {
-    // GGX distribution and height-correlated Smith visibility. The finite
-    // roughness floor keeps small roof and ladder facets from sparkling.
-    float nl = max(dot(n, l), 0.0);
-    float nv = max(dot(n, v), 0.001);
-    vec3 h = (l + v) * inversesqrt(max(dot(l + v, l + v), 0.0001));
-    float nh = clamp(dot(n, h), 0.0, 1.0);
-    float a = roughness * roughness;
-    float a2 = a * a;
-    float d = nh * nh * (a2 - 1.0) + 1.0;
-    float vis = nl * sqrt(nv * nv * (1.0 - a2) + a2) +
-                nv * sqrt(nl * nl * (1.0 - a2) + a2);
-    return nl * a2 / max(2.0 * d * d * vis, 0.00001);
+    return ggx_glint(n, v, l, roughness);
 }
 
 vec3 photo_coat(vec3 rgb, Surface s, bool car, bool glass, float damage, out float traced) {

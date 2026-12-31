@@ -35,6 +35,7 @@ constexpr std::uint32_t kMaxFloorChunks = 128; // along each side
 constexpr std::size_t kMaxFloorTiles = 4096;
 
 constexpr const char* kRoadsFile = "network/roads.toml";
+constexpr const char* kPaintFile = "paint.toml";
 
 constexpr const char* kObjectKinds[] = {"object", "house", "vehicle", "person", "open_house"};
 
@@ -109,6 +110,23 @@ std::optional<std::pair<Chunk, std::string_view>> chunk_path(std::string_view pa
         return std::nullopt;
     }
     return std::pair(c, name);
+}
+
+// "paint_003.png": the weights of painted layer 3 in a chunk's folder.
+std::string paint_name(std::uint32_t layer) {
+    char text[32];
+    std::snprintf(text, sizeof text, "paint_%03u.png", static_cast<unsigned>(layer));
+    return text;
+}
+std::optional<std::uint32_t> paint_layer(std::string_view name) {
+    if (!name.starts_with("paint_") || !name.ends_with(".png") || name.size() < 11) return std::nullopt;
+    const auto digits = name.substr(6, name.size() - 10);
+    std::uint32_t id = 0;
+    const auto parsed = std::from_chars(digits.data(), digits.data() + digits.size(), id);
+    if (parsed.ec != std::errc{} || parsed.ptr != digits.data() + digits.size() || id == 0 || paint_name(id) != name) {
+        return std::nullopt;
+    }
+    return id;
 }
 
 std::string tile_path(std::size_t i) {
@@ -1083,7 +1101,7 @@ std::optional<HeightCode> height_code(std::span<const float> heights) {
 
 bool is_map_file(std::string_view path) {
     if (path == kMapFile || path == "cells.png" || path == "minimap.png" || path == "floor/floor.toml" ||
-        path == kRoadsFile) {
+        path == kRoadsFile || path == kPaintFile) {
         return true;
     }
     if (path.starts_with("floor/tile_") && path.ends_with(".dds")) {
@@ -1105,7 +1123,7 @@ bool is_map_file(std::string_view path) {
         }
     }
     const auto chunk = chunk_path(path);
-    return chunk && (chunk->second == "chunk.toml" || chunk->second == "height.png");
+    return chunk && (chunk->second == "chunk.toml" || chunk->second == "height.png" || paint_layer(chunk->second));
 }
 
 Result<void> upgrade_schema(Table& file, std::span<const Upgrade> chain) {
@@ -1157,6 +1175,9 @@ std::size_t change_references(model::Map& map,
                 one(m.texture);
             }
         }
+    }
+    for (auto& layer : map.paint.layers) {
+        one(layer.material);
     }
     for (auto& node : map.roads.nodes) {
         for (auto* list : {&node.gate.cars, &node.gate.buses, &node.gate.people}) {
@@ -1371,6 +1392,29 @@ Result<FileSet> write_map(const NativeMap& native) {
         Table table = file_table("map.roads");
         put_roads(table, map.roads);
         add_file(out, native, kRoadsFile, std::move(table));
+    }
+    if (!map.paint.empty()) {
+        Table table = file_table("map.paint");
+        Array layers;
+        for (const auto& layer : map.paint.layers) {
+            Table row;
+            put(row, "id", Value(static_cast<std::int64_t>(layer.id)));
+            put(row, "material", Value(layer.material));
+            layers.push_back(Value(std::move(row)));
+            for (const auto& [c, weights] : layer.tiles) {
+                if (weights.size() != model::kPaintSamples) {
+                    return make_error("a painted chunk of the wrong size");
+                }
+                image::GrayImage picture{model::kPaintSide, model::kPaintSide, 8, {weights.begin(), weights.end()}};
+                auto png = image::write_gray_png(picture);
+                if (!png) {
+                    return png.error();
+                }
+                out[chunk_folder({c.first, c.second}) + paint_name(layer.id)] = std::move(*png);
+            }
+        }
+        put(table, "layer", Value(std::move(layers)));
+        add_file(out, native, kPaintFile, std::move(table));
     }
     for (auto& [c, contents] : chunks) {
         Table table = file_table("map.chunk");
@@ -1711,6 +1755,53 @@ Result<NativeMap> read_map(const FileSet& files) {
             f.take(key);
         }
         keep_file(kRoadsFile, f);
+    }
+    if (const auto table = open_file(files, kPaintFile, "map.paint", problem)) {
+        const std::string where = std::string(kPaintFile) + ": ";
+        Fields f(*table, problem, kPaintFile);
+        for (const char* key : {"schema", "kind", "layer"}) {
+            f.take(key);
+        }
+        keep_file(kPaintFile, f);
+        const Value* list = table->find("layer");
+        const Array* layers = list ? std::get_if<Array>(&list->data) : nullptr;
+        if ((list && !layers) || (layers && layers->size() > model::kMaxPaintLayers)) {
+            return make_error(where + "'layer' is not a list of at most " + std::to_string(model::kMaxPaintLayers));
+        }
+        for (std::size_t i = 0; layers && i < layers->size(); ++i) {
+            const Table* row = std::get_if<Table>(&(*layers)[i].data);
+            const std::int64_t id = row ? row->get_int("id", 0) : 0;
+            model::PaintLayer layer{static_cast<std::uint32_t>(id), row ? row->get_string("material") : std::string(), {}};
+            const bool twice = std::any_of(map.paint.layers.begin(), map.paint.layers.end(),
+                                           [&](const auto& l) { return l.id == layer.id; });
+            if (id < 1 || id > 0xffffff || layer.material.empty() || twice) {
+                return make_error(where + "a layer needs an 'id' of its own and a 'material'");
+            }
+            map.paint.layers.push_back(std::move(layer));
+        }
+    }
+    for (const auto& [path, bytes] : files) {
+        const auto chunk = chunk_path(path);
+        const auto id = chunk ? paint_layer(chunk->second) : std::nullopt;
+        if (!id) {
+            continue;
+        }
+        const auto layer = std::find_if(map.paint.layers.begin(), map.paint.layers.end(),
+                                        [&](const auto& l) { return l.id == *id; });
+        if (layer == map.paint.layers.end()) {
+            return make_error(path + ": paint.toml has no such layer");
+        }
+        const auto [cx, cy] = chunk->first;
+        const auto picture = image::read_gray_png(bytes, 8);
+        if (!picture || picture->width != model::kPaintSide || picture->height != model::kPaintSide ||
+            std::max(std::abs(cx), std::abs(cy)) > model::kMaxPaintChunk) {
+            return make_error(path + ": not a picture of 64 x 64 within the map");
+        }
+        model::PaintTile weights(model::kPaintSamples);
+        std::transform(picture->samples.begin(), picture->samples.end(), weights.begin(),
+                       [](std::uint16_t v) { return static_cast<std::uint8_t>(v); });
+        layer->tiles.emplace(model::PaintChunk{static_cast<std::int32_t>(cx), static_cast<std::int32_t>(cy)},
+                             std::move(weights));
     }
     if (const auto table = open_file(files, "floor/floor.toml", "map.floor", problem)) {
         Fields f(*table, problem, "floor/floor.toml");

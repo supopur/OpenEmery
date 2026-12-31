@@ -204,8 +204,9 @@ void OverlayBatcher::add(const model::Mesh& mesh, Vec3 offset, std::uint32_t tex
                          const model::Heightfield* terrain) {
     const bool project = replacement && replacement->period > 0;
     const float radians = project ? replacement->degrees * std::numbers::pi_v<float> / 180.0f : 0;
-    const float u = project ? std::cos(radians) / replacement->period : 0;
-    const float v_axis = project ? std::sin(radians) / replacement->period : 0;
+    const float along = project ? 1 / replacement->period : 0;
+    const float across = project && replacement->period_v > 0 ? 1 / replacement->period_v : along;
+    const float c = std::cos(radians), s = std::sin(radians);
     const auto nv = static_cast<std::uint32_t>(mesh.vertices.size());
     bool any = false;
     for (const auto& t : mesh.triangles) {
@@ -224,9 +225,6 @@ void OverlayBatcher::add(const model::Mesh& mesh, Vec3 offset, std::uint32_t tex
         }
         // The cell of the triangle's centre: a triangle lives in exactly one batch.
         const float cx = (p[0].x + p[1].x + p[2].x) / 3, cy = (p[0].y + p[1].y + p[2].y) / 3;
-        const Key key{layer, texture, static_cast<std::int32_t>(std::floor(cx / cell_size_)),
-                      static_cast<std::int32_t>(std::floor(cy / cell_size_))};
-        RenderMesh& batch = batches_[key];
         std::array<Vertex, 3> triangle;
         for (int k = 0; k < 3; ++k) {
             const std::uint32_t i = t.vertices[k];
@@ -245,7 +243,7 @@ void OverlayBatcher::add(const model::Mesh& mesh, Vec3 offset, std::uint32_t tex
             }
             if (replacement) {
                 if (project) {
-                    v.uv = {p[k].x * u + p[k].y * v_axis, p[k].x * v_axis - p[k].y * u};
+                    v.uv = {(p[k].x * c + p[k].y * s) * along, (p[k].x * s - p[k].y * c) * across};
                 }
                 // The old grayscale multiplier's tint must not recolor the new base color.
                 const float alpha = static_cast<float>(v.color >> 24) * replacement->opacity;
@@ -259,6 +257,11 @@ void OverlayBatcher::add(const model::Mesh& mesh, Vec3 offset, std::uint32_t tex
             const Vec2 repeats{std::floor(triangle[0].uv.x), std::floor(triangle[0].uv.y)};
             for (auto& v : triangle) v.uv = {v.uv.x - repeats.x, v.uv.y - repeats.y};
         }
+        const bool solid = replacement && replacement->solid &&
+                           std::all_of(triangle.begin(), triangle.end(), [](const Vertex& v) { return v.color >> 24 == 255; });
+        const Key key{layer, texture, !solid, static_cast<std::int32_t>(std::floor(cx / cell_size_)),
+                      static_cast<std::int32_t>(std::floor(cy / cell_size_))};
+        RenderMesh& batch = batches_[key];
         const auto start = batch.indices.size();
         auto draped = Drape::Failed;
         if (terrain && replacement && replacement->conform) {
@@ -287,6 +290,7 @@ std::vector<RenderMesh> OverlayBatcher::build() const {
         m.materials[0].texture = std::get<1>(key);
         m.materials[0].alpha = AlphaMode::Blend;
         m.materials[0].layer = std::get<0>(key);
+        m.materials[0].maps.solid = !std::get<2>(key);
         m.submeshes = {{0, static_cast<std::uint32_t>(m.indices.size()), 0}};
         m.bounds = compute_bounds(m.vertices);
         out.push_back(std::move(m));

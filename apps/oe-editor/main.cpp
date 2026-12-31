@@ -249,6 +249,13 @@ int benchmark_edit(oe::drivers::Renderer& gpu, oe::editor_app::EditorApp& app, c
         gpu.poll_input(input);
         closed = closed || input.quit;
         app.pinch(input.pinch);
+        if (!input.dropped.empty()) {
+            std::vector<std::filesystem::path> files;
+            for (const std::string& file : input.dropped) {
+                files.emplace_back(std::u8string(file.begin(), file.end()));
+            }
+            app.drop_files(std::move(files));
+        }
         app.motion(input.mouse_dx, input.mouse_dy);
         const auto now = Clock::now();
         const float dt = static_cast<float>(std::min(std::chrono::duration<double>(now - last).count(), 0.1));
@@ -677,6 +684,13 @@ int main(int argc, char** argv) {
             app.request_quit();
         }
         app.pinch(input.pinch);
+        if (!input.dropped.empty()) {
+            std::vector<std::filesystem::path> files;
+            for (const std::string& file : input.dropped) {
+                files.emplace_back(std::u8string(file.begin(), file.end()));
+            }
+            app.drop_files(std::move(files));
+        }
         app.motion(input.mouse_dx, input.mouse_dy);
         // A hidden run is a check: its time steps by the frame, so that it repeats.
         const double time =

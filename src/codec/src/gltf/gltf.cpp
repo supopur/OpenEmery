@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <tuple>
+#include <utility>
 #include <map>
 #include <array>
 #include <cmath>
@@ -393,6 +394,38 @@ std::string extension_of(const cgltf_image& image) {
     return "";
 }
 
+float clamped(float v, float low, float high, float fallback) {
+    return std::isfinite(v) ? std::clamp(v, low, high) : fallback;
+}
+
+// glTF's factors are linear light; a SurfaceMaterial's colours are sRGB.
+float srgb_of(float v) {
+    if (!(v < 1)) {
+        return 1;
+    }
+    return v <= 0.0031308f ? v * 12.92f : 1.055f * std::pow(v, 1.0f / 2.4f) - 0.055f;
+}
+
+// KHR_texture_transform of one map; the identity without it.
+struct UvTransform {
+    Vec2 scale{1, 1}, offset{};
+    float rotation = 0; // degrees
+    bool operator==(const UvTransform&) const = default;
+};
+
+UvTransform uv_transform_of(const cgltf_texture_view& view) {
+    UvTransform out;
+    if (!view.has_transform) {
+        return out;
+    }
+    const cgltf_texture_transform& t = view.transform;
+    out.scale = {clamped(t.scale[0], -1000, 1000, 1), clamped(t.scale[1], -1000, 1000, 1)};
+    out.offset = {clamped(t.offset[0], -1000, 1000, 0), clamped(t.offset[1], -1000, 1000, 0)};
+    const float degrees = t.rotation * 57.29577951f;
+    out.rotation = std::isfinite(degrees) ? std::remainder(degrees, 360.0f) : 0.0f;
+    return out;
+}
+
 struct Importer {
     Importer(const cgltf_data& d, Axes a, Import& o) : data(d), axes(a), out(o) {}
     const cgltf_data& data;
@@ -468,9 +501,179 @@ struct Importer {
             if (src.alpha_mode == cgltf_alpha_mode_mask) {
                 material.extra.set("alpha_cutoff", std::isfinite(src.alpha_cutoff) ? src.alpha_cutoff : 0.5f);
             }
+            out.surfaces.push_back(surface(src, material.name));
             out.mesh.materials.push_back(std::move(material));
             out.material_image.push_back(image_index);
         }
+    }
+
+    // The picture of a map as a MapRef, or an empty one (with a warning) if it cannot be had. `used`
+    // takes the transform of the first map, and every other one is compared with it.
+    model::MapRef map_of(const cgltf_texture_view& view, char channel, const std::string& who,
+                         std::optional<UvTransform>& used) {
+        const cgltf_texture* texture = view.texture;
+        if (!texture) {
+            return {};
+        }
+        const cgltf_image* image = texture->image;
+        if (!image) {
+            warn(who + "a texture without a PNG or JPEG picture (KTX2 or WebP only) is left out");
+            return {};
+        }
+        std::string kind = image->mime_type ? image->mime_type : "";
+        if (image->uri && std::strncmp(image->uri, "data:", 5) != 0) {
+            kind += image->uri;
+        }
+        for (char& c : kind) {
+            if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+        }
+        if (kind.find("webp") != std::string::npos || kind.find("ktx2") != std::string::npos) {
+            warn(who + "a KTX2 or WebP picture is left out");
+            return {};
+        }
+        const std::size_t k = index_of(image);
+        if (k >= out.images.size() || (out.images[k].uri.empty() && out.images[k].data.empty())) {
+            warn(who + "a map whose picture could not be read is left out");
+            return {};
+        }
+        const bool other_set = view.has_transform && view.transform.has_texcoord ? view.transform.texcoord != 0
+                                                                                 : view.texcoord != 0;
+        if (other_set) {
+            warn(who + "a map uses another UV set than the first; the first is used");
+        }
+        const UvTransform transform = uv_transform_of(view);
+        if (!used) {
+            used = transform;
+        } else if (!(*used == transform)) {
+            warn(who + "the maps have different texture transforms; that of the base colour is used");
+        }
+        return {out.images[k].uri.empty() ? "#" + std::to_string(k) : out.images[k].uri, channel};
+    }
+
+    model::SurfaceMaterial surface(const cgltf_material& src, const std::string& name) {
+        model::SurfaceMaterial s;
+        const std::string who = "material " + name + ": ";
+        std::optional<UvTransform> uv; // the base colour comes first
+        const cgltf_pbr_metallic_roughness& pbr = src.pbr_metallic_roughness;
+        const auto base_color = [&](const float* factor) {
+            s.color = {srgb_of(clamped(factor[0], 0, 1, 1)), srgb_of(clamped(factor[1], 0, 1, 1)),
+                       srgb_of(clamped(factor[2], 0, 1, 1)), clamped(factor[3], 0, 1, 1)};
+        };
+        // glTF's defaults, also for a material without pbrMetallicRoughness.
+        s.roughness_value = 1;
+        s.metallic_value = 1;
+        if (src.has_pbr_specular_glossiness) {
+            warn(who + "specular-glossiness is approximated (diffuse and glossiness only)");
+            const cgltf_pbr_specular_glossiness& sg = src.pbr_specular_glossiness;
+            s.base_color = map_of(sg.diffuse_texture, 0, who, uv);
+            base_color(sg.diffuse_factor);
+            const float gloss = clamped(sg.glossiness_factor, 0, 1, 1);
+            s.metallic_value = 0;
+            s.roughness = map_of(sg.specular_glossiness_texture, 'a', who, uv);
+            if (s.roughness.empty()) {
+                s.roughness_value = 1 - gloss;
+            } else {
+                // 1 - gloss * map, as the inverted map remapped to a range.
+                s.roughness_value = 0.5f;
+                s.gloss = true;
+                s.roughness_min = 1 - gloss;
+                s.roughness_max = 1;
+            }
+        } else if (src.has_pbr_metallic_roughness) {
+            s.base_color = map_of(pbr.base_color_texture, 0, who, uv);
+            base_color(pbr.base_color_factor);
+            const float roughness = clamped(pbr.roughness_factor, 0, 1, 1);
+            s.metallic_value = clamped(pbr.metallic_factor, 0, 1, 1);
+            s.roughness = map_of(pbr.metallic_roughness_texture, 'g', who, uv);
+            if (s.roughness.empty()) {
+                s.roughness_value = roughness;
+            } else {
+                s.roughness_value = 0.5f;
+                s.roughness_min = 0;
+                s.roughness_max = roughness;
+                s.metallic = {s.roughness.path, 'b'};
+            }
+        }
+
+        s.normal = map_of(src.normal_texture, 0, who, uv);
+        if (!s.normal.empty()) {
+            s.normal_strength = clamped(src.normal_texture.scale, 0, 4, 1);
+        }
+        s.occlusion = map_of(src.occlusion_texture, 'r', who, uv);
+        if (!s.occlusion.empty()) {
+            s.occlusion_strength = clamped(src.occlusion_texture.scale, 0, 1, 1);
+        }
+
+        const Vec3 glow{clamped(src.emissive_factor[0], 0, 1, 0), clamped(src.emissive_factor[1], 0, 1, 0),
+                        clamped(src.emissive_factor[2], 0, 1, 0)};
+        const float brightest = std::max({glow.x, glow.y, glow.z});
+        if (brightest > 0) {
+            const float strength =
+                src.has_emissive_strength ? clamped(src.emissive_strength.emissive_strength, 0, 100, 1) : 1.0f;
+            s.emission = map_of(src.emissive_texture, 0, who, uv);
+            s.emission_color = {srgb_of(glow.x / brightest), srgb_of(glow.y / brightest),
+                                srgb_of(glow.z / brightest)};
+            s.emission_strength = std::min(brightest * strength, 100.0f);
+        }
+
+        if (src.has_ior) {
+            s.ior = clamped(src.ior.ior, 1, 3, 1.5f);
+        }
+        if (src.has_clearcoat) {
+            const cgltf_clearcoat& coat = src.clearcoat;
+            s.coat = clamped(coat.clearcoat_factor, 0, 1, 0);
+            if (s.coat > 0) {
+                s.coat_roughness = clamped(coat.clearcoat_roughness_factor, 0, 1, 0);
+            }
+            if (coat.clearcoat_texture.texture || coat.clearcoat_roughness_texture.texture ||
+                coat.clearcoat_normal_texture.texture) {
+                warn(who + "clearcoat textures are not imported");
+            }
+        }
+
+        if (src.alpha_mode == cgltf_alpha_mode_mask) {
+            s.alpha_mode = model::MaterialAlpha::Cutout;
+            s.alpha_cutoff = clamped(src.alpha_cutoff, 0.01f, 1, 0.5f);
+        } else if (src.alpha_mode == cgltf_alpha_mode_blend) {
+            s.alpha_mode = model::MaterialAlpha::Blend;
+        }
+        if (src.has_transmission) {
+            const float through = clamped(src.transmission.transmission_factor, 0, 1, 0);
+            if (through > 0) {
+                s.type = model::MaterialType::Glass;
+                s.color.w = 1 - through;
+                s.alpha_mode = model::MaterialAlpha::Blend;
+            }
+            if (src.transmission.transmission_texture.texture) {
+                warn(who + "the transmission texture is not imported");
+            }
+        }
+
+        if (uv) {
+            s.uv_scale = uv->scale;
+            s.uv_offset = uv->offset;
+            s.rotation = uv->rotation;
+        }
+
+        const std::pair<bool, const char*> not_imported[] = {
+            {src.unlit != 0, "KHR_materials_unlit"},
+            {src.has_specular != 0, "KHR_materials_specular"},
+            {src.has_sheen != 0, "KHR_materials_sheen"},
+            {src.has_volume != 0, "KHR_materials_volume"},
+            {src.has_iridescence != 0, "KHR_materials_iridescence"},
+            {src.has_anisotropy != 0, "KHR_materials_anisotropy"},
+            {src.has_dispersion != 0, "KHR_materials_dispersion"}};
+        for (const auto& [present, extension] : not_imported) {
+            if (present) {
+                warn(who + extension + " is not imported");
+            }
+        }
+        for (std::size_t i = 0; i < src.extensions_count; ++i) {
+            if (src.extensions[i].name) {
+                warn(who + src.extensions[i].name + " is not imported");
+            }
+        }
+        return s;
     }
 
     std::uint32_t default_material() {
@@ -484,6 +687,10 @@ struct Importer {
         material.name = "default";
         out.mesh.materials.push_back(std::move(material));
         out.material_image.push_back(-1);
+        model::SurfaceMaterial plain; // glTF's default material
+        plain.roughness_value = 1;
+        plain.metallic_value = 1;
+        out.surfaces.push_back(std::move(plain));
         return static_cast<std::uint32_t>(out.mesh.materials.size() - 1);
     }
 
@@ -1294,6 +1501,23 @@ Result<Import> read_gltf(ByteView bytes, const ImportSettings& settings, const E
         return make_error("the file has no triangles");
     }
     return out;
+}
+
+bool has_pbr(const model::SurfaceMaterial& s) {
+    // Any map besides the base colour.
+    if (!s.normal.empty() || !s.roughness.empty() || !s.metallic.empty() || !s.height.empty() ||
+        !s.occlusion.empty() || !s.alpha.empty() || !s.emission.empty()) {
+        return true;
+    }
+    // Values a file without settings does not have. glTF's factors default to 1 and 1; write_glb writes
+    // metallic 0 alone, so a model converted by us stays plain. So do Blender's own defaults (0 and 0.5):
+    // nobody chose them, and models made before materials existed keep their look.
+    const bool untouched = s.metallic_value == 0 && std::abs(s.roughness_value - 0.5f) < 0.001f;
+    if (s.metallic_value < 1 && s.roughness_value < 1 && !untouched) {
+        return true;
+    }
+    return s.type != model::MaterialType::Standard || s.coat > 0 || s.emission_strength > 0 || s.ior != 1.5f ||
+           !s.layers.empty();
 }
 
 // --- Writing ------------------------------------------------------------------------------------

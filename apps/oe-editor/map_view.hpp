@@ -9,6 +9,7 @@
 #include "log.hpp"
 #include "scene.hpp"
 #include "map_surfaces.hpp"
+#include "paint_surfaces.hpp"
 #include "road_surfaces.hpp"
 #include "view_lights.hpp"
 
@@ -20,7 +21,9 @@
 
 #include <array>
 #include <filesystem>
+#include <functional>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <unordered_map>
@@ -45,6 +48,17 @@ struct Environment {
     float sun_azimuth = 37, sun_elevation = 45;
     bool headlights = false, blue_lights = false; // of the vehicles
     bool lights = true;                           // the maps' own lamps, coronas and windows
+};
+
+// What a material dragged over the picture would be put on.
+struct MaterialTarget {
+    editor::ElementId element; // of the map; {} for a shown model
+    bool polygon = false;      // a detail polygon, else a surface of a model
+    std::string model;         // the model's path, as the loader knows it
+    std::string name;          // of the model's surface
+    std::size_t index = 0;     // and its number
+    std::vector<Vec3> outline; // of the polygon
+    std::vector<std::array<Vec3, 3>> triangles; // of the surface, in the world
 };
 
 // Which objects a query of the surface leaves out.
@@ -101,6 +115,8 @@ class MapView {
     // The ground under the roads.
     roads::Ground road_ground() const;
     void refresh_ground(std::span<const std::uint32_t> samples, bool committed);
+    // Shows these chunks of `paint`, which a running stroke has not put into the document yet.
+    void show_paint(const model::GroundPaint& paint, std::span<const model::PaintChunk> chunks);
 
     // Layers: what is drawn over or in the picture and can be picked in it.
     bool shown(editor::MapLayer layer) const { return shown_[static_cast<std::size_t>(layer)]; }
@@ -170,6 +186,17 @@ class MapView {
     // fog, about `longest` pixels on its longer side. The camera is put back afterwards.
     Result<model::Image> render_overview(std::uint32_t longest);
 
+    // The detail polygon or model surface at a place of the viewport; none for anything else.
+    std::optional<MaterialTarget> material_target(Vec2 at, Vec2 size);
+    std::optional<MaterialTarget> ground_target(Vec2 at, Vec2 size) const;
+    // Loads a model again, and what holds it, after its material slots changed. A shown model (not a
+    // map) is to be opened again instead.
+    void reload_models(const std::string& model);
+    // A model of what is shown without a map, to load it again with; "" for none.
+    std::string shown_model();
+    // Draws the map's surfaces and the models that wear them again after materials were written.
+    void refresh_materials(const std::vector<std::string>& materials);
+
     // Once loaded: points at every element (a ray at its shape; for lines and areas the pointer, with
     // the camera turned to it) and reports those that are not found.
     MapCheck check();
@@ -221,6 +248,10 @@ class MapView {
     drivers::Renderer& renderer_;
     const vfs::Vfs& files_;
     std::unordered_set<std::string> asked_; // by prototype_ready()
+    // Loaded before their materials changed: kept, so that no new model takes one's address on the GPU.
+    std::vector<std::shared_ptr<const viewer::Prototype>> retired_;
+    // Loads again the models `which` picks, with the prototypes holding them and what shows those.
+    void reload_where(const std::function<bool(const assets::CpuModel&)>& which);
     assets::AssetLoader loader_;
     assets::GpuAssets assets_;
     render::GraphicsSettings graphics_;
@@ -254,6 +285,8 @@ class MapView {
     std::unordered_map<std::size_t, viewer::EditableSurface> surfaces_;
     void refresh_roads(bool ground);
     std::optional<viewer::RoadSurfaces> road_surfaces_;
+    std::optional<viewer::PaintSurfaces> paint_surfaces_;
+    void refresh_paint(bool all);
     roads::Layout road_layout_;
     std::uint64_t roads_shown_ = ~std::uint64_t{0};
     std::array<bool, editor::kMapLayers> shown_{};

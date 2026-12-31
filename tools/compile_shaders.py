@@ -55,10 +55,10 @@ MSL_PIECE = 8000
 
 # These also get a k<Name>Plain<Stage> variant compiled with OE_PLAIN (shaders/lighting.glsl), with the same
 # resources, so that the renderer binds both alike.
-PLAIN = ("detail.frag", "mesh.frag", "mesh_alpha.frag", "mesh_overlay.frag", "water.frag")
+PLAIN = ("detail.frag", "ground.frag", "ground_blend.frag", "mesh.frag", "mesh_alpha.frag", "mesh_overlay.frag", "water.frag")
 # (k<Name>Photo<Stage>: the same with the photographic style, OE_PHOTO.)
 # And a k<Name>Dry<Stage> and k<Name>PhotoDry<Stage> variant of those, compiled with OE_DRY too.
-DRY = ("mesh.frag",)
+DRY = ("ground.frag", "ground_blend.frag", "mesh.frag")
 
 
 def ident(path: pathlib.Path) -> str:

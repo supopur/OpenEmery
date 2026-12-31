@@ -1,3 +1,4 @@
+#include "oe/editor/ground_paint.hpp"
 #include "oe/editor/landscape.hpp"
 #include "oe/editor/entity_edit.hpp"
 
@@ -247,3 +248,56 @@ TEST_CASE("A paint stroke becomes one simple outline around its path") {
     CHECK(stroke_outline(std::vector<Vec3>{{0, 0, 0}}, 100).size() >= 6);
 }
 
+
+TEST_CASE("Painting ground is one step, blends by weight, and replays from the journal") {
+    MapDocument doc;
+    doc.set_map(ground());
+    CommandStack stack(doc, {});
+    Bytes bytes;
+    stack.set_listener([&](Change, std::uint64_t, const Bytes& command) { bytes = command; });
+    const GroundBrush hard{200, 1, 1}, half{200, 1, 0.5f};
+    const auto weight = [&](std::size_t layer, model::PaintChunk c, int x, int y) {
+        const auto& tiles = doc.paint().layers.at(layer).tiles;
+        const auto at = tiles.find(c);
+        return at == tiles.end() ? 0 : int{at->second[static_cast<std::size_t>(y * model::kPaintSide + x)]};
+    };
+    PaintStroke first(doc.paint(), "Materials/a.oemat.toml");
+    first.sweep(doc.map().terrain, {-300, 0, 0}, {300, 0, 0}, hard);
+    CHECK(first.take_changed().size() == 4); // across the origin
+    stack.push(set_paint(first.change(), "Paint"));
+    CHECK(weight(0, {0, 0}, 1, 1) == 255);
+    CHECK(painted_material(doc.paint(), {-100, 50, 0}) == "Materials/a.oemat.toml");
+    CHECK(painted_material(doc.paint(), {0, 700, 0}).empty());
+
+    // Another material at half strength; passing twice in one stroke adds nothing.
+    PaintStroke second(doc.paint(), "Materials/b.oemat.toml");
+    second.sweep(doc.map().terrain, {0, 0, 0}, {50, 0, 0}, half);
+    second.sweep(doc.map().terrain, {50, 0, 0}, {0, 0, 0}, half);
+    stack.push(set_paint(second.change(), "Paint"));
+    CHECK(weight(0, {0, 0}, 1, 1) + weight(1, {0, 0}, 1, 1) == 255);
+    CHECK(std::abs(weight(1, {0, 0}, 1, 1) - 127) <= 1);
+    const auto painted = doc.paint();
+    auto replay = CommandStack::read_command(bytes, doc.commands());
+    REQUIRE(replay);
+    bytes.pop_back();
+    CHECK_FALSE(CommandStack::read_command(bytes, doc.commands()));
+    REQUIRE(stack.undo());
+    CHECK(doc.paint().layers.size() == 1);
+    CHECK_FALSE(doc.take_paint().empty());
+    replay->apply(doc);
+    CHECK(doc.paint() == painted);
+    replay->revert(doc);
+    REQUIRE(stack.redo());
+    CHECK(doc.paint() == painted);
+    MapDocument saved;
+    REQUIRE(saved.read(doc.write()).ok());
+    CHECK(saved.paint() == painted);
+
+    // Wiping all of it leaves no empty layers.
+    PaintStroke wipe(doc.paint(), "");
+    wipe.sweep(doc.map().terrain, {-300, 0, 0}, {300, 0, 0}, {600, 1, 1});
+    stack.push(set_paint(wipe.change(), "Erase"));
+    CHECK(doc.paint().empty());
+    REQUIRE(stack.undo());
+    CHECK(doc.paint() == painted);
+}

@@ -423,12 +423,24 @@ void Simulation::wait_for_routes() const {
 }
 
 void Simulation::submit_plan(Mover& m, Vec3 target, bool direct_ok, const PathPlan* plan, bool recovery) {
+    // Keep deterministic FIFO deadlines. A local order has one tick to plan, and one more for each
+    // search still wanted before it: a tick must not wait for a whole group's searches. Network
+    // sessions and background recovery always have the full budget.
     constexpr std::uint64_t kTicks = 6; // long enough for most searches, short enough not to be seen
+    const bool local_order = !setup_.multiplayer && !recovery;
+    std::uint64_t delay = kTicks;
+    if (local_order) {
+        const auto wanted = std::count_if(plan_jobs_.begin(), plan_jobs_.end(), [&](const PlanJob& j) {
+            const Mover* other = world_.mover(j.id);
+            return other && other->planning == j.serial;
+        });
+        delay = std::min(kTicks, 1 + static_cast<std::uint64_t>(wanted));
+    }
     PlanJob job;
     job.id = m.id;
     job.recovery = recovery;
     job.serial = ++plan_job_serial_;
-    job.due = tick_ + kTicks;
+    job.due = tick_ + delay;
     job.traced = plan ? plan->serial : 0;
     for (const Waypoint& w : m.route) {
         job.input.push_back(w.position);
@@ -475,6 +487,7 @@ void Simulation::submit_plan(Mover& m, Vec3 target, bool direct_ok, const PathPl
         route_worker_ = std::make_shared<RouteWorker>();
     }
     route_worker_->push(std::move(task));
+    if (!local_order) m.speed = 0;
     m.planning = job.serial;
     m.plan_target = target;
     plan_jobs_.push_back(std::move(job));
@@ -515,11 +528,23 @@ void Simulation::apply_plans() {
         }
         if (!result.ok) {
             m->route.clear();
+            m->speed = 0; // a local redirect kept its speed for a route that does not exist
             finish_action(*m, false);
             continue;
         }
         m->route = std::move(result.route);
         m->next = result.next;
+        // Only carry rolling speed onto a continuation of the current heading.
+        // A turnaround starts from rest. Enter a forward manoeuvre at low speed.
+        if (m->speed > 0 && m->next > 0 && m->next < m->route.size()) {
+            const auto& leg = m->route[m->next - 1];
+            const auto next = m->route[m->next].position;
+            if (leg.gear < 0 || std::abs(wrap_angle(heading_to(leg.position, next) - m->heading)) > 0.6f) {
+                m->speed = 0;
+            } else if (leg.gear > 0) {
+                m->speed = std::min(m->speed, 200.0f);
+            }
+        }
     }
     plan_jobs_.erase(plan_jobs_.begin(), plan_jobs_.begin() + static_cast<std::ptrdiff_t>(due));
 }
@@ -1078,6 +1103,10 @@ void Simulation::detour(Mover& m, Vec3 target, PathPlan* plan, const PlanView& v
     const std::size_t last = m.route.size() - 1;
     const bool exit = m.route[last - 1].half_width <= 0;
     const Vec3 before = m.route[last - 1].position;
+    if (!exit && view.player_unit && !m.chasing &&
+        distance_xy(end + right_of(before, end) * m.route[last - 1].lane_distance(kUsualLane), target) < 15) {
+        return; // the lane reaches the target even if the street centreline does not
+    }
     const bool clear = !exit || distance_xy(before, end) <= 30 ||
                        sweep_free(m, before, end, view.standing, ignore);
     if (distance_xy(end, target) <= kThere && clear) {

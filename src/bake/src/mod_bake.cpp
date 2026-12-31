@@ -5,6 +5,7 @@
 #include "oe/codec/image/image.hpp"
 #include "oe/codec/legacy/asset_refs.hpp"
 #include "oe/codec/native/map.hpp"
+#include "oe/codec/native/material.hpp"
 #include "oe/codec/native/mod_info.hpp"
 #include "oe/codec/native/toml.hpp"
 #include "oe/editor/file_io.hpp"
@@ -16,6 +17,7 @@
 #include <condition_variable>
 #include <cstdio>
 #include <exception>
+#include <iterator>
 #include <mutex>
 #include <optional>
 #include <set>
@@ -150,9 +152,11 @@ std::vector<detail::Job> plan(const std::vector<const UsageFile*>& kept, const s
 }
 
 // Converts on workers, hands the results to `write` in job order. Returns false when cancelled or
-// `write` fails.
+// `write` fails. `before` and `total` place these jobs in the progress of all of them; `complete`, if
+// given, gets the materials whose pictures are not needed any more.
 bool run_jobs(const ModBakeOptions& options, const detail::Context& context, const std::vector<detail::Job>& jobs,
-              ModBakeReport& report, const std::function<bool(detail::Output&)>& write) {
+              ModBakeReport& report, const std::function<bool(detail::Output&)>& write, std::size_t before,
+              std::size_t total, std::set<std::string>* complete = nullptr) {
     const unsigned threads = options.threads ? options.threads : std::max(1u, std::thread::hardware_concurrency());
     const std::size_t window = std::size_t{threads} * 2;
     std::mutex mutex;
@@ -210,6 +214,15 @@ bool run_jobs(const ModBakeOptions& options, const detail::Context& context, con
         if (!result.kept_legacy.empty()) {
             ++report.kept_legacy[result.kept_legacy];
         }
+        if (const auto& material = result.material) {
+            if (material->complete && complete) {
+                complete->insert(fold(material->path));
+            }
+            if (material->baked_bytes != 0) {
+                report.materials.push_back({material->path, material->source_side, material->baked_side,
+                                            material->source_bytes, material->baked_bytes});
+            }
+        }
         ok = result.errors.empty();
         for (auto& output : result.outputs) {
             if (ok && write(output)) {
@@ -224,7 +237,7 @@ bool run_jobs(const ModBakeOptions& options, const detail::Context& context, con
             pending -= jobs[i].size;
         }
         changed.notify_all();
-        if (ok && options.progress && !options.progress("convert", i + 1, jobs.size())) {
+        if (ok && options.progress && !options.progress("convert", before + i + 1, total)) {
             report.errors.push_back("cancelled");
             ok = false;
         }
@@ -411,18 +424,46 @@ void run(const ModBakeOptions& options, detail::Purpose purpose, ModBakeReport& 
             report.by_pattern.push_back({file.path, file.size, file.why});
         }
     }
-    std::sort(report.dropped.begin(), report.dropped.end(),
-              [](const ReportedFile& a, const ReportedFile& b) { return fold(a.path) < fold(b.path); });
-    report.kept = kept.size();
-    for (const auto& file : report.dropped) {
-        report.bytes_dropped += file.size;
-    }
+    const bool baking = purpose == detail::Purpose::Bake;
+    const auto is_material = [](const UsageFile* file) { return native::is_material_path(file->path); };
+    // A material's pictures, once every material made of them has its textures.
+    const auto drop_sources = [&](const std::set<std::string>& complete) {
+        std::erase_if(kept, [&](const UsageFile* file) {
+            if (file->source_of.empty() ||
+                !std::all_of(file->source_of.begin(), file->source_of.end(),
+                             [&](const std::string& material) { return complete.contains(material); })) {
+                return false;
+            }
+            report.dropped.push_back({file->path, file->size, "a material's picture: its baked textures hold it"});
+            return true;
+        });
+    };
+    const auto summarise = [&] {
+        std::sort(report.dropped.begin(), report.dropped.end(),
+                  [](const ReportedFile& a, const ReportedFile& b) { return fold(a.path) < fold(b.path); });
+        report.kept = kept.size();
+        report.bytes_dropped = 0;
+        for (const auto& file : report.dropped) {
+            report.bytes_dropped += file.size;
+        }
+    };
     if (options.dry_run) {
+        if (baking) { // as if every material converts
+            std::set<std::string> materials;
+            for (const UsageFile* file : kept) {
+                if (is_material(file)) {
+                    materials.insert(fold(file->path));
+                }
+            }
+            drop_sources(materials);
+        }
+        summarise();
         return;
     }
-    const auto jobs = plan(kept, context.mod_keys, purpose);
+    summarise();
 
     if (purpose == detail::Purpose::Export) {
+        const auto jobs = plan(kept, context.mod_keys, purpose);
         std::error_code ec;
         fs::create_directories(options.out, ec);
         if (ec) {
@@ -446,7 +487,7 @@ void run(const ModBakeOptions& options, detail::Purpose purpose, ModBakeReport& 
             report.bytes_out += output.data.size();
             return true;
         };
-        if (run_jobs(options, context, jobs, report, write)) {
+        if (run_jobs(options, context, jobs, report, write, 0, jobs.size())) {
             if (const auto text = ported_info(source)) {
                 detail::Output output;
                 output.path = native::kModInfoFile;
@@ -471,13 +512,31 @@ void run(const ModBakeOptions& options, detail::Purpose purpose, ModBakeReport& 
         }
         pack->set_meta("name", utf8_text(fs::absolute(options.mod).lexically_normal().filename()));
         pack->set_meta("baked", "1");
-        ok = run_jobs(options, context, jobs, report, [&](detail::Output& output) {
+        const auto add = [&](detail::Output& output) {
             if (auto added = pack->add(output.path, output.data, output.codec, output.hash); !added) {
                 report.errors.push_back(output.path + ": " + added.error().message);
                 return false;
             }
             return true;
-        });
+        };
+        // Materials first: which pictures stay is known only when they are made. One thread: conversion
+        // takes one material at a time anyway, and their textures must not pile up in memory.
+        std::vector<const UsageFile*> materials;
+        std::copy_if(kept.begin(), kept.end(), std::back_inserter(materials), is_material);
+        std::set<std::string> complete;
+        ModBakeOptions one_thread = options;
+        one_thread.threads = 1;
+        const std::size_t all = kept.size();
+        ok = run_jobs(one_thread, context, plan(materials, context.mod_keys, purpose), report, add, 0, all, &complete);
+        if (ok) {
+            drop_sources(complete);
+            summarise();
+            std::vector<const UsageFile*> rest;
+            std::copy_if(kept.begin(), kept.end(), std::back_inserter(rest),
+                         [&](const UsageFile* file) { return !is_material(file); });
+            const auto jobs = plan(rest, context.mod_keys, purpose);
+            ok = run_jobs(options, context, jobs, report, add, materials.size(), materials.size() + jobs.size());
+        }
         ok = ok && add_pictures(options, source, info, *pack, report);
         ok = ok && add_unit_pictures(options, source, *pack, report);
         if (ok) {
@@ -539,6 +598,25 @@ std::string report_text(const ModBakeReport& report) {
             }
         }
     };
+    if (!report.materials.empty()) {
+        std::uint64_t source = 0, baked = 0;
+        std::vector<const ReportedMaterial*> largest;
+        for (const auto& material : report.materials) {
+            source += material.source_bytes;
+            baked += material.baked_bytes;
+            largest.push_back(&material);
+        }
+        std::stable_sort(largest.begin(), largest.end(),
+                         [](const auto* a, const auto* b) { return a->baked_bytes > b->baked_bytes; });
+        largest.resize(std::min<std::size_t>(largest.size(), 10));
+        out += "\nMaterials\n  " + std::to_string(report.materials.size()) + " baked, pictures " +
+               megabytes(source) + " -> textures " + megabytes(baked) + "\n";
+        for (const auto* material : largest) {
+            out += "    " + material->path + "  " + std::to_string(material->source_side) + " px, " +
+                   megabytes(material->source_bytes) + " -> " + std::to_string(material->baked_side) + " px, " +
+                   megabytes(material->baked_bytes) + "\n";
+        }
+    }
     counts("Converted", report.conversions);
     counts("Not converted", report.kept_legacy);
     const auto files = [&](const char* title, const std::vector<ReportedFile>& list, bool reason) {
@@ -593,6 +671,17 @@ std::string report_toml(const ModBakeReport& report) {
         root.set(key, native::Value(std::move(array)));
     };
     files("dropped", report.dropped);
+    native::Array materials;
+    for (const auto& material : report.materials) {
+        native::Table t;
+        t.set("path", material.path);
+        t.set("source_side", static_cast<std::int64_t>(material.source_side));
+        t.set("source_bytes", static_cast<std::int64_t>(material.source_bytes));
+        t.set("baked_side", static_cast<std::int64_t>(material.baked_side));
+        t.set("baked_bytes", static_cast<std::int64_t>(material.baked_bytes));
+        materials.emplace_back(std::move(t));
+    }
+    root.set("materials", native::Value(std::move(materials)));
     files("by_pattern", report.by_pattern);
     const auto counts = [&](const char* key, const std::map<std::string, std::size_t>& list) {
         native::Table t;

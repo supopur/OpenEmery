@@ -12,8 +12,10 @@
 #include "oe/codec/native/baked.hpp"
 #include "oe/codec/native/lights.hpp"
 #include "oe/codec/native/map.hpp"
+#include "oe/codec/native/material.hpp"
 #include "oe/codec/native/prototype.hpp"
 #include "oe/editor/map_document.hpp"
+#include "oe/materials/convert.hpp"
 #include "oe/net/lan.hpp"
 #include "oe/render/model_prepare.hpp"
 #include "oe/render/mesh_lod.hpp"
@@ -25,6 +27,7 @@
 #include "oe/vfs/vfs.hpp"
 
 #include <algorithm>
+#include <array>
 
 namespace oe::bake::detail {
 namespace {
@@ -425,6 +428,11 @@ void convert_gltf(const Context& context, const Job& job, Bytes data, Converted&
         out.warnings.push_back(job.path + ": not converted: " + imported.error().message);
         return keep(context, out, job.path, std::move(data), "glTF: cannot be read");
     }
+    // .oemesh has no place for these; the game reads the source, with the files beside it.
+    if (std::any_of(imported->surfaces.begin(), imported->surfaces.end(),
+                    [](const auto& surface) { return codec::gltf::has_pbr(surface); })) {
+        return keep(context, out, job.path, std::move(data), "glTF: kept as it is, .oemesh cannot hold its PBR materials");
+    }
     native::BakedMesh source;
     source.mesh = std::move(imported->mesh);
     source.animations = std::move(imported->animations);
@@ -545,6 +553,78 @@ void convert_texture(const Context& context, const Job& job, Bytes data, Convert
                                 : "model texture -> BC3 with mips (same name)";
 }
 
+// A material: its file stays as it is, its pictures become the textures beside it.
+void convert_material(const Context& context, const Job& job, Bytes data, Converted& out) {
+    MaterialResult result;
+    result.path = job.path;
+    constexpr std::array kParts{materials::Part::Color, materials::Part::Surface, materials::Part::Response};
+    for (const materials::Part part : kParts) {
+        if (mod_has(context, materials::baked_file(job.path, part))) {
+            result.complete = true;
+            out.material = std::move(result);
+            return keep(context, out, job.path, std::move(data), "material: the mod already has it baked");
+        }
+    }
+    const auto failed = [&](const std::string& why) {
+        out.warnings.push_back(job.path + ": not converted, its pictures are kept: " + why);
+        result.baked_bytes = 0;
+        result.baked_side = 0;
+        out.material = std::move(result);
+        keep(context, out, job.path, std::move(data), "material: conversion failed");
+    };
+    std::set<std::string> counted;
+    const materials::FileReader read = [&](const std::string& path) {
+        auto bytes = context.files.read(path);
+        if (bytes && !native::is_material_path(path) && counted.insert(fold(path)).second) {
+            result.source_bytes += bytes->size();
+        }
+        return bytes;
+    };
+    const native::MaterialExists exists = [&](const std::string& path) { return context.files.exists(path); };
+    const materials::MaterialLookup lookup = [&](const std::string& path) {
+        return native::read_material(path, read, exists);
+    };
+    std::vector<std::string> warnings;
+    const auto material = native::read_material(job.path, read, exists, &warnings);
+    out.warnings.insert(out.warnings.end(), warnings.begin(), warnings.end());
+    if (!material) {
+        return failed(material.error().message);
+    }
+    const auto set = materials::convert(*material, read, lookup);
+    if (!set) {
+        return failed(set.error().message);
+    }
+    for (const std::string& warning : set->warnings) {
+        out.warnings.push_back(job.path + ": " + warning);
+    }
+    const std::array textures{&set->color, &set->surface, &set->response};
+    std::vector<std::pair<std::string, Bytes>> files;
+    for (std::size_t i = 0; i < textures.size(); ++i) {
+        const auto& texture = *textures[i];
+        if (!texture) {
+            continue;
+        }
+        auto dds = codec::image::write_dds_bc(*texture);
+        if (!dds) {
+            return failed(dds.error().message);
+        }
+        result.baked_side = std::max({result.baked_side, texture->width, texture->height});
+        result.baked_bytes += dds->size();
+        files.emplace_back(materials::baked_file(job.path, kParts[i]), std::move(*dds));
+    }
+    result.source_side = set->source_side;
+    // A warning is a map left out: its picture stays. When in doubt a file is kept.
+    result.complete = set->warnings.empty();
+    keep(context, out, job.path, std::move(data));
+    if (!files.empty()) {
+        out.conversion = "material pictures -> DDS textures";
+    }
+    for (auto& [path, bytes] : files) {
+        emit(context, out, path, std::move(bytes));
+    }
+    out.material = std::move(result);
+}
+
 } // namespace
 
 Converted convert(const Context& context, const Job& job) {
@@ -562,7 +642,9 @@ Converted convert(const Context& context, const Job& job) {
     const std::string key = fold(job.path);
     const auto ext = extension_of(key);
     const bool baking = context.purpose == Purpose::Bake;
-    if (ext == ".e4m" && context.native_maps) {
+    if (baking && native::is_material_path(key)) {
+        convert_material(context, job, std::move(data), out);
+    } else if (ext == ".e4m" && context.native_maps) {
         convert_map(context, job, std::move(data), out);
     } else if (ext == ".e4p" && context.native_prototypes) {
         convert_prototype(context, job, std::move(data), out);

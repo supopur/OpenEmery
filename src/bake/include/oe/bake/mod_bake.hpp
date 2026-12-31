@@ -43,6 +43,13 @@ struct ReportedFile {
     std::string reason;
 };
 
+// A material the bake made textures of.
+struct ReportedMaterial {
+    std::string path;
+    std::uint32_t source_side = 0, baked_side = 0; // pixels, the longer side
+    std::uint64_t source_bytes = 0, baked_bytes = 0;
+};
+
 struct ModBakeReport {
     std::size_t files = 0; // in the mod
     std::size_t kept = 0;
@@ -52,6 +59,7 @@ struct ModBakeReport {
     std::uint64_t bytes_dropped = 0;
     std::vector<ReportedFile> dropped;    // sorted by path (so by folder)
     std::vector<ReportedFile> by_pattern; // kept only through a pattern
+    std::vector<ReportedMaterial> materials;
     std::map<std::string, std::size_t> conversions;
     std::map<std::string, std::size_t> kept_legacy; // why a file was not converted
     std::vector<std::string> warnings, errors;

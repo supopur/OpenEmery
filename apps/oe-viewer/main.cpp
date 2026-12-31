@@ -341,6 +341,9 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
     const unsigned threads =
         opt.threads ? opt.threads : std::clamp(std::thread::hardware_concurrency(), 2u, 9u) - 1;
     oe::viewer::AssetLoader loader(vfs, threads);
+    if (const auto folder = oe::drivers::preferences_folder("materials")) {
+        loader.set_material_cache(to_path(*folder));
+    }
     oe::viewer::GpuAssets assets(gpu, loader);
 
     if (opt.check_prototypes) {
@@ -1204,6 +1207,8 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
     auto title_time = last;
     long title_frames = 0;
     double title_ms = 0, title_cpu = 0;
+    const bool log_frames = std::getenv("OE_VIEWER_FRAME_LOG") != nullptr;
+    double peak_ms = 0;
     char title[512];
     auto& script = sequence.script;
     if (!continuing && !opt.input.empty()) {
@@ -1755,9 +1760,21 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
         ++title_frames;
         title_ms += frame_time;
         title_cpu += gpu.stats().record_ms;
+        if (log_frames) peak_ms = std::max(peak_ms, frame_time);
         if (std::chrono::duration<double>(now - title_time).count() >= 0.5) {
             const auto& s = gpu.stats();
             const double avg = title_ms / static_cast<double>(title_frames);
+            if (log_frames) {
+                std::fprintf(stderr,
+                             "frames: %.2f s, %ld frames, %.1f fps, %.2f ms avg, %.2f ms worst, "
+                             "%.2f ms recording, %u draws, %u instances, fog %.0f..%.0f, camera %.0f%s\n",
+                             std::chrono::duration<double>(now - start_time).count(), title_frames,
+                             1000.0 / avg, avg, peak_ms, title_cpu / static_cast<double>(title_frames),
+                             s.draws, s.instances, params.fog_start < 1e20f ? params.fog_start : -1.0f,
+                             params.fog_end < 1e20f ? params.fog_end : -1.0f, scene.camera.distance,
+                             load_reported || !is_map ? "" : ", loading");
+                peak_ms = 0;
+            }
             const std::string clip = scene.clip_label();
             const char* q = oe::render::to_string(scene.shadows.quality());
             std::snprintf(

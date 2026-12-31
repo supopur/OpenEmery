@@ -148,6 +148,9 @@ SdlGpuRenderer::~SdlGpuRenderer() {
         for (auto* t : ui_images_) {
             SDL_ReleaseGPUTexture(device_, t);
         }
+        for (auto* t : dead_ui_images_) {
+            SDL_ReleaseGPUTexture(device_, t);
+        }
         for (auto& b : blocks_) {
             SDL_ReleaseGPUBuffer(device_, b.vertices);
             SDL_ReleaseGPUBuffer(device_, b.indices);
@@ -247,9 +250,16 @@ Result<void> SdlGpuRenderer::init(const RendererConfig& config) {
             set_vsync(false);
         }
     }
-    if (!SDL_GPUTextureSupportsFormat(device_, depth_format_, SDL_GPU_TEXTURETYPE_2D,
-                                      SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET)) {
-        depth_format_ = SDL_GPU_TEXTUREFORMAT_D24_UNORM;
+    // With a stencil if there is one; without it a ground material is drawn over the ground it hides.
+    for (const auto format : {SDL_GPU_TEXTUREFORMAT_D32_FLOAT_S8_UINT, SDL_GPU_TEXTUREFORMAT_D24_UNORM_S8_UINT,
+                              SDL_GPU_TEXTUREFORMAT_D32_FLOAT, SDL_GPU_TEXTUREFORMAT_D24_UNORM}) {
+        depth_format_ = format;
+        stencil_ = format == SDL_GPU_TEXTUREFORMAT_D32_FLOAT_S8_UINT ||
+                   format == SDL_GPU_TEXTUREFORMAT_D24_UNORM_S8_UINT;
+        if (SDL_GPUTextureSupportsFormat(device_, format, SDL_GPU_TEXTURETYPE_2D,
+                                         SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET)) {
+            break;
+        }
     }
     if (!SDL_GPUTextureSupportsFormat(device_, dist_format_, SDL_GPU_TEXTURETYPE_2D,
                                       SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER)) {
@@ -1032,6 +1042,14 @@ Result<model::Image> SdlGpuRenderer::submit_and_download(SDL_GPUCommandBuffer* c
 
 Result<std::string> preferences_folder(std::string_view program) {
     const std::string name(program);
+    // Isolate test preferences without redirecting the OS profile or graphics driver caches.
+    if (const char* root = SDL_getenv("OE_PREFS_DIR"); root && *root) {
+        std::string dir(root);
+        if (dir.back() != '/' && dir.back() != '\\') dir += '/';
+        dir += name;
+        if (!SDL_CreateDirectory(dir.c_str())) return make_error(sdl_gpu::sdl_error("SDL_CreateDirectory"));
+        return dir + '/';
+    }
     char* path = SDL_GetPrefPath("OpenEmery", name.c_str());
     if (!path) {
         return make_error(sdl_gpu::sdl_error("SDL_GetPrefPath"));

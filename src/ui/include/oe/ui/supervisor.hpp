@@ -101,6 +101,8 @@ class SupervisorWindow {
     // (SupervisorSettings::open_on_clip).
     std::optional<SupervisorClip> next(bool current_done);
 
+    // After Hud::update, use the current HUD's right edge and info bar, including its tab.
+    void update(const HudInput& input, const Hud& hud);
     // Places the window at `scale` (the HUD's: pixels per layout pixel) with its right edge at `right`
     // and its bottom at `bottom` (the info bar's top), and handles the pointer: a click on its button
     // collapses or opens it.
@@ -124,6 +126,7 @@ class SupervisorWindow {
     render::UiRect button_rect() const;
 
   private:
+    void update_at(const HudInput& input, UiPlacement open);
     render::UiRect to_screen(const render::UiRect& r) const;
 
     Panel panel_;

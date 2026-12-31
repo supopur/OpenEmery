@@ -7,16 +7,37 @@ namespace {
 constexpr std::uint32_t kStreamFrom = 256; // smaller textures stay whole
 constexpr std::uint32_t kStreamStart = 64; // the size a streamed texture starts with
 
+std::optional<SDL_GPUTextureFormat> gpu_format(model::PixelFormat format, bool srgb) {
+    switch (format) {
+    case model::PixelFormat::Rgba8:
+        return srgb ? SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB : SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+    case model::PixelFormat::Bc1:
+        return srgb ? SDL_GPU_TEXTUREFORMAT_BC1_RGBA_UNORM_SRGB : SDL_GPU_TEXTUREFORMAT_BC1_RGBA_UNORM;
+    case model::PixelFormat::Bc2:
+        return srgb ? SDL_GPU_TEXTUREFORMAT_BC2_RGBA_UNORM_SRGB : SDL_GPU_TEXTUREFORMAT_BC2_RGBA_UNORM;
+    case model::PixelFormat::Bc3:
+        return srgb ? SDL_GPU_TEXTUREFORMAT_BC3_RGBA_UNORM_SRGB : SDL_GPU_TEXTUREFORMAT_BC3_RGBA_UNORM;
+    case model::PixelFormat::Bc5:
+        return SDL_GPU_TEXTUREFORMAT_BC5_RG_UNORM; // data, never sRGB
+    case model::PixelFormat::Bc7:
+        return srgb ? SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM_SRGB : SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM;
+    case model::PixelFormat::R16:
+        break;
+    }
+    return std::nullopt;
+}
+
 } // namespace
 
-Result<std::uint32_t> SdlGpuRenderer::create_streamed_texture(std::shared_ptr<render::TextureSource> source) {
+Result<std::uint32_t> SdlGpuRenderer::create_streamed_texture(std::shared_ptr<render::TextureSource> source,
+                                                              bool srgb) {
     const model::Texture& shape = source->shape();
     const std::uint32_t size = std::max(shape.width, shape.height);
     const auto small = source->small();
     if (size < kStreamFrom || shape.mip_levels < 2 || !small ||
         render::texture_bytes_from(*small, 0) > small->data.size()) {
         const auto all = source->fetch(true);
-        return all ? create_texture(*all, true) : Result<std::uint32_t>(make_error("texture cannot be read"));
+        return all ? create_texture(*all, srgb) : Result<std::uint32_t>(make_error("texture cannot be read"));
     }
     std::uint32_t start = 0;
     while ((size >> start) > kStreamStart) {
@@ -24,16 +45,13 @@ Result<std::uint32_t> SdlGpuRenderer::create_streamed_texture(std::shared_ptr<re
     }
     const std::uint32_t kept = shape.mip_levels - small->mip_levels; // the first level always in memory
     start = std::max(render::usable_texture_level(shape, start), kept);
-    auto handle = create_texture(render::texture_from_level(small, start - kept), true);
+    auto handle = create_texture(render::texture_from_level(small, start - kept), srgb);
     if (!handle) {
         return handle;
     }
     StreamedTexture s;
     s.handle = *handle;
-    s.format = shape.format == model::PixelFormat::Rgba8  ? SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB
-               : shape.format == model::PixelFormat::Bc1 ? SDL_GPU_TEXTUREFORMAT_BC1_RGBA_UNORM_SRGB
-               : shape.format == model::PixelFormat::Bc2 ? SDL_GPU_TEXTUREFORMAT_BC2_RGBA_UNORM_SRGB
-                                                            : SDL_GPU_TEXTUREFORMAT_BC3_RGBA_UNORM_SRGB;
+    s.format = *gpu_format(shape.format, srgb);
     s.resident = s.lowest = s.wanted = start;
     s.bytes = render::texture_bytes_from(shape, start);
     s.source = std::move(source);
@@ -157,22 +175,31 @@ void SdlGpuRenderer::stream_textures(const render::FrameParams& frame, const ren
         }
         for (std::size_t k = 0; k < m.submeshes.size(); ++k) {
             const std::uint32_t mat = m.submeshes[k].material;
-            const std::uint32_t handle = mat < m.materials.size() ? m.materials[mat].texture : 0xffffffffu;
-            if (handle >= streamed_of_.size() || streamed_of_[handle] < 0) {
+            if (mat >= m.materials.size()) {
                 continue;
             }
-            StreamedTexture& s = streamed_[static_cast<std::size_t>(streamed_of_[handle])];
+            const render::Material& used = m.materials[mat];
             const float repeat = k < m.texture_size.size() ? m.texture_size[k] : 0.0f;
-            // Twice the pixels: surfaces seen at a slant and detail in part of the texture.
-            const std::uint32_t level =
-                repeat > 0 ? render::wanted_texture_level(std::max(s.source->shape().width, s.source->shape().height),
-                                                          repeat * best * 2.0f)
-                           : 0;
-            if (s.used != stream_frame_) {
-                s.used = stream_frame_;
-                s.wanted = s.lowest;
+            // The data maps are seen as large as the colour, unless their UVs are scaled.
+            const float across = std::max({std::abs(used.maps.uv.x), std::abs(used.maps.uv.y), 1e-3f});
+            const std::pair<std::uint32_t, float> bound[] = {
+                {used.texture, 1.0f}, {used.maps.surface, 1.0f / across}, {used.maps.response, 1.0f / across}};
+            for (const auto& [handle, uv_scale] : bound) {
+                if (handle >= streamed_of_.size() || streamed_of_[handle] < 0) {
+                    continue;
+                }
+                StreamedTexture& s = streamed_[static_cast<std::size_t>(streamed_of_[handle])];
+                // Twice the pixels: surfaces seen at a slant and detail in part of the texture.
+                const std::uint32_t level =
+                    repeat > 0 ? render::wanted_texture_level(std::max(s.source->shape().width, s.source->shape().height),
+                                                              repeat * best * 2.0f * uv_scale)
+                               : 0;
+                if (s.used != stream_frame_) {
+                    s.used = stream_frame_;
+                    s.wanted = s.lowest;
+                }
+                s.wanted = std::min(s.wanted, render::usable_texture_level(s.source->shape(), level));
             }
-            s.wanted = std::min(s.wanted, render::usable_texture_level(s.source->shape(), level));
         }
     }
     const bool wait = upload_limit == UINT64_MAX;
@@ -220,23 +247,11 @@ void SdlGpuRenderer::stream_textures(const render::FrameParams& frame, const ren
 }
 
 Result<std::uint32_t> SdlGpuRenderer::create_texture(const model::Texture& texture, bool srgb) {
-    SDL_GPUTextureFormat format = SDL_GPU_TEXTUREFORMAT_INVALID;
-    switch (texture.format) {
-    case model::PixelFormat::Rgba8:
-        format = srgb ? SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB : SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
-        break;
-    case model::PixelFormat::Bc1:
-        format = srgb ? SDL_GPU_TEXTUREFORMAT_BC1_RGBA_UNORM_SRGB : SDL_GPU_TEXTUREFORMAT_BC1_RGBA_UNORM;
-        break;
-    case model::PixelFormat::Bc2:
-        format = srgb ? SDL_GPU_TEXTUREFORMAT_BC2_RGBA_UNORM_SRGB : SDL_GPU_TEXTUREFORMAT_BC2_RGBA_UNORM;
-        break;
-    case model::PixelFormat::Bc3:
-        format = srgb ? SDL_GPU_TEXTUREFORMAT_BC3_RGBA_UNORM_SRGB : SDL_GPU_TEXTUREFORMAT_BC3_RGBA_UNORM;
-        break;
-    default:
+    const auto known = gpu_format(texture.format, srgb);
+    if (!known) {
         return make_error("unsupported texture format");
     }
+    const SDL_GPUTextureFormat format = *known;
     if (!SDL_GPUTextureSupportsFormat(device_, format, SDL_GPU_TEXTURETYPE_2D,
                                       SDL_GPU_TEXTUREUSAGE_SAMPLER)) {
         return make_error("the GPU cannot sample this texture format");

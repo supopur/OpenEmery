@@ -31,6 +31,9 @@ struct UsageFile {
     bool by_pattern = false; // used only through a folder, a fragment or a `%` pattern
     bool model_texture_only = false; // every reference to it is a model's material texture
     bool opacity_inferred = false;   // a model reads it to decide which parts are glass
+    // Folded paths of the materials that read this picture, if nothing else does: a bake that writes
+    // their textures leaves it out.
+    std::vector<std::string> source_of;
     std::string why;                 // the first reason to keep it (or to drop it)
 };
 

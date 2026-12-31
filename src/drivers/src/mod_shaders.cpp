@@ -451,6 +451,8 @@ std::span<const BuiltinStage> builtin_stages() {
         stage("detail.frag", shaders::kDetailFrag, false),
         stage("fog_light.frag", shaders::kFogLightFrag, false),
         stage("fullscreen.vert", shaders::kFullscreenVert, true),
+        stage("ground.frag", shaders::kGroundFrag, false),
+        stage("ground_blend.frag", shaders::kGroundBlendFrag, false),
         stage("lamp_bake.frag", shaders::kLampBakeFrag, false),
         stage("light_glow.frag", shaders::kLightGlowFrag, false),
         stage("light_poly.frag", shaders::kLightPolyFrag, false),

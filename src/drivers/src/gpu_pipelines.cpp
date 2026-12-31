@@ -23,6 +23,11 @@ void ScenePipelines::release(SDL_GPUDevice* device) {
     }
     for (auto& p : highlight_pipelines) drop(p);
     for (auto& p : overlay_pipeline) drop(p);
+    drop(material_pipeline);
+    for (auto& p : cover_pipeline) drop(p);
+    for (auto& p : cover_dry_pipeline) drop(p);
+    for (auto& p : edge_pipeline) drop(p);
+    for (auto& p : edge_dry_pipeline) drop(p);
     for (auto& p : detail_pipeline) drop(p);
     for (auto& p : water_pipeline) drop(p);
 }
@@ -33,13 +38,23 @@ SDL_GPUShader* SdlGpuRenderer::make_shader(const shaders::ShaderCode& code, SDL_
 
 int SdlGpuRenderer::surfaces_for(const render::FrameParams& frame) const {
     // A mod's shaders replace the full stages only.
-    const bool full = !mods_.set.stages.empty() || material_maps_used_ || frame.ray_debug != 0 ||
+    const bool full = !mods_.set.stages.empty() || frame.ray_debug != 0 ||
                       (frame.ray_ao && ray_side_ != 0) ||
                       (frame.ray_texture < textures_.size() && textures_[frame.ray_texture]);
     return full ? kFullSurfaces : frame.photographic ? kPhotoSurfaces : kPlainSurfaces;
 }
 
 Result<void> SdlGpuRenderer::create_pipelines(int surfaces) {
+    // Draws where the stencil holds no more than the reference: no material of a higher rank lies there.
+    const auto uncovered = [this](SDL_GPUDepthStencilState state) {
+        state.enable_stencil_test = stencil_;
+        state.compare_mask = 0xff;
+        state.write_mask = 0;
+        state.front_stencil_state = {SDL_GPU_STENCILOP_KEEP, SDL_GPU_STENCILOP_KEEP, SDL_GPU_STENCILOP_KEEP,
+                                     SDL_GPU_COMPAREOP_GREATER_OR_EQUAL};
+        state.back_stencil_state = state.front_stencil_state;
+        return state;
+    };
     const bool full = surfaces == kFullSurfaces, base = surfaces == kPlainSurfaces;
     const auto surface_shader = [&](const shaders::ShaderCode& all, const shaders::ShaderCode& plain,
                                     const shaders::ShaderCode& photo) {
@@ -214,6 +229,7 @@ Result<void> SdlGpuRenderer::create_pipelines(int surfaces) {
         const SDL_GPUColorTargetDescription shade_targets[3] = {color, dist_write, reflect_write};
         pi.target_info.color_target_descriptions = shade_targets;
         pi.fragment_shader = opaque_fs;
+        pi.depth_stencil_state = uncovered(pi.depth_stencil_state); // the ground beneath a material stays dark
         pi.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_EQUAL;
         pi.depth_stencil_state.enable_depth_write = false;
         scene_.after_prepass_pipelines[surfaces][k] = create_graphics_pipeline(device_, &pi);
@@ -227,6 +243,7 @@ Result<void> SdlGpuRenderer::create_pipelines(int surfaces) {
                 return failed();
             }
         }
+        pi.depth_stencil_state.enable_stencil_test = false;
     }
     // Overlays and water: static vertices, blended, depth tested but not written.
     pi.vertex_input_state.vertex_buffer_descriptions = buffers;
@@ -246,13 +263,23 @@ Result<void> SdlGpuRenderer::create_pipelines(int surfaces) {
     pi.target_info.color_target_descriptions = overlay_targets;
     pi.vertex_shader = overlay_vs;
     pi.fragment_shader = overlay_fs;
+    pi.depth_stencil_state = uncovered(pi.depth_stencil_state);
     scene_.overlay_pipeline[surfaces] = create_graphics_pipeline(device_, &pi);
+    if (full) {
+        overlay_targets[2] = reflect_write;
+        scene_.material_pipeline = create_graphics_pipeline(device_, &pi);
+        overlay_targets[2] = reflect_masked;
+        if (!scene_.material_pipeline) {
+            return failed();
+        }
+    }
     SDL_GPUColorTargetDescription multiply = blended;
     multiply.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_DST_COLOR;
     multiply.blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_COLOR;
     overlay_targets[0] = multiply;
     pi.fragment_shader = detail_fs;
     scene_.detail_pipeline[surfaces] = create_graphics_pipeline(device_, &pi);
+    pi.depth_stencil_state.enable_stencil_test = false;
     SDL_GPUColorTargetDescription premultiplied = blended;
     premultiplied.blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
     overlay_targets[0] = premultiplied;
@@ -664,6 +691,104 @@ Result<void> SdlGpuRenderer::ensure_target(Target& t, std::uint32_t width, std::
     t.height = height;
     t.out_width = out_width;
     t.out_height = out_height;
+    return {};
+}
+
+// Ground materials that cover: overlays of the slim lighting that draw only where nothing of their rank or
+// above has been drawn, and leave their rank in the stencil. Depth is tested, not written, as for all paint.
+Result<void> SdlGpuRenderer::create_cover_pipelines(int surfaces) {
+    const auto shader = [&](const shaders::ShaderCode& code) {
+        return make_shader(code, SDL_GPU_SHADERSTAGE_FRAGMENT);
+    };
+    const bool full = surfaces == kFullSurfaces, photo = surfaces == kPhotoSurfaces;
+    SDL_GPUShader* vs = make_shader(shaders::kOverlayVert, SDL_GPU_SHADERSTAGE_VERTEX);
+    SDL_GPUShader* fs = shader(full    ? shaders::kGroundFrag
+                               : photo ? shaders::kGroundPhotoFrag
+                                       : shaders::kGroundPlainFrag);
+    SDL_GPUShader* dry = full ? nullptr : shader(photo ? shaders::kGroundPhotoDryFrag : shaders::kGroundDryFrag);
+
+    const SDL_GPUVertexBufferDescription buffers[2] = {
+        {0, sizeof(render::Vertex), SDL_GPU_VERTEXINPUTRATE_VERTEX, 0},
+        {1, sizeof(render::GpuInstance), SDL_GPU_VERTEXINPUTRATE_INSTANCE, 0}};
+    const auto row = [](std::uint32_t r) { return r * 4 * static_cast<std::uint32_t>(sizeof(float)); };
+    const SDL_GPUVertexAttribute attributes[] = {
+        {0, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, offsetof(render::Vertex, position)},
+        {1, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, offsetof(render::Vertex, normal)},
+        {2, 0, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, offsetof(render::Vertex, uv)},
+        {3, 0, SDL_GPU_VERTEXELEMENTFORMAT_UBYTE4_NORM, offsetof(render::Vertex, color)},
+        {4, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, row(0)},
+        {5, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, row(1)},
+        {6, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, row(2)},
+        {7, 1, SDL_GPU_VERTEXELEMENTFORMAT_UINT4, offsetof(render::GpuInstance, bone_base)},
+    };
+    SDL_GPUColorTargetDescription targets[3]{};
+    targets[0].format = hdr_format_;
+    targets[1].format = dist_format_; // the ground beneath is not shaded: this is the surface
+    targets[2].format = kReflectFormat;
+    SDL_GPUGraphicsPipelineCreateInfo pi{};
+    pi.vertex_shader = vs;
+    pi.vertex_input_state.vertex_buffer_descriptions = buffers;
+    pi.vertex_input_state.num_vertex_buffers = 2;
+    pi.vertex_input_state.vertex_attributes = attributes;
+    pi.vertex_input_state.num_vertex_attributes = static_cast<Uint32>(std::size(attributes));
+    pi.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
+    pi.rasterizer_state.fill_mode = SDL_GPU_FILLMODE_FILL;
+    pi.rasterizer_state.cull_mode = SDL_GPU_CULLMODE_NONE;
+    pi.rasterizer_state.front_face = SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE;
+    pi.rasterizer_state.enable_depth_clip = true;
+    pi.multisample_state.sample_count = samples_;
+    pi.depth_stencil_state.compare_op = SDL_GPU_COMPAREOP_GREATER_OR_EQUAL; // reversed depth
+    pi.depth_stencil_state.enable_depth_test = true;
+    pi.depth_stencil_state.enable_stencil_test = true;
+    pi.depth_stencil_state.compare_mask = 0xff;
+    pi.depth_stencil_state.write_mask = 0xff;
+    pi.depth_stencil_state.front_stencil_state = {SDL_GPU_STENCILOP_KEEP, SDL_GPU_STENCILOP_REPLACE,
+                                                  SDL_GPU_STENCILOP_KEEP, SDL_GPU_COMPAREOP_GREATER};
+    pi.depth_stencil_state.back_stencil_state = pi.depth_stencil_state.front_stencil_state;
+    pi.target_info.color_target_descriptions = targets;
+    pi.target_info.num_color_targets = 3;
+    pi.target_info.depth_stencil_format = depth_format_;
+    pi.target_info.has_depth_stencil_target = true;
+    if (vs && fs) {
+        pi.fragment_shader = fs;
+        scene_.cover_pipeline[surfaces] = create_graphics_pipeline(device_, &pi);
+    }
+    if (vs && dry) {
+        pi.fragment_shader = dry;
+        scene_.cover_dry_pipeline[surfaces] = create_graphics_pipeline(device_, &pi);
+    }
+    SDL_GPUShader* edge = full ? nullptr : shader(photo ? shaders::kGroundBlendPhotoFrag : shaders::kGroundBlendPlainFrag);
+    SDL_GPUShader* edge_dry =
+        full ? nullptr : shader(photo ? shaders::kGroundBlendPhotoDryFrag : shaders::kGroundBlendDryFrag);
+    if (vs && edge && edge_dry) {
+        // As the overlays: blended colour, the surface's own reflection data, the distance of what is below.
+        auto& blend = targets[0].blend_state;
+        blend.enable_blend = true;
+        blend.src_color_blendfactor = SDL_GPU_BLENDFACTOR_SRC_ALPHA;
+        blend.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+        blend.color_blend_op = SDL_GPU_BLENDOP_ADD;
+        blend.src_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;
+        blend.dst_alpha_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+        blend.alpha_blend_op = SDL_GPU_BLENDOP_ADD;
+        targets[1].blend_state.enable_color_write_mask = true;
+        targets[1].blend_state.color_write_mask = 0;
+        pi.depth_stencil_state.write_mask = 0;
+        pi.depth_stencil_state.front_stencil_state = {SDL_GPU_STENCILOP_KEEP, SDL_GPU_STENCILOP_KEEP,
+                                                      SDL_GPU_STENCILOP_KEEP, SDL_GPU_COMPAREOP_GREATER_OR_EQUAL};
+        pi.depth_stencil_state.back_stencil_state = pi.depth_stencil_state.front_stencil_state;
+        pi.fragment_shader = edge;
+        scene_.edge_pipeline[surfaces] = create_graphics_pipeline(device_, &pi);
+        pi.fragment_shader = edge_dry;
+        scene_.edge_dry_pipeline[surfaces] = create_graphics_pipeline(device_, &pi);
+    }
+    const bool ok = scene_.cover_pipeline[surfaces] &&
+                    (full || (scene_.cover_dry_pipeline[surfaces] && scene_.edge_pipeline[surfaces] &&
+                              scene_.edge_dry_pipeline[surfaces]));
+    const std::string error = ok ? std::string() : sdl_error("ground material pipelines");
+    for (auto* s : {vs, fs, dry, edge, edge_dry}) {
+        if (s) SDL_ReleaseGPUShader(device_, s);
+    }
+    if (!ok) return make_error(error);
     return {};
 }
 

@@ -4,6 +4,12 @@
 
 namespace oe::audio {
 
+void ScriptSoundState::follow(Vec3 from, Vec3 to, float alpha, float seconds, bool continuous) {
+    const Vec3 step{to.x - from.x, to.y - from.y, to.z - from.z};
+    position = {from.x + step.x * alpha, from.y + step.y * alpha, from.z + step.z * alpha};
+    velocity = continuous && seconds > 0 ? Vec3{step.x / seconds, step.y / seconds, step.z / seconds} : Vec3{};
+}
+
 void ScriptSoundPlayer::update(std::span<const ScriptSoundState> sounds, bool paused) {
     ++update_;
     for (const ScriptSoundState& s : sounds) {

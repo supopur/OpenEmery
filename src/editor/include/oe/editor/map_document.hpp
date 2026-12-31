@@ -208,6 +208,13 @@ class MapDocument final : public Document {
     }
     std::vector<std::uint32_t> take_heights() { return std::exchange(changed_heights_, {}); }
 
+    // Ground painted with materials. A change gives the list of layers, and tiles by layer (empty: none there).
+    const model::GroundPaint& paint() const { return map_.paint; }
+    void set_paint_layers(const std::vector<std::pair<std::uint32_t, std::string>>& layers);
+    void set_paint_tile(std::uint32_t layer, model::PaintChunk chunk, const model::PaintTile& tile);
+    // The chunks whose tiles have changed since the last call, for the view.
+    std::vector<model::PaintChunk> take_paint() { return std::exchange(changed_paint_, {}); }
+
     // Sets the header and brings its elements up to date. The old ones that are gone are removed,
     // so that undo finds them where they were.
     void set_header(const HeaderState& header);
@@ -235,6 +242,11 @@ class MapDocument final : public Document {
     void set_group(ElementId id, std::uint64_t group);
     void set_object(ElementId id, const model::MapObject& object);
 
+    // Which models got another list of material slots (a file beside the document, changed by a command):
+    // the view loads them again.
+    void touch_material_slots(std::string model) { touched_slots_.push_back(std::move(model)); }
+    std::vector<std::string> take_material_slot_changes() { return std::exchange(touched_slots_, {}); }
+
     // The slots changed since the last call (each once), for the view. Selecting changes nothing.
     void take_changes(std::vector<std::uint32_t>& out);
     // Counts every change.
@@ -259,6 +271,7 @@ class MapDocument final : public Document {
     void touch(std::uint32_t slot);
 
     std::vector<std::uint32_t> changed_heights_;
+    std::vector<model::PaintChunk> changed_paint_;
     model::Map map_;
     HeaderState header_;
     bool header_edited_ = false; // only then are entry points and cameras written anew
@@ -281,6 +294,7 @@ class MapDocument final : public Document {
     std::map<std::string, codec::native::Table> unknown_of_file_;
     void build(const std::vector<codec::native::NativeObject>& objects,
                const std::vector<std::uint64_t>& entities);
+    std::vector<std::string> touched_slots_;
 };
 
 } // namespace oe::editor

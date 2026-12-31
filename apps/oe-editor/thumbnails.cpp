@@ -1,9 +1,12 @@
 #include "thumbnails.hpp"
 
+#include "material_io.hpp"
 #include "scene.hpp"
 
 #include "oe/codec/image/dds.hpp"
 #include "oe/codec/image/image.hpp"
+#include "oe/materials/ball.hpp"
+#include "oe/vfs/path.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -23,6 +26,10 @@ std::optional<model::Image> texture_picture(const vfs::Vfs& files, const std::st
     if (!data) {
         return std::nullopt;
     }
+    if (vfs::fold_case(path).ends_with(".exr")) {
+        const auto image = materials::read_picture(*data, true, 1024);
+        return image ? std::optional(editor::fit_thumbnail(*image)) : std::nullopt;
+    }
     if (codec::image::is_dds(*data)) {
         const auto texture = codec::image::read_dds(*data);
         if (!texture) {
@@ -35,11 +42,23 @@ std::optional<model::Image> texture_picture(const vfs::Vfs& files, const std::st
     return image ? std::optional(editor::fit_thumbnail(*image)) : std::nullopt;
 }
 
+std::optional<model::Image> material_picture(const vfs::Vfs& files, const std::string& path) {
+    const auto material = load_material(files, path);
+    if (!material) {
+        return std::nullopt;
+    }
+    auto set = materials::convert(*material, file_reader(files), material_lookup(files), 256, 0, false);
+    // A broken set still shows the material's values.
+    const materials::TextureSet empty;
+    return materials::draw_ball(*material, set ? *set : empty, editor::kThumbnailSize);
+}
+
 } // namespace
 
 Thumbnails::Thumbnails(drivers::Renderer& renderer, const vfs::Vfs& files, editor::ThumbnailCache cache)
     : renderer_(renderer), files_(files), cache_(std::move(cache)) {
     thread_ = std::thread([this] { texture_worker(); });
+    material_thread_ = std::thread([this] { material_worker(); });
 }
 
 Thumbnails::~Thumbnails() {
@@ -49,6 +68,7 @@ Thumbnails::~Thumbnails() {
     }
     wake_.notify_all();
     thread_.join();
+    material_thread_.join();
     for (const auto& [path, entry] : entries_) {
         if (entry.image) {
             renderer_.destroy_ui_image(entry.image);
@@ -75,6 +95,49 @@ void Thumbnails::texture_worker() {
         }
         std::lock_guard lock(mutex_);
         ready_.push_back({std::move(path), std::move(image)});
+    }
+}
+
+void Thumbnails::material_worker() {
+    for (;;) {
+        std::string path;
+        {
+            std::unique_lock lock(mutex_);
+            wake_.wait(lock, [this] { return stop_ || !materials_.empty(); });
+            if (stop_) {
+                return;
+            }
+            path = std::move(materials_.front());
+            materials_.pop_front();
+        }
+        std::optional<model::Image> image;
+        try {
+            image = material_picture(files_, path);
+        } catch (const std::exception&) { // out of memory on a huge picture
+        }
+        std::lock_guard lock(mutex_);
+        ready_.push_back({std::move(path), std::move(image)});
+    }
+}
+
+void Thumbnails::forget(const std::string& path) {
+    for (const char* device : {"mod:", "base:"}) {
+        const auto it = entries_.find(device + path);
+        // One that is being made finishes first; its file's new time makes it again.
+        if (it == entries_.end() || it->second.state == State::Working) {
+            continue;
+        }
+        std::error_code error;
+        if (!it->second.file.empty()) {
+            std::filesystem::remove(it->second.file, error);
+        }
+        if (it->second.image) {
+            renderer_.destroy_ui_image(it->second.image);
+        }
+        if (it->second.state == State::Wanted) {
+            --busy_;
+        }
+        entries_.erase(it);
     }
 }
 
@@ -106,10 +169,19 @@ std::uint64_t Thumbnails::get(const editor::AssetIndex& index, std::size_t asset
         return 0;
     }
     const std::string path = (a.mod ? "mod:" : "base:") + a.path;
-    const auto [it, added] = entries_.try_emplace(path);
+    auto [it, added] = entries_.try_emplace(path);
+    if (!added && a.kind == model::AssetKind::Material && it->second.state == State::Done &&
+        it->second.modified != a.modified) {
+        if (it->second.image) {
+            renderer_.destroy_ui_image(it->second.image);
+        }
+        it->second = Entry{};
+        added = true;
+    }
     Entry& entry = it->second;
     if (added) {
         entry.kind = a.kind;
+        entry.modified = a.modified;
         entry.file = cache_.file_for(index, asset);
         ++busy_;
         wanted_.push_back(path);
@@ -127,12 +199,18 @@ void Thumbnails::start(const std::string& path, Entry& entry) {
         return;
     }
     entry.state = State::Working;
-    if (entry.kind == model::AssetKind::Texture) {
+    if (entry.kind == model::AssetKind::Material) {
+        {
+            std::lock_guard lock(mutex_);
+            materials_.push_back(path);
+        }
+        wake_.notify_all(); // the two threads share it
+    } else if (entry.kind == model::AssetKind::Texture) {
         {
             std::lock_guard lock(mutex_);
             textures_.push_back(path);
         }
-        wake_.notify_one();
+        wake_.notify_all();
     } else {
         if (!loader_) {
             loader_ = std::make_unique<assets::AssetLoader>(files_, 2);
@@ -251,7 +329,8 @@ void Thumbnails::update(double budget_ms) {
         const std::string path = std::move(wanted_.back());
         const auto it = entries_.find(path);
         if (it != entries_.end() && it->second.state == State::Wanted) {
-            const bool model = it->second.kind != model::AssetKind::Texture;
+            const bool model = it->second.kind != model::AssetKind::Texture &&
+                               it->second.kind != model::AssetKind::Material;
             if (model && (loading >= kLoading || loaded_ >= kLoaderLife)) {
                 break;
             }

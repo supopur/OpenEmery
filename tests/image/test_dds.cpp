@@ -99,11 +99,11 @@ TEST_CASE("DDS: uncompressed layouts become RGBA8") {
 TEST_CASE("DDS: malformed and unsupported files fail") {
     CHECK_FALSE(oe::codec::image::is_dds(Bytes{'D', 'D', 'S'}));
     CHECK_FALSE(oe::codec::image::read_dds(Bytes{'D', 'D', 'S', ' ', 1, 2}).ok());
-    Bytes ati = header(4, 4, 1, 0x4, "ATI2");
+    Bytes ati = header(4, 4, 1, 0x4, "ATI1"); // ATI2 is BC5, which is read
     ati.resize(ati.size() + 16);
     auto r = oe::codec::image::read_dds(ati);
     REQUIRE_FALSE(r.ok());
-    CHECK(r.error().message.find("ATI2") != std::string::npos);
+    CHECK(r.error().message.find("ATI1") != std::string::npos);
     CHECK_FALSE(oe::codec::image::read_dds(header(4, 4, 1, 0x4, "DXT1")).ok()); // no data
 }
 

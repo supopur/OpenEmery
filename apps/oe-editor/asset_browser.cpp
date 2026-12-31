@@ -1,6 +1,7 @@
 #include "asset_browser.hpp"
 
 #include "map_tools.hpp" // the drag and drop payload
+#include "picture_picker.hpp"
 #include "ui_script.hpp"
 #include "widgets.hpp"
 
@@ -33,7 +34,8 @@ constexpr Kind kKinds[] = {{model::AssetKind::Prototype, "Prototype", "Prototype
                            {model::AssetKind::Model, "Model", "Models"},
                            {model::AssetKind::Texture, "Texture", "Textures"},
                            {model::AssetKind::Sound, "Sound", "Sounds"},
-                           {model::AssetKind::Map, "Map", "Maps"}};
+                           {model::AssetKind::Map, "Map", "Maps"},
+                           {model::AssetKind::Material, "Material", "Materials"}};
 
 // Under a picture: in its middle, or cut at the right if it is longer.
 void centred_text(float left, float top, float right, const char* text) {
@@ -181,6 +183,8 @@ void AssetBrowser::toolbar(const Workspace& workspace) {
     if (toggle_button("All", all)) {
         kinds_ = editor::kAllAssetKinds;
         dirty_ = true;
+        folder_mode_ = folder_mode_ || (left_folders_ && query_[0] == '\0');
+        left_folders_ = false;
     }
     ui_mark("assets.kind.All");
     for (const Kind& k : kKinds) {
@@ -194,18 +198,43 @@ void AssetBrowser::toolbar(const Workspace& workspace) {
             kinds_ = ImGui::GetIO().KeyShift && !all ? kinds_ ^ bit : bit;
             kinds_ = kinds_ == 0 ? static_cast<unsigned>(editor::kAllAssetKinds) : kinds_;
             dirty_ = true;
+            // Each material has a folder of its own: show all the balls at once, and go back afterwards.
+            const bool balls = kinds_ == editor::asset_kind_bit(model::AssetKind::Material);
+            if (balls && folder_mode_) {
+                folder_mode_ = false;
+                left_folders_ = true;
+            } else if (!balls && left_folders_) {
+                folder_mode_ = query_[0] == '\0';
+                left_folders_ = false;
+            }
         }
         ui_mark(std::string("assets.kind.") + k.many);
     }
-    const float make = button_width("New prototype");
+    // With materials alone shown, the buttons make those.
+    const bool materials = kinds_ == editor::asset_kind_bit(model::AssetKind::Material);
+    const float make = materials ? button_width("New material") + button_width("Import") +
+                                       ImGui::GetStyle().ItemSpacing.x
+                                 : button_width("New prototype");
     same_line_if_fits(make);
     ImGui::SetCursorPosX(std::max(ImGui::GetCursorPosX(),
                                   ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - make));
-    if (ImGui::Button("New prototype")) {
-        new_ = NewPrefill{};
-        new_->folder = folder_mode_ ? prototype_folder() : std::string();
+    if (materials) {
+        if (ImGui::Button("New material")) {
+            ask_material(MaterialRequest::Kind::New);
+        }
+        ui_mark("assets.new_material");
+        ImGui::SameLine();
+        if (ImGui::Button("Import")) {
+            ask_material(MaterialRequest::Kind::Import);
+        }
+        ui_mark("assets.import_material");
+    } else {
+        if (ImGui::Button("New prototype")) {
+            new_ = NewPrefill{};
+            new_->folder = folder_mode_ ? prototype_folder() : std::string();
+        }
+        ui_mark("assets.new");
     }
-    ui_mark("assets.new");
     if (!workspace.index) {
         return;
     }
@@ -379,6 +408,11 @@ void AssetBrowser::grid(Workspace& workspace, float width) {
             }
         }
     }
+    if (ImGui::BeginPopupContextWindow("grid menu",
+                                       ImGuiPopupFlags_MouseButtonRight | ImGuiPopupFlags_NoOpenOverItems)) {
+        material_menu_items();
+        ImGui::EndPopup();
+    }
     if (go != 0) {
         open_folder(folders_.folders()[go].path);
         ImGui::SetScrollY(0);
@@ -423,6 +457,20 @@ void AssetBrowser::folder_cell(std::uint32_t folder, float picture, float pad) {
     ImGui::SetItemTooltip("%s\n%zu files", f.path.c_str(), f.total);
 }
 
+void AssetBrowser::material_menu_items() {
+    if (ImGui::MenuItem("New material")) {
+        const std::string folded = vfs::fold_case(folder_);
+        const bool inside = folder_mode_ && (folded == "materials" || folded.starts_with("materials/"));
+        ask_material(MaterialRequest::Kind::New, inside ? folder_ : std::string());
+    }
+    if (ImGui::MenuItem("Import material...")) {
+        ask_material(MaterialRequest::Kind::Import);
+    }
+    if (ImGui::MenuItem("Import folder...")) {
+        ask_material(MaterialRequest::Kind::ImportFolder);
+    }
+}
+
 void AssetBrowser::item_menu(const editor::Asset& a) {
     if (!ImGui::BeginPopupContextItem()) {
         return;
@@ -453,6 +501,19 @@ void AssetBrowser::item_menu(const editor::Asset& a) {
         if (ImGui::MenuItem("Open map")) {
             open_map_ = editor::asset_vfs_path(a);
         }
+    } else if (a.kind == model::AssetKind::Material) {
+        if (ImGui::MenuItem("Edit")) {
+            ask_material(MaterialRequest::Kind::Open, a.path);
+        }
+        if (ImGui::MenuItem("Variant")) {
+            ask_material(MaterialRequest::Kind::Variant, a.path);
+        }
+        ImGui::Separator();
+        material_menu_items();
+    } else if (a.kind == model::AssetKind::Texture) {
+        if (ImGui::MenuItem("Make material")) {
+            ask_material(MaterialRequest::Kind::FromTexture, a.path);
+        }
     } else {
         ImGui::TextDisabled("%s", kind_name(a.kind));
     }
@@ -474,6 +535,8 @@ void AssetBrowser::asset_cell(Workspace& workspace, std::uint32_t at, float pict
                 place_ = editor::asset_vfs_path(a);
             } else if (a.kind == model::AssetKind::Prototype || a.kind == model::AssetKind::Model) {
                 edit_ = editor::asset_vfs_path(a);
+            } else if (a.kind == model::AssetKind::Material) {
+                ask_material(MaterialRequest::Kind::Open, a.path);
             }
         }
     }
@@ -482,6 +545,17 @@ void AssetBrowser::asset_cell(Workspace& workspace, std::uint32_t at, float pict
     if (a.kind == model::AssetKind::Prototype && ImGui::BeginDragDropSource()) {
         const std::string path = editor::asset_vfs_path(a);
         ImGui::SetDragDropPayload(kPrototypePayload, path.data(), path.size());
+        ImGui::TextUnformatted(std::string(a.name()).c_str());
+        ImGui::EndDragDropSource();
+    }
+    // Materials and pictures onto surfaces, models and fields.
+    if ((a.kind == model::AssetKind::Material || a.kind == model::AssetKind::Texture) &&
+        ImGui::BeginDragDropSource()) {
+        ImGui::SetDragDropPayload(a.kind == model::AssetKind::Material ? kMaterialPayload : kTexturePayload,
+                                  a.path.data(), a.path.size());
+        if (const std::uint64_t image = workspace.thumbnails->get(index, at)) {
+            ImGui::Image(ImTextureRef(static_cast<ImTextureID>(image)), ImVec2(picture, picture));
+        }
         ImGui::TextUnformatted(std::string(a.name()).c_str());
         ImGui::EndDragDropSource();
     }
@@ -552,6 +626,11 @@ void AssetBrowser::details(Workspace& workspace) {
     if (a.broken) {
         ImGui::TextDisabled("Unreadable");
         help(a.problem.c_str());
+    }
+    if (a.kind == model::AssetKind::Material) {
+        if (wide_button("Edit", nullptr, "assets.edit_material")) {
+            ask_material(MaterialRequest::Kind::Open, a.path);
+        }
     }
     if (a.kind == model::AssetKind::Map) {
         if (wide_button("Open map", nullptr, "assets.open_map")) {
@@ -625,7 +704,7 @@ void AssetBrowser::details(Workspace& workspace) {
         }
     }
     // Only in a mod project: in a legacy mod its own maps would lose it.
-    if (a.mod && a.kind != model::AssetKind::Map && workspace.project && !workspace.project->read_only()) {
+    if (a.mod && a.kind != model::AssetKind::Map && a.kind != model::AssetKind::Material && workspace.project && !workspace.project->read_only()) {
         if (wide_button("Rename", nullptr, "assets.rename")) {
             rename_ = a.path;
         }

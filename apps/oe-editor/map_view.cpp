@@ -7,6 +7,7 @@
 #include "oe/codec/legacy/e4p.hpp"
 #include "oe/codec/legacy/units.hpp"
 #include "oe/editor/map_files.hpp"
+#include "oe/render/ground_paint.hpp"
 #include "oe/render/math.hpp"
 #include "oe/server/map_source.hpp"
 #include "oe/vfs/path.hpp"
@@ -17,6 +18,7 @@
 #include "imgui.h"
 
 #include <algorithm>
+#include <set>
 #include <chrono>
 #include <cmath>
 #include <thread>
@@ -108,6 +110,9 @@ MapView::MapView(drivers::Renderer& renderer, const vfs::Vfs& files, std::filesy
     : renderer_(renderer), files_(files), loader_(files, loader_threads()), assets_(renderer, loader_),
       spill_(std::move(spill)) {
     graphics_ = graphics;
+    if (const auto folder = drivers::preferences_folder("materials")) {
+        loader_.set_material_cache(std::filesystem::path(std::u8string(folder->begin(), folder->end())));
+    }
     for (std::size_t i = 0; i < editor::kMapLayers; ++i) {
         shown_[i] = editor::is_object_layer(static_cast<MapLayer>(i));
     }
@@ -804,14 +809,51 @@ void MapView::refresh_ground(std::span<const std::uint32_t> samples, bool commit
     // The water's height texture covers the whole map (slow on a large one): sync() makes it
     // again, and only for a map that has water.
     heights_stale_ = heights_stale_ || committed;
+
+    // Paint lies on the ground: what is over the changed cells is draped anew.
+    const auto& paint = document_->map().paint;
+    if (paint.empty()) return;
+    std::set<model::PaintChunk> over;
+    const auto chunk = [&](float at) {
+        return static_cast<std::int32_t>(std::floor(at / (model::kPaintSide * model::kPaintStep)));
+    };
+    for (const auto index : samples) {
+        const float x = field.origin.x + field.spacing * static_cast<float>(index % field.width);
+        const float y = field.origin.y + field.spacing * static_cast<float>(index / field.width);
+        for (const float dy : {-field.spacing, field.spacing}) {
+            for (const float dx : {-field.spacing, field.spacing}) over.insert({chunk(x + dx), chunk(y + dy)});
+        }
+    }
+    show_paint(paint, std::vector(over.begin(), over.end()));
+}
+
+void MapView::show_paint(const model::GroundPaint& paint, std::span<const model::PaintChunk> chunks) {
+    if (!scene_.terrain || chunks.empty()) return;
+    if (!paint_surfaces_) paint_surfaces_.emplace(loader_, assets_, renderer_);
+    paint_surfaces_->update(paint, *scene_.terrain, scene_.instances, chunks);
+}
+
+void MapView::refresh_paint(bool all) {
+    auto chunks = document_->take_paint();
+    const auto& paint = document_->map().paint;
+    if (all || (!paint_surfaces_ && !paint.empty())) {
+        for (const auto& c : render::painted_chunks(paint)) chunks.push_back(c);
+    }
+    std::sort(chunks.begin(), chunks.end());
+    chunks.erase(std::unique(chunks.begin(), chunks.end()), chunks.end());
+    show_paint(paint, chunks);
 }
 
 void MapView::sync() {
     if (!document_ || !loaded()) {
         return;
     }
+    for (const std::string& model : document_->take_material_slot_changes()) {
+        reload_models(model);
+    }
     const auto heights = document_->take_heights();
     refresh_ground(heights, true);
+    refresh_paint(false);
     refresh_roads(!heights.empty());
     document_->take_changes(changes_);
     defer_shapes_ = changes_.size() > kFewDragged;
@@ -1098,6 +1140,255 @@ void MapView::end_drag() {
     }
     defer_shapes_ = false;
     dragged_.clear();
+}
+
+namespace {
+
+// Where a ray meets a triangle, as a distance along it; `limit` if it does not before that.
+float ray_hits(const editor::Ray& ray, const std::array<Vec3, 3>& t, float limit) {
+    const Vec3 e1 = t[1] - t[0], e2 = t[2] - t[0];
+    const auto cross = [](Vec3 a, Vec3 b) {
+        return Vec3{a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+    };
+    const auto dot = [](Vec3 a, Vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; };
+    const Vec3 p = cross(ray.direction, e2);
+    const float det = dot(e1, p);
+    if (std::abs(det) < 1e-9f) {
+        return limit;
+    }
+    const Vec3 s = ray.origin - t[0];
+    const float u = dot(s, p) / det;
+    const Vec3 q = cross(s, e1);
+    const float v = dot(ray.direction, q) / det;
+    const float d = dot(e2, q) / det;
+    return u >= 0 && v >= 0 && u + v <= 1 && d > 0 && d < limit ? d : limit;
+}
+
+constexpr std::size_t kMostLit = 4000; // triangles drawn over the picture
+
+} // namespace
+
+// Picking finds a surface by its outline only: here its inside counts. The last one drawn is on top.
+std::optional<MaterialTarget> MapView::ground_target(Vec2 at, Vec2 size) const {
+    const auto ground = terrain_at(at, size);
+    if (!ground) {
+        return std::nullopt;
+    }
+    const auto& elements = document_->elements();
+    for (std::size_t e = elements.size(); e-- > 0;) {
+        const editor::MapElement& element = elements[e];
+        if (element.layer != MapLayer::DetailPolygons || element.removed || element.locked || !visible(element)) {
+            continue;
+        }
+        const model::MapEntity* entity = document_->map_entity(element.id);
+        if (!entity || !entity->area) {
+            continue;
+        }
+        const auto& points = entity->area->points;
+        bool inside = false;
+        for (std::size_t i = 0, k = points.size() - 1; i < points.size(); k = i++) {
+            const auto &a = points[i], &b = points[k];
+            if ((a.y > ground->y) != (b.y > ground->y) &&
+                ground->x < (b.x - a.x) * (ground->y - a.y) / (b.y - a.y) + a.x) {
+                inside = !inside;
+            }
+        }
+        if (inside) {
+            MaterialTarget out;
+            out.element = element.id;
+            out.polygon = true;
+            out.outline = points;
+            return out;
+        }
+    }
+    return std::nullopt;
+}
+
+std::optional<MaterialTarget> MapView::material_target(Vec2 at, Vec2 size) {
+    MaterialTarget out;
+    const viewer::Prototype* prototype = nullptr;
+    std::shared_ptr<const viewer::Prototype> shown;
+    Mat4 world;
+    const Visual* held = nullptr;
+    if (document_) {
+        const auto hits = pick(at, size);
+        const editor::MapElement* element = nullptr;
+        for (const auto& hit : hits) {
+            const editor::MapElement* e = document_->find(hit.id);
+            if (e && (editor::is_object_layer(e->layer) || e->layer == MapLayer::DetailPolygons)) {
+                element = e;
+                break;
+            }
+        }
+        if (!element) {
+            return ground_target(at, size);
+        }
+        if (element->layer == MapLayer::DetailPolygons) {
+            if (auto top = ground_target(at, size)) { // several may lie here
+                return top;
+            }
+        }
+        out.element = element->id;
+        if (element->layer == MapLayer::DetailPolygons) {
+            const model::MapEntity* entity = document_->map_entity(element->id);
+            if (!entity || !entity->area) {
+                return std::nullopt;
+            }
+            out.polygon = true;
+            out.outline = entity->area->points;
+            return out;
+        }
+        const std::size_t slot = *document_->slot(element->id);
+        if (slot >= visuals_.size() || !visuals_[slot].prototype) {
+            return std::nullopt;
+        }
+        held = &visuals_[slot];
+        prototype = held->prototype.get();
+        world = held->world;
+    } else {
+        if (path_.empty()) {
+            return std::nullopt;
+        }
+        shown = loader_.prototype(path_);
+        prototype = shown.get();
+    }
+    const editor::Ray ray = editor::view_ray(view(size), at);
+    float nearest = 1e30f;
+    const assets::PrototypePart* found = nullptr;
+    std::uint32_t material = 0;
+    const auto corner = [](const assets::PrototypePart& part, const Mat4& placed, std::uint32_t index) {
+        return render::transform_point(placed, part.model->render.vertices[index].position);
+    };
+    for (std::size_t p = 0; p < prototype->parts.size(); ++p) {
+        const assets::PrototypePart& part = prototype->parts[p];
+        if (!part.model || (held && !part_drawn(*held, p))) {
+            continue;
+        }
+        const render::RenderMesh& mesh = part.model->render;
+        const Mat4 placed = world * part.transform;
+        for (const render::Submesh& s : mesh.submeshes) {
+            for (std::size_t i = s.first_index; i + 2 < std::min<std::size_t>(mesh.indices.size(), s.first_index + s.index_count); i += 3) {
+                const std::uint32_t a = mesh.indices[i], b = mesh.indices[i + 1], c = mesh.indices[i + 2];
+                if (std::max({a, b, c}) >= mesh.vertices.size()) {
+                    continue;
+                }
+                const float d = ray_hits(ray, {corner(part, placed, a), corner(part, placed, b), corner(part, placed, c)}, nearest);
+                if (d < nearest) {
+                    nearest = d;
+                    found = &part;
+                    material = s.material;
+                }
+            }
+        }
+    }
+    if (!found) {
+        return ground_target(at, size); // beside the object's triangles
+    }
+    out.model = found->model->path;
+    out.index = material;
+    if (material < found->model->mesh.materials.size()) {
+        out.name = found->model->mesh.materials[material].name;
+    }
+    const render::RenderMesh& mesh = found->model->render;
+    const Mat4 placed = world * found->transform;
+    for (const render::Submesh& s : mesh.submeshes) {
+        if (s.material != material) {
+            continue;
+        }
+        for (std::size_t i = s.first_index; i + 2 < std::min<std::size_t>(mesh.indices.size(), s.first_index + s.index_count) && out.triangles.size() < kMostLit; i += 3) {
+            const std::uint32_t a = mesh.indices[i], b = mesh.indices[i + 1], c = mesh.indices[i + 2];
+            if (std::max({a, b, c}) < mesh.vertices.size()) {
+                out.triangles.push_back({corner(*found, placed, a), corner(*found, placed, b), corner(*found, placed, c)});
+            }
+        }
+    }
+    return out;
+}
+
+std::string MapView::shown_model() {
+    if (document_ || path_.empty()) {
+        return {};
+    }
+    const auto shown = loader_.prototype(path_);
+    for (const assets::PrototypePart& part : shown->parts) {
+        if (part.model) {
+            return part.model->path;
+        }
+    }
+    return {};
+}
+
+void MapView::reload_models(const std::string& model) {
+    const std::string wanted = viewer::asset_key(model);
+    reload_where([&](const assets::CpuModel& m) { return viewer::asset_key(m.path) == wanted; });
+}
+
+void MapView::reload_where(const std::function<bool(const assets::CpuModel&)>& which) {
+    if (!document_) {
+        return;
+    }
+    std::unordered_set<const viewer::Prototype*> gone;
+    for (auto it = loaded_prototypes_.begin(); it != loaded_prototypes_.end();) {
+        const auto& p = it->second;
+        bool holds = false;
+        if (p) {
+            for (const assets::PrototypePart& part : p->parts) {
+                if (part.model && which(*part.model)) {
+                    loader_.invalidate_model(part.model->path);
+                    holds = true;
+                }
+            }
+        }
+        if (!holds) {
+            ++it;
+            continue;
+        }
+        loader_.invalidate_prototype(p->path);
+        asked_.erase(it->first);
+        gone.insert(p.get());
+        retired_.push_back(p);
+        it = loaded_prototypes_.erase(it);
+    }
+    for (std::size_t slot = 0; slot < visuals_.size(); ++slot) {
+        Visual& v = visuals_[slot];
+        if (!v.prototype || !gone.contains(v.prototype.get())) {
+            continue;
+        }
+        for (const auto& part : v.parts) {
+            scene_.instances.set_visible(part.id, false);
+        }
+        v.parts.clear();
+        v.prototype.reset();
+        v.has_local = false;
+        v.path.clear();
+        v.source.clear();
+        refresh(slot); // asks for it again
+    }
+}
+
+void MapView::refresh_materials(const std::vector<std::string>& materials) {
+    std::unordered_set<std::string> written;
+    for (const std::string& path : materials) {
+        loader_.invalidate_material(path);
+        written.insert(viewer::asset_key(path));
+    }
+    if (!document_ || !loaded()) {
+        return;
+    }
+    reload_where([&](const assets::CpuModel& m) {
+        return std::any_of(m.surfaces.begin(), m.surfaces.end(), [&](const auto& s) {
+            return s && written.contains(viewer::asset_key(s->path));
+        });
+    });
+    const auto& elements = document_->elements();
+    for (std::size_t i = 0; i < elements.size(); ++i) {
+        if (elements[i].layer == MapLayer::DetailPolygons && !elements[i].removed) {
+            refresh_surface(i);
+        }
+    }
+    refresh_paint(true);
+    refresh_roads(true); // they may wear one
+    assets_.drop_replaced_materials();
 }
 
 std::shared_ptr<const viewer::Prototype> MapView::prototype(const std::string& path) {
@@ -1520,7 +1811,7 @@ void MapView::draw_overlay(ImDrawList& draw, Vec2 from, Vec2 size) const {
         const Shape& shape = overlay_[*slot];
         const float width = id == selection.primary() ? 2.5f : 1.5f;
         const ImU32 color = elements[*slot].locked ? locked : selected;
-        if (shape.has_box) {
+        if (shape.has_box && !(shape.closed && shape.line.size() > 2)) { // a polygon has its outline
             box(shape.box, color, width);
         }
         if (!shape.line.empty()) {

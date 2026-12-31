@@ -1282,7 +1282,8 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         const auto it = std::lower_bound(
             latest.lights.begin(), latest.lights.end(), id,
             [](const sim::ObjectLights& l, sim::ObjectId v) { return l.id.value < v.value; });
-        if (it != latest.lights.end() && it->id == id) {
+        const bool has_switches = it != latest.lights.end() && it->id == id;
+        if (has_switches) {
             switches = {it->groups, it->since, it->disabled};
             switches.on_groups = it->on_groups;
             switches.beacon_controls = it->beacons;
@@ -1343,7 +1344,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         if (o.prototype->light_setup && std::find(selected_.begin(), selected_.end(), id) != selected_.end()) {
             selected_setups_.emplace_back(id, o.prototype->light_setup.get());
         }
-        lights_.add(*o.prototype, world, switches, !o.mover);
+        lights_.add(*o.prototype, world, switches, !o.mover, has_switches);
     };
     if (lamps_dirty_) {
         hidden_lamps_.assign(hidden_objects_.begin(), hidden_objects_.end());
@@ -1751,7 +1752,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         }
     }
     for (const auto& object : stream.lit_objects()) { // unnamed lamps and windows
-        lights_.add(*object.prototype, object.world, {}, true);
+        lights_.add(*object.prototype, object.world, {}, !object.mover);
     }
     lights_.end();
     if (hose_view_.stressed()) {

@@ -3,6 +3,7 @@
 // docs/legacy/ui.md), on cut-down navigator and info bar dialogs.
 #include "oe/codec/legacy/ui.hpp"
 #include "oe/ui/hud.hpp"
+#include "oe/ui/hud_minimap.hpp"
 
 #include <doctest/doctest.h>
 
@@ -483,6 +484,36 @@ TEST_CASE("hud minimap draws uncatalogued units on the correct layers") {
     render::UiDrawList neither;
     hud.draw(neither, 0);
     CHECK(neither.vertices.empty());
+}
+
+TEST_CASE("hud minimap uses solid terrain columns inside an asymmetric translucent grid") {
+    ui::HudData data;
+    data.world_x0 = data.world_y0 = -32768;
+    data.world_x1 = data.world_y1 = 32768;
+    ui::UiImage picture;
+    std::vector<std::uint8_t> rgba(256 * 256 * 4);
+    for (int y = 0; y < 150; ++y) {
+        for (int x = 0; x < 210; ++x) {
+            rgba[(y * 256 + x) * 4 + 3] = x >= 28 && x < 180 ? 255 : 187;
+        }
+    }
+    picture.set_alpha_from_rgba(rgba.data(), 256, 256);
+    const auto world = ui::map_picture(data, &picture).world;
+    const auto x_pixel = [&](float x) { return 210 * (x - world.x0) / world.width(); };
+    CHECK(x_pixel(-32768) == doctest::Approx(28));
+    CHECK(x_pixel(0) == doctest::Approx(104));
+    CHECK(x_pixel(32768) == doctest::Approx(180));
+    CHECK(world.y0 == doctest::Approx(-32768));
+    CHECK(world.y1 == doctest::Approx(32768));
+
+    // A different map shape or a hole in the alpha mask: keep the normal aspect fit.
+    data.world_x1 = 0;
+    CHECK(ui::map_picture(data, &picture).world.width() == doctest::Approx(65536 * 1.4));
+    data.world_x1 = 32768;
+    rgba[100 * 4 + 3] = 187;
+    picture.set_alpha_from_rgba(rgba.data(), 256, 256);
+    CHECK(picture.map_inset.empty());
+    CHECK(ui::map_picture(data, &picture).world.width() == doctest::Approx(65536 * 1.4));
 }
 
 TEST_CASE("hud minimap crops transparent margins and maps clicks across the visible picture") {

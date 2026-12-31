@@ -142,7 +142,10 @@ bool Simulation::apply_visual_orders(const CommandMessage& msg) {
                     } else {
                         switch (c.kind) {
                         case LightKind::Blue: l.blue = c.value != 0; break;
-                        case LightKind::Head: l.head = c.value != 0; break;
+                        case LightKind::Head:
+                            l.head = c.value != 0;
+                            l.head_controlled = true;
+                            break;
                         case LightKind::Brake: l.brake = c.value != 0; break;
                         case LightKind::Special: {
                             l.special = c.value != 0;

@@ -74,6 +74,7 @@ original game.
 | [docs/fire-research.md](docs/fire-research.md) | Real-world fire research with sources, the fire model, balance values and calibration targets |
 | [docs/fire-visual-plan.md](docs/fire-visual-plan.md) | How burning buildings and vehicles should look (reference photos) and what of it is built |
 | [docs/graphics-plan.md](docs/graphics-plan.md) | Graphics plan (2026-12-17): MSAA + SMAA without TAA, weather (rain, storm, snow overlay, OEWeather), lit windows at night, SSR, probe bounce light, quality tiers and per-effect settings; stages for sessions |
+| [docs/materials-plan.md](docs/materials-plan.md) | Materials plan (2026-12-31): PBR materials made in the editor; what is built and what differs is at its end (D-198) |
 | [docs/crash-reports.md](docs/crash-reports.md) | Crash reports and the window after a crash (`oe-bugsquasher`, D-190): how it works, files, symbols, `OE_CRASH_TEST`, limits |
 | [docs/shadows.md](docs/shadows.md) | Sun shadows: run-time static cache plus dynamic layer (D-016) |
 | [docs/debug-hud.md](docs/debug-hud.md) | Debug HUD (Dear ImGui, F12 in oe-viewer): architecture, panel rules, which panels exist (D-086) |
@@ -139,6 +140,7 @@ Self-test: `python3 -I tests/tools/test_rename_commands.py`.
 | [docs/modding/packaging.md](docs/modding/packaging.md) | Baking a mod into a `.oemod`, exporting it without unused files, the report and the keep list |
 | `examples/` | Small example mods (CC0 or our own content only) |
 | [docs/modding/roads.md](docs/modding/roads.md) | Roads drawn in the editor: names of their textures (plain colours until a mod supplies them), of lamps and parking areas |
+| [docs/modding/interface.md](docs/modding/interface.md) | What a mod can change about the new in-game interface: parts, colours, picture files, liveries |
 | [docs/modding/html-ui.md](docs/modding/html-ui.md) | HTML, CSS and JavaScript interfaces of mods (`OEUI::Document`), example `examples/dispatch` |
 | [docs/modding/ground-texture.md](docs/modding/ground-texture.md) | A sharper map floor: `oe-tool floor-import`, the native floor folder beside a legacy `.eft` (D-127) |
 | `tools/` | Research scripts (Python) used to study formats |
@@ -154,6 +156,7 @@ Self-test: `python3 -I tests/tools/test_rename_commands.py`.
 | `src/audio/` | Sound without a device: the mixer (voices, priorities, positional sound, Doppler, streaming), `SoundLibrary`, map ambience areas (D-020), fire sounds (D-075), combat sounds (shots, impacts, fists) |
 | `src/codec/audio/` | WAV and Ogg Vorbis ⇄ `model::SoundClip` / `SoundStream` (not legacy formats) |
 | `src/render/` | Rendering without a GPU: meshes for drawing, instance set and culling, animation and skinning, terrain, cameras, lights, fire particles (D-071), combat effects (blood, bullet holes, muzzle flashes; docs/presentation.md "Combat") |
+| `src/materials/` | Editor materials without a GPU (`oe::materials`, D-198): pictures to the three compressed textures the renderer draws, zip and folder import, the ball of the asset browser |
 | `src/ui/` | Interface without a GPU (D-078): `Panel` lays out, draws and picks a legacy dialog; `Hud` is the in-game HUD (navigator, info bar, minimap, messages, vehicle list) fed by `HudData`, answering with `HudEvents`; `HudPage`, `HudMinimap`, `HudMessagesPage` and `HudBuyPage` feed the new interface, an HTML page (D-194, D-195, `--new-hud`; icons: `tools/hud_icons.py`); `oe::ui::modern::Kit` draws `oe-game`'s menus and loading screen (D-186, `--legacy-ui` brings the original's back; icons: `tools/ui_icons.py`); `SupervisorWindow` the supervisor window and its clip queue |
 | `src/webui/` | HTML pages of mods without a GPU (`oe::webui`, D-188): `PageHost` lays pages out (RmlUi), runs their JavaScript (QuickJS, `PageScript`) and draws into a `UiDrawList`. The only code that includes RmlUi or QuickJS; `rmlui/` is our CSS grid, compiled into RmlUi (D-193; `cmake/PatchRmlUi.cmake`); the viewer's side is `apps/oe-viewer/page_view.cpp` |
 | `src/editor/` | The editor's logic without SDL, GPU or ImGui (`oe::editor`); the interface is `apps/oe-editor` (docs/editor.md) |
@@ -196,7 +199,7 @@ A full debug build with all tests takes many GB and minutes.
   ctest --preset check -L sim                             # only the sim tests
   ```
   Each folder `tests/<module>/` is a program `oe_tests_<module>` and a CTest label `<module>`:
-  `core`, `crash`, `vfs`, `model`, `codec`, `image`, `render`, `audio`, `script`, `sim`, `ui`, `webui`, `net`,
+  `core`, `crash`, `vfs`, `model`, `codec`, `image`, `materials`, `render`, `audio`, `script`, `sim`, `ui`, `webui`, `net`,
   `server`, `editor`, `roads`, and `drivers` (built with the viewer). The label `tools` runs the Python
 tool tests (`tests/tools/`, needs Python 3; the shader one also glslang and spirv-cross). Several at once:
   `--target oe_tests_sim oe_tests_script` and

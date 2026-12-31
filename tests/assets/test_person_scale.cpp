@@ -86,6 +86,33 @@ TEST_CASE("AUBMP scales its firefighters independently of vehicles" *
     check_scale(loader, "mod:Prototypes/Vehicles/Zivilfahrzeuge/BMW_X1_Schwarz.e4p", 1.0f);
 }
 
+TEST_CASE("airfield lights: the fixture tip survives a lights-only prototype copy" *
+          doctest::skip(!std::getenv("OE_GAME_DIR"))) {
+    vfs::Vfs fs;
+    mount_game(fs);
+    assets::AssetLoader loader(fs, 1);
+    for (const char* path : {"mod:Prototypes/Objects/Missionspec/signallamp10.e4p",
+                             "mod:Prototypes/Objects/Missionspec/signallamp11.e4p"}) {
+        CAPTURE(path);
+        const auto lamp = loader.prototype(path);
+        REQUIRE(lamp);
+        REQUIRE(lamp->parts.size() == 1);
+        const auto& part = lamp->parts.front();
+        const auto& vertices = part.model->render.vertices;
+        REQUIRE_FALSE(vertices.empty());
+        assets::Prototype lit = *lamp;
+        lit.parts.clear();
+        REQUIRE(lit.light_peak);
+        const auto& top = *std::max_element(vertices.begin(), vertices.end(), [](const auto& a, const auto& b) {
+            return a.position.z < b.position.z;
+        });
+        const Vec3 tip = render::transform_point(part.transform, top.position);
+        CHECK(lit.light_peak->x == doctest::Approx(tip.x));
+        CHECK(lit.light_peak->y == doctest::Approx(tip.y));
+        CHECK(lit.light_peak->z == doctest::Approx(tip.z));
+    }
+}
+
 TEST_CASE("open house: the door track leaves the hinge fixed while the leaf swings" *
           doctest::skip(!std::getenv("OE_GAME_DIR"))) {
     vfs::Vfs fs;

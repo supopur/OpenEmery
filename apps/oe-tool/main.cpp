@@ -307,6 +307,13 @@ Usage:
                                                         copies of a map side by side, to measure large
                                                         maps; --own-models: each with models of its own
   oe-tool material-pack --out <base> <normal or strength> <height> <roughness> <metallic> <ao> <emission> <f0>
+  oe-tool material-import [--force] <zip|folder|picture> <mod dir> [name]
+                                                        make a material of downloaded pictures: copies them to
+                                                        <mod>/Materials/<name>/ and writes <name>.oemat.toml there
+                                                        (docs/modding/materials.md)
+  oe-tool material-check <mod dir>...                   read every .oemat.toml: warnings and texture sizes
+  oe-tool material-ball <mod dir> <material path> <out.png> [size]
+                                                        the ball the editor shows a material with
   oe-tool floor-import [--mip-filter linear|srgb] [--no-mips] [--fast] [--threads <n>] --out <folder> <image>
                                                         cut a ground picture (PNG, JPEG, TGA, BMP; square, north up,
                                                         a multiple of 16 pixels) into the 16 x 16 tiles of a native
@@ -919,6 +926,7 @@ int cmd_e4mod_extract(const Options& opt) {
 } // namespace
 
 int cmd_material_pack(const std::vector<std::string>& args, const std::string& out);
+int cmd_material(const std::string& command, const std::vector<std::string>& args);
 
 int main(int argc, char** argv) {
     if (argc < 2 || std::string_view(argv[1]) == "help" || std::string_view(argv[1]) == "--help") {
@@ -934,6 +942,9 @@ int main(int argc, char** argv) {
     }
     if (cmd == "mod-bake" || cmd == "mod-export" || cmd == "mod-unused" || cmd == "mod-toml") {
         return cmd_mod(std::string(cmd), std::vector<std::string>(argv + 2, argv + argc));
+    }
+    if (cmd == "material-import" || cmd == "material-check" || cmd == "material-ball") { // their own options
+        return cmd_material(std::string(cmd), std::vector<std::string>(argv + 2, argv + argc));
     }
     Options opt;
     if (!parse_options(argc, argv, 2, opt)) {

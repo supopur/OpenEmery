@@ -107,6 +107,11 @@ void SdlGpuRenderer::poll_input(InputFrame& input) {
                 }
             }
             break;
+        case SDL_EVENT_DROP_FILE:
+            if (e.drop.data) {
+                input.dropped.emplace_back(e.drop.data);
+            }
+            break;
         case SDL_EVENT_TEXT_INPUT:
             if (text_input_ && e.text.text) {
                 input.typed.push_back({model::TextInputEvent::Kind::Text, e.text.text});
@@ -232,6 +237,10 @@ void SdlGpuRenderer::debug_ui_begin() {
     if (debug_ui_frame_begun_) {
         ImGui::EndFrame(); // the previous frame was never drawn (draw failed or was skipped)
     }
+    for (SDL_GPUTexture* t : dead_ui_images_) { // the frame that could show them is over
+        SDL_ReleaseGPUTexture(device_, t);
+    }
+    dead_ui_images_.clear();
     ImGui_ImplSDLGPU3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();

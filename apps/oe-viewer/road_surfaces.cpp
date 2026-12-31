@@ -1,9 +1,11 @@
 #include "road_surfaces.hpp"
 
+#include "oe/codec/native/material.hpp"
 #include "oe/core/parallel.hpp"
 #include "oe/render/terrain_lod.hpp"
 #include "oe/render/overlays.hpp"
 #include "oe/roads/expand.hpp"
+#include "oe/roads/textures.hpp"
 
 #include <map>
 #include <set>
@@ -26,11 +28,52 @@ RoadSurfaces::meshes(const std::vector<const std::vector<roads::SurfacePiece>*>&
         }
         return handle;
     };
+    // A mod's material for a surface: Materials/Roads/<name>.oemat.toml (docs/modding/roads.md). Its number
+    // stands in for a texture while the pieces are batched.
+    constexpr std::uint32_t kMadeIds = 0x40000000u;
+    std::vector<render::Material> made;
+    struct Worn {
+        std::uint32_t id = 0;
+        float uv_scale = 1;
+        bool solid = false;
+    };
+    std::map<std::string, std::optional<Worn>> worn;
+    const auto material_of = [&](const std::string& name) -> const std::optional<Worn>& {
+        const auto [slot, fresh] = worn.try_emplace(name);
+        if (fresh && roads::is_road_texture(name)) {
+            const std::string file = "Materials/Roads/" + name.substr(roads::kTexturePrefix.size()) +
+                                     std::string(codec::native::kMaterialSuffix);
+            if (loader_.vfs().exists(file)) {
+                if (const auto material = loader_.material(file); material->ok) {
+                    render::Material look = gpu_.material(material);
+                    look.shading = render::Shading::Surface;
+                    look.maps.ground = true;
+                    const float repeat = name == roads::kPaving ? 2.0f : 4.0f; // metres, of the pieces' UVs
+                    slot->second = Worn{kMadeIds + static_cast<std::uint32_t>(made.size()),
+                                        repeat / std::max(material->source.size_m[0], 0.02f),
+                                        look.maps.pbr && look.alpha == render::AlphaMode::Opaque && look.color.w >= 1};
+                    made.push_back(look);
+                }
+            }
+        }
+        return slot->second;
+    };
+    const auto wear = [&](render::Material& to, std::uint32_t id) {
+        const auto alpha = to.alpha;
+        const auto layer = to.layer;
+        const bool solid = to.maps.solid;
+        to = made[id - kMadeIds];
+        to.maps.solid = solid;
+        to.alpha = alpha;
+        to.layer = layer;
+    };
     for (const auto* pieces : all) {
         for (const roads::SurfacePiece& p : *pieces) {
             if (!p.bridge) {
-                overlays.add(p.mesh, {}, texture(p.texture), p.marking ? kRoadMarkingLayer : kRoadLayer, 1, &ground,
-                             &terrain);
+                const auto& own = material_of(p.texture);
+                ground.solid = own && own->solid;
+                overlays.add(p.mesh, {}, own ? own->id : texture(p.texture),
+                             p.marking ? kRoadMarkingLayer : kRoadLayer, own ? own->uv_scale : 1, &ground, &terrain);
                 continue;
             }
             model::Mesh& to = solid[{p.marking, p.texture}];
@@ -55,8 +98,14 @@ RoadSurfaces::meshes(const std::vector<const std::vector<roads::SurfacePiece>*>&
     for (auto& [key, mesh] : solid) {
         render::RenderMesh m = render::build_render_mesh(mesh);
         m.ground = true;
+        const auto& own = material_of(key.second);
+        if (own) {
+            for (auto& v : m.vertices) {
+                v.uv = {v.uv.x * own->uv_scale, v.uv.y * own->uv_scale};
+            }
+        }
         for (auto& material : m.materials) {
-            material.texture = texture(key.second);
+            material.texture = own ? own->id : texture(key.second);
             material.alpha = key.first ? render::AlphaMode::Blend : render::AlphaMode::Opaque;
             material.layer = key.first ? kRoadMarkingLayer : 0;
         }
@@ -64,7 +113,9 @@ RoadSurfaces::meshes(const std::vector<const std::vector<roads::SurfacePiece>*>&
     }
     for (auto& m : out) {
         for (auto& material : m.materials) {
-            if (const auto it = maps.find(material.texture); it != maps.end()) {
+            if (material.texture != render::kNoTexture && material.texture >= kMadeIds) {
+                wear(material, material.texture);
+            } else if (const auto it = maps.find(material.texture); it != maps.end()) {
                 material.maps = it->second;
             }
         }

@@ -33,6 +33,8 @@ class Thumbnails {
     void new_frame();
     // The picture of an asset as an ImTextureID, or 0 if it has none (yet: it is then made).
     std::uint64_t get(const editor::AssetIndex& index, std::size_t asset);
+    // A material was written: its ball is made again, also the one kept on disk.
+    void forget(const std::string& path);
     // Once a frame, after the get() calls: finishes what is ready, for about `budget_ms`.
     void update(double budget_ms);
     // Nothing that was asked for is still being made.
@@ -46,6 +48,7 @@ class Thumbnails {
         std::uint64_t used = 0;  // the frame it was last asked for
         std::filesystem::path file;
         model::AssetKind kind = model::AssetKind::Texture;
+        std::int64_t modified = 0; // of a material: a newer file gives a new ball
     };
     struct Ready {
         std::string path; // with its device
@@ -56,6 +59,7 @@ class Thumbnails {
     void finish(const std::string& path, const std::optional<model::Image>& image);
     std::optional<model::Image> draw(const assets::Prototype& prototype);
     void texture_worker();
+    void material_worker(); // apart: a large material must not hold up the pictures
 
     drivers::Renderer& renderer_;
     const vfs::Vfs& files_;
@@ -72,9 +76,10 @@ class Thumbnails {
     std::mutex mutex_;
     std::condition_variable wake_;
     std::deque<std::string> textures_;
+    std::deque<std::string> materials_;
     std::deque<Ready> ready_;
     bool stop_ = false;
-    std::thread thread_;
+    std::thread thread_, material_thread_;
 };
 
 } // namespace oe::editor_app

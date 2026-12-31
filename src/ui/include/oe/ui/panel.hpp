@@ -34,6 +34,8 @@ struct UiImage {
     // Opaque, 256 x 256 and black outside the top left 210 x 150: a map picture whose margins were saved without
     // alpha, as the original editor's manual tells to.
     bool black_margins = false;
+    // A solid rectangle within a translucent grid, if a legacy radar picture has one.
+    render::UiRect map_inset{};
 
     bool opaque_at(int x, int y) const;
     // Fills alpha and the opaque rectangle from RGBA8 pixels.

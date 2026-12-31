@@ -12,6 +12,7 @@
 #include "oe/core/math.hpp"
 #include "oe/model/mesh.hpp"
 #include "oe/model/property_tree.hpp"
+#include "oe/model/ground_paint.hpp"
 #include "oe/model/road.hpp"
 #include "oe/model/texture.hpp"
 
@@ -356,6 +357,7 @@ struct Map {
     // size (docs/formats/e4m.md "Area grid"). Row 0 lies at -Y. Its size: cell_grid_size().
     std::vector<std::uint8_t> cell_grid;
     RoadNetwork roads;                           // ours, native maps only
+    GroundPaint paint;                           // ours, native maps only
     std::vector<MapRoadJunction> road_junctions; // made from `roads` when the game loads; never saved
     PropertyNode extra;
 

@@ -11,6 +11,7 @@
 #include "road_tools.hpp"
 
 #include "oe/editor/gizmo.hpp"
+#include "oe/editor/ground_paint.hpp"
 #include "oe/editor/landscape.hpp"
 #include "oe/editor/asset_index.hpp"
 
@@ -38,12 +39,16 @@ struct ToolSettings {
 // The name of the drag and drop payload that carries a prototype's vfs path.
 inline constexpr const char* kPrototypePayload = "oe.prototype";
 
+class Thumbnails;
+
 class MapTools {
   public:
     // `view` must hold an open map and outlive this, as must the others.
     MapTools(MapView& view, ToolSettings& settings, Log& log);
 
     editor::MapEdit& edit() { return edit_; }
+    // The tiles of the paint brush's picker; may be null.
+    Thumbnails* thumbnails = nullptr;
     // A prototype the map's menu asked to open on its own, once; else "".
     std::string take_edit() { return std::exchange(edit_prototype_, {}); }
 
@@ -52,6 +57,11 @@ class MapTools {
     void shelf(const std::function<void()>& add_marker, float size);
     void header();
     bool terrain_active() const { return sculpting_; }
+    bool painting_ground() const {
+        return sculpting_ && (painting_ == Painting::Paint || painting_ == Painting::Erase);
+    }
+    // Starts the material brush with this material.
+    void paint_with(const std::string& material);
     RoadTools& roads() { return road_; }
     const RoadTools& roads() const { return road_; }
     bool terrain_panel(const editor::AssetIndex* assets);
@@ -62,7 +72,7 @@ class MapTools {
     bool boxing() const { return box_.has_value(); }
     bool owns_left() const { return owns_left_; }
     // A G, R or S transform is running: the keys and buttons are its own.
-    bool modal() const { return modal_.has_value() || area_.grabbing() || stroke_.has_value(); }
+    bool modal() const { return modal_.has_value() || area_.grabbing() || stroke_.has_value() || ground_stroke_.has_value(); }
     // The tool that draws areas, lines and points, and edits their points.
     AreaTool& areas() { return area_; }
     // Gizmo, grid, ruler and marks, over the picture.
@@ -115,7 +125,16 @@ class MapTools {
     void landscape_overlay(ImDrawList& draw, Vec2 from, const editor::PickView& view);
     void texture_picker(const editor::AssetIndex* assets);
     void add_surface(std::vector<Vec3> outline);
-    bool sculpting_ = false, painting_ = false;
+    // What the terrain brush does: heights, or materials on the ground (Polygon: a detail polygon a stroke).
+    enum class Painting { None, Paint, Erase, Polygon };
+    void start_terrain(Painting mode);
+    void set_painting(Painting mode);
+    void paint_palette(const editor::AssetIndex* assets);
+    std::pair<float, float> brush_range() const; // of the radius, in world units
+    bool sculpting_ = false;
+    Painting painting_ = Painting::None;
+    std::optional<editor::PaintStroke> ground_stroke_;
+    std::string ground_material_; // of the material brush
     editor::Brush brush_;
     std::optional<editor::Stroke> stroke_;
     std::optional<Vec3> brush_at_, previous_;
@@ -131,7 +150,8 @@ class MapTools {
     bool roadside_panel(editor::ElementId id, const editor::AssetIndex* assets, float length);
     bool reverse_lanes_ = true, flip_ = true;
     std::string texture_, png_, feedback_;
-    char texture_filter_[96]{}, png_filter_[96]{};
+    float material_scale_ = 1; // a painted material's "Scale"
+    char png_filter_[96]{};
 
     MapView& view_;
     ToolSettings& settings_;

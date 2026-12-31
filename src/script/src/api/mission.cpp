@@ -452,9 +452,16 @@ bool IsCivilianInVirtualObject(const char* name) {
 
 bool IsBurningObjectInVirtualObject(const char* name) {
     const sim::Simulation* s = bridge::simulation();
-    if (!s) return false;
-    const auto ids = in_virtual_object(*s, name);
-    return std::any_of(ids.begin(), ids.end(), [&](sim::ObjectId id) { return s->fire().is_burning(id); });
+    if (!s || !named(name) || !s->has_virtual_object(name)) return false;
+    // Alarms poll many areas even when nothing burns. Check the owner's footprint,
+    // not the individual fire point: a building can straddle the area's boundary.
+    bool found = false;
+    s->fire().for_each_burning([&](sim::FireId, sim::ObjectId owner, auto) {
+        if (!found && owner != sim::kNoObject && s->colliding_with_virtual_object(owner, name)) {
+            found = true;
+        }
+    });
+    return found;
 }
 
 void EnableUpdateMissionOnPause(bool enabled) { command(sim::cmd::SetMissionUpdateOnPause{enabled}); }

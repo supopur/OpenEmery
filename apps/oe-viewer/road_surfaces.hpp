@@ -13,10 +13,12 @@
 
 namespace oe::viewer {
 
-// Overlay layers: 0 and 1 are detail polygons, 4 the decals over the roads.
-inline constexpr std::uint8_t kRoadLayer = 2, kRoadMarkingLayer = 3, kDecalLayer = 4;
+// Overlay layers, from the ground up: 0 the detail polygons that multiply it, then painted ground, the
+// polygons with a colour of their own, roads, and the decals over them.
+inline constexpr std::uint8_t kPaintLayer = 1, kPolygonLayer = 2, kRoadLayer = 3, kRoadMarkingLayer = 4,
+                              kDecalLayer = 5;
 // Sorts the detail polygons that only darken into batches of their own; drawn with layer 0.
-inline constexpr std::uint8_t kModulateLayer = 5;
+inline constexpr std::uint8_t kModulateLayer = 6;
 
 class RoadSurfaces {
   public:
