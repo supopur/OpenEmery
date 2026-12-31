@@ -609,6 +609,14 @@ before the first client report. Its dispatch dialog has a box that extends below
 the screen. The client clamps the visible controls inside such a box so empty
 padding does not shift the service buttons away from the navigator.
 
+`ScriptInterface::HideInterface()` hides the HUD and its markers.
+`ResumeFromHideInterface()` or `ShowBriefing()` brings them back.
+While the HUD is hidden, the map keeps receiving clicks, drags and camera
+controls, including edge scrolling. Scripts that call `GetMousePos` still receive
+the pointer position. `HideMouseCursor(true)` separately hides the pointer and
+stops edge scrolling. Movies, cutscenes, notices and both tutorial overlays
+still block world input while the HUD is hidden.
+
 Panels, buttons, lists and bars that scripts make (`namespace OEUI`,
 [modding/openemery-api.md](modding/openemery-api.md)). `ScriptUiTable` (`oe/sim/script_ui.hpp`)
 in the `World` holds them as trees; an element is a `model::Widget` (format-free, no layout)

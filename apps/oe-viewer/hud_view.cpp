@@ -1086,6 +1086,25 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
         list_.quad({0, screen_height * 0.88f, w, screen_height}, {}, 0, 0xff000000u, screen_rect);
     };
 
+    const auto edge_cursor = [&](bool allow_scroll) {
+        const auto direction = allow_scroll && !input.left_button
+                                   ? drivers::edge_direction(input, width, height)
+                                   : Vec2{};
+        return edge_cursors_[ui::edge_cursor_index(direction)];
+    };
+    // Scripts can still ask for the mouse position while the HUD is hidden.
+    const auto report_navigator = [&] {
+        sim.report_navigator({!hud_->collapsed(ui::Hud::Part::Navigator),
+                              open_service() == model::Service::Fire, info_unit(),
+                              open_service() == model::Service::Ambulance, 0, false,
+                              messages_open() && (messages_ ? messages_->tab() : hud_->message_tab()) == 0,
+                              bar_ ? bar_->equipment_open() : hud_->equipment_open(), sim.picking_call_target(),
+                              static_cast<int>((buy_ ? buy_->info_crew() : hud_->info_crew()).size()), hud_->ticker_open(),
+                              nav.mouse_requested ? input.mouse_x : 0, nav.mouse_requested ? input.mouse_y : 0,
+                              0, false, open_service() == model::Service::Police,
+                              open_service() == model::Service::Technical});
+    };
+
     // Pointer, in the window's pixels.
     ui::HudInput in;
     in.mouse_x = input.mouse_x;
@@ -1198,7 +1217,18 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
         list_.clear();
         suppress_markers_ = true;
         const bool movie = supervisor_ && supervisor_->movie_frame(list_, w, screen_height, time);
-        if (movie || scene_running || nav.interface_hidden || !nav.notice.empty()) {
+        const bool modal = movie || scene_running || !nav.notice.empty();
+        if (nav.interface_hidden && !modal && !nav.overlay) {
+            // HideInterface removes the panels. The map still takes clicks, drags and camera controls.
+            letterbox();
+            sim.set_pointer_over_world(true);
+            if (nav.mouse_requested) report_navigator();
+            if (renderer_) renderer_->show_cursor(!nav.cursor_hidden, edge_cursor(!nav.cursor_hidden));
+            drivers::InputFrame world = input;
+            if (nav.cursor_hidden) world.pointer_active = false;
+            return world;
+        }
+        if (modal || nav.interface_hidden) {
             sim.set_pointer_over_world(false);
             if (!movie) letterbox();
             const bool notice = !movie && !nav.notice.empty();
@@ -1652,10 +1682,7 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
         leave_mouse();
     }
     const bool allow_scroll = shortcuts && !text_focused_ && !nav.cursor_hidden;
-    const auto direction = allow_scroll && !input.left_button
-                               ? drivers::edge_direction(input, width, height)
-                               : Vec2{};
-    const auto arrow = edge_cursors_[ui::edge_cursor_index(direction)];
+    const auto arrow = edge_cursor(allow_scroll);
     if (arrow) data.cursor.clear();
     ui::HudEvents ev = hud_->update(in, data, static_cast<float>(width), static_cast<float>(height));
     if (bar_) {
@@ -1744,16 +1771,7 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
         !over_panel && !over_supervisor && open_service() != model::Service::Count) {
         open_service(model::Service::Count);
     }
-    // What scripts ask of the navigator, and what they may read back.
-    sim.report_navigator({!hud_->collapsed(ui::Hud::Part::Navigator),
-                          open_service() == model::Service::Fire, info_unit(),
-                          open_service() == model::Service::Ambulance, 0, false,
-                          messages_open() && (messages_ ? messages_->tab() : hud_->message_tab()) == 0,
-                          bar_ ? bar_->equipment_open() : hud_->equipment_open(), sim.picking_call_target(),
-                          static_cast<int>((buy_ ? buy_->info_crew() : hud_->info_crew()).size()), hud_->ticker_open(),
-                          nav.mouse_requested ? input.mouse_x : 0, nav.mouse_requested ? input.mouse_y : 0,
-                          0, false, open_service() == model::Service::Police,
-                          open_service() == model::Service::Technical});
+    report_navigator();
     const bool captured = hud_->captures_mouse() || over_panel || over_supervisor;
     if (renderer_) renderer_->show_cursor(!nav.cursor_hidden && (data.cursor.empty() || captured), arrow);
     sim.set_pointer_over_world(!captured);
