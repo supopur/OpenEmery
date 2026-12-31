@@ -24,6 +24,12 @@ door_close_sound = "mod:Audio/FX/Vehicles/CarDoorClose.wav"
 EFPEventCarTheft = 1
 
 [lists]
+# Stuttgart Open Beta 1.2 handles these GuiCMD buttons in GuiAlarm's switch.
+# Map path, callback dialog ID, then the affected button IDs.
+dialog_click_GuiCMD = [
+    "Maps/stuttgart.e4m", "GuiAlarm",
+    "bmeldung0", "bmeldung1", "bmeldung2", "b_camfly0", "b_camfly1", "b_camfly2", "b_nachalarm",
+]
 # Live assignments used by squad lists, rescue helicopters and decontamination.
 police_commands = ["Arrest", "Aim", "ScoutHouse", "Negotiate", "Shoot"]
 repair_commands = ["Repair"]

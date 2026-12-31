@@ -5,6 +5,7 @@
 #include "host_hooks.hpp"
 #include "legacy_api.hpp"
 #include "oe/codec/dialog.hpp"
+#include "oe/vfs/path.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -330,9 +331,19 @@ bool run_dialog_click(const sim::WidgetInput& input) {
                 bits ^= model::kDialogChecked;
             })) return true;
         // Copies: the script may load dialogs while it runs.
-        const std::string dialog = d.id;
+        std::string dialog = d.id;
         const std::string element = clicked.id;
         sim::Simulation* s = bridge_simulation();
+        // Some missions handle a button under a different dialog ID. Only change
+        // the callback argument, after validating and updating the actual control.
+        const auto& lists = s->compat_rules().lists;
+        if (const auto it = lists.find("dialog_click_" + dialog); it != lists.end()) {
+            const auto& rule = it->second;
+            if (rule.size() >= 3 && legacy_api::same_id(rule[0], vfs::parse(s->map_asset()).path) &&
+                std::find(rule.begin() + 2, rule.end(), element) != rule.end()) {
+                dialog = rule[1];
+            }
+        }
         const sim::PlayerId before = s->script_player();
         s->set_script_player(input.player);
         for (const auto& [sid, object] : mission_objects()) {

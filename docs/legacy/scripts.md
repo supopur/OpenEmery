@@ -552,6 +552,20 @@ Mission conditions use the engine's counters (`Mission::GetCounter("Burning Hous
 float, float)` and `OnObjectPlaced()` returning `ScriptResult` (exe strings, **confirmed**). The
 terrain scripts do their work in the constructor and end with `Process::Kill()`.
 
+### Stuttgart incident buttons
+
+Stuttgart Open Beta 1.2 puts the three incident rows (`bmeldung0` to
+`bmeldung2`), their camera buttons (`b_camfly0` to `b_camfly2`) and the
+reinforcement button (`b_nachalarm`) in `UI/Game/GUI/GuiCMD.xml`.
+In both `Scripts/Game/Mission/1.script` and its preprocessed copy,
+`OnClickedElement` handles those IDs only in the `GuiAlarm` branch.
+Passing `GuiCMD` therefore leaves the dispatcher unselected. The other
+command buttons still need `GuiCMD`.
+
+OpenEmery supplies the dialog ID expected by those seven handlers through
+a [map-specific compatibility rule](../sim.md#compatibility-rules).
+How the original engine resolves this mismatch is **unknown**.
+
 ### What the host must accept
 
 Beyond [engine.md](engine.md#script-dialect-what-cint-accepts-and-mods-rely-on):
