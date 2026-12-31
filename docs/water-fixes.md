@@ -91,6 +91,25 @@ the Mission 8 barrel remain unresolved. The audit found no calls to the
 waypoint getters in the target scripts. The original pump cadence, weapon retarget priority, aircraft
 refill behaviour and trailer animation timing remain unverified.
 
+## Legacy fire engine tanks
+
+Beaverhead County V1.5, West Falls, Harbor City 5.0.5 and London v1.3 all check
+`Vehicle::IsInstalled()` before counting hand lines on a GTF. The hose attachment
+script uses equipment on a connector without queuing an Install action. Beaverhead
+also checks for the last hose coming off a quint's pump with `!IsInstalled()`.
+These scripts imply that a connected hose makes the GTF installed. Looking only at
+outrigger deployment skipped the entire hose count, even while a jet was visible.
+
+In Beaverhead's `SystemScript_WaterSupplyFreeplay.script`, a hidden helper carries
+the gallons left into the next `DummyUpdateWaterLevel` call as its `childID`.
+With a pump operator and no supply line, each active hand line costs 6 gallons
+per update (a 2 s wait). The mod samples Extinguish and Cool. It calculates the
+percentage before subtracting water, so it can lag the gallons by one update.
+The button reports full down to 80%. Pressing it also requests the numeric reading
+on the next update. The Beaverhead free play test starts with 1,000 gallons and
+one line cooling a vehicle. It checks for 994 gallons (100%), then 988 (99%),
+then presses the button below 80% and checks the new message and icon.
+
 ## Reproducing the checks
 
 On an existing check build with the installed data, from the repository root run

@@ -1318,3 +1318,52 @@ TEST_CASE("FUBMP: a connected hand line attacks in place at the mod's hose flow"
     }
     REQUIRE(sprayed);
 }
+
+TEST_CASE("Beaverhead: a pumped hand line draws water from the engine's tank" *
+          doctest::skip(!has_mod("Beaverhead County Modification V1.5"))) {
+    FreePlay game;
+    REQUIRE(game.start("Beaverhead County Modification V1.5"));
+    auto& sim = *game.sim;
+    const auto engine = game.spawn(ObjectKind::Vehicle,
+                                   "mod:Prototypes/Vehicles/02 LA Fire Department/fire_engine1.e4p", "engine", {}, 0, 0);
+    REQUIRE(has_command(sim, engine, "VcmdPumpSwitch"));
+    // The free play scanner finds new vehicles every 30 s and staggers their first tank updates.
+    for (int i = 0; i < static_cast<int>(90 / sim.dt()) && !has_command(sim, engine, "DummyWater100Perc"); ++i)
+        sim.tick();
+    REQUIRE(has_command(sim, engine, "VcmdWaterSupply"));
+    REQUIRE(has_command(sim, engine, "DummyWater100Perc"));
+
+    const char* crew = "mod:Prototypes/Persons/02 LA Fire Department/ff_emt.e4p";
+    const auto pump = game.spawn(ObjectKind::Person, crew, "operator", engine, 0, -180);
+    const auto ff = game.spawn(ObjectKind::Person, crew, "attack", engine, 0, 180);
+    REQUIRE(game.order("PcmdPumpSwitch", pump, engine));
+    REQUIRE(has_command(sim, engine, "DummyPumpEnabled"));
+    REQUIRE(game.order("GetFirehose", ff, engine));
+    REQUIRE(game.order("AttachFireHose", ff, engine));
+    REQUIRE(sim.hose_of(ff));
+    REQUIRE(sim.hose_of(ff)->source == engine);
+
+    // Cooling keeps the line flowing across updates. The immediate reply is a band.
+    // The helper reports gallons on its next update, with the percentage from before the debit.
+    const auto target = game.spawn(ObjectKind::Vehicle,
+                                   "mod:Prototypes/Vehicles/02 LA Fire Department/brush_truck.e4p", "target", ff, 0, 500);
+    sim.execute(cmd::CoolAction{ff, target});
+    for (const auto* expected : {"Water level: 994 gal. (100%)", "Water level: 988 gal. (99%)"}) {
+        REQUIRE(press_command(*game.host, sim, "VcmdWaterSupply", engine).ran);
+        for (int i = 0; i < static_cast<int>(3 / sim.dt()) && has_command(sim, engine, "DummyCheckWaterSupply"); ++i)
+            sim.tick();
+        REQUIRE_FALSE(sim.messages().empty());
+        CHECK(sim.messages().back().text == expected);
+    }
+    REQUIRE(has_command(sim, engine, "DummyPumpEnabled"));
+    CHECK_FALSE(has_command(sim, engine, "DummyWater100Perc"));
+
+    // The button changes only after the tank has fallen below 80%.
+    for (int i = 0; i < static_cast<int>(80 / sim.dt()) && !has_command(sim, engine, "DummyWater80Perc"); ++i)
+        sim.tick();
+    REQUIRE(has_command(sim, engine, "DummyWater80Perc"));
+    REQUIRE(press_command(*game.host, sim, "VcmdWaterSupply", engine).ran);
+    CHECK(sim.messages().back().text == "Water level: around 80%.");
+    const auto bar = command_bar(*game.host, sim, {&engine, 1});
+    CHECK(std::ranges::any_of(bar, [](const auto& button) { return button.icon == "water80"; }));
+}

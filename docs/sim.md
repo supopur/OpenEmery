@@ -243,6 +243,9 @@ Chain 4 of [legacy/scripts.md](legacy/scripts.md) (`src/sim/src/equipment.cpp`, 
 - **Vehicle connectors:** `UnitPrototype::connectors`, the `connector0..N` children of the
   prototype; free or taken by one hose each (`connector_free()`, `free_connector()`,
   `used_connectors()`, `connector_position()`, `connector_stand_point()`).
+  A GTF with a hose on it reports `Vehicle::IsInstalled()` even without an Install
+  action. This follows the [limited water scripts](water-fixes.md#legacy-fire-engine-tanks)
+  and their use of the same query when packing up after the last hose comes off.
 - **Hoses:** `Hose {id, holder, source, connector}`, from a hydrant or a vehicle connector
   to the person holding it; ids count up from 1 (the scripts' `GetFirehoseID`). The
   snapshot has a `HoseLine` per hose (holder and source positions, connector and path).
