@@ -250,9 +250,16 @@ Result<void> SdlGpuRenderer::init(const RendererConfig& config) {
             set_vsync(false);
         }
     }
-    if (!SDL_GPUTextureSupportsFormat(device_, depth_format_, SDL_GPU_TEXTURETYPE_2D,
-                                      SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET)) {
-        depth_format_ = SDL_GPU_TEXTUREFORMAT_D24_UNORM;
+    // With a stencil if there is one; without it a ground material is drawn over the ground it hides.
+    for (const auto format : {SDL_GPU_TEXTUREFORMAT_D32_FLOAT_S8_UINT, SDL_GPU_TEXTUREFORMAT_D24_UNORM_S8_UINT,
+                              SDL_GPU_TEXTUREFORMAT_D32_FLOAT, SDL_GPU_TEXTUREFORMAT_D24_UNORM}) {
+        depth_format_ = format;
+        stencil_ = format == SDL_GPU_TEXTUREFORMAT_D32_FLOAT_S8_UINT ||
+                   format == SDL_GPU_TEXTUREFORMAT_D24_UNORM_S8_UINT;
+        if (SDL_GPUTextureSupportsFormat(device_, format, SDL_GPU_TEXTURETYPE_2D,
+                                         SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET)) {
+            break;
+        }
     }
     if (!SDL_GPUTextureSupportsFormat(device_, dist_format_, SDL_GPU_TEXTURETYPE_2D,
                                       SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER)) {

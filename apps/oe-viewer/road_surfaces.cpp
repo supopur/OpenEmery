@@ -35,6 +35,7 @@ RoadSurfaces::meshes(const std::vector<const std::vector<roads::SurfacePiece>*>&
     struct Worn {
         std::uint32_t id = 0;
         float uv_scale = 1;
+        bool solid = false;
     };
     std::map<std::string, std::optional<Worn>> worn;
     const auto material_of = [&](const std::string& name) -> const std::optional<Worn>& {
@@ -49,7 +50,8 @@ RoadSurfaces::meshes(const std::vector<const std::vector<roads::SurfacePiece>*>&
                     look.maps.ground = true;
                     const float repeat = name == roads::kPaving ? 2.0f : 4.0f; // metres, of the pieces' UVs
                     slot->second = Worn{kMadeIds + static_cast<std::uint32_t>(made.size()),
-                                        repeat / std::max(material->source.size_m[0], 0.02f)};
+                                        repeat / std::max(material->source.size_m[0], 0.02f),
+                                        look.maps.pbr && look.alpha == render::AlphaMode::Opaque && look.color.w >= 1};
                     made.push_back(look);
                 }
             }
@@ -59,7 +61,9 @@ RoadSurfaces::meshes(const std::vector<const std::vector<roads::SurfacePiece>*>&
     const auto wear = [&](render::Material& to, std::uint32_t id) {
         const auto alpha = to.alpha;
         const auto layer = to.layer;
+        const bool solid = to.maps.solid;
         to = made[id - kMadeIds];
+        to.maps.solid = solid;
         to.alpha = alpha;
         to.layer = layer;
     };
@@ -67,6 +71,7 @@ RoadSurfaces::meshes(const std::vector<const std::vector<roads::SurfacePiece>*>&
         for (const roads::SurfacePiece& p : *pieces) {
             if (!p.bridge) {
                 const auto& own = material_of(p.texture);
+                ground.solid = own && own->solid;
                 overlays.add(p.mesh, {}, own ? own->id : texture(p.texture),
                              p.marking ? kRoadMarkingLayer : kRoadLayer, own ? own->uv_scale : 1, &ground, &terrain);
                 continue;

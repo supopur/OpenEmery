@@ -12,6 +12,7 @@
 #include <array>
 #include <cmath>
 #include <numbers>
+#include <set>
 #include <string_view>
 
 namespace oe::editor_app {
@@ -123,18 +124,30 @@ bool MapTools::terrain_panel(const editor::AssetIndex* assets) {
         std::snprintf(text, sizeof text, "%.2f m", brush_at_ ? brush_at_->z / kUnitsPerMetre : 0.0f);
         prop_text("Elevation", brush_at_ ? text : "-");
     }
-    ImGui::BeginDisabled(stroke_.has_value());
-    int mode = painting_ ? 6 : static_cast<int>(brush_.mode);
-    if (ImGui::Combo(prop("Brush"), &mode, "Raise\0Lower\0Smooth\0Level\0Noise\0Terrace\0Paint\0")) {
-        painting_ = mode == 6;
-        if (!painting_) brush_.mode = static_cast<Sculpt>(mode);
-        else brush_.radius = std::clamp(brush_.radius, editor::kMinPaintRadius, editor::kMaxPaintRadius);
+    ImGui::BeginDisabled(stroke_.has_value() || ground_stroke_.has_value());
+    constexpr int kSculpts = 6; // the painting modes follow the heights'
+    int mode = painting_ == Painting::None ? static_cast<int>(brush_.mode)
+                                           : kSculpts + static_cast<int>(painting_) - 1;
+    if (ImGui::Combo(prop("Brush"), &mode,
+                     "Raise\0Lower\0Smooth\0Level\0Noise\0Terrace\0Paint\0Erase\0Polygon\0")) {
+        if (mode < kSculpts) brush_.mode = static_cast<Sculpt>(mode);
+        set_painting(mode < kSculpts ? Painting::None : static_cast<Painting>(mode - kSculpts + 1));
     }
     ui_mark("terrain.brush");
-    distance_slider("Radius", brush_.radius,
-                    (painting_ ? editor::kMinPaintRadius : editor::kMinSculptRadius) / kUnitsPerMetre,
-                    (painting_ ? editor::kMaxPaintRadius : editor::kMaxSculptRadius) / kUnitsPerMetre);
-    if (painting_) {
+    distance_slider("Radius", brush_.radius, brush_range().first / kUnitsPerMetre,
+                    brush_range().second / kUnitsPerMetre);
+    ui_mark("terrain.radius");
+    if (painting_ == Painting::Paint || painting_ == Painting::Erase) {
+        ImGui::SliderFloat(prop("Hardness"), &brush_.hardness, 0, 1, "%.2f", kClamp);
+        ImGui::SliderFloat(prop("Strength"), &brush_.opacity, 0.01f, 1, "%.2f", kClamp);
+        if (painting_ == Painting::Paint) {
+            picture_picker(prop("Material"), assets, thumbnails, PickSet::Materials, ground_material_);
+            ui_mark("terrain.material");
+            if (auto dropped = accept_picture_drop(PickSet::Materials)) ground_material_ = std::move(*dropped);
+        }
+        paint_palette(assets);
+        help(platform_keys("Drag to paint. Shift erases. Ctrl-click picks a material. [ and ] resize.").c_str());
+    } else if (painting_ == Painting::Polygon) {
         texture_picker(assets);
         help("Pick a material, then drag. A stroke becomes a detail polygon; "
              "leaving the ground starts another.");
@@ -188,6 +201,65 @@ bool MapTools::terrain_panel(const editor::AssetIndex* assets) {
     return true;
 }
 
+std::pair<float, float> MapTools::brush_range() const {
+    switch (painting_) {
+    case Painting::None: return {editor::kMinSculptRadius, editor::kMaxSculptRadius};
+    case Painting::Polygon: return {editor::kMinPaintRadius, editor::kMaxPaintRadius};
+    default: return {editor::kMinGroundBrush, editor::kMaxGroundBrush};
+    }
+}
+
+void MapTools::set_painting(Painting mode) {
+    painting_ = mode;
+    brush_.radius = std::clamp(brush_.radius, brush_range().first, brush_range().second);
+}
+
+void MapTools::start_terrain(Painting mode) {
+    cancel();
+    area_.cancel();
+    settings_.measuring = false;
+    sculpting_ = true;
+    set_painting(mode);
+}
+
+void MapTools::paint_with(const std::string& material) {
+    start_terrain(Painting::Paint);
+    ground_material_ = material;
+}
+
+// The materials that are on the map's ground already, as balls: a click takes one.
+void MapTools::paint_palette(const editor::AssetIndex* assets) {
+    const auto& layers = edit_.document().paint().layers;
+    if (layers.empty() || !assets) return;
+    const float side = std::floor(3 * ImGui::GetFontSize());
+    const float right = ImGui::GetCursorScreenPos().x + ImGui::GetContentRegionAvail().x;
+    for (std::size_t i = 0; i < layers.size(); ++i) {
+        const std::string& name = layers[i].material;
+        ImGui::PushID(static_cast<int>(layers[i].id));
+        if (i > 0) {
+            ImGui::SameLine();
+            if (ImGui::GetCursorScreenPos().x + side > right) ImGui::NewLine();
+        }
+        const ImVec2 at = ImGui::GetCursorScreenPos(), to(at.x + side, at.y + side);
+        const bool on = painting_ == Painting::Paint && name == ground_material_;
+        if (ImGui::Selectable("##ball", on, 0, ImVec2(side, side))) {
+            ground_material_ = name;
+            painting_ = Painting::Paint;
+        }
+        ImGui::SetItemTooltip("%s", codec::native::material_name(name).c_str());
+        const std::size_t asset = assets->find(name);
+        ImDrawList* draw = ImGui::GetWindowDrawList();
+        const bool known = asset < assets->assets().size();
+        if (const std::uint64_t image = known && thumbnails ? thumbnails->get(*assets, asset) : 0) {
+            draw->AddImage(ImTextureRef(static_cast<ImTextureID>(image)), at, to);
+        } else {
+            draw->AddRectFilled(at, to, ImGui::GetColorU32(ImGuiCol_FrameBg), 4);
+        }
+        if (on) draw->AddRect(at, to, ImGui::GetColorU32(ImGuiCol_CheckMark), 4.0f, 2.0f, ImDrawFlags_None);
+        ImGui::PopID();
+    }
+}
+
 void MapTools::add_surface(std::vector<Vec3> outline) {
     const auto id = edit_.create_entity(K::DetailPolygon, std::move(outline), true, "Add surface");
     edit_.edit_entities({id}, [&](model::MapEntity& e) {
@@ -200,13 +272,37 @@ void MapTools::add_surface(std::vector<Vec3> outline) {
 }
 
 void MapTools::finish_stroke(bool keep) {
+    if (ground_stroke_) {
+        const editor::PaintStroke stroke = std::move(*ground_stroke_);
+        ground_stroke_.reset();
+        previous_.reset();
+        auto change = stroke.change();
+        if (keep && stroke_revision_ == edit_.document().revision()) {
+            if (!change.empty()) {
+                edit_.history().seal();
+                edit_.history().push(editor::set_paint(std::move(change),
+                                                       painting_ == Painting::Erase ? "Erase paint" : "Paint ground"));
+                edit_.history().seal();
+            }
+        } else {
+            std::set<model::PaintChunk> chunks; // back to what the document has
+            for (const auto& t : change.tiles) {
+                for (int dy = 0; dy < 2; ++dy) {
+                    for (int dx = 0; dx < 2; ++dx) chunks.insert({t.chunk.first - dx, t.chunk.second - dy});
+                }
+            }
+            view_.show_paint(edit_.document().paint(), std::vector(chunks.begin(), chunks.end()));
+        }
+        view_.sync();
+        return;
+    }
     if (!stroke_) return;
     auto changes = stroke_->changes();
     stroke_.reset();
     previous_.reset();
     if (keep && stroke_revision_ == edit_.document().revision()) {
-        if (painting_) {
-            edit_.history().begin("Paint ground");
+        if (painting_ == Painting::Polygon) {
+            edit_.history().begin("Paint polygon");
             for (const auto& piece : paint_.pieces()) {
                 if (auto outline = editor::stroke_outline(piece, brush_.radius); !outline.empty()) {
                     add_surface(std::move(outline));
@@ -228,23 +324,46 @@ void MapTools::finish_stroke(bool keep) {
 void MapTools::terrain_input(bool pressed, bool stop) {
     const auto& io = ImGui::GetIO();
     brush_at_ = hovered_ ? view_.terrain_at(mouse_, size_) : std::nullopt;
-    if (stop || (stroke_ && stroke_revision_ != edit_.document().revision())) {
+    if (stop || ((stroke_ || ground_stroke_) && stroke_revision_ != edit_.document().revision())) {
         finish_stroke(false);
         return;
     }
     if (pressed && !io.KeyAlt && brush_at_ && view_.loaded()) {
         owns_left_ = true;
-        if (io.KeyCtrl) {
-            painting_ = false;
+        if (painting_ == Painting::Paint || painting_ == Painting::Erase) {
+            if (io.KeyCtrl) {
+                if (auto name = editor::painted_material(edit_.document().paint(), *brush_at_); !name.empty()) {
+                    ground_material_ = std::move(name);
+                    painting_ = Painting::Paint;
+                }
+                return;
+            }
+            const bool erase = io.KeyShift || painting_ == Painting::Erase;
+            if (!erase && ground_material_.empty()) {
+                log_.add("Pick a material to paint with");
+                return;
+            }
+            ground_stroke_.emplace(edit_.document().paint(), erase ? std::string() : ground_material_);
+            if (!ground_stroke_->ok()) {
+                ground_stroke_.reset();
+                log_.add("A map holds at most " + std::to_string(model::kMaxPaintLayers) + " painted materials");
+                return;
+            }
+            stroke_revision_ = edit_.document().revision();
+        }
+        if (!ground_stroke_ && io.KeyCtrl) {
+            painting_ = Painting::None;
             brush_.mode = Sculpt::Level;
             brush_.level = brush_at_->z;
             return;
         }
-        if (painting_ && texture_.empty()) return;
-        stroke_.emplace();
-        stroke_revision_ = edit_.document().revision();
+        if (painting_ == Painting::Polygon && texture_.empty()) return;
+        if (!ground_stroke_) {
+            stroke_.emplace();
+            stroke_revision_ = edit_.document().revision();
+        }
     }
-    if (!stroke_) return;
+    if (!stroke_ && !ground_stroke_) return;
     if (!io.MouseDown[0]) {
         finish_stroke(true);
         return;
@@ -255,7 +374,16 @@ void MapTools::terrain_input(bool pressed, bool stop) {
         return;
     }
     const auto at = *brush_at_;
-    if (painting_) {
+    if (ground_stroke_) {
+        if (previous_ && previous_->x == at.x && previous_->y == at.y) return;
+        ground_stroke_->sweep(edit_.document().map().terrain, previous_.value_or(at), at,
+                              {brush_.radius, brush_.hardness, brush_.opacity});
+        previous_ = at;
+        const auto changed = ground_stroke_->take_changed();
+        view_.show_paint(ground_stroke_->paint(), std::vector(changed.begin(), changed.end()));
+        return;
+    }
+    if (painting_ == Painting::Polygon) {
         paint_.add(at, brush_.radius);
         return;
     }
@@ -514,7 +642,7 @@ void MapTools::landscape_overlay(ImDrawList& draw, Vec2 from, const editor::Pick
         }
         if (!brush_at_) return;
         line(circle<64>(*brush_at_, brush_.radius), IM_COL32(255, 213, 91, 255), true);
-        if (!painting_) line(circle<48>(*brush_at_, brush_.radius * brush_.hardness),
+        if (painting_ != Painting::Polygon) line(circle<48>(*brush_at_, brush_.radius * brush_.hardness),
                              IM_COL32(255, 255, 255, 190), true);
         return;
     }

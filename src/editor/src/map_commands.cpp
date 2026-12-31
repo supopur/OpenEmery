@@ -1,6 +1,7 @@
 #include "oe/editor/map_commands.hpp"
 
 #include "oe/codec/native/roads.hpp"
+#include "oe/editor/ground_paint.hpp"
 #include "oe/editor/landscape.hpp"
 #include "oe/editor/entity_edit.hpp"
 #include "oe/editor/file_io.hpp"
@@ -1247,6 +1248,99 @@ std::unique_ptr<Command> load_heights(ByteReader& in) {
     return std::make_unique<SetHeights>(std::move(changes), std::move(*label));
 }
 
+// Painted ground: the list of layers and the tiles that changed.
+class SetPaint final : public MapCommand {
+  public:
+    SetPaint(PaintChange change, std::string label) : MapCommand(std::move(label)), change_(std::move(change)) {}
+    std::string_view type() const override { return "map.paint"; }
+    std::size_t bytes() const override {
+        std::size_t n = sizeof(*this);
+        for (const auto* layers : {&change_.before, &change_.after}) {
+            for (const auto& l : *layers) n += sizeof(l) + l.second.size();
+        }
+        for (const auto& t : change_.tiles) n += sizeof(t) + t.before.size() + t.after.size();
+        return n;
+    }
+    void write(ByteWriter& out) const override {
+        out.text(label_);
+        for (const auto* layers : {&change_.before, &change_.after}) {
+            out.u32(static_cast<std::uint32_t>(layers->size()));
+            for (const auto& [id, material] : *layers) {
+                out.u32(id);
+                out.text(material);
+            }
+        }
+        out.u32(static_cast<std::uint32_t>(change_.tiles.size()));
+        for (const auto& t : change_.tiles) {
+            out.u32(t.layer);
+            out.u32(static_cast<std::uint32_t>(t.chunk.first));
+            out.u32(static_cast<std::uint32_t>(t.chunk.second));
+            for (const auto* tile : {&t.before, &t.after}) {
+                out.u8(tile->empty() ? 0 : 1);
+                out.bytes(*tile);
+            }
+        }
+    }
+
+  private:
+    // The tiles of a layer that goes are taken out while it is there, those of a new one put in after.
+    void apply_to(MapDocument& d) override {
+        for (const auto& t : change_.tiles) {
+            if (t.after.empty()) d.set_paint_tile(t.layer, t.chunk, {});
+        }
+        d.set_paint_layers(change_.after);
+        for (const auto& t : change_.tiles) {
+            if (!t.after.empty()) d.set_paint_tile(t.layer, t.chunk, t.after);
+        }
+    }
+    void revert_in(MapDocument& d) override {
+        for (const auto& t : change_.tiles) {
+            if (t.before.empty()) d.set_paint_tile(t.layer, t.chunk, {});
+        }
+        d.set_paint_layers(change_.before);
+        for (const auto& t : change_.tiles) {
+            if (!t.before.empty()) d.set_paint_tile(t.layer, t.chunk, t.before);
+        }
+    }
+    PaintChange change_;
+};
+
+std::unique_ptr<Command> load_paint(ByteReader& in) {
+    auto label = read_text(in);
+    if (!label) return {};
+    PaintChange change;
+    for (auto* layers : {&change.before, &change.after}) {
+        const auto n = in.u32();
+        if (!n || *n > model::kMaxPaintLayers) return {};
+        for (std::uint32_t i = 0; i < *n; ++i) {
+            const auto id = in.u32();
+            auto material = id ? read_text(in) : std::nullopt;
+            if (!material) return {};
+            layers->emplace_back(*id, std::move(*material));
+        }
+    }
+    const auto n = in.u32();
+    if (!n || *n > in.remaining() / 14) return {};
+    for (std::uint32_t i = 0; i < *n; ++i) {
+        const auto layer = in.u32(), x = in.u32(), y = in.u32();
+        if (!layer || !x || !y) return {};
+        PaintChange::Tile t{*layer, {static_cast<std::int32_t>(*x), static_cast<std::int32_t>(*y)}, {}, {}};
+        if (std::abs(std::int64_t{t.chunk.first}) > model::kMaxPaintChunk ||
+            std::abs(std::int64_t{t.chunk.second}) > model::kMaxPaintChunk) return {};
+        for (auto* tile : {&t.before, &t.after}) {
+            const auto there = in.u8();
+            if (!there || *there > 1) return {};
+            if (*there) {
+                const auto weights = in.bytes(model::kPaintSamples);
+                if (!weights) return {};
+                tile->assign(weights->begin(), weights->end());
+            }
+        }
+        change.tiles.push_back(std::move(t));
+    }
+    return std::make_unique<SetPaint>(std::move(change), std::move(*label));
+}
+
 // The map picture, a PNG: before and after.
 class SetPicture final : public MapCommand {
   public:
@@ -1586,6 +1680,10 @@ std::unique_ptr<Command> set_roads(model::RoadNetwork before, model::RoadNetwork
     return std::make_unique<SetRoads>(std::move(changes), std::move(label), gesture);
 }
 
+std::unique_ptr<Command> set_paint(PaintChange change, std::string label) {
+    return std::make_unique<SetPaint>(std::move(change), std::move(label));
+}
+
 std::unique_ptr<Command> set_picture(Bytes before, Bytes after, std::string label) {
     return std::make_unique<SetPicture>(std::move(before), std::move(after), std::move(label));
 }
@@ -1648,6 +1746,7 @@ const CommandRegistry& map_commands() {
         r.add("map.set_settings", load_set_settings);
         r.add("map.set_roads", load_set_roads);
         r.add("map.heights", load_heights);
+        r.add("map.paint", load_paint);
         r.add("map.set_picture", load_set_picture);
         r.add("map.slots", load_slots);
         return r;

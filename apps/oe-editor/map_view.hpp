@@ -9,6 +9,7 @@
 #include "log.hpp"
 #include "scene.hpp"
 #include "map_surfaces.hpp"
+#include "paint_surfaces.hpp"
 #include "road_surfaces.hpp"
 #include "view_lights.hpp"
 
@@ -114,6 +115,8 @@ class MapView {
     // The ground under the roads.
     roads::Ground road_ground() const;
     void refresh_ground(std::span<const std::uint32_t> samples, bool committed);
+    // Shows these chunks of `paint`, which a running stroke has not put into the document yet.
+    void show_paint(const model::GroundPaint& paint, std::span<const model::PaintChunk> chunks);
 
     // Layers: what is drawn over or in the picture and can be picked in it.
     bool shown(editor::MapLayer layer) const { return shown_[static_cast<std::size_t>(layer)]; }
@@ -282,6 +285,8 @@ class MapView {
     std::unordered_map<std::size_t, viewer::EditableSurface> surfaces_;
     void refresh_roads(bool ground);
     std::optional<viewer::RoadSurfaces> road_surfaces_;
+    std::optional<viewer::PaintSurfaces> paint_surfaces_;
+    void refresh_paint(bool all);
     roads::Layout road_layout_;
     std::uint64_t roads_shown_ = ~std::uint64_t{0};
     std::array<bool, editor::kMapLayers> shown_{};

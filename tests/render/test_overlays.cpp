@@ -1,4 +1,5 @@
 #include "oe/model/map.hpp"
+#include "oe/render/ground_paint.hpp"
 #include "oe/render/instances.hpp"
 #include "oe/render/overlays.hpp"
 
@@ -204,4 +205,59 @@ TEST_CASE("conforming ground follows the terrain's edge off the map and counts w
     }
     b.add(square(0, 0, 500), {}, 3, 1, 1, &*mat, &h);
     CHECK(b.unconformed() == 2);
+}
+
+TEST_CASE("overlays that cover are kept apart from faded ones") {
+    render::OverlayBatcher b;
+    render::GroundMaterial ground;
+    ground.solid = true;
+    model::Mesh faded = square(0, 0, 10);
+    faded.vertex_colors = {0xffffffff, 0xffffffff, 0xffffffff, 0x00ffffff}; // the second triangle fades
+    b.add(faded, {}, 3, 1, 1, &ground);
+    const auto batches = b.build();
+    REQUIRE(batches.size() == 2);
+    CHECK(batches[0].materials[0].maps.solid);
+    CHECK_FALSE(batches[1].materials[0].maps.solid);
+    ground.solid = false;
+    render::OverlayBatcher plain;
+    plain.add(faded, {}, 3, 1, 1, &ground);
+    CHECK(plain.build().size() == 1);
+}
+
+TEST_CASE("painted ground covers in large pieces and blends only at its edges") {
+    const auto area = [](const model::Mesh& m, bool solid) {
+        double sum = 0;
+        for (const auto& t : m.triangles) {
+            const auto alpha = [&](int k) { return m.vertex_colors[t.vertices[k]] >> 24; };
+            if ((alpha(0) == 255 && alpha(1) == 255 && alpha(2) == 255) != solid) continue;
+            const Vec3 a = m.vertices[t.vertices[0]].position, b = m.vertices[t.vertices[1]].position,
+                       c = m.vertices[t.vertices[2]].position;
+            sum += 0.5 * ((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x));
+        }
+        return sum;
+    };
+    model::GroundPaint paint;
+    paint.layers = {{1, "a", {}}, {2, "b", {}}};
+    // a in the west half, b in the east half, all of the chunk's own samples covered.
+    model::PaintTile west(model::kPaintSamples), east(model::kPaintSamples);
+    for (int y = 0; y < 64; ++y) {
+        for (int x = 0; x < 64; ++x) (x < 32 ? west : east)[static_cast<std::size_t>(y * 64 + x)] = 255;
+    }
+    paint.layers[0].tiles[{0, 0}] = west;
+    paint.layers[1].tiles[{0, 0}] = east;
+    const auto pieces = render::painted_pieces(paint, {0, 0});
+    REQUIRE(pieces.size() == 2);
+    CHECK(pieces[0].layer == 0);
+    // Between them the lower one stays whole and the upper one fades: no floor shows through.
+    constexpr double cell = 32 * 32;
+    CHECK(area(pieces[0].mesh, true) == doctest::Approx(32 * 63 * cell).epsilon(0.01));
+    CHECK(area(pieces[1].mesh, true) == doctest::Approx(31 * 63 * cell).epsilon(0.01));
+    std::size_t faded = 0;
+    for (const auto c : pieces[1].mesh.vertex_colors) faded += c >> 24 != 255;
+    CHECK(faded > 0);
+    CHECK(pieces[0].mesh.triangles.size() < 400); // not one square per cell
+    // The samples at the low edges shape the neighbours too.
+    CHECK(render::painted_chunks(paint).size() == 4);
+    CHECK(render::painted_pieces(paint, {-1, 0}).size() == 1);
+    CHECK(render::painted_pieces(paint, {5, 5}).empty());
 }

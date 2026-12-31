@@ -181,7 +181,7 @@ void main() {
         material_occlusion = maps.response.g;
         if (editor_material()) {
             material_absorbs = map_look.x;
-#ifdef BLEND
+#ifndef ALPHA_TEST
             if (map_look.w > 0.5) { // laid on the ground
                 material_holds = 1.0 - 0.5 * map_look.x;
                 material_up = facing;
@@ -290,7 +290,7 @@ void main() {
     vec3 reflect_normal = n;
     float reflectance = 0.0;
     float roughness = 1.0;
-#if !defined(ALPHA_TEST) && !defined(BLEND)
+#if !defined(ALPHA_TEST) && !defined(BLEND) && !defined(GROUND)
     const bool person = in_burn.y < 0.0;
     if (material_params.y < 0.5 && reflect_flags.x != 0u && !person && !matte) {
         reflectance = surface_reflectance;
@@ -319,7 +319,7 @@ void main() {
             }
         }
     }
-#elif defined(BLEND)
+#elif defined(BLEND) || defined(GROUND)
     // Ground of an editor material covers what is under it, with its puddles (material_pipeline writes this).
     if (material_holds >= 0.0 && reflect_flags.x != 0u && c.a > 0.5 && surface_reflectance > 0.0) {
         reflectance = surface_reflectance * (1.0 - maps.response.r * (1.0 - material_flooded));

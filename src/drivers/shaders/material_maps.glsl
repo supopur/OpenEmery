@@ -32,14 +32,18 @@ struct MapSample {
     float sunlit; // 0 where the relief itself keeps the sun away
 };
 
-#ifdef OE_PLAIN
+#if defined(OE_PLAIN) && !defined(OE_MATERIALS)
 bool surface_mapped() { return false; }
 bool response_mapped() { return false; }
 bool editor_material() { return false; }
 #else
 bool surface_mapped() { return map_flags.x > 0.5; }
 bool response_mapped() { return map_flags.y > 0.5; }
+#ifdef GROUND
+bool editor_material() { return true; }
+#else
 bool editor_material() { return map_glow.w > 0.5; }
+#endif
 #endif
 
 bool material_mapped() {

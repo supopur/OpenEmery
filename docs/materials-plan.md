@@ -346,7 +346,7 @@ of 16K runs inside the budget. Each stage adds its rows to [performance.md](perf
 Built as D-198 describes ([presentation.md](presentation.md) "Material maps", [format](formats/native-material.md)). Differences:
 
 - Packed textures instead of texture arrays; DDS instead of KTX2; screen-space tangents instead of MikkTSpace.
-- Layered materials are mixed when converted. Terrain painted with several materials (stage 8) is **not built**: paint them as polygons.
+- Layered materials are mixed when converted. Terrain is painted with a brush and stays live materials, not a baked picture (D-199).
 - *Make Seamless* is a switch of the material (`seamless`), applied at conversion; the pictures stay as they are.
 - `.v3o` and glTF models share one file for assigned materials, `<model>.materials.toml`.
 - The old `.surface.png` pairs are not compressed. There is no tier-dependent size limit: streaming and its budget do that work.

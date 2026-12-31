@@ -34,6 +34,7 @@ struct GroundMaterial {
     float opacity = 1;
     bool conform = false;
     float relief = 2; // MaterialMaps::relief
+    bool solid = false; // opaque: triangles that are nowhere faded go into batches with MaterialMaps::solid
 };
 
 Result<GroundMaterial> read_ground_material(std::string_view text);
@@ -62,7 +63,7 @@ class OverlayBatcher {
     std::size_t unconformed() const { return unconformed_; }
 
   private:
-    using Key = std::tuple<std::uint8_t, std::uint32_t, std::int32_t, std::int32_t>; // layer, texture, cell
+    using Key = std::tuple<std::uint8_t, std::uint32_t, bool, std::int32_t, std::int32_t>; // layer, texture, blended, cell
     float cell_size_;
     std::map<Key, RenderMesh> batches_;
     std::size_t triangles_ = 0, pieces_ = 0, unconformed_ = 0;

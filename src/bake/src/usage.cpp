@@ -398,6 +398,9 @@ Extracted extract(const vfs::Vfs& files, const std::string& path, const std::str
                     }
                 }
             }
+            for (const auto& layer : map->map.paint.layers) {
+                out.refs.push_back({layer.material});
+            }
             out.refs.push_back({map->map.floor_texture});
             out.refs.push_back({map->map.time_gradient});
         } else {

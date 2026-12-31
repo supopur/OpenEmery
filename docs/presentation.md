@@ -1301,6 +1301,12 @@ emission, translucency.
   range the height map uses.
 - **Rain**: water rises out of the joints by the height map (`material_holds`, `material_flooded` in `lighting.glsl`), lies flat and hides the
   relief under it. Ground materials write their own reflection data (`material_pipeline`); other overlays leave that of what is under them.
+- **What a material covers is not lit** (D-199). `MaterialMaps::solid` marks batches that are opaque and nowhere faded. They are drawn before the
+  terrain, the topmost first, and leave a rank in the stencil that keeps the ground below from being shaded (`order_ground`,
+  `create_cover_pipelines`). They and their soft edges use slim shaders (`ground.frag`, `ground_blend.frag`).
+- **Painted ground** (`render/ground_paint.hpp`, `apps/oe-viewer/paint_surfaces.cpp`): per chunk and material, fully covered cells joined into
+  rectangles, and blended cells at the edges. Order from the ground up: multiplying detail polygons, paint, polygons with a colour or
+  material, roads, markings, decals.
 - **Break-up**: *natural* mixes two places of the picture by noise (two reads a map instead of one), *patterned* only varies the tone.
 - **Lamps** (vehicle lights, searchlights, street lamps) make highlights on mapped materials (`add_glint`), old `.surface.png` pairs too.
   Unmapped surfaces are lit as before.

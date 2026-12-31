@@ -492,8 +492,28 @@ several noisy runs (± 1 ms). A map without materials draws the same picture as 
 | Materials without height | 10.8 to 12.1 ms | |
 | Materials with relief | 12.1 to 12.2 ms | 10.4 ms |
 
-Most of the cost is that the ground is lit twice: once itself, then again for the material over it. A pass that skips the ground under an opaque
-material is not built. Two 2K materials: 37 MB of pictures, 8.4 MB baked.
+Those times were before D-199, when the ground was lit twice. Two 2K materials: 37 MB of pictures, 8.4 MB baked.
+
+### Ground under materials, and painted ground (D-199), 2026-12-31
+
+Same machine and size, average of the first pass in two runs, ± 1 ms. The map without materials still draws the same picture byte for
+byte, in the same time.
+
+| Car park of cobbles with relief | High | Low |
+|---|---|---|
+| Detail polygons with pictures | 10.2 ms | 6.4 ms |
+| Materials with relief | 9.7 ms | 7.6 ms |
+
+A view by the railway, High, at noon, mean of eight passes. The last two rows are harsher than a real map: all ground is painted.
+
+| | High |
+|---|---|
+| Not painted | 8.4 ms |
+| One material with relief everywhere | 10.6 ms |
+| Two materials without relief, wide soft edges | 11.7 ms |
+| Two materials with relief, wide soft edges | 13.6 ms |
+
+What costs is the relief, and soft edges, where both materials are lit. A hard brush and a depth of 0 are cheaper.
 
 ### Hoses (D-189)
 

@@ -295,6 +295,10 @@ struct DrawItem {
     std::uint64_t order = 0; // what is bound for it: block, then texture (opaque and tested surfaces)
     bool ground = false;     // of an editor material on the ground: material_pipeline
     bool full = false;       // drawn with the full surface shaders: its material has maps, or the frame needs them
+    std::uint16_t layer = 0; // of an overlay: its layer, then its order there
+    // Ground overlays: a covering material keeps everything of a lower rank off its pixels (order_ground).
+    bool solid = false;
+    std::uint8_t rank = 1;
 };
 
 // A run of opaque triangles in the depth pre-pass, across materials: they do not matter there.
@@ -324,6 +328,12 @@ struct ScenePipelines {
     SDL_GPUGraphicsPipeline* after_prepass_pipelines[kSurfaceSets][2] = {};
     SDL_GPUGraphicsPipeline* dry_pipelines[kSurfaceSets][2] = {};
     SDL_GPUGraphicsPipeline* overlay_pipeline[kSurfaceSets] = {};
+    // Ground materials that cover (render::MaterialMaps::solid), and the same without weather; made when used.
+    SDL_GPUGraphicsPipeline* cover_pipeline[kSurfaceSets] = {};
+    SDL_GPUGraphicsPipeline* cover_dry_pipeline[kSurfaceSets] = {};
+    // Their soft edges, with the same slim lighting. Not in the full set, which has material_pipeline.
+    SDL_GPUGraphicsPipeline* edge_pipeline[kSurfaceSets] = {};
+    SDL_GPUGraphicsPipeline* edge_dry_pipeline[kSurfaceSets] = {};
     SDL_GPUGraphicsPipeline* material_pipeline = nullptr; // the full overlay's, with its own reflection data
     SDL_GPUGraphicsPipeline* detail_pipeline[kSurfaceSets] = {};
     SDL_GPUGraphicsPipeline* water_pipeline[kSurfaceSets] = {};
@@ -463,6 +473,8 @@ class SdlGpuRenderer final : public Renderer {
     SDL_GPUShader* make_shader(const shaders::ShaderCode& code, SDL_GPUShaderStage stage);
     // kPlainSurfaces: every pipeline; the other sets: the surface pipelines only.
     Result<void> create_pipelines(int surfaces = kPlainSurfaces);
+    Result<void> create_cover_pipelines(int surfaces);
+    void order_ground();
     // The set for surfaces without material maps; those with maps always take the full set.
     int surfaces_for(const render::FrameParams& frame) const;
     int overlay_layer(const DrawItem& item) const;
@@ -656,7 +668,9 @@ class SdlGpuRenderer final : public Renderer {
     SDL_GPUSamplerCreateInfo material_sampler_info_{};
     DetailDebug::Sampling applied_sampling_;
     SDL_GPUSampler* frame_sampler_ = nullptr;
-    SDL_GPUTextureFormat depth_format_ = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
+    // The stencil says which ground is covered by a material (docs/presentation.md "Ground materials").
+    SDL_GPUTextureFormat depth_format_ = SDL_GPU_TEXTUREFORMAT_D32_FLOAT_S8_UINT;
+    bool stencil_ = true;
     SDL_GPUSampleCount samples_ = SDL_GPU_SAMPLECOUNT_1;
     bool srgb_images_ = true; // sRGB textures can be mipmap targets
     Target window_target_;
@@ -738,7 +752,7 @@ class SdlGpuRenderer final : public Renderer {
     bool bones_reupload_ = false;
     std::vector<DrawItem> buckets_[kBucketCount];
     std::vector<DrawItem> ground_items_; // opaque terrain, roads and building floors
-    std::vector<DrawItem> ground_overlays_;
+    std::vector<DrawItem> ground_overlays_, ground_covers_;
     std::vector<DepthItem> depth_items_[2];                 // static, skinned
     render::LodList scene_detail_, highlight_detail_;       // the frame's instances by level of detail
     std::vector<DrawItem> highlight_buckets_[kBucketCount]; // the target highlight's, the same buckets

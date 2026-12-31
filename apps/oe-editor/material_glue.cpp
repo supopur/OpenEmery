@@ -265,6 +265,13 @@ void EditorApp::material_drop(Vec2 from, Vec2 size) {
                 target.reset();
             }
         }
+        if (material && tools_ && tools_->painting_ground()) {
+            target.reset(); // the brush is out: a ball is for the brush, whatever lies under the pointer
+        }
+        if (!target && material && tools_ && payload->IsDelivery() &&
+            view_->terrain_at({mouse.x - from.x, mouse.y - from.y}, size)) {
+            tools_->paint_with(value); // open ground: paint with it
+        }
         if (target) {
             drop_target_ = target;
             if (payload->IsDelivery()) {

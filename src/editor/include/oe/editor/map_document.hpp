@@ -208,6 +208,13 @@ class MapDocument final : public Document {
     }
     std::vector<std::uint32_t> take_heights() { return std::exchange(changed_heights_, {}); }
 
+    // Ground painted with materials. A change gives the list of layers, and tiles by layer (empty: none there).
+    const model::GroundPaint& paint() const { return map_.paint; }
+    void set_paint_layers(const std::vector<std::pair<std::uint32_t, std::string>>& layers);
+    void set_paint_tile(std::uint32_t layer, model::PaintChunk chunk, const model::PaintTile& tile);
+    // The chunks whose tiles have changed since the last call, for the view.
+    std::vector<model::PaintChunk> take_paint() { return std::exchange(changed_paint_, {}); }
+
     // Sets the header and brings its elements up to date. The old ones that are gone are removed,
     // so that undo finds them where they were.
     void set_header(const HeaderState& header);
@@ -264,6 +271,7 @@ class MapDocument final : public Document {
     void touch(std::uint32_t slot);
 
     std::vector<std::uint32_t> changed_heights_;
+    std::vector<model::PaintChunk> changed_paint_;
     model::Map map_;
     HeaderState header_;
     bool header_edited_ = false; // only then are entry points and cameras written anew

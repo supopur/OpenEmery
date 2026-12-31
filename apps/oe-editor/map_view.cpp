@@ -7,6 +7,7 @@
 #include "oe/codec/legacy/e4p.hpp"
 #include "oe/codec/legacy/units.hpp"
 #include "oe/editor/map_files.hpp"
+#include "oe/render/ground_paint.hpp"
 #include "oe/render/math.hpp"
 #include "oe/server/map_source.hpp"
 #include "oe/vfs/path.hpp"
@@ -17,6 +18,7 @@
 #include "imgui.h"
 
 #include <algorithm>
+#include <set>
 #include <chrono>
 #include <cmath>
 #include <thread>
@@ -807,6 +809,39 @@ void MapView::refresh_ground(std::span<const std::uint32_t> samples, bool commit
     // The water's height texture covers the whole map (slow on a large one): sync() makes it
     // again, and only for a map that has water.
     heights_stale_ = heights_stale_ || committed;
+
+    // Paint lies on the ground: what is over the changed cells is draped anew.
+    const auto& paint = document_->map().paint;
+    if (paint.empty()) return;
+    std::set<model::PaintChunk> over;
+    const auto chunk = [&](float at) {
+        return static_cast<std::int32_t>(std::floor(at / (model::kPaintSide * model::kPaintStep)));
+    };
+    for (const auto index : samples) {
+        const float x = field.origin.x + field.spacing * static_cast<float>(index % field.width);
+        const float y = field.origin.y + field.spacing * static_cast<float>(index / field.width);
+        for (const float dy : {-field.spacing, field.spacing}) {
+            for (const float dx : {-field.spacing, field.spacing}) over.insert({chunk(x + dx), chunk(y + dy)});
+        }
+    }
+    show_paint(paint, std::vector(over.begin(), over.end()));
+}
+
+void MapView::show_paint(const model::GroundPaint& paint, std::span<const model::PaintChunk> chunks) {
+    if (!scene_.terrain || chunks.empty()) return;
+    if (!paint_surfaces_) paint_surfaces_.emplace(loader_, assets_, renderer_);
+    paint_surfaces_->update(paint, *scene_.terrain, scene_.instances, chunks);
+}
+
+void MapView::refresh_paint(bool all) {
+    auto chunks = document_->take_paint();
+    const auto& paint = document_->map().paint;
+    if (all || (!paint_surfaces_ && !paint.empty())) {
+        for (const auto& c : render::painted_chunks(paint)) chunks.push_back(c);
+    }
+    std::sort(chunks.begin(), chunks.end());
+    chunks.erase(std::unique(chunks.begin(), chunks.end()), chunks.end());
+    show_paint(paint, chunks);
 }
 
 void MapView::sync() {
@@ -818,6 +853,7 @@ void MapView::sync() {
     }
     const auto heights = document_->take_heights();
     refresh_ground(heights, true);
+    refresh_paint(false);
     refresh_roads(!heights.empty());
     document_->take_changes(changes_);
     defer_shapes_ = changes_.size() > kFewDragged;
@@ -1350,6 +1386,7 @@ void MapView::refresh_materials(const std::vector<std::string>& materials) {
             refresh_surface(i);
         }
     }
+    refresh_paint(true);
     refresh_roads(true); // they may wear one
     assets_.drop_replaced_materials();
 }

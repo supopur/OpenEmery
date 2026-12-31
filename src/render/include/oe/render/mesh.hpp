@@ -89,6 +89,9 @@ struct MaterialMaps {
     // An editor material: `values` apply, and the maps (if any) have the layouts of materials/convert.hpp
     // instead of the one above.
     bool ground = false; // an editor material laid on the terrain: holds puddles, hides what is under it
+    // Ground: opaque everywhere, so nothing beneath it need be drawn (OverlayBatcher sorts such triangles out).
+    bool solid = false;
+    std::uint8_t order = 0; // among overlays of one layer: the higher lies on top
     bool pbr = false;
     SurfaceValues values{};
     // Does drawing it need the full surface shaders?

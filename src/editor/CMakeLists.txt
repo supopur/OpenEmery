@@ -8,6 +8,7 @@ add_library(oe_editor
   src/map_commands.cpp
   src/map_edit.cpp
   src/landscape.cpp
+  src/ground_paint.cpp
   src/entity_edit.cpp
   src/map_properties.cpp
   src/map_picture.cpp

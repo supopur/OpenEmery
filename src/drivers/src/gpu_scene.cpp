@@ -86,6 +86,9 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
             return r;
         }
     }
+    if (stencil_ && material_maps_used_ && !scene_.cover_pipeline[surfaces]) {
+        if (auto r = create_cover_pipelines(surfaces); !r) return r;
+    }
     stats_.scene_width = target.width;
     stats_.scene_height = target.height;
     stats_.streamed_bytes = streamed_bytes_;
@@ -203,6 +206,7 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
     }
     ground_items_.clear();
     ground_overlays_.clear();
+    ground_covers_.clear();
     glass_items_.clear();
     overlay_items_.clear();
     detail_items_.clear();
@@ -215,6 +219,9 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
     stats_.instances = 0;
     stats_.triangles = 0;
     std::uint8_t overlay_layers = 0;
+    // A mod's own shaders replace those of the overlays, and without the pre-pass the ground must come first.
+    const bool covers = stencil_ && depth_prepass_ && mods_.set.stages.empty() && scene_.cover_pipeline[surfaces];
+    bool order_ground_overlays = false;
     for (std::size_t r = 0; r < list.ranges.size(); ++r) {
         const auto& range = list.ranges[r];
         const std::uint8_t level = scene_detail_.levels[r];
@@ -247,6 +254,9 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
                     stats_.triangles += std::uint64_t{sm.index_count / 3} * range.count;
                     continue;
                 }
+                item.layer = static_cast<std::uint16_t>(std::min(mat.layer, kMaxOverlayLayers) << 8 | mat.maps.order);
+                item.solid = covers && m.ground && mat.maps.ground && mat.maps.solid;
+                order_ground_overlays |= m.ground && (item.solid || mat.maps.order > 0);
                 (m.ground ? ground_overlays_ : overlay_items_).push_back(item);
                 overlay_layers = std::max<std::uint8_t>(
                     overlay_layers, static_cast<std::uint8_t>(std::min(mat.layer, kMaxOverlayLayers) + 1));
@@ -285,6 +295,9 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
         std::stable_sort(d.begin(), d.end(), [this](const DepthItem& x, const DepthItem& y) {
             return meshes_[x.mesh].block < meshes_[y.mesh].block;
         });
+    }
+    if (order_ground_overlays) {
+        order_ground();
     }
     sort_glass(frame, list);
     // The target highlight's items: the targets' surfaces as the scene sorts them; overlays, glass
@@ -356,7 +369,7 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
     depth.clear_depth = 0; // reversed depth: 0 is infinitely far
     depth.load_op = SDL_GPU_LOADOP_CLEAR;
     depth.store_op = SDL_GPU_STOREOP_DONT_CARE;
-    depth.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
+    depth.stencil_load_op = stencil_ ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_DONT_CARE;
     depth.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
     SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, colors, 3, &depth);
     if (!pass) {
@@ -517,7 +530,8 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
     const auto for_runs = [&](std::span<const DrawItem> items, auto&& draw) {
         for (std::size_t from = 0; from < items.size();) {
             std::size_t to = from + 1;
-            while (to < items.size() && items[to].full == items[from].full && items[to].ground == items[from].ground) {
+            while (to < items.size() && items[to].full == items[from].full && items[to].ground == items[from].ground &&
+                   items[to].rank == items[from].rank) {
                 ++to;
             }
             draw(items.subspan(from, to - from), items[from].full ? kFullSurfaces : surfaces);
@@ -569,6 +583,27 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
             draw_items(pass, cmd, items, true, !tested ? 0 : first ? kMatteCutoff : kAlphaCutoff);
         });
     };
+    // Materials that cover the ground, the topmost first: each pixel is lit once, and the ground under them
+    // (reference 0) not at all.
+    if (!ground_covers_.empty()) {
+        const std::uint32_t before = stats_.draws;
+        SDL_BindGPUGraphicsPipeline(pass, dry && scene_.cover_dry_pipeline[surfaces]
+                                              ? scene_.cover_dry_pipeline[surfaces]
+                                              : scene_.cover_pipeline[surfaces]);
+        push_frame();
+        bind_shadow_maps(pass, shadows);
+        for (std::size_t from = 0; from < ground_covers_.size();) {
+            std::size_t to = from + 1;
+            while (to < ground_covers_.size() && ground_covers_[to].rank == ground_covers_[from].rank) {
+                ++to;
+            }
+            SDL_SetGPUStencilReference(pass, ground_covers_[from].rank);
+            draw_items(pass, cmd, std::span(ground_covers_).subspan(from, to - from), true, 0);
+            from = to;
+        }
+        stats_.overlay_draws += stats_.draws - before;
+    }
+    SDL_SetGPUStencilReference(pass, 0);
     draw_surfaces(kStaticOpaque, ground_items_);
 
     // The sky, on the pixels that are still empty. An orthographic camera sees none.
@@ -609,12 +644,15 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
                 }
                 const int wanted = items[0].ground ? kSurfaceSets : set;
                 if (wanted != bound) {
-                    SDL_BindGPUGraphicsPipeline(pass, items[0].ground ? scene_.material_pipeline
-                                                                     : scene_.overlay_pipeline[set]);
+                    SDL_GPUGraphicsPipeline* material = dry ? scene_.edge_dry_pipeline[surfaces] : nullptr;
+                    if (!material) material = scene_.edge_pipeline[surfaces];
+                    if (!material) material = scene_.material_pipeline;
+                    SDL_BindGPUGraphicsPipeline(pass, items[0].ground ? material : scene_.overlay_pipeline[set]);
                     push_frame();
                     bind_shadow_maps(pass, shadows);
                     bound = wanted;
                 }
+                SDL_SetGPUStencilReference(pass, items[0].rank);
                 draw_items(pass, cmd, items, true, kOverlayAlphaCutoff, layer);
             });
         }
@@ -623,12 +661,16 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
     draw_overlays(ground_overlays_, overlay_layers);
     stats_.overlay_draws += stats_.draws - before_overlays;
 
+    SDL_SetGPUStencilReference(pass, 0xff); // objects stand on all of it
     // Ground paint never writes depth. Every object competes with the actual ground,
     // independent of the paint's authored height, depth bias and the depth pre-pass.
     for (int bucket : {kStaticOpaque, kSkinnedOpaque, kStaticAlpha, kSkinnedAlpha}) {
         draw_surfaces(bucket, buckets_[bucket]);
     }
     const std::uint32_t before_object_overlays = stats_.draws;
+    for (auto* items : {&overlay_items_, &glass_items_}) {
+        for (DrawItem& i : *items) i.rank = 0xff;
+    }
     draw_overlays(overlay_items_, overlay_layers); // Object overlays such as lit windows.
     stats_.overlay_draws += stats_.draws - before_object_overlays;
 
@@ -780,6 +822,28 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
 SDL_GPUTextureSamplerBinding SdlGpuRenderer::sky_binding() const {
     return sky_ready_ ? SDL_GPUTextureSamplerBinding{gpu_sky_.map(), gpu_sky_.sampler()}
                       : SDL_GPUTextureSamplerBinding{textures_[black_], clamp_linear_};
+}
+
+// Sets the ranks of the ground's overlays in the order they lie on each other, and takes those that cover
+// out into `ground_covers_`, the topmost first. A cover hides what came before it: it gets a higher rank
+// than that. Covers that follow each other share one, since the first drawn keeps the pixel.
+void SdlGpuRenderer::order_ground() {
+    std::stable_sort(ground_overlays_.begin(), ground_overlays_.end(),
+                     [](const DrawItem& a, const DrawItem& b) { return a.layer < b.layer; });
+    int rank = 1;
+    bool blended = false;
+    for (DrawItem& item : ground_overlays_) {
+        if (item.solid && blended) {
+            rank = std::min(rank + 1, 0xfe);
+        }
+        blended = !item.solid;
+        item.rank = static_cast<std::uint8_t>(rank);
+        if (item.solid) {
+            ground_covers_.push_back(item);
+        }
+    }
+    std::erase_if(ground_overlays_, [](const DrawItem& i) { return i.solid; });
+    std::reverse(ground_covers_.begin(), ground_covers_.end());
 }
 
 // Glass blends without writing depth: one item for each pane, the furthest first.

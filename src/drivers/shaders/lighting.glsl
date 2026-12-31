@@ -107,7 +107,7 @@ float ggx_glint(vec3 n, vec3 v, vec3 l, float roughness) {
 // A lamp's highlight on a mapped material. Lamps are points here: a floor on the roughness keeps a
 // polished surface from showing them as single pixels.
 void add_glint(Surface s, vec3 to_light, vec3 light) {
-#ifndef OE_PLAIN
+#if !defined(OE_PLAIN) || defined(OE_MATERIALS)
     if (material_roughness >= 0.0) {
         float rough = max(material_roughness, 0.12);
         material_glints += light * min(ggx_glint(s.normal, normalize(eye.xyz - s.position), to_light, rough), 12.0);

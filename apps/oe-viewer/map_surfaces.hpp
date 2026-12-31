@@ -7,6 +7,7 @@
 // its placement block; a detail polygon's texture is a file in Textures/Detailpoly,
 // repeated by a factor stored with the polygon. Moves into the assets layer later.
 
+#include "oe/render/overlays.hpp"
 #include "assets.hpp"
 
 #include "oe/render/ray_lighting.hpp"
@@ -31,6 +32,10 @@ struct EditableSurface {
     bool pooled = true; // initial geometry shares static blocks, replacements can be released
     void clear(drivers::Renderer& renderer, render::InstanceSet& instances);
 };
+
+// An editor material as it lies on the ground: what the renderer draws, and in `ground` how it is laid out.
+render::Material ground_look(AssetLoader& loader, GpuAssets& gpu, const std::string& name,
+                             render::GroundMaterial& ground);
 
 // Builds the map's surfaces and adds them to `instances` as static instances that
 // cast no shadow; gives the renderer the terrain's heights for the water's depth.

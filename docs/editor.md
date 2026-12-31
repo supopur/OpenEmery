@@ -262,7 +262,13 @@ not accumulate height. Release and drag again to build up a hill.
   index, so the pattern stays in place as you move.
 - **Elevation and slope mask** limits sculpting to a band of starting elevations and a maximum
   starting slope. Strength controls how far a stroke moves towards the result.
-- **Paint texture** uses mounted textures. Search by path, choose a repeat value and drag. Release
+- **Paint** (also the **brush icon** below Terrain) paints with a material: choose it in the panel, drop a ball on the view, or
+  click one of the balls already on this map. Radius, Hardness and Strength shape the stroke. Shift erases, **Erase** does so
+  always, and Ctrl-click (Cmd on a Mac) picks the material under the pointer. Materials blend by weight on a grid of 0.5 m, so
+  finer shapes need a polygon. A stroke is one undo step, and paint follows later height changes. Detail polygons with a
+  picture or material of their own, and roads, lie on top of paint. With no tool active, a ball dropped on open ground starts this brush.
+  Paint is saved in the native map only ([format](formats/native-map.md)); a map holds up to 64 painted materials.
+- **Polygon** uses mounted textures. Search by path, choose a repeat value and drag. Release
   to make one detail polygon around the stroke (at most 128 corners; the middle of a loop is
   filled). Where the cursor leaves the ground the stroke ends, and coming back starts another
   polygon in the same undo step. Painted ground and paving are draped anew after later height
