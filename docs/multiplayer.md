@@ -422,7 +422,7 @@ Earlier protocol changes
 | `RequestCommandBar`, `RequestPointer` | what `CheckPossible` / `CheckTarget` say | same |
 | `RequestTargets` | which objects near the view the picked command accepts (the target highlight, below) | same |
 | `PickCommand` | the command picked on the bar (scripts ask for it) | anyone |
-| `Disembark` | request that a named crew member leave a grounded vehicle. The server verifies crew membership and control before issuing `LeaveVehicle`. That action also takes out the person being carried, if present. | players controlling both the vehicle and person |
+| `Disembark` | Request an individual crew exit. The server verifies membership and control, rejects airborne exits and checks [diver eligibility](boat-launch.md#fuchsburg) on vessels. `LeaveVehicle` checks again when it runs. Carried patients exit with the carrier on land. Boats use `EmptyBoat` to transfer them ashore. | players controlling both the vehicle and person |
 | `CallUnit` | send a unit of the catalogue in, from the entry or to `target` (the purchase panel's send to target, protocol version 25), with the crew chosen in its seats (`crew_chosen`, `crew`, protocol 26), paying its deployment costs; in free play only an owned vehicle at the base ([sim.md](sim.md) "Purchase"); `free` is a debug tool | anyone (`free`: host) |
 | `Watch`, `RequestFireParams` | what the client's snapshots should carry (debug drawing) | anyone |
 | `Control` | pause, step, time scale | host |

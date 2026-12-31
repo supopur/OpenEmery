@@ -1987,6 +1987,69 @@ TEST_CASE("server: FUBMP carrier advertises clickable trailer ramps and launches
     REQUIRE(world.exists(boat));
     CHECK(s.may_command(host.client->player(), boat));
     CHECK(s.water_at(world.position(world.slot(boat))));
+    host.client->send(net::RequestCommandBar{{truck}, 0});
+    step(server, {&host, &peer});
+    const auto& empty = host.client->command_bar();
+    REQUIRE(empty.units == std::vector{truck});
+    CHECK(empty.launch_areas.empty());
+    CHECK(std::ranges::none_of(empty.buttons, [](const auto& b) { return b.name == "TrailerDropShip"; }));
+
+    // A seat click sends Disembark without using the mod's ShipAnchor command.
+    const auto pilot = world.next_id();
+    s.execute(sim::cmd::Spawn{sim::ObjectKind::Person, "mod:Prototypes/Persons/__ FuchsRD/DLRG_M_B.e4p",
+                              "pilot", ramp->point(-1.5f), 0, host.client->player()});
+    s.execute(sim::cmd::AddPassenger{boat, pilot});
+    REQUIRE(world.mover(pilot));
+    REQUIRE(world.mover(pilot)->vehicle == boat);
+    REQUIRE(s.is_player_unit(pilot));
+    REQUIRE(s.may_command(host.client->player(), pilot));
+    REQUIRE(s.selectable_by(host.client->player(), boat));
+    REQUIRE(world.find_command(world.slot(pilot), "Dive"));
+    REQUIRE_FALSE(world.find_command(world.slot(pilot), "FOX_Bin_Taucher"));
+    s.execute(sim::cmd::Wait{pilot, 5});
+    host.client->send(net::Disembark{boat, pilot});
+    step(server, {&host, &peer});
+    REQUIRE(world.mover(pilot)->vehicle == boat);
+    REQUIRE_FALSE(world.mover(pilot)->actions.empty());
+    CHECK(world.mover(pilot)->actions.front().type == sim::Action::Type::Wait);
+    CHECK(world.mover(boat)->passengers == std::vector{pilot});
+
+    // The same seat request works for the mod's qualified diver.
+    const auto diver = world.next_id();
+    s.execute(sim::cmd::Spawn{sim::ObjectKind::Person, "mod:Prototypes/Persons/__ Bieberfelde/BFT.e4p",
+                              "diver", ramp->point(-1.5f), 0, host.client->player()});
+    s.execute(sim::cmd::AddPassenger{boat, diver});
+    REQUIRE(world.mover(diver));
+    REQUIRE(world.mover(diver)->vehicle == boat);
+    REQUIRE(world.find_command(world.slot(diver), "Dive"));
+    REQUIRE(world.find_command(world.slot(diver), "FOX_Bin_Taucher"));
+    host.client->send(net::Disembark{boat, diver});
+    step(server, {&host, &peer}, 10);
+    CHECK_FALSE(world.mover(diver)->vehicle);
+    CHECK(s.inside_water(diver));
+    const auto position = world.position(world.slot(diver));
+    const auto level = s.water_height(position.x, position.y);
+    REQUIRE(level);
+    CHECK(position.z == doctest::Approx(*level));
+    CHECK(world.mover(boat)->passengers == std::vector{pilot});
+
+    net::Click target{};
+    target.target = truck;
+    target.position = world.position(world.slot(truck));
+    host.client->send(net::Order{{boat}, "ShipUpWater", target});
+    step(server, {&host, &peer});
+    for (int i = 0; i < 4800 && world.exists(boat); ++i) s.tick();
+    REQUIRE_FALSE(world.exists(boat));
+    REQUIRE(world.mover(pilot));
+    CHECK_FALSE(world.mover(pilot)->vehicle);
+    CHECK_FALSE(s.inside_water(pilot));
+    host.client->send(net::RequestCommandBar{{truck}, 0});
+    step(server, {&host, &peer});
+    const auto& recovered = host.client->command_bar();
+    CHECK(recovered.launch_areas.size() == 3);
+    CHECK(std::ranges::any_of(recovered.buttons, [](const auto& b) {
+        return b.name == "TrailerDropShip" && b.enabled && b.possible;
+    }));
 }
 
 TEST_CASE("server: FUBMP dispatch station belongs to the player calling the antenna" *

@@ -765,11 +765,16 @@ bool Simulation::start_action(Mover& m, Action& a) {
     }
     case Action::Type::LeaveVehicle: {
         Mover* v = world_.mover(m.vehicle);
-        if (!inside || !v || v->airborne || v->enclosed_person == m.id || v->stretcher_patient == m.id) {
+        if (!inside || !v || v->enclosed_person == m.id || v->stretcher_patient == m.id) {
             return false;
         }
+        // A script can queue LeaveCar directly, and commands can change while waiting.
+        const auto exit = crew_exit(v->id, m.id);
+        if (exit == CrewExit::Blocked) return false;
+        const bool swim = exit == CrewExit::Swim;
         const Vec3 vp = world_.position(v->slot);
         Vec3 door = vehicle_door(*v, vp, uses_rear_door(m));
+        if (swim) door.z = vp.z;
         constexpr float kBodyGap = 8; // closer to a body than this counts as in it; gaps are narrow
         const auto in_body = [&](const Mover& o, Vec3 spot) {
             const Vec3 op = world_.position(o.slot);
@@ -792,12 +797,20 @@ bool Simulation::start_action(Mover& m, Action& a) {
         const float out_len = std::max(1.0f, std::hypot(out_x, out_y));
         const Vec3 away{out_x / out_len, out_y / out_len, 0};
         const auto walkable = [&](Vec3 spot) {
+            if (swim) {
+                spot.z = water_height(spot.x, spot.y).value_or(vp.z);
+                return spot;
+            }
             const auto cls = m.params.mover_class;
             const auto p = nav_mesh_.empty() ? grid_.nearest_passable(cls, spot, 300)
                                              : nav_mesh_.nearest_passable(cls, spot, 300, *nav_scratch_);
             return p ? *p : spot;
         };
         const auto taken = [&](Vec3 spot) {
+            if (swim && (!water_at(spot) || (!grid_.passable(MoverClass::Boat, spot.x, spot.y) &&
+                                             !grid_.passable(MoverClass::Diver, spot.x, spot.y)))) {
+                return true;
+            }
             return std::any_of(world_.movers().begin(), world_.movers().end(), [&](const Mover& o) {
                 if (o.vehicle_like()) {
                     return in_body(o, spot);
@@ -820,11 +833,14 @@ bool Simulation::start_action(Mover& m, Action& a) {
                 stand = spot;
             }
         }
-        door = stand;
-        door.z = ground_height_near({door.x, door.y, world_.position(v->slot).z});
-        swing_door(*v, door, uses_rear_door(m));
+        if (swim) {
+            if (taken(stand)) return false;
+        } else {
+            stand.z = ground_height_near({stand.x, stand.y, vp.z});
+            swing_door(*v, stand, uses_rear_door(m));
+        }
         a.other = m.vehicle; // EActionLeaveCar still needs the source after the person is outside.
-        disembark_at(m, *v, door);
+        disembark_at(m, *v, stand);
         return true;
     }
     case Action::Type::ContaminationByObject:

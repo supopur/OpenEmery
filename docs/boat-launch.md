@@ -28,7 +28,7 @@ of the original game remains unverified.
 
 ## Fuchsburg
 
-Dispatch the DLRG truck with its boat selected or couple the fire
+Dispatch the DLRG truck (Pelikan 6/93) with its boat selected or couple the fire
 service truck to the loaded trailer. In free play the mod's `SpawnAll`
 loads the DLRG truck from RD0125 and the fire service truck and trailer
 from FF0111 and FF0115. The trailer prototype has no commands of its
@@ -40,6 +40,22 @@ and creates a boat using the separate boat child. Its free-position
 search looks on the water surface. The mod sets the owner, speed and
 seats and restores control after launch. Board a crew before moving
 the boat.
+
+After launch the trailer stays attached. Fuchsburg leaves `TrailerDropShip`
+assigned and can still use it to move an empty trailer. OpenEmery hides the
+deployment button and ramp markers and rejects player deployment orders
+while the active `<name>_trailer` has its matching `<name>_boot` switched
+off. Recovery restores them when the mod enables the boat again. This
+player-facing rule leaves the mod's command list intact. Keep the trailer
+at the ramp for recovery.
+
+An individual seat click or `PushActionLeaveCar` on a vessel requires
+`Dive`. Fuchsburg also gives that command to the DLRG boat outfit.
+When the mod declares `FOX_Bin_Taucher`, OpenEmery checks that the
+person has this qualification too, as in Fuchsburg's `Dive.CheckPossible`.
+The BFT diver can enter the water at a free spot beside the hull.
+The DLRG pilot and anyone carrying a patient stay aboard until the boat
+puts them ashore at a landing stage.
 
 Use **ShipAnchor** near the shore to unload survivors. EmptyBoat requires
 a rescue boat within a berth or ramp. Each occupant needs a free dry spot
@@ -72,4 +88,6 @@ commands on the freeplay river. One dispatches the DLRG carrier, creates
 a DLRG responder on shore, boards them with `EnterCar` and navigates to
 Dive04. The other couples the fire service truck to a detached trailer
 and verifies that the load returns to it after launch and recovery.
+The server test follows the command bar through deployment and recovery
+and sends individual seat requests for the DLRG pilot and a BFT diver.
 See [building](building.md) for test data setup.

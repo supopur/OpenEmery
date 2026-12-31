@@ -585,6 +585,11 @@ TEST_CASE("BFERF: the singleplayer dispatch antenna shows its start button" *
     for (const auto& e : game.errors) MESSAGE(e);
 }
 
+static bool shows_boat_launch(FreePlay& game, ObjectId truck) {
+    const auto bar = command_bar(*game.host, *game.sim, {&truck, 1});
+    return std::ranges::any_of(bar, [](const auto& b) { return b.name == "TrailerDropShip"; });
+}
+
 TEST_CASE("FUBMP: dispatch a DLRG carrier, launch at a river ramp and recover the boat" *
           doctest::skip(!has_mod("FUBMP"))) {
     FreePlay game;
@@ -637,6 +642,7 @@ TEST_CASE("FUBMP: dispatch a DLRG carrier, launch at a river ramp and recover th
     REQUIRE(children.at("16_94_01_boot"));
     REQUIRE(children.at("16_94_01_trailer"));
     CHECK_FALSE(children.at("01_79_01_boot"));
+    CHECK(shows_boat_launch(game, truck));
     CHECK_FALSE(check_target(*game.host, sim, "TrailerDropShip", truck, {}, *bank).valid);
     CHECK_FALSE(check_target(*game.host, sim, "TrailerDropShip", truck, {}, ramp.point(2)).valid);
     REQUIRE(check_target(*game.host, sim, "TrailerDropShip", truck, {}, click).valid);
@@ -671,6 +677,10 @@ TEST_CASE("FUBMP: dispatch a DLRG carrier, launch at a river ramp and recover th
     CHECK(world.owner(world.slot(boat)) == world.owner(world.slot(truck)));
     CHECK_FALSE(world.anim_state(truck).children.at("16_94_01_boot"));
     CHECK(world.anim_state(truck).children.at("16_94_01_trailer"));
+    CHECK_FALSE(shows_boat_launch(game, truck));
+    CHECK_FALSE(check_target(*game.host, sim, "TrailerDropShip", truck, {}, click).valid);
+    CHECK_FALSE(run_command(*game.host, sim, "TrailerDropShip", truck, {}, click).ran);
+    REQUIRE(world.mover(truck)->actions.empty());
     const auto afloat = game.position(boat);
     REQUIRE(sim.water_at(afloat));
     CHECK(sim.stage_at(true, afloat, false) == &ramp);
@@ -695,6 +705,8 @@ TEST_CASE("FUBMP: dispatch a DLRG carrier, launch at a river ramp and recover th
     sim.execute(cmd::Spawn{ObjectKind::Person, "mod:Prototypes/Persons/__ FuchsRD/DLRG_M_B.e4p",
                            "pilot", shore, 0, PlayerId{1}});
     REQUIRE(has_command(sim, pilot, "EnterCar"));
+    REQUIRE(has_command(sim, pilot, "Dive"));
+    REQUIRE_FALSE(has_command(sim, pilot, "FOX_Bin_Taucher"));
     REQUIRE(game.order("EnterCar", pilot, boat));
     REQUIRE(world.mover(pilot));
     const auto boarded = game.position(pilot);
@@ -709,6 +721,11 @@ TEST_CASE("FUBMP: dispatch a DLRG carrier, launch at a river ramp and recover th
     CHECK(distance_xy(moved, afloat) > 100);
     CHECK(distance_xy(moved, destination) < sim.grid().cell_size());
     CHECK(moved.z == doctest::Approx(*level));
+    sim.execute(cmd::LeaveVehicle{pilot});
+    game.run(1);
+    REQUIRE(world.mover(pilot)->vehicle == boat);
+    CHECK(world.mover(boat)->passengers == std::vector{pilot});
+    CHECK(world.anim_state(boat).children.at("p1"));
     REQUIRE(game.order("ShipUpWater", boat, truck, {truck}));
     CHECK_FALSE(world.exists(boat));
     REQUIRE(world.mover(pilot));
@@ -716,6 +733,8 @@ TEST_CASE("FUBMP: dispatch a DLRG carrier, launch at a river ramp and recover th
     CHECK_FALSE(sim.inside_water(pilot));
     CHECK(world.anim_state(truck).children.at("16_94_01_boot"));
     CHECK((world.flags(world.slot(truck)) & kCommandable) != 0);
+    CHECK(shows_boat_launch(game, truck));
+    CHECK(check_target(*game.host, sim, "TrailerDropShip", truck, {}, click).valid);
 }
 
 TEST_CASE("FUBMP: a fire service truck hitches, launches and returns a loaded trailer" *
@@ -778,6 +797,7 @@ TEST_CASE("FUBMP: a fire service truck hitches, launches and returns a loaded tr
     CHECK(world.mover(boat)->max_transports == 2);
     CHECK(world.owner(world.slot(boat)) == world.owner(world.slot(truck)));
     CHECK_FALSE(world.anim_state(truck).children.at("01_79_01_boot"));
+    CHECK_FALSE(shows_boat_launch(game, truck));
     const auto afloat = game.position(boat);
     REQUIRE(sim.water_at(afloat));
     CHECK(sim.stage_at(true, afloat, false) == &*ramp);
@@ -787,6 +807,7 @@ TEST_CASE("FUBMP: a fire service truck hitches, launches and returns a loaded tr
     REQUIRE(game.order("ShipUpWater", boat, truck, {truck}));
     CHECK_FALSE(world.exists(boat));
     REQUIRE(world.anim_state(truck).children.at("01_79_01_boot"));
+    CHECK(shows_boat_launch(game, truck));
     const auto expected = world.next_id();
     REQUIRE(game.order("DropTrailer", truck, truck));
     const auto detached = game.with_command("IsTrailer");

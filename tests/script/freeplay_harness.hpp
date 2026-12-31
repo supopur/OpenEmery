@@ -12,6 +12,7 @@
 #include "oe/codec/legacy/terrain_types.hpp"
 #include "oe/codec/legacy/ui.hpp"
 #include "oe/codec/legacy/units.hpp"
+#include "oe/codec/native/compat.hpp"
 #include "oe/script/legacy_command_dispatch.hpp"
 #include "oe/script/legacy_host.hpp"
 #include "oe/sim/simulation.hpp"
@@ -117,6 +118,7 @@ struct FreePlay {
         REQUIRE(seats);
         SimSetup setup;
         setup.freeplay = true;
+        setup.compat = codec::native::built_in_compat();
         setup.person_traits = codec::legacy::person_traits;
         if (director) {
             const auto params_bytes = vfs.read("Specs/fp_params_endless.xml");

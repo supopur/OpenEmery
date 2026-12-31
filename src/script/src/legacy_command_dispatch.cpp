@@ -71,14 +71,41 @@ Result<Value> call(LegacyScriptHost& host, const CommandInfo& c, std::string_vie
     return host.call_method(c.script, c.name, method, args);
 }
 
+// Fuchsburg keeps TrailerDropShip assigned to move an empty trailer, even
+// though its launch action needs the corresponding boat child. Follow the
+// same <name>_trailer / <name>_boot pair that the recovery script restores.
+// A mod without these paired switches keeps its own command behaviour.
+bool empty_boat_trailer(const sim::Simulation& sim, sim::ObjectId unit, std::string_view command) {
+    const auto& lists = sim.compat_rules().lists;
+    const auto it = lists.find("trailer_launch");
+    if (it == lists.end() || it->second.size() != 3 || !same_command_name(command, it->second[0])) {
+        return false;
+    }
+    const auto& suffix = it->second[1];
+    const auto& boat_suffix = it->second[2];
+    if (suffix.empty() || boat_suffix.empty()) return false;
+    const auto& children = sim.world().anim_state(unit).children;
+    bool empty = false;
+    for (const auto& [name, on] : children) {
+        if (!on || !name.ends_with(suffix)) continue;
+        const auto boat = children.find(name.substr(0, name.size() - suffix.size()) + boat_suffix);
+        if (boat == children.end()) continue;
+        if (boat->second) return false;
+        empty = true;
+    }
+    return empty;
+}
+
 // The command, if the unit has it enabled and a script declares it.
-const CommandInfo* usable(LegacyScriptHost& host, const sim::World& w, sim::ObjectId unit, std::string_view name) {
+const CommandInfo* usable(LegacyScriptHost& host, const sim::Simulation& sim, sim::ObjectId unit,
+                          std::string_view name) {
+    const auto& w = sim.world();
     const std::uint32_t s = w.slot(unit);
     if (s == sim::World::kNoSlot) {
         return nullptr;
     }
     const sim::ObjectCommand* oc = w.find_command(s, name);
-    if (!oc || !oc->enabled) {
+    if (!oc || !oc->enabled || empty_boat_trailer(sim, unit, name)) {
         return nullptr;
     }
     return host.find_command(name);
@@ -292,7 +319,7 @@ std::vector<CommandButton> selection_bar(LegacyScriptHost& host, sim::Simulation
         bool shared = true;
         for (const auto unit : units) {
             const auto* entry = w.exists(unit) ? w.find_command(w.slot(unit), name) : nullptr;
-            if (!entry || !caller_allowed(w, *c, unit)) {
+            if (!entry || !caller_allowed(w, *c, unit) || empty_boat_trailer(sim, unit, name)) {
                 shared = false;
                 break;
             }
@@ -421,7 +448,7 @@ static TargetCheck describe_target(const CommandInfo& command, bool valid) {
 TargetCheck check_target(LegacyScriptHost& host, sim::Simulation& sim, std::string_view command,
                          sim::ObjectId unit, sim::ObjectId target, Vec3 position, int child) {
     const sim::World& w = sim.world();
-    const CommandInfo* c = usable(host, w, unit, command);
+    const CommandInfo* c = usable(host, sim, unit, command);
     if (!c || !target_allowed(w, *c, unit, target) || !restriction_allows(sim, *c, target)) {
         return {};
     }
@@ -451,7 +478,7 @@ std::vector<sim::ObjectId> valid_targets(LegacyScriptHost& host, sim::Simulation
     // Only units that have the command can accept anything (no script call for the others).
     std::vector<sim::ObjectId> callers;
     for (const sim::ObjectId unit : units) {
-        if (usable(host, sim.world(), unit, command)) {
+        if (usable(host, sim, unit, command)) {
             callers.push_back(unit);
         }
     }
@@ -490,11 +517,13 @@ CommandRun run_command(LegacyScriptHost& host, sim::Simulation& sim, std::string
                        sim::ObjectId target, Vec3 position, int child) {
     CommandRun out;
     const sim::World& w = sim.world();
-    const CommandInfo* c = usable(host, w, unit, command);
+    const CommandInfo* c = usable(host, sim, unit, command);
     if (!c) {
         const std::uint32_t s = w.slot(unit);
         const sim::ObjectCommand* oc = s == sim::World::kNoSlot ? nullptr : w.find_command(s, command);
-        out.refused = !oc ? "the unit does not have it" : !oc->enabled ? "disabled" : "no script declares it";
+        out.refused = !oc ? "the unit does not have it" : !oc->enabled ? "disabled"
+                      : empty_boat_trailer(sim, unit, command) ? "the boat trailer is empty"
+                                                            : "no script declares it";
         return out;
     }
     if (!target_allowed(w, *c, unit, target) || !restriction_allows(sim, *c, target)) {
@@ -560,7 +589,7 @@ CommandRun press_command(LegacyScriptHost& host, sim::Simulation& sim, std::stri
     CommandRun out = run_command(host, sim, command, unit, unit, at);
     if (!out.ran && !out.denied) {
         // A command the unit has and that can take other targets is picked and waits for one.
-        const CommandInfo* c = usable(host, sim.world(), unit, command);
+        const CommandInfo* c = usable(host, sim, unit, command);
         out.waits = c && !self_executing(*c);
     }
     return out;
@@ -609,7 +638,7 @@ CommandChoice choose(LegacyScriptHost& host, sim::Simulation& sim, std::span<con
             continue;
         }
         for (const auto unit : units) {
-            if (!usable(host, sim.world(), unit, button.name) || !hose_allows(sim, *c, unit) ||
+            if (!usable(host, sim, unit, button.name) || !hose_allows(sim, *c, unit) ||
                 !possible(host, sim, *c, unit)) {
                 continue;
             }

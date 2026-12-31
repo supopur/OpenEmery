@@ -504,7 +504,7 @@ struct GameServer::Impl {
             order(c, *order_message);
         } else if (const auto* leave = std::get_if<net::Disembark>(&message)) {
             const auto* vehicle = sim().world().mover(leave->vehicle);
-            if (vehicle && !vehicle->airborne &&
+            if (vehicle && sim().crew_exit(leave->vehicle, leave->person) != sim::Simulation::CrewExit::Blocked &&
                 sim().selectable_by(c.player, leave->vehicle) && sim().may_command(c.player, leave->vehicle) &&
                 sim().is_player_unit(leave->person) && sim().may_command(c.player, leave->person) &&
                 std::find(vehicle->passengers.begin(), vehicle->passengers.end(), leave->person) !=

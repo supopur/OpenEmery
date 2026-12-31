@@ -158,6 +158,46 @@ TEST_CASE("water air: a boat outside a stage cannot put people on an arbitrary s
     CHECK(sim.world().mover(boat)->passengers.size() == 1);
 }
 
+TEST_CASE("water air: only a diver can leave a boat individually and enters at the waterline") {
+    auto map = water_map();
+    auto& liquid = map.entities.emplace_back();
+    liquid.kind = model::MapEntityKind::Liquid;
+    liquid.area = model::MapPolygon{{{-800, -128, 40}, {800, -128, 40}, {800, 128, 40}, {-800, 128, 40}}, {}, {}};
+    Simulation sim(map, setup());
+    const auto boat = spawn(sim, ObjectKind::Vehicle, "boat.e4p", {0, 0, 40});
+    const auto person = spawn(sim, ObjectKind::Person, "p.e4p", {});
+    sim.execute(cmd::SetMaxPassengers{boat, 1, true});
+    sim.execute(cmd::AddPassenger{boat, person});
+    const auto& world = sim.world();
+    REQUIRE(world.mover(person)->vehicle == boat);
+    sim.execute(cmd::AssignCommand{person, "Dive"});
+    sim.execute(cmd::LeaveVehicle{person});
+    SUBCASE("swimming capability lost before the queued exit runs") {
+        sim.execute(cmd::RemoveCommand{person, "Dive"});
+        run(sim, 0.5f);
+        CHECK(world.mover(person)->vehicle == boat);
+        CHECK(world.mover(boat)->passengers == std::vector{person});
+        CHECK((world.flags(world.slot(person)) & kInVehicle) != 0);
+    }
+    SUBCASE("an individual exit cannot take a carried patient into the water") {
+        const auto patient = spawn(sim, ObjectKind::Person, "p.e4p", {});
+        sim.execute(cmd::SetMaxTransports{boat, 1});
+        sim.execute(cmd::AddTransport{boat, patient});
+        sim.execute(cmd::SetCarried{patient, person, true});
+        REQUIRE(sim.persons().find(person)->carrying == patient);
+        run(sim, 0.5f);
+        CHECK(world.mover(person)->vehicle == boat);
+        CHECK(world.mover(patient)->vehicle == boat);
+    }
+    SUBCASE("a diver can swim from the hull") {
+        run(sim, 0.5f);
+        CHECK_FALSE(world.mover(person)->vehicle);
+        CHECK(world.mover(boat)->passengers.empty());
+        CHECK(sim.inside_water(person));
+        CHECK(world.position(world.slot(person)).z == doctest::Approx(40));
+    }
+}
+
 TEST_CASE("water air: hull and crew placement respect house collisions at the landing stage") {
     auto map = water_map();
     map.entities.front().waiting = model::MapWaitingPoint{{0, -1, 0}, {0, 130, 0}, 250, 7};

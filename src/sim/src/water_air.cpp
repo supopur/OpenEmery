@@ -227,6 +227,36 @@ std::optional<Vec3> Simulation::landing_point(const LandingStage& stage, float f
     return stand;
 }
 
+Simulation::CrewExit Simulation::crew_exit(ObjectId vehicle, ObjectId person) const {
+    const auto* carrier = world_.mover(vehicle);
+    const auto* crew = world_.mover(person);
+    if (!carrier || !crew || crew->vehicle != vehicle || carrier->airborne) return CrewExit::Blocked;
+    const auto cls = carrier->params.mover_class;
+    if (cls != MoverClass::Boat && cls != MoverClass::Ship &&
+        vehicle_type(vehicle) != model::vehicle_type::kRescueBoat) {
+        return CrewExit::Door;
+    }
+    // A normal door exit also takes a carried patient out. Keep them aboard
+    // for the landing stage transfer instead of dropping them into the water.
+    const auto* state = persons_.find(person);
+    if (!state || state->carrying || state->carried_by || !world_.find_command(crew->slot, "Dive")) {
+        return CrewExit::Blocked;
+    }
+    // Fuchsburg gives Dive to boat crews too. Its Dive.CheckPossible requires
+    // this extra qualification, which the base game does not declare.
+    const auto& lists = compat_rules().lists;
+    if (const auto it = lists.find("diver_markers"); command_loaded_ && it != lists.end()) {
+        bool qualified_only = false;
+        for (const auto& marker : it->second) {
+            if (!command_loaded_(marker)) continue;
+            if (world_.find_command(crew->slot, marker)) return CrewExit::Swim;
+            qualified_only = true;
+        }
+        if (qualified_only) return CrewExit::Blocked;
+    }
+    return CrewExit::Swim;
+}
+
 std::optional<Vec3> launch_target(const Simulation& sim, const LandingStage& stage) {
     if (!stage.active || !stage.trailer || !(stage.click_radius > 0) || sim.grid().empty()) return std::nullopt;
     const auto desired = stage.point(0.7f);

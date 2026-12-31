@@ -28,6 +28,10 @@ EFPEventCarTheft = 1
 police_commands = ["Arrest", "Aim", "ScoutHouse", "Negotiate", "Shoot"]
 repair_commands = ["Repair"]
 handler_orders = ["SendDog"]
+# On vessels, require a diver qualification if the scripts declare one.
+diver_markers = ["FOX_Bin_Taucher"]
+# Deployment command and matching child suffixes for an attached trailer and its boat.
+trailer_launch = ["TrailerDropShip", "_trailer", "_boot"]
 # Particle objects whose name starts like this wait for StartParticleEffect. All others run from
 # the start. Free play maps put a cloud beside some industrial buildings; it must not hang there
 # all the time (docs/legacy/freeplay.md "Industry clouds").

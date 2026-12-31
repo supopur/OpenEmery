@@ -58,7 +58,10 @@ outside the installation.
 To launch a rescue boat, select the carrier with its loaded trailer. When the
 launch command becomes available, trailer ramps appear as rings in the world
 and boat icons on the minimap. Right-click inside a ring or on its icon. In
-Fuchsburg, send a responder aboard before ordering the boat to move.
+Fuchsburg, send a responder aboard before ordering the boat to move. The
+carrier's launch button and ramp markers return when you recover the boat.
+Only divers can leave by clicking their seat. Use **ShipAnchor** at a
+landing stage to put the crew ashore.
 See [launch and recovery](boat-launch.md) for the controls at the bank.
 
 **Settings → Game → Interface** chooses the new or the original's ("Legacy") interface for all mods, and another one for the

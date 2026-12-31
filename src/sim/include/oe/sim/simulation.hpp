@@ -1019,6 +1019,9 @@ class Simulation {
     bool inside_water(ObjectId object) const;
     // The legacy vehicle type of the object (0 if not a vehicle with one).
     std::int32_t vehicle_type(ObjectId object) const;
+    // Individual crew exits are distinct from an EmptyBoat transfer to a landing stage.
+    enum class CrewExit { Door, Swim, Blocked };
+    CrewExit crew_exit(ObjectId vehicle, ObjectId person) const;
     // A rescue helicopter (VT_THW_FGRT_BH) that has not let its engineer down.
     bool has_engineer_on_board(ObjectId vehicle) const;
     // Whom the helicopter follows now (its current action), or none.

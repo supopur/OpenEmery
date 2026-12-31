@@ -684,6 +684,8 @@ What the original engine knows by name and the game's files do not say: `model::
 | `deployed_jumppad` | Prototype placed at an open house's jump pad target |
 | `[default_transports]` | Transport places by vehicle type where the prototype and the seat table give none |
 | `[max_open_events]` | "Freeplay", call variety |
+| `[lists]` `diver_markers` | If scripts declare any of these commands, a diver needs one of the declared markers to leave a boat individually. An empty list requires only `Dive`. |
+| `[lists]` `trailer_launch` | Launch command, trailer child suffix and boat child suffix in that order. Use lowercase suffixes. An empty list disables the [empty trailer check](boat-launch.md#fuchsburg). |
 | `[lists]` `campaign_sirens`, `campaign_voice_banks` | Dispatch sirens and order replies of a campaign mission |
 | `[lists]` `house_prototype_folders` | Folders under `Prototypes/` whose objects are houses (client only: their windows may reflect in the photographic scene style) |
 | `[lists]` `person_<type>_prototypes`, `_commands`, `rail_vehicle_folders` | Person types; vehicles on rails |
