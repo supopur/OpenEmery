@@ -3,6 +3,7 @@
 #include "frontend.hpp"
 #include "oe/codec/native/mod_info.hpp"
 #include "oe/vfs/path.hpp"
+#include "studio_page.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -204,6 +205,7 @@ class ModernMenu : MenuLogic {
     ui::Kit& kit_;
     Background background_;
     Backdrops backdrops_;
+    StudioPage studio_;
     bool playing_film_ = false;
     bool show_mission_ = true; // bring the picked mission into view
     bool show_map_ = true;     // and the map to host
@@ -229,6 +231,8 @@ class ModernMenu : MenuLogic {
     void plan();
     void result();
     void mods();
+    bool use_mod(std::size_t i); // mounts it
+    void studio();
     void settings();
     void mod_rows(Rows& rows);
     void interface_rows(Rows& rows);
@@ -322,6 +326,9 @@ void ModernMenu::open(Page page) {
     case Page::Bug:
         ui_.bug.open(ui_, {});
         break;
+    case Page::Studio:
+        studio_.refresh();
+        break;
     default:
         break;
     }
@@ -405,7 +412,8 @@ void ModernMenu::title() {
     kit_.text({x, 86, x + 900, 196}, "OpenEmery", {.size = 92, .face = Face::Title});
     constexpr std::pair<const char*, Page> kItems[] = {
         {"Free play", Page::Freeplay}, {"Campaign", Page::Campaign}, {"Multiplayer", Page::Network},
-        {"Mods", Page::Mods},          {"Settings", Page::Settings}, {"Quit", Page::Quit}};
+        {"Studio", Page::Studio},      {"Mods", Page::Mods},         {"Settings", Page::Settings},
+        {"Quit", Page::Quit}};
     float y = 286;
     for (const auto& [name, to] : kItems) {
         if (ui_.menu_line(name, x, y)) {
@@ -811,13 +819,30 @@ void ModernMenu::mods() {
     }
     ui_.message();
     if ((use || activate) && idle) {
-        background_.stop_video(); // its worker reads the files that go
-        if (game.mount(chosen)) {
-            ui_.assets.forget_pictures();
-            mission = game.operation;
-            map = 0;
-            show_mission_ = true;
-        }
+        use_mod(chosen);
+    }
+}
+
+bool ModernMenu::use_mod(std::size_t i) {
+    background_.stop_video(); // its worker reads the files that go
+    if (!game.mount(i)) {
+        return false;
+    }
+    ui_.assets.forget_pictures();
+    mission = game.operation;
+    map = 0;
+    show_mission_ = true;
+    return true;
+}
+
+void ModernMenu::studio() {
+    const auto request = studio_.draw(ui_, [this](const std::string& path) { return name_of(path); });
+    if (request.back) {
+        studio_.release(ui_);
+        return leave();
+    }
+    if (request.open) {
+        open_studio_file(game, *request.open, [this](std::size_t i) { return use_mod(i); });
     }
 }
 
@@ -935,8 +960,8 @@ void ModernMenu::settings() {
         return leave();
     }
     const float x0 = ui_.left(), px = x0 + 268;
-    constexpr const char* kPages[] = {"Game", "Graphics", "Sound", "Mods"};
-    for (int i = 0; i < 4; ++i) {
+    constexpr const char* kPages[] = {"Game", "Graphics", "Sound", "Mods", "Studio"};
+    for (int i = 0; i < static_cast<int>(std::size(kPages)); ++i) {
         const float y = body() + static_cast<float>(i) * 48;
         const UiRect r{x0, y, x0 + 240, y + 44};
         const auto h = kit_.hit(kPages[i], r);
@@ -1040,8 +1065,22 @@ void ModernMenu::settings() {
         rows.slider("doppler", "Doppler effect", p.doppler, 0, 2, "%.2f", 0.05f,
                     "How much a passing siren changes its pitch.", p.audio);
         break;
-    default:
+    case 3:
         mod_rows(rows);
+        break;
+    default: {
+        rows.toggle("record", "Recording", p.record);
+        constexpr std::size_t n = std::size(kRecordMinutes);
+        std::size_t at = 0;
+        for (std::size_t i = 0; i < n; ++i) {
+            at = kRecordMinutes[i] <= p.record_minutes ? i : at;
+        }
+        if (const int by = rows.stepper("keep", "Keep", std::to_string(p.record_minutes) + " min", "",
+                                        p.record)) {
+            p.record_minutes = kRecordMinutes[(at + (by > 0 ? 1 : n - 1)) % n];
+        }
+        break;
+    }
     }
     kit_.end_scroll(rows.y - dy);
     if (!rows.help.empty()) {
@@ -1368,6 +1407,8 @@ void ModernMenu::page() {
         return;
     case Page::Settings:
         return settings();
+    case Page::Studio:
+        return studio();
     case Page::Host:
         return host();
     default:
@@ -1422,7 +1463,7 @@ void ModernMenu::run() {
                 std::fprintf(stderr, "%s\n", shot.error().message.c_str());
                 return;
             }
-            if (backdrops_.busy()) { // its picture is there two frames later
+            if (backdrops_.busy() || studio_.busy()) { // its picture is there two frames later
                 frames = 0;
             } else if (++frames >= 2 && ui_.now() > 0.8) {
                 if (const auto saved = ui_.save(*shot); !saved) {

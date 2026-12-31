@@ -11,9 +11,12 @@ add_library(oe_gameplay STATIC main.cpp viewer_options.cpp viewer_benchmark.cpp 
   loading_host.cpp loading_view.cpp # the front end's loading screen
   unit_pictures.cpp # pictures of units from their models
   page_view.cpp # HTML pages of mods
+  ui_assets.cpp shot_view.cpp photo_mode.cpp photo_view.cpp # photo mode
+  recording.cpp studio_files.cpp cinematic_view.cpp
+  studio_view.cpp studio_keys.cpp studio_interface.cpp studio_inspector.cpp studio_timeline.cpp studio_handles.cpp studio_export.cpp
   system_font.cpp input_script.cpp hose_view.cpp supervisor_view.cpp
   scene_parts.cpp roof_view.cpp) # joint scenes: parts off a vehicle, synced crews
-target_link_libraries(oe_gameplay PUBLIC oe_view oe::crash oe::sim oe::net oe::ui oe::webui)
+target_link_libraries(oe_gameplay PUBLIC oe_view oe::crash oe::sim oe::net oe::studio oe::ui oe::webui)
 oe_set_warnings(oe_gameplay)
 
 # --audio (D-020).
@@ -43,6 +46,10 @@ target_link_libraries(oe_gameplay PUBLIC oe_imgui)
 add_executable(oe-viewer cli.cpp)
 target_link_libraries(oe-viewer PRIVATE oe_gameplay)
 oe_set_warnings(oe-viewer)
+# Studio by itself: films a recording (docs/studio-plan.md).
+add_executable(oe-studio studio_cli.cpp)
+target_link_libraries(oe-studio PRIVATE oe_gameplay)
+oe_set_warnings(oe-studio)
 # Optional internet launcher. Building the viewer alone stays completely independent of Go.
 find_program(OE_GO go)
 if(OE_GO)

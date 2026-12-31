@@ -24,6 +24,12 @@ class LooseWheels {
     const Mat4* world(const Scene::Part& part) const;
     // After the last vehicle: forgets those that are gone.
     void end_frame();
+    // After a jump in a replay: wheels already lost in the state shown lie at rest, as on a join.
+    void restart() {
+        off_.clear();
+        current_ = nullptr;
+        started_ = false;
+    }
 
   private:
     struct Off {

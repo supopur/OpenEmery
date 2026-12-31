@@ -36,6 +36,7 @@ enum class CommandType : std::uint8_t {
     Spread,
     SetListener,
     BusVolume,
+    BusRate,
     MasterVolume,
     DopplerScale,
 };
@@ -143,6 +144,7 @@ private:
 
     Listener listener_;
     float bus_volume_[kBusCount] = {1, 1, 1, 1, 1};
+    float bus_rate_[kBusCount] = {1, 1, 1, 1, 1};
     float master_ = 1, master_target_ = 1;
     float doppler_scale_ = 1;
     float limiter_gain_ = 1;

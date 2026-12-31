@@ -34,6 +34,16 @@ void DebrisView::update(const sim::Snapshot& previous, const sim::Snapshot& late
     seen_ = true;
 }
 
+void DebrisView::restart(Scene& scene) {
+    for (Heap& h : heaps_) {
+        h.debris.reset();
+        scene.instances.set_visible(h.instance, false);
+    }
+    used_ = 0;
+    last_seq_ = 0;
+    seen_ = false;
+}
+
 void DebrisView::spill(const sim::event::VehicleDebris& e, std::uint64_t seq, const sim::Snapshot& previous,
                       const sim::Snapshot& latest, const GameLink& link, const MapStream& stream, Scene& scene,
                       drivers::Renderer& renderer) {
@@ -68,16 +78,17 @@ void DebrisView::spill(const sim::event::VehicleDebris& e, std::uint64_t seq, co
         return;
     }
     const Mat4 at = render::translation(debris->origin());
-    if (heaps_.size() < kMaxHeaps) {
+    if (used_ == heaps_.size() && used_ < kMaxHeaps) {
         Heap h;
         h.instance = scene.instances.add(*handle, at, mesh.bounds, 0, render::Mobility::Dynamic, true);
         scene.instances.set_snow(h.instance, 0.0f);
         heaps_.push_back(std::move(h));
-        next_ = heaps_.size() - 1;
+        next_ = used_++;
     } else {
-        next_ = (next_ + 1) % kMaxHeaps;
+        next_ = used_ < kMaxHeaps ? used_++ : (next_ + 1) % kMaxHeaps;
         Heap& h = heaps_[next_];
         scene.instances.replace_geometry(h.instance, *handle, mesh.bounds, at);
+        scene.instances.set_visible(h.instance, true);
         renderer.destroy_mesh(h.mesh);
     }
     heaps_[next_].debris = std::move(debris);

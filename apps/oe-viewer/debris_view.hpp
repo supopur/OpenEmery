@@ -22,6 +22,9 @@ class DebrisView {
     void update(const sim::Snapshot& previous, const sim::Snapshot& latest, const sim::Snapshot& shown,
                 const GameLink& link, const MapStream& stream, Scene& scene, drivers::Renderer& renderer,
                 float seconds);
+    // After a jump in a replay: the heaps are gone, and the next update() throws none of the debris
+    // from before it.
+    void restart(Scene& scene);
 
   private:
     struct Heap {
@@ -35,7 +38,7 @@ class DebrisView {
                drivers::Renderer& renderer);
 
     std::vector<Heap> heaps_;
-    std::size_t next_ = 0;
+    std::size_t next_ = 0, used_ = 0; // heaps_ past used_ are hidden, for reuse
     std::uint64_t last_seq_ = 0;
     bool seen_ = false;
 };

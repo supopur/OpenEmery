@@ -75,6 +75,7 @@ void SdlGpuRenderer::poll_input(InputFrame& input) {
                 input.scroll_turn_y += e.wheel.y * way;
             } else {
                 input.wheel += e.wheel.y;
+                input.wheel_x += e.wheel.x;
             }
             break;
 #if SDL_VERSION_ATLEAST(3, 4, 0)
@@ -181,7 +182,7 @@ void SdlGpuRenderer::poll_input(InputFrame& input) {
                 input.mouse_dx = 0;
                 input.mouse_dy = 0;
             }
-            input.wheel = input.scroll_turn_x = input.scroll_turn_y = 0;
+            input.wheel = input.wheel_x = input.scroll_turn_x = input.scroll_turn_y = 0;
             input.left_button = input.right_button = input.middle_button = false;
             input.left_clicked = input.right_clicked = input.left_double_clicked = input.right_double_clicked = false;
             input.left_pressed = input.right_pressed = false;

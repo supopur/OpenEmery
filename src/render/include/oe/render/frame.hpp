@@ -27,6 +27,7 @@ struct UiDrawList;    // oe/render/ui.hpp
 struct LightFrame;    // oe/render/lights.hpp
 struct PrecipFrame;   // oe/render/precipitation.hpp
 struct TargetHighlightFrame; // oe/render/target_highlight.hpp
+struct LensFrame;     // oe/render/shot.hpp
 
 struct Light {
     enum class Type : std::uint8_t { Directional, Point, Spot };
@@ -145,10 +146,18 @@ struct FrameParams {
     // The target highlight (render::TargetHighlight, D-131): the picked command's targets, tinted
     // last in the scene pass; null or empty draws none. Must stay alive until the draw call returns.
     const TargetHighlightFrame* targets = nullptr;
+    // Photo mode's lens: depth of field, motion blur, flares (render/shot.hpp); null: none, and no
+    // cost. Must stay alive until the draw call returns.
+    const LensFrame* lens = nullptr;
     // The interface (render::UiDrawList), drawn over the finished, tone-mapped
     // frame in pixels of the target; null draws none. Must stay alive until the
     // draw call returns.
     const UiDrawList* ui = nullptr;
+    // The part of the output the picture goes into, pixels; the interface still covers all of it.
+    // No width: everywhere.
+    struct Part {
+        std::uint32_t x = 0, y = 0, width = 0, height = 0;
+    } part;
 };
 
 } // namespace oe::render

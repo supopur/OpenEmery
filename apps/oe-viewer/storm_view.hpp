@@ -25,6 +25,12 @@ class StormView {
     // `hold_flash`: `--storm-flash`, a flash that stays on, for screenshots.
     void configure(std::string_view seed_text, std::optional<float> forced, bool hold_flash);
 
+    // After a jump in a replay: no bolts or flash from before it.
+    void restart() {
+        lightning_.reset();
+        flash_ = {};
+    }
+
     // Once per frame while time runs, after the camera moved. `clock`: the simulation's time (the
     // seconds of the clock all clients share), or the viewer's own without a simulation. `weather`
     // is the simulation's current weather, null without one. `centre`: where the camera looks.

@@ -70,6 +70,7 @@ struct InputFrame {
     bool quit = false;
     float mouse_dx = 0, mouse_dy = 0; // pixels
     float wheel = 0;                  // scroll steps, positive away from the user
+    float wheel_x = 0; // sideways, positive to the right
     // Scrolling with Alt / Option held, instead of `wheel`: the way the fingers went, whatever the system's
     // scroll direction is; x positive to the right, y away from the user.
     float scroll_turn_x = 0, scroll_turn_y = 0;

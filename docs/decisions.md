@@ -3,6 +3,19 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-200 — 2026-12-31 — Photo mode, replays and Studio: recorded messages, a program of its own, system video encoders
+The plan is [studio-plan.md](studio-plan.md); nothing is built yet.
+**Replays** store the server's messages and play them through a `net::Connection`, so a replay is drawn by the code of a multiplayer
+guest. Rejected: recording commands and simulating again (scripts and floats do not repeat exactly across machines, D-007, and
+seeking would mean simulating). Accepted: a new protocol version makes old replays unreadable.
+**Studio** is `oe-studio`, a thin program over `oe_gameplay` that `oe-game`'s menu also opens. Rejected: a part of `oe-editor`,
+which does not have the drawing of a live game. Photo mode is in the game and freezes only its own player's picture.
+**Blur in rendered pictures** is the average of many draws across aperture and shutter, exact for every surface. Live pictures use one
+cheap pass. D-120 (no TAA) stands: play never mixes frames.
+**Video** is written by AVFoundation and Media Foundation, on Linux by an installed `ffmpeg`, and as PNG and WAV anywhere. Rejected:
+shipping FFmpeg or x264 (size, builds, patents); a format without system encoders, which few sites and players take.
+Recording is off by default. Project decision: no sharing of replays, no gamepads, no Studio files from mods.
+
 ## D-199 — 2026-12-31 — Painted ground stays live materials; ground under a material is not lit
 **Painting.** The brush stores a weight per material on a 0.5 m grid, and the map draws the materials themselves. Not baked into one
 big picture: a map of 650 m at the sharpness of a 2K material on 2 m would need a picture about 660 000 pixels wide, a coarser one is

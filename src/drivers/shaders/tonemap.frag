@@ -24,7 +24,9 @@ layout(set = 3, binding = 0) uniform Tonemap {
     // x: exposure; y: bit 0 haze offsets are to be applied, bit 1 keep the dark values (the
     // original's time-of-day light); zw: 1 / frame size
     vec4 tonemap_params;
-    vec4 bloom_params; // x: what the bloom is multiplied by, 0: none; y: fog, z: photographic, w: focal pixels
+    // x: what the bloom is multiplied by, 0: none; y: fog; z: photographic, 2: hdr_frame is the lens's
+    // and its alpha says how sharp a pixel is; w: focal pixels
+    vec4 bloom_params;
     vec4 look[LOOK_VECTORS]; // look.glsl; read only while y has bit 2
 };
 
@@ -111,7 +113,8 @@ void main() {
     if (mod(tonemap_params.y, 2.0) >= 1.0) {
         uv += texture(haze_offsets, in_uv).rg * tonemap_params.zw;
     }
-    vec3 hdr = texture(hdr_frame, uv).rgb * tonemap_params.x;
+    vec4 scene = texture(hdr_frame, uv);
+    vec3 hdr = scene.rgb * tonemap_params.x;
     bool looked = tonemap_params.y >= 4.0;
     if (looked && look[7].x > 0.0) {
         vec2 px = tonemap_params.zw;
@@ -126,6 +129,8 @@ void main() {
     float glows = smoothstep(0.6, 1.4, max(hdr.r, max(hdr.g, hdr.b)));
     if (photo) {
         float visibility = contact_visibility(uv);
+        // Contact shading comes from the sharp distance: none over what the lens blurred.
+        if (bloom_params.z > 1.5) visibility = mix(1.0, visibility, scene.a);
         if (looked) visibility = clamp(1.0 - (1.0 - visibility) * look[7].z, 0.0, 1.0);
         hdr *= mix(visibility, 1.0, glows);
     }

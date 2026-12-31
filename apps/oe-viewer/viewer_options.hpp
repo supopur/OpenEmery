@@ -42,6 +42,8 @@ struct Options {
     bool audio = false;
     bool sim = false;            // run the map's simulation
     oe::viewer::LanOptions lan;
+    std::string studio; // a recording or film to open in Studio (UTF-8)
+    float record = 0;   // minutes kept while playing; 0: off
     bool lan_list = false;
     bool sim_traffic = false;    // send every vehicle and person somewhere at the start
     bool hud = true;             // with --sim: the game's interface

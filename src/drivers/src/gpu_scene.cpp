@@ -804,14 +804,20 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
             fog_this_frame_ = true;
         }
     }
+    // The lens before the bloom, which then spreads the blurred picture.
+    if (auto r = record_lens(cmd, target, frame); !r) {
+        return r;
+    }
     // Bloom here, not with the tone mapping, so that waiting for the scene's commands times it.
     stats_.light_draws = 0;
     bloom_strength_ = 0;
     if (frame.bloom > 0) {
-        if (SDL_GPURenderPass* first = gpu_bloom_.begin(cmd, target.hdr, target.width, target.height,
+        if (SDL_GPURenderPass* first = gpu_bloom_.begin(cmd, lens_picture_ ? lens_picture_ : target.hdr, target.width, target.height,
                                                         frame.exposure, frame.bloom_levels)) {
-            Result<void> glow =
-                gpu_lights_.record_coronas(cmd, first, target.dist, gpu_bloom_.format(), true);
+            Result<void> glow;
+            if (!lens_coronas_) {
+                glow = gpu_lights_.record_coronas(cmd, first, target.dist, gpu_bloom_.format(), true);
+            }
             SDL_EndGPURenderPass(first);
             if (!glow) {
                 return glow;

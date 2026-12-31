@@ -72,6 +72,34 @@ switch to a mod that brings its own panels, which the new interface cannot show,
 Vehicle pictures, people pictures and service buttons can each be *Rendered* from the 3D models or *Original*. Rendered is the default.
 What the new interface shows: [presentation.md](presentation.md#new-interface).
 
+## Photo mode and Studio
+
+**Photo mode** (`F9`) holds the picture and gives you a free camera with a real lens; in single-player the game
+pauses. `F` takes a PNG into the `photos` folder of OpenEmery's preferences, `Esc` leaves.
+
+**Recording** is off until you switch it on in **Settings → Studio**. While playing: `F5` saves the last minutes,
+`Shift` + `F5` starts and stops a recording, `Ctrl` + `F5` sets a bookmark. Hold `Z` with a vehicle selected
+for the cinematic camera.
+
+**Studio** in the main menu makes a film of a recording. Move the camera by dragging in the picture or with
+`W` `A` `S` `D`, `Q` and `E`; the wheel or a pinch goes closer. Set a keyframe, move the playhead, move the camera
+again. A value's stopwatch makes it change over time as well. Videos go into the `videos` folder.
+
+| Key | |
+|---|---|
+| `Space`, `J` `K` `L` | Play and pause; back a second, pause, play (again: faster) |
+| `←` `→`, with `Shift` | One frame, five frames |
+| `↑` `↓` | Previous, next cut or keyframe |
+| `V`, `C` | Selection, razor |
+| `F` | Camera keyframe |
+| `1` to `9` | Switch to this camera from here on |
+| `Q`, `W` (timeline clicked last) | Trim the clip up to, or from, the playhead |
+| `Ctrl`/`Cmd` + `K` | Cut at the playhead |
+| `S`, `/` | Snap, fit the film to the timeline |
+| `Delete` | Delete what is picked |
+| `Ctrl`/`Cmd` + `Z`, `S`, `M` | Undo (with `Shift`: redo), save, export |
+| `` ` `` | Picture alone |
+
 ## Main menu
 
 The picture behind the menus is the first view of the current game's or mod's free play map at night.

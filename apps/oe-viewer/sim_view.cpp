@@ -1,4 +1,6 @@
 #include "sim_view.hpp"
+
+#include "recording.hpp"
 #include "sim_view_common.hpp"
 #include "loading_host.hpp"
 #include "pick_shapes.hpp"
@@ -165,8 +167,15 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
         geometry = sim::MapGeometry::build(*map, terrain_types ? &*terrain_types : nullptr);
     });
 
-    if (!lan.endpoint.empty()) {
-        link_ = std::make_unique<GameLink>(lobby_->take_host(), std::move(geometry), lan.player);
+    const auto recorded = [&](std::unique_ptr<net::Connection> connection) {
+        return recording_ ? recording_->wrap(std::move(connection)) : std::move(connection);
+    };
+    if (replay_data_) {
+        auto connection = std::make_unique<net::ReplayConnection>(replay_data_);
+        replay_ = connection.get();
+        link_ = std::make_unique<GameLink>(std::move(connection), std::move(geometry), "Studio");
+    } else if (!lan.endpoint.empty()) {
+        link_ = std::make_unique<GameLink>(recorded(lobby_->take_host()), std::move(geometry), lan.player);
     } else {
         // The integrated server: the same one a dedicated server would run, with this process's
         // player as its host.
@@ -206,7 +215,7 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
         }
         auto [client_end, server_end] = net::make_local_connection();
         server_->connect(std::move(server_end), true);
-        link_ = std::make_unique<GameLink>(std::move(client_end), std::move(geometry), lan.player);
+        link_ = std::make_unique<GameLink>(recorded(std::move(client_end)), std::move(geometry), lan.player);
         if (lobby_) {
             lobby_->handoff([this](auto guest) { server_->connect(std::move(guest)); });
         }
@@ -219,7 +228,7 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
         progress.detail = map_path;
         if (server_)
             server_->poll();
-        if (auto joined = link_->client().update(); !joined) {
+        if (auto joined = update_client(); !joined) {
             waiting = joined.error();
             return false;
         }
@@ -276,7 +285,7 @@ const std::vector<SimView::Callout>& SimView::callouts() const {
 }
 
 void SimView::start_callout(int id) {
-    if (link_) {
+    if (link_ && !held()) {
         link_->client().send(net::StartCallout{id});
     }
 }
@@ -336,9 +345,82 @@ void SimView::scenery_visibility(std::uint32_t id, bool hidden, bool roof_off) {
     }
 }
 
+void SimView::hold(bool on) {
+    if (!link_ || on == held()) {
+        return;
+    }
+    link_->client().hold(on);
+    if (!held()) {
+        // What happened meanwhile is not played all at once.
+        combat_.skip_events();
+        fire_.skip_events();
+        bar_requested_ = -1;
+        return;
+    }
+    selection_start_.reset();
+    selection_rect_.reset();
+    hovered_ = {};
+    pointer_ = {};
+    pointer_target_ = {};
+    dispatch_marker_until_ = 0;
+}
+
+void SimView::restart_effects(Scene& scene) {
+    combat_.restart();
+    fire_.restart();
+    debris_view_.restart(scene);
+    loose_wheels_.restart();
+    hose_view_.restart();
+    // Persons take their poses from the state, without fades or one-shots from before.
+    for (auto& [part, anim] : part_anims_) {
+        anim.owner = {};
+        anim.scene_start = -1;
+    }
+    for (auto& [id, lead] : lead_) {
+        lead.held_for = render::kLeadBlendSeconds; // whoever is held is in place at once
+    }
+    anim_clock_ms_ = -1;
+    wheels_.clear();
+    pick_boxes_.clear();
+    scene.ripples = {};
+    // Tyre tracks are not in the state.
+    slush_ = {};
+    track_grid_.reset();
+    grid_has_snow_ = false;
+}
+
+void SimView::set_presentation_time(double seconds) {
+    // An offset from the steady clock, so effects under way go on where they were at the first call.
+    if (!presentation_offset_) {
+        presentation_offset_ = clock_seconds() - seconds;
+    }
+    combat_.set_time(seconds + *presentation_offset_);
+    fire_.set_time(seconds + *presentation_offset_);
+    hose_view_.set_time(seconds + *presentation_offset_);
+}
+
+void SimView::play(std::shared_ptr<const net::Replay> replay) {
+    replay_data_ = std::move(replay);
+    if (!link_ || !replay_) {
+        return;
+    }
+    auto connection = std::make_unique<net::ReplayConnection>(replay_data_);
+    replay_ = connection.get();
+    link_->client().reconnect(std::move(connection), "Studio");
+}
+
+Result<void> SimView::update_client() {
+    net::GameClient& client = link_->client();
+    auto updated = replay_ ? client.update(replay_->now()) : client.update();
+    if (updated && recording_) {
+        recording_->frame(client);
+    }
+    return updated;
+}
+
 void SimView::take_in() {
     net::GameClient& client = link_->client();
-    if (const auto updated = client.update(); !updated) {
+    if (const auto updated = update_client(); !updated) {
         const auto now = std::chrono::steady_clock::now();
         if (!std::exchange(lost_, true)) {
             std::fprintf(stderr, "connection: %s\n", updated.error().message.c_str());
@@ -350,7 +432,8 @@ void SimView::take_in() {
             if (!result) {
                 retry_at_ = now + std::chrono::seconds(3);
             } else if (*result) {
-                client.reconnect(std::move(*result), lan_player_);
+                client.reconnect(recording_ ? recording_->wrap(std::move(*result)) : std::move(*result),
+                                 lan_player_);
                 retry_at_ = now + std::chrono::seconds(3);
             }
         }
@@ -588,7 +671,7 @@ void SimView::sync_selection(const sim::Snapshot& latest) {
 void SimView::order(const std::vector<sim::ObjectId>& units, const std::string& command, sim::ObjectId target,
                     Vec3 position, bool on_self, const Vec3* floor, const std::vector<sim::ObjectId>& behind,
                     std::int32_t door) {
-    if (units.empty()) {
+    if (units.empty() || held()) {
         return;
     }
     net::Order order;
@@ -637,6 +720,9 @@ void SimView::launch_at(std::size_t index) {
 }
 
 void SimView::press_command(const sim::CommandButton& button) {
+    if (held()) {
+        return;
+    }
     if (!link_ || !button.enabled || selected_.empty()) {
         return;
     }
@@ -723,7 +809,7 @@ void SimView::gather_target_parts(const MapStream& stream) {
 }
 
 const render::TargetHighlightFrame* SimView::target_frame(const Scene& scene, float aspect, float strength) {
-    if (!highlight_on_ || current_.empty() || target_parts_.empty()) {
+    if (held() || !highlight_on_ || current_.empty() || target_parts_.empty()) {
         return nullptr;
     }
     const Mat4 view_projection = scene.camera.projection(aspect) * scene.camera.view();
@@ -776,7 +862,7 @@ void SimView::finish_screen(std::uint32_t request) {
 
 void SimView::report_navigator(net::NavigatorReport report) {
     report.finished_screen = reported_.finished_screen;
-    if (!link_ || (reported_any_ && reported_ == report)) return;
+    if (!link_ || held() || (reported_any_ && reported_ == report)) return;
     reported_any_ = true;
     reported_ = report;
     link_->client().send(report);
@@ -800,7 +886,7 @@ void SimView::request_object_directory(bool force) {
 }
 
 void SimView::request_selection_details(double now) {
-    if (!link_ || !link_->client().host()) {
+    if (!link_ || held() || !link_->client().host()) {
         return;
     }
     if (selected_ == details_selection_ && (selected_.empty() || now - details_requested_ < 0.2)) {
@@ -819,7 +905,7 @@ const std::vector<SimView::ObjectDetails>& SimView::selection_details() const {
 
 bool SimView::call_unit(const std::string& id, model::Service service, std::int32_t price, bool free,
                         const std::vector<std::string>* crew) {
-    if (!link_ || id.empty()) {
+    if (!link_ || held() || id.empty()) {
         return false;
     }
     if (const auto view = link_->view(); view.latest && view.latest->money < price) {
@@ -865,7 +951,7 @@ void SimView::dispatch_at(Vec3 target) {
 
 bool SimView::call_unit_to_target(const std::string& id, model::Service service, std::int32_t price, int count,
                                   const std::vector<std::string>* crew) {
-    if (!link_ || id.empty()) {
+    if (!link_ || held() || id.empty()) {
         return false;
     }
     if (const auto view = link_->view(); view.latest && view.latest->money < price) {
@@ -880,7 +966,7 @@ bool SimView::call_unit_to_target(const std::string& id, model::Service service,
 }
 
 void SimView::trade_unit(const std::string& id, bool sell) {
-    if (!link_ || id.empty()) {
+    if (!link_ || held() || id.empty()) {
         return;
     }
     if (sell) {
@@ -931,7 +1017,7 @@ void SimView::sync_spawned(const sim::Snapshot& latest, MapStream& stream, Scene
 }
 
 void SimView::script_keys(drivers::InputFrame& input) {
-    if (!link_) {
+    if (!link_ || held()) {
         return;
     }
     const auto view = link_->view();
@@ -1052,146 +1138,152 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         }
     }
 
-    if (squad_pending_) {
+    // Held (photo mode): the picture below is drawn as ever, but nothing is asked or ordered.
+    const bool still = held();
+    if (squad_pending_ && !still) {
         squad_pending_ = false;
         link_->client().send(
             net::SpawnSquad{scene.camera.pivot, (lights_.forced_groups & kForcedSearch) != 0, hose_demo_, fight_demo_,
                             fight_cop_});
     }
-    // What orders did to the selection and the picked command.
-    bool drop = false;
-    for (const net::OrderDone& done : link_->client().take_order_results()) {
-        for (const sim::ObjectId id : done.deselect) {
-            std::erase(selected_, id);
+    if (!still) {
+        // What orders did to the selection and the picked command.
+        bool drop = false;
+        for (const net::OrderDone& done : link_->client().take_order_results()) {
+            for (const sim::ObjectId id : done.deselect) {
+                std::erase(selected_, id);
+            }
+            if (!done.activate.empty() && done.selection == selected_ &&
+                (current_.empty() || sim::same_command_name(current_, "MoveTo") ||
+                 sim::same_command_name(current_, "FlyTo"))) {
+                current_ = done.activate;
+                current_left_click_ = done.left_click;
+                clear_targets();
+                target_since_ = clock_seconds();
+                link_->client().send(net::PickCommand{current_});
+                drop = false;
+            }
+            drop = drop || done.drop_current;
+            // The order may change the bar (equipment taken, lights on): ask again. Never back
+            // to an earlier number: the HUD would take the next new bar for the one it has.
+            ++bar_.serial;
+            bar_requested_ = -1;
         }
-        if (!done.activate.empty() && done.selection == selected_ &&
-            (current_.empty() || sim::same_command_name(current_, "MoveTo") ||
-             sim::same_command_name(current_, "FlyTo"))) {
-            current_ = done.activate;
-            current_left_click_ = done.left_click;
-            clear_targets();
-            target_since_ = clock_seconds();
-            link_->client().send(net::PickCommand{current_});
-            drop = false;
+        shortcuts(in, view.newest ? *view.newest : latest, scene);
+        sync_selection(view.newest ? *view.newest : latest); // the player's own choice waits for nothing
+        if (drop || selected_.empty()) {
+            drop_current_command();
         }
-        drop = drop || done.drop_current;
-        // The order may change the bar (equipment taken, lights on): ask again. Never back
-        // to an earlier number: the HUD would take the next new bar for the one it has.
-        ++bar_.serial;
-        bar_requested_ = -1;
-    }
-    shortcuts(in, view.newest ? *view.newest : latest, scene);
-    sync_selection(view.newest ? *view.newest : latest); // the player's own choice waits for nothing
-    if (drop || selected_.empty()) {
-        drop_current_command();
-    }
-    const double now =
-        std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-    const Ray ray = ray_at(scene, in.mouse_x, in.mouse_y, width, height);
-    Aim aim = aim_at(ray, latest, scene, stream);
-    const auto areas = launch_areas();
-    const auto ramp = std::find_if(areas.begin(), areas.end(), [&](const auto& a) {
-        return a.hit(ray.origin, ray.direction);
-    });
-    const auto* launch = ramp == areas.end() ? nullptr : launch_command();
-    if (launch) {
-        // Keep ordinary left-click unit selection. The ring is a ground target even
-        // over bank scenery, and hover and right click must ask the very same script.
-        aim.id = {};
-        aim.scenery = false;
-        aim.door = 0;
-        aim.behind.clear();
-        aim.has_ground = true;
-        aim.floor = aim.point = ramp->target;
-    }
-    const sim::ObjectId hovered = aim.id;
-    const sim::ObjectId unit_hovered = aim.unit;
-    const Vec3* floor = aim.scenery ? &aim.floor : nullptr;
-    hovered_ = pointer_over_world_ && !pending_call_ ? effective_hover(aim, latest).id : sim::ObjectId{};
-    const std::optional<Vec3> ground = aim.has_ground ? std::optional{aim.floor} : std::nullopt;
-    const Vec3 point = aim.point;
-    const bool targeting = pending_call_.has_value();
-    const net::SelectClick mode =
-        in.is_held(drivers::Key::Ctrl) || in.is_held(drivers::Key::Cmd) ? net::SelectClick::Toggle
-        : in.is_held(drivers::Key::Shift)                                ? net::SelectClick::SameType
-                                                                         : net::SelectClick::Plain;
-    // The HUD filters button presses. Losing the pointer to a panel cancels the gesture
-    // instead of treating the filtered button state as a release over the map.
-    selection_rect_.reset();
-    if (targeting || !pointer_over_world_ || in.debug_ui_mouse || in.was_pressed(drivers::Key::Escape)) {
-        selection_start_.reset();
-    } else if (in.left_pressed) {
-        selection_start_ = Vec2{in.left_down_x, in.left_down_y};
-    }
-    if (selection_start_) {
-        const auto rect = net::SelectionRect::between(*selection_start_, ray.cursor);
-        if (rect.is_drag(in.click_slop)) selection_rect_ = rect;
-        if (!in.left_button) selection_start_.reset();
-    }
-    if (selection_rect_) {
-        if (!in.left_button) {
-            pick({}, latest, mode, ray, stream, &*selection_rect_);
-            selection_rect_.reset();
+        const double now =
+            std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        const Ray ray = ray_at(scene, in.mouse_x, in.mouse_y, width, height);
+        Aim aim = aim_at(ray, latest, scene, stream);
+        const auto areas = launch_areas();
+        const auto ramp = std::find_if(areas.begin(), areas.end(), [&](const auto& a) {
+            return a.hit(ray.origin, ray.direction);
+        });
+        const auto* launch = ramp == areas.end() ? nullptr : launch_command();
+        if (launch) {
+            // Keep ordinary left-click unit selection. The ring is a ground target even
+            // over bank scenery, and hover and right click must ask the very same script.
+            aim.id = {};
+            aim.scenery = false;
+            aim.door = 0;
+            aim.behind.clear();
+            aim.has_ground = true;
+            aim.floor = aim.point = ramp->target;
         }
-    } else if (targeting) {
+        const sim::ObjectId hovered = aim.id;
+        const sim::ObjectId unit_hovered = aim.unit;
+        const Vec3* floor = aim.scenery ? &aim.floor : nullptr;
+        hovered_ = pointer_over_world_ && !pending_call_ ? effective_hover(aim, latest).id : sim::ObjectId{};
+        const std::optional<Vec3> ground = aim.has_ground ? std::optional{aim.floor} : std::nullopt;
+        const Vec3 point = aim.point;
+        const bool targeting = pending_call_.has_value();
+        const net::SelectClick mode =
+            in.is_held(drivers::Key::Ctrl) || in.is_held(drivers::Key::Cmd) ? net::SelectClick::Toggle
+            : in.is_held(drivers::Key::Shift)                                ? net::SelectClick::SameType
+                                                                             : net::SelectClick::Plain;
+        // The HUD filters button presses. Losing the pointer to a panel cancels the gesture
+        // instead of treating the filtered button state as a release over the map.
+        selection_rect_.reset();
+        if (targeting || !pointer_over_world_ || in.debug_ui_mouse || in.was_pressed(drivers::Key::Escape)) {
+            selection_start_.reset();
+        } else if (in.left_pressed) {
+            selection_start_ = Vec2{in.left_down_x, in.left_down_y};
+        }
+        if (selection_start_) {
+            const auto rect = net::SelectionRect::between(*selection_start_, ray.cursor);
+            if (rect.is_drag(in.click_slop)) selection_rect_ = rect;
+            if (!in.left_button) selection_start_.reset();
+        }
+        if (selection_rect_) {
+            if (!in.left_button) {
+                pick({}, latest, mode, ray, stream, &*selection_rect_);
+                selection_rect_.reset();
+            }
+        } else if (targeting) {
+            if (in.was_pressed(drivers::Key::Escape)) {
+                pending_call_.reset();
+            } else if (pointer_over_world_ && !in.debug_ui_mouse && in.right_clicked && ground) {
+                dispatch_at(*ground);
+            }
+        } else if (in.left_double_clicked && unit_hovered && selectable(latest.find(unit_hovered))) {
+            // A double-click uses the first eligible double-clickable command.
+            selected_ = {unit_hovered};
+            order(selected_, "", unit_hovered, latest.find(unit_hovered)->position, true);
+        } else if (in.left_clicked) {
+            if (!current_.empty() && current_left_click_ && (hovered || ground)) {
+                order(selected_, current_, hovered, point, false, floor, aim.behind, aim.door);
+            } else {
+                pick(unit_hovered, latest, mode, ray, stream);
+            }
+        }
+        if (!targeting && in.right_clicked && !selected_.empty() && (hovered || ground)) {
+            order(selected_, launch ? launch->name : current_, hovered, point, false, floor, aim.behind, aim.door);
+        }
         if (in.was_pressed(drivers::Key::Escape)) {
-            pending_call_.reset();
-        } else if (pointer_over_world_ && !in.debug_ui_mouse && in.right_clicked && ground) {
-            dispatch_at(*ground);
+            drop_current_command();
         }
-    } else if (in.left_double_clicked && unit_hovered && selectable(latest.find(unit_hovered))) {
-        // A double-click uses the first eligible double-clickable command.
-        selected_ = {unit_hovered};
-        order(selected_, "", unit_hovered, latest.find(unit_hovered)->position, true);
-    } else if (in.left_clicked) {
-        if (!current_.empty() && current_left_click_ && (hovered || ground)) {
-            order(selected_, current_, hovered, point, false, floor, aim.behind, aim.door);
-        } else {
-            pick(unit_hovered, latest, mode, ray, stream);
+        request_bar(now);
+        request_targets(scene, width, height, now);
+        if (!targeting && pointer_over_world_ && (hovered || ground)) {
+            request_pointer(hovered, point, now, floor, aim.behind, aim.door, launch);
         }
+        if (in.was_pressed(drivers::Key::G)) {
+            show_roads(scene, !overlay_);
+        }
+        toggle_lights(in, latest);
+        fire_debug_.handle_input(in, ray.origin, ray.direction, ground, latest, *link_);
     }
-    if (!targeting && in.right_clicked && !selected_.empty() && (hovered || ground)) {
-        order(selected_, launch ? launch->name : current_, hovered, point, false, floor, aim.behind, aim.door);
-    }
-    if (in.was_pressed(drivers::Key::Escape)) {
-        drop_current_command();
-    }
-    request_bar(now);
-    request_targets(scene, width, height, now);
-    if (!targeting && pointer_over_world_ && (hovered || ground)) {
-        request_pointer(hovered, point, now, floor, aim.behind, aim.door, launch);
-    }
-    if (in.was_pressed(drivers::Key::G)) {
-        show_roads(scene, !overlay_);
-    }
-    toggle_lights(in, latest);
-    fire_debug_.handle_input(in, ray.origin, ray.direction, ground, latest, *link_);
     fire_debug_.update(renderer, scene, latest);
     sync_spawned(latest, stream, scene);
-    sync_camera(
-        latest, previous.time + (latest.time - previous.time) * view.alpha,
-        [&](std::uint32_t id) -> std::optional<Vec3> {
-            const sim::ObjectState* b = latest.find(sim::ObjectId{id});
-            if (!b) {
-                return std::nullopt;
+    if (!still && !replay_) { // the camera is photo mode's or Studio's
+        sync_camera(
+            latest, previous.time + (latest.time - previous.time) * view.alpha,
+            [&](std::uint32_t id) -> std::optional<Vec3> {
+                const sim::ObjectState* b = latest.find(sim::ObjectId{id});
+                if (!b) {
+                    return std::nullopt;
+                }
+                const sim::ObjectState* a = previous.find(sim::ObjectId{id});
+                if (!a) {
+                    return b->position;
+                }
+                const float t = static_cast<float>(view.alpha);
+                return Vec3{a->position.x + (b->position.x - a->position.x) * t,
+                            a->position.y + (b->position.y - a->position.y) * t,
+                            a->position.z + (b->position.z - a->position.z) * t};
+            },
+            scene);
+        // The camera height a script allows (the eye's height over the point it looks at).
+        if (const float rise = std::sin(scene.camera.pitch()); rise > 0.05f) {
+            if (latest.camera_max_z) {
+                scene.camera.distance = std::min(scene.camera.distance, *latest.camera_max_z / rise);
             }
-            const sim::ObjectState* a = previous.find(sim::ObjectId{id});
-            if (!a) {
-                return b->position;
+            if (latest.camera_min_z) {
+                scene.camera.distance = std::max(scene.camera.distance, *latest.camera_min_z / rise);
             }
-            const float t = static_cast<float>(view.alpha);
-            return Vec3{a->position.x + (b->position.x - a->position.x) * t,
-                        a->position.y + (b->position.y - a->position.y) * t,
-                        a->position.z + (b->position.z - a->position.z) * t};
-        },
-        scene);
-    // The camera height a script allows (the eye's height over the point it looks at).
-    if (const float rise = std::sin(scene.camera.pitch()); rise > 0.05f) {
-        if (latest.camera_max_z) {
-            scene.camera.distance = std::min(scene.camera.distance, *latest.camera_max_z / rise);
-        }
-        if (latest.camera_min_z) {
-            scene.camera.distance = std::max(scene.camera.distance, *latest.camera_min_z / rise);
         }
     }
     stream.pump(scene, 2); // places spawned objects whose prototype has loaded
@@ -1692,8 +1784,8 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
                 const bool connected = std::ranges::any_of(latest.hoses, [&](const auto& h) {
                     return h.holder == id;
                 });
-                const auto held = render::equipment_prototype(b->equipment, connected, &loader_->compat());
-                hold(stream, scene, id, held, *held_hand);
+                const auto tool = render::equipment_prototype(b->equipment, connected, &loader_->compat());
+                hold(stream, scene, id, tool, *held_hand);
             }
         }
         roofs_.place(scene, roof_snow);

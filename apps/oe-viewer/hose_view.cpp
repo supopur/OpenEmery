@@ -475,7 +475,8 @@ void HoseView::draw(drivers::Renderer& renderer, Scene& scene, MapStream& stream
     ++frames_;
     lod_changes_ = 0;
     const float before = clock_;
-    clock_ = std::fmod(std::chrono::duration<float>(began.time_since_epoch()).count(), 1000.0f);
+    clock_ = static_cast<float>(std::fmod(
+        now_.value_or(std::chrono::duration<double>(began.time_since_epoch()).count()), 1000.0));
     step_ = std::clamp(clock_ - before, 0.0f, 0.25f);
     for (std::size_t i = 0; i < hoses.size() && i < kMaxHoses; ++i) {
         one(renderer, scene, stream, hoses[i], hands, eye);

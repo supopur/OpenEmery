@@ -71,6 +71,9 @@ class FireDemo {
     void hose_all(const Scene& scene, std::optional<model::AgentKind> agent, bool spray);
     std::size_t fire_count() const { return burning_.size(); }
 
+    // After a jump in a replay (--sim): the effects of the fire shown before are forgotten; call
+    // before the next update_from_frame().
+    void restart();
     // Lights the demo fires (call once after the map has loaded).
     void start_demo(Scene& scene);
     // Keys and the mouse.

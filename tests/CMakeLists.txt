@@ -165,6 +165,7 @@ oe_add_tests(render
     render/test_soft_ui.cpp
     render/test_render_math.cpp
     render/test_camera.cpp
+    render/test_shot.cpp
     render/test_model_streaming.cpp
     render/test_texture_streaming.cpp
     render/test_model_prepare.cpp
@@ -408,8 +409,8 @@ target_compile_definitions(oe_tests_webui PRIVATE OE_ENGINE_DATA_DIR="${PROJECT_
   OE_EXAMPLES_DIR="${PROJECT_SOURCE_DIR}/examples")
 
 if(TARGET oe_drivers)
-  oe_add_tests(drivers LIBS oe::drivers oe::vfs SOURCES drivers/test_controls.cpp drivers/test_ray_device.cpp
-               drivers/test_mod_shaders.cpp drivers/test_msaa.cpp)
+  oe_add_tests(drivers LIBS oe::drivers oe::codec oe::vfs SOURCES drivers/test_controls.cpp drivers/test_ray_device.cpp
+               drivers/test_mod_shaders.cpp drivers/test_msaa.cpp drivers/test_video_writer.cpp)
   target_compile_definitions(oe_tests_drivers PRIVATE OE_SHADER_DIR="${PROJECT_SOURCE_DIR}/src/drivers/shaders")
 endif()
 
@@ -420,10 +421,18 @@ if(TARGET oe-game-online)
   add_dependencies(oe_tests_drivers oe-game-online)
 endif()
 
+oe_add_tests(studio
+  LIBS oe::studio
+  SOURCES
+    studio/test_studio_curves.cpp
+    studio/test_studio_film.cpp
+)
+
 oe_add_tests(net
   LIBS oe::net oe::vfs
   SOURCES
     net/test_net.cpp
+    net/test_replay.cpp
     net/test_lan.cpp
     net/test_click_selection.cpp
 )

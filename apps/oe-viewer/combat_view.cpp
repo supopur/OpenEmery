@@ -100,6 +100,9 @@ float CombatView::enclosure(const GameLink& link, Vec3 at) {
 }
 
 void CombatView::pool_under(const sim::ObjectState& person, float radius, double now) {
+    if (settle_) { // born long ago, so it has its size
+        effects_.pool(person.id.value, person.position, radius, now - effects_.settings().pool_seconds);
+    }
     effects_.pool(person.id.value, person.position, radius, now);
 }
 
@@ -266,8 +269,8 @@ void CombatView::update(const sim::Snapshot& latest, const GameLink& link,
                         const std::unordered_map<std::uint32_t, Vec3>& hands, const Scene& scene,
                         std::uint32_t width, std::uint32_t height) {
     cues_.clear();
-    const double now =
-        std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+    const auto steady = std::chrono::steady_clock::now().time_since_epoch();
+    const double now = time_ ? *time_ : std::chrono::duration<double>(steady).count();
     // The first frame shows none of the events from before it (a map loading, a join).
     if (!seen_) {
         seen_ = true;
@@ -354,6 +357,7 @@ void CombatView::update(const sim::Snapshot& latest, const GameLink& link,
             t.next = now + 3.0 / density;
         }
     }
+    settle_ = false;
     // Forget trails and wounds of those who stopped bleeding or are long healed.
     std::erase_if(trails_, [&](const auto& t) {
         return std::none_of(latest.blood.begin(), latest.blood.end(),

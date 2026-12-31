@@ -27,9 +27,18 @@ public:
     // Loads the hose's picture, mod:Textures/firehose.dds (a mod's own wins).
     void start(AssetLoader& loader, drivers::Renderer& renderer, Scene& scene);
     // `hands`: where each holder's hands are this frame, by person id.
+    void set_time(double seconds) { now_ = seconds; } // for swaying; never called: the steady clock
     void draw(drivers::Renderer& renderer, Scene& scene, MapStream& stream,
               const std::vector<sim::Snapshot::HoseLine>& hoses,
               const std::unordered_map<std::uint32_t, Vec3>& hands, Vec3 eye);
+
+    // After a jump in a replay: the hoses lie as the state has them, without easing from before.
+    void restart() {
+        for (auto& [id, shown] : shown_) {
+            shown.built = false;
+            shown.easing = false;
+        }
+    }
 
     void set_style(Style style) { style_ = style; }
     // --hose-stress: this many made-up hoses around the camera's target, their ends moving.
@@ -101,6 +110,7 @@ private:
     std::uint64_t frames_ = 0, rebuilds_ = 0;
     std::uint32_t lod_changes_ = 0; // in this frame
     float clock_ = 0;               // seconds, for swaying
+    std::optional<double> now_;     // set_time()
     float step_ = 0;                // since the last frame
     double micros_ = 0;
 };

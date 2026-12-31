@@ -8,22 +8,46 @@ namespace oe::ui::modern {
 enum class Icon : std::uint8_t {
     None, // the atlas's first cell: plain white and a circle
     Back,
+    Camera,
     Check,
     Cross,
+    Down,
+    Expand,
+    Film,
     Fire,
+    Fit,
     Heal,
+    Key,
     Left,
+    Light,
+    Magnet,
     Map,
     Minus,
+    Note,
+    Path,
+    Pause,
     People,
     Play,
     Plus,
+    Pointer,
+    Razor,
+    Redo,
+    Reset,
     Right,
+    Save,
     Star,
+    StepBack,
+    StepOn,
+    Stopwatch,
+    Text,
+    ToEnd,
+    ToStart,
+    Trash,
     Truck,
+    Undo,
     Count
 };
 
-inline constexpr int kIconCell = 128, kIconMargin = 8, kIconColumns = 8, kIconRows = 2;
+inline constexpr int kIconCell = 128, kIconMargin = 8, kIconColumns = 8, kIconRows = 5;
 
 } // namespace oe::ui::modern

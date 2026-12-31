@@ -474,7 +474,7 @@ Kit::Edit Kit::edit(std::string_view id_name, const UiRect& r, std::string& valu
         if (field_ != id) {
             field_ = id;
             caret_ = value.size();
-            selected_ = h.focused && !value.empty() && !lines;
+            selected_ = (h.focused || field_wanted_ == id) && !value.empty() && !lines;
         }
         field_wanted_ = 0;
         focus_ = id;

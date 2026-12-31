@@ -47,6 +47,8 @@ struct Preferences {
     bool squad_always_run = true;
     bool blue_lights_full_response = true;
     bool fullscreen = false, audio = true, traffic = true, hud = true, vsync = true;
+    bool record = false; // every game, for Studio
+    int record_minutes = 10;
     int width = 1280, height = 720;
     float scale = 1, master = 1, doppler = 1;
     std::array<float, audio::kBusCount> volume{1, 1, 0.5f, 1, 1};
@@ -62,7 +64,7 @@ struct Preferences {
                          service_pictures = model::PictureSource::Unset;
 };
 
-enum class Page { Setup, Home, Mods, Campaign, Briefing, Debriefing, Freeplay, Credits, Settings, Network, Host, Direct, Bug, Quit };
+enum class Page { Setup, Home, Mods, Campaign, Briefing, Debriefing, Freeplay, Credits, Settings, Network, Host, Direct, Bug, Studio, Quit };
 
 struct Room {
     std::string id, name, map, mods, pin;
@@ -118,6 +120,8 @@ struct Game {
     void load_preferences();
     bool save_preferences();
     void play(std::string target, std::vector<std::string> extra = {});
+    // Studio over a recording or a film made with the mods `used` (indices of `mods`).
+    void play_replay(std::string target, const std::string& path, const std::vector<std::size_t>& used);
 
     bool mod_replaces_panels = false;     // of the mounted mod
     bool show_interface_question = false; // --page mod-interface
@@ -231,6 +235,7 @@ struct MenuLogic {
     bool apply_settings(); // false: game.message says why
     void begin_mission();  // from the briefing: opens the deployment page or starts
 };
+inline constexpr int kRecordMinutes[] = {2, 5, 10, 15, 20, 30};
 inline constexpr std::size_t kMaxDeployment = 64; // vehicles sent in at the start of a mission
 inline constexpr const char* kBuses[]{"Effects", "Ambience", "Music", "Voice", "Interface"};
 inline constexpr int kSizes[][2] = {{800, 600},   {1024, 768},  {1280, 720},  {1280, 800},  {1440, 900},
