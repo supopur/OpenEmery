@@ -233,7 +233,9 @@ void overrides_of(const Clip& clip, double t, double replay, const SceneQuery& s
         const auto value = sample(track, info->kind, t);
         if (!value) continue;
         const std::string_view id = track.id;
-        if (id.starts_with("world.")) {
+        if (id == "world.puddles") {
+            out.puddles = (*value)[0] > 0.5f;
+        } else if (id.starts_with("world.")) {
             if (auto* field = world_field(out, id.substr(6))) *field = (*value)[0];
         } else if (id.starts_with("look.")) {
             const auto param = model::find_look_param(id.substr(5));

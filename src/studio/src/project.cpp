@@ -53,6 +53,7 @@ constexpr Named kNamed[] = {
     {"world.wind_x", ValueKind::Linear, 1},
     {"world.wind_y", ValueKind::Linear, 1},
     {"world.wetness", ValueKind::Linear, 1},
+    {"world.puddles", ValueKind::Step, 1},
     {"world.snow_cover", ValueKind::Linear, 1},
 };
 

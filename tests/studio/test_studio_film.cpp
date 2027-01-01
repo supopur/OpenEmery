@@ -90,6 +90,15 @@ TEST_CASE("studio: a project file reads back the same") {
     k.out = {0.5f, 0.25f};
     REQUIRE(set_key(p, {clip, camera, 0, "lens.focal"}, k));
     REQUIRE(set_key(p, {clip, 0, 0, "world.hour"}, k));
+    for (const char* id : {"world.wetness", "world.puddles"}) {
+        Key start;
+        start.ease = Ease::Linear;
+        REQUIRE(set_key(p, {clip, 0, 0, id}, start));
+        Key end;
+        end.time = 2;
+        end.value[0] = 1;
+        REQUIRE(set_key(p, {clip, 0, 0, id}, end));
+    }
     add_light(p, clip, {});
     Title title;
     title.text = "Fire \"one\"";
@@ -101,6 +110,16 @@ TEST_CASE("studio: a project file reads back the same") {
     REQUIRE(read);
     CHECK(read->warnings.empty());
     CHECK(read->project == p);
+    FilmFrame frame;
+    evaluate(read->project, 1, Road{}, frame);
+    CHECK(frame.view.overrides.wetness == 0.5f);
+    CHECK(frame.view.overrides.puddles == false);
+    CHECK_FALSE(frame.view.overrides.rain);
+    evaluate(read->project, 2, Road{}, frame);
+    CHECK(frame.view.overrides.puddles == true);
+    evaluate(read->project, 4, Road{}, frame);
+    CHECK_FALSE(frame.view.overrides.puddles.has_value());
+    CHECK_FALSE(frame.view.overrides.wetness.has_value());
     CHECK_FALSE(read_project("format = 2"));
     const auto odd = read_project("format = 1\nstrange = nan\n[[clip]]\nin = nan\n");
     REQUIRE(odd);

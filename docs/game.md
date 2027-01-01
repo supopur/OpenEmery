@@ -88,6 +88,12 @@ for the cinematic camera.
 `W` `A` `S` `D`, `Q` and `E`; the wheel or a pinch goes closer. Set a keyframe, move the playhead, move the camera
 again. A value's stopwatch makes it change over time as well. You hear the world from where the camera is.
 
+For wet roads after a storm, select a clip and open **Effect Controls → World**. Leave **Rain** at
+`0`, turn on **Puddles** and drag **Road wetness** to `1`. Puddles start filling above `0.45` on
+flat surfaces such as asphalt. Turn off **Puddles** to keep just the wet sheen. Both controls have
+stopwatches. Before you edit wetness, the number shows the recording at the camera's focus point.
+An edit applies across the scene for that clip. Reset restores the recording's local wetness.
+
 Finished videos are in the folder `OpenEmery` of your **Videos** (macOS: **Movies**), photos in `OpenEmery` of your
 **Pictures**. After an export, **Folder** opens the place and **Play** the video; photo mode has a **Folder** button
 too. Recordings and films are listed in **Studio** itself. Their files are in `replays` and `films`, next to the

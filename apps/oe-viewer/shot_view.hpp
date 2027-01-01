@@ -30,7 +30,7 @@ class ShotView {
     void apply_time(Scene& scene) const;
     void apply(sim::WeatherValues& weather) const;
     void apply(render::PrecipitationInput& in) const;
-    void apply(render::GroundWeatherFrame& ground) const;
+    void apply_ground(render::FrameParams& frame) const;
     std::optional<float> fog() const;
     void add_lights(render::FrameParams& frame) const;
     // `dt`: seconds of the world since the last frame. `follow` false: that frame stays the last one.

@@ -729,7 +729,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             if (opt.snow_cover >= 0) {
                 g.snow_all = opt.snow_cover;
             }
-            shot_view.apply(g);
+            shot_view.apply_ground(p);
         }
         // Rain alone brings a little mist.
         p.fog = on && fog_variant && l.fog_light ? std::max(shot_view.fog().value_or(opt.extras.fog), 0.35f * std::min(wet, 1.0f))
@@ -1546,7 +1546,8 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             gpu.show_cursor(true);
         }
         if (studio) {
-            if (!studio->frame(photo_input, std::max(w, 1u), std::max(h, 1u), dt, scene, stream, sim_view)) {
+            if (!studio->frame(photo_input, std::max(w, 1u), std::max(h, 1u), dt, scene, stream, sim_view,
+                               graphics.ground_weather.puddles)) {
                 break;
             }
             taking_photo = studio->taking();

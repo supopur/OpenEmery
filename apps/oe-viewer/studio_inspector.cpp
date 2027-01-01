@@ -52,12 +52,12 @@ constexpr Spec kWorld[] = {
     {"Sun direction", "world.sun_azimuth", 0, 360, 1, "%.0f\xc2\xb0"},
     {"Sun height", "world.sun_height", -10, 90, 1, "%.0f\xc2\xb0"},
     {"Rain", "world.rain", 0, 1, 1, "%.2f"},
+    {"Road wetness", "world.wetness", 0, 1, 1, "%.2f"},
     {"Snow", "world.snow", 0, 1, 1, "%.2f"},
     {"Storm", "world.storm", 0, 1, 1, "%.2f"},
     {"Fog", "world.fog", 0, 1, 1, "%.2f"},
     {"Wind east", "world.wind_x", -30, 30, 1, "%.0f m/s"},
     {"Wind north", "world.wind_y", -30, 30, 1, "%.0f m/s"},
-    {"Wetness", "world.wetness", 0, 1, 1, "%.2f"},
     {"Snow cover", "world.snow_cover", 0, 1, 1, "%.2f"},
 };
 
@@ -309,7 +309,8 @@ struct Pane {
 
     // A number in a box that fills up with it: drag it sideways, or click it and type.
     bool number_box(const std::string& id, const UiRect& r, float& value, float lo, float hi, bool log,
-                    float step, const std::string& text, bool hour = false) {
+                    float step, const std::string& text, std::string_view track = {}, bool tracked = false) {
+        const bool hour = track == "world.hour";
         const auto kept = [&](float v) {
             if (step > 0) v = std::round(v / step) * step;
             return std::clamp(v, std::min(lo, hi), std::max(lo, hi));
@@ -334,11 +335,16 @@ struct Pane {
             if (end == typed.c_str() || !std::isfinite(v)) return false;
             if (hour && *end == ':') v += std::strtof(end + 1, nullptr) / 60;
             v = std::clamp(v, std::min(lo, hi), std::max(lo, hi));
-            if (v == value) return false;
+            // Enter can fix the entire clip at the current local reading, including zero.
+            const bool pin = entered && !tracked && (track == "world.wetness" || track == "world.snow_cover");
+            if (v == value && !pin) return false;
             value = v;
             return true;
         }
         const km::Kit::Hit h = kit.hit("number", r);
+        if (h.over && track == "world.wetness") {
+            kit.tip(r, "0 = dry, 1 = soaked. Puddles start above 0.45, even without rain.");
+        }
         kit.fill(r, km::color::kWell);
         const float share = log ? std::log(std::max(value, lo) / lo) / std::log(hi / lo) : (value - lo) / (hi - lo);
         const float fill = std::clamp(share, 0.0f, 1.0f) * r.width();
@@ -504,7 +510,7 @@ struct Pane {
         kit.push_id(spec.id);
         const UiRect r = head(spec.name, ref, time, {stored, 0, 0, 0});
         if (number_box("track/" + armed_name(ref), r, shown, spec.lo, spec.hi, spec.log, spec.step,
-                       tracked || known ? shown_text(spec, shown) : std::string("--"), spec.format == nullptr)) {
+                       tracked || known ? shown_text(spec, shown) : std::string("--"), ref.id, tracked)) {
             write(ref, time, {shown * spec.unit, 0, 0, 0});
         }
         kit.pop_id();
@@ -756,6 +762,9 @@ void Pane::world_rows(std::size_t index) {
                                   : value_id == "world.sun_height" ? 45.0f
                                                                    : 0.0f;
             value(spec, ref, time, now.value_or(neutral), now.has_value());
+            if (value_id == "world.wetness") {
+                flag("Puddles", {clip.id, 0, 0, "world.puddles"}, time, scene.game.puddles.value_or(true));
+            }
         }
         if (button("Lightning")) {
             add_bolt = true;
@@ -1240,6 +1249,8 @@ bool Pane::key_pane(const StudioPick& pick) {
     const std::string_view id = pick.track;
     if (id == "lens.blur") {
         flag("Blur", ref, time, false);
+    } else if (id == "world.puddles") {
+        flag("Puddles", ref, time, scene.game.puddles.value_or(true));
     } else if (id == "lens.blades" || id == "lens.shutter") {
         choice(ref, time, now[0]);
     } else if (id == "offset" || id == "target") {

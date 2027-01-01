@@ -155,6 +155,13 @@ drawn: hour, sun, weather values, uniform wetness and snow in place of the sim's
 for `render::Lightning`, extra lights, forced lamps, hidden objects. Colours use the look's
 settings, so a saved preset is an ordinary `look.toml` in the player's folder.
 
+**Road wetness** keeps the existing `world.wetness` track (0 to 1). The inspector samples the replay's
+wetness and snow cover at the camera pivot until a track takes over. Preview and export set both the
+frame wetness and the uniform ground override, leaving the other channel of the weather grid intact.
+**Puddles** (`world.puddles`) is a step track that defaults to the graphics setting. An explicit wet
+surface or enabled puddles use at least basic wet shading. Rain controls falling drops and ripples
+independently. Neither track changes the replay.
+
 ### Projects
 
 `src/studio` (`oe::studio`), without GPU, window or legacy formats, with unit tests:

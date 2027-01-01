@@ -33,7 +33,7 @@ class StudioView {
     // Once a frame before the scene is built: interface, playhead, replay clock, camera and world.
     // False: the player leaves (saved, or told to throw it away).
     bool frame(const drivers::InputFrame& input, std::uint32_t width, std::uint32_t height, float dt,
-               Scene& scene, const MapStream& stream, SimView& sim);
+               Scene& scene, const MapStream& stream, SimView& sim, bool puddles);
     float world_dt() const { return world_dt_; } // replay seconds since the last frame, never negative
     float frame_dt() const { return frame_dt_; } // seconds the picture stands for (motion blur)
     bool jumped() const { return jumped_; }      // effects start anew (after SimView::restart_effects)

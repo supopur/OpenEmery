@@ -60,11 +60,12 @@ struct SceneOverrides {
     std::optional<float> rain, snow, storm, fog; // 0..1
     std::optional<float> wind_x, wind_y;         // metres a second
     std::optional<float> wetness, snow_cover;    // 0..1, everywhere alike
+    std::optional<bool> puddles;                 // unset uses the graphics setting
     std::optional<model::LookValues> look;       // over the look files (LookView::edit)
     std::vector<StudioLight> lights;
     bool any() const {
         return hour || sun_azimuth || sun_height || rain || snow || storm || fog || wind_x || wind_y || wetness ||
-               snow_cover || look || !lights.empty();
+               snow_cover || puddles || look || !lights.empty();
     }
 };
 

@@ -763,7 +763,7 @@ void StudioView::preview(const drivers::InputFrame& input, float dt, Scene& scen
 }
 
 bool StudioView::frame(const drivers::InputFrame& input, std::uint32_t width, std::uint32_t height, float dt,
-                       Scene& scene, const MapStream& stream, SimView& sim) {
+                       Scene& scene, const MapStream& stream, SimView& sim, bool puddles) {
     Data& data = *data_;
     taking_ = jumped_ = false;
     world_dt_ = 0;
@@ -795,6 +795,7 @@ bool StudioView::frame(const drivers::InputFrame& input, std::uint32_t width, st
 
     StudioScene ask;
     ask.camera = scene.camera;
+    ask.game.puddles = puddles;
     ask.distance = [&](float x, float y) -> std::optional<float> {
         const auto& cam = scene.camera;
         const auto& at = interface_.picture();
@@ -852,6 +853,10 @@ bool StudioView::frame(const drivers::InputFrame& input, std::uint32_t width, st
         ask.game.sun_azimuth = view_.sun_azimuth();
         ask.game.sun_height = view_.sun_elevation();
         ask.game.rain = w.rain;
+        const auto& grids = latest->weather_grids;
+        const Vec3 at = scene.camera.pivot;
+        ask.game.wetness = grids ? grids->wetness_at(at.x, at.y) : 0.0f;
+        ask.game.snow_cover = grids ? grids->snow_at(at.x, at.y) : 0.0f;
         ask.game.snow = w.snow;
         ask.game.storm = w.storm;
         ask.game.wind_x = w.wind_x;

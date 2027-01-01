@@ -124,7 +124,8 @@ std::string track_label(std::string_view id) {
         {"orbit.height", "Orbit height"}, {"lens.focal", "Focal length"}, {"lens.f_stop", "Aperture"},
         {"lens.squeeze", "Anamorphic"},   {"lens.tilt_centre", "Band centre"},
         {"lens.tilt_width", "Band width"}, {"world.sun_azimuth", "Sun direction"},
-        {"world.wind_x", "Wind east"},    {"world.wind_y", "Wind north"}};
+        {"world.wind_x", "Wind east"},    {"world.wind_y", "Wind north"},
+        {"world.wetness", "Road wetness"}};
     for (const auto& [from, to] : kSpecial) {
         if (id == from) return std::string(to);
     }
