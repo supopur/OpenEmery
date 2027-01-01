@@ -628,6 +628,10 @@ Two grids (`cluster_common.glsl`, D-158):
    object with lights occupied a multiple of eight slots.
 2. `cluster_expand.comp` evaluates schedules and flash patterns, transforms the lights
    into world space and computes tile, depth and ground bounds. Dark lights get empty bounds.
+   The first depth slice extends to the camera. The 200-unit start of logarithmic spacing
+   only sets the slice scale. Rejecting a sphere by depth requires its entire reach to lie
+   behind the eye. Otherwise a spotlight aimed toward the camera can lose its pool of
+   light on the ground during a close zoom while its corona stays visible.
 3. `ground_bin.comp` runs a group of 64 threads per 8 × 8 cells, `cluster_bin.comp` one per tile. They test
    up to 512 bounds at a time, recording hits in a shared bit mask. Then each cell or slice scans
    set bits in ascending order, checks the light against itself and writes the

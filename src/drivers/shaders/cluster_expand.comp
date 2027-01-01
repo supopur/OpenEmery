@@ -54,7 +54,9 @@ LightBounds bounds_of(vec3 centre, float reach) {
     LightBounds none = LightBounds(1u, 1u, 0u, 0u, vec4(0.0), vec4(0.0, 0.0, -1.0, 0.0));
     vec4 clip = view_projection * vec4(centre, 1.0);
     float depth = clip.w;
-    if (depth + reach < slices.x) {
+    // Slice zero extends to the eye. slices.x starts the logarithmic spacing,
+    // so using it as a clip plane would also drop nearby beams from the ground grid.
+    if (depth + reach <= 0.0) {
         return none;
     }
     vec2 size = 1.0 / screen.xy;
