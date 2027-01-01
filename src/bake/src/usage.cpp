@@ -249,7 +249,7 @@ void wheel_refs(const model::PropertyDocument& doc, std::vector<std::string>& ou
     }
 }
 
-// The textures a model looks for translucency in at load (`infer_opacity`, render::samples_translucency).
+// The textures a model looks for translucency in at load (`infer_opacity`, render::translucent_triangles).
 void translucency_refs(const model::Mesh& mesh, std::vector<Ref>& out) {
     for (const auto& material : mesh.materials) {
         if (material.extra.get_int("infer_opacity").value_or(0) != 0) {

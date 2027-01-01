@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <vector>
 
 namespace oe::render {
 
@@ -41,8 +42,9 @@ model::Texture texture_from_level(const std::shared_ptr<const model::Texture>& t
 // sRGB), alpha as it is. An invalid picture gives an empty texture.
 model::Texture with_mips(const model::Image& image);
 
-// Does this submesh predominantly sample translucent texels of an RGBA atlas?
-bool samples_translucency(const RenderMesh& mesh, const Submesh& submesh, const model::Texture& texture);
+// First index of each glass triangle, in mesh order. Ignore isolated samples on cutout edges.
+std::vector<std::uint32_t> translucent_triangles(const RenderMesh& mesh, const Submesh& submesh,
+                                                 const model::Texture& texture);
 
 // Can an alpha test at one half discard anything of this texture: is a texel of any level below it?
 // Much legacy data marks solid surfaces as alpha-tested; without holes they are drawn as opaque.

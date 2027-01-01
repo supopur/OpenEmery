@@ -204,6 +204,11 @@ pre-pass (`prepass_alpha.frag`, a texture read and nothing else); the lighting t
 pixel with an equal-depth test, as for solid surfaces. Before, every leaf card in front of another
 paid for the whole lighting shader.
 
+The loader and mod bake share [the rules for invisible attachments and lightbar
+covers](formats/v3o.md#surface-opacity). A mixed surface gets a separate glass draw for the translucent
+triangles so the housing can still write depth and cast shadows. Both draws share the
+texture and point to the same material slot in the editor.
+
 ### Animation only where it shows
 
 `render::ViewCut` says how large an object looks, 0 out of view (with a margin of 800 units for its
@@ -1246,7 +1251,7 @@ edge is a world-space noise, so it swims while the vehicle drives (it is melting
   surface under them. Use a constant scale on clip-space Z across each triangle.
   The old minimum pull could double Z behind the eye, making large clipped floor
   polygons appear over parked trucks as the camera turned.
-- [Translucent covers](formats/v3o.md) draw after decals at their own depth,
+- [Translucent covers](formats/v3o.md#surface-opacity) draw after decals at their own depth,
   even with decals disabled. They test depth without writing it or casting solid
   shadows. Overlapping covers use mesh submission order.
 - GPU particles: built for fire, smoke and water spray (see "Fire" below). Later:

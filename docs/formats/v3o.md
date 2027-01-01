@@ -237,6 +237,8 @@ model's folder and in `basedata/`; each first with the given extension, then wit
 18 of KH `freeplay` (left: `NoMaterialFound`-style placeholders and `../` paths to
 folders the mod does not ship).
 
+## Surface opacity
+
 `SRF` field 7 = 2 is drawn alpha-tested (alpha below one half discarded); fences,
 trees and nets look right with that (**likely**). The muscle animations play as
 rest position + key offset, interpolated linearly between keys over each key's
@@ -252,11 +254,29 @@ set to 2 throughout. Both roof beacons share the `L41_cover` surface. Of 840
 triangle centres, 822 sample alpha 16–239. All 592 foot and 120 lamp samples
 are opaque. A half-alpha cutoff alone makes the covers look solid.
 
-**OpenEmery heuristic.** For Blender2v3o surfaces in mode 0 or 2 on unskinned models
-without alpha reflection, check the top RGBA8 level at each triangle's UV centre.
-Blend the submesh if a majority sample alpha 16–239. Otherwise keep the original mode,
-including the alpha test for binary cutouts. Compressed textures and mixed materials where
-only a minority of triangles use translucent pixels can still look opaque.
+**Confirmed in AUBMP.** The vehicle `1_HLF_1` attaches eleven copies of `bottle.e4p`.
+The bottle's vMax model uses mode 0 and its 32 × 32 PNG is transparent black throughout.
+`jackhammer.V3O` uses mode 0 with a fully transparent DXT1 texture. The 16 × 16
+DXT3 texture of `invisible.V3O` has colours under zero alpha. At larger sizes,
+the base game's `tutcenter10_front.dds` has detailed facade artwork under zero
+alpha too. The vehicle's own Blender2v3o model `HLF20.v3o` uses one mode 0
+surface for the DBS 975 lightbar. Of 204 triangle centres on that surface, 78
+sample alpha 16–239 and 122 sample 255.
+
+**OpenEmery heuristics.** With alpha reflection off and no replacement material,
+the loader handles these cases as follows.
+
+- Mode 0 with a completely blank top texture level uses the alpha test, so invisible
+  attachments write neither colour nor depth. Up to 64 × 64, zero alpha throughout
+  is enough. Larger textures must also be black throughout to preserve artwork.
+  This check supports RGBA8 and BC1/2/3.
+- For unskinned Blender2v3o surfaces in mode 0 or 2, sample the top RGBA8, BC2 or BC3
+  level at each triangle's UV centre. Blend triangles sampling alpha 16–239 when
+  they form a majority, or when at least eight triangles and at least 1/16 of the
+  surface's triangles qualify. The thresholds limit false matches at cutout edges.
+  Other triangles retain their original mode, including binary cutouts. A cover
+  occupying very few triangles or sharing a triangle with the housing can still
+  look opaque.
 
 ## Short payloads (3 base-game files)
 

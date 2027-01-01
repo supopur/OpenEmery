@@ -142,6 +142,12 @@ struct CpuModel {
     // Per material: what it wears instead (a slot of `<model>.materials.toml`, or its own glTF material), or
     // null. Empty if no material does. Then `textures` has its base colour.
     std::vector<std::shared_ptr<const CpuMaterial>> surfaces;
+    // Glass split off from a mixed surface still uses that surface's texture and editor slot.
+    std::vector<std::uint32_t> glass_slots;
+    std::uint32_t source_slot(std::uint32_t material) const {
+        const auto first = render.materials.size() - glass_slots.size();
+        return material >= first && material < render.materials.size() ? glass_slots[material - first] : material;
+    }
     std::optional<model::Texture> cards; // the picture of the mesh's picture cards (render/object_cards.hpp)
     bool skinned = false;        // skinned on the GPU (render.skinned_vertices)
     std::vector<Mat4> bind_pose; // model-space bone transforms; empty if none was found

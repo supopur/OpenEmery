@@ -243,38 +243,69 @@ std::vector<std::string> model_texture_candidates(const std::string& model_path,
     return out;
 }
 
-void apply_material_rules(const model::Mesh& source, RenderMesh& mesh, bool reflective,
-                          const MaterialTextures& textures) {
+std::vector<std::uint32_t> apply_material_rules(const model::Mesh& source, RenderMesh& mesh, bool reflective,
+                                                const MaterialTextures& textures) {
     // Vertex colours take part in the alpha test.
     const bool faded = std::any_of(mesh.vertices.begin(), mesh.vertices.end(),
                                    [](const Vertex& v) { return (v.color >> 24) != 255; });
     for (std::size_t i = 0; i < source.materials.size() && i < mesh.materials.size(); ++i) {
         const auto& src = source.materials[i];
         // SRF field 7 = 2 marks alpha-tested surfaces (docs/formats/v3o.md); a glTF material says MASK.
-        const bool tested = src.extra.get_int("srf7").value_or(0) == 2 ||
-                            src.extra.get_string("alpha_mode").value_or("") == "MASK";
+        const auto mode = src.extra.get_int("srf7");
+        const bool tested = mode == 2 || src.extra.get_string("alpha_mode").value_or("") == "MASK";
+        // Mods also attach invisible helpers with an opaque surface and a blank texture.
+        const bool blank = !reflective && mode == 0 && textures.usable(i) && textures.invisible(i);
         // Most of the data's alpha-tested surfaces have solid textures. Testing them would cost the
         // depth pre-pass and early depth rejection, so only the ones with holes are tested.
         const bool holes = tested && (faded || !textures.usable(i) || textures.cut_out(i));
-        mesh.materials[i].alpha = !reflective && holes ? AlphaMode::Test : AlphaMode::Opaque;
+        mesh.materials[i].alpha = !reflective && (holes || blank) ? AlphaMode::Test : AlphaMode::Opaque;
         mesh.materials[i].matte = !reflective && tested && !holes;
         mesh.materials[i].reflective = reflective && textures.usable(i) && textures.shine_mask(i);
     }
     if (reflective || !source.skin.empty()) {
-        return;
+        return {};
     }
-    for (const auto& sm : mesh.submeshes) {
+    std::vector<std::uint32_t> slots;
+    for (std::size_t s = 0; s < mesh.submeshes.size(); ++s) {
+        auto& sm = mesh.submeshes[s];
         const auto i = sm.material;
         if (i >= source.materials.size() || !source.materials[i].extra.get_int("infer_opacity").value_or(0)) {
             continue;
         }
         const model::Texture* texture = textures.pixels(i);
-        if (texture && samples_translucency(mesh, sm, *texture)) {
-            auto& material = mesh.materials[i];
-            material.alpha = AlphaMode::Blend;
-            material.shading = Shading::Glass;
+        if (!texture) continue;
+        const auto glass = translucent_triangles(mesh, sm, *texture);
+        if (glass.empty()) continue;
+        Material cover = mesh.materials[i];
+        cover.alpha = AlphaMode::Blend;
+        cover.shading = Shading::Glass;
+        if (glass.size() * 3 == sm.index_count) {
+            mesh.materials[i] = cover;
+            continue;
         }
+        // Keep both sets in file order. Solid parts still write depth and cast shadows.
+        std::vector<std::uint32_t> indices;
+        indices.reserve(glass.size() * 3);
+        auto dst = mesh.indices.begin() + glass.front();
+        auto src = dst;
+        const auto end = mesh.indices.begin() + sm.first_index + sm.index_count;
+        for (const auto first : glass) {
+            const auto tri = mesh.indices.begin() + first;
+            if (src != tri) dst = std::copy(src, tri, dst);
+            indices.insert(indices.end(), tri, tri + 3);
+            src = tri + 3;
+        }
+        dst = std::copy(src, end, dst);
+        std::copy(indices.begin(), indices.end(), dst);
+        const auto n = static_cast<std::uint32_t>(indices.size());
+        sm.index_count -= n;
+        const Submesh pane{sm.first_index + sm.index_count, n, static_cast<std::uint32_t>(mesh.materials.size())};
+        mesh.materials.push_back(cover);
+        slots.push_back(i);
+        ++s;
+        mesh.submeshes.insert(mesh.submeshes.begin() + static_cast<std::ptrdiff_t>(s), pane);
     }
+    return slots;
 }
 
 bool prepared_mesh_storable(const RenderMesh& mesh) {

@@ -246,6 +246,7 @@ TEST_CASE("mod bake stores the levels of detail beside a model") {
     struct NoTextures final : render::MaterialTextures {
         bool usable(std::size_t) const override { return false; }
         bool cut_out(std::size_t) const override { return false; }
+        bool invisible(std::size_t) const override { return false; }
         bool shine_mask(std::size_t) const override { return false; }
         const model::Texture* pixels(std::size_t) const override { return nullptr; }
     };

@@ -36,9 +36,10 @@ be empty or not exist. Neither output may be inside the mod.
 Beside each static model the bake also writes `<model file>.oelod`, its levels of detail, so that
 they are not computed at every load ([../formats/oemod.md](../formats/oemod.md)).
 
-A texture stays as it was when, compressed, the game would draw it differently: when the holes an
-alpha test cuts or the presence of a shine mask would change, or when a model looks for translucent
-parts in it (glass of Blender2v3o exports).
+The bake keeps the original texture if compression would change whether it has holes,
+carries a shine mask or counts as an invisible placeholder. It also keeps uncompressed
+textures with intermediate alpha when a model uses them to identify glass triangles
+(see [lightbar covers](../formats/v3o.md#surface-opacity)).
 
 A file that would not read back exactly stays as it was, and the report counts it under "Not
 converted". Same names mean that scripts, maps and prototypes find the files as before, and that a

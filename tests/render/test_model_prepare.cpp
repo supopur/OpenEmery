@@ -130,3 +130,51 @@ TEST_CASE("model prepare: texture references are looked for beside the model and
     CHECK(found[2] == "mod:Models/x/skin.dds");
     CHECK(render::model_texture_candidates("a.v3o", "0").empty());
 }
+
+TEST_CASE("model prepare: mixed surfaces preserve material slots, triangle order and reflection masks") {
+    struct Atlas final : render::MaterialTextures {
+        model::Texture image{model::PixelFormat::Rgba8, 2, 1,
+                             std::vector<std::uint8_t>{0, 0, 0, 255, 0, 0, 0, 128}};
+        bool usable(std::size_t) const override { return true; }
+        bool cut_out(std::size_t i) const override { return i == 0; }
+        bool invisible(std::size_t i) const override { return i != 1; }
+        bool shine_mask(std::size_t) const override { return true; }
+        const model::Texture* pixels(std::size_t) const override { return &image; }
+    } atlas;
+    model::Mesh source;
+    source.materials.resize(3);
+    source.materials[0].extra.set("srf7", 0);
+    source.materials[1].extra.set("infer_opacity", 1);
+    source.materials[2].extra.set("alpha_mode", std::string("OPAQUE"));
+    source.vertices.resize(26);
+    source.triangles.push_back({{0, 0, 0}, 0});
+    std::vector<std::uint32_t> solid{0, 0, 0}, glass;
+    for (std::uint32_t i = 1; i <= 24; ++i) {
+        const bool pane = i % 3 == 0;
+        source.vertices[i].uv.x = pane ? 0.75f : 0.25f;
+        source.triangles.push_back({{i, i, i}, 1});
+        auto& expected = pane ? glass : solid;
+        expected.insert(expected.end(), 3, i);
+    }
+    source.triangles.push_back({{25, 25, 25}, 2});
+    auto mesh = render::build_render_mesh(source);
+    auto reflective = mesh;
+    const auto slots = render::apply_material_rules(source, mesh, false, atlas);
+    CHECK(slots == std::vector<std::uint32_t>{1});
+    REQUIRE(mesh.materials.size() == 4);
+    CHECK(mesh.materials[0].alpha == render::AlphaMode::Test);
+    CHECK(mesh.materials[1].alpha == render::AlphaMode::Opaque);
+    CHECK(mesh.materials[2].alpha == render::AlphaMode::Opaque);
+    CHECK(mesh.materials[3].shading == render::Shading::Glass);
+    CHECK(mesh.materials[3].alpha == render::AlphaMode::Blend);
+    const std::vector<render::Submesh> parts{{0, 3, 0}, {3, 48, 1}, {51, 24, 3}, {75, 3, 2}};
+    CHECK(same(mesh.submeshes, parts));
+    solid.insert(solid.end(), glass.begin(), glass.end());
+    solid.insert(solid.end(), 3, 25);
+    CHECK(mesh.indices == solid);
+    CHECK(render::apply_material_rules(source, reflective, true, atlas).empty());
+    for (const auto& m : reflective.materials) {
+        CHECK(m.alpha == render::AlphaMode::Opaque);
+        CHECK(m.reflective);
+    }
+}

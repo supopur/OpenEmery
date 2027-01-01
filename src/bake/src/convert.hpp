@@ -50,7 +50,7 @@ struct Converted {
 
 // What the material rules ask of a texture, remembered across the models that share it.
 struct TextureFact {
-    bool usable = false, holes = false, shine_mask = false;
+    bool usable = false, holes = false, shine_mask = false, invisible = false;
 };
 struct TextureFacts {
     std::mutex mutex;

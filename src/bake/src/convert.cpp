@@ -265,7 +265,8 @@ struct BakeTexture {
 };
 
 TextureFact fact_of(const model::Texture& texture) {
-    return {true, render::has_cutouts(texture), render::carries_shine_mask(texture)};
+    return {true, render::has_cutouts(texture), render::carries_shine_mask(texture),
+            render::invisible_placeholder(texture)};
 }
 
 class BakeTextures final : public render::MaterialTextures {
@@ -273,6 +274,7 @@ class BakeTextures final : public render::MaterialTextures {
     std::vector<BakeTexture> materials;
     bool usable(std::size_t i) const override { return materials[i].fact.usable; }
     bool cut_out(std::size_t i) const override { return materials[i].fact.holes; }
+    bool invisible(std::size_t i) const override { return materials[i].fact.invisible; }
     bool shine_mask(std::size_t i) const override { return materials[i].fact.shine_mask; }
     const model::Texture* pixels(std::size_t i) const override {
         return materials[i].pixels ? &*materials[i].pixels : nullptr;
@@ -496,7 +498,7 @@ void convert_texture(const Context& context, const Job& job, Bytes data, Convert
         opaque = opaque && image.rgba[i] == 255;
         translucent = translucent || (image.rgba[i] >= 16 && image.rgba[i] <= 239);
     }
-    // samples_translucency reads RGBA8 only; compressed, such a model would lose its glass.
+    // Lossy alpha compression can change which triangles the loader draws as glass.
     if (job.opacity_inferred && translucent && loaded.format == model::PixelFormat::Rgba8) {
         return unchanged("texture: a model looks for translucency in it at load");
     }
@@ -540,6 +542,7 @@ void convert_texture(const Context& context, const Job& job, Bytes data, Convert
     }
     // The material rules must answer the same for what is written.
     if (render::has_cutouts(loaded) != render::has_cutouts(encoded) ||
+        render::invisible_placeholder(loaded) != render::invisible_placeholder(encoded) ||
         render::carries_shine_mask(loaded) != render::carries_shine_mask(encoded)) {
         return unchanged("texture: compressed it would be drawn differently");
     }

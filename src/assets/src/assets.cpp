@@ -91,13 +91,19 @@ template <typename Fn> bool guarded(AssetLoader& loader, const std::string& what
 // The loaded textures of a model's materials, as the material rules ask for them.
 class LoadedTextures final : public render::MaterialTextures {
   public:
-    explicit LoadedTextures(const std::vector<std::shared_ptr<const CpuTexture>>& textures)
-        : textures_(textures) {}
+    explicit LoadedTextures(const CpuModel& model) : textures_(model.textures), surfaces_(model.surfaces) {}
     bool usable(std::size_t i) const override { return textures_[i] && textures_[i]->ok(); }
     bool cut_out(std::size_t i) const override { return assets::cut_out(*textures_[i]); }
+    bool invisible(std::size_t i) const override {
+        const auto& source = textures_[i]->pixels;
+        if (!source || !render::invisible_placeholder(*source->small())) return false;
+        // A small mip can lose a last visible texel. Confirm against the original.
+        const auto all = source->all();
+        return all && (all == source->small() || render::invisible_placeholder(*all));
+    }
     bool shine_mask(std::size_t i) const override { return assets::carries_shine_mask(*textures_[i]); }
     const model::Texture* pixels(std::size_t i) const override {
-        if (!textures_[i]) {
+        if (!textures_[i] || (i < surfaces_.size() && surfaces_[i])) {
             return nullptr;
         }
         held_.push_back(textures_[i]->texture());
@@ -106,6 +112,7 @@ class LoadedTextures final : public render::MaterialTextures {
 
   private:
     const std::vector<std::shared_ptr<const CpuTexture>>& textures_;
+    const std::vector<std::shared_ptr<const CpuMaterial>>& surfaces_;
     mutable std::vector<std::shared_ptr<const model::Texture>> held_; // what pixels() gave out
 };
 
@@ -1415,7 +1422,10 @@ std::shared_ptr<const CpuModel> AssetLoader::load_model(const std::string& path,
             out->textures[i] = made->color;
             out->surfaces[i] = std::move(made);
         }
-        render::apply_material_rules(out->mesh, out->render, reflective, LoadedTextures(out->textures));
+        out->glass_slots = render::apply_material_rules(out->mesh, out->render, reflective, LoadedTextures(*out));
+        for (const auto slot : out->glass_slots) {
+            out->textures.push_back(out->textures[slot]);
+        }
         for (std::size_t i = 0; i < out->surfaces.size(); ++i) {
             if (out->surfaces[i]) {
                 out->render.materials[i] = render::Material{};
@@ -2006,7 +2016,8 @@ void GpuAssets::bind(render::RenderMesh& mesh, const CpuModel& model, std::vecto
             if (t) m.maps = material_maps(t->path);
         }
         if (!model.path.empty()) {
-            const auto local = material_maps(model.path + ".materials/" + std::to_string(i));
+            const auto slot = model.source_slot(static_cast<std::uint32_t>(i));
+            const auto local = material_maps(model.path + ".materials/" + std::to_string(slot));
             if (local.surface != render::kNoTexture) m.maps.surface = local.surface;
             if (local.response != render::kNoTexture) m.maps.response = local.response;
         }

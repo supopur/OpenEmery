@@ -31,14 +31,16 @@ class MaterialTextures {
     virtual bool usable(std::size_t material) const = 0;
     // An alpha test at one half can discard something of it (has_cutouts).
     virtual bool cut_out(std::size_t material) const = 0;
+    virtual bool invisible(std::size_t material) const = 0;
     virtual bool shine_mask(std::size_t material) const = 0; // carries_shine_mask
-    virtual const model::Texture* pixels(std::size_t material) const = 0; // for samples_translucency
+    virtual const model::Texture* pixels(std::size_t material) const = 0; // for glass inference
 };
 
 // Sets alpha, matte, reflective and glass of `mesh.materials` (from build_render_mesh of `source`).
 // `reflective`: the prototype has AlphaReflection, so the texture's alpha is a shine mask.
-void apply_material_rules(const model::Mesh& source, RenderMesh& mesh, bool reflective,
-                          const MaterialTextures& textures);
+// Mixed surfaces gain a glass submesh. Returns the source slots of the appended materials, in order.
+std::vector<std::uint32_t> apply_material_rules(const model::Mesh& source, RenderMesh& mesh, bool reflective,
+                                                const MaterialTextures& textures);
 
 // Raise when order_mesh, the levels of detail (mesh_lod.cpp, mesh_simplify.cpp) or their tuning
 // constants change: stored results of the old version are then computed again.

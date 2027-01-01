@@ -1276,7 +1276,7 @@ std::optional<MaterialTarget> MapView::material_target(Vec2 at, Vec2 size) {
                 if (d < nearest) {
                     nearest = d;
                     found = &part;
-                    material = s.material;
+                    material = part.model->source_slot(s.material);
                 }
             }
         }
@@ -1292,7 +1292,7 @@ std::optional<MaterialTarget> MapView::material_target(Vec2 at, Vec2 size) {
     const render::RenderMesh& mesh = found->model->render;
     const Mat4 placed = world * found->transform;
     for (const render::Submesh& s : mesh.submeshes) {
-        if (s.material != material) {
+        if (found->model->source_slot(s.material) != material) {
             continue;
         }
         for (std::size_t i = s.first_index; i + 2 < std::min<std::size_t>(mesh.indices.size(), s.first_index + s.index_count) && out.triangles.size() < kMostLit; i += 3) {
