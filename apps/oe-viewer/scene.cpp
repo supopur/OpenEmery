@@ -1,4 +1,5 @@
 #include "scene.hpp"
+#include "oe/sim/snapshot.hpp"
 #include "oe/sim/world.hpp"
 #include "pick_shapes.hpp"
 #include "flat_map.hpp"
@@ -1662,12 +1663,20 @@ std::optional<Vec4> MapStream::object_sphere(const Scene& scene, std::uint32_t i
     return all;
 }
 
-void MapStream::pose_object(drivers::Renderer& renderer, Scene& scene, std::uint32_t id,
-                            const std::string& animation, double elapsed) {
+void MapStream::pose_object(drivers::Renderer& renderer, Scene& scene, const sim::ChildStates& states,
+                            double elapsed) {
     if (!loader_) return;
+    const auto id = states.id.value;
+    const auto& animation = states.animation;
     const auto& rotor = loader_->compat().rotor_animations;
-    const auto pose = [&](render::InstanceSet::Id instance, const CpuModel& model) {
+    const auto pose = [&](render::InstanceSet::Id instance, const auto& part, bool initially_on) {
+        const auto& model = *part.model;
         if (model.mesh.morph_animations.empty()) return;
+        // A roll-off truck can carry a dozen alternative container meshes. Pose
+        // only the enabled ones, including a container switched on this frame.
+        if (part.child >= 0 && std::ranges::find(states.on, part.child) == states.on.end() &&
+            (!initially_on || std::ranges::find(states.off, part.child) != states.off.end())) return;
+        if (!render::follows_object_animation(model.mesh, !part.attachment.empty(), rotor, part.child)) return;
         for (const auto& clip : model.mesh.morph_animations) {
             if (clip.keys.empty() || !same_name(clip.name, animation)) continue;
             const bool loop = same_name(animation, rotor.loop);
@@ -1682,11 +1691,7 @@ void MapStream::pose_object(drivers::Renderer& renderer, Scene& scene, std::uint
     };
     if (const auto* placed = placed_object(id)) {
         for (const auto& part : placed->parts) {
-            if (!part.morph_assets) continue;
-            // A helicopter's rotor can be a named attachment. Leave doors
-            // and other independent attachments on their own timelines.
-            if (render::follows_object_animation(part.model->mesh, !part.attachment.empty(), rotor))
-                pose(part.id, *part.model);
+            if (part.morph_assets) pose(part.id, part, part.child_on);
         }
     } else if (const auto it = stationary_.find(id);
                it != stationary_.end() && it->second.first && it->second.prototype) {
@@ -1694,8 +1699,9 @@ void MapStream::pose_object(drivers::Renderer& renderer, Scene& scene, std::uint
         const auto& parts = fixed.prototype->parts;
         for (std::size_t i = 0; i < parts.size(); ++i) {
             const auto& part = parts[i];
-            if (part.model && render::follows_object_animation(part.model->mesh, !part.attachment.empty(), rotor))
-                pose(*fixed.first + static_cast<render::InstanceSet::Id>(i), *part.model);
+            if (part.model)
+                pose(*fixed.first + static_cast<render::InstanceSet::Id>(i), part,
+                     i >= fixed.parent_off.size() || !fixed.parent_off[i]);
         }
     }
 }

@@ -37,6 +37,7 @@
 #include <vector>
 
 namespace oe::sim {
+struct ChildStates;
 struct ChildTransform;
 }
 
@@ -334,9 +335,8 @@ class MapStream {
     }
     // World sphere round everything drawn of a placed object, moving or not; nothing if unknown.
     std::optional<Vec4> object_sphere(const Scene& scene, std::uint32_t id) const;
-    // A script animating an originally stationary object (doors, barriers).
-    void pose_object(drivers::Renderer& renderer, Scene& scene, std::uint32_t id,
-                     const std::string& animation, double elapsed);
+    // A script animating an object and its enabled children.
+    void pose_object(drivers::Renderer& renderer, Scene& scene, const sim::ChildStates& states, double elapsed);
     void pose_door(Scene& scene, std::uint32_t id, const std::string& channel, float phase);
     // Change the visibility of the attached meshes in place, including the picking mask.
     void switch_scenery_children(Scene& scene, std::uint32_t id, std::span<const std::int32_t> on,

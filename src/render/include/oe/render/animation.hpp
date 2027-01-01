@@ -93,9 +93,10 @@ void skin(const model::Mesh& mesh, std::span<const Mat4> bone_world, std::vector
 // Length of a morph animation in milliseconds (sum of its key durations).
 double morph_duration_ms(const model::MorphAnimation& animation);
 
-// Named attachments own their animation unless they supply the flight cycle.
+// Switchable children (child ID >= 0) follow their parent even when named.
+// Other named attachments have independent timelines except for flight rotors.
 bool follows_object_animation(const model::Mesh& mesh, bool named_attachment,
-                              const model::RotorAnimations& rotor = {});
+                              const model::RotorAnimations& rotor = {}, std::int64_t child = -1);
 
 // Scene instances share a bounded set of mesh poses for each clip. A looping
 // clip includes the final transition to the first key. A one-shot holds the last.

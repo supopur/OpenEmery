@@ -24,6 +24,15 @@ TEST_CASE("object animation follows named rotors but leaves doors independent") 
     CHECK_FALSE(follows_object_animation(mesh, true));
 }
 
+TEST_CASE("a named roll-off container follows the truck's animation") {
+    model::Mesh mesh;
+    auto& clip = mesh.morph_animations.emplace_back();
+    clip.name = "wlf_ab";
+    clip.keys.emplace_back();
+    CHECK(follows_object_animation(mesh, true, {}, 73346));
+    CHECK_FALSE(follows_object_animation(mesh, true, {}, -1));
+}
+
 namespace {
 
 bool near(Vec3 a, Vec3 b, float eps = 1e-4f) {

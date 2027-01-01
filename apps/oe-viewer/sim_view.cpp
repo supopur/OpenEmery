@@ -1349,7 +1349,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         if (states.started >= 0 && seen) {
             double elapsed = states.offset;
             if (states.playing) elapsed += std::max(0.0, light_time_ - states.started);
-            stream.pose_object(renderer, scene, states.id.value, states.animation, elapsed);
+            stream.pose_object(renderer, scene, states, elapsed);
         }
         for (const auto& door : states.doors) {
             if (!seen)

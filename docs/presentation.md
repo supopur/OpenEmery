@@ -228,6 +228,15 @@ Morph clips of objects are sampled finely enough not to jerk (`render::morph_pos
 clip in steps of at most 8 ms (30 to 4000 steps), a looping one in steps of about 16 ms (60 to 600).
 Positions and normals are both blended between the two nearest keys.
 
+An object's script animation also drives matching clips on its enabled children,
+including named ones. Named doors and other independent attachments keep their own
+timelines. AUBMP's roll-off trucks illustrate why this distinction matters. The
+sliding frame and the selected container both carry `wlf_ab` and `wlf_auf` clips.
+After ten seconds of unloading the script hides the container child and creates
+a separate vehicle 379.26 units behind the truck. On pickup it enables the child
+again in the lowered pose. The viewer uses the current snapshot's child switches
+so it skips the other container models and poses a newly enabled one immediately.
+
 ### Turntable ladder
 
 The viewer moves the attached parts `base`, `l1` to `l4`, `basket` and `cannon` from the replicated
