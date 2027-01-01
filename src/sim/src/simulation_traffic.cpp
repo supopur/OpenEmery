@@ -1,4 +1,5 @@
 #include "oe/sim/simulation.hpp"
+#include "bird_flight.hpp"
 #include "simulation_names.hpp"
 #include "simulation_placement.hpp"
 #include "oe/sim/vec.hpp"
@@ -164,6 +165,8 @@ void Simulation::run_spawners() {
         fire_.add_object(world_, id);
         if (!sp.vehicles) {
             add_person(id, spec.prototype, nullptr, false);
+            // The first snapshot precedes the first movement tick.
+            if (detail::flying_bird(persons_.find(id))) place(m, detail::flight_point(*this, at));
         }
         events_.push_back(event::Spawned{id});
         sp.timer = sp.interval / busy;

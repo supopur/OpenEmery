@@ -1,4 +1,5 @@
 #include "oe/sim/simulation.hpp"
+#include "bird_flight.hpp"
 #include "simulation_timing.hpp"
 #include "movement_rules.hpp"
 #include "oe/sim/pull.hpp"
@@ -403,11 +404,13 @@ bool Simulation::walk(Mover& m, float factor) {
         m.speed = 0;
         return true;
     }
-    if (!freeplay_.trains.empty() && waits_at_crossing(m)) {
+    const bool flight = !m.actions.empty() && m.actions.front().type == Action::Type::FollowPath &&
+                        detail::flying_bird(persons_.find(m.id));
+    if (!flight && !freeplay_.trains.empty() && waits_at_crossing(m)) {
         m.speed = 0;
         return false;
     }
-    if (!crossings_.empty() && waits_at_kerb(m, world_.position(m.slot))) {
+    if (!flight && !crossings_.empty() && waits_at_kerb(m, world_.position(m.slot))) {
         m.speed = 0;
         return false;
     }
@@ -425,7 +428,7 @@ bool Simulation::walk(Mover& m, float factor) {
     float step = m.speed * dt;
     const Vec3 began = pos;
     const auto original_next = m.next;
-    if (const auto aim = walk_aim(m, pos)) {
+    if (const auto aim = flight ? std::nullopt : walk_aim(m, pos)) {
         // Round a vehicle: towards its corner, the route point waits.
         const float d = distance_xy(pos, *aim);
         if (d > 0.01f) {
@@ -457,8 +460,8 @@ bool Simulation::walk(Mover& m, float factor) {
         pos.y = target.y;
         ++m.next;
     }
-    const Vec3 intended = past_people(m, began, pos);
-    pos = outside_vehicles(m, began, intended);
+    const Vec3 intended = flight ? pos : past_people(m, began, pos);
+    if (!flight) pos = outside_vehicles(m, began, intended);
     // Count actual time, including NPC ticks between searches and pushback when
     // no usable corner exists.
     if (m.avoiding || distance_sq_xy(pos, intended) > 0.0001f) {
@@ -467,7 +470,7 @@ bool Simulation::walk(Mover& m, float factor) {
     } else {
         m.avoid_time = std::max(0.f, m.avoid_time - 0.5f * dt);
     }
-    if (!freeplay_.trains.empty() && grid_.rail_gate_blocks(p.mover_class, pos) &&
+    if (!flight && !freeplay_.trains.empty() && grid_.rail_gate_blocks(p.mover_class, pos) &&
         !grid_.rail_gate_blocks(p.mover_class, began) && waits_at_crossing(m, pos)) {
         m.next = original_next;
         m.speed = 0;
@@ -487,7 +490,8 @@ bool Simulation::walk(Mover& m, float factor) {
         const float len = distance_xy(a, b);
         pos.z = len > 0 ? a.z + (b.z - a.z) * std::clamp(distance_xy(a, pos) / len, 0.0f, 1.0f) : b.z;
     }
-    place(m, pos);
+    // A ridge can rise above the line between two distant path points.
+    place(m, flight ? detail::flight_point(*this, pos) : pos);
     world_.set_rotation(m.slot, rotation_z(m.heading));
     world_.set_flags(m.slot, world_.flags(m.slot) | kUpright);
     if (m.next >= r.size()) {

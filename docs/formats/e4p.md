@@ -343,8 +343,11 @@ has them). Read by `codec::legacy::unit_prototype()` into `model::PersonPrototyp
 - `Role` on `<Prototype>`: the legacy `PersonRole` (1 civilian, 2 squad, 3 gangster,
   4 drowning, 5 animal) (**confirmed** on the base squad, civilians and animals).
 - `SquadType`: 1 fire, 2 police, 3 ambulance, 4 technical (**likely**: matches the
-  folders of the base squad prototypes). `Gender` (0 male, 1 female, 2 child, 3 animal per the SDK) and
-  `AnimalRole` (13 on the rescue dog, **unknown** otherwise).
+  folders of the base squad prototypes). `Gender` is 0 male, 1 female, 2 child or 3 animal per the SDK.
+- `AnimalRole` gives the default animal behaviour. The SDK names 7 crow,
+  8 dove and 9 seagull. These correspond to the base game's airborne `bird02`,
+  `bird03` and `bird01` respectively. The ground pigeon `dove02` has 11 and the
+  rescue dog has 13. A [placed animal](e4m.md) can override it.
 - **Confirmed** for skeletal people. The original game applies a uniform scale of 0.7 to the
   skeleton when `Gender = 2`. Values 0, 1 and 3 leave the scale unchanged. This also applies
   to squad members. AUBMP uses 2 on 57 of its 58 squad prototypes, including the adult

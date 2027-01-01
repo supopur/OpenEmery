@@ -2694,6 +2694,22 @@ false for backward (**likely**, from patrol and redirection scripts). A native
 `FollowPath` without a direction uses the map mode. The last optional flag of
 the `Path*` overload is still **unknown**.
 
+### Flying animals on paths
+
+The base game's crow, dove and seagull behaviours (7–9 on the animal role)
+follow map paths directly over obstacles, crossings and traffic. Ground pigeons
+(11) still walk. The prototype supplies the behaviour unless the map or script
+overrides it. The path itself stays unchanged for other actors and queries.
+
+**Height assumption.** In missions 1, 11 and 15, birds start 800 units above
+terrain, even where the path rises higher. Some missions have points below
+terrain. OpenEmery uses 800 as minimum clearance at spawn, at waypoints and
+over ridges between them. It keeps higher absolute path heights. The exact
+original flight curve is unknown. AUBMP's balloon uses the seagull behaviour
+on a path close to the ground. Its basket is already about 240 units above
+the model origin, which is independent of flight height. Set `OE_GAME_DIR`
+and `OE_AUBMP_DIR` to test the full route with the mod's original terrain.
+
 ### Traffic
 
 NPC traffic comes from the map's spawn points (`SimSetup::traffic`; the viewer's

@@ -1,4 +1,5 @@
 #include "oe/sim/simulation.hpp"
+#include "bird_flight.hpp"
 #include "simulation_timing.hpp"
 #include "movement_rules.hpp"
 #include "oe/sim/vec.hpp"
@@ -751,12 +752,20 @@ void Simulation::plan_path(Mover& m, const MapPath& path) {
         }
     }
     const auto* person = m.vehicle_like() ? nullptr : persons_.find(m.id);
+    const bool flight = detail::flying_bird(person) && !m.actions.empty() &&
+                        m.actions.front().type == Action::Type::FollowPath;
+    if (flight) m.route.front().position = detail::flight_point(*this, pos);
     const bool escape = (person && (person->role == PersonRole::Gangster || person->fleeing)) ||
                         (!m.actions.empty() && m.actions.front().type == Action::Type::Flee);
     unsigned missed = 0;
     for (std::size_t k = first; k < count; ++k) {
         const auto offset = loop ? k + 1 : k;
         Vec3 to = point((nearest + (forward ? offset : n - offset)) % n);
+        if (flight) {
+            // Fly over obstacles on the original line, independent of walkability.
+            m.route.push_back({detail::flight_point(*this, to), 0, false});
+            continue;
+        }
         const Vec3 from = m.route.back().position;
         // Escape paths can end far beyond the playable area. Route to the exit
         // on its boundary rather than drawing a straight line through the last block.

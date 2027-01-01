@@ -53,6 +53,76 @@ TEST_CASE("simulation: vehicles keep moving through gentle map path bends and pa
     CHECK(slowest > 300);
 }
 
+TEST_CASE("simulation: bird paths keep altitude across rising ground and preserve higher waypoints") {
+    auto map = test::flat_map();
+    model::MapEntity path;
+    path.kind = model::MapEntityKind::Path;
+    path.name = "crossing";
+    path.points = {{-600, 0, 0}, {600, 0, 0}, {1200, 0, 1520}};
+    map.entities.push_back(path);
+    for (unsigned y = 0; y < map.terrain.height; ++y)
+        map.terrain.heights[y * map.terrain.width + 32] = 300;
+    auto bird = placed(model::MapObjectKind::Person, 1, {-600, 0, 800});
+    bird.path = path.name;
+    bird.prototype = "actor";
+    map.objects.push_back(bird);
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, 2, {0, 0, 300}));
+    SimSetup setup;
+    auto& animal = setup.units["actor"].person.emplace();
+    animal.role = static_cast<int>(PersonRole::Animal);
+    SUBCASE("crow") { animal.animal_role = 7; }
+    SUBCASE("dove") { animal.animal_role = 8; }
+    SUBCASE("seagull") { animal.animal_role = 9; }
+    Simulation sim(map, setup);
+    const ObjectId id{1};
+    float lowest = 1e6f, sideways = 0;
+    for (int i = 0; i < 1000 && !sim.world().mover(id)->actions.empty(); ++i) {
+        sim.tick();
+        const auto p = position_of(sim, id);
+        lowest = std::min(lowest, p.z - sim.terrain_height(p.x, p.y));
+        sideways = std::max(sideways, std::abs(p.y));
+    }
+    CHECK(lowest >= 799.99f);
+    CHECK(sideways == 0);
+    CHECK(position_of(sim, id) == path.points.back());
+}
+
+TEST_CASE("simulation: only flying animals gain clearance on a shared traffic path") {
+    auto map = test::flat_map();
+    model::MapEntity path;
+    path.kind = model::MapEntityKind::Path;
+    path.name = "route";
+    path.points = {{-400, 0, 0}, {400, 0, 0}};
+    map.entities.push_back(path);
+    model::MapEntity spawn;
+    spawn.kind = model::MapEntityKind::SpawnPoint;
+    spawn.reference = path.name;
+    spawn.spawns = {{"actor", 1}};
+    map.entities.push_back(spawn);
+    SimSetup setup;
+    setup.traffic = true;
+    auto& animal = setup.units["actor"].person.emplace();
+    animal.role = static_cast<int>(PersonRole::Animal);
+    float expected = 0;
+    SUBCASE("seagull") {
+        animal.animal_role = 9;
+        expected = 800;
+    }
+    SUBCASE("ground pigeon") { animal.animal_role = 11; }
+    SUBCASE("person with an unrelated behaviour") {
+        animal.role = static_cast<int>(PersonRole::Civilian);
+        animal.animal_role = 9;
+    }
+    Simulation sim(map, setup);
+    const auto id = sim.world().next_id();
+    for (int tick = 0; tick < 40 && !sim.world().exists(id); ++tick) sim.tick();
+    REQUIRE(sim.world().exists(id));
+    CHECK(position_of(sim, id).z == expected);
+    for (int tick = 0; tick < 20; ++tick) sim.tick();
+    CHECK(position_of(sim, id).x > -400);
+    CHECK(position_of(sim, id).z == expected);
+}
+
 TEST_CASE("simulation: placed objects follow their map path") {
     auto map = test::flat_map();
     model::MapEntity loop;

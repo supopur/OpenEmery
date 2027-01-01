@@ -1,4 +1,5 @@
 #include "oe/sim/simulation.hpp"
+#include "bird_flight.hpp"
 #include "simulation_names.hpp"
 #include "simulation_timing.hpp"
 #include "walk_batch.hpp"
@@ -110,6 +111,8 @@ void Simulation::refresh_walk_mesh() {
              m.actions.front().type != Action::Type::FollowPath && m.actions.front().type != Action::Type::Flee)) {
             continue;
         }
+        if (m.actions.front().type == Action::Type::FollowPath && detail::flying_bird(persons_.find(m.id)))
+            continue;
         auto from = world_.position(m.slot);
         for (auto i = m.next; i < m.route.size(); ++i) {
             const auto to = m.route[i].position;

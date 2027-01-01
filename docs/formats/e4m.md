@@ -158,7 +158,12 @@ Subtype suffixes immediately follow `sub_ver`:
     two in 13 and four in 14) are injured with drowning reason 4 (**confirmed**).
     All six in missions 13 and 14 have assigned drowning paths. Reason 4 alone
     also occurs on people in mode 1 in missions 8 and 20. OpenEmery keeps the
-    prototype role for modes other than 3 and 4.
+    prototype role for modes other than 3, 4 and 5.
+  - **Likely** mode 5 gives an animal's behaviour in the little-endian word at
+    offset 1 of the five-byte `person_b`. The base maps place `bird01` with 9,
+    `bird02` with 7 and `bird03` with either 8 or 7. A placement can thus differ
+    from its prototype. OpenEmery accepts 0–13 and keeps the prototype default
+    for an invalid value or block.
   - **Likely** the placed person role. Across 25 base, three old KH and four BFERF
     maps, all 58 people with mode 2 have `u_placed = 10`. The little-endian word at
     offset 1 in the five-byte `person_b` block matches squad behaviour values

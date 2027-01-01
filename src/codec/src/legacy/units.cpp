@@ -215,7 +215,17 @@ std::optional<model::PersonTraits> person_traits(const model::MapObject& object)
     if (object.extra.get_int("b_no_hall") == 0) {
         t.message_group = object.extra.get_string("waiting_point").value_or("");
     }
-    if (mode == 4) {
+    if (mode == 5) {
+        // A placed animal can use another behaviour than its prototype.
+        const auto block = hex_bytes(object.extra.get_string("person_b").value_or(""));
+        if (block && block->size() == 5) {
+            const auto behaviour = u32_at(*block, 1);
+            if (behaviour <= 13) {
+                t.role = 5;
+                t.behaviour = static_cast<std::int8_t>(behaviour);
+            }
+        }
+    } else if (mode == 4) {
         t.role = 4; // Drowning. Injury reason alone also occurs on dry, staged civilians.
     } else if (mode == 3) {
         const auto block = hex_bytes(object.extra.get_string("person_b").value_or(""));

@@ -49,6 +49,8 @@ void PersonSystem::change_prototype(ObjectId id, const model::PersonPrototype& p
     p->squad_type = prototype.squad_type;
     if (p->role == PersonRole::Squad) {
         p->behaviour = std::max(0, p->squad_type);
+    } else if (p->role == PersonRole::Animal) {
+        p->behaviour = prototype.animal_role;
     }
     p->vest = 0;
     p->vest_from_resistance = false;
@@ -88,6 +90,8 @@ void PersonSystem::add(ObjectId id, const model::PersonPrototype* prototype, con
     }
     if (p.role == PersonRole::Squad) {
         p.behaviour = std::max(0, p.squad_type);
+    } else if (p.role == PersonRole::Animal && prototype) {
+        p.behaviour = prototype->animal_role;
     }
     if (traits) {
         if (traits->role > 0 && traits->role < kPersonRoleCount) {

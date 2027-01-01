@@ -110,6 +110,51 @@ void drive_everyone(const Loaded& l, std::size_t min_streets) {
 
 } // namespace
 
+TEST_CASE("AUBMP: balloon flies above terrain along its freeplay path" *
+          doctest::skip(!std::getenv("OE_GAME_DIR") || !std::getenv("OE_AUBMP_DIR"))) {
+    auto vfs = mount(std::getenv("OE_AUBMP_DIR"));
+    REQUIRE(vfs);
+    auto loaded = load(*vfs, "Maps/freeplay.e4m");
+    REQUIRE(loaded);
+    // Keep the real terrain, path and spawn point without starting the rest of the city.
+    const auto& entities = loaded->map.entities;
+    const auto spawn = std::ranges::find_if(entities, [](const auto& e) {
+        return e.kind == model::MapEntityKind::SpawnPoint && e.name == "Ballon";
+    });
+    REQUIRE(spawn != entities.end());
+    const auto path = std::ranges::find_if(entities, [&](const auto& e) {
+        return e.kind == model::MapEntityKind::Path && e.name == spawn->reference;
+    });
+    REQUIRE(path != entities.end());
+    model::Map map;
+    map.terrain = std::move(loaded->map.terrain);
+    map.entities = {*spawn, *path};
+    SimSetup setup;
+    setup.traffic = true;
+    setup.units = codec::legacy::unit_prototypes([&](const std::string& name) -> std::optional<Bytes> {
+        auto bytes = vfs->read(name);
+        if (!bytes) return std::nullopt;
+        return std::move(*bytes);
+    }, map);
+    Simulation sim(map, setup);
+    const auto id = sim.world().next_id();
+    for (int tick = 0; tick < 240 && !sim.world().exists(id); ++tick) sim.tick();
+    REQUIRE(sim.world().exists(id));
+    REQUIRE(sim.persons().find(id));
+    CHECK(sim.persons().find(id)->behaviour == 9);
+    float lowest = 1e6f;
+    float last_y = 0;
+    for (int tick = 0; tick < 15000 && sim.world().exists(id); ++tick) {
+        const auto p = sim.world().position(sim.world().slot(id));
+        lowest = std::min(lowest, p.z - sim.terrain_height(p.x, p.y));
+        last_y = p.y;
+        sim.tick();
+    }
+    CHECK(lowest >= 799.99f);
+    CHECK(last_y > 15000);
+    CHECK_FALSE(sim.world().exists(id));
+}
+
 TEST_CASE("AUBMP: vehicles on the harbour approach stay level with the yard" *
           doctest::skip(!std::getenv("OE_GAME_DIR") || !std::getenv("OE_AUBMP_DIR"))) {
     auto vfs = mount(std::getenv("OE_AUBMP_DIR"));
