@@ -51,6 +51,8 @@ void fill(const ModFolders& f) {
     // A base file names a texture the mod replaces.
     ModFolders::put(f.base, "Specs/things.xml", "<a tex=\"mod:Textures/Shadowed/base.dds\"/>");
     ModFolders::put(f.mod, "Textures/Shadowed/base.dds", "x");
+    ModFolders::put(f.mod, "Textures/Shadowed/base_refmask.png", "x");
+    ModFolders::put(f.mod, "Textures/Shadowed/unused_refmask.png", "x");
     ModFolders::put(f.mod, "Scripts/Game/Command/a.script",
                     "object A : CommandScript {\n"
                     "    // \"Sounds/commented.wav\"\n"
@@ -83,11 +85,12 @@ TEST_CASE("mod usage scan keeps what is referred to and drops the rest") {
     for (const char* kept : {"Textures/Shadowed/base.dds", "Sounds/direct.wav", "Sounds/Folder/one.wav",
                              "Sounds/Folder/two.wav", "Sounds/fire_1.wav", "Sounds/fire_2.wav", "Sounds/part_b.wav",
                              "Sounds/from_xml.wav", "Sounds/from_toml.wav", "Sounds/kept_by_list.wav",
-                             "Prototypes/p.oeproto.toml", "Sounds/transitive.wav"}) {
+                             "Prototypes/p.oeproto.toml", "Sounds/transitive.wav", "Textures/Shadowed/base_refmask.png"}) {
         CAPTURE(kept);
         CHECK_FALSE(dropped(report, kept));
     }
-    for (const char* gone : {"Sounds/commented.wav", "Sounds/in_comment.wav", "Sounds/unused.wav", "Sounds/old.bak"}) {
+    for (const char* gone : {"Sounds/commented.wav", "Sounds/in_comment.wav", "Sounds/unused.wav",
+                             "Sounds/old.bak", "Textures/Shadowed/unused_refmask.png"}) {
         CAPTURE(gone);
         CHECK(dropped(report, gone));
     }

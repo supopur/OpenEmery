@@ -38,13 +38,14 @@ std::uint64_t texture_bytes_from(const model::Texture& texture, std::uint32_t fi
 // The levels from `first` on as a texture of their own, sharing the pixels.
 model::Texture texture_from_level(const std::shared_ptr<const model::Texture>& texture, std::uint32_t first);
 
-// An RGBA8 picture with all its mip levels. Colours are averaged in linear light (the picture is
-// sRGB), alpha as it is. An invalid picture gives an empty texture.
-model::Texture with_mips(const model::Image& image);
+// An RGBA8 picture with all its mip levels. Colours are averaged in linear light, alpha as it is.
+// Pass false for linear data such as a mask. An invalid picture gives an empty texture.
+model::Texture with_mips(const model::Image& image, bool color = true);
 
-// First index of each glass triangle, in mesh order. Ignore isolated samples on cutout edges.
+// First index of each glass triangle, in mesh order. Ignore isolated samples on cutout edges
+// unless the author explicitly reserved alpha for opacity with a separate reflection mask.
 std::vector<std::uint32_t> translucent_triangles(const RenderMesh& mesh, const Submesh& submesh,
-                                                 const model::Texture& texture);
+                                                 const model::Texture& texture, bool explicit_opacity = false);
 
 // Can an alpha test at one half discard anything of this texture: is a texel of any level below it?
 // Much legacy data marks solid surfaces as alpha-tested; without holes they are drawn as opaque.

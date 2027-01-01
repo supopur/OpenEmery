@@ -140,6 +140,8 @@ TEST_CASE("model prepare: mixed surfaces preserve material slots, triangle order
         bool cut_out(std::size_t i) const override { return i == 0 || (i == 1 && holes); }
         bool invisible(std::size_t i) const override { return i != 1; }
         bool shine_mask(std::size_t) const override { return true; }
+        bool separate = false;
+        bool reflection_mask(std::size_t i) const override { return separate && (i == 1 || i == 3); }
         const model::Texture* pixels(std::size_t) const override { return &image; }
     } atlas;
     model::Mesh source;
@@ -191,5 +193,25 @@ TEST_CASE("model prepare: mixed surfaces preserve material slots, triangle order
     for (const auto& m : reflective.materials) {
         CHECK(m.alpha == render::AlphaMode::Opaque);
         CHECK(m.reflective);
+    }
+    // Standalone masks leave alpha available for cutouts and for both inferred and explicit glass.
+    atlas.separate = true;
+    // A small window on a large vehicle may be just two triangles, even on an older export.
+    source.materials[1].extra.set("infer_opacity", 0);
+    for (std::uint32_t i = 7; i <= 24; ++i) source.vertices[i].uv.x = 0.25f;
+    for (const bool legacy : {false, true}) {
+        auto masked = render::build_render_mesh(source);
+        REQUIRE(render::apply_material_rules(source, masked, legacy, atlas) == slots);
+        REQUIRE(masked.materials.size() == 5);
+        REQUIRE(masked.submeshes.size() == 5);
+        CHECK(masked.submeshes[2].index_count == 6);
+        CHECK(masked.materials[0].reflective == legacy);
+        CHECK(masked.materials[0].alpha == (legacy ? render::AlphaMode::Opaque : render::AlphaMode::Test));
+        CHECK(masked.materials[1].reflective);
+        CHECK(masked.materials[1].alpha == render::AlphaMode::Test);
+        for (const auto index : {3u, 4u}) {
+            CHECK(masked.materials[index].alpha == render::AlphaMode::Blend);
+            CHECK(masked.materials[index].reflective);
+        }
     }
 }

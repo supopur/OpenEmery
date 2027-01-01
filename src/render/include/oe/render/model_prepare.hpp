@@ -23,6 +23,10 @@ namespace oe::render {
 // those with the other image extensions. Empty for no reference ("" or "0").
 std::vector<std::string> model_texture_candidates(const std::string& model_path, const std::string& reference);
 
+// Beside the resolved texture, independent of its own extension. Shared with the mod exporter.
+inline constexpr const char* kReflectionMaskExtensions[] = {
+    ".png", ".dds", ".tga", ".jpg", ".jpeg", ".bmp", ".gif", ".psd", ".hdr", ".pic", ".pgm", ".ppm", ".pnm"};
+
 // What the rules need to know about each material's texture. Asked only when needed.
 class MaterialTextures {
   public:
@@ -33,11 +37,12 @@ class MaterialTextures {
     virtual bool cut_out(std::size_t material) const = 0;
     virtual bool invisible(std::size_t material) const = 0;
     virtual bool shine_mask(std::size_t material) const = 0; // carries_shine_mask
+    virtual bool reflection_mask(std::size_t) const { return false; } // separate mask, alpha stays opacity
     virtual const model::Texture* pixels(std::size_t material) const = 0; // for glass inference
 };
 
 // Sets alpha, matte, reflective and glass of `mesh.materials` (from build_render_mesh of `source`).
-// `reflective`: the prototype has AlphaReflection, so the texture's alpha is a shine mask.
+// `reflective`: AlphaReflection uses texture alpha for shine unless a separate mask supplies it.
 // Mixed surfaces gain a glass submesh. Returns the source slots of the appended materials, in order.
 std::vector<std::uint32_t> apply_material_rules(const model::Mesh& source, RenderMesh& mesh, bool reflective,
                                                 const MaterialTextures& textures);

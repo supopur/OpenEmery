@@ -250,10 +250,13 @@ std::vector<std::uint32_t> apply_material_rules(const model::Mesh& source, Rende
                                    [](const Vertex& v) { return (v.color >> 24) != 255; });
     for (std::size_t i = 0; i < source.materials.size() && i < mesh.materials.size(); ++i) {
         const auto& src = source.materials[i];
+        const bool mask = textures.reflection_mask(i);
+        const bool alpha_shine = reflective && !mask;
+        mesh.materials[i].reflective = mask || (alpha_shine && textures.usable(i) && textures.shine_mask(i));
         // Plain glTF materials still carry the author's alpha mode. Use the same depth and
         // blending as a PBR surface, even when the only map is the base colour.
         const auto alpha = src.extra.get_string("alpha_mode");
-        if (alpha == "BLEND" && !reflective && source.skin.empty()) {
+        if (alpha == "BLEND" && !alpha_shine && source.skin.empty()) {
             mesh.materials[i].alpha = AlphaMode::Blend;
             mesh.materials[i].shading = Shading::Glass;
             continue;
@@ -262,27 +265,31 @@ std::vector<std::uint32_t> apply_material_rules(const model::Mesh& source, Rende
         const auto mode = src.extra.get_int("srf7");
         const bool tested = mode == 2 || alpha == "MASK";
         // Mods also attach invisible helpers with an opaque surface and a blank texture.
-        const bool blank = !reflective && mode == 0 && textures.usable(i) && textures.invisible(i);
+        const bool blank = !alpha_shine && mode == 0 && textures.usable(i) && textures.invisible(i);
         // Most of the data's alpha-tested surfaces have solid textures. Testing them would cost the
         // depth pre-pass and early depth rejection, so only the ones with holes are tested.
-        const bool holes = tested && (faded || !textures.usable(i) || textures.cut_out(i));
-        mesh.materials[i].alpha = !reflective && (holes || blank) ? AlphaMode::Test : AlphaMode::Opaque;
-        mesh.materials[i].matte = !reflective && tested && !holes;
-        mesh.materials[i].reflective = reflective && textures.usable(i) && textures.shine_mask(i);
+        const bool holes = (tested || (mask && mode == 0)) &&
+                           (faded || !textures.usable(i) || textures.cut_out(i));
+        mesh.materials[i].alpha = !alpha_shine && (holes || blank) ? AlphaMode::Test : AlphaMode::Opaque;
+        mesh.materials[i].matte = !alpha_shine && tested && !holes;
     }
-    if (reflective || !source.skin.empty()) {
+    if (!source.skin.empty()) {
         return {};
     }
     std::vector<std::uint32_t> slots;
     for (std::size_t s = 0; s < mesh.submeshes.size(); ++s) {
         auto& sm = mesh.submeshes[s];
         const auto i = sm.material;
-        if (i >= source.materials.size() || !source.materials[i].extra.get_int("infer_opacity").value_or(0)) {
+        if (i >= source.materials.size()) continue;
+        const bool mask = textures.reflection_mask(i);
+        const auto& extra = source.materials[i].extra;
+        if ((reflective && !mask) ||
+            !(extra.get_int("infer_opacity").value_or(0) || (mask && extra.get_int("srf7")))) {
             continue;
         }
         const model::Texture* texture = textures.pixels(i);
         if (!texture) continue;
-        const auto glass = translucent_triangles(mesh, sm, *texture);
+        const auto glass = translucent_triangles(mesh, sm, *texture, mask);
         if (glass.empty()) continue;
         Material cover = mesh.materials[i];
         cover.alpha = AlphaMode::Blend;

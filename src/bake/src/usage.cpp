@@ -11,6 +11,7 @@
 #include "oe/codec/native/material.hpp"
 #include "oe/codec/native/prototype.hpp"
 #include "oe/core/text.hpp"
+#include "oe/render/model_prepare.hpp"
 #include "oe/vfs/path.hpp"
 #include "oe/vfs/vfs.hpp"
 
@@ -622,6 +623,16 @@ class Scan {
         const std::string& key = node.key;
         const std::string stem(stem_of(key));
         const auto ext = extension_of(key);
+        const auto& images = render::kReflectionMaskExtensions;
+        if (!stem.ends_with("_refmask") &&
+            std::find(std::begin(images), std::end(images), ext) != std::end(images)) {
+            for (const auto* suffix : images) {
+                if (direct(stem + "_refmask" + suffix, how, why, false) && node.file) {
+                    // The loader looks for glass in the albedo. Keep its original alpha values.
+                    node.file->opacity_inferred = true;
+                }
+            }
+        }
         direct(key + ".surface.png", how, why, false);
         direct(key + ".response.png", how, why, false);
         direct(key + ".oelod", how, why, false); // the stored levels of detail of a baked model

@@ -114,7 +114,8 @@ script computes entirely at run time.
   `Prototypes/Objects/Equipment`.
 - Files the engine names in its code (`kEngineNames` in `src/bake/src/usage.cpp`; keep that list in
   step when the engine gets a new fixed name) and in its built-in compat rules.
-- Files beside a used file: `.surface.png`, `.response.png`, `.materials/`, `.materials.toml`, `.oelod`,
+- Files beside a used file: `<texture stem>_refmask.*` ([reflective paint](materials.md#reflective-paint-on-models)),
+  `.surface.png`, `.response.png`, `.materials/`, `.materials.toml`, `.oelod`,
   `.vmo`, `.import.toml`, `.oelights.toml`, `.oemarkers.toml`, `.floor/`, `.baked/` of a material,
   `<prototype>injured.e4p`.
 - Strings in scripts (comments do not count), XML and TOML count with or without extension, in any

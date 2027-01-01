@@ -162,6 +162,14 @@ TEST_CASE("texture pixels: the large levels are dropped and read again, the smal
     Folder temp;
     write(temp.path / "Textures/big.png", picture(512));
     write(temp.path / "Textures/little.png", picture(64));
+    const auto png = codec::image::write_png({2, 1, {0, 0, 0, 255, 255, 255, 255, 0}});
+    REQUIRE(png);
+    write(temp.path / "Textures/big_REFMASK.PNG", *png);
+    write(temp.path / "Textures/little_refmask.dds", Bytes{0});
+    const auto dds = codec::image::write_dds_bc({model::PixelFormat::Bc1, 4, 4, Bytes(8)});
+    REQUIRE(dds);
+    write(temp.path / "Textures/paint.dds", *dds);
+    write(temp.path / "Textures/paint_refmask.png", *png);
     vfs::Vfs files;
     auto mount = vfs::DirectoryMount::open(temp.path);
     REQUIRE(mount);
@@ -172,6 +180,17 @@ TEST_CASE("texture pixels: the large levels are dropped and read again, the smal
         assets::AssetLoader loader(files, 2);
         big = loader.texture("Textures/big.png");
         const auto little = loader.texture("Textures/little.png");
+        CHECK_FALSE(little->reflection_mask);
+        REQUIRE(big->reflection_mask);
+        CHECK(big->reflection_mask == loader.texture("Textures/big_refmask.png"));
+        CHECK_FALSE(big->reflection_mask->reflection_mask);
+        const auto paint = loader.texture("Textures/paint.dds");
+        REQUIRE(paint->reflection_mask);
+        const auto mask = paint->reflection_mask->texture();
+        REQUIRE(mask);
+        CHECK(mask->width == 2);
+        REQUIRE(mask->data.size() == 12);
+        CHECK(mask->data[8] == 128); // the black and white texels average to half strength
         REQUIRE(big->pixels);
         REQUIRE(little->pixels);
         CHECK_FALSE(little->pixels->droppable());

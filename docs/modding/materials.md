@@ -91,6 +91,34 @@ oe-tool material-ball <mod dir> <material> out.png 256   # the ball, as a pictur
 [Packing the mod](packaging.md#materials) makes the textures once and leaves your source pictures
 out. The file format, for editing by hand, is [native-material.md](../formats/native-material.md).
 
+# Reflective paint on models
+
+Put a grayscale image next to the model's color texture. Replace the extension with
+`_refmask` and the mask's own image extension. For example, either `patrol.dds` or
+`patrol.png` can use `patrol_refmask.png`. No prototype flag is required.
+
+Paint reflective stripes white and everything else black. Gray gives partial return
+and lets you smooth the edges.
+The renderer reads the red channel as linear data and ignores the mask's alpha.
+Use the same UV layout as the color texture. The sizes can differ, so a 1024 × 1024
+mask can cover a 4096 × 4096 vehicle texture.
+
+The stripes return incident lamp light toward the source. Look along a headlight
+beam at night to see the strongest effect. Looking across it from above gives a much
+weaker return. The mask adds no daylight highlight, sky reflection or glow in darkness.
+The color texture's alpha remains available for cutouts and glass, even on a
+prototype with `AlphaReflection`. On legacy meshes, the loader checks for cutouts and
+uses the alpha at triangle centers to identify translucent panes, even small ones.
+Keep opaque regions at alpha 255 and holes at 0. Alpha 16–239 at a triangle's
+center selects blending for the entire triangle. Other textures on
+the same vehicle keep their usual behavior.
+
+Names are matched without regard to case. The highest mounted layer with a mask wins.
+Keep one mask per texture stem. Within a layer the loader tries PNG, DDS, TGA, JPG,
+JPEG, BMP, GIF, PSD, HDR, PIC, PGM, PPM and PNM in that order. Missing or unreadable
+masks leave the original alpha rules in place. Editor materials and the surface or
+response maps below take precedence over the mask's shine.
+
 # Material maps (the older way)
 
 This still works.
@@ -180,11 +208,11 @@ interpretation. [Compile your shaders](graphics.md) to update all affected
 stages. You can also replace the complete stage. `map_flags.xy` indicates
 which maps exist. `map_uv.xy` and `map_uv.zw` give scale and offset.
 
-Mesh stages use sampler slots 14 and 4 for surface and response. With
-no corresponding map, those slots hold the legacy burn and reflection
-pictures. Mapped meshes use the authored response in place of legacy shine,
-and a surface map replaces the legacy burn image with uniform charring.
-Detail uses slots 1 and 2, water 7 and 8. The maps are mipmapped and
+Mesh stages use sampler slots 14 and 4 for surface and response. On a
+mesh without those maps, slot 4 holds the reflection picture and slot 14
+can hold a grayscale reflection mask. `material_params.z` selects no shine (0),
+color alpha (1) or the separate mask (2). The burn image uses slot 13.
+Detail uses slots 4 and 5, water 7 and 8. The maps are mipmapped and
 sampled as linear data. Parallax changes texture coordinates. Collision,
 silhouettes, shadow geometry and ray intersections still use the mesh.
 

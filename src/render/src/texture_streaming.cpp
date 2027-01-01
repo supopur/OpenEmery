@@ -80,7 +80,7 @@ std::shared_ptr<TextureSource> keep_texture(std::shared_ptr<const model::Texture
     return std::make_shared<KeptTexture>(std::move(texture));
 }
 
-model::Texture with_mips(const model::Image& image) {
+model::Texture with_mips(const model::Image& image, bool color) {
     model::Texture out{model::PixelFormat::Rgba8, 0, 0, {}, 1};
     if (!image.valid() || image.width == 0 || image.height == 0) {
         return out;
@@ -112,13 +112,16 @@ model::Texture with_mips(const model::Image& image) {
             const std::uint8_t* top = from + row * 2 * y;
             const std::uint8_t* bottom = top + below;
             for (std::uint32_t x = 0; x < nw; ++x, px += 4, top += 8, bottom += 8) {
-                for (std::size_t c = 0; c < 3; ++c) {
+                for (std::size_t c = 0; color && c < 3; ++c) {
                     const float mean = (linear[top[c]] + linear[top[right + c]] + linear[bottom[c]] +
                                         linear[bottom[right + c]]) *
                                        0.25f;
                     px[c] = srgb[static_cast<std::size_t>(mean * 4095.0f + 0.5f)];
                 }
-                px[3] = static_cast<std::uint8_t>((top[3] + top[right + 3] + bottom[3] + bottom[right + 3] + 2) / 4);
+                for (std::size_t c = color ? 3 : 0; c < 4; ++c) {
+                    px[c] = static_cast<std::uint8_t>(
+                        (top[c] + top[right + c] + bottom[c] + bottom[right + c] + 2) / 4);
+                }
             }
         }
         from = to;

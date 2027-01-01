@@ -512,7 +512,7 @@ on that projection. The triangles retain the original 3D positions and texture c
 | Lit polygons | MSAA scene pass, after opaque geometry | multiply, depth tested, depth bias, no depth or distance write |
 | Radiation quads | single-sample pass after the scene, before particles | multiply, flat at their height, tested against the scene distance target (D-072) |
 | Coronas | tone-mapping pass, after the frame and before the interface | additive in display space; one instanced draw; world-sized; visibility from a few taps of the distance target at the corona's centre, in the vertex shader, faded |
-| Reflective materials | the mesh shader | add `alpha_spec.dds`, sphere-mapped, times the texture's alpha; alpha is not opacity there |
+| Reflective materials | the mesh shader | `AlphaReflection` uses the alpha for a sphere-mapped highlight. A [separate mask](modding/materials.md#reflective-paint-on-models) instead returns local light toward its source and keeps alpha for opacity |
 
 - **Night needs the time-of-day light:** surfaces are lit from the map's time gradient
   (by the sun-facing of the normal and the time), as the original does.
@@ -779,7 +779,19 @@ unshadowed.
 
 #### Retroreflection
 
-Masked areas light up in the same cluster light loop, so no pass and no light is added:
+**Separate masks.** A model texture with a [`_refmask` image](modding/materials.md#reflective-paint-on-models)
+uses its linear red channel for retroreflection. This replaces the legacy effect per material.
+Ambient light, sun, sky, radiation quads and the fixed highlight picture contribute no
+extra return. Ordinary diffuse lighting and weather still apply.
+
+The shader compares the directions from the surface to the lamp and to the eye.
+The response peaks when they coincide. A narrow central peak and wider shoulder
+fall off as the camera moves away from the beam, fading out by about 41°.
+These widths are visual tuning for an elevated game camera. Light colour, range,
+beam shape, shadowing, surface angle, snow and damage affect the result. The baked
+lamp map uses its average light direction. A soft cap limits bleaching at close range.
+
+**Legacy alpha masks.** Masked areas light up in the same cluster light loop, so no pass and no light is added:
 `mask · mix(texture colour, white, 0.3) · light colour · level · attenuation · facing · beam ·
 gain`, where `facing` is how much the surface faces the lamp and `beam` the cone of a directed
 lamp (headlights). The texture's colour keeps blue and yellow stripes blue and yellow under
@@ -788,8 +800,8 @@ dependence on the camera), so stripes show from the game's high view whenever a 
 them. The gain is high enough that stripes are the brightest thing on a dark vehicle at night,
 about a quarter of that by day. Baked street lamps feed it through the light texture.
 
-**Where the mask comes from:** only the original's way, the alpha of the diffuse textures of a
-prototype flagged `AlphaReflection`. Each attached part (doors, superstructures) is its own
+Without a separate mask, the source is the diffuse alpha of a prototype flagged
+`AlphaReflection`. Each attached part (doors, superstructures) is its own
 prototype with its own flag. A livery without such an alpha channel does not reflect, and no
 mask is guessed (project decision). A texture that is opaque everywhere (JPEG, a PNG without alpha,
 DXT1, or an alpha of 255 throughout) counts as unmasked, so that one flagged prototype with a

@@ -64,6 +64,12 @@ void main() {
     } else {
         texel = texture(albedo_map, in_uv);
     }
+    // Reflective tape returns lamp light, but gets neither the legacy sphere map nor a glossy coat.
+    if (material_params.z > 1.5) {
+        retro_mask = texture(surface_map, in_uv).r;
+    } else if (material_params.z > 0.5) {
+        surface_shine = texel.a;
+    }
     vec4 c = texel * material_color * in_color;
 #ifdef BLEND
     if (editor_material() && map_look.z > 0.0) {
@@ -150,12 +156,12 @@ void main() {
             c.rgb *= 1.0 - 0.8 * pane * glass; // the glass shows the fire, not the sky
         }
     }
-    surface_shine = material_params.z > 0.5 ? texel.a : 0.0;
     // Permanent damage follows the object's UVs even without an active fire or a local soot patch.
     if (stage > 0.0) {
         vec3 damage = max(texture(burn_map, in_uv).rgb, vec3(0.08));
         c.rgb *= mix(vec3(1.0), damage, stage * 0.5);
         surface_shine *= 1.0 - stage * 0.5;
+        retro_mask *= 1.0 - stage * 0.5;
     }
     // Weather on the surface (lighting.glsl "Ground weather"): the instance's snow, and fire melts it.
     surface_snow = in_burn.z;
@@ -177,6 +183,7 @@ void main() {
     // A response map owns the material's response, including on legacy meshes.
     if (own_response) {
         surface_shine = 0.0;
+        retro_mask = 0.0;
     }
     if (mapped) {
         material_roughness = maps.roughness;
@@ -266,7 +273,7 @@ void main() {
     rgb += glow + c.rgb * (lens / 1024.0);
     // The original's shine (docs/legacy/vehicle-lights.md "Reflective materials"): a picture of
     // highlights, sphere-mapped, added in display values times the mask. It ignores the lights.
-    if (!own_response && material_params.z > 0.5) {
+    if (!own_response && material_params.z > 0.5 && material_params.z < 1.5) {
         vec3 r = reflect(normalize(in_world - eye.xyz), n);
         vec3 v = vec3(dot(r, view_x.xyz), dot(r, view_y.xyz), dot(r, view_z.xyz));
         float m = 2.0 * sqrt(v.x * v.x + v.y * v.y + (v.z + 1.0) * (v.z + 1.0));

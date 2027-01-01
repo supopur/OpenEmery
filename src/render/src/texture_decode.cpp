@@ -233,7 +233,7 @@ bool invisible_placeholder(const model::Texture& t) {
 }
 
 std::vector<std::uint32_t> translucent_triangles(const RenderMesh& mesh, const Submesh& sm,
-                                                 const model::Texture& t) {
+                                                 const model::Texture& t, bool explicit_opacity) {
     using enum model::PixelFormat;
     if ((t.format != Rgba8 && t.format != Bc2 && t.format != Bc3) || !has_top_level(t) ||
         sm.first_index > mesh.indices.size() || sm.index_count > mesh.indices.size() - sm.first_index ||
@@ -266,7 +266,8 @@ std::vector<std::uint32_t> translucent_triangles(const RenderMesh& mesh, const S
     }
     // A cover can share its material with many more lamp and housing triangles.
     // For a minority require at least eight hits and 1/16 of the surface to reject stray edges.
-    if (glass.size() <= count / 2 && (glass.size() < 8 || glass.size() * 16 < count)) return {};
+    if (!explicit_opacity && glass.size() <= count / 2 && (glass.size() < 8 || glass.size() * 16 < count))
+        return {};
     return glass;
 }
 

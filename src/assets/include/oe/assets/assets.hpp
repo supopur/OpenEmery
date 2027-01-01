@@ -121,6 +121,7 @@ struct CpuTexture {
     std::optional<model::Image> image;     // decoded image; the GPU makes mips
     mutable KnownFlag cutouts;             // has it texels an alpha test discards
     mutable KnownFlag shine;               // is its alpha a shine mask
+    std::shared_ptr<const CpuTexture> reflection_mask{}; // linear data from <stem>_refmask.*
     bool ok() const { return pixels != nullptr || image.has_value(); }
 };
 
@@ -304,7 +305,7 @@ class AssetLoader {
     // Requests not yet taken out by take_finished.
     std::size_t outstanding() const { return outstanding_.load(); }
 
-    // `reflective`: for a prototype with AlphaReflection, a copy whose texture alpha is a shine mask.
+    // `reflective`: AlphaReflection uses texture alpha for shine on materials without a separate mask.
     std::shared_ptr<const CpuModel> model(const std::string& path, bool reflective = false);
     std::shared_ptr<const CpuTexture> texture(const std::string& path);
     // An .oemat.toml, converted on the calling thread (from the cache or a baked mod if it is there). Never

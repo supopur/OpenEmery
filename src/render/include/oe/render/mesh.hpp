@@ -93,17 +93,18 @@ struct MaterialMaps {
     bool solid = false;
     std::uint8_t order = 0; // among overlays of one layer: the higher lies on top
     bool pbr = false;
+    bool reflection_mask = false; // surface holds a standalone shine mask instead of normal/height data
     SurfaceValues values{};
     // Does drawing it need the full surface shaders?
-    bool used() const { return pbr || surface != kNoTexture || response != kNoTexture; }
+    bool used() const { return pbr || (surface != kNoTexture && !reflection_mask) || response != kNoTexture; }
 };
 
 struct Material {
     std::uint32_t texture = kNoTexture; // handle given by the renderer; kNoTexture draws untextured
     AlphaMode alpha = AlphaMode::Opaque;
     bool unlit = false;     // drawn with its own color, without lighting
-    // The texture's alpha is a shine mask, not opacity: the reflection picture
-    // (FrameParams::reflection_texture) is added where it is set (hi-vis clothing, signs).
+    // The reflection picture is added where the shine mask is set (hi-vis clothing, signs).
+    // The mask comes from texture alpha unless maps.reflection_mask supplies it separately.
     bool reflective = false;
     Vec4 color{1, 1, 1, 1}; // linear; multiplies the texture
     Shading shading = Shading::Surface;

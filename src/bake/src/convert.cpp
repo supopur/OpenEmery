@@ -276,6 +276,7 @@ class BakeTextures final : public render::MaterialTextures {
     bool cut_out(std::size_t i) const override { return materials[i].fact.holes; }
     bool invisible(std::size_t i) const override { return materials[i].fact.invisible; }
     bool shine_mask(std::size_t i) const override { return materials[i].fact.shine_mask; }
+    bool reflection_mask(std::size_t i) const override { return materials[i].fact.reflection_mask; }
     const model::Texture* pixels(std::size_t i) const override {
         return materials[i].pixels ? &*materials[i].pixels : nullptr;
     }
@@ -292,17 +293,27 @@ BakeTexture find_texture(const Context& context, const std::string& model_path, 
         if (!with_pixels) {
             const std::lock_guard lock(context.textures->mutex);
             if (const auto at = context.textures->known.find(key); at != context.textures->known.end()) {
-                if (at->second.usable) {
+                if (!at->second.usable) {
+                    continue;
+                }
+                if (!at->second.reflection_mask) {
                     return {at->second, std::nullopt};
                 }
-                continue;
             }
         }
         BakeTexture found;
         if (const auto data = context.files.read(candidate)) {
             if (auto texture = load_like_the_game(*data)) {
                 found.fact = fact_of(*texture);
-                if (with_pixels) {
+                const auto stem = without_extension(candidate) + "_refmask";
+                for (const auto* suffix : render::kReflectionMaskExtensions) {
+                    if (context.files.exists(stem + suffix)) {
+                        // A broken mask will be ignored at load. The input hash protects that case.
+                        found.fact.reflection_mask = true;
+                        break;
+                    }
+                }
+                if (with_pixels || found.fact.reflection_mask) {
                     found.pixels = std::move(texture);
                 }
             }

@@ -987,6 +987,11 @@ void SdlGpuRenderer::draw_items(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* c
                     return present ? 1.0f : 0.0f;
                 };
                 mu.map_flags[0] = bind(surface_slot, bound_surface, mat.maps.surface, black_);
+                if (mat.maps.reflection_mask) {
+                    // This slot holds linear shine data. Keep the surface shader on its unmapped path.
+                    mu.params[2] = 2.0f * mu.map_flags[0];
+                    mu.map_flags[0] = 0.0f;
+                }
                 mu.map_flags[1] = bind(response_slot, bound_response, mat.maps.response, response_fallback);
                 mu.map_flags[2] = mat.maps.relief;
                 mu.map_flags[3] = mat.maps.clamp_uv ? 1.0f : 0.0f;

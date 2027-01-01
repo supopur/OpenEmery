@@ -285,6 +285,13 @@ the loader handles these cases as follows.
   and shadow passes while cutting out the transparent patches. A cover occupying
   very few triangles or sharing a triangle with the housing can still look opaque.
 
+With an OpenEmery [reflection mask](../modding/materials.md#reflective-paint-on-models),
+the base texture's alpha always describes opacity, regardless of `AlphaReflection`.
+Unskinned surfaces use the triangle-centre test above regardless of exporter and
+without the minimum count or fraction. A windscreen can occupy only a few triangles
+on a vehicle with thousands of triangles using the same atlas. Modes 0 and 2 also
+use the alpha test for holes in the remaining opaque parts.
+
 ## Short payloads (3 base-game files)
 
 All 3 files listed in [container.md](container.md) decompress cleanly up to the truncation point and contain complete headers, `SRF`, `D`, `P`, `BOX`, `N`, `CBOX`, and most of the `M`/`A` muscle animation block, cutting off mid-`A` record near the end:

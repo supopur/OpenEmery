@@ -64,6 +64,18 @@ struct Surface {
 // How much of a reflective material this pixel is (the alpha of an AlphaReflection texture):
 // it sends the lamps' light back, whatever way it faces.
 float surface_shine = 0.0;
+// Separate reflective tape. Its return peaks toward the source, independently of mirror direction.
+float retro_mask = 0.0;
+vec3 retro_view = vec3(0.0);
+
+float tape_return(vec3 toward, float incidence) {
+    // 1 - cos(observation angle). A tight central lobe and a softer shoulder for a camera
+    // slightly above a pair of headlights. Fade out at grazing incidence and well off axis.
+    float offset = max(1.0 - dot(toward, retro_view), 0.0);
+    vec2 lobe = 1.0 / (1.0 + vec2(240.0, 20.0) * offset);
+    float gain = dot(lobe * lobe, vec2(0.9, 0.1));
+    return gain * smoothstep(0.0, 0.6, incidence) * (1.0 - smoothstep(0.08, 0.25, offset));
+}
 
 // Weather on this surface, set before it is lit (see "Ground weather" below): the instance's snow
 // (below 0: ground, road (-1) or big scenery (-2), which take the weather grid's snow where they stand; 0..1 its
@@ -292,7 +304,11 @@ vec3 hero_lighting(Surface s, inout vec3 retro, out vec3 lost) {
             lost += c * (sqrt(n_dot_l) * (1.0 - visible));
         } else {
             c *= visible;
-            retro += min(c * 2.0, vec3(1.0)) * smoothstep(0.0, 0.35, n_dot_l);
+            if (retro_mask > 0.0) {
+                retro += c * tape_return(toward, n_dot_l);
+            } else if (surface_shine > 0.0) {
+                retro += min(c * 2.0, vec3(1.0)) * smoothstep(0.0, 0.35, n_dot_l);
+            }
             light += c * sqrt(n_dot_l);
             add_glint(s, toward, c);
         }
@@ -317,7 +333,11 @@ vec3 lamp_lighting(Surface s, vec3 lost, inout vec3 retro) {
     light *= lamp_params.x * clamp(1.0 + to.z / 64.0, 0.0, 1.0); // dark above the lamps
     to.z = max(to.z, 1.0);
     float n_dot_l = max(dot(s.normal, normalize(to)), 0.0);
-    retro += min(light * 2.0, vec3(1.0)) * smoothstep(0.0, 0.35, n_dot_l);
+    if (retro_mask > 0.0) {
+        retro += max(light * sqrt(n_dot_l) - lost, vec3(0.0)) * tape_return(normalize(to), n_dot_l);
+    } else if (surface_shine > 0.0) {
+        retro += min(light * 2.0, vec3(1.0)) * smoothstep(0.0, 0.35, n_dot_l);
+    }
     add_glint(s, normalize(to), light);
     return max(light * sqrt(n_dot_l) - lost, vec3(0.0));
 }
@@ -326,6 +346,12 @@ vec3 lamp_lighting(Surface s, vec3 lost, inout vec3 retro) {
 // What a reflective material sends back of the lamps' light that reaches it: its own colour,
 // with some white so that yellow stripes answer a blue lamp too; much weaker by day.
 vec3 shine_back(Surface s, vec3 retro) {
+    if (retro_mask > 0.0) {
+        // A soft knee keeps a close lamp from bleaching the colour of the marking.
+        float peak = max(retro.r, max(retro.g, retro.b));
+        float gain = mix(1.2, 8.0, cluster_depth.w) / (1.0 + 1.5 * peak);
+        return retro * (gain * retro_mask * (1.0 - snow_layer)) * mix(s.albedo, vec3(1.0), 0.12);
+    }
     if (surface_shine <= 0.0) {
         return vec3(0.0);
     }
@@ -544,8 +570,10 @@ vec3 cluster_lighting(Surface s, float wet, float puddle, out vec3 retro, out ve
             // A lamp's beam shapes its image only in part: the glass is seen from off the beam too.
             streak += l.color.rgb * (open * (1.0 - q) * max(beam, 0.15) * image / (0.1025 * range2));
         }
-        // Reflective material looks about as bright anywhere in the lamp's reach.
-        if (surface_shine > 0.0) {
+        // Tape follows the actual attenuated beam. Only legacy shine is uniform across its reach.
+        if (retro_mask > 0.0) {
+            retro += light * (tape_return(to_light, n_dot_l) / (dist2 + softening * range2));
+        } else if (surface_shine > 0.0) {
             retro += light * (smoothstep(0.0, 0.35, n_dot_l) / (0.1025 * range2));
         }
     }
@@ -872,6 +900,7 @@ vec3 evaluate_lighting(Surface s) {
     surface_reflectance *= 1.0 - ray_mirror;
     vec3 irradiance = by_time ? time_of_day_light(s) : ambient_light(s);
     vec3 retro = vec3(0.0);
+    if (retro_mask > 0.0) retro_view = normalize(eye.xyz - s.position);
     float open_sky = material_occlusion;
 #ifdef CLUSTER_STORAGE
     open_sky *= ray_visibility(s);
@@ -904,6 +933,9 @@ vec3 evaluate_lighting(Surface s) {
             float lit = light_visibility(i, s, n_dot_l);
             if (i == 0) photo_sun = lit;
             irradiance += lights[i].color.rgb * (n_dot_l * attenuation * lit);
+            if (retro_mask > 0.0 && lights[i].position.w != 0.0) {
+                retro += lights[i].color.rgb * (attenuation * lit * tape_return(to_light, n_dot_l));
+            }
         }
     }
     surface_irradiance = irradiance + ray_indirect;

@@ -32,6 +32,7 @@
 #include "oe/vfs/path.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <numbers>
@@ -102,6 +103,9 @@ class LoadedTextures final : public render::MaterialTextures {
         return all && (all == source->small() || render::invisible_placeholder(*all));
     }
     bool shine_mask(std::size_t i) const override { return assets::carries_shine_mask(*textures_[i]); }
+    bool reflection_mask(std::size_t i) const override {
+        return textures_[i] && textures_[i]->reflection_mask;
+    }
     const model::Texture* pixels(std::size_t i) const override {
         if (!textures_[i] || (i < surfaces_.size() && surfaces_[i])) {
             return nullptr;
@@ -834,7 +838,8 @@ std::shared_ptr<const model::Texture> AssetLoader::read_texture(const std::strin
             }
         } else if (auto img = codec::image::read_image(bytes)) {
             // The mips here, on the worker: the GPU streams its levels.
-            out = std::make_shared<const model::Texture>(render::with_mips(*img));
+            const bool mask = without_extension(asset_key(path)).ends_with("_refmask");
+            out = std::make_shared<const model::Texture>(render::with_mips(*img, !mask));
         } else if (error) {
             *error = img.error().message;
         }
@@ -1049,6 +1054,27 @@ std::shared_ptr<const CpuTexture> AssetLoader::load_texture(const std::string& p
         warn("texture not found: " + path);
     } else if (auto read = read_texture(path, &problem)) {
         t->pixels = hold(std::move(read), path);
+        // Search all image extensions within each mount before moving down the stack.
+        // A mask cannot itself request a mask, so concurrent cache loads never form a cycle.
+        const auto parsed = vfs::parse(path);
+        const auto stem = without_extension(vfs::fold_case(parsed.path));
+        if (!stem.ends_with("_refmask")) {
+            std::array<std::string, std::size(render::kReflectionMaskExtensions)> keys;
+            for (std::size_t i = 0; i < keys.size(); ++i) {
+                keys[i] = stem + "_refmask" + render::kReflectionMaskExtensions[i];
+            }
+            const bool base = parsed.device == "base";
+            if (const auto* mount = vfs_.find_mount(keys, base)) {
+                for (const auto& key : keys) {
+                    if (mount->find(key)) {
+                        if (auto mask = texture(base ? "base:" + key : key); mask->ok()) {
+                            t->reflection_mask = std::move(mask);
+                            break;
+                        }
+                    }
+                }
+            }
+        }
     } else if (!problem.empty()) {
         warn(path + ": " + problem);
     }
@@ -2206,6 +2232,18 @@ void GpuAssets::bind(render::RenderMesh& mesh, const CpuModel& model, std::vecto
             const auto local = material_maps(model.path + ".materials/" + std::to_string(slot));
             if (local.surface != render::kNoTexture) m.maps.surface = local.surface;
             if (local.response != render::kNoTexture) m.maps.response = local.response;
+        }
+        if (i < model.textures.size() && model.textures[i] && model.textures[i]->reflection_mask) {
+            // An authored material map takes precedence. Never fall back to reading opacity as shine.
+            m.reflective = false;
+            if (!m.maps.used()) {
+                const auto handle = use(model.textures[i]->reflection_mask.get(), false, counted);
+                if (handle != checker_ && handle != render::kNoTexture) {
+                    m.maps.surface = handle;
+                    m.maps.reflection_mask = true;
+                    m.reflective = true;
+                }
+            }
         }
     }
 }
