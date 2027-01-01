@@ -412,8 +412,8 @@ void ModernMenu::title() {
     kit_.text({x, 86, x + 900, 196}, "OpenEmery", {.size = 92, .face = Face::Title});
     constexpr std::pair<const char*, Page> kItems[] = {
         {"Free play", Page::Freeplay}, {"Campaign", Page::Campaign}, {"Multiplayer", Page::Network},
-        {"Studio", Page::Studio},      {"Mods", Page::Mods},         {"Settings", Page::Settings},
-        {"Quit", Page::Quit}};
+        {"Mods", Page::Mods},         {"Settings", Page::Settings},
+        {"Studio", Page::Studio}, {"Quit", Page::Quit}};
     float y = 286;
     for (const auto& [name, to] : kItems) {
         if (ui_.menu_line(name, x, y)) {
