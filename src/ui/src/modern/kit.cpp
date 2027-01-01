@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 namespace oe::ui::modern {
 namespace {
@@ -50,17 +51,94 @@ void Kit::begin(Assets& assets, const Input& input, float width, float height, d
         focus_shown_ = false;
         field_ = 0; // a click on a field takes it back below
     }
-    const bool arrows = !typing_ && (key(Input::Up) || key(Input::Down));
-    if ((key(Input::Next) || key(Input::Previous) || arrows) && !last_order_.empty()) {
-        const int step = key(Input::Previous) || (!typing_ && key(Input::Up)) ? -1 : 1;
-        const auto n = static_cast<int>(last_order_.size());
-        const auto it = std::find(last_order_.begin(), last_order_.end(), focus_);
-        const int at =
-            it == last_order_.end() ? (step > 0 ? -1 : n) : static_cast<int>(it - last_order_.begin());
-        focus_ = last_order_[static_cast<std::size_t>((at + step + n) % n)];
+    if (last_order_.empty()) {
+        return;
+    }
+    const auto it = std::ranges::find(last_order_, focus_, &Stop::id);
+    const bool known = it != last_order_.end();
+    const auto go = [&](const Stop& to) {
+        focus_ = to.id;
         focus_shown_ = focus_moved_ = true;
         field_ = 0;
+    };
+    const auto walk = [&](int step) {
+        const auto n = static_cast<int>(last_order_.size());
+        const int at = known ? static_cast<int>(it - last_order_.begin()) : step > 0 ? -1 : n;
+        go(last_order_[static_cast<std::size_t>((at + step + n) % n)]);
+    };
+    const int dy = typing_ && field_lines_ ? 0 : key(Input::Down) - key(Input::Up);
+    const int dx = typing_ || dy != 0 ? 0 : key(Input::Right) - key(Input::Left);
+    if (key(Input::Next) || key(Input::Previous)) {
+        walk(key(Input::Previous) ? -1 : 1);
+    } else if (dx == 0 && dy == 0) {
+        return;
+    } else if (!known) {
+        walk(dx + dy);
+    } else if (!focus_shown_ && !typing_) { // after the mouse: show first where the keyboard is
+        go(*it);
+    } else if (dy != 0 || !it->sideways) {
+        if (const Stop* to = neighbour(*it, dx, dy)) {
+            go(*to);
+        } else if (dy != 0) {
+            walk(dy);
+        }
     }
+}
+
+const Kit::Stop* Kit::neighbour(const Stop& from, int dx, int dy) const {
+    const auto gap = [](float a0, float a1, float b0, float b1) { return std::max({0.0f, b0 - a1, a0 - b1}); };
+    const auto gap_x = [&](const Stop& s) { return gap(from.at.x0, from.at.x1, s.at.x0, s.at.x1); };
+    const auto gap_y = [&](const Stop& s) { return gap(from.at.y0, from.at.y1, s.at.y0, s.at.y1); };
+    const auto beyond = [&](const Stop& s) {
+        return dx > 0   ? s.at.x0 >= from.at.x1 - 1
+               : dx < 0 ? s.at.x1 <= from.at.x0 + 1
+               : dy > 0 ? s.at.y0 >= from.at.y1 - 1
+                        : s.at.y1 <= from.at.y0 + 1;
+    };
+    const auto nearest = [&](auto fits, auto distance) {
+        const Stop* best = nullptr;
+        for (const Stop& s : last_order_) {
+            if (beyond(s) && fits(s) && (!best || distance(s) < distance(*best))) {
+                best = &s;
+            }
+        }
+        return best;
+    };
+    const auto centre_x = [&](const Stop& s) {
+        return std::abs(s.at.x0 + s.at.x1 - from.at.x0 - from.at.x1);
+    };
+    if (from.scroll != 0) { // inside its list first, also to what is scrolled out of sight
+        const auto mine = [&](const Stop& s) { return s.scroll == from.scroll; };
+        if (dx != 0) {
+            if (const Stop* to = nearest([&](const Stop& s) { return mine(s) && gap_y(s) <= 0; }, gap_x)) {
+                return to;
+            }
+        } else if (const Stop* row = nearest(mine, gap_y)) {
+            return nearest(
+                [&](const Stop& s) { return mine(s) && s.at.y0 < row->at.y1 && s.at.y1 > row->at.y0; },
+                [&](const Stop& s) { return std::pair(gap_x(s), centre_x(s)); });
+        }
+    }
+    const auto other = [&](const Stop& s) { return s.seen && (from.scroll == 0 || s.scroll != from.scroll); };
+    if (dx != 0) {
+        return nearest(other, [&](const Stop& s) { return std::pair(gap_y(s), gap_x(s)); });
+    }
+    return nearest(other, [&](const Stop& s) { return gap_y(s) + gap_x(s) * 0.5f; });
+}
+
+void Kit::focus(std::string_view id, bool show) {
+    focus_ = name(id);
+    focus_shown_ = focus_shown_ || show;
+    field_ = 0;
+}
+
+bool Kit::focus_within(const UiRect& r) const {
+    if (!focus_shown_) {
+        return false;
+    }
+    const auto it = std::ranges::find(last_order_, focus_, &Stop::id);
+    return it != last_order_.end() &&
+           pixels(r).contains((it->at.x0 + it->at.x1) * 0.5f, (it->at.y0 + it->at.y1) * 0.5f);
 }
 
 void Kit::end() {
@@ -275,7 +353,10 @@ Kit::Hit Kit::hit(std::string_view id_name, const UiRect& r, bool enabled, bool 
     }
     const UiRect p = pixels(r);
     if (focusable) {
-        order_.push_back(id);
+        order_.push_back({.id = id,
+                          .scroll = open_scrolls_.empty() ? 0 : open_scrolls_.back(),
+                          .at = p,
+                          .seen = clips_.back().contains((p.x0 + p.x1) * 0.5f, (p.y0 + p.y1) * 0.5f)});
         out.focused = focus_shown_ && focus_ == id;
         if (out.focused && focus_moved_ && !open_scrolls_.empty()) {
             // Walked to with the keyboard: bring it into its list's view.
@@ -401,6 +482,9 @@ bool Kit::toggle(std::string_view id, const UiRect& r, bool& on, bool enabled) {
 bool Kit::slider(std::string_view id, const UiRect& r, float& value, float lo, float hi, float step,
                  bool enabled) {
     const Hit h = hit(id, r, enabled);
+    if (enabled && blocked_ == 0) {
+        order_.back().sideways = true;
+    }
     const float was = value, knob = 18;
     if (h.held && hi > lo) {
         const float t =
@@ -484,6 +568,7 @@ Kit::Edit Kit::edit(std::string_view id_name, const UiRect& r, std::string& valu
         return out;
     }
     typing_ = true;
+    field_lines_ = lines;
     caret_ = std::min(caret_, value.size());
     const auto put = [&](std::string_view typed) {
         if (typed.empty()) {
@@ -541,6 +626,7 @@ Kit::Edit Kit::edit(std::string_view id_name, const UiRect& r, std::string& valu
     if (escape_) {
         escape_ = false;
         field_ = 0;
+        focus_shown_ = false; // else it would take the keyboard again
     }
     return out;
 }

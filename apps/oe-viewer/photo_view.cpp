@@ -18,9 +18,9 @@ using render::operator*;
 
 namespace {
 
-// The folder `photos` of the player's preferences: photo_<date>_<time>[_n].png
+// The folder `OpenEmery` in the player's pictures: photo_<date>_<time>[_n].png
 Result<std::string> save_picture(const model::Image& picture) {
-    auto folder = drivers::preferences_folder("photos");
+    auto folder = drivers::pictures_folder();
     if (!folder) {
         return folder.error();
     }
@@ -125,7 +125,11 @@ bool PhotoView::frame(const drivers::InputFrame& input, std::uint32_t width, std
     PhotoScene ask;
     ask.distance = [&](float x, float y) -> std::optional<float> {
         const auto& cam = scene.camera;
-        const Vec2 size{static_cast<float>(width), static_cast<float>(height)};
+        const auto& seen = mode_.picture();
+        x -= seen.x0;
+        y -= seen.y0;
+        const auto pw = static_cast<std::uint32_t>(seen.width()), ph = static_cast<std::uint32_t>(seen.height());
+        const Vec2 size{seen.width(), seen.height()};
         const Vec3 origin = cam.eye();
         const Vec3 direction = render::normalize(cam.point_at({x, y}, size, 1000) - origin);
         std::optional<float> nearest;
@@ -141,7 +145,7 @@ bool PhotoView::frame(const drivers::InputFrame& input, std::uint32_t width, std
             }
         }
         // Units stand in front of what the scenery's rays find.
-        if (const auto unit = sim.hovered(scene, stream, x, y, width, height); unit.id) {
+        if (const auto unit = sim.hovered(scene, stream, x, y, pw, ph); unit.id) {
             if (const auto* box = sim.pick_box(unit.id)) {
                 const float depth = cam.depth_of(box->position);
                 if (depth > 0 && (!nearest || depth < *nearest)) {
@@ -152,7 +156,10 @@ bool PhotoView::frame(const drivers::InputFrame& input, std::uint32_t width, std
         return nearest;
     };
     ask.unit_at = [&](float x, float y) -> std::optional<std::uint32_t> {
-        const auto unit = sim.hovered(scene, stream, x, y, width, height);
+        const auto& seen = mode_.picture();
+        const auto unit = sim.hovered(scene, stream, x - seen.x0, y - seen.y0,
+                                      static_cast<std::uint32_t>(seen.width()),
+                                      static_cast<std::uint32_t>(seen.height()));
         if (!unit.id || unit.scenery) {
             return {};
         }
@@ -190,6 +197,12 @@ bool PhotoView::frame(const drivers::InputFrame& input, std::uint32_t width, std
     return true;
 }
 
+render::FrameParams::Part PhotoView::part() const {
+    const auto& r = mode_.picture();
+    return {static_cast<std::uint32_t>(r.x0), static_cast<std::uint32_t>(r.y0),
+            static_cast<std::uint32_t>(r.width()), static_cast<std::uint32_t>(r.height())};
+}
+
 void PhotoView::take(const Result<model::Image>& picture) {
     taking_ = false;
     if (!picture) {
@@ -197,7 +210,7 @@ void PhotoView::take(const Result<model::Image>& picture) {
         return;
     }
     const auto saved = save_picture(*picture);
-    mode_.told(saved ? "Saved " + *saved : saved.error().message);
+    mode_.told(saved ? "Saved" : saved.error().message);
 }
 
 } // namespace oe::viewer

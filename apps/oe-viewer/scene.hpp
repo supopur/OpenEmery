@@ -206,9 +206,6 @@ class Scene {
     // Camera control from input.
     void focus_ground(float x, float y);
     void control(const drivers::InputFrame& input, float dt, bool simulating, Vec2 edge);
-    // Sun and shadow keys: J L azimuth, I K elevation, T time of day, O quality, V debug view;
-    // H water quality, B decals on / off.
-    void control_sun(const drivers::InputFrame& input, float dt);
     void advance_sun(float dt); // time of day
     void apply_view_options(const ViewOptions& view);
 

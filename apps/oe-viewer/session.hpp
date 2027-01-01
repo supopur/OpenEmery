@@ -2,6 +2,7 @@
 
 #include "oe/audio/engine.hpp"
 #include "oe/drivers/renderer.hpp"
+#include "oe/model/key_settings.hpp"
 #include "oe/model/ui.hpp"
 #include "oe/net/lan.hpp"
 #include "oe/net/lobby.hpp"
@@ -64,6 +65,7 @@ struct Session {
     float master = 1;
     std::array<float, audio::kBusCount> volume{1, 1, 1, 1, 1};
     float doppler = 1;
+    model::KeyChoices keys; // the player's own
 };
 
 int run(std::span<const std::string> arguments, Session& session);

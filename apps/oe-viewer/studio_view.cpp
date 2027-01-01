@@ -4,6 +4,8 @@
 #include "oe/render/shot.hpp"
 #include "oe/vfs/path.hpp"
 #include "studio_files.hpp"
+#include "oe/studio/picture_sum.hpp"
+#include "studio_keys.hpp"
 #include "ui_assets.hpp"
 
 #include <algorithm>
@@ -37,6 +39,10 @@ constexpr double kRunUpSeconds = 1.5;   // of effects before an export's clip
 constexpr double kSampleGap = 0.5;      // the unit history says nothing across longer holes
 constexpr double kHistorySeconds = 40;  // kept around the shown time
 constexpr double kWindowSeconds = 0.25; // an export lets the window show its progress this often
+constexpr std::uint32_t kBestSamples = 32;   // pictures of a frame in best quality
+constexpr std::uint32_t kOutgoingWidth = 960; // of the pictures a crossfade is previewed with
+constexpr double kOutgoingRate = 30;
+constexpr std::uint32_t kOutgoingMost = 60;
 constexpr int kSettleFrames = 600;      // an export takes a picture that never settles after this
 constexpr const char* kAutosave = "autosave";
 
@@ -119,11 +125,6 @@ void place_camera(studio::Project& project, std::uint32_t clip_id, const render:
     put("lens.focal", {render::focal_from_fov(from.fov), 0, 0, 0});
 }
 
-// The clip that is mostly on screen: the preview does not blend crossfades.
-const studio::ClipView& current_of(const studio::FilmFrame& frame) {
-    return frame.next && frame.mix > 0.5f ? *frame.next : frame.view;
-}
-
 // Replay seconds per film second there; 0 where the picture stands.
 float replay_rate(const studio::Clip& clip, double clip_time) {
     constexpr double kStep = 1e-3;
@@ -194,6 +195,29 @@ struct StudioView::Data {
     bool look_shown = false;
     int frames = 0;
     render::SceneOverrides overrides; // without the look, for show()
+    std::vector<studio::Bolt> bolts;  // of what is shown
+
+    // The outgoing clip of the last crossfade shown.
+    struct Outgoing {
+        studio::Clip clip; // as it was drawn
+        double overlap = 0;
+        std::uint32_t width = 0, height = 0, count = 0;
+        std::vector<model::Image> pictures;
+        bool drawing = false, failed = false, muted = false;
+        bool holds(const studio::Clip& c, double o, std::uint32_t w, std::uint32_t h) const {
+            return width == w && height == h && overlap == o && clip == c;
+        }
+        void stop(ViewerAudio* sound) { // unfinished: drawn anew when next needed
+            if (!drawing) return;
+            drawing = false;
+            width = 0;
+            if (sound) sound->set_master_muted(muted);
+        }
+        bool ready() const { return !drawing && !failed && count > 0 && pictures.size() == count; }
+    } outgoing;
+    drivers::Renderer* gpu = nullptr;
+    std::uint32_t texture = 0, texture_width = 0, texture_height = 0, old_texture = 0;
+    std::uint32_t texture_shows = kOutgoingMost; // index
 
     ViewerAudio* audio = nullptr;
     std::function<std::unique_ptr<ViewerAudio>()> offline_audio;
@@ -206,6 +230,11 @@ struct StudioView::Data {
     double run_at = -1, run_end = 0, window_at = 0;
     int warm = 0, waited = 0;
     std::uint32_t fps = 30;
+    std::uint32_t samples = 1, sample = 0; // pictures of a frame; the one being made
+    double shutter = 0;                    // film seconds the samples are spread over
+    double world_at = -1;                  // replay time of the last picture; negative: a jump
+    studio::PictureSum sum;
+    std::string saving; // what is being written
     studio::FilmFrame film;
     studio::ClipView export_view;
     render::UiDrawList pictures;
@@ -264,16 +293,16 @@ struct StudioView::Data {
                 if (id == 0) continue;
                 const auto state = drawn_unit(sim, id);
                 if (!state) continue;
-                auto& samples = history[id];
-                const auto after = std::lower_bound(samples.begin(), samples.end(), at - 1e-3,
+                auto& places = history[id];
+                const auto after = std::lower_bound(places.begin(), places.end(), at - 1e-3,
                                                     [](const Sample& s, double t) { return s.time < t; });
-                if (after != samples.end() && after->time <= at + 1e-3) {
+                if (after != places.end() && after->time <= at + 1e-3) {
                     after->state = *state;
                 } else {
-                    samples.insert(after, {at, *state});
+                    places.insert(after, {at, *state});
                 }
-                while (!samples.empty() && samples.front().time < at - kHistorySeconds) samples.pop_front();
-                while (!samples.empty() && samples.back().time > at + kHistorySeconds) samples.pop_back();
+                while (!places.empty() && places.front().time < at - kHistorySeconds) places.pop_front();
+                while (!places.empty() && places.back().time > at + kHistorySeconds) places.pop_back();
             }
         }
     }
@@ -360,6 +389,7 @@ void StudioView::open(drivers::Renderer& gpu, Scene& scene, SimView& sim, Viewer
                       std::function<std::unique_ptr<ViewerAudio>()> offline_audio) {
     Data& data = *data_;
     data.audio = preview_audio;
+    data.gpu = &gpu;
     data.offline_audio = std::move(offline_audio);
     if (preview_audio) data.sounds = std::make_unique<StudioSounds>(preview_audio->engine());
     interface_.open(gpu);
@@ -382,10 +412,16 @@ void StudioView::open(drivers::Renderer& gpu, Scene& scene, SimView& sim, Viewer
 void StudioView::close(Scene& scene) {
     if (export_) end_export({});
     autosave();
+    data_->outgoing.stop(data_->audio);
     data_->sounds.reset();
     data_->audio = nullptr;
     interface_.close();
     data_->assets.release();
+    for (std::uint32_t* made : {&data_->texture, &data_->old_texture}) {
+        if (*made != 0) data_->gpu->destroy_texture(*made);
+        *made = 0;
+    }
+    state_.fade_texture = 0;
     view_.close(scene);
     state_.unit_name = nullptr;
 }
@@ -522,8 +558,10 @@ bool StudioView::move_replay(double time, SimView& sim) {
     return true;
 }
 
-void StudioView::show(const studio::ClipView& clip, bool looks, Scene& scene) {
+void StudioView::show(const studio::ClipView& clip, bool looks, Scene& scene, SimView& sim) {
     Data& data = *data_;
+    data.bolts = clip.bolts;
+    sim.set_unit_looks(clip.units);
     render::Shot shot = clip.shot;
     if (state_.flying && !export_) {
         shot.camera = state_.free_camera;
@@ -545,8 +583,115 @@ void StudioView::show(const studio::ClipView& clip, bool looks, Scene& scene) {
     }
 }
 
+const std::vector<studio::Bolt>& StudioView::bolts() const { return data_->bolts; }
+
+bool StudioView::draw_outgoing(const drivers::InputFrame& input, Scene& scene, SimView& sim) {
+    Data& data = *data_;
+    Data::Outgoing& out = data.outgoing;
+    const auto stop = [&] {
+        out.stop(data.audio);
+        return false;
+    };
+    const Query query(sim, data);
+    studio::evaluate(state_.project, state_.time, query, state_.shown);
+    const bool between = state_.shown.valid && state_.shown.next;
+    if (!between) return stop();
+    const std::size_t index = state_.shown.view.clip;
+    const studio::Clip& clip = state_.project.clips[index];
+    const double overlap = studio::crossfade_overlap(state_.project, index);
+    const auto seen = part();
+    if (seen.width == 0 || seen.height == 0) return stop();
+    const std::uint32_t width = std::min(seen.width, kOutgoingWidth);
+    const std::uint32_t height = std::max(seen.height * width / seen.width, 1u);
+    if (!out.holds(clip, overlap, width, height)) {
+        stop();
+        // Not in the middle of a change: every step of it would draw them anew.
+        if (input.left_button || state_.flying || data.failed.contains(clip.replay)) return false;
+        out.clip = clip;
+        out.overlap = overlap;
+        out.width = width;
+        out.height = height;
+        out.count = std::clamp(static_cast<std::uint32_t>(std::ceil(overlap * kOutgoingRate)), 2u, kOutgoingMost);
+        out.pictures.clear();
+        out.failed = false;
+        out.drawing = true;
+        data.texture_shows = kOutgoingMost;
+        if (data.audio) {
+            out.muted = data.audio->master_muted();
+            data.audio->set_master_muted(true);
+        }
+    }
+    if (!out.drawing) return false;
+
+    data.waiting = true; // the playhead and the music stand
+    const std::string previous = data.playing;
+    if (!ensure_replay(clip.replay, sim)) return !data.failed.contains(clip.replay) || stop();
+    const double step = overlap / out.count;
+    const double time =
+        studio::clip_duration(clip) - overlap + step * static_cast<double>(out.pictures.size());
+    const double target = studio::replay_at(clip, time);
+    const bool jump = !data.at_known || previous != data.playing || data.clip != clip.id ||
+                      target < data.at - 1e-4 || target > data.at + kJumpSeconds;
+    const double before = data.at;
+    if (!move_replay(target, sim)) return true;
+    data.clip = clip.id;
+    if (jump) {
+        sim.restart_effects(scene);
+        view_.restart();
+        jumped_ = true;
+    } else {
+        world_dt_ = static_cast<float>(std::max(data.at - before, 0.0));
+    }
+    data.record(state_.project, index, sim);
+    studio::ClipView view;
+    studio::evaluate_clip(state_.project, index, time, studio::clip_start(state_.project, index) + time, query, view);
+    show(view, true, scene, sim);
+    data.pictures.clear();
+    width_ = width;
+    height_ = height;
+    frame_dt_ = static_cast<float>(step);
+    taking_ = true;
+    return true;
+}
+
+void StudioView::show_outgoing() {
+    Data& data = *data_;
+    const Data::Outgoing& out = data.outgoing;
+    const studio::FilmFrame& shown = state_.shown;
+    state_.fade_opacity = 0;
+    if (!state_.blended || !shown.next || !data.gpu) return;
+    if (data.texture == 0 || data.texture_width != out.width || data.texture_height != out.height) {
+        if (data.old_texture != 0) return; // freed at the next frame
+        // The interface's list of this frame may still draw the one before.
+        data.old_texture = std::exchange(data.texture, 0);
+        state_.fade_texture = 0;
+        const auto made = data.gpu->create_stream_texture(out.width, out.height);
+        if (!made) return;
+        data.texture = *made;
+        data.texture_width = out.width;
+        data.texture_height = out.height;
+        data.texture_shows = kOutgoingMost;
+    }
+    const double at = shown.view.clip_time - (studio::clip_duration(out.clip) - out.overlap);
+    const double place = std::max(at, 0.0) / out.overlap * out.count;
+    const std::uint32_t n = std::min(static_cast<std::uint32_t>(place), out.count - 1);
+    if (n != data.texture_shows) {
+        data.gpu->update_stream_texture(data.texture, out.pictures[n].rgba);
+        data.texture_shows = n;
+    }
+    state_.fade_texture = data.texture;
+    state_.fade_opacity = 1 - shown.mix;
+}
+
 void StudioView::preview(const drivers::InputFrame& input, float dt, Scene& scene, SimView& sim) {
     Data& data = *data_;
+    state_.blended = false;
+    state_.fade_opacity = 0;
+    if (data.scrubbing) {
+        data.outgoing.stop(data.audio);
+    } else if (draw_outgoing(input, scene, sim)) {
+        return;
+    }
     // Moved by the interface while the button is down: dragged.
     const bool moved = state_.time != data.playhead_was;
     data.scrubbing = input.left_button && (data.scrubbing || moved);
@@ -565,7 +710,14 @@ void StudioView::preview(const drivers::InputFrame& input, float dt, Scene& scen
     studio::evaluate(state_.project, state_.time, query, state_.shown);
     data.waiting = false;
     if (!state_.shown.valid) return;
-    const studio::ClipView& wanted = current_of(state_.shown);
+    if (state_.shown.next) {
+        const std::size_t leaving = state_.shown.view.clip;
+        const auto& out = data.outgoing;
+        state_.blended = out.ready() && out.holds(state_.project.clips[leaving],
+                                                  studio::crossfade_overlap(state_.project, leaving), out.width, out.height);
+        show_outgoing();
+    }
+    const studio::ClipView& wanted = clip_on_screen(state_);
     const std::size_t index = wanted.clip;
     const studio::Clip& clip = state_.project.clips[index];
     const std::uint32_t id = clip.id;
@@ -603,11 +755,11 @@ void StudioView::preview(const drivers::InputFrame& input, float dt, Scene& scen
     }
     data.record(state_.project, index, sim);
     studio::evaluate(state_.project, state_.time, query, state_.shown);
-    const studio::ClipView& now = current_of(state_.shown);
+    const studio::ClipView& now = clip_on_screen(state_);
     if (data.audio) {
         data.audio->set_rate(replay_rate(state_.project.clips[now.clip], now.clip_time) * state_.play_rate);
     }
-    show(now, true, scene);
+    show(now, true, scene, sim);
 }
 
 bool StudioView::frame(const drivers::InputFrame& input, std::uint32_t width, std::uint32_t height, float dt,
@@ -620,6 +772,7 @@ bool StudioView::frame(const drivers::InputFrame& input, std::uint32_t width, st
     if (!game) return false;
     data.clock += static_cast<double>(dt);
     ++data.frames;
+    if (data.old_texture != 0) data.gpu->destroy_texture(std::exchange(data.old_texture, 0));
     data.poll(state_.project.map);
     // The look as the files give it, while no track of ours is laid over it.
     if (!data.look_shown && data.frames > 2) data.base_look = scene.look.current();
@@ -741,7 +894,7 @@ void StudioView::start_export(const StudioExportSettings& settings) {
         refuse("No clips");
         return;
     }
-    const auto folder = drivers::preferences_folder("videos");
+    const auto folder = drivers::videos_folder();
     if (!folder) {
         refuse(folder.error().message);
         return;
@@ -755,12 +908,20 @@ void StudioView::start_export(const StudioExportSettings& settings) {
         refuse(started.error().message);
         return;
     }
+    data.saving = path;
+    data.outgoing.stop(data.audio);
     export_ = std::move(*started);
     state_.playing = state_.flying = false;
     state_.ask.pick_unit = false;
     state_.exporting = {};
     state_.exporting.running = true;
     data.fps = std::max(settings.fps, 1u);
+    data.samples = settings.quality == StudioExportSettings::Quality::Best ? kBestSamples : 1;
+    data.sample = 0;
+    data.sum.clear();
+    data.world_at = -1;
+    state_.blended = false;
+    state_.fade_opacity = 0;
     data.step.reset();
     data.window_at = data.clock;
     // The device's engine is not updated meanwhile: it would go on with what it was playing.
@@ -775,6 +936,7 @@ void StudioView::end_export(std::string message) {
     export_.reset();
     taking_ = false;
     data.step.reset();
+    data.sum.clear();
     data.clip = 0; // the preview starts anew
     if (data.audio) data.audio->set_master_muted(data.muted_was);
     state_.exporting = {};
@@ -790,9 +952,15 @@ void StudioView::export_frame(Scene& scene, SimView& sim) {
         data.step = export_->step();
         data.prepared = false;
         data.waited = 0;
+        data.sample = 0;
+        data.shutter = 0;
         if (!data.step) {
             const auto finished = export_->finish();
-            end_export(finished ? "Saved to videos" : finished.error().message);
+            end_export(finished ? std::string() : finished.error().message);
+            if (finished) {
+                state_.exporting.saved = data.saving;
+                state_.interface_hidden = false;
+            }
             return;
         }
     }
@@ -802,6 +970,8 @@ void StudioView::export_frame(Scene& scene, SimView& sim) {
         return;
     }
     const studio::Clip& clip = state_.project.clips[step.clip];
+    const double into = data.shutter * data.sample / data.samples; // of the time the shutter is open
+    const double clip_time = step.clip_time + into;
     const std::string previous = data.playing;
     if (!ensure_replay(clip.replay, sim)) {
         if (const auto failure = data.failed.find(clip.replay); failure != data.failed.end()) {
@@ -810,9 +980,10 @@ void StudioView::export_frame(Scene& scene, SimView& sim) {
         return;
     }
     if (!data.prepared) {
-        const bool jump = step.jump || previous != data.playing || !data.at_known;
+        const bool jump = (step.jump && data.sample == 0) || previous != data.playing || !data.at_known;
         data.prepared = true;
-        data.run_end = studio::replay_at(clip, step.clip_time);
+        data.run_end = studio::replay_at(clip, clip_time);
+        if (jump) data.world_at = -1;
         data.run_at = jump ? std::max(data.run_end - kRunUpSeconds, 0.0) : -1.0;
         data.run_first = jump;
         data.warm = jump ? 0 : 1;
@@ -829,8 +1000,16 @@ void StudioView::export_frame(Scene& scene, SimView& sim) {
     }
     data.record(state_.project, step.clip, sim);
     const Query query(sim, data);
-    studio::evaluate_clip(state_.project, step.clip, step.clip_time, step.film_time, query, data.export_view);
-    show(data.export_view, !running_up, scene);
+    studio::evaluate_clip(state_.project, step.clip, clip_time, step.film_time + into, query, data.export_view);
+    if (data.samples > 1) {
+        // No longer than a frame: the world never runs back.
+        if (data.sample == 0) {
+            data.shutter = std::min(static_cast<double>(data.export_view.shot.lens.shutter), 1.0 / data.fps);
+        }
+        render::sample_shot(data.export_view.shot, data.sample, data.samples, static_cast<float>(export_->width()),
+                            static_cast<float>(export_->height()));
+    }
+    show(data.export_view, !running_up, scene, sim);
     if (ViewerAudio* sound = export_->world_audio()) sound->set_rate(replay_rate(clip, step.clip_time));
     if (running_up) {
         data.run_at += 1.0 / static_cast<double>(data.fps);
@@ -850,22 +1029,43 @@ void StudioView::export_frame(Scene& scene, SimView& sim) {
     data.pictures.clear();
     draw_titles(data.pictures, data.assets, state_.project, data.film.titles, step.fade,
                 {0, 0, static_cast<float>(width_), static_cast<float>(height_)});
-    world_dt_ = step.world_dt;
+    world_dt_ = data.world_at < 0 ? 0.0f : static_cast<float>(std::max(data.run_end - data.world_at, 0.0));
+    data.world_at = data.run_end;
     taking_ = true;
 }
 
 void StudioView::take(const Result<model::Image>& picture) {
-    if (!export_ || !taking_) return;
+    if (!taking_) return;
     taking_ = false;
+    if (!export_) { // of a crossfade's outgoing clip
+        Data::Outgoing& out = data_->outgoing;
+        out.failed = !picture;
+        if (picture) out.pictures.push_back(*picture);
+        if (out.failed || out.pictures.size() >= out.count) {
+            out.drawing = false;
+            if (data_->audio) data_->audio->set_master_muted(out.muted);
+        }
+        return;
+    }
     if (!picture) {
         end_export("No picture: " + picture.error().message);
         return;
     }
-    if (const auto written = export_->picture(*picture); !written) {
+    if (data_->samples > 1) {
+        data_->sum.add(*picture);
+        if (++data_->sample < data_->samples) {
+            data_->prepared = false;
+            data_->waited = 0;
+            return;
+        }
+    }
+    const auto written = data_->samples > 1 ? export_->picture(data_->sum.take()) : export_->picture(*picture);
+    if (!written) {
         end_export(written.error().message);
         return;
     }
     data_->step.reset();
+    data_->sample = 0;
 }
 
 ViewerAudio* StudioView::audio() const { return export_ ? export_->world_audio() : data_->audio; }

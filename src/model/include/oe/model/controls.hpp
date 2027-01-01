@@ -84,6 +84,8 @@ enum class Control : std::uint8_t {
     GroupOne, GroupTwo, GroupThree, GroupFour, GroupFive, GroupSix,
     SwitchBaseFireDept, SwitchBasePolice, SwitchBaseAmbulance, SwitchBaseTHW, SwitchObjectives,
     SwitchMenu, OnKey7, OnKey8, OnKey9, OnKey0, OnVoice, SaveGame, LoadGame, Chat, Kill, Burn,
+    // The engine's own, which no key map of the original names (with_engine_keys, key_settings.hpp).
+    RotateLeft, RotateRight, PhotoMode, Cinematic, SaveRecording, ToggleRecording,
     Count
 };
 

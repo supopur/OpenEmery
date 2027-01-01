@@ -373,7 +373,7 @@ Result<std::unique_ptr<StudioExport>> StudioExport::start(const studio::Project&
     d.project = project;
     d.settings = settings;
     d.world = std::move(audio);
-    if (settings.draft) {
+    if (settings.quality == StudioExportSettings::Quality::Draft) {
         d.settings.width = settings.width / 2;
         d.settings.height = settings.height / 2;
     }
@@ -496,16 +496,11 @@ std::optional<StudioExportStep> StudioExport::step() const {
         return std::nullopt;
     }
     const Planned& p = d.plan[d.at];
-    const studio::Clip& clip = d.project.clips[p.clip];
     StudioExportStep out;
     out.clip = p.clip;
     out.clip_time = d.clip_time(p);
     out.film_time = d.seconds_of(p.frame);
     out.jump = d.at == 0 || d.plan[d.at - 1].clip != p.clip;
-    if (!out.jump) {
-        const double before = studio::replay_at(clip, d.clip_time(d.plan[d.at - 1]));
-        out.world_dt = static_cast<float>(std::max(studio::replay_at(clip, out.clip_time) - before, 0.0));
-    }
     out.fade = fade_at(d.project, p.clip, d.starts[p.clip], out.film_time);
     return out;
 }

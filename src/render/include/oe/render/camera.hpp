@@ -20,6 +20,7 @@ struct Camera {
     float distance = 100;    // eye to pivot in perspective; in both, what is framed follows it
     Quat orientation;        // camera to world; it looks along its -Z, +X right, +Y up
     float fov = kDefaultFov; // of the perspective lens
+    Vec2 shift;              // moves the whole picture, in halves of its width and height (perspective)
     bool orthographic = false;
     bool from_axis = false; // orthographic because of an axis view: orbiting ends that
 

@@ -37,6 +37,27 @@ void StormView::update(double clock, const sim::WeatherValues* weather, Vec3 cen
     }
 }
 
+void StormView::placed(std::span<const studio::Bolt> bolts, Vec3 eye, ViewerAudio* audio) {
+    constexpr double kJustStruck = 0.2;
+    std::erase_if(heard_, [&](std::uint32_t seed) {
+        return std::none_of(bolts.begin(), bolts.end(),
+                            [seed](const studio::Bolt& b) { return b.seed == seed; });
+    });
+    for (const studio::Bolt& bolt : bolts) {
+        const render::Strike strike = render::placed_strike(bolt.position, eye, bolt.seed, lightning_.settings());
+        // At its brightest from the first moment: a film stands on single pictures.
+        const float seconds = static_cast<float>(bolt.time) + lightning_.settings().pulse_rise_seconds;
+        const render::Flash flash = render::strike_flash(strike, seconds, lightning_.settings());
+        if (flash.amount > flash_.amount) {
+            flash_ = flash;
+        }
+        if (audio && bolt.time < kJustStruck && std::find(heard_.begin(), heard_.end(), bolt.seed) == heard_.end()) {
+            heard_.push_back(bolt.seed);
+            audio->thunder(strike.position, strike.distance, strike.strength, strike.seed, 0);
+        }
+    }
+}
+
 void StormView::apply(render::FrameParams& frame, const render::StormSettings& settings) const {
     if (!active()) {
         return;

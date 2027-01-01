@@ -8,6 +8,7 @@
 #include "loading_view.hpp"
 #include "oe/crash/script_errors.hpp"
 #include "oe/drivers/background_process.hpp"
+#include "oe/model/key_settings.hpp"
 #include "oe/model/map_picture.hpp"
 #include "oe/ui/modern/kit.hpp"
 
@@ -59,6 +60,9 @@ class Frontend {
     Game& game;
     ui::Kit kit;
     FrontendAssets assets;
+    // While a page waits for a key to bind, the kit gets none and this is what was pressed.
+    bool wait_for_key = false;
+    model::InputKey key_pressed = model::kNoKey;
     BugPage bug; // here, so that a text begun outlives the menu it was begun in
 
     void bind(drivers::Renderer& renderer);

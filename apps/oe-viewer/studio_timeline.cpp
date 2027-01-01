@@ -1,6 +1,7 @@
 // Studio's timeline (studio_interface.hpp), laid out and worked like a film editor's: the tools on the left,
 // title and clip tracks, the cameras and their keyframes, sounds below.
 
+#include "studio_curves.hpp"
 #include "studio_interface.hpp"
 #include "studio_files.hpp"
 #include "studio_keys.hpp"
@@ -40,7 +41,7 @@ constexpr float kDiamond = 6; // half its width
 constexpr std::uint32_t kCameraColors[] = {km::rgb(0x4a6a86), km::rgb(0x6a5a86), km::rgb(0x4f7a5e),
                                            km::rgb(0x86684a), km::rgb(0x7a4f5e), km::rgb(0x4a7a7e)};
 
-enum class RowKind : std::uint8_t { Clips, Camera, CameraTrack, Values, ClipTrack, Titles, Sound };
+enum class RowKind : std::uint8_t { Clips, Camera, CameraTrack, Values, ClipTrack, Bolts, Titles, Sound };
 
 // Pointers are into the project: rows are built anew after every edit.
 struct Row {
@@ -57,6 +58,7 @@ float height_of(RowKind kind) {
     case RowKind::Camera:
     case RowKind::Values: return 28;
     case RowKind::CameraTrack:
+    case RowKind::Bolts:
     case RowKind::ClipTrack: break;
     }
     return 22;
@@ -71,6 +73,7 @@ enum class Drag : std::uint8_t {
     Key,
     Moment, // all keys of a camera, or of the clip, at one time
     Cut,
+    Bolt,
     TitleMove,
     TitleLeft,
     TitleRight,
@@ -216,8 +219,13 @@ struct StudioTimeline::Data {
     // Input gathered by keys().
     float pinch = 1;
     float sideways = 0; // wheel
-    bool command = false;
+    bool command = false, apart = false;
     std::string note; // to tell the player at the next draw
+
+    // The curve editor in place of the rows.
+    bool curves = false;
+    studio::TrackRef curve; // the one shown
+    StudioCurves editor;
 
     // Layout of the film, made anew when it changes.
     std::uint64_t revision = 0;
@@ -357,6 +365,7 @@ struct StudioTimeline::Data {
                 }
             }
         }
+        if (i < p.clips.size() && !p.clips[i].bolts.empty()) add_row({RowKind::Bolts, 0, nullptr});
         for (const studio::Sound& s : p.sounds) add_row({RowKind::Sound, s.id, &s.volume});
     }
 
@@ -617,6 +626,11 @@ struct StudioTimeline::Data {
                 }
                 break;
             case Kind::Cut: studio::remove_cut(p, pick.clip, pick.time); break;
+            case Kind::Bolt:
+                if (studio::Clip* clip = studio::find_clip(p, pick.clip)) {
+                    std::erase_if(clip->bolts, [&](const studio::Bolt& b) { return b.seed == pick.item; });
+                }
+                break;
             case Kind::Light:
                 if (studio::Clip* clip = studio::find_clip(p, pick.clip)) {
                     std::erase_if(clip->lights,
@@ -779,6 +793,25 @@ struct StudioTimeline::Data {
                 start_moment_drag(state, *clip, 0, starts[i], *moment, x);
             }
             break;
+        case RowKind::Bolts: {
+            if (!clip) break;
+            const studio::Bolt* best = nullptr;
+            float reach = kGrab;
+            for (const studio::Bolt& b : clip->bolts) {
+                const float d = std::abs(x_of(starts[i] + b.time) - x);
+                if (d <= reach) {
+                    reach = d;
+                    best = &b;
+                }
+            }
+            if (!best) break;
+            state.pick = {Kind::Bolt, clip->id, 0, best->seed, {}, best->time};
+            begin_drag(Drag::Bolt, x, starts[i] + best->time);
+            ref = {clip->id, 0, 0, {}};
+            key_time = best->time;
+            collect_snaps(state, 0, origin);
+            break;
+        }
         case RowKind::Titles:
             for (std::size_t n = p.titles.size(); n-- > 0;) {
                 const studio::Title& title = p.titles[n];
@@ -905,6 +938,22 @@ struct StudioTimeline::Data {
                     }
                 });
             }
+            state.pick.time = to;
+            break;
+        }
+        case Drag::Bolt: {
+            const double start = origin - key_time;
+            const double to = std::clamp(snapped(state, origin + delta) - start, 0.0, studio::kMaxClipSeconds);
+            const std::uint32_t seed = state.pick.item;
+            state.edit("Move lightning", "timeline", [&](studio::Project& p) {
+                studio::Clip* clip = studio::find_clip(p, ref.clip);
+                if (!clip) return;
+                for (studio::Bolt& b : clip->bolts) {
+                    if (b.seed == seed) b.time = to;
+                }
+                std::stable_sort(clip->bolts.begin(), clip->bolts.end(),
+                                 [](const studio::Bolt& a, const studio::Bolt& b) { return a.time < b.time; });
+            });
             state.pick.time = to;
             break;
         }
@@ -1078,6 +1127,106 @@ struct StudioTimeline::Data {
         }
     }
 
+    void draw_playhead(km::Kit& kit, const StudioState& state, const UiRect& ruler, const UiRect& body) const {
+        if (snap_line) {
+            const float sx = x_of(*snap_line);
+            if (sx >= left && sx <= right) kit.fill({sx, ruler.y0, sx + 1, body.y1}, km::color::kInk, 0);
+        }
+        const float head = x_of(state.time);
+        if (head >= left && head <= right) {
+            kit.fill({head - 1, ruler.y0, head + 1, body.y1}, km::color::kSignal, 0);
+            kit.fill({head - 6, ruler.y0, head + 6, ruler.y0 + 8}, km::color::kSignal, 2);
+        }
+    }
+
+    void tell(km::Kit& kit, StudioState& state) {
+        if (note.empty()) return;
+        state.message = std::move(note);
+        state.message_until = kit.time() + 3;
+        note.clear();
+    }
+
+    // --- Curves ----------------------------------------------------------------------------------
+
+    struct Animated {
+        studio::TrackRef ref;
+        double start = 0, length = 0; // film seconds
+        std::string name;
+    };
+    std::vector<Animated> animated_tracks(const StudioState& state) const {
+        std::vector<Animated> out;
+        const studio::Project& p = state.project;
+        const std::size_t i = shown_clip(state);
+        if (i < p.clips.size()) {
+            const studio::Clip& clip = p.clips[i];
+            const auto offer = [&](std::uint32_t camera, const studio::Track& t) {
+                if (t.keys.empty() || constant(state, {clip.id, camera, 0, {}}, t)) return;
+                out.push_back({{clip.id, camera, 0, t.id}, starts[i], lengths[i], track_label(t.id)});
+            };
+            std::uint32_t camera = picked_camera(state, clip);
+            if (camera == 0) camera = live_camera(clip, state.time - starts[i]);
+            offer(0, clip.speed);
+            if (const studio::CameraRig* c = camera_of(clip, camera)) {
+                for (const studio::Track& t : c->tracks) offer(camera, t);
+            }
+            for (const studio::Track& t : clip.tracks) offer(0, t);
+        }
+        for (const studio::Sound& s : p.sounds) {
+            if (!s.volume.keys.empty()) {
+                out.push_back({{0, 0, s.id, "volume"}, s.start, sound_length(s), std::string(file_name(s.file))});
+            }
+        }
+        return out;
+    }
+
+    void draw_curves(km::Kit& kit, StudioState& state, const UiRect& names, const UiRect& time, bool locked) {
+        const auto same = [](const studio::TrackRef& a, const studio::TrackRef& b) {
+            return a.clip == b.clip && a.camera == b.camera && a.sound == b.sound && a.id == b.id;
+        };
+        const std::vector<Animated> tracks = animated_tracks(state);
+        if (state.pick.kind == Kind::Key && !state.pick.track.empty()) {
+            curve = {state.pick.clip, state.pick.camera, state.pick.item, state.pick.track};
+        }
+        const Animated* shown = nullptr;
+        for (const Animated& t : tracks) {
+            if (same(t.ref, curve)) shown = &t;
+        }
+        if (!shown && !tracks.empty()) shown = &tracks.front();
+        if (shown) curve = shown->ref;
+
+        constexpr float kLine = 26;
+        rows_scroll = std::clamp(rows_scroll, 0.0f,
+                                 std::max(static_cast<float>(tracks.size()) * kLine - names.height(), 0.0f));
+        kit.push_clip(names);
+        float y = names.y0 - rows_scroll;
+        for (std::size_t n = 0; n < tracks.size(); ++n) {
+            const UiRect r{names.x0, y, names.x1 - 1, y + kLine};
+            y += kLine;
+            kit.push_id(n);
+            const km::Kit::Hit h = kit.hit("curve", r, !locked, false);
+            if (&tracks[n] == shown || h.over) {
+                kit.fill(r, &tracks[n] == shown ? km::color::kRaise2 : km::color::kRaise, 0);
+            }
+            kit.text({r.x0 + 14, r.y0, r.x1 - 6, r.y1}, tracks[n].name,
+                     {.size = 16,
+                      .color = &tracks[n] == shown ? km::color::kSignal : km::color::kInk2,
+                      .face = km::Face::Strong});
+            if (h.clicked) {
+                curve = tracks[n].ref;
+                if (state.pick.kind == Kind::Key) state.pick = {};
+            }
+            kit.pop_id();
+        }
+        kit.pop_clip();
+        kit.fill({left - 1, names.y0, left, names.y1}, km::color::kLine, 0);
+        if (!shown) {
+            kit.text(time, "No keyframes", {.size = 17, .color = km::color::kDim, .h = km::HAlign::Center});
+            return;
+        }
+        editor.draw(kit, state, shown->ref,
+                    {time, left, scroll, static_cast<double>(per_second), shown->start, shown->length, apart}, locked);
+    }
+
     void draw_row(km::Kit& kit, const StudioState& state, const Row& row, float y0, const UiRect& names,
                   const UiRect& time) {
         const studio::Project& p = state.project;
@@ -1138,6 +1287,7 @@ struct StudioTimeline::Data {
         case RowKind::ClipTrack:
             if (row.track) name(track_label(row.track->id), 28, false);
             break;
+        case RowKind::Bolts: name("Lightning", 28, false); break;
         case RowKind::Titles: badge("V2"); name("Titles", 34, false); break;
         case RowKind::Sound:
             if (const studio::Sound* s = sound_of(p, row.id)) {
@@ -1205,6 +1355,13 @@ struct StudioTimeline::Data {
             break;
         case RowKind::Values:
             if (clip) draw_moments(kit, state, *clip, 0, starts[i], lengths[i], middle);
+            break;
+        case RowKind::Bolts:
+            if (!clip) break;
+            for (const studio::Bolt& b : clip->bolts) {
+                const bool picked = state.pick.kind == Kind::Bolt && state.pick.item == b.seed;
+                diamond(kit, x_of(starts[i] + b.time), middle, picked ? km::color::kSignal : km::rgb(0xa9c8ff));
+            }
             break;
         case RowKind::Titles:
             for (const studio::Title& t : p.titles) {
@@ -1310,6 +1467,7 @@ void StudioTimeline::draw(ui::modern::Kit& kit, StudioState& state, const ui::mo
     }
     if (tool("Razor (C)", km::Icon::Razor, state.tool == StudioTool::Razor)) state.tool = StudioTool::Razor;
     if (tool("Snap (S)", km::Icon::Magnet, state.snap)) state.snap = !state.snap;
+    if (tool("Curves (G)", km::Icon::Curve, d.curves)) d.curves = !d.curves;
     if (tool("Fit (/)", km::Icon::Fit, false)) d.fit = true;
     if (tool("Delete", km::Icon::Trash, false)) d.remove(state);
     d.layout(state);
@@ -1319,6 +1477,20 @@ void StudioTimeline::draw(ui::modern::Kit& kit, StudioState& state, const ui::mo
     if (on_ruler.held && in.left_pressed && d.drag == Drag::None) {
         d.begin_drag(Drag::Scrub, mx, state.time);
         d.collect_snaps(state, 0, std::nullopt);
+    }
+
+    if (d.curves) {
+        if (d.drag == Drag::Scrub) {
+            if (!locked && on_ruler.held) d.drag_to(state, mx);
+            if (!in.left_down || !on_ruler.held) d.end_drag(state);
+        }
+        d.draw_ruler(kit, state, ruler);
+        d.draw_curves(kit, state, names, time, locked);
+        d.draw_playhead(kit, state, ruler, body);
+        d.tell(kit, state);
+        kit.pop_clip();
+        kit.pop_id();
+        return;
     }
 
     // Rows.
@@ -1398,15 +1570,7 @@ void StudioTimeline::draw(ui::modern::Kit& kit, StudioState& state, const ui::mo
     }
     kit.pop_clip();
 
-    if (d.snap_line) {
-        const float sx = d.x_of(*d.snap_line);
-        if (sx >= d.left && sx <= d.right) kit.fill({sx, ruler.y0, sx + 1, body.y1}, km::color::kInk, 0);
-    }
-    const float head = d.x_of(state.time);
-    if (head >= d.left && head <= d.right) {
-        kit.fill({head - 1, ruler.y0, head + 1, body.y1}, km::color::kSignal, 0);
-        kit.fill({head - 6, ruler.y0, head + 6, ruler.y0 + 8}, km::color::kSignal, 2);
-    }
+    d.draw_playhead(kit, state, ruler, body);
 
     if (blade) {
         const float bx = d.x_of(*blade);
@@ -1414,11 +1578,7 @@ void StudioTimeline::draw(ui::modern::Kit& kit, StudioState& state, const ui::mo
         kit.icon({mx + 10, kit.mouse_y() - 24, mx + 32, kit.mouse_y() - 2}, km::Icon::Razor);
     }
 
-    if (!d.note.empty()) {
-        state.message = std::move(d.note);
-        state.message_until = kit.time() + 3;
-        d.note.clear();
-    }
+    d.tell(kit, state);
     kit.pop_clip();
     kit.pop_id();
 }
@@ -1429,6 +1589,7 @@ bool StudioTimeline::keys(const drivers::InputFrame& input, StudioState& state) 
     d.pinch = input.pinch; // taken by the next draw
     d.sideways = input.wheel_x;
     d.command = input.is_held(K::Cmd) || input.is_held(K::Ctrl);
+    d.apart = input.is_held(K::LAlt) || input.is_held(K::RAlt);
     if (state.exporting.running) return false;
     d.layout(state);
 
@@ -1483,6 +1644,10 @@ bool StudioTimeline::keys(const drivers::InputFrame& input, StudioState& state) 
         state.tool = StudioTool::Razor;
     } else if (pressed(K::S)) {
         state.snap = !state.snap;
+    } else if (pressed(K::G)) {
+        d.curves = !d.curves;
+    } else if (pressed(K::B)) {
+        add_lightning(state);
     } else if (pressed(K::F)) {
         write_view(state, true);
     } else if (timeline && pressed(K::Q)) {

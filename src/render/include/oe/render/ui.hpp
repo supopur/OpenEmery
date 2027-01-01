@@ -58,6 +58,7 @@ struct UiDrawList {
     void line(float x, float y, float end_x, float end_y, float width, std::uint32_t color, const UiRect& clip);
     void quad(const UiRect& rect, const UiRect& uv, std::uint32_t texture, std::uint32_t color, const UiRect& clip,
               bool repeat = false);
+    void disc(float x, float y, float radius, std::uint32_t color); // filled, with a soft edge
     // Everything of `other`, over what is here.
     void append(const UiDrawList& other);
 };

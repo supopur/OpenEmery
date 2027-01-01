@@ -38,6 +38,9 @@ class StudioView {
     float frame_dt() const { return frame_dt_; } // seconds the picture stands for (motion blur)
     bool jumped() const { return jumped_; }      // effects start anew (after SimView::restart_effects)
     ShotView& view() { return view_; }
+    // The film's own lightning now, and whether it thunders (not while it is only shown).
+    const std::vector<studio::Bolt>& bolts() const;
+    bool bolts_heard() const { return export_ ? taking_ : state_.playing && !taking_; }
 
     // This frame is drawn at that size and taken (an export); the window shows list() now and then.
     bool taking() const { return taking_; }
@@ -69,8 +72,12 @@ class StudioView {
     bool ensure_replay(const std::string& path, SimView& sim);
     // The replay to `time`, taken in by the client; false while the client has no state of it.
     bool move_replay(double time, SimView& sim);
-    void show(const studio::ClipView& clip, bool looks, Scene& scene);
+    void show(const studio::ClipView& clip, bool looks, Scene& scene, SimView& sim);
     void preview(const drivers::InputFrame& input, float dt, Scene& scene, SimView& sim);
+    // The preview of a crossfade: the outgoing clip's pictures are drawn once, when the playhead gets there,
+    // and laid over the incoming clip. True: this frame is one of them.
+    bool draw_outgoing(const drivers::InputFrame& input, Scene& scene, SimView& sim);
+    void show_outgoing(); // over the picture, for the interface
     void start_export(const StudioExportSettings& settings);
     void export_frame(Scene& scene, SimView& sim);
     void end_export(std::string message);

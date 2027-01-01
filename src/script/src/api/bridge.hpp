@@ -87,6 +87,9 @@ sim::FireId as_fire(const Actor& a);
 // The index of a virtual-object actor, or nullopt.
 std::optional<std::size_t> as_area(const Actor& a);
 bool is_kind(const Actor& a, sim::ObjectKind expected);
+// Whether the actor is an object in the world of another kind. Typed handles (Vehicle v(Target)) made
+// of one stay invalid, GameObject's functions included (docs/legacy/scripts.md "Arguments").
+bool is_other_kind(const Actor& a, sim::ObjectKind expected);
 // The index of a spawn-point actor, or nullopt.
 std::optional<std::size_t> as_spawn(const Actor& a);
 std::optional<std::size_t> as_trigger(const Actor& a);

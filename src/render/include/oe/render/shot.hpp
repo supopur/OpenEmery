@@ -83,6 +83,11 @@ struct LensFrame {
     Mat4 reproject{};
 };
 // `previous`: view * projection of the last frame, `dt` seconds ago; null: no motion blur.
+// One of `count` pictures whose mean is a frame with real depth of field and smooth edges: moves the eye
+// over the lens' opening, keeping what is in focus in place, and the picture within a pixel. What the
+// opening's points leave between them the lens' own blur fills. No shutter: the caller moves time.
+void sample_shot(Shot& shot, std::uint32_t index, std::uint32_t count, float width, float height);
+
 LensFrame lens_frame(const Shot& shot, float aspect, std::uint32_t height, const Mat4* previous, float dt);
 
 } // namespace oe::render

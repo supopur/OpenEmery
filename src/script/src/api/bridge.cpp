@@ -99,6 +99,13 @@ bool is_kind(const Actor& a, sim::ObjectKind expected) {
     return slot != sim::World::kNoSlot && s->world().kind(slot) == expected;
 }
 
+bool is_other_kind(const Actor& a, sim::ObjectKind expected) {
+    sim::Simulation* s = simulation();
+    const sim::ObjectId id = as_object(a);
+    const std::uint32_t slot = s && id ? s->world().slot(id) : sim::World::kNoSlot;
+    return slot != sim::World::kNoSlot && s->world().kind(slot) != expected;
+}
+
 Vector vec_to_legacy(oe::Vec3 v) {
     Vector out;
     out.x = v.x;

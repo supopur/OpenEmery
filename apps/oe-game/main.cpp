@@ -446,6 +446,7 @@ int start(int argc, char** argv) {
         else if (page_arg == "settings:audio" || page_arg == "settings:sound") { game.page = Page::Settings; game.initial_tab = 2; }
         else if (page_arg == "settings:mods") { game.page = Page::Settings; game.initial_tab = 3; }
         else if (page_arg == "settings:studio") { game.page = Page::Settings; game.initial_tab = 4; }
+        else if (page_arg == "settings:controls") { game.page = Page::Settings; game.initial_tab = kControlsTab; }
         else if (page_arg == "studio" && !game.legacy_ui) game.page = Page::Studio;
         else if (page_arg == "settings:interface" || page_arg == "mod-interface") {
             if (positional.size() > 1) // with the first mod given in use
@@ -579,6 +580,7 @@ int start(int argc, char** argv) {
         session.master = game.prefs.master;
         session.volume = game.prefs.volume;
         session.doppler = game.prefs.doppler;
+        session.keys = game.prefs.keys;
         ModernLoading loading(frontend);
         PauseMenu pause(frontend);
         if (game.legacy_ui) {

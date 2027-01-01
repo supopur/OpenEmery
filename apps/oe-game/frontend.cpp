@@ -264,6 +264,17 @@ void Frontend::read(const drivers::InputFrame& in) {
     input_.right_released = !in.right_button && (right_was_ || in.right_pressed);
     left_was_ = in.left_button;
     right_was_ = in.right_button;
+    key_pressed = model::kNoKey;
+    if (wait_for_key) {
+        for (std::size_t k = 0; k < std::size(in.pressed); ++k) {
+            const auto key = static_cast<Key>(k);
+            if (in.pressed[k] && (key == Key::Escape || model::key_can_be_chosen(key))) {
+                key_pressed = key;
+                break;
+            }
+        }
+        return;
+    }
     using In = ui::Input;
     const bool shift = in.is_held(Key::Shift);
     input_.keys[In::Next] = typed(Key::Tab) && !shift;
@@ -271,7 +282,8 @@ void Frontend::read(const drivers::InputFrame& in) {
     constexpr std::pair<In::Key, Key> kKeys[] = {
         {In::Up, Key::Up},         {In::Down, Key::Down},   {In::Left, Key::Left},
         {In::Right, Key::Right},   {In::Space, Key::Space}, {In::Backspace, Key::Backspace},
-        {In::Delete, Key::Delete}, {In::Home, Key::Home},   {In::End, Key::End}};
+        {In::Delete, Key::Delete}, {In::Home, Key::Home},   {In::End, Key::End},
+        {In::PageUp, Key::PageUp}, {In::PageDown, Key::PageDown}};
     for (const auto& [to, from] : kKeys) {
         input_.keys[to] = typed(from);
     }

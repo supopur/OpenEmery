@@ -128,21 +128,6 @@ void FireDebug::init(const std::vector<net::Burnable>& burnables, drivers::Rende
     }
 }
 
-void FireDebug::handle_input(const drivers::InputFrame& in, Vec3 ray_origin, Vec3 ray_dir,
-                             std::optional<Vec3> ground_hit, const sim::Snapshot& snapshot,
-                             GameLink& game) {
-    if (in.was_pressed(drivers::Key::F6)) {
-        visible_ = !visible_;
-    }
-    if (in.was_pressed(drivers::Key::C) && ground_hit) {
-        game.submit(sim::cmd::ExplodeAt{*ground_hit + Vec3{0, 0, 30.0f}, 1000.0f, 0.0f});
-    }
-    if (!in.controls.was_pressed(model::Control::Burn)) {
-        return;
-    }
-    ignite_at(ray_origin, ray_dir, ground_hit, snapshot, game);
-}
-
 bool FireDebug::ignite_at(Vec3 ray_origin, Vec3 ray_dir, std::optional<Vec3> ground_hit,
                           const sim::Snapshot& snapshot, GameLink& game) {
     sim::ObjectId best_obj;
@@ -253,7 +238,7 @@ void FireDebug::update(drivers::Renderer& renderer, Scene& scene, const sim::Sna
 
 std::string FireDebug::status(const sim::Snapshot& snapshot) const {
     if (snapshot.fire_emitters.empty() && snapshot.ignition_progress.empty() && snapshot.burn_amounts.empty()) {
-        return visible_ ? ", F6 fire overlay" : "";
+        return visible_ ? ", fire overlay" : "";
     }
     float total_mw = 0.0f;
     for (const auto& e : snapshot.fire_emitters) {

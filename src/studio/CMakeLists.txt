@@ -8,6 +8,7 @@ add_library(oe_studio
   src/evaluate.cpp
   src/history.cpp
   src/file.cpp
+  src/picture_sum.cpp
 )
 add_library(oe::studio ALIAS oe_studio)
 target_include_directories(oe_studio PUBLIC include)

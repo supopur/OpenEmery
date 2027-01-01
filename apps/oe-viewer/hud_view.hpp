@@ -93,6 +93,9 @@ class HudView {
                               std::uint32_t height, double time);
     // Project labels only after input and script camera movement have settled.
     void draw_markers(const SimView& sim, const Scene& scene, const MapStream& stream, float width, float height);
+    // Top left: a red circle while a recording made by hand runs, and the recorder's last message beside it
+    // for a few seconds. A new message takes the place of the old one. After frame().
+    void draw_recording(bool recording, std::optional<std::string> message, double time, float width, float height);
     const render::UiDrawList* draw_selection(const SimView& sim, float width, float height, bool show_hud);
     const render::UiDrawList& draw_list() const { return list_; }
     double last_ms() const { return last_ms_; } // CPU time of the last frame()
@@ -168,6 +171,8 @@ class HudView {
     render::UiDrawList list_;
     ui::HudData data_;
     std::vector<std::string> notices_;
+    std::string recording_message_;
+    double recording_message_until_ = 0;
     sim::ObjectId selected_;
     struct RadarInfo {
         model::Service service = model::Service::Count;

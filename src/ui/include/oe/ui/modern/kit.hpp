@@ -72,6 +72,8 @@ struct Input {
         Delete,
         Home,
         End,
+        PageUp,
+        PageDown,
         SelectAll,
         Copy,
         Cut,
@@ -166,6 +168,11 @@ class Kit {
     void text_area(std::string_view id, const UiRect& r, std::string& value, std::string_view hint = {},
                    std::size_t max_bytes = 2000);
     void focus_field(std::string_view id); // the next field() of this name gets the keyboard
+    // The keyboard goes on from this widget; `show`: with its mark, as if walked to.
+    void focus(std::string_view id, bool show = false);
+    // Whether the widget the keyboard is on lies in `r` (as it was in the last frame).
+    bool focus_within(const UiRect& r) const;
+    void focus_ring(const UiRect& r, const Hit& hit); // for widgets made of hit()
 
     // A scrolling area: what is drawn until end_scroll is cut at `r`. Add the returned offset to
     // every y; give end_scroll the content's bottom without it.
@@ -191,7 +198,6 @@ class Kit {
     std::uint32_t name(std::string_view id) const;
     render::UiTextStyle style_of(const Text& style);
     void quad(const UiRect& pixels, float u0, float v0, float u1, float v1, std::uint32_t color);
-    void focus_ring(const UiRect& r, const Hit& hit);
     bool key(Input::Key k) const { return input_->keys[k]; }
 
     Assets* assets_ = nullptr;
@@ -206,16 +212,25 @@ class Kit {
     std::uint32_t active_ = 0; // the widget the left button went down on
     std::uint32_t right_active_ = 0;
     bool active_seen_ = false, right_seen_ = false;
-    // Keyboard focus: the widgets of the last frame in their order; Tab and the arrows walk them.
+    // Keyboard focus: the widgets of the last frame in their order. Tab walks the order, the arrows go to
+    // the neighbour on that side.
+    struct Stop {
+        std::uint32_t id = 0, scroll = 0; // scroll: the list it is in, 0: none
+        UiRect at;                        // pixels
+        bool seen = true;                 // not scrolled out of its list
+        bool sideways = false;            // it has a use of its own for left and right
+    };
+    const Stop* neighbour(const Stop& from, int dx, int dy) const;
     std::uint32_t focus_ = 0;
     bool focus_shown_ = false, focus_moved_ = false;
-    std::vector<std::uint32_t> order_, last_order_;
+    std::vector<Stop> order_, last_order_;
     std::unordered_map<std::uint32_t, Scroll> scrolls_;
     std::vector<std::uint32_t> open_scrolls_;
     // The text field with the keyboard.
     std::uint32_t field_ = 0, field_wanted_ = 0;
     std::size_t caret_ = 0;
     bool selected_ = false, typing_ = false;
+    bool field_lines_ = false; // it has several lines: up and down are its own
     std::string copied_;
     std::string tip_;
     UiRect tip_at_;

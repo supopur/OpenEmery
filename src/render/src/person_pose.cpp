@@ -67,6 +67,7 @@ std::span<const std::string_view> person_clips(const PersonPoseInput& in, std::s
         add("idle");
     } else if (in.dead) {
         add("unconscious01");
+        add("dead"); // animals have their own skeletons and clips
     } else if (in.carried && in.stretcher) {
         add("layingwounded02"); // lying straight on its back
         add("layingwounded01");
@@ -78,6 +79,7 @@ std::span<const std::string_view> person_clips(const PersonPoseInput& in, std::s
         }
         add("layingwounded01");
         add("unconscious01");
+        add("dead");
     } else if (in.carrying) {
         if (!move && in.activity == PersonActivity::Unload) {
             add("paramedicput");

@@ -812,8 +812,14 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
     stats_.light_draws = 0;
     bloom_strength_ = 0;
     if (frame.bloom > 0) {
-        if (SDL_GPURenderPass* first = gpu_bloom_.begin(cmd, lens_picture_ ? lens_picture_ : target.hdr, target.width, target.height,
-                                                        frame.exposure, frame.bloom_levels)) {
+        // Its reach is measured in pixels: made at the size of the picture this one must look like.
+        const float detail = std::clamp(frame.detail_scale, 0.25f, 8.0f);
+        const auto seen = [detail](std::uint32_t size) {
+            return std::max(static_cast<std::uint32_t>(std::lround(static_cast<float>(size) / detail)), 2u);
+        };
+        if (SDL_GPURenderPass* first =
+                gpu_bloom_.begin(cmd, lens_picture_ ? lens_picture_ : target.hdr, seen(target.width),
+                                 seen(target.height), frame.exposure, frame.bloom_levels)) {
             Result<void> glow;
             if (!lens_coronas_) {
                 glow = gpu_lights_.record_coronas(cmd, first, target.dist, gpu_bloom_.format(), true);

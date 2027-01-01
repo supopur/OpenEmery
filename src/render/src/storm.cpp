@@ -25,6 +25,21 @@ float unit(std::uint64_t h, std::uint32_t lane) {
 float lerp(float a, float b, float t) { return a + (b - a) * t; }
 float saturate(float x) { return std::clamp(x, 0.0f, 1.0f); }
 
+void give_pulses(Strike& s, std::uint64_t h, const LightningSettings& settings) {
+    // One pulse 40%, two 35%, three 25%; they follow each other within about 0.3 s.
+    const float p = unit(h, 5);
+    s.pulses = p < 0.4f ? 1 : p < 0.75f ? 2 : 3;
+    float at = 0;
+    for (std::uint32_t i = 0; i < s.pulses; ++i) {
+        if (i > 0) {
+            at += lerp(0.05f, 0.14f, unit(h, 6 + i));
+        }
+        s.pulse_at[i] = at;
+        s.pulse_amount[i] = i == 0 ? 1.0f : lerp(0.5f, 0.95f, unit(h, 10 + i));
+    }
+    s.length = at + settings.pulse_rise_seconds + 6.0f * settings.pulse_decay_seconds;
+}
+
 } // namespace
 
 Lightning::Lightning(std::uint64_t seed, LightningSettings settings) : seed_(seed), settings_(settings) {}
@@ -68,18 +83,7 @@ bool Lightning::roll(std::int64_t slot, float chance, Vec3 centre, Strike& out) 
     s.position = {centre.x + s.to_strike.x * s.distance, centre.y + s.to_strike.y * s.distance, centre.z};
     s.strength = lerp(0.6f, 1.0f, unit(h, 4));
     s.seed = static_cast<std::uint32_t>(h >> 32);
-    // One pulse 40%, two 35%, three 25%; they follow each other within about 0.3 s.
-    const float p = unit(h, 5);
-    s.pulses = p < 0.4f ? 1 : p < 0.75f ? 2 : 3;
-    float at = 0;
-    for (std::uint32_t i = 0; i < s.pulses; ++i) {
-        if (i > 0) {
-            at += lerp(0.05f, 0.14f, unit(h, 6 + i));
-        }
-        s.pulse_at[i] = at;
-        s.pulse_amount[i] = i == 0 ? 1.0f : lerp(0.5f, 0.95f, unit(h, 10 + i));
-    }
-    s.length = at + settings_.pulse_rise_seconds + 6.0f * settings_.pulse_decay_seconds;
+    give_pulses(s, h, settings_);
     out = s;
     return true;
 }
@@ -123,23 +127,39 @@ float pulse_shape(float seconds, const LightningSettings& settings) noexcept {
     return std::exp(-(seconds - settings.pulse_rise_seconds) / std::max(settings.pulse_decay_seconds, 1e-4f));
 }
 
+Strike placed_strike(Vec3 position, Vec3 eye, std::uint32_t seed, const LightningSettings& settings) {
+    Strike s;
+    s.position = position;
+    const float dx = position.x - eye.x, dy = position.y - eye.y;
+    s.distance = std::sqrt(dx * dx + dy * dy);
+    s.to_strike = s.distance > 1 ? Vec3{dx / s.distance, dy / s.distance, 0} : Vec3{0, 1, 0};
+    s.seed = seed;
+    give_pulses(s, splitmix(seed), settings);
+    return s;
+}
+
+Flash strike_flash(const Strike& strike, float seconds, const LightningSettings& settings) {
+    Flash out;
+    out.to_strike = strike.to_strike;
+    if (seconds <= 0 || seconds > strike.length) {
+        return out;
+    }
+    for (std::uint32_t i = 0; i < strike.pulses; ++i) {
+        out.amount = std::max(out.amount,
+                              strike.pulse_amount[i] * pulse_shape(seconds - strike.pulse_at[i], settings));
+    }
+    const float span = std::max(settings.max_distance_m - settings.min_distance_m, 1.0f);
+    const float remote = saturate((strike.distance / settings.units_per_metre - settings.min_distance_m) / span);
+    out.amount = saturate(out.amount * strike.strength * lerp(1.0f, settings.far_strength, remote));
+    return out;
+}
+
 Flash Lightning::flash(double time) const {
     Flash best;
     for (const Strike& s : active_) {
-        const auto since = static_cast<float>(time - s.start);
-        if (since <= 0 || since > s.length) {
-            continue;
-        }
-        float amount = 0;
-        for (std::uint32_t i = 0; i < s.pulses; ++i) {
-            amount = std::max(amount, s.pulse_amount[i] * pulse_shape(since - s.pulse_at[i], settings_));
-        }
-        const float span = std::max(settings_.max_distance_m - settings_.min_distance_m, 1.0f);
-        const float remote = saturate((s.distance / settings_.units_per_metre - settings_.min_distance_m) / span);
-        amount *= s.strength * lerp(1.0f, settings_.far_strength, remote);
-        if (amount > best.amount) {
-            best.amount = amount;
-            best.to_strike = s.to_strike;
+        const Flash one = strike_flash(s, static_cast<float>(time - s.start), settings_);
+        if (one.amount > best.amount) {
+            best = one;
         }
     }
     best.amount = saturate(best.amount);

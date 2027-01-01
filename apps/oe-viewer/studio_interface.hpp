@@ -91,6 +91,7 @@ class StudioInterface {
     void open_export(const StudioState& state);
     void export_dialog(StudioState& state);
     void export_progress(StudioState& state);
+    void saved_dialog(StudioState& state);
     void leave_dialog(StudioState& state);
     void shortcuts(const drivers::InputFrame& input, StudioState& state);
     void fly(const drivers::InputFrame& input, float dt, bool keys, bool pointer_free, StudioState& state,

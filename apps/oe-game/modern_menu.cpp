@@ -57,12 +57,53 @@ class Rows {
   public:
     Rows(ui::Kit& kit, float x0, float x1, float top) : y(top), kit_(kit), x0_(x0), x1_(x1) {}
     float y;
-    std::string help; // of the row under the pointer
+    std::string help; // of the row under the pointer, else of the one the keyboard is on
 
     void section(std::string_view title) {
         y += 22;
         kit_.text({x0_, y, x1_, y + 34}, title, {.size = 26, .face = Face::Title});
         y += 40;
+    }
+    // A section of actions and their keys, with the names of the two columns.
+    void key_section(std::string_view title) {
+        section(title);
+        constexpr const char* kColumns[] = {"Primary", "Secondary"};
+        for (int i = 0; i < 2; ++i) {
+            kit_.text(key_cell({x0_, y - 40, x1_, y - 6}, i), kColumns[i],
+                      {.size = 17, .color = color::kInk2, .h = HAlign::Center});
+        }
+    }
+    struct KeyAnswer {
+        int change = -1, clear = -1; // the slot
+    };
+    // `waiting`: the slot whose new key is awaited, or -1.
+    KeyAnswer keys(const model::KeyAction& action, const model::KeySlots& slots, int waiting) {
+        KeyAnswer answer;
+        const UiRect r = row(action.label, "", true);
+        kit_.push_id(action.id);
+        for (int i = 0; i < 2; ++i) {
+            const UiRect cell = key_cell({r.x0, r.y0 + 7, r.x1, r.y0 + 47}, i);
+            const auto h = kit_.hit(i == 0 ? "primary" : "secondary", cell);
+            const model::InputKey key = slots[static_cast<std::size_t>(i)];
+            const bool empty = key == model::kNoKey;
+            kit_.fill(cell, waiting == i ? color::kSignal : h.over ? color::kRaise : color::kWell);
+            kit_.text({cell.x0 + 8, cell.y0, cell.x1 - 8, cell.y1},
+                      waiting == i ? "Press a key" : empty ? "–" : drivers::key_label(key),
+                      {.size = 18,
+                       .color = waiting == i ? color::kDark : empty ? color::kDim : color::kInk,
+                       .face = Face::Strong,
+                       .h = HAlign::Center});
+            kit_.focus_ring(cell, h);
+            const auto& typed = kit_.input().keys;
+            if (h.clicked) {
+                answer.change = i;
+            } else if (h.right_clicked ||
+                       (h.focused && (typed[ui::Input::Delete] || typed[ui::Input::Backspace]))) {
+                answer.clear = i;
+            }
+        }
+        kit_.pop_id();
+        return answer;
     }
     bool toggle(const char* id, std::string_view label, bool& on, const char* tip = "", bool enabled = true) {
         const UiRect r = row(label, tip, enabled);
@@ -114,14 +155,22 @@ class Rows {
         kit_.text({x0_, y, x1_ - 60, y + kRow}, label,
                   {.size = 20, .color = enabled ? color::kInk : color::kDim});
         kit_.fill({x0_, y + kRow - 1, x1_, y + kRow}, ui::rgb(0xffffff, 30), 0);
-        if (tip && *tip && r.contains(kit_.mouse_x(), kit_.mouse_y())) {
-            help = tip;
+        if (tip && *tip) {
+            const bool over = r.contains(kit_.mouse_x(), kit_.mouse_y());
+            if (over || (help.empty() && kit_.focus_within(r))) {
+                help = tip;
+            }
         }
         y += kRow;
         return r;
     }
 
   private:
+    UiRect key_cell(const UiRect& r, int slot) const {
+        constexpr float kGap = 10, kWide = (kControl - kGap) / 2;
+        const float x = x1_ - kControl + static_cast<float>(slot) * (kWide + kGap);
+        return {x, r.y0, x + kWide, r.y1};
+    }
     UiRect control(const UiRect& r) const { return {x1_ - kControl, r.y0 + 7, x1_, r.y0 + 47}; }
     ui::Kit& kit_;
     float x0_, x1_;
@@ -236,6 +285,15 @@ class ModernMenu : MenuLogic {
     void settings();
     void mod_rows(Rows& rows);
     void interface_rows(Rows& rows);
+    void key_rows(Rows& rows);
+    void show_tab(int to); // and the keyboard on its name
+    std::optional<model::ControlMap> key_map_; // of the mounted game, while the settings are open
+    struct KeyWait {
+        model::Control control;
+        int slot;
+    };
+    std::optional<KeyWait> key_wait_;
+    std::string key_note_; // who lost the key just given
     void ask_interface();
     void network();
     void host();
@@ -304,6 +362,9 @@ void ModernMenu::open(Page page) {
     switch (page) {
     case Page::Settings:
         draft = game.prefs;
+        key_map_.reset();
+        key_note_.clear();
+        show_tab(tab);
         break;
     case Page::Network:
         join_mode = Joining::Lan;
@@ -412,8 +473,8 @@ void ModernMenu::title() {
     kit_.text({x, 86, x + 900, 196}, "OpenEmery", {.size = 92, .face = Face::Title});
     constexpr std::pair<const char*, Page> kItems[] = {
         {"Free play", Page::Freeplay}, {"Campaign", Page::Campaign}, {"Multiplayer", Page::Network},
-        {"Studio", Page::Studio},      {"Mods", Page::Mods},         {"Settings", Page::Settings},
-        {"Quit", Page::Quit}};
+        {"Mods", Page::Mods},         {"Settings", Page::Settings},
+        {"Studio", Page::Studio}, {"Quit", Page::Quit}};
     float y = 286;
     for (const auto& [name, to] : kItems) {
         if (ui_.menu_line(name, x, y)) {
@@ -940,6 +1001,65 @@ void ModernMenu::interface_rows(Rows& rows) {
     pictures("service_pictures", "Service buttons", p.service_pictures);
 }
 
+constexpr struct {
+    const char* title;
+    int tab;
+} kSettingsPages[] = {{"Game", 0}, {"Controls", kControlsTab}, {"Graphics", 1},
+                      {"Sound", 2}, {"Mods", 3},                {"Studio", 4}};
+
+std::string tab_id(const char* title) {
+    return std::string("tab ") + title; // the page's list has its title
+}
+
+void ModernMenu::show_tab(int to) {
+    tab = to;
+    for (const auto& page : kSettingsPages) {
+        if (page.tab == tab) {
+            kit_.focus(tab_id(page.title));
+        }
+    }
+}
+
+void ModernMenu::key_rows(Rows& rows) {
+    if (!key_map_) {
+        key_map_ = game.key_map();
+    }
+    auto& chosen = draft.keys;
+    if (key_wait_) {
+        const model::InputKey key = ui_.key_pressed;
+        if (key != model::kNoKey || kit_.input().left_pressed || kit_.input().right_pressed) {
+            if (key != model::kNoKey && key != model::InputKey::Escape) {
+                const auto lost = model::choose_key(chosen, *key_map_, key_wait_->control,
+                                                    static_cast<std::size_t>(key_wait_->slot), key);
+                const auto* loser = model::find_key_action(lost);
+                key_note_ = loser ? drivers::key_label(key) + " taken from " + loser->label + "." : "";
+            }
+            key_wait_.reset();
+        }
+    }
+    const char* group = nullptr;
+    for (const model::KeyAction& action : model::key_actions()) {
+        if (!group || std::strcmp(group, action.group) != 0) {
+            group = action.group;
+            rows.key_section(group);
+        }
+        const int waiting = key_wait_ && key_wait_->control == action.control ? key_wait_->slot : -1;
+        const auto answer = rows.keys(action, model::keys_of(*key_map_, chosen, action.control), waiting);
+        if (answer.change >= 0) {
+            key_wait_ = KeyWait{action.control, answer.change};
+            key_note_.clear();
+        } else if (answer.clear >= 0) {
+            model::choose_key(chosen, *key_map_, action.control, static_cast<std::size_t>(answer.clear),
+                              model::kNoKey);
+            key_note_.clear();
+        }
+    }
+    ui_.wait_for_key = key_wait_.has_value();
+    rows.help = key_wait_            ? "Esc cancels."
+                : !key_note_.empty() ? key_note_
+                                     : "Enter or click sets a key. Delete or right click clears it.";
+}
+
 // Once for a mod with panels of its own: the answer is kept for that mod.
 void ModernMenu::ask_interface() {
     const int answer = ui_.question("Interface of this mod",
@@ -960,26 +1080,39 @@ void ModernMenu::settings() {
         return leave();
     }
     const float x0 = ui_.left(), px = x0 + 268;
-    constexpr const char* kPages[] = {"Game", "Graphics", "Sound", "Mods", "Studio"};
-    for (int i = 0; i < static_cast<int>(std::size(kPages)); ++i) {
+    constexpr int kPageCount = static_cast<int>(std::size(kSettingsPages));
+    int at_page = 0;
+    for (int i = 0; i < kPageCount; ++i) {
+        at_page = kSettingsPages[i].tab == tab ? i : at_page;
+    }
+    const auto& typed = kit_.input().keys;
+    if (const int by = typed[ui::Input::PageDown] - typed[ui::Input::PageUp]; by != 0) {
+        at_page = (at_page + by + kPageCount) % kPageCount;
+        show_tab(kSettingsPages[at_page].tab);
+    }
+    for (int i = 0; i < kPageCount; ++i) {
+        const auto& page = kSettingsPages[i];
         const float y = body() + static_cast<float>(i) * 48;
         const UiRect r{x0, y, x0 + 240, y + 44};
-        const auto h = kit_.hit(kPages[i], r);
-        if (tab == i || h.over || h.focused) {
-            kit_.fill(r, tab == i ? color::kSignal : color::kRaise);
+        const auto h = kit_.hit(tab_id(page.title), r);
+        if (tab == page.tab || h.over || h.focused) {
+            kit_.fill(r, tab == page.tab ? color::kSignal : color::kRaise);
         }
-        kit_.text({r.x0 + 16, r.y0, r.x1, r.y1}, kPages[i],
-                  {.size = 21, .color = tab == i ? color::kDark : color::kInk, .face = Face::Strong});
+        kit_.text({r.x0 + 16, r.y0, r.x1, r.y1}, page.title,
+                  {.size = 21, .color = tab == page.tab ? color::kDark : color::kInk, .face = Face::Strong});
+        kit_.focus_ring(r, h);
         if (h.clicked) {
-            tab = i;
+            tab = page.tab;
+            at_page = i;
         }
     }
+    const char* const list = kSettingsPages[at_page].title;
     auto& p = draft;
     const UiRect view{px, body(), px + 776, ui_.bottom()};
     if (game.show_interface_settings) { // the section is at the end of the first page
-        kit_.scroll_to_end(kPages[0]);
+        kit_.scroll_to_end(list);
     }
-    const float dy = kit_.begin_scroll(kPages[tab], view);
+    const float dy = kit_.begin_scroll(list, view);
     Rows rows(kit_, px, px + 760, body() + dy);
     switch (tab) {
     case 0: {
@@ -1069,6 +1202,9 @@ void ModernMenu::settings() {
     case 3:
         mod_rows(rows);
         break;
+    case kControlsTab:
+        key_rows(rows);
+        break;
     default: {
         rows.toggle("record", "Recording", p.record);
         constexpr std::size_t n = std::size(kRecordMinutes);
@@ -1095,6 +1231,7 @@ void ModernMenu::settings() {
     }
     if (kit_.button("Reset page", ui_.footer_button(x, 160))) {
         reset_page();
+        key_note_.clear();
     }
     ui_.message();
 }

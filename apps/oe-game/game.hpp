@@ -6,6 +6,7 @@
 #include "oe/drivers/online_process.hpp"
 #include "oe/model/asset.hpp"
 #include "oe/model/campaign.hpp"
+#include "oe/model/key_settings.hpp"
 #include "oe/model/mod_config.hpp"
 #include "oe/model/ui.hpp"
 #include "oe/render/graphics_settings.hpp"
@@ -60,6 +61,7 @@ struct Preferences {
     std::string player = "Player";
     render::GraphicsSettings graphics;
     std::vector<model::ConfigSetting> mod;
+    model::KeyChoices keys; // where they differ from the game's or mod's
     // The in-game interface: for all mods, and for those the player chose it for (true: the new one).
     bool new_interface = true;
     std::map<std::string, bool> mod_interface; // by Game::mod_key
@@ -130,6 +132,8 @@ struct Game {
 
     bool mod_replaces_panels = false;     // of the mounted mod
     bool show_interface_question = false; // --page mod-interface
+    // The keys of the mounted game or mod, before the player's own.
+    model::ControlMap key_map() const;
     bool show_interface_settings = false; // --page settings:interface
     // What a mod is remembered by: its id, else its folder's name. Empty for the original game.
     std::string mod_key(std::size_t index) const;
@@ -194,6 +198,9 @@ class Screen {
 };
 
 // What the menus do, without how they look: both interfaces, the modern one and --legacy-ui, share it.
+// Pages of the settings, as MenuLogic::tab.
+inline constexpr int kControlsTab = 5;
+
 struct MenuLogic {
     Game& game;
     drivers::Renderer& gpu;

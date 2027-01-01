@@ -286,6 +286,7 @@ void evaluate_clip(const Project& project, std::size_t index, double clip_time, 
         const double age = clip_time - bolt.time;
         if (age >= 0 && age < 1) out.bolts.push_back({age, bolt.position, bolt.seed});
     }
+    out.units = clip.units;
     overrides_of(clip, clip_time, out.replay_time, scene, out.overrides);
 
     const CameraRig* camera = nullptr;

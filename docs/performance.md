@@ -901,7 +901,7 @@ matched in every RGB channel between those two versions.
 
 Before live switching, changing presets after startup on High kept 4× MSAA.
 The 4× overrides below modeled that behavior. Enhanced lighting has its own switch
-(**F11** during play). Low disables light shadows but still lights surfaces around lamps.
+(F12 → **Lights → Better look**). Low disables light shadows but still lights surfaces around lamps.
 
 | Preset | Requested MSAA | Lighting | Frame (ms) | GPU wait (ms) | FPS |
 |---|---:|---|---:|---:|---:|

@@ -10,9 +10,11 @@
 #include "oe/render/graphics_settings.hpp"
 #include "oe/render/storm.hpp"
 #include "oe/sim/weather.hpp"
+#include "oe/studio/project.hpp"
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -39,6 +41,10 @@ class StormView {
     void update(double clock, const sim::WeatherValues* weather, Vec3 centre, ViewerAudio* audio,
                 bool instant = false);
 
+    // Studio's own bolts, after update(); `time` of each is its age. A bolt that has just struck thunders
+    // once in `audio` (null: not heard now). The brightest flash shows.
+    void placed(std::span<const studio::Bolt> bolts, Vec3 eye, ViewerAudio* audio);
+
     // The storm sky, then the flash, into a frame made by Scene::frame() and the light extras.
     void apply(render::FrameParams& frame, const render::StormSettings& settings) const;
 
@@ -55,6 +61,7 @@ class StormView {
     float storm_ = 0, rain_ = 0;
     render::Flash flash_;
     std::vector<render::Strike> fresh_; // reused every frame
+    std::vector<std::uint32_t> heard_;  // the placed bolts that have thundered
 };
 
 } // namespace oe::viewer

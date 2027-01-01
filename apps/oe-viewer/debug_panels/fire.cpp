@@ -302,7 +302,7 @@ void draw_fire_panel(DebugContext& ctx) {
             if (ImGui::Button("Ignite demo fires")) {
                 ctx.fire->retrigger_demo(ctx.scene, static_cast<std::uint32_t>(demo_count));
             }
-            ImGui::TextDisabled("Stand-in mode (no --sim). Keys: X ignite, M type, C explode, U hose.");
+            ImGui::TextDisabled("Stand-in mode (no --sim).");
             draw_stand_in_tools(ctx);
         } else {
             ImGui::TextDisabled("No fire effects or simulation active.");

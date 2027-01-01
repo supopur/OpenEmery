@@ -1,6 +1,7 @@
 #include "photo_mode.hpp"
 
 #include "oe/codec/native/look.hpp"
+#include "oe/drivers/soft_window.hpp"
 #include "oe/render/math.hpp"
 
 #include <algorithm>
@@ -64,9 +65,10 @@ UiRect framed(float width, float height, float aspect) {
     if (aspect <= 0 || width <= 0 || height <= 0) {
         return {0, 0, width, height};
     }
-    const float w = aspect > width / height ? width : height * aspect;
-    const float h = aspect > width / height ? width / aspect : height;
-    return {(width - w) / 2, (height - h) / 2, (width + w) / 2, (height + h) / 2};
+    const float w = std::max(2.0f, std::round(std::min(width, height * aspect)));
+    const float h = std::max(2.0f, std::round(std::min(height, width / aspect)));
+    const float x = std::floor((width - w) / 2), y = std::floor((height - h) / 2);
+    return {x, y, x + w, y + h};
 }
 
 } // namespace
@@ -164,7 +166,7 @@ void PhotoMode::enter(drivers::Renderer& renderer, AssetLoader&, const PhotoStar
     camera_.from_axis = false;
     roll_ = 0;
     shot_ = {};
-    preview_lens_.reset();
+    picture_ = {};
     shot_.camera = camera_;
     shot_.lens.focal_mm =
         std::clamp(render::focal_from_fov(camera_.fov), render::kMinFocalMm, render::kMaxFocalMm);
@@ -226,10 +228,6 @@ PhotoMode::Answer PhotoMode::frame(const drivers::InputFrame& input, std::uint32
     const float step = std::clamp(dt, 0.0f, 0.1f);
     time_ += static_cast<double>(step);
     message_left_ = std::max(0.0f, message_left_ - step);
-    if (preview_lens_) {
-        shot_.lens = *preview_lens_;
-        preview_lens_.reset();
-    }
     const auto w = static_cast<float>(width), h = static_cast<float>(height);
     const bool typed_before = kit_.typing();
     const bool command = input.is_held(Key::Cmd) || input.is_held(Key::Ctrl);
@@ -289,7 +287,8 @@ PhotoMode::Answer PhotoMode::frame(const drivers::InputFrame& input, std::uint32
         right_on_panel_ = input.right_down_x >= panel_from;
     }
 
-    fly(input, h, step, !typed_before, on_panel);
+    picture_ = framed(panel_from, h, aspect(w, h));
+    fly(input, picture_.height(), step, !typed_before, on_panel);
 
     if (!typed_before) {
         if (input.was_pressed(Key::H)) {
@@ -339,7 +338,7 @@ PhotoMode::Answer PhotoMode::frame(const drivers::InputFrame& input, std::uint32
     }
 
     if (!hidden_) {
-        draw_overlay(w, h);
+        draw_overlay();
         draw_panel(answer);
     }
     kit_.end();
@@ -349,29 +348,19 @@ PhotoMode::Answer PhotoMode::frame(const drivers::InputFrame& input, std::uint32
     gpu_->set_text_input(kit_.typing());
     compose(); // with what the panel changed
 
+    // What the panel changed shows at once.
+    picture_ = framed(hidden_ ? w : w - kPanelWidth * kit_.scale(), h, aspect(w, h));
+
     if (answer.take) {
-        const float window = w / h;
-        const float aspect = kAspects[aspect_] > 0 ? kAspects[aspect_] : window;
-        const UiRect area = framed(w, h, kAspects[aspect_]);
+        const float shape = aspect(w, h);
+        const UiRect area = framed(w, h, shape);
         if (size_ == 0) {
             answer.width = even(area.width());
             answer.height = even(area.height());
         } else {
             const float longer = size_ == 1 ? 3840.0f : 7680.0f;
-            answer.width = even(aspect >= 1 ? longer : longer * aspect);
-            answer.height = even(aspect >= 1 ? longer / aspect : longer);
-        }
-        // A picture wider than the window is the band between the bars: the same aperture behind a
-        // longer lens. The next frame() takes it back.
-        if (aspect > window) {
-            const float k = aspect / window;
-            render::Lens& lens = shot_.lens;
-            preview_lens_ = lens;
-            lens.focal_mm *= k;
-            lens.f_stop *= k;
-            lens.tilt_centre = (lens.tilt_centre - 0.5f) * k + 0.5f;
-            lens.tilt_width *= k;
-            render::apply_lens(shot_);
+            answer.width = even(shape >= 1 ? longer : longer * shape);
+            answer.height = even(shape >= 1 ? longer / shape : longer);
         }
     }
     return answer;
@@ -456,19 +445,13 @@ void PhotoMode::switch_orthographic(bool on) {
     camera_.set_orthographic(on);
 }
 
-void PhotoMode::draw_overlay(float width, float height) {
+float PhotoMode::aspect(float width, float height) const {
+    return kAspects[aspect_] > 0 ? kAspects[aspect_] : width / height;
+}
+
+void PhotoMode::draw_overlay() {
     const float s = kit_.scale();
-    const auto units = [s](const UiRect& r) { return UiRect{r.x0 / s, r.y0 / s, r.x1 / s, r.y1 / s}; };
-    const UiRect area = framed(width, height, kAspects[aspect_]);
-    constexpr std::uint32_t black = km::rgb(0x000000);
-    if (area.y0 > 0) {
-        kit_.fill(units({0, 0, width, area.y0}), black, 0);
-        kit_.fill(units({0, area.y1, width, height}), black, 0);
-    }
-    if (area.x0 > 0) {
-        kit_.fill(units({0, 0, area.x0, height}), black, 0);
-        kit_.fill(units({area.x1, 0, width, height}), black, 0);
-    }
+    const UiRect& area = picture_;
     constexpr std::uint32_t ink = km::rgb(0xffffff, 110);
     const float thick = std::max(1.0f, std::round(s));
     auto& list = kit_.list();
@@ -491,11 +474,11 @@ void PhotoMode::draw_overlay(float width, float height) {
     if (horizon_ && !camera.orthographic && std::abs(u.z) > 0.01f) {
         // Where a level direction f + a * r + b * u comes out on the screen.
         const float t = std::tan(camera.fov / 2);
-        const float a = width / height * t;
+        const float a = area.width() / area.height() * t;
         const auto y_at = [&](float along) {
-            return height / 2 + (f.z + along * r.z) / u.z * (height / 2) / t;
+            return cy + (f.z + along * r.z) / u.z * (area.height() / 2) / t;
         };
-        list.line(0, y_at(-a), width, y_at(a), thick, ink, area);
+        list.line(area.x0, y_at(-a), area.x1, y_at(a), thick, ink, area);
     }
 }
 
@@ -514,7 +497,7 @@ void PhotoMode::draw_panel(Answer& answer) {
     }
 
     const float foot = bottom - 112;
-    const UiRect view{left, 110, right + 10, foot - 34};
+    const UiRect view{left, 110, right + 10, foot - 42};
     static constexpr const char* kScrolls[] = {"camera", "lens", "world", "light", "colour", "frame"};
     const char* id = kScrolls[static_cast<std::size_t>(page_)];
     const float offset = kit_.begin_scroll(id, view);
@@ -532,7 +515,13 @@ void PhotoMode::draw_panel(Answer& answer) {
     kit_.end_scroll(rows.y);
 
     if (message_left_ > 0) {
-        kit_.text({left, foot - 30, right, foot - 4}, message_, {.size = 17, .color = km::color::kInk2});
+        kit_.text({left, foot - 34, right - 120, foot - 6}, message_, {.size = 17, .color = km::color::kInk2});
+    }
+    if (kit_.button("Folder", {right - 112, foot - 36, right, foot - 6})) {
+        const auto folder = drivers::pictures_folder();
+        if (!folder || !drivers::open_folder(*folder)) {
+            told("No folder");
+        }
     }
     if (kit_.button("Take photo", {left, foot, right, foot + 48}, km::Look::Main)) {
         answer.take = true;

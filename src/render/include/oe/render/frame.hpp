@@ -90,6 +90,9 @@ struct FrameParams {
                                    // `ground` carries the grid)
     float fog = 0;                 // light scattered in fog and rain: halos and cones; 1 a light mist
     float headlight_fog = 0; // headlights as fog lamps, 0..1 (headlight_fog() in light_shapes.hpp)
+    // How many of this picture's pixels stand for one of the picture it must look like: what is measured in
+    // pixels (bloom, grain, sharpening) grows by it. Photo mode and Studio set it.
+    float detail_scale = 1;
     std::uint8_t bloom_levels = 6; // quality: halved textures of the bloom, 1..6
     std::uint8_t fog_divide = 8;   // quality: the fog's pass is the frame divided by this
     double time = 0;               // seconds; animates water

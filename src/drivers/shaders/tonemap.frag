@@ -28,6 +28,7 @@ layout(set = 3, binding = 0) uniform Tonemap {
     // and its alpha says how sharp a pixel is; w: focal pixels
     vec4 bloom_params;
     vec4 look[LOOK_VECTORS]; // look.glsl; read only while y has bit 2
+    vec4 detail; // x: pixels that count as one for grain and sharpening
 };
 
 vec3 pbr_neutral(vec3 color) {
@@ -117,7 +118,7 @@ void main() {
     vec3 hdr = scene.rgb * tonemap_params.x;
     bool looked = tonemap_params.y >= 4.0;
     if (looked && look[7].x > 0.0) {
-        vec2 px = tonemap_params.zw;
+        vec2 px = tonemap_params.zw * detail.x;
         vec3 around = texture(hdr_frame, uv + vec2(px.x, 0.0)).rgb + texture(hdr_frame, uv - vec2(px.x, 0.0)).rgb +
                       texture(hdr_frame, uv + vec2(0.0, px.y)).rgb + texture(hdr_frame, uv - vec2(0.0, px.y)).rgb;
         // Limited, so that bright edges get no dark rings.
@@ -158,7 +159,7 @@ void main() {
     }
     vec3 encoded = linear_to_srgb(display);
     if (looked) {
-        encoded = look_grade(look, lut_from, lut_to, encoded, in_uv);
+        encoded = look_grade(look, lut_from, lut_to, encoded, in_uv, floor(gl_FragCoord.xy / detail.x));
     }
     out_color = vec4(encoded, 1.0);
 }

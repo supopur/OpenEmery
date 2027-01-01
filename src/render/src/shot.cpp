@@ -68,6 +68,44 @@ void apply_lens(Shot& shot) {
     shot.camera.fov = fov_from_focal(std::clamp(shot.lens.focal_mm, kMinFocalMm, kMaxFocalMm));
 }
 
+void sample_shot(Shot& shot, std::uint32_t index, std::uint32_t count, float width, float height) {
+    if (count < 2 || width <= 0 || height <= 0) {
+        return;
+    }
+    Lens& lens = shot.lens;
+    Camera& camera = shot.camera;
+    lens.shutter = 0;
+    const auto part = [index](double step) { // spread evenly over -0.5..0.5 for any count
+        const double x = 0.5 + step * static_cast<double>(index + 1);
+        return static_cast<float>(x - std::floor(x) - 0.5);
+    };
+    camera.shift = {2 * part(0.7548776662466927) / width, 2 * part(0.5698402909980532) / height};
+    if (!lens.blur || camera.orthographic || lens.tilt_shift > 0) {
+        return;
+    }
+    const float f = std::clamp(lens.focal_mm, kMinFocalMm, kMaxFocalMm) * 0.001f * kShotUnitsPerMetre;
+    const float stop = std::clamp(lens.f_stop, kMinStop, kMaxStop);
+    const float focus = std::max(lens.focus, 2 * f);
+    // The spiral of lens_gather.frag, in an order that does not grow with time.
+    const std::uint32_t point = static_cast<std::uint32_t>((std::uint64_t{index} * 19 + 7) % count);
+    const float r0 = std::sqrt((static_cast<float>(point) + 0.5f) / static_cast<float>(count));
+    const float angle = static_cast<float>(point) * 2.39996323f;
+    float r = r0;
+    if (lens.blades >= 5) {
+        const float side = 6.28318531f / static_cast<float>(std::min<int>(lens.blades, 9));
+        const float in_side = angle - lens.blade_turn - side * std::floor((angle - lens.blade_turn) / side);
+        r *= std::cos(side * 0.5f) / std::cos(in_side - side * 0.5f);
+    }
+    r *= f / (2 * stop) * focus / (focus - f);
+    const float x = -r * std::cos(angle) / std::clamp(lens.squeeze, 1.0f, 3.0f), y = r * std::sin(angle);
+    camera.pivot = camera.pivot + camera.right() * x + camera.up() * y;
+    const float scale = 1 / std::tan(camera.lens_fov() / 2);
+    camera.shift.x += scale * height / width * x / focus;
+    camera.shift.y += scale * y / focus;
+    lens.f_stop = stop * std::sqrt(static_cast<float>(count)) / 1.3f;
+    lens.blur = lens.f_stop <= kMaxStop;
+}
+
 LensFrame lens_frame(const Shot& shot, float aspect, std::uint32_t height, const Mat4* previous, float dt) {
     LensFrame out;
     if (height == 0) {

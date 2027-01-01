@@ -303,7 +303,7 @@ default order, the command bar holds the rest, and 1 to 9 recall unit groups.
 The game and `oe-viewer --sim` read the highest-priority `Specs/keys.xml` at session
 start. Mods should supply the complete list. A missing or invalid document uses
 built-in defaults. OpenEmery adds **WASD** for panning on keys left free. An explicit
-mod binding wins. Escape stays available for cancel and the menu. For the original
+mod binding wins, and the player's own keys ([game.md](game.md#keys)) win over both. Escape stays available for cancel and the menu. For the original
 assignments see [default controls](legacy/behaviour.md#default-controls).
 
 | Base game keys | OpenEmery action |
@@ -313,14 +313,12 @@ assignments see [default controls](legacy/behaviour.md#default-controls).
 | Home, Enter | Focus the default land entry point, restore the starting camera pitch |
 | N / M | Select and focus the next controllable unit / idle unit |
 | 1–9, Ctrl or Cmd + 1–9 | Recall or assign a group (the original's panel shows 1–6) |
-| B, numpad 0 | Toggle blue lights, order the selection home |
+| Numpad 0 | Order the selection home |
 | P, numpad 1–3 | Pause or resume at the previous speed, set 1× / 2× / 4× (host only) |
 | F1–F4, Tab | Toggle fire, police, ambulance or technical services, toggle calls |
-| Numpad 5 | Ignite under the pointer with the viewer's fire tool |
 
-AUBMP binds F1–F5 to groups 1–5. Viewer shortcuts yield to assigned gameplay keys.
-F6 toggles the fire overlay, F7 and F8 control headlights and blinkers, F11 changes
-the lighting style and Ctrl+End toggles player markers. UI panels use physical mouse
+AUBMP binds F1–F5 to groups 1–5. The viewer has no debug keys: roads, fire, sun,
+shadows, water and the lighting style are in the debug HUD (F12). Ctrl+End toggles player markers. UI panels use physical mouse
 buttons. Mouse bindings apply to the world after the UI takes its input.
 
 Home, Enter, Ctrl rotation and the order for cycling units are OpenEmery approximations.

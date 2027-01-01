@@ -46,6 +46,8 @@
 namespace oe::drivers {
 
 using Key = model::InputKey;
+// What the player's keyboard has on that key, "Z" or "Left Ctrl"; UTF-8.
+std::string key_label(Key key);
 
 // How far the pointer may move with a button down and still click, in window points (the
 // system's logical units, so the same hand movement on every display density).
@@ -148,6 +150,10 @@ struct RendererConfig {
 
 // The folder for a program's per-user files (created if missing), ending in a separator; UTF-8.
 Result<std::string> preferences_folder(std::string_view program);
+// Where the player finds what they made: `OpenEmery` in the system's own folder for videos or pictures (created
+// if missing), ending in a separator; UTF-8. Where that fails: `videos` or `photos` of the preferences.
+Result<std::string> videos_folder();
+Result<std::string> pictures_folder();
 
 // The light grid of a frame a little while ago (Renderer::cluster_stats).
 struct ClusterStats {

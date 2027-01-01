@@ -669,6 +669,7 @@ Result<void> SdlGpuRenderer::record_tonemap(SDL_GPUCommandBuffer* cmd, const Tar
     struct {
         float head[8];
         std::array<std::array<float, 4>, render::kLookVectors> look;
+        float detail[4];
     } params{{frame.exposure,
               (haze_this_frame_ ? 1.0f : 0.0f) + (frame.daylight_on ? 2.0f : 0.0f) +
                   (frame.look.enabled ? 4.0f : 0.0f),
@@ -678,7 +679,8 @@ Result<void> SdlGpuRenderer::record_tonemap(SDL_GPUCommandBuffer* cmd, const Tar
                              fog_this_frame_ ? 1.0f : 0.0f,
                              frame.photographic && frame.ray_debug == 0 ? (lens_picture_ ? 2.0f : 1.0f) : 0.0f,
                              0.5f * static_cast<float>(target.height) * frame.projection.m[1][1]},
-             frame.look.block};
+             frame.look.block,
+             {std::clamp(frame.detail_scale, 0.25f, 8.0f), 0, 0, 0}};
     if (frame.look.lut_from >= textures_.size()) {
         params.look[5][3] = 0; // no lookup table
     }
@@ -1126,6 +1128,33 @@ Result<std::string> preferences_folder(std::string_view program) {
     std::string out = path;
     SDL_free(path);
     return out;
+}
+
+namespace {
+Result<std::string> media_folder(SDL_Folder kind, const char* usual, const char* fallback) {
+    // Tests keep to their own folder.
+    if (const char* root = SDL_getenv("OE_PREFS_DIR"); !root || !*root) {
+        std::string dir;
+        if (const char* media = SDL_GetUserFolder(kind)) {
+            dir = media;
+        } else if (const char* home = SDL_GetUserFolder(SDL_FOLDER_HOME)) { // Linux without xdg-user-dirs
+            dir = std::string(home) + usual + '/';
+        }
+        if (!dir.empty()) {
+            dir += "OpenEmery";
+            if (SDL_CreateDirectory(dir.c_str())) return dir + '/';
+        }
+    }
+    return preferences_folder(fallback);
+}
+} // namespace
+
+Result<std::string> videos_folder() {
+    return media_folder(SDL_FOLDER_VIDEOS, "Videos", "videos");
+}
+
+Result<std::string> pictures_folder() {
+    return media_folder(SDL_FOLDER_PICTURES, "Pictures", "photos");
 }
 
 Result<std::unique_ptr<Renderer>> Renderer::create(const RendererConfig& config) {

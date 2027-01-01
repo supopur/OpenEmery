@@ -30,6 +30,7 @@ class PhotoView {
     void take(const Result<model::Image>& picture);
     bool stepped() const { return stepped_; } // this frame went one tick on
 
+    render::FrameParams::Part part() const; // of the window, where the preview goes
     ShotView& view() { return view_; }
     const render::UiDrawList& list() const { return mode_.list(); }
     bool typing() const { return mode_.typing(); }

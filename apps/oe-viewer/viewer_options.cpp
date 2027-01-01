@@ -165,11 +165,10 @@ R"(  --lan-host               host a four-player LAN game (implies --sim)
   --lobby-players <1..4>    host starts automatically at this player count (including host)
   --join <host[:port]>     join a LAN game, [IPv6]:port or auto for the only matching map
   --studio <file>          film a recording (.oereplay) or go on with a film (.oefilm)
-  --record <minutes>       keep the last minutes: F5 saves them, Shift+F5 records by hand
+  --record <minutes>       keep the last minutes: F5 saves them, F8 records by hand
   --pin <fingerprint>      require this host certificate on join
   --player <name>          display name for LAN play
   --sim                    maps: run the simulation; click to select and order units
-                           (B blue lights, F7 headlights, F8 blinkers of the selection)
   --realistic-fire         host uses physical fire rules and effects (default: original)
   --no-unstuck             host: jammed player vehicles never drive through others
   --no-full-response       host: blue lights alone do not trigger siren driving (yielding, overtaking)
@@ -224,18 +223,11 @@ controls:
               selection's commands: click one to pick it, then right click its target
               (Esc drops it); right click with none picked: the default command (the
               game's command scripts decide); double click a unit: its own default
-              (a vehicle lets everybody out); 1-6 groups, G roads,
+              (a vehicle lets everybody out); 1-6 groups,
               defaults from the mounted game or mod, plus WASD where free
-              base game: F1-F4 services, B blue lights, P pause, numpad 1-3 speed
+              base game: F1-F4 services, P pause, numpad 1-3 speed
               N / M next unit / idle unit, numpad 0 send home, Home entry point
               PgUp/PgDown tilt, numpad + / - zoom, Ctrl + directions rotate
-              numpad 5 ignite under cursor, F6 fire overlay, F11 lights look
-  Bound game keys take priority over viewer shortcuts:
-  J L: turn the sun    I K: raise / lower the sun    T: time of day on / off
-  O: shadows off / low / high    V: shadow debug view (levels, tiles; red: just rendered)
-  H: water off / low / high    B: decals and detail polygons on / off
-  X: set the object under the cursor burning (again: put it out)    M: next fire type
-  C: explosion at the cursor    U: hose onto the fire under the cursor (again: spray, foam, powder, CO2, off)
   F10: the options menu with the mods' settings, locked (--options edits them first)
   Tab: the calls (OECallout) on the messages panel's first tab, or close it; a click on a call
        moves the camera there

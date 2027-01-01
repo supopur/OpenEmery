@@ -292,7 +292,8 @@ public:
     }
     const audio::ScriptSoundPlayer& script_sound_player() const override { return scripted_; }
 
-    void update(const render::Camera& camera, const model::FireFrame* fire, float dt, float aspect) override {
+    void update(const render::Camera& camera, const model::FireFrame* fire, float dt, float aspect,
+                bool from_camera) override {
         take_loaded();
         // The listener hovers above the point the camera looks at, rising as the
         // camera zooms out, so a map overview sounds farther away than a close-up.
@@ -302,7 +303,11 @@ public:
         const float len = std::sqrt(dir.x * dir.x + dir.y * dir.y + dir.z * dir.z);
         const float lift = std::min(camera.distance * 0.25f, 2000.0f);
         audio::Listener l;
-        if (len > 1e-3f) {
+        if (from_camera) {
+            l.position = eye;
+            l.forward = camera.forward();
+            l.up = camera.up();
+        } else if (len > 1e-3f) {
             l.position = {t.x - dir.x / len * lift, t.y - dir.y / len * lift, t.z - dir.z / len * lift};
             l.forward = {dir.x / len, dir.y / len, dir.z / len};
         } else {

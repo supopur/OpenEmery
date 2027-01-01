@@ -8,6 +8,8 @@
 
 #include <cstdint>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 namespace oe::viewer {
@@ -36,6 +38,14 @@ void set_view_animated(StudioState& state, std::size_t clip, std::uint32_t camer
 // Writes the camera on screen: where it was flown to, or as the film shows it. `key`: a key at the
 // playhead, turning the stopwatch on. False: nothing to write (no clip, or the camera moves by itself).
 bool write_view(StudioState& state, bool key);
+
+// The clip that is on screen; StudioState::shown must be valid.
+const studio::ClipView& clip_on_screen(const StudioState& state);
+// Lightning at the playhead, beside the camera. False: no clip.
+bool add_lightning(StudioState& state);
+// What a value may be, as it is stored, and how it reads. (studio_inspector.cpp)
+std::pair<float, float> value_range(std::string_view id);
+std::string value_text(std::string_view id, float stored);
 
 // The clip and camera on screen at the playhead; false: none.
 bool camera_on_screen(const StudioState& state, std::size_t& clip, std::uint32_t& camera, double& time);

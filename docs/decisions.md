@@ -3,6 +3,17 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-201 — 2027-01-01 — The player's own keys are differences from the mod's key map
+**Settings → Controls** gives each action a primary and a secondary key. Only actions whose keys differ from
+`Specs/keys.xml` are stored (`model::KeyChoices`), for all mods together, and laid over the map when a session starts.
+Our own actions (rotate, photo mode, cinematic camera, recording) are `model::Control`s like the original's, so
+there is one map from keys to actions. Rejected: storing the whole map (a mod's own keys would be lost) and one
+set of choices per mod (players expect their keys everywhere).
+The original's `ToggleBL` (B) is read but does nothing, by the maintainer's decision: mods switch blue lights with their own commands.
+The viewer's fixed debug keys (sun, shadows, water, decals, roads, fire, lighting style) and the original's `Burn` are
+gone, also by the maintainer's decision: they clashed with players' and mods' keys. Their switches are in the debug HUD
+(F12), and mods may bind those keys.
+
 ## D-200 — 2026-12-31 — Photo mode, replays and Studio: recorded messages, a program of its own, system video encoders
 The plan is [studio-plan.md](studio-plan.md); nothing is built yet.
 **Replays** store the server's messages and play them through a `net::Connection`, so a replay is drawn by the code of a multiplayer

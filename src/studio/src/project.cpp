@@ -320,6 +320,16 @@ std::uint32_t add_light(Project& project, std::uint32_t clip, LightData light) {
     return light.id;
 }
 
+std::uint32_t add_bolt(Project& project, std::uint32_t clip, Bolt bolt) {
+    Clip* c = find_clip(project, clip);
+    if (!c) return 0;
+    bolt.seed = take_id(project);
+    const auto at = std::upper_bound(c->bolts.begin(), c->bolts.end(), bolt.time,
+                                     [](double t, const Bolt& b) { return t < b.time; });
+    c->bolts.insert(at, bolt);
+    return bolt.seed;
+}
+
 std::uint32_t add_title(Project& project, Title title) {
     title.id = take_id(project);
     project.titles.push_back(std::move(title));

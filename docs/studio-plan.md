@@ -4,8 +4,8 @@ Status 2027-01-01 (D-200): **photo mode, recording, replays, Studio and export a
 Windows and Linux not compiled yet). Feature list agreed with the maintainer. How players use it:
 [game.md](game.md#photo-mode-and-studio).
 
-Not built: stage 4 (many samples a frame, for stills and export), the curve editor, lightning on demand, hiding
-units, forcing blue lights. The preview shows a crossfade as a cut, and plays music only at normal speed.
+Not built: many samples for photo mode's stills (stage 4; export has them), headlights and lit windows forced on
+or off. The preview plays music only at normal speed.
 Blood, debris, foam and tracks from before a jump are missing after it.
 
 Three parts:
@@ -118,6 +118,13 @@ be tried per effect. While scrubbing they may be missing.
 - Leaving shows the newest state at once, with effects restarted as after a seek.
 - Orders, HUD and hotkeys are off while it is open.
 
+- The preview lies beside the panel in the shape of the photo (`PhotoMode::picture`), so the panel covers
+  nothing that is saved. What is measured in pixels (bloom, grain, sharpening) grows with the picture through
+  `FrameParams::detail_scale`: a photo looks as in the whole window at any size, a film as at 1080 lines in both
+  Studio's monitor and the export. Focus peaking and guides are only in the preview.
+- In photo mode and Studio, exports included, the world is heard from the camera itself
+  (`ViewerAudio::update`, `from_camera`); while playing, from above the point the camera looks at.
+
 ### Lens
 
 `model::Shot` holds camera, lens, focus, shutter and format. World scale is 62.5 units a metre
@@ -129,11 +136,14 @@ be tried per effect. While scrubbing they may be missing.
 | Motion blur | camera motion only, from the distance target | the same draws spread over the shutter time: vehicles, persons and wheels blur too |
 | Weak spots | edges in front of the focus; smoke and glass have no distance of their own | cost; small bright lights show single dots with too few samples |
 
-- **Averaging** happens on linear colours before bloom, tone curve and SMAA, so `record_tonemap` is split into
-  *scene* and *finish*. The sub-pixel shifts of the samples replace MSAA. This does not touch D-120 (no TAA):
-  no earlier frame is mixed in, and play is unaffected.
-- **Cost, estimate:** at 15 ms a draw, 64 samples are about 1 s a frame, so 30 s of video at 30 fps
-  take about 15 minutes. Draft uses one sample and the live effects.
+- **Best quality as built** (export only): 32 finished pictures a frame, averaged in linear light on the processor
+  (`studio::PictureSum`). `render::sample_shot` moves the eye over the aperture, keeps the plane in focus in place
+  with `Camera::shift` and moves each picture within a pixel; the live blur, at a far smaller aperture, fills the
+  gaps between the samples. The samples are spread over the shutter time, at most one frame long. Film grain
+  averages out. This does not touch D-120 (no TAA): play is unaffected.
+- **Cost, measured** (2027-01-01, Apple GPU, AUBMP free play, 1080p, another window drawing too): 15 frames in
+  9 s, about 0.6 s a frame, so 30 s of video at 30 fps take about 9 minutes. Draft has half the size and one
+  sample.
 - **Large stills:** up to the GPU's texture limit in one piece; larger ones in tiles with an overlap. Bloom and
   reflections reach across tiles, so the overlap and the largest size have to be tested.
 - Bokeh shape, cat-eye and anamorphic are the shape of the sampled aperture in both columns.
@@ -159,7 +169,18 @@ settings, so a saved preset is an ordinary `look.toml` in the player's folder.
 - TOML through `codec/native`, undo by commands, autosave.
 - One project uses one map and one set of mods. Replays from several games on it can be mixed.
 - **Crossfades** need both clips at once, each with its own effects. Export draws the end of the first
-  to disk, then blends. The preview shows them with a still of the first clip.
+  to disk, then blends. The preview draws the end of the first clip once, when the playhead gets there (up to 60
+  pictures, 30 a second, at most 960 wide), and lays it over the second. Until then it shows a cut.
+- **Lightning**: `Clip::bolts`, key `B`. A placed bolt is at its brightest from its first moment, so that the
+  picture under the playhead shows it.
+- **Units**: `Clip::units` hides units or holds their blue lights on or off for a whole clip. Picture only.
+
+### Curves
+
+`studio_curves.cpp`, key `G`, in place of the timeline's rows. One line per animated value; values with several
+numbers (position, direction, colour) show how far along the keys they are, so that the pace can be bent but not
+the path. Dragging a handle turns that side of the key, and the side across, into Bezier without changing its
+shape first; `Alt` moves one side alone. A double click adds a key.
 
 ### Export
 
@@ -203,7 +224,7 @@ Each stage leaves a working game and is one or a few sessions.
 | 6 | **Cameras**: tracks, keys, paths, easing, following, mounts, shake, own flying, cinematic camera (also in play) | a keyframed shot plays the same twice |
 | 7 | **Clips**: timeline, trims, camera cuts, speed ramps, fades, titles, projects, undo | a film of three clips saves and opens again |
 | 8 | **Export**: writers, offline sound, music, volume keys, draft and quality | an MP4 with sound in step on macOS, Windows and Linux |
-| 9 | **Curve editor** | |
+| 9 | **Curve editor** (built) | a dragged handle bends the value without a kink |
 
 A silent PNG sequence (`oe-studio --render`) comes with stage 6, to check cameras before stage 8.
 
@@ -212,7 +233,6 @@ project gives a message, never a crash.
 
 ## 5. Open
 
-- The keys of photo mode, recording and the cinematic camera are fixed; they should be bindable.
 - How long effects must run ahead after a seek, and what that costs on a large fire.
 - Whether script sounds and sounds of one shot can be started in the middle after a seek.
 - The largest still that is free of seams.

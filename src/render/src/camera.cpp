@@ -51,7 +51,12 @@ Mat4 Camera::view() const {
 }
 
 Mat4 Camera::projection(float aspect) const {
-    return perspective_reverse_z(lens_fov(), aspect, near_plane());
+    Mat4 out = perspective_reverse_z(lens_fov(), aspect, near_plane());
+    if (!orthographic) { // added after the division by w = -z
+        out.m[0][2] = -shift.x;
+        out.m[1][2] = -shift.y;
+    }
+    return out;
 }
 
 void Camera::look_along(float yaw, float pitch) {

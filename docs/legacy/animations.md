@@ -32,6 +32,7 @@ scripts of the base game and BFERF, person and equipment prototypes).
 | treating | `treatinjured1` (kneeling), `treatinjured2` (standing, confirmed), `defib` |
 | carrying a casualty | `getinjuredup`, `idleinjured`, `walkinjured`, `putinjuredup`; the carried one the same with `02` |
 | lying injured / dead | `layingwounded01`…`03`, `layingcont` (contaminated); `unconscious01`…`03` |
+| animal lying dead | `dead` (four-legged animals and `dove02`; they have none of the human clips, and no clip at all means a crumpled mesh); falling `die`, not played yet; cows also `swimming_dead` |
 | getting into a car | `carenter` |
 | water | `swim`, `swimidle`, `swimperson`, `diverswim` |
 | pistol drawn | `idlegun`, `walkgun`, `rungun`; aiming `pistoltarget`, a shot `pistolshoot` (one-shot, 499 ms) |

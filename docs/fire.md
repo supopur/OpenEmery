@@ -426,8 +426,8 @@ The original cooling threshold is unknown.
 - **KH `freeplay` map benchmark** (`oe-sim fire-bench`, 7,697 fires total):
   - `120` houses lit (`352` burning, `1,044` active): `0.0880 ms` avg, `0.1374 ms` p99, `0.3678 ms` max, 0 ticks > 1 ms.
   - `400` houses (`325` houses lit, `925` burning, `2,663` active): `0.2737 ms` avg, `0.4143 ms` p99, `0.4747 ms` max, 0 ticks > 1 ms.
-- **Viewer debug (`oe-viewer --sim`)**: press **numpad 5** to ignite the burnable object/map fire under the cursor
-  and **F6** to toggle the 3D fire debug overlay (heat release pillars, ignition dose progress rings, burn status).
+- **Viewer debug (`oe-viewer --sim`)**: the debug HUD's Fire panel (F12) ignites the burnable object/map fire under the cursor
+  and toggles the 3D fire debug overlay (heat release pillars, ignition dose progress rings, burn status).
 
 ## Open questions
 

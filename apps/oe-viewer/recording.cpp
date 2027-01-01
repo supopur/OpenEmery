@@ -161,6 +161,10 @@ bool Recording::on() const {
     return data_->recorder.mode() != Mode::Off;
 }
 
+bool Recording::by_hand() const {
+    return data_->manual;
+}
+
 std::unique_ptr<net::Connection> Recording::wrap(std::unique_ptr<net::Connection> connection) {
     return data_->recorder.wrap(std::move(connection));
 }
@@ -175,26 +179,35 @@ void Recording::frame(const net::GameClient& client) {
     data_->pump();
 }
 
-void Recording::keys(drivers::InputFrame& input) {
+void Recording::keys(drivers::InputFrame& input, const model::ControlMap& bindings) {
     using drivers::Key;
-    if (!input.was_pressed(Key::F5)) {
+    const auto take = [&](model::Control control) {
+        bool pressed = false;
+        for (std::size_t k = 0; k < bindings.keys.size(); ++k) {
+            if (bindings.keys[k] == control && input.pressed[k]) {
+                input.held[k] = input.pressed[k] = input.struck[k] = false;
+                pressed = true;
+            }
+        }
+        return pressed;
+    };
+    const bool toggling = take(model::Control::ToggleRecording);
+    if (!take(model::Control::SaveRecording) && !toggling) {
         return;
     }
     const bool command = input.is_held(Key::Ctrl) || input.is_held(Key::LCtrl) ||
                          input.is_held(Key::RCtrl) || input.is_held(Key::Cmd);
     const bool shift =
         input.is_held(Key::Shift) || input.is_held(Key::LShift) || input.is_held(Key::RShift);
-    const auto f5 = static_cast<std::size_t>(Key::F5);
-    input.held[f5] = input.pressed[f5] = input.struck[f5] = false;
 
     Data& d = *data_;
-    if (command) {
+    if (command && !toggling) {
         const bool recording = on() && d.recorder.bytes() > 0;
         if (recording) {
             d.recorder.bookmark();
         }
         d.notices.push_back(recording ? "Bookmark" : "Not recording");
-    } else if (!shift) {
+    } else if (!shift && !toggling) {
         save();
     } else if (d.manual) {
         d.recorder.stop();
@@ -204,7 +217,6 @@ void Recording::keys(drivers::InputFrame& input) {
     } else {
         d.manual = true;
         d.recorder.start(Mode::Manual);
-        d.notices.push_back("Recording");
     }
 }
 
@@ -232,8 +244,8 @@ std::optional<std::string> Recording::take_notice() {
     if (data_->notices.empty()) {
         return std::nullopt;
     }
-    std::string line = std::move(data_->notices.front());
-    data_->notices.pop_front();
+    std::string line = std::move(data_->notices.back());
+    data_->notices.clear();
     return line;
 }
 

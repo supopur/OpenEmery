@@ -335,7 +335,7 @@ void draw_render_section(DebugContext& ctx, ViewLights& vl) {
     ImGui::SameLine();
     ImGui::CheckboxFlags("Radiation", &parts, render::kLightRadiation);
     vl.parts = static_cast<std::uint8_t>(parts);
-    if (bool enhanced = vl.enhanced; ImGui::Checkbox("Better look (F4)", &enhanced)) {
+    if (bool enhanced = vl.enhanced; ImGui::Checkbox("Better look", &enhanced)) {
         // As F4: the viewer's lights and the simulation's switch together.
         vl.enhanced = enhanced;
         if (ctx.model_lights) {
@@ -558,7 +558,7 @@ void draw_features_panel(DebugContext& ctx) {
         return;
     }
     if (!vl->enhanced) {
-        ImGui::TextDisabled("The original's look is on (F4): none of these is drawn");
+        ImGui::TextDisabled("The original's look is on: none of these is drawn");
     }
     draw_measure_section(ctx);
     draw_hero_section(ctx, *vl);

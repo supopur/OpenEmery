@@ -29,6 +29,7 @@ layout(set = 3, binding = 0) uniform Tonemap {
     vec4 tonemap_params;
     vec4 bloom_params; // x: what the bloom is multiplied by, 0: none; y: fog, z: photographic, w: focal pixels
     vec4 look[LOOK_VECTORS]; // look.glsl; read only while y has bit 2
+    vec4 detail; // x: pixels that count as one for grain and sharpening
 };
 
 // A mod-owned rendering curve. Keep the engine bindings and replace the math freely.
