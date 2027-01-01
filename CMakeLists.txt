@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(OpenEmery VERSION 0.1.5 LANGUAGES C CXX)
+project(OpenEmery VERSION 0.2.0 LANGUAGES C CXX)
 if(APPLE)
   enable_language(OBJCXX) # here, not in src/drivers: the programs that link the Metal code need it too
 endif()
