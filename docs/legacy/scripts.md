@@ -169,6 +169,10 @@ means to show (`DLKAction3`/`4`) and for `FOXA_1`, whose only picture is `FOXA_1
    - Scripts wrap the pointers in typed handles (`Person p(Caller)`, `Vehicle v(Target)`,
      `OpenHouse h(Target)`). A handle of the wrong kind must simply be invalid with neutral
      getters: several scripts use that as their type test.
+     That includes the functions inherited from `GameObject`: Montana's `MoveTo` queues
+     `DummyStartEngine` for walking people too, which stops at `Vehicle(Target).HasCommand("MoveTo")`.
+     With a live handle it assigned the command to the person, where it won the click on a truck
+     over `PcmdPutAnimalInCar`.
 3. **Click.** For each selected unit the engine calls `CheckTarget` and, if it returns true,
    `PushActions` with the same arguments **immediately after**. This is a **confirmed**
    requirement: about 25 base and BFERF commands store results of `CheckTarget` in object

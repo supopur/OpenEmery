@@ -923,7 +923,9 @@ built, at `Spawn` and for traffic people:
   puts it down 60 units in front, out of any transport and visible; a carrier inside a
   vehicle leaves the patient in its place there. A removed carrier puts its patient down
   the same way, and `RemoveTransport` takes it off a team's stretcher. Entering a vehicle with a free transport place
-  (`EnterVehicle`) loads the carried person into it, as `PutInVehicle` does. A paramedic team
+  (`EnterVehicle`) loads the carried person into it, as `PutInVehicle` does, and also a person led
+  along (**likely**: the game's `EnterCar` asks for a free transport place for both; a rescue dog
+  has its own order). Without a free place the one led stays outside. A paramedic team
   carrying someone becomes its `<prototype>injured.e4p` (the team with the casualty on its
   stretcher; `begin_stretcher`, `update_stretchers`) through `ChangePrototype`, so scripts read
   that name as in the original, and its own prototype again once it carries nobody, with the

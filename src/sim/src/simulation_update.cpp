@@ -633,6 +633,13 @@ void Simulation::update(Mover& m) {
                 patient->carried_by = m.id;
             }
         }
+        // Someone led along gets in too: the game's EnterCar asks for a free transport place for
+        // them, as for a person carried. A dog's handler boards it with an order of its own.
+        const ObjectId led = me && !carried ? me->leading : kNoObject;
+        if (const PersonState* p = persons_.find(led);
+            p && !p->rescue_dog && v->transports.size() < v->max_transports) {
+            put_in_transport(*v, led);
+        }
         swing_door(*v, world_.position(m.slot), uses_rear_door(m));
         v->passengers.push_back(m.id);
         m.vehicle = vehicle_id;
