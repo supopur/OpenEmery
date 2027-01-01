@@ -166,6 +166,7 @@ struct Action {
                                       // Order: mode is the OrderKind, agent the HaltType (Halt)
     // Move: path is a landing stage id for a trailer and other is a follow target for a vessel.
     // FollowPath: value is the requested speed, mode the cmd::PathDirection.
+    // GetEquipment: mode 1 means the script chose the item from its own inventory.
     // ExecuteCommand: mode is the cmd::MapTarget::Kind and path the map target index.
     std::uint32_t path = 0; // FollowPath: index into the simulation's paths; SwitchAnim: animation index;
                             // GetEquipment: the equipment (model::Equipment); Cool: ticks sprayed

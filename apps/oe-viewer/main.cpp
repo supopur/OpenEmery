@@ -1140,6 +1140,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             if (opt.show) {
                 oe::drivers::InputFrame in;
                 gpu.poll_input(in);
+                sim_view.report_held_input(in, true);
                 in = hud.frame(in, sim_view, scene, opt.width, opt.height, 0);
                 sim_view.frame(in, stream, scene, gpu, opt.width, opt.height);
                 const auto params = frame_params();
@@ -1477,6 +1478,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             const bool menu_typing = exit_open && own_menu && own_menu->typing();
             gpu.set_text_input(typing || menu_typing || (photo.open() && photo.typing()) ||
                                (studio && studio->typing()));
+            sim_view.report_held_input(in, !exit_open && !hud.options_open() && !photo.open() && !studio);
             if (typing) {
                 in.claim_keyboard();
             } else if (!exit_open && !hud.options_open() && !photo.open()) {

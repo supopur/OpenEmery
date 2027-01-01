@@ -40,6 +40,7 @@ struct MissionTimer {
     bool firing = false;
     bool paused = false;
     bool held_by_scene = false;
+    PlayerId player{}; // preserve the initiating player for delayed script input
 
     bool suspended() const { return paused || held_by_scene; }
 };

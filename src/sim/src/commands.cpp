@@ -122,6 +122,12 @@ template <class A> void fields(A& a, cmd::ExplodeAt& c) {
 template <class A> void fields(A& a, cmd::SetFireValue& c) {
     a(c.object, c.fire, c.what, c.value);
 }
+template <class A> void fields(A& a, cmd::SetFireMaterial& c) {
+    a(c.fire, c.name);
+}
+template <class A> void fields(A& a, cmd::SetHeldInput& c) {
+    a(c.bits);
+}
 template <class A> void fields(A& a, cmd::SetWind& c) {
     a(c.direction, c.speed);
 }
@@ -205,7 +211,7 @@ template <class A> void fields(A& a, cmd::SetGroup& c) {
     a(c.group, c.objects);
 }
 template <class A> void fields(A& a, cmd::GetEquipment& c) {
-    a(c.person, c.source, c.equipment, c.insert);
+    a(c.person, c.source, c.equipment, c.insert, c.scripted);
 }
 template <class A> void fields(A& a, cmd::RemoveEquipment& c) {
     a(c.person, c.insert);
@@ -1448,6 +1454,12 @@ std::string describe(const Command& command) {
         std::string operator()(const cmd::SetWind& c) const {
             return "SetWind " + vec_text(c.direction) + " " + std::to_string(c.speed) + " m/s";
         }
+        std::string operator()(const cmd::SetFireMaterial& c) const {
+            return "SetFireMaterial" + fire_text(c.fire) + " " + c.name;
+        }
+        std::string operator()(const cmd::SetHeldInput& c) const {
+            return "SetHeldInput " + std::to_string(c.bits);
+        }
         std::string operator()(const cmd::SetFireParam& c) const {
             return "SetFireParam " + c.name + " = " + std::to_string(c.value);
         }
@@ -1524,7 +1536,7 @@ std::string describe(const Command& command) {
         }
         std::string operator()(const cmd::GetEquipment& c) const {
             return "GetEquipment " + id_text(c.person) + " takes " + std::to_string(c.equipment) + " from " +
-                   id_text(c.source);
+                   id_text(c.source) + (c.scripted ? " (script)" : "");
         }
         std::string operator()(const cmd::RemoveEquipment& c) const {
             return "RemoveEquipment " + id_text(c.person);

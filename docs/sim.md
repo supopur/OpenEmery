@@ -122,7 +122,7 @@ What the legacy `GameObject::PushAction…` calls of command scripts become
 | Fly | `FlyTo` | Climbs to `kFlyHeight` (1000), turns and flies straight to the point; with `land` it descends. For helicopters, `heading` supplies a fallback landing axis (radians 0..2π, negative for any). Without `land` it stays in the air. A unit in the air is `kAirborne`. |
 | Enter, leave a vehicle | `EnterVehicle`, `LeaveVehicle` | A person walks to the vehicle's person door and gets in if a seat is free (`max_passengers`). People leaving stand side by side along the vehicle at that door. Leaving fails while the vehicle is in the air. |
 | Put in a vehicle | `PutInVehicle` | A unit puts the person it leads (or the given person) into a transport place (`max_transports`). If the escort is already within 60 units of the rear loading point it loads there. Otherwise it walks to the crew door. Vehicles without a rear door use a point 60 units behind the body. Transports ride along like passengers. |
-| Enter, leave a house | `EnterHouse`, `LeaveHouse` | Entering walks through the first marked entrance after checking reach, lock and space (waiting for room), then updates membership and `kInHouse`; leaving never strands anybody. Ladder entry is separate. Inside, people route on the open house's interior floor/wall meshes when loaded (`SimSetup::interior_meshes`), or walk straight lines without one. See [open houses](legacy/open-houses.md). |
+| Enter, leave a house | `EnterHouse`, `LeaveHouse` | Entering walks through the first marked entrance after checking reach, lock and space (waiting for room), then updates membership and `kInHouse`; leaving never strands anybody. During `OnPostAction` for `EActionLeaveHouse` the leaving person's `GetEnteredHouseID` can still identify the old house. Simulation membership is already clear. Ladder entry is separate. Inside, people route on the open house's interior floor/wall meshes when loaded (`SimSetup::interior_meshes`), or walk straight lines without one. See [open houses](legacy/open-houses.md). |
 | Return to base | `ReturnToBase` | Drives, walks or flies to `SimSetup::base`, then leaves the game with its passengers (`Removed` events). Without a base (today: no map gives one) it leaves at once. |
 | Delete | `DeleteOwner` | Leaves the game when the action is reached; any object. |
 | Animation | `SwitchAnim` | Records the animation name (`Simulation::animation_name`); snapshots carry it with the held equipment and the current action (`ObjectState::animation`, `equipment`, `action`), from which the viewer picks the clip ([legacy/animations.md](legacy/animations.md)). A positive `duration` interrupts for that many seconds. Zero interrupts for one pass of a known shared person clip, including its speed multiplier. For an unknown duration or a plain switch the action records the new name immediately. `kPoseActionClip` marks a temporary clip owned by the current action. The recorded name survives the interruption. `ObjectState::pose` (`PoseState`) adds the other person (target, opponent, leader, led), pose bits (running, led, leading, aiming, kneeling, hostage, panic, police, gangster), the front action's mode, agent and phase, and counters of shots, blows, hits, throws and animation switches, so the client plays each one-shot clip once even when it misses snapshots. |
@@ -257,7 +257,7 @@ Chain 4 of [legacy/scripts.md](legacy/scripts.md) (`src/sim/src/equipment.cpp`, 
 
 | Action | Command | What it does |
 |---|---|---|
-| Take equipment | `GetEquipment` | One `EQUIP_*` bit that the source carries (and has left, `vehicle_stock`); an item with no `OF_HAS_*` flag (emergency case, pistol, rifle) every source gives (BFERF's and KH's `GetEmcase` take the case from their own vehicle, which has no flag for it; **likely** the original does the same, since they work there); the person must stand within the source's half size + 250. Drops any hose it held, then holds the item. |
+| Take equipment | `GetEquipment` | A single equipment bit, a valid source within half its size + 250 and any configured `vehicle_stock` limit. Ordinary orders also require the matching `OF_HAS_*` flag for items that have one. A system-issued `PushActionGetEquipment` trusts the script's inventory, including self-pickups and connectors on props. Success disconnects the previous hose and equips the item. |
 | Put equipment away | `RemoveEquipment` | Takes the hose off what it is on, holds nothing. |
 | Use equipment | `UseEquipment` | A hose connects to a hydrant or the nearest free vehicle connector on the first update after walking. Removal also ignores the duration and requires the same source within 500 units of the worker’s edge (`keep_hose_after_disconnect`). Timed tools such as shears use seconds. |
 | Check connector | `CheckFreeConnector` | Fails, and clears the rest of the queue, when the vehicle has no free connector. |
@@ -568,6 +568,18 @@ which `GameServer` executes when a client joins or is dropped. It is not replica
 
 ## Script interface
 
+`Input::LeftButtonPressed`, `RightButtonPressed`, `MiddleButtonPressed`
+and the Shift/Ctrl queries read the player's held input. The viewer reports
+changes before the HUD consumes the mouse. Named mission timers inherit
+the context of the player who started them. A global mission callback
+defaults to the host. See [the protocol](multiplayer.md#messages).
+
+`System::Sleep` interprets the argument as milliseconds. Zero yields,
+negative values are ignored and positive waits share a budget of one
+tick, capped at 50 ms, to keep a synchronous script from blocking the
+server indefinitely. Without a simulation the cap applies per call.
+Use timers for gameplay delays.
+
 **HTML pages of mods** (`OEUI::Document`, [modding/html-ui.md](modding/html-ui.md), D-188) are script elements of the
 kind `Document`. `ScriptUiTable` (`ui_documents.cpp`) keeps their rows (`model::UiRow`; plain values are row 0 of the
 table `""`) and notes (`model::UiNote`: an event, or the answer to an action; dropped after 5 s). A player's view holds
@@ -595,7 +607,9 @@ object: onto the floor if within 200 units of it, tilted with the slope except f
 element overrides per dialog. `Load` resets the overrides. `Show`, `StaticText_SetText`
 and `Togglebutton_SetValue` change visibility, text and checked state. Scripts can read
 the initial or changed text and the current toggle value. The client draws the layout and
-sends the clicked element's index. The server checks the button and its ancestors for
+sends the clicked element's index. Ordinary dialog buttons fire on press
+so the script can poll a held button. Toggles fire on release over the
+same control. The server checks the button and its ancestors for
 visibility and flips a toggle before calling the mission's
 `OnClickedElement(dialog id, element id)`. This lets a dialog menu clear
 other choices in the same group. The client treats literal `\n` in text overrides

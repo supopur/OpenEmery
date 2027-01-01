@@ -193,6 +193,7 @@ FireObject::Stop()
 FireObject::IsBurning()
 FireObject::IsBurned()
 FireObject::SetActive(bool)
+FireObject::SetMaterial(const char*)
 FireObject::Restart()
 FireObject::GetPosition() const
 FireObject::GetEnergy() const
@@ -290,6 +291,9 @@ PersonList::GetPerson(int) const
 Game::GetCommandPos()
 Input::PriorityKeyPressed()
 Input::LShiftPressed()
+Input::LeftButtonPressed()
+Input::RightButtonPressed()
+Input::MiddleButtonPressed()
 Commands::CheckMoveConditions(GameObject*,Actor*,int)
 Commands::IsEnterCarPossible(GameObject*)
 
@@ -1451,6 +1455,7 @@ GameObject::IsForwardOnPath() const
 GameObject::GetModelFileName()
 FireObject::Large()
 Game::IsParamedicWithInjuredInSelection(GameObject*)
+System::Sleep(int)
 System::GetTickCount()
 Weather::IsFlashing()
 OEConfig::RowCount(const char*)

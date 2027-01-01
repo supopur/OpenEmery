@@ -311,9 +311,22 @@ void Math::RotateVector(float& x, float& y, float& z, const float* m)
 
 // --- Input -------------------------------------------------------------------
 
-bool Input::LCtrlPressed() { return bridge::left_ctrl().load(std::memory_order_relaxed); }
-bool Input::RCtrlPressed() { return bridge::right_ctrl().load(std::memory_order_relaxed); }
-bool Input::RShiftPressed() { return bridge::right_shift().load(std::memory_order_relaxed); }
+bool Input::LeftButtonPressed() { return bridge::input_held(sim::cmd::SetHeldInput::left_button); }
+bool Input::RightButtonPressed() { return bridge::input_held(sim::cmd::SetHeldInput::right_button); }
+bool Input::MiddleButtonPressed() { return bridge::input_held(sim::cmd::SetHeldInput::middle_button); }
+
+bool Input::LCtrlPressed() {
+    return bridge::input_held(sim::cmd::SetHeldInput::left_ctrl) ||
+           bridge::left_ctrl().load(std::memory_order_relaxed);
+}
+bool Input::RCtrlPressed() {
+    return bridge::input_held(sim::cmd::SetHeldInput::right_ctrl) ||
+           bridge::right_ctrl().load(std::memory_order_relaxed);
+}
+bool Input::RShiftPressed() {
+    return bridge::input_held(sim::cmd::SetHeldInput::right_shift) ||
+           bridge::right_shift().load(std::memory_order_relaxed);
+}
 
 // --- System ------------------------------------------------------------------
 

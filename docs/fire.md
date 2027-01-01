@@ -24,6 +24,18 @@ Disabled children ignore ignition and spread until reactivated. Missing children
 are skipped. Mission 2 therefore starts with three burning objects and one burning house
 when the script first checks the tyre yard.
 
+### Changing a material at runtime
+
+`FireObject::SetMaterial` sends `cmd::SetFireMaterial` for a single
+fire ID. A missing name falls back to `Standard`. If the mounted
+catalogue lacks that entry too, OE uses its default material. Changing
+the material and stopping or starting a fire are separate operations.
+
+OE derives the new category from the material and location, retains
+explicit fire class overrides, and updates the fuel load at the remaining
+fraction. For a burning point it keeps the temperature within the new
+material's range. These state conversion choices are approximations.
+
 ### Original
 
 The server uses the mounted material values directly for map fires, fire children and

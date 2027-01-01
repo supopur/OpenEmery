@@ -35,6 +35,7 @@ void FireSystem::remove_dead(const World& world) {
             material_[i] = material_[last];
             class_[i] = class_[last];
             declared_class_[i] = declared_class_[last];
+            inherits_material_class_[i] = inherits_material_class_[last];
             category_[i] = category_[last];
             flags_[i] = flags_[last];
             q_[i] = q_[last];
@@ -73,6 +74,7 @@ void FireSystem::remove_dead(const World& world) {
         material_.pop_back();
         class_.pop_back();
         declared_class_.pop_back();
+        inherits_material_class_.pop_back();
         category_.pop_back();
         flags_.pop_back();
         q_.pop_back();

@@ -8,6 +8,9 @@
 #include "oe/script/legacy_host.hpp"
 #include "oe/sim/ids.hpp"
 
+#include <cstdint>
+#include <optional>
+
 namespace oe::script {
 
 // The world point of the click being handled (Game::GetCommandPos).
@@ -17,6 +20,8 @@ void set_priority_key(bool pressed);
 // The unit whose player's order is running (none: no order). Its own moves then keep a running
 // Shoot, Extinguish or Cool going (cmd::MoveTo::keep_action; docs/sim.md "Move keeps the action").
 void set_order_unit(sim::ObjectId unit);
+// Immediate order or hover context. Clear after answering to resume per-player held input.
+void set_order_input(std::optional<std::uint8_t> bits);
 // Whether the Shift/Ctrl keys are held now (Input::LShiftPressed/RShiftPressed/LCtrlPressed/RCtrlPressed).
 // Any thread may set them.
 void set_left_shift(bool pressed);

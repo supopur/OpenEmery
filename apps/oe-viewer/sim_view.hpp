@@ -242,6 +242,8 @@ class SimView {
     // The keys scripts bound (OEInput): sends the pressed actions and takes those keys from the
     // game. Before InputFrame::bind_keys.
     void script_keys(drivers::InputFrame& input);
+    // Report held buttons before the HUD consumes the pointer.
+    void report_held_input(const drivers::InputFrame& input, bool enabled);
     // The actions pressed since the last call, for the pages of mods.
     std::vector<std::string> take_script_actions() { return std::exchange(script_actions_, {}); }
     bool running() const { return link_ != nullptr; }

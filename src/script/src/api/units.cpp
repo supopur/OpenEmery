@@ -638,7 +638,8 @@ int Person::GetEnteredCarID() const {
 
 int Person::GetEnteredHouseID() const {
     const sim::Mover* m = mover_of(*this);
-    return m && m->house ? static_cast<int>(m->house.value) : -1;
+    if (!m) return -1;
+    return m->house ? static_cast<int>(m->house.value) : bridge::leaving_house(m->id);
 }
 
 // --- Vehicle -----------------------------------------------------------------
@@ -896,7 +897,8 @@ bool Input::PriorityKeyPressed() {
 }
 
 bool Input::LShiftPressed() {
-    return bridge::left_shift().load(std::memory_order_relaxed);
+    return bridge::input_held(sim::cmd::SetHeldInput::left_shift) ||
+           bridge::left_shift().load(std::memory_order_relaxed);
 }
 
 // How a unit gets to the clicked point (MoveTo): straight there, or through the doors

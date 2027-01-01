@@ -12,6 +12,7 @@
 #include <map>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <vector>
 
 namespace oe::legacy_api {
@@ -156,6 +157,35 @@ bool System::SetEnv(const char* name, const char* value) {
 
 bool System::SetEnv(const char* name, float value) {
     return set_variable(name, std::to_string(value));
+}
+
+void System::Sleep(int milliseconds) {
+    if (milliseconds < 0) return;
+    if (milliseconds == 0) {
+        std::this_thread::yield();
+        return;
+    }
+
+    // The legacy call is synchronous. Bound all such waits together so a bad script
+    // cannot stall the server for seconds or hours, even by issuing many short sleeps.
+    constexpr int max_wait_ms = 50;
+    if (const auto* simulation = bridge::simulation()) {
+        struct Budget {
+            const sim::Simulation* owner = nullptr;
+            std::uint64_t tick = 0;
+            int left = 0;
+        };
+        thread_local Budget budget;
+        if (budget.owner != simulation || budget.tick != simulation->tick_count()) {
+            const int tick_ms = static_cast<int>(simulation->dt() * 1000.0f);
+            budget = {simulation, simulation->tick_count(), std::clamp(tick_ms, 1, max_wait_ms)};
+        }
+        milliseconds = std::min(milliseconds, budget.left);
+        budget.left -= milliseconds;
+    }
+    if (milliseconds > 0) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(std::min(milliseconds, max_wait_ms)));
+    }
 }
 
 unsigned int System::GetTickCount() {

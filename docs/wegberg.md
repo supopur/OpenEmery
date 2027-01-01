@@ -214,7 +214,7 @@ map markers found in the eligible records, so rows can overlap.
 3. Start the truck's generator (`Stromerzeuger`). With the spreader or
    shears in hand, release Left Shift and connect to the truck's hydraulic
    unit (`Aggregat`). For a unit already deployed, target the unit itself.
-   Each operator needs a connected line. [OE can refuse this step](wegberg-api.md#hydraulic-rescue-tools)
+   Each operator needs a [connected line](wegberg-api.md#hydraulic-rescue-tools)
    even when the tool is visible.
 4. At state 3 use the connected spreader (`Spreizer`) while `tuer_1` is
    enabled. After a scripted wait of 60–119 seconds it changes to `tuer_2`

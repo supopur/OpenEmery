@@ -70,7 +70,8 @@ void GameObject::PushActionGetEquipment(ActionInsertMode mode, Actor* source, Eq
     const sim::ObjectId id = bridge::as_object(*this);
     const sim::ObjectId sid = bridge::valid_ptr(source) ? bridge::as_object(*source) : sim::kNoObject;
     if (id && sid) {
-        push(sim::cmd::GetEquipment{id, sid, static_cast<std::uint32_t>(equipment), bridge::insert_mode(mode)});
+        push(sim::cmd::GetEquipment{id, sid, static_cast<std::uint32_t>(equipment),
+                                    bridge::insert_mode(mode), true});
     }
 }
 

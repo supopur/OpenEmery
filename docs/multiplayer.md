@@ -295,6 +295,13 @@ leftover bytes, out-of-range enums and, from clients, numbers that are not finit
 `kProtocolVersion` must change with any change of the encoded form. See
 [`protocol.hpp`](../src/net/include/oe/net/protocol.hpp) for the current version.
 
+Protocol 74 adds `cmd::SetHeldInput` for changes to a player's mouse
+buttons and Shift/Ctrl keys. The server uses the sender's seat and
+discards the state with their view. Orders and hover requests keep a
+snapshot of the input at the time of the request. The server alone can
+issue `cmd::SetFireMaterial` or set the new `GetEquipment::scripted`
+flag. Clients and recordings must match the new protocol.
+
 Protocol 71 adds each player's `interface_parts` (what scripts show of the new interface) and
 `cmd::SetInterface`.
 

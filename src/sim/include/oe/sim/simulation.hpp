@@ -665,10 +665,11 @@ class Simulation {
     // SimSetup::interface_parts.
     const model::InterfaceParts& default_interface_parts() const { return setup_.interface_parts; }
     // The player whose order or question scripts are answering now (none: the game's own
-    // scripts, such as timers and the mission). The server sets it around those calls.
+    // scripts). Named mission timers inherit the player that started them.
     ScriptPresentation& script_presentation() { return script_presentation_; }
     void set_script_player(PlayerId player) { script_player_ = player; }
     PlayerId script_player() const { return script_player_; }
+    std::uint8_t held_input() const { return view_of(context_player()).held_input; }
     // Selected by `player`; by anybody with kNoPlayer. kSelected means the latter.
     bool is_selected(ObjectId object, PlayerId player) const;
     // Closed lobbies keep groups for a returning player, including the
@@ -1623,6 +1624,7 @@ class Simulation {
         std::uint32_t jumps = 0;
         model::ScriptCamera camera;            // what scripts asked of this player's camera
         std::uint32_t move_done = 0;           // the last CameraMove whose time has passed
+        std::uint8_t held_input = 0;           // cmd::SetHeldInput, cleared with the view on disconnect
         bool move_report = false;              // the mission is told when the move ends
     };
     PlayerId context_player() const { return script_player_ != kNoPlayer ? script_player_ : kHostPlayer; }

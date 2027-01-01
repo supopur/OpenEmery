@@ -14,9 +14,29 @@
 #include <cmath>
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace oe::legacy_api {
+namespace {
+thread_local const sim::MissionCall* current_call = nullptr;
+
+struct MissionScope {
+    explicit MissionScope(const sim::MissionCall& call) : previous(std::exchange(current_call, &call)) {}
+    ~MissionScope() { current_call = previous; }
+    const sim::MissionCall* previous;
+};
+} // namespace
+
+int bridge::leaving_house(sim::ObjectId person) {
+    if (person && current_call && current_call->kind == sim::MissionCall::Kind::PostAction &&
+        current_call->object == person && current_call->name == "EActionLeaveHouse" &&
+        current_call->params[0] > 0) {
+        return current_call->params[0];
+    }
+    return -1;
+}
+
 namespace {
 
 std::uint32_t trigger_kind_mask(unsigned int type_filter) {
@@ -802,6 +822,7 @@ bool run_mission_command_hook(const char* method, std::string_view command, sim:
 }
 
 int run_mission_call(const sim::MissionCall& call) {
+    const api::MissionScope scope(call);
     int result = 0;
     for (const auto& [sid, object] : mission_objects()) {
         result = std::max(result, run_on(Target{sid, object}, call));

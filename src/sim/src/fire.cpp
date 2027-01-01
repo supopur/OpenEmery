@@ -995,6 +995,7 @@ bool FireSystem::set_value(const World& world, ObjectId object_id, FireId fire, 
     case FireValue::Class:
         for_fires(object_id, fire, [&](std::uint32_t i) {
             done = true;
+            inherits_material_class_[i] = value < -0.5f ? 1 : 0;
             if (value < -0.5f) {
                 declared_class_[i].reset();
                 class_[i] = model::category_fire_class(category_[i]);

@@ -147,6 +147,34 @@ std::uint32_t FireSystem::material_index(const std::string& name) {
     return idx;
 }
 
+bool FireSystem::set_material(FireId id, const std::string& name) {
+    const auto i = index_of(id);
+    if (i == kNone) return false;
+
+    // Resolve against the active catalogue. Never cache arbitrary misspellings from scripts.
+    const auto* found = source_materials_ ? source_materials_->find(name) : nullptr;
+    const auto next = material_index(found ? found->name : "Standard");
+    if (material_[i] == next) return true;
+
+    const float temperature = temperature_of(i);
+    const auto previous_class = class_[i];
+    const auto was_live = live_[i];
+    material_[i] = next;
+    const auto& material = materials_[next];
+    if (inherits_material_class_[i]) declared_class_[i] = material.declared_class;
+    const auto category = (flags_[i] & kPersonFire)
+                              ? FireCategory::Person
+                              : model::classify_material_category(material.name, (flags_[i] & kInside) != 0);
+    // Recalculate the load at the same remaining fuel fraction. Changing the material alone
+    // neither lights nor extinguishes the point, nor re-energises an isolated circuit.
+    init_fire_category(i, category);
+    if (class_[i] == previous_class) live_[i] = was_live;
+    if (flags_[i] & kBurning) {
+        q_[i] = peak_[i] * std::clamp(temperature / max_temp_of(i), 0.0f, 1.0f);
+    }
+    return true;
+}
+
 // Bigger things hold more: the fuel of a standing object goes by its model's size against the
 // typical one of its kind (bounding radius; KH's trees, bushes and buildings, docs/fire.md).
 float FireSystem::fuel_load(std::uint32_t i) const {
@@ -201,6 +229,7 @@ std::uint32_t FireSystem::add_fire(ObjectId owner, const std::string& name, Vec3
     material_.push_back(material);
     class_.push_back(decl.value_or(model::category_fire_class(cat)));
     declared_class_.push_back(decl);
+    inherits_material_class_.push_back(declared_class ? 0 : 1);
     category_.push_back(cat);
     flags_.push_back(static_cast<std::uint8_t>(flags | (inside ? kInside : 0)));
 
@@ -325,6 +354,7 @@ void FireSystem::build(const World& world, FireSetup setup) {
     material_.clear();
     class_.clear();
     declared_class_.clear();
+    inherits_material_class_.clear();
     category_.clear();
     flags_.clear();
     q_.clear();

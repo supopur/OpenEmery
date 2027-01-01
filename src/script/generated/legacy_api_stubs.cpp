@@ -26,7 +26,6 @@ void Camera::Restrict(const float) {}
 void Camera::SynchronizeWithPhysics() {}
 void Camera::SynchronizeWithGame() {}
 void Camera::EnableEntryPoint() {}
-void FireObject::SetMaterial(const char*) {}
 void FireObject::Small() {}
 void FireObject::StopLarge() {}
 void FireObject::StopSmall() {}
@@ -115,9 +114,6 @@ void GameObject::SetEffect(const char*, const char*) {}
 void GameObject::PushActionCheckVictim(ActionInsertMode, Person*, float) {}
 int Input::GetMouseX() { return 0; }
 int Input::GetMouseY() { return 0; }
-bool Input::LeftButtonPressed() { return false; }
-bool Input::RightButtonPressed() { return false; }
-bool Input::MiddleButtonPressed() { return false; }
 Vector Input::GetFloorPos() { return {}; }
 void Input::GetFloorPos(float&, float&, float&) {}
 GameObjectList GameObjectList::GetGameObjects() { return {}; }
@@ -165,7 +161,6 @@ void Vehicle::SetSirenFile(const char*) {}
 const char* GameDialog::TextEdit_GetText(const char*) { return ""; }
 bool GameDialog::TextEdit_SetText(const char*, const char*) { return false; }
 void System::Break() {}
-void System::Sleep(int) {}
 int System::GetEnvInt(const char*) { return 0; }
 float System::GetEnvFloat(const char*) { return 0; }
 void System::SetGFXFeatureFlag(const char*, bool) {}

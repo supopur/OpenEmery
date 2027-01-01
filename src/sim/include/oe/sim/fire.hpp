@@ -533,6 +533,7 @@ class FireSystem {
     // ignores energy (PushIgnoreEnergy) or is destroyed; at 0 it is destroyed. False if the
     // object has no energy.
     bool damage_energy(ObjectId object, float amount, std::vector<FireEvent>& events);
+    bool set_material(FireId id, const std::string& name);
     bool set_position(FireId id, Vec3 position);
     void relocate(const World& world, ObjectId object);
     void set_wind(Vec3 direction, float speed);
@@ -742,6 +743,7 @@ class FireSystem {
     std::vector<std::uint32_t> material_;
     std::vector<FireClass> class_;
     std::vector<std::optional<FireClass>> declared_class_;
+    std::vector<std::uint8_t> inherits_material_class_; // no point, prototype or script override
     std::vector<FireCategory> category_;
     std::vector<std::uint8_t> flags_;
     std::vector<float> q_, peak_, fuel_, start_fuel_, ignition_dose_, residual_heat_;

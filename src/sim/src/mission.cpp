@@ -358,6 +358,7 @@ bool Simulation::apply_mission(const CommandMessage& msg) {
         std::erase_if(mission_.timers, [&](const MissionTimer& x) { return x.name == t->name; });
         MissionTimer timer;
         timer.name = t->name;
+        timer.player = script_player_;
         timer.duration_seconds = t->seconds;
         timer.repeat = t->repeat;
         timer.physics_clock = t->physics_clock;
@@ -1380,6 +1381,7 @@ void Simulation::update_mission() {
         if (it == timers.end()) break;
         MissionCall call;
         call.kind = MissionCall::Kind::Timer;
+        call.player = it->player;
         call.name = it->name;
         call.value = it->duration_seconds;
         it->firing = true;

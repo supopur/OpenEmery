@@ -880,6 +880,8 @@ void ScriptUi::update_dialogs(const HudInput& input, std::vector<ScriptUiEvent>&
     over_dialog_ = false;
     dialog_time_ += 1.0 / 60.0;
     if (!view_ || !dialog_loader_) {
+        dialog_held_ = 0;
+        dialog_held_node_ = -1;
         return;
     }
     const UiPlacement at{0, 0, scale_};
@@ -943,19 +945,25 @@ void ScriptUi::update_dialogs(const HudInput& input, std::vector<ScriptUiEvent>&
         if (button && input.left_pressed) {
             dialog_held_ = top;
             dialog_held_node_ = top_hit.node;
+            // Legacy push buttons start continuous actions. The callback must be able to
+            // poll the held mouse button immediately and again from later mission timers.
+            if (n.element->kind == model::UiKind::Button) {
+                out.push_back({top, model::UiInputKind::Click, top_hit.node});
+            }
         }
         if (dialog_held_ == top && dialog_held_node_ == top_hit.node) {
             p.set_held(top_hit);
-            if (!input.left_down) { // released on it
+            if (!input.left_down && n.element->kind == model::UiKind::ToggleButton) {
                 out.push_back({top, model::UiInputKind::Click, top_hit.node});
             }
         }
     }
+    // Keep the release out of the world even if a press closed the dialog.
+    over_dialog_ = over_dialog_ || dialog_held_ != 0;
     if (!input.left_down) {
         dialog_held_ = 0;
         dialog_held_node_ = -1;
     }
-    over_dialog_ = over_dialog_ || dialog_held_ != 0;
 }
 
 void ScriptUi::draw_dialogs(render::UiDrawList& list) const {

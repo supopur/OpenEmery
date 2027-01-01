@@ -207,13 +207,6 @@ net::ObjectDetails details_of(const sim::Simulation& sim, sim::ObjectId id) {
     return d;
 }
 
-void set_keys(std::uint8_t keys) {
-    script::set_left_shift((keys & net::kLeftShift) != 0);
-    script::set_right_shift((keys & net::kRightShift) != 0);
-    script::set_left_ctrl((keys & net::kLeftCtrl) != 0);
-    script::set_right_ctrl((keys & net::kRightCtrl) != 0);
-}
-
 } // namespace
 
 namespace {
@@ -629,7 +622,8 @@ struct GameServer::Impl {
         sim::CommandMessage& message = m.message;
         using Guest =
             sim::CommandSet<sim::cmd::SetSelected, sim::cmd::SetGroup, sim::cmd::ReportCamera,
-                            sim::cmd::UiInput, sim::cmd::UiAction, sim::cmd::KeyPress, sim::cmd::BuyUnit, sim::cmd::SellUnit, sim::cmd::SetLight>;
+                            sim::cmd::UiInput, sim::cmd::UiAction, sim::cmd::KeyPress, sim::cmd::SetHeldInput,
+                            sim::cmd::BuyUnit, sim::cmd::SellUnit, sim::cmd::SetLight>;
         if (!c.identity.empty() && !Guest::holds(message.command)) {
             return;
         }
@@ -661,10 +655,13 @@ struct GameServer::Impl {
     // Scripts answer for this player until done_answering().
     void answer_for(const Client& c, std::uint8_t keys) {
         sim().set_script_player(c.player);
-        set_keys(keys);
+        script::set_order_input(keys);
         session->scripts->set_current_command(c.current_command);
     }
-    void done_answering() { sim().set_script_player(sim::kNoPlayer); }
+    void done_answering() {
+        script::set_order_input(std::nullopt);
+        sim().set_script_player(sim::kNoPlayer);
+    }
 
     // Hover and execution resolve one command and one ray hit for the selection.
     int clicked_door(const net::Click& click, sim::ObjectId target) {

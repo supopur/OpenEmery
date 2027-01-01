@@ -350,6 +350,7 @@ void SimView::hold(bool on) {
     if (!link_ || on == held()) {
         return;
     }
+    if (on) report_held_input({}, false);
     link_->client().hold(on);
     if (!held()) {
         // What happened meanwhile is not played all at once.
@@ -1028,6 +1029,25 @@ void SimView::sync_spawned(const sim::Snapshot& latest, MapStream& stream, Scene
     shown_spawned_ = latest.spawned;
 }
 
+void SimView::report_held_input(const drivers::InputFrame& in, bool enabled) {
+    if (!link_ || held()) return;
+    using Input = sim::cmd::SetHeldInput;
+    using K = drivers::Key;
+    std::uint8_t bits = 0;
+    if (enabled) {
+        if (in.is_held(K::LShift)) bits |= Input::left_shift;
+        if (in.is_held(K::RShift)) bits |= Input::right_shift;
+        if (in.is_held(K::LCtrl)) bits |= Input::left_ctrl;
+        if (in.is_held(K::RCtrl)) bits |= Input::right_ctrl;
+        if (in.left_button) bits |= Input::left_button;
+        if (in.right_button) bits |= Input::right_button;
+        if (in.middle_button) bits |= Input::middle_button;
+    }
+    if (bits == keys_) return;
+    keys_ = bits;
+    link_->command(Input{bits});
+}
+
 void SimView::script_keys(drivers::InputFrame& input) {
     if (!link_ || held()) {
         return;
@@ -1132,11 +1152,6 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         }
     }
     const sim::Snapshot& previous = view.previous ? *view.previous : latest;
-    // The keys command scripts read, sent with orders and pointer questions.
-    keys_ = static_cast<std::uint8_t>((in.is_held(drivers::Key::LShift) ? net::kLeftShift : 0) |
-                                      (in.is_held(drivers::Key::RShift) ? net::kRightShift : 0) |
-                                      (in.is_held(drivers::Key::LCtrl) ? net::kLeftCtrl : 0) |
-                                      (in.is_held(drivers::Key::RCtrl) ? net::kRightCtrl : 0));
 
     // What scripts wrote, also on stderr (the HUD shows it too).
     for (const sim::TextMessage& m : latest.messages) {

@@ -27,6 +27,7 @@ struct Partial {
     const char* missing;
 };
 constexpr Partial kPartial[] = {
+    {"System", "Sleep", "waits share a budget of one simulation tick, at most 50 ms"},
     {"GameObject", "PushActionScoutArea", "timed scout action only, no mine detection"},
     {"GameObject", "PushActionScoutHouse", "walks to the house; nothing is detected or forced open"},
     {"GameObject", "PushActionJump", "estimated arc and timing, optional flag ignored"},

@@ -787,8 +787,9 @@ bool Simulation::apply_equipment(const CommandMessage& msg) {
                     return a;
                 };
                 if constexpr (std::is_same_v<T, cmd::GetEquipment>) {
-                    if (check_person(c.person)) {
+                    if ((!c.scripted || system_only()) && check_person(c.person)) {
                         Action a = action(Action::Type::GetEquipment);
+                        a.mode = c.scripted ? 1 : 0;
                         a.other = c.source;
                         a.path = c.equipment;
                         push_action(c.person, a, c.insert);
@@ -922,7 +923,9 @@ void Simulation::equipment_step(Mover& m, Action& a) {
         constexpr std::uint32_t kFlagged = model::kEquipFireExtinguisher | model::kEquipShears |
                                            model::kEquipChainsaw | model::kEquipFireHose | model::kEquipJumppad |
                                            model::kEquipRoadblock | model::kEquipFlashGrenade | model::kEquipFireAxe;
-        const bool carried = (item & kFlagged) == 0 || (carried_equipment(a.other) & item) != 0;
+        // A script can manage its own inventory, including picking up a prop via the person
+        // itself. Prototype flags still constrain ordinary orders.
+        const bool carried = a.mode == 1 || (item & kFlagged) == 0 || (carried_equipment(a.other) & item) != 0;
         if (ss == World::kNoSlot || item == 0 || (item & (item - 1)) != 0 || !carried ||
             !in_reach(a.other, world_.position(ss))) {
             finish_action(m, false);
