@@ -125,6 +125,18 @@ struct LightGroupDef {
     std::vector<std::string> patterns; // StepPattern ids
 };
 
+// A script can address one installation of a group. Keep these out of the authored
+// groups so a second copy cannot consume a bit needed by a vehicle-wide switch.
+struct MountedLightGroup {
+    std::string path, group;
+    std::size_t first_light = 0, end_light = 0;
+    std::size_t first_beacon = 0, end_beacon = 0;
+};
+
+// Add one attachment in file order. Both loaders use the same duplicate suffixes and limits.
+void add_mounted_groups(std::vector<MountedLightGroup>& paths, const std::string& prefix,
+                        std::vector<std::string> names, const MountedLightGroup& range = {});
+
 // Model geometry that glows with a light (presentation.md "Emissive surfaces from glTF
 // models"). Mesh names identify prototype children. External models and materials are reserved.
 struct GlowSurface {
@@ -144,6 +156,7 @@ struct LightSetup {
     std::vector<Beacon> beacons;
     std::vector<StepPattern> patterns;
     std::vector<LightGroupDef> groups;
+    std::vector<MountedLightGroup> mounted_groups; // runtime only
     std::vector<GlowSurface> surfaces;
     std::vector<LightMove> moves;
     // Legacy light ids whose lamps draw nothing: no corona, polygon, quad or cast light. A sidecar
@@ -160,7 +173,7 @@ struct LightSetup {
 // prototype (e.g., two identical lightbars) never collide. Group names stay shared.
 void merge_child_light_setup(LightSetup& dst, const LightSetup& src, const Mat4& transform,
                              const std::string& scope, const std::string& attachment,
-                             bool default_enabled = true);
+                             bool default_enabled = true, const std::string& group_prefix = {});
 
 // What scripts set on a vehicle's beacons while the game runs (replicated; the renderer computes
 // the angle from it, render::beacon_angle).

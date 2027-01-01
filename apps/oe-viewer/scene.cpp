@@ -281,7 +281,7 @@ std::optional<render::InstanceSet::Id> Scene::place(GpuAssets& gpu, const Protot
         const bool off = hidden ? (index < hidden->size() && (*hidden)[index])
                                 : (!vehicle && part.child >= 0 && !part.child_instantiated);
         if (p.light_setup && assets::mesh_light(part, *p.light_setup)) instances.set_mesh_light(id, false, 0);
-        if (off || !part.mesh_child.enabled || !(part.burn_states & 1)) {
+        if (off || !part.initially_visible() || !(part.burn_states & 1)) {
             instances.set_visible(id, false); // kept, so the parts stay in step with the prototype's
         }
         if (parts) {
@@ -1305,7 +1305,7 @@ void MapStream::pick_scenery(Vec3 origin, Vec3 direction,
             const auto* active = object && p < object->parts.size() ? &object->parts[p] : nullptr;
             if (active ? active->burn_visible : (part.burn_states & 1) != 0) {
                 const auto* model = active ? active->model : part.model.get();
-                const auto local = p < s.posed.size() && part.mesh_child.id ? s.posed[p]
+                const auto local = p < s.posed.size() && part.scriptable() ? s.posed[p]
                                    : active ? active->door_pose(part.transform) : part.transform;
                 const float hit = render::ray_mesh(origin, direction, model->render, s.world * local, nearest);
                 if (hit < nearest) {
@@ -1499,10 +1499,10 @@ void MapStream::place_object(std::uint32_t index, const std::shared_ptr<const Pr
             fixed->prototype = &p;
             fixed->first = first;
             fixed->parts = placement.parts;
-            if (std::ranges::any_of(p.parts, [](const auto& part) { return part.mesh_child.id != 0; })) {
+            if (std::ranges::any_of(p.parts, &PrototypePart::scriptable)) {
                 fixed->parent_off = hidden;
                 for (std::size_t i = 0; i < p.parts.size(); ++i) {
-                    if (!p.parts[i].mesh_child.enabled) {
+                    if (!p.parts[i].initially_visible()) {
                         hidden.resize(p.parts.size(), false);
                         hidden[i] = true;
                     }
@@ -1715,8 +1715,17 @@ void MapStream::dent_object(Scene& scene, std::uint32_t id, std::span<const rend
     }
 }
 
-Mat4 mesh_child_pose(const model::MeshChild& node, std::span<const sim::ChildTransform> transforms,
-                     const Mat4& rest) {
+bool mesh_children_visible(const PrototypePart& part, std::span<const std::int32_t> on,
+                           std::span<const std::int32_t> off) {
+    const auto visible = [&](const model::MeshChild& node) {
+        return !node.id || (node.enabled ? std::ranges::find(off, node.id) == off.end()
+                                         : std::ranges::find(on, node.id) != on.end());
+    };
+    return visible(part.mesh_child) && std::ranges::all_of(part.mounts, visible);
+}
+
+static Mat4 node_pose(const model::MeshChild& node, std::span<const sim::ChildTransform> transforms,
+                      const Mat4& rest) {
     if (!node.id || transforms.empty())
         return rest;
     const auto it = std::ranges::lower_bound(transforms, node.id, {}, &sim::ChildTransform::id);
@@ -1727,6 +1736,14 @@ Mat4 mesh_child_pose(const model::MeshChild& node, std::span<const sim::ChildTra
                           render::axis_angle({1, 0, 0}, r.x);
     return render::matrix_from(rotation, node.origin + it->offset) * render::translation(node.origin * -1.f) *
            rest;
+}
+
+Mat4 mesh_child_pose(const PrototypePart& part, std::span<const sim::ChildTransform> transforms,
+                     const Mat4& rest) {
+    auto local = node_pose(part.mesh_child, transforms, rest);
+    for (const auto& mount : part.mounts)
+        local = node_pose(mount, transforms, local);
+    return local;
 }
 
 void MapStream::switch_scenery_children(Scene& scene, std::uint32_t id, std::span<const std::int32_t> on,
@@ -1755,26 +1772,26 @@ void MapStream::switch_scenery_children(Scene& scene, std::uint32_t id, std::spa
     const auto burn = placed ? placed->burnt : 0;
     for (std::size_t i = 0; i < parts.size(); ++i) {
         const auto& part = parts[i];
-        const auto& node = part.mesh_child;
-        if (part.child < 0 && !node.id)
+        if (part.child < 0 && !part.scriptable())
             continue;
         const bool parent_on = part.child >= 0 && std::ranges::find(on, part.child) != on.end();
         const bool parent_off = part.child >= 0 && std::ranges::find(off, part.child) != off.end();
-        if (!node.id && !parent_on && !parent_off)
+        if (!part.scriptable() && !parent_on && !parent_off)
             continue;
         const bool initial = i >= fixed.parent_off.size() || !fixed.parent_off[i];
         const bool enabled = (parent_on || (initial && !parent_off)) &&
-                             (!node.id || std::ranges::find(on, node.id) != on.end() ||
-                              (node.enabled && std::ranges::find(off, node.id) == off.end()));
+                             mesh_children_visible(part, on, off);
         // Scene::place assigns contiguous IDs, even for unnamed scenery.
         const auto instance = *fixed.first + static_cast<render::InstanceSet::Id>(i);
         scene.instances.set_visible(instance, enabled && (part.burn_states & (1u << burn)));
-        if (enabled && node.id &&
-            std::ranges::binary_search(transforms, node.id, {}, &sim::ChildTransform::id) &&
+        const auto moved = [&](const model::MeshChild& node) {
+            return node.id && std::ranges::binary_search(transforms, node.id, {}, &sim::ChildTransform::id);
+        };
+        if (enabled && (moved(part.mesh_child) || std::ranges::any_of(part.mounts, moved)) &&
             !hidden_.contains(id) && !(part.ceiling && roofless_.contains(id))) {
             const Mat4 rest = placed && i < placed->parts.size() ? placed->parts[i].door_pose(part.transform)
                                                                  : part.transform;
-            const Mat4 local = mesh_child_pose(node, transforms, rest);
+            const Mat4 local = mesh_child_pose(part, transforms, rest);
             // Avoid repeatedly invalidating cached shadows of a stationary part.
             const auto pose = fixed.world * local * gpu_->held(*part.model).local;
             const auto current = scene.instances.drawable(instance);
@@ -1930,7 +1947,8 @@ void MapStream::show_burnt(const PlacedObject& object, std::uint8_t stage, Scene
         const CpuModel* model = source.get();
         auto& placed = o.parts[i];
         placed.burn_visible = (part.burn_states & (1u << stage)) != 0;
-        scene.instances.set_visible(placed.id, placed.child_on && part.mesh_child.enabled && placed.burn_visible);
+        scene.instances.set_visible(placed.id,
+                                    placed.child_on && part.initially_visible() && placed.burn_visible);
         if (placed.model != model) {
             const GpuModel& g = gpu_->model(*model);
             if (!g.placeholder) {

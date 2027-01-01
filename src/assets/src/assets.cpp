@@ -1296,7 +1296,10 @@ const model::GlowSurface* mesh_light(const PrototypePart& part, const model::Lig
         if (link.mesh.empty() || !link.model.empty())
             continue;
         const auto key = vfs::fold_case(link.mesh);
-        if (key == name || key == part.attachment)
+        if (key == name || key == part.attachment ||
+            std::ranges::any_of(part.mounts, [&](const auto& mount) {
+                return key == vfs::fold_case(mount.name);
+            }))
             return &link;
     }
     return nullptr;
@@ -1306,6 +1309,7 @@ void scope_mesh_children(std::span<PrototypePart> parts, model::MeshChildNames& 
                          const std::string& prefix, std::span<model::GlowSurface> links) {
     std::unordered_map<std::string, std::string> renamed;
     for (auto& part : parts) {
+        part.mounted = true;
         auto& node = part.mesh_child;
         if (!node.id)
             continue;
@@ -1627,9 +1631,11 @@ std::shared_ptr<const CpuModel> AssetLoader::load_model(const std::string& path,
 }
 
 bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int depth, Prototype& out,
-                                std::int64_t child, bool child_instantiated, const std::string& attachment,
+                                std::vector<PendingMount>& mounts, std::int64_t child,
+                                bool child_instantiated, const std::string& attachment,
                                 const std::string& scope, std::vector<std::string>* visiting,
-                                model::LightSetup* merged_setup, bool wheel) {
+                                model::LightSetup* merged_setup, bool wheel,
+                                const std::string& parent_prefix) {
     const std::string key = asset_key(codec::native::native_prototype_path(path));
     std::vector<std::string> local_visiting;
     if (!visiting) {
@@ -1726,7 +1732,8 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
         if (depth == 0) {
             *merged_setup = std::move(*own_setup);
         } else {
-            model::merge_child_light_setup(*merged_setup, *own_setup, parent, scope, attachment, child_instantiated);
+            model::merge_child_light_setup(*merged_setup, *own_setup, parent, scope, attachment,
+                                           child_instantiated, parent_prefix);
         }
     }
     if (!wheel_mesh && !source->lamps.empty()) {
@@ -1783,9 +1790,18 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
             const auto first_surface = merged_setup ? merged_setup->surfaces.size() : 0;
             const auto first_light = out.lights.size();
             const auto first_particles = out.particles.size();
-            collect_parts(file, render::operator*(parent, child_transform(c)), depth + 1, out, id,
-                          instantiated, next_attachment, next_scope, visiting, merged_setup,
-                          vfs::fold_case(list.name) == "wheels");
+            const auto prefix = model::MeshChildNames::prefix(c, ord);
+            const auto placement = render::operator*(parent, child_transform(c));
+            const auto path_prefix = parent_prefix + prefix;
+            const bool loaded = collect_parts(file, placement, depth + 1, out, mounts, id, instantiated,
+                                              next_attachment, next_scope, visiting, merged_setup,
+                                              vfs::fold_case(list.name) == "wheels", path_prefix);
+            if (loaded && depth > 0 && vfs::fold_case(list.name) == "children" &&
+                !c.get_string("Name").value_or("").empty()) {
+                const bool enabled = c.get_int("Instantiate").value_or(1) != 0;
+                mounts.push_back({path_prefix.substr(0, path_prefix.size() - 1),
+                                  render::transform_point(placement, {}), enabled, first_part, out.parts.size()});
+            }
             // A nested part must pass every attachment mask on its way to the root.
             // No state at all would never show: earlier versions of our editor wrote 0 for new parts.
             auto mask = static_cast<std::uint8_t>(c.get_int("BurnStatus").value_or(7) & 7);
@@ -1797,8 +1813,7 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
             std::span<model::GlowSurface> links;
             if (merged_setup)
                 links = std::span(merged_setup->surfaces).subspan(first_surface);
-            scope_mesh_children(std::span(out.parts).subspan(first_part), names,
-                                model::MeshChildNames::prefix(c, ord), links);
+            scope_mesh_children(std::span(out.parts).subspan(first_part), names, prefix, links);
             for (auto k = first_particles; k < out.particles.size(); ++k) {
                 out.particles[k].burn_states &= mask;
             }
@@ -1847,6 +1862,15 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
             }
         }
     }
+    // Append after the mesh nodes so their IDs stay stable. The server uses
+    // the same post-order traversal, including empty named attachments.
+    if (depth == 0) {
+        for (auto& mount : mounts) {
+            const auto node = names.add(std::move(mount.name), mount.origin, mount.enabled);
+            for (auto i = mount.first; i < mount.end; ++i)
+                out.parts[i].mounts.push_back(node);
+        }
+    }
     return true;
 }
 
@@ -1871,7 +1895,8 @@ std::shared_ptr<const Prototype> AssetLoader::load_prototype(const std::string& 
         }
         ++stats_.prototypes;
         model::LightSetup merged;
-        if (!collect_parts(path, Mat4{}, 0, *p, -1, true, {}, {}, nullptr, &merged)) {
+        std::vector<PendingMount> mounts;
+        if (!collect_parts(path, Mat4{}, 0, *p, mounts, -1, true, {}, {}, nullptr, &merged)) {
             p->status = Prototype::Status::Broken;
             p->parts.clear();
         } else if (p->parts.empty()) {

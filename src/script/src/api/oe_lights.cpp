@@ -23,10 +23,11 @@ sim::ObjectId object_id(const GameObject* obj) {
     return id && s->world().exists(id) ? id : sim::kNoObject;
 }
 
-// A group or beacon name; too long ones are cut to what never matches.
+// Keep one byte beyond the limit. The command rejects an overlong path instead
+// of switching a different group or beacon whose name happens to be its prefix.
 std::string name_of(const char* name) {
     std::string_view v = name ? std::string_view(name) : std::string_view();
-    return std::string(v.substr(0, model::kMaxLightName));
+    return std::string(v.substr(0, model::kMaxLightName + 1));
 }
 
 bool beacon(const GameObject* obj, sim::BeaconOp op, const char* name, float a = 0, float b = 0) {

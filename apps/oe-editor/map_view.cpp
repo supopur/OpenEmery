@@ -141,7 +141,7 @@ Result<void> MapView::show_model(const std::string& path) {
     // load_model_view places the parts in order before the ground.
     for (const auto& part : shown->parts) {
         model_slots_.push_back(static_cast<render::InstanceSet::Id>(model_slots_.size()));
-        if (part.mesh_child.enabled && part.model->render.indices.size() >= 3) {
+        if (part.initially_visible() && part.model->render.indices.size() >= 3) {
             model_shapes_.add_mesh({1}, part.model->render, part.transform);
         }
     }
@@ -168,8 +168,8 @@ void MapView::preview_model(const viewer::Prototype& model, bool visible) {
             instances.set_bone_base(id, g.bone_base);
             instances.set_casts_shadow(id, model.casts_shadow);
         }
-        instances.set_visible(model_slots_[i], visible && part.mesh_child.enabled);
-        if (visible && part.mesh_child.enabled && part.model->render.indices.size() >= 3) {
+        instances.set_visible(model_slots_[i], visible && part.initially_visible());
+        if (visible && part.initially_visible() && part.model->render.indices.size() >= 3) {
             model_shapes_.add_mesh({1}, part.model->render, part.transform);
         }
         ++i;
@@ -480,7 +480,7 @@ bool MapView::static_instance(const Visual& v, const viewer::Scene::Part& part) 
 // Whether the object's part `i` is there: not a child the map leaves off or a burnt-only one.
 bool MapView::part_drawn(const Visual& v, std::size_t i) {
     return i >= v.parts.size() || (v.parts[i].child_on && v.parts[i].burn_visible &&
-           (!v.prototype || i >= v.prototype->parts.size() || v.prototype->parts[i].mesh_child.enabled));
+           (!v.prototype || i >= v.prototype->parts.size() || v.prototype->parts[i].initially_visible()));
 }
 
 void MapView::show_parts(const Visual& v, bool visible) {
@@ -1268,7 +1268,7 @@ std::optional<MaterialTarget> MapView::material_target(Vec2 at, Vec2 size) {
     };
     for (std::size_t p = 0; p < prototype->parts.size(); ++p) {
         const assets::PrototypePart& part = prototype->parts[p];
-        if (!part.model || !part.mesh_child.enabled || (held && !part_drawn(*held, p))) {
+        if (!part.model || !part.initially_visible() || (held && !part_drawn(*held, p))) {
             continue;
         }
         const render::RenderMesh& mesh = part.model->render;
@@ -1484,7 +1484,7 @@ bool MapView::show_ghost(const std::string& path) {
                     scene_.place(assets_, *p, Mat4{}, true, &at->second, &hidden);
                     for (auto& part : at->second) {
                         const auto i = static_cast<std::size_t>(&part - at->second.data());
-                        if (i < p->parts.size() && !p->parts[i].mesh_child.enabled)
+                        if (i < p->parts.size() && !p->parts[i].initially_visible())
                             part.child_on = false;
                         scene_.instances.set_casts_shadow(part.id, false);
                     }

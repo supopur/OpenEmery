@@ -999,9 +999,15 @@ std::vector<model::MeshNode> read_nodes(const FileReader& read, const std::strin
     return imported ? std::move(imported->mesh.nodes) : std::vector<model::MeshNode>{};
 }
 
+struct MountedParts {
+    std::vector<model::MountedLightGroup> groups;
+    std::vector<model::MeshChild> mounts;
+};
+
 void mesh_children(const FileReader& read, const model::PropertyNode& proto, ChildCache& cache,
                    std::vector<std::string>& visiting, const Mat4& world, int& budget,
-                   std::vector<model::MeshChild>& out) {
+                   std::vector<model::MeshChild>& out, MountedParts& mounted,
+                   const std::string& parent_prefix) {
     if (proto.get_int("isparticle").value_or(0))
         return;
     const auto file = proto.get_string("ModelName").value_or("");
@@ -1041,19 +1047,35 @@ void mesh_children(const FileReader& read, const model::PropertyNode& proto, Chi
             const auto* child = parsed ? parsed->doc.root.child("Prototype") : nullptr;
             if (!child)
                 continue;
+            const auto prefix = model::MeshChildNames::prefix(c, index);
+            const auto path_prefix = parent_prefix + prefix;
+            if (!parsed->unit.light_groups.empty())
+                model::add_mounted_groups(mounted.groups, path_prefix, parsed->unit.light_groups);
             std::vector<model::MeshChild> parts;
             visiting.push_back(child_key);
-            mesh_children(read, *child, cache, visiting, mul_mat4(world, parse_child_transform(c)), budget,
-                          parts);
+            const auto placement = mul_mat4(world, parse_child_transform(c));
+            mesh_children(read, *child, cache, visiting, placement, budget, parts, mounted, path_prefix);
             visiting.pop_back();
+            if (!parent_prefix.empty() && equal_ci(group.name, "Children") &&
+                !c.get_string("Name").value_or("").empty()) {
+                mounted.mounts.push_back({path_prefix.substr(0, path_prefix.size() - 1),
+                                          mul_point(placement, {}), 0,
+                                          c.get_int("Instantiate").value_or(1) != 0});
+            }
             if (parts.empty())
                 continue;
-            const auto prefix = model::MeshChildNames::prefix(c, index);
             for (const auto& part : parts) {
                 if (out.size() >= model::kMaxMeshChildren)
                     return;
                 out.push_back(names.add(prefix + part.name, part.origin, part.enabled));
             }
+        }
+    }
+    if (parent_prefix.empty()) {
+        for (auto& mount : mounted.mounts) {
+            if (out.size() >= model::kMaxMeshChildren)
+                break;
+            out.push_back(names.add(std::move(mount.name), mount.origin, mount.enabled));
         }
     }
 }
@@ -1071,7 +1093,19 @@ void merge_child_unit_prototypes(const FileReader& read, const model::PropertyDo
     // Append only after the functional pass, which holds pointers into out.children.
     std::vector<model::MeshChild> meshes;
     budget = kMaxAttached;
-    mesh_children(read, *proto, cache, visiting, Mat4::identity(), budget, meshes);
+    MountedParts mounted;
+    mesh_children(read, *proto, cache, visiting, Mat4::identity(), budget, meshes, mounted, {});
+    const auto& groups = mounted.groups;
+    if ((!out.person && (out.wheels > 0 || out.flying())) || !groups.empty())
+        read_light_groups(read, path, out);
+    // Reserve every shared switch first, even on an optional, initially hidden part.
+    for (const auto& entry : groups)
+        add_light_group(out.light_groups, entry.group);
+    for (const auto& entry : groups) {
+        if (out.light_groups.size() >= model::kMaxSetupGroups)
+            break;
+        add_light_group(out.light_groups, entry.path);
+    }
     for (const auto& part : meshes) {
         auto& child = out.children.emplace_back();
         child.mesh = true;
@@ -1093,7 +1127,6 @@ model::PrototypeData prototype_data(const FileReader& read, const std::string& p
         return out;
     }
     out.unit = unit_prototype(*doc);
-    if (!out.unit->person && (out.unit->wheels > 0 || out.unit->flying())) read_light_groups(read, path, *out.unit);
     ChildCache children(rotor);
     // Reuse the parsed prototype and the same model read for size and rotor timing.
     if (const auto* proto = doc->root.child("Prototype")) {
@@ -1148,11 +1181,10 @@ unit_prototypes(const FileReader& read, const model::Map& map,
         model::UnitPrototype u = unit_prototype(*doc);
         merge_child_unit_prototypes(read, *doc, *w.path, u, children);
         if (w.only_if_relevant && u.object_flags == 0 && !u.hydrant && !u.jumppad && u.connectors.empty() &&
-            u.doors.empty() && u.animations.empty() && u.surface_terrain.empty() &&
+            u.doors.empty() && u.animations.empty() && u.surface_terrain.empty() && u.light_groups.empty() &&
             (u.children.empty() || !u.children.back().mesh)) {
             return; // plain scenery: nothing a unit uses
         }
-        if (!u.person && (u.wheels > 0 || u.flying())) read_light_groups(read, *w.path, u);
         apply_seats(u, seats, w.key);
         w.unit = std::move(u);
     };

@@ -139,9 +139,33 @@ std::string scoped_id(const std::string& scope, const std::string& id) {
 
 } // namespace
 
+void add_mounted_groups(std::vector<MountedLightGroup>& paths, const std::string& prefix,
+                        std::vector<std::string> names, const MountedLightGroup& range) {
+    // The server reads a sorted catalogue, while the client reads the file's order.
+    std::ranges::sort(names);
+    for (const auto& name : names) {
+        if (paths.size() >= kMaxSetupGroups)
+            break;
+        if (prefix.size() + name.size() > kMaxLightName)
+            continue;
+        const auto base = prefix + name;
+        auto path = base;
+        for (int n = 2; std::ranges::find(paths, path, &MountedLightGroup::path) != paths.end(); ++n)
+            path = base + "#" + std::to_string(n);
+        if (path.size() <= kMaxLightName) {
+            auto& entry = paths.emplace_back(range);
+            entry.path = std::move(path);
+            entry.group = name;
+        }
+    }
+}
+
 void merge_child_light_setup(LightSetup& dst, const LightSetup& src, const Mat4& transform,
                              const std::string& scope, const std::string& attachment,
-                             bool default_enabled) {
+                             bool default_enabled, const std::string& group_prefix) {
+    MountedLightGroup range;
+    range.first_light = dst.lights.size();
+    range.first_beacon = dst.beacons.size();
     for (const GlowSurface& g : src.surfaces) {
         if (g.mesh.empty() || !g.model.empty() || dst.surfaces.size() >= kMaxGlowSurfaces)
             continue;
@@ -195,6 +219,14 @@ void merge_child_light_setup(LightSetup& dst, const LightSetup& src, const Mat4&
         copy.attachment = attachment;
         copy.default_enabled = default_enabled;
         dst.beacons.push_back(std::move(copy));
+    }
+    if (!group_prefix.empty() && !src.groups.empty()) {
+        range.end_light = dst.lights.size();
+        range.end_beacon = dst.beacons.size();
+        std::vector<std::string> names;
+        for (const auto& group : src.groups)
+            names.push_back(group.name);
+        add_mounted_groups(dst.mounted_groups, group_prefix, std::move(names), range);
     }
     for (const StepPattern& p : src.patterns) {
         if (dst.patterns.size() >= kMaxSetupPatterns) {

@@ -42,7 +42,9 @@ struct ChildTransform;
 
 namespace oe::viewer {
 
-Mat4 mesh_child_pose(const model::MeshChild& node, std::span<const sim::ChildTransform> transforms,
+bool mesh_children_visible(const PrototypePart& part, std::span<const std::int32_t> on,
+                           std::span<const std::int32_t> off);
+Mat4 mesh_child_pose(const PrototypePart& part, std::span<const sim::ChildTransform> transforms,
                      const Mat4& rest);
 
 struct ViewOptions {

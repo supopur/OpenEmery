@@ -1682,20 +1682,14 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
             // Taken off: drawn where it was put, shut, and no longer part of the car's pick box.
             const auto part_index = static_cast<std::size_t>(&part - placed[i].parts.data());
             const auto* prototype = placed[i].prototype;
-            const auto* node = prototype && part_index < prototype->parts.size()
-                                   ? &prototype->parts[part_index].mesh_child
-                                   : nullptr;
-            if (node && node->id) {
-                bool enabled = node->enabled;
-                if (children) {
-                    if (std::ranges::find(children->on, node->id) != children->on.end())
-                        enabled = true;
-                    if (std::ranges::find(children->off, node->id) != children->off.end())
-                        enabled = false;
-                }
-                shown = shown && enabled;
+            const auto* source = prototype && part_index < prototype->parts.size()
+                                     ? &prototype->parts[part_index]
+                                     : nullptr;
+            if (source && source->scriptable()) {
+                shown = shown && (children ? mesh_children_visible(*source, children->on, children->off)
+                                           : source->initially_visible());
             }
-            if (part.child >= 0 || (node && node->id))
+            if (part.child >= 0 || (source && source->scriptable()))
                 scene.instances.set_visible(part.id, shown);
             const Mat4* off = removals_.world(part_index);
             if (!off) {
@@ -1779,8 +1773,8 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
                 !(children && !children->joints.empty() && part.tracks)) {
                 local = fire_.pose_monitor(latest, id, world, local, part.model->render, frame_dt);
             }
-            if (node && children && !children->transforms.empty())
-                local = mesh_child_pose(*node, children->transforms, local);
+            if (source && children && !children->transforms.empty())
+                local = mesh_child_pose(*source, children->transforms, local);
             scene.instances.set_transform(part.id, world * local);
             Aabb* part_bounds = update_box && shown && part.model ? &bounds : nullptr;
             if (part.model && part.model->skinned) {

@@ -682,8 +682,9 @@ or rotation around the vehicle axes. The Inspector also offers door use and entr
 wheel steering metadata and a child's initial map state. Steering animation still uses
 axle positions. The **Lights** tab switches panels without closing the vehicle.
 
-**Prototype → Mesh children** lists each mesh node in a glTF or GLB, including those
-inside mounted parts. The checkbox sets its starting visibility. Leave it checked for
+**Prototype → Mesh children** lists only the open prototype's own glTF or GLB nodes.
+A mounted lightbar appears as one attachment. Open its prototype to edit the individual
+meshes. **Link object** follows the same rule. The checkbox sets starting visibility. Leave it checked for
 a lamp lens. Choose a light or beacon in **No light**, then drag **Glow** from 0 to 20.
 Zero keeps the visibility switch and adds no emission. Pick **No light** to unlink.
 In **Lights**, select a named light or beacon and use **Link object** to choose a mesh

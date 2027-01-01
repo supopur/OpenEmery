@@ -179,6 +179,19 @@ struct PrototypePart {
     std::uint8_t burn_states = 7; // normal, half burnt, fully burnt
     model::MeshChild mesh_child{}; // independent of the attachment that holds the model
     bool wheel = false; // attached through the prototype's Wheels list: spins (and steers) when drawn
+    bool mounted = false; // includes unnamed attachments and those with no child ID
+    bool own_mesh_child() const { return mesh_child.id != 0 && !mounted; }
+
+    // Named attachments below the root child, innermost first. Their transforms
+    // wrap the node's own pose, even for models without named mesh nodes.
+    std::vector<model::MeshChild> mounts{};
+    bool scriptable() const { return mesh_child.id || !mounts.empty(); }
+    bool initially_visible() const {
+        for (const auto& mount : mounts)
+            if (!mount.enabled)
+                return false;
+        return mesh_child.enabled;
+    }
 };
 
 // Expand the body of a prototype, preserving its authored placement and material slots.
@@ -367,13 +380,20 @@ class AssetLoader {
     std::shared_ptr<const CpuTexture> texture_for_model(const std::string& model_path,
                                                         const std::string& reference);
     void pose_bind(CpuModel& m);
+    struct PendingMount {
+        std::string name;
+        Vec3 origin;
+        bool enabled;
+        std::size_t first, end;
+    };
     // `child`, `child_instantiated`: the top-level Children entry the parts come from
     // (PrototypePart::child), -1 for the prototype's own parts and other lists.
     bool collect_parts(const std::string& path, const Mat4& parent, int depth, Prototype& out,
-                       std::int64_t child = -1, bool child_instantiated = true,
-                       const std::string& attachment = {}, const std::string& scope = {},
+                       std::vector<PendingMount>& mounts, std::int64_t child, bool child_instantiated,
+                       const std::string& attachment, const std::string& scope,
                        std::vector<std::string>* visiting = nullptr,
-                       model::LightSetup* merged_setup = nullptr, bool wheel = false);
+                       model::LightSetup* merged_setup = nullptr, bool wheel = false,
+                       const std::string& parent_prefix = {});
     void worker();
     void limit_large(); // while loading: only so many bytes of large levels wait for tidy()
 

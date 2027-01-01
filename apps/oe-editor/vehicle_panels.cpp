@@ -290,7 +290,14 @@ void LightTools::assemble(model::LightSetup merged_setup) {
             const auto first_part = preview->parts.size();
             const auto first_link = merged_setup.surfaces.size();
             const std::string att = vfs::fold_case(placed.get_string("Name").value_or(""));
+            const auto prefix = model::MeshChildNames::prefix(child, ord);
             for (auto part : attached->parts) {
+                // A direct child of the loaded prototype is now one level deeper. Keep
+                // its default visibility and any light link authored there in the preview.
+                for (auto& mount : part.mounts)
+                    mount.name = prefix + mount.name;
+                if (part.child >= 0 && !part.attachment.empty())
+                    part.mounts.push_back({prefix + part.attachment, {}, 0, part.child_instantiated});
                 part.attachment = att;
                 part.transform = local * part.transform;
                 auto& node = part.mesh_child;
@@ -313,8 +320,7 @@ void LightTools::assemble(model::LightSetup merged_setup) {
                                                "c" + std::to_string(ord), att, inst);
                 has_merged_setup = true;
             }
-            assets::scope_mesh_children(std::span(preview->parts).subspan(first_part), mesh_names,
-                                        model::MeshChildNames::prefix(child, ord),
+            assets::scope_mesh_children(std::span(preview->parts).subspan(first_part), mesh_names, prefix,
                                         std::span(merged_setup.surfaces).subspan(first_link));
         }
     }
@@ -474,13 +480,13 @@ void LightTools::vehicle_outliner(const std::function<void()>& marker_group) {
     ui_mark("vehicle.root");
     marker_group();
     const auto& parts = (assembled_ ? assembled_ : prototype_)->parts;
-    if (std::ranges::any_of(parts, [](const auto& p) { return p.mesh_child.id != 0; })) {
+    if (std::ranges::any_of(parts, &assets::PrototypePart::own_mesh_child)) {
         const bool open = ImGui::TreeNodeEx("Mesh children", ImGuiTreeNodeFlags_DefaultOpen);
         ui_mark("vehicle.meshes");
         if (open) {
             for (const auto& part : parts) {
                 const auto& node = part.mesh_child;
-                if (!node.id)
+                if (!part.own_mesh_child())
                     continue;
                 ImGui::PushID(node.id);
                 bool enabled = node.enabled;

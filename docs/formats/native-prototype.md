@@ -186,6 +186,12 @@ in the `MeshChildren` list under `Prototype`. Each `MeshChild` holds `Name` and
 `Instantiate` (0 hidden, 1 visible). Light links use [the embedded light setup](../modding/vehicle-lights.md#glowing-model-surfaces).
 The model retains its original collision and placement.
 
+The editor shows the current model's own nodes. At run time, after assigning the
+mesh IDs, the loaders also assign visual IDs to named entries in nested `Children`
+lists, innermost first in each subtree. A script can address a nested attachment
+and its mesh independently. These paths and [mounted light group paths](../modding/vehicle-lights.md#scripts)
+are derived at load time and need no extra records in the parent file.
+
 ## Motion tracks for attached parts
 
 A native prototype can drive several root attachments with one named

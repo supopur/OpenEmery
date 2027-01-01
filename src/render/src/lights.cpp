@@ -904,6 +904,19 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
     };
     // The sidecar's groups: a bit each, rules by priority (equal: the later name first).
     std::vector<std::size_t> order;
+    // A qualified switch reuses the ordinary group's rule and priority, restricted
+    // to the lights of one installation. Resolve it once when baking this set.
+    std::vector<const model::MountedLightGroup*> paths;
+    const auto mounted_bit = [&](std::size_t g, std::size_t index, bool beacon) {
+        for (std::size_t i = 0; i < paths.size(); ++i) {
+            const auto& p = *paths[i];
+            if (p.group == set.group_names[g] &&
+                (beacon ? p.first_beacon <= index && index < p.end_beacon
+                        : p.first_light <= index && index < p.end_light))
+                return 1u << (order.size() + i);
+        }
+        return 0u;
+    };
     if (setup) {
         set.has_setup = true;
         set.sync = setup->sync;
@@ -916,6 +929,14 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
                 set.blue_mask |= 1u << g;
             }
         }
+        for (const auto& entry : setup->mounted_groups) {
+            if (set.group_names.size() >= model::kMaxSetupGroups)
+                break;
+            if (std::ranges::find(set.group_names, entry.path) == set.group_names.end()) {
+                paths.push_back(&entry);
+                set.group_names.push_back(entry.path);
+            }
+        }
         std::sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
             const model::LightGroupDef &x = setup->groups[a], &y = setup->groups[b];
             return x.priority != y.priority ? x.priority > y.priority : x.name > y.name;
@@ -925,7 +946,7 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
             std::uint32_t mask = 0;
             for (const std::size_t g : order) {
                 if (std::find(b.groups.begin(), b.groups.end(), set.group_names[g]) != b.groups.end()) {
-                    mask |= 1u << g;
+                    mask |= (1u << g) | mounted_bit(g, i, true);
                 }
             }
             set.beacons.push_back(b);
@@ -1010,6 +1031,12 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
                     if (found || has(group.lights, over.id)) {
                         rules_.push_back(rule);
                         need.mask |= 1u << g;
+                        if (const auto bit = mounted_bit(g, static_cast<std::size_t>(s.setup), false)) {
+                            // Only the low byte selects the group. Preserve pattern and wig-wag data.
+                            rule.what = (rule.what & ~255u) | static_cast<unsigned>(std::countr_zero(bit));
+                            rules_.push_back(rule);
+                            need.mask |= bit;
+                        }
                         // An emergency lamp that a group drives is dark unless a group lights it;
                         // head, tail and blinker lamps keep their normal switch besides.
                         owned = owned || need.emergency;

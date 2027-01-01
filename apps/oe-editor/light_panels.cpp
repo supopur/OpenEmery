@@ -1229,6 +1229,7 @@ void LightTools::linked_meshes(const std::string& id) {
         if (ImGui::IsWindowAppearing())
             link_filter_.Clear();
         link_filter_.Draw("##filter", -1);
+        ui_mark("light.link.filter");
         std::unordered_set<std::string> seen;
         const auto choice = [&](const std::string& name) {
             if (name.empty() || !seen.insert(name).second || !link_filter_.PassFilter(name.c_str()))
@@ -1244,7 +1245,8 @@ void LightTools::linked_meshes(const std::string& id) {
         };
         for (const auto& part : parts) {
             choice(part.attachment);
-            choice(part.mesh_child.name);
+            if (part.own_mesh_child())
+                choice(part.mesh_child.name);
         }
         ImGui::EndCombo();
     }

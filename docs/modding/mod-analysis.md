@@ -2637,7 +2637,7 @@ wrong object, and a number that does not exist, give `false`, 0, `""` or the val
 | `OECallout::GetTitle`, `GetWorth`, `GetTarget`, `GetUrgency` (-1: no such call or not listed yet) | what the call holds |
 | `OECallout::IsCategoryEnabled(category)`, `IsRegistered(name)` | the matching rule or call type |
 | `OETrapped::HasPerson(v)`, `IsTrapped(p)` | somebody is inside the vehicle; this person is inside one |
-| `OELights::GroupCount(v)`, `GroupName(v, i)` | the light groups of the vehicle and its parts that start on, by name |
+| `OELights::GroupCount(v)`, `GroupName(v, i)` | shared light group names and the paths of individual mounted groups |
 | `OELights::HasBeacon(v, name)` | it has that beacon, named as `SetBeacon*` takes it (`"c0/name"` on an attached part); `""`: any |
 | `OELights::GetBeaconSpeed(v, name)`, `IsBeaconFrozen(v, name)` | what a script set for it or for all beacons; 0 when no script set a speed (the light file's applies) |
 | `OELights::GetSync(v)` | `SetSync`'s setting: -1 as the light file says, 0 off, 1 on |
@@ -2652,33 +2652,42 @@ wrong object, and a number that does not exist, give `false`, 0, `""` or the val
 
 | Call | Gives |
 |---|---|
-| `GetMeshChildCount(o)` | number of model children, including hidden ones |
+| `GetMeshChildCount(o)` | number of mesh nodes and nested visual attachments, including hidden ones |
 | `GetMeshChildName(o, i)` | child name at zero-based index `i`, or an empty string outside the list |
-| `SetChildTransform(o, name, offset, rotation)` | move and rotate a mesh child on this object. Returns false for an unknown mesh or invalid transform |
+| `SetChildTransform(o, name, offset, rotation)` | move and rotate a mesh or nested attachment on this object. Returns false for an unknown target or invalid transform |
 | `IsHeadLightOn(o)` | switched on by a script (`EnableHeadLights`) or by the night |
 | `IsSelectable(o)`, `IsHighlighted(o)` | what `SetSelectable` and `SetHighlighted` hold |
 | `GetMaxPassengers(v)`, `GetMaxTransports(v)` | seats and transport places |
 | `GetSirenFile(v)` | the siren sound of the prototype or an active part |
 | `GetShootRange(p)`, `GetShootPower(p)`, `GetShootFrequency(p)` | metres, power and milliseconds as set by `SetShoot*`; 0 when nothing set it and the engine's default applies |
 
-Each glTF or GLB mesh node becomes a child. Use the names in **Prototype → Mesh children**
-or enumerate them in a script. An attachment named `bar` can expose `bar/display`.
-Names ignore ASCII case. A repeated name gets a suffix such as `#2`.
+**Prototype → Mesh children** lists the open prototype's own glTF or GLB nodes.
+Scripts on the parent can enumerate full paths with `GetMeshChildName`. For example,
+a vehicle mounts `roof`, which mounts a named child `bar` with a mesh called `display`.
+Use `roof/bar` to move or hide all its geometry and `roof/bar/display` for one mesh.
+Child lookup ignores ASCII case. Repeated paths get a suffix such as `#2`.
 
 ```cpp
 Vector up(0.f, 0.f, 6.f);
 Vector turn(0.f, 0.f, 15.f);
-Caller->SetChildEnabled("display", true);
-OEUnit::SetChildTransform(Caller, "display", up, turn);
-Vector pivot = Caller->GetChildPosition("display");
+Caller->SetChildEnabled("roof/bar/display", true);
+OEUnit::SetChildTransform(Caller, "roof/bar", up, turn);
+Vector pivot = Caller->GetChildPosition("roof/bar");
+if (OELights::HasGroup(Caller, "roof/bar/stage1"))
+    OELights::SetGroup(Caller, "roof/bar/stage1", true);
 ```
 
 The offset uses the object's axes and engine units. Rotation uses degrees around the
 exported node origin, X then Y then Z. Each call replaces the previous transform relative
-to the authored pose. Two zero vectors restore it. This moves the visual mesh only.
-`GetChildPosition` gives the pivot in world space. `IsChildEnabled` reports the child's own
-switch. A hidden parent or a [linked light](vehicle-lights.md#glowing-model-surfaces)
-can also hide it.
+to the authored pose. Two zero vectors restore it. Geometry follows its enclosing
+attachments. Light positions and collision stay in their authored places. Light group
+paths are case sensitive. Leave the shared `stage1` and blue switches off to control
+the bar independently.
+
+`GetChildPosition` reports the authored pivot plus the child's own offset in world
+space. It excludes any visual transforms on enclosing attachments. `IsChildEnabled`
+reports the child's own switch. A hidden parent or a
+[linked light](vehicle-lights.md#glowing-model-surfaces) can also hide it.
 
 For a vehicle's role use the original `Vehicle::GetVehicleType`. `SetSightAngle`, `SetSpreadAngle`
 and `SetSirenFile` do nothing in OpenEmery yet, so there is no call that reads them.

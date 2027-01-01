@@ -295,8 +295,8 @@ TEST_CASE("functional child prototypes: duplicate lightbars scope ids, disable c
     front.m[0][3] = 100.0f;
     Mat4 rear = Mat4::identity();
     rear.m[0][3] = -100.0f;
-    model::merge_child_light_setup(vehicle_setup, bar, front, "c0", "bar_front", true);
-    model::merge_child_light_setup(vehicle_setup, bar, rear, "c1", "bar_rear", true);
+    model::merge_child_light_setup(vehicle_setup, bar, front, "c0", "bar_front", true, "front/bar/");
+    model::merge_child_light_setup(vehicle_setup, bar, rear, "c1", "bar_rear", true, "rear/bar/");
     REQUIRE(vehicle_setup.lights.size() == 2);
     CHECK(vehicle_setup.lights[0].id == "c0/led_left");
     CHECK(vehicle_setup.lights[1].id == "c1/led_left");
@@ -338,6 +338,37 @@ TEST_CASE("functional child prototypes: duplicate lightbars scope ids, disable c
     const bool r1_off = (obj.disabled[0] & 2u) != 0;
     CHECK(r0_off != r1_off);
 
+    // Qualified switches run the same pattern independently and the shared switch still drives both.
+    sw.disabled_attachments = {};
+    sw.sync = 2;
+    const auto check_bars = [&](const std::string& group, double t, float left, float right) {
+        sw.on_groups = std::span(&group, 1);
+        builder.begin(lib, nullptr, t, 0.016, true);
+        const auto* active = builder.add(*set_id, Mat4::identity(), sw);
+        REQUIRE(active);
+        CHECK(render::linked_light_level(builder.frame(), *active, range.first_record) == left);
+        CHECK(render::linked_light_level(builder.frame(), *active, range.first_record + 1) == right);
+    };
+    check_bars("front/bar/stage3", 0.05, 1, 0);
+    check_bars("rear/bar/stage3", 0.05, 0, 1);
+    check_bars("rear/bar/stage3", 0.25, 0, 0);
+    check_bars("stage3", 0.05, 1, 1);
+
+    // Repeated paths use the same suffixes for beacon switches as for mesh children.
+    auto& beacon = bar.beacons.emplace_back();
+    beacon.id = "rotor";
+    beacon.groups = {"stage3"};
+    model::LightSetup twins;
+    model::merge_child_light_setup(twins, bar, front, "c0", "bar", true, "bar/");
+    model::merge_child_light_setup(twins, bar, rear, "c1", "bar", true, "bar/");
+    const auto both = lib.add({}, Aabb{}, [&](render::LightTextureKind, const std::string&) {
+        return &white;
+    }, &twins);
+    REQUIRE(both);
+    const auto& twin_set = lib.set(*both);
+    CHECK(twin_set.group_names == std::vector<std::string>{"stage3", "bar/stage3", "bar/stage3#2"});
+    CHECK(twin_set.beacon_masks == std::vector<std::uint32_t>{0b011, 0b101});
+
     // Compartment prototype with door, equipment, siren and command merges into parent UnitPrototype.
     model::PrototypeDefinition comp_def;
     auto& comp_root = VehicleEdit::append(comp_def.tree.root, "Prototype");
@@ -353,6 +384,18 @@ TEST_CASE("functional child prototypes: duplicate lightbars scope ids, disable c
     auto& door_meta = VehicleEdit::append(comp_door, "Door");
     door_meta.set("ActionType", 1);
 
+    model::PrototypeDefinition bar_def;
+    VehicleEdit::append(bar_def.tree.root, "Prototype");
+    bar_def.setup = bar;
+    auto& mount = VehicleEdit::append(comp_root, "Children");
+    for (int i = 0; i < 2; ++i) {
+        auto& child = VehicleEdit::append(mount, "Child");
+        child.set("Name", std::string("bar"));
+        child.set("Filename", std::string("mod:Prototypes/bar.oeproto.toml"));
+        child.set("PosX", 10.f * static_cast<float>(i));
+        child.set("Instantiate", i);
+    }
+    const auto bar_text = codec::native::write_prototype(bar_def);
     model::PrototypeDefinition veh_def;
     auto& veh_root = VehicleEdit::append(veh_def.tree.root, "Prototype");
     veh_root.set("NumPassengers", 2);
@@ -370,6 +413,7 @@ TEST_CASE("functional child prototypes: duplicate lightbars scope ids, disable c
     const std::string comp_text = codec::native::write_prototype(comp_def);
     const std::string veh_text = codec::native::write_prototype(veh_def);
     std::unordered_map<std::string, Bytes> files{
+        {"mod:Prototypes/bar.oeproto.toml", Bytes(bar_text.begin(), bar_text.end())},
         {"mod:Prototypes/comp.oeproto.toml", Bytes(comp_text.begin(), comp_text.end())},
         {"mod:Prototypes/veh.oeproto.toml", Bytes(veh_text.begin(), veh_text.end())},
     };
@@ -391,5 +435,13 @@ TEST_CASE("functional child prototypes: duplicate lightbars scope ids, disable c
     CHECK(data.unit->children[0].siren == "mod:Audio/FX/siren_comp.wav");
     REQUIRE(data.unit->children[0].commands.size() == 1);
     CHECK(data.unit->children[0].commands[0] == "UseComp");
+    REQUIRE(data.unit->children.size() == 4);
+    CHECK(data.unit->children[2].name == "comp/bar");
+    CHECK_FALSE(data.unit->children[2].instantiate);
+    CHECK(data.unit->children[3].name == "comp/bar#2");
+    CHECK(data.unit->children[3].mesh);
+    CHECK(data.unit->children[3].position.x == doctest::Approx(60));
+    CHECK(data.unit->light_groups ==
+          std::vector<std::string>{"comp/bar/stage3", "comp/bar/stage3#2", "stage3"});
 }
 } // namespace

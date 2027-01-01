@@ -257,7 +257,7 @@ std::optional<model::Image> Thumbnails::draw(const assets::Prototype& p) {
     const auto left_off = viewer::children_left_off(p, kind, {});
     for (std::size_t k = 0; k < p.parts.size(); ++k) {
         const assets::PrototypePart& part = p.parts[k];
-        if (!part.mesh_child.enabled || (!left_off.empty() && left_off[k]) || !(part.burn_states & 1)) {
+        if (!part.initially_visible() || (!left_off.empty() && left_off[k]) || !(part.burn_states & 1)) {
             continue;
         }
         const assets::CpuModel& m = *part.model;

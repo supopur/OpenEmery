@@ -185,12 +185,13 @@ angle at time 0. A beacon is switched by its `groups`.
 
 In **Prototype → Mesh children**, leave the lens checked, choose a light or beacon and
 adjust **Glow**. In **Lights → Link object** you can also choose a named attachment.
+To link an individual lens inside a mounted bar, open the bar's prototype.
 Use one link per target. Several targets can follow one lamp. Save the prototype as usual.
 
 ```toml
 [[lights.surface]]
 light = "amber_left"
-mesh = "bar/lens_left"
+mesh = "lens_left"
 intensity = 3.0
 ```
 
@@ -229,6 +230,24 @@ lit polygon.
 | `FreezeBeacon(o, frozen = true, beacon = NULL)` | stops it where it is, or lets it go on |
 | `ResetBeacon(o, beacon = NULL)` | as the file says again |
 | `SetSync(o, on)` | patterns on the world clock or on the vehicle's own |
+
+Use a slash between attachment names and the group to switch just one installation.
+
+```cpp
+if (OELights::HasGroup(Caller, "roof/front/stage1"))
+    OELights::SetGroup(Caller, "roof/front/stage1", true);
+OELights::SetGroup(Caller, "roof/rear/stage1", false);
+```
+
+The shared `stage1` switch and the blue switch still light all matching groups. Leave
+those off for independent control. `IsGroupOn` reads the exact switch you name.
+Use the bare `ta_*` groups for traffic orders. Qualified switches control visuals only.
+
+`GroupCount` and `GroupName` list the available names, including paths. Match case
+exactly. Use distinct attachment names where possible. Identical paths receive a
+suffix such as `bar/stage1#2`. The 32 group slots on one object go to shared names
+first, then to paths in attachment order, alphabetically within each attachment.
+Paths over 64 UTF-8 bytes are skipped. Check `HasGroup` before using a path.
 
 Every player sees the same step and angle.
 
