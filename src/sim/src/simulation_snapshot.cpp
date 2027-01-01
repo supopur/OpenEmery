@@ -166,6 +166,8 @@ void Simulation::write_lights(Snapshot& out) const {
         // disabling just one lamp turn off the rest of an automatic group.
         std::uint16_t groups = l.groups();
         if (fixed && !l.head_controlled && night()) groups |= light_bit(model::LightGroup::Head);
+        if (kind == ObjectKind::Vehicle && l.head_controlled && day_cycle_ && !vehicle_headlight_time())
+            groups = static_cast<std::uint16_t>(groups & ~light_bit(model::LightGroup::Head));
         if (groups == 0 && l.disabled.empty() && !l.extended() && !(fixed && l.head_controlled)) {
             continue;
         }

@@ -3544,10 +3544,15 @@ Only switches are in the sim; what a lamp looks like and when it flashes is the 
   with the switch-on times in simulated seconds.
 
 - The clock is `cmd::SetTimeOfDay`; `cmd::SetDayCycle` (sent by the map loader, from the map's
-  time gradient) says when it is night. At night, and by day in fog, hail, snow or rain above
-  0.3, headlights are on for civilian traffic and for vehicles with somebody on board; without a
-  day cycle there is no night. How the beam changes with the weather: docs/presentation.md
-  "Headlights and surface lighting".
+  time gradient) says when it is night for scenery. Vehicle headlights use their own
+  window from 20:00 through 08:00, plus fog, hail, snow or rain above 0.3. Traffic and
+  vehicles with someone aboard follow it automatically. A script can switch them off
+  even with crew aboard. An explicit on request stays set but the snapshot omits
+  the beam outside that window in clear weather. Without a day cycle, explicit
+  switches work at any hour. See [presentation.md](presentation.md#headlights-and-surface-lighting).
+- Legacy `Game::CreateVehicle` starts squad vehicles with blue lights enabled before
+  returning to the script. Station initializers such as AUBMP's then toggle them off.
+  This default does not apply to ordinary map placements or civilian vehicles.
 - `Snapshot::time_of_day` and `Snapshot::night` tell views the same.
 
 ## Debugging traffic

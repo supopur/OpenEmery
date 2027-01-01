@@ -77,7 +77,7 @@ struct LightState {
     bool auto_brake = false;    // driving
     std::uint8_t auto_blinker = 0; // driving
     bool auto_head = false;        // driving at night
-    bool head_controlled = false;  // a scenery script explicitly chose on or off
+    bool head_controlled = false;  // a script explicitly chose on or off
     // The tick each group of groups() was switched on: flash patterns start there.
     std::array<std::uint64_t, model::kLightGroupCount> since{};
     std::vector<std::uint32_t> disabled; // light ids switched off (SetLightEnabled), sorted

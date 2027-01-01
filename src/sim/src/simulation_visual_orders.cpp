@@ -145,6 +145,7 @@ bool Simulation::apply_visual_orders(const CommandMessage& msg) {
                         case LightKind::Head:
                             l.head = c.value != 0;
                             l.head_controlled = true;
+                            l.auto_head = false;
                             break;
                         case LightKind::Brake: l.brake = c.value != 0; break;
                         case LightKind::Special: {

@@ -1006,10 +1006,18 @@ bool Simulation::drive(Mover& m) {
     return false;
 }
 
+bool Simulation::vehicle_headlight_time() const {
+    // The original uses a separate clock for Head, independent of the sky gradient.
+    return (day_cycle_ && (time_of_day_ <= 8 * 3600 || time_of_day_ >= 20 * 3600)) ||
+           freeplay_.weather.fog > 0.1f || freeplay_.weather.hail ||
+           weather_.now().rain > 0.3f || weather_.now().snow > 0.1f;
+}
+
 // Brake lights while slowing down and blinkers before a turn, without any script
 // (docs/sim.md, "Lights").
 void Simulation::update_driving_lights() {
     const DrivingLightRules& rules = setup_.driving_lights;
+    const bool headlight_time = vehicle_headlight_time();
     for (Mover& m : world_.movers()) {
         if (!m.vehicle_like() || m.params.mover_class == MoverClass::Airplane) {
             continue;
@@ -1039,11 +1047,9 @@ void Simulation::update_driving_lights() {
         const bool brake = m.brake_hold > 0;
         // Headlights at night and in bad weather for vehicles somebody drives: civilian traffic,
         // or a crew on board.
-        const bool murk = freeplay_.weather.fog > 0.1f || freeplay_.weather.hail ||
-                          weather_.now().rain > 0.3f || weather_.now().snow > 0.1f;
-        const bool head = (night() || murk) && (m.traffic || !m.passengers.empty());
-        const std::uint8_t blinker = m.blinker_hold > 0 ? m.blinker_side : 0;
         const LightState& current = world_.lights(m.id);
+        const bool head = !current.head_controlled && headlight_time && (m.traffic || !m.passengers.empty());
+        const std::uint8_t blinker = m.blinker_hold > 0 ? m.blinker_side : 0;
         if (current.auto_brake != brake || current.auto_blinker != blinker || current.auto_head != head) {
             LightState& l = world_.edit_lights(m.id);
             const std::uint16_t before = l.groups();

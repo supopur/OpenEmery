@@ -94,7 +94,7 @@ yellow or orange, blue lights blue):
 | 0 | Standard | by `lightvis` | street lamps, windows, building lights |
 | 1 | Brake | the vehicle brakes | civilian cars do this without a script (**confirmed**, play observation) |
 | 2 | Blue | blue lights on | |
-| 3 | Head | headlights on; by themselves at night (**confirmed**, play observation) | 747 of 749 base head lights say `lightvis` 1; mods mostly 0 |
+| 3 | Head | headlights enabled and within the headlight hours | 747 of 749 base head lights say `lightvis` 1; mods mostly 0 |
 | 4 | Special | special lights on | |
 | 5 / 6 / 7 | Traffic green / yellow / red | the traffic light shows that colour | |
 | 8 / 9 | Blinker left / right | turning, or hazard lights; no script needed (**confirmed**, play observation) | blinkers show by day (**confirmed**) although 610 of 622 base blinkers say `lightvis` 1 |
@@ -103,8 +103,15 @@ No type belongs to the work light or the searchlight (`Vehicle::IsLightOn`,
 `IsSearchlightOn`).
 
 So `lightvis` cannot mean "drawn only at night" for switched lights: the base blinkers would
-never show by day. **Likely:** `lightvis` decides when a *standard* light is on by itself; for
-the other types the switch decides.
+never show by day. The original applies a separate clock to vehicle type 3 lamps.
+The default interval includes 20:00 through 08:00, even for an explicit on request.
+OpenEmery also allows these lamps in bad weather. **Likely:** `lightvis` decides when
+a *standard* light is on by itself.
+
+The initial blue switch matters before the first frame. The original sets it when
+assigning a response role. Some station scripts (AUBMP and ROBMP) immediately
+call a toggle based on `IsBlueLightEnabled`, while others explicitly switch it off.
+Starting the switch off inverts the toggle and leaves parked engines flashing.
 
 **Scenery compatibility rule (inferred, not verified in the original):** some mods use
 type 3, without radiation, for runway markers, interior floor polygons and stage washes.

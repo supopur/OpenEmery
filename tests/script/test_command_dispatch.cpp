@@ -714,6 +714,36 @@ TEST_CASE("command dispatch: SetRestrictions filters targets before CheckTarget"
     CHECK_FALSE(takes("Arrest", other));
 }
 
+TEST_CASE("script vehicle creation: a station toggle parks a fresh response vehicle with its lights off") {
+    sim::SimSetup setup;
+    setup.units["engine"].type = 8;
+    setup.units["taxi"].type = 25;
+    sim::Simulation sim(setup);
+    vfs::Vfs vfs;
+    auto created = LegacyScriptHost::create(vfs);
+    REQUIRE(created);
+    auto& host = **created;
+    host.set_simulation(&sim);
+    auto id = host.load_source("station.script", R"(
+        int Park() {
+            Vehicle car = Game::CreateVehicle("taxi", "cab");
+            Vehicle unit = Game::CreateVehicle("engine", "unit");
+            if (car.IsBlueLightEnabled()) return 1;
+            if (!unit.IsBlueLightEnabled()) return 2;
+            unit.EnableBlueLights(false);
+            return 0;
+        }
+    )");
+    REQUIRE(id);
+    auto result = host.call_function(*id, "Park");
+    REQUIRE(result);
+    CHECK(std::get<std::int64_t>(*result) == 0);
+    const auto unit = sim.world().find_by_name("unit");
+    REQUIRE(sim.world().mover(unit));
+    CHECK(sim.world().mover(unit)->response == sim::Response::None);
+    CHECK(sim.world().lights(unit).groups() == 0);
+}
+
 TEST_CASE("script presentation follows simulation binding and the calling player") {
     reset_navigator();
     change_navigator([](auto& state) { state.hidden = true; });

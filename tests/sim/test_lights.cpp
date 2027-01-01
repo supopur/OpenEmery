@@ -193,6 +193,30 @@ TEST_CASE("lights: headlights come on at night for vehicles with somebody on boa
     CHECK_FALSE(lit(sim.world().lights(car), model::LightGroup::Head));
 }
 
+TEST_CASE("lights: a script can enable headlights for the evening while blue lights flash all day") {
+    Simulation sim(SimSetup{});
+    const auto car = spawn_car(sim, "engine", {});
+    sim.execute(cmd::SetDayCycle{18 * 3600, 7 * 3600});
+    sim.execute(cmd::SetLight{car, LightKind::Blue, 1});
+    sim.execute(cmd::SetLight{car, LightKind::Head, 1});
+    Snapshot snapshot;
+    const auto check = [&](int hour, bool head) {
+        sim.execute(cmd::SetTimeOfDay{static_cast<float>(hour * 3600)});
+        sim.write_snapshot(snapshot);
+        const auto* lights = in_snapshot(snapshot, car);
+        REQUIRE(lights);
+        CHECK((lights->groups & light_bit(model::LightGroup::Blue)) != 0);
+        CHECK(((lights->groups & light_bit(model::LightGroup::Head)) != 0) == head);
+    };
+    check(12, false);
+    check(19, false);
+    check(20, true);
+    check(7, true);
+    check(9, false);
+    sim.execute(cmd::SetLight{car, LightKind::Head, 0});
+    check(22, false);
+}
+
 TEST_CASE("lights: sidecar groups, beacons and sync are switches the snapshot carries") {
     Simulation sim(SimSetup{});
     const ObjectId car = spawn_car(sim, "car", {0, 0, 0});

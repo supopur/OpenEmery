@@ -354,8 +354,8 @@ roads, light in fog) are built; step 8 is not.
   mapper keeps dark values on such maps. The sun itself does not move (**assumption**).
 - **Clock:** the map's start time (free play: the mod's `starttime`), then the simulation's.
   Night is while the gradient's sunlit column is darker than half (the common base gradient:
-  07:07 and 18:06; **assumption**). The sim switches headlights on at night for traffic and
-  vehicles with somebody on board.
+  07:07 and 18:06; **assumption**). Vehicle headlights have separate hours, 20:00 through
+  08:00, for traffic and vehicles with somebody on board.
 - **Reflective materials:** `AlphaReflection` prototypes add `Textures/alpha_spec.dds`, seen as
   on a mirrored ball, times the texture's alpha. As in the original it ignores all lights.
 - **Choices the original's data does not settle** (check against the original):
@@ -455,7 +455,7 @@ the one place that converts them.
   pattern starts from its beginning, as in the original), single lights switched off
   (`GameObject::SetLightEnabled`) and, for the extension, the active patterns.
 - Rules the game applies without a script: brake lights while slowing down, blinkers before a
-  turn, headlights on at night for vehicles with a driver (which vehicles: working
+  turn, headlights from 20:00 through 08:00 or in poor visibility for driven vehicles (which vehicles: working
   assumption).
 - **Night** is `time of day` inside the map's `DayCycle`. The map loader derives the cycle
   from the time gradient (where its sunlit column crosses half brightness: 07:07 and 18:00

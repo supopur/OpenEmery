@@ -46,7 +46,13 @@ Person Game::CreatePerson(const char* prototype, const char* name) {
 }
 
 Vehicle Game::CreateVehicle(const char* prototype, const char* name) {
-    return spawn_object<Vehicle>(sim::ObjectKind::Vehicle, prototype, name);
+    Vehicle vehicle = spawn_object<Vehicle>(sim::ObjectKind::Vehicle, prototype, name);
+    // Station scripts read and toggle this switch immediately, before the next tick.
+    // Keep map placements, helper objects and civilian spawns out of the response.
+    if (const auto id = bridge::as_object(vehicle); id && bridge::simulation()->is_squad_unit(id)) {
+        vehicle.EnableBlueLights(true);
+    }
+    return vehicle;
 }
 
 void Game::RemoveGameObject(GameObject* obj) {

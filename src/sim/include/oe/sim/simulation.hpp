@@ -546,6 +546,7 @@ class Simulation {
     float day_speed() const { return day_speed_; }
     // False until a map loader has sent its day cycle (cmd::SetDayCycle).
     bool night() const { return day_cycle_ && day_cycle_->is_night(time_of_day_); }
+    bool vehicle_headlight_time() const;
     bool is_multiplayer() const { return setup_.multiplayer; }
     bool is_freeplay() const { return setup_.freeplay; }
     float event_frequency_factor() const { return freeplay_.event_frequency_factor; }
