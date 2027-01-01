@@ -16,7 +16,7 @@ add_library(oe_gameplay STATIC main.cpp viewer_options.cpp viewer_benchmark.cpp 
   studio_view.cpp studio_keys.cpp studio_interface.cpp studio_inspector.cpp studio_timeline.cpp studio_curves.cpp studio_handles.cpp studio_export.cpp
   system_font.cpp input_script.cpp hose_view.cpp supervisor_view.cpp
   scene_parts.cpp roof_view.cpp) # joint scenes: parts off a vehicle, synced crews
-target_link_libraries(oe_gameplay PUBLIC oe_view oe::crash oe::sim oe::net oe::studio oe::ui oe::webui)
+target_link_libraries(oe_gameplay PUBLIC oe_view oe::crash oe::sim oe::net oe::studio oe::ui oe::webui oe::soft_window)
 oe_set_warnings(oe_gameplay)
 
 # --audio (D-020).

@@ -1126,15 +1126,31 @@ Result<std::string> preferences_folder(std::string_view program) {
     return out;
 }
 
-Result<std::string> videos_folder() {
-#ifdef SDL_PLATFORM_MACOS
-    const char* root = SDL_getenv("OE_PREFS_DIR"); // tests keep to their own folder
-    if (const char* movies = root && *root ? nullptr : SDL_GetUserFolder(SDL_FOLDER_VIDEOS)) {
-        const std::string dir = std::string(movies) + "OpenEmery";
-        if (SDL_CreateDirectory(dir.c_str())) return dir + '/';
+namespace {
+Result<std::string> media_folder(SDL_Folder kind, const char* usual, const char* fallback) {
+    // Tests keep to their own folder.
+    if (const char* root = SDL_getenv("OE_PREFS_DIR"); !root || !*root) {
+        std::string dir;
+        if (const char* media = SDL_GetUserFolder(kind)) {
+            dir = media;
+        } else if (const char* home = SDL_GetUserFolder(SDL_FOLDER_HOME)) { // Linux without xdg-user-dirs
+            dir = std::string(home) + usual + '/';
+        }
+        if (!dir.empty()) {
+            dir += "OpenEmery";
+            if (SDL_CreateDirectory(dir.c_str())) return dir + '/';
+        }
     }
-#endif
-    return preferences_folder("videos");
+    return preferences_folder(fallback);
+}
+} // namespace
+
+Result<std::string> videos_folder() {
+    return media_folder(SDL_FOLDER_VIDEOS, "Videos", "videos");
+}
+
+Result<std::string> pictures_folder() {
+    return media_folder(SDL_FOLDER_PICTURES, "Pictures", "photos");
 }
 
 Result<std::unique_ptr<Renderer>> Renderer::create(const RendererConfig& config) {

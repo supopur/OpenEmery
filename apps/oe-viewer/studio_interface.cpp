@@ -2,6 +2,7 @@
 #include "studio_export.hpp"
 #include "studio_keys.hpp"
 
+#include "oe/drivers/soft_window.hpp"
 #include "oe/drivers/video_writer.hpp"
 #include "oe/render/math.hpp"
 #include "oe/render/shot.hpp"
@@ -183,7 +184,8 @@ void StudioInterface::frame(const drivers::InputFrame& input, std::uint32_t widt
     if (input.right_pressed) {
         right_outside_ = picture_.contains(input.right_down_x, input.right_down_y);
     }
-    if ((input.left_pressed || input.right_pressed) && !hidden && !leave_asked_ && !export_open_) {
+    if ((input.left_pressed || input.right_pressed) && !hidden && !leave_asked_ && !export_open_ &&
+        state.exporting.saved.empty()) {
         const float x = kit_.mouse_x(), y = kit_.mouse_y();
         for (const auto& [panel, area] : {std::pair{StudioPanel::Monitor, monitor_},
                                           std::pair{StudioPanel::Effects, effects_},
@@ -221,7 +223,7 @@ void StudioInterface::frame(const drivers::InputFrame& input, std::uint32_t widt
         draw_titles(kit_.list(), assets_, state.project, state.shown.titles, state.shown.fade, picture_);
     }
 
-    const bool modal = leave_asked_ || export_open_;
+    const bool modal = leave_asked_ || export_open_ || !state.exporting.saved.empty();
     bool taken = handles_held_;
     if (!hidden && !modal) {
         // A press that began on a panel is not the handles', nor is anything while a unit is picked.
@@ -310,10 +312,12 @@ void StudioInterface::frame(const drivers::InputFrame& input, std::uint32_t widt
             leave_dialog(state);
         } else if (export_open_) {
             export_dialog(state);
+        } else if (!state.exporting.saved.empty()) {
+            saved_dialog(state);
         }
     }
 
-    if (!leave_asked_ && !export_open_) {
+    if (!leave_asked_ && !export_open_ && state.exporting.saved.empty()) {
         fly(input, step, !typed_before && !kit_.typing(), !taken && !state.ask.pick_unit, state, scene);
     }
 
@@ -332,9 +336,10 @@ void StudioInterface::frame(const drivers::InputFrame& input, std::uint32_t widt
 
 void StudioInterface::shortcuts(const drivers::InputFrame& input, StudioState& state) {
     using drivers::Key;
-    if (leave_asked_ || export_open_) {
+    if (leave_asked_ || export_open_ || !state.exporting.saved.empty()) {
         if (input.was_pressed(Key::Escape)) {
             leave_asked_ = export_open_ = false;
+            state.exporting.saved.clear();
         }
         return;
     }
@@ -701,6 +706,37 @@ void StudioInterface::export_progress(StudioState& state) {
     if (kit_.button("Cancel", {right - 140, box.y1 - 52, right, box.y1 - 14})) {
         state.ask.cancel_export = true;
     }
+}
+
+void StudioInterface::saved_dialog(StudioState& state) {
+    const std::string path = state.exporting.saved;
+    const auto cut = path.find_last_of("/\\");
+    const std::string folder = cut == std::string::npos ? path : path.substr(0, cut);
+    const bool pictures = !path.ends_with(".mp4");
+    const UiRect box = dialog_box(kit_, 560, 170);
+    const float left = box.x0 + 20, right = box.x1 - 20, y = box.y1 - 56;
+    kit_.text({left, box.y0 + 14, right, box.y0 + 44}, "Saved", {.size = 24, .face = km::Face::Title});
+    kit_.text({left, box.y0 + 50, right, box.y0 + 74}, path.substr(cut == std::string::npos ? 0 : cut + 1),
+              {.size = 18});
+    kit_.text({left, box.y0 + 76, right, box.y0 + 98}, folder, {.size = 16, .color = km::color::kInk2});
+    kit_.push_id("saved");
+    const auto open = [&](const std::string& what) {
+        if (drivers::open_folder(what)) {
+            state.exporting.saved.clear();
+        } else {
+            state.message = "Cannot open";
+        }
+    };
+    if (kit_.button("Close", {left, y, left + 140, y + 40})) {
+        state.exporting.saved.clear();
+    }
+    if (!pictures && kit_.button("Play", {right - 288, y, right - 148, y + 40})) {
+        open(path);
+    }
+    if (kit_.button("Folder", {right - 140, y, right, y + 40}, km::Look::Main)) {
+        open(pictures ? path : folder);
+    }
+    kit_.pop_id();
 }
 
 void StudioInterface::leave_dialog(StudioState& state) {

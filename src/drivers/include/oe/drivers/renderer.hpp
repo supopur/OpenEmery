@@ -142,9 +142,10 @@ struct RendererConfig {
 
 // The folder for a program's per-user files (created if missing), ending in a separator; UTF-8.
 Result<std::string> preferences_folder(std::string_view program);
-// The folder finished videos go into (created if missing), ending in a separator; UTF-8. macOS: `OpenEmery` in
-// the user's Movies folder. Elsewhere, and where that fails: `videos` of the preferences.
+// Where the player finds what they made: `OpenEmery` in the system's own folder for videos or pictures (created
+// if missing), ending in a separator; UTF-8. Where that fails: `videos` or `photos` of the preferences.
 Result<std::string> videos_folder();
+Result<std::string> pictures_folder();
 
 // The light grid of a frame a little while ago (Renderer::cluster_stats).
 struct ClusterStats {

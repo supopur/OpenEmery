@@ -75,7 +75,7 @@ What the new interface shows: [presentation.md](presentation.md#new-interface).
 ## Photo mode and Studio
 
 **Photo mode** (`F9`) holds the picture and gives you a free camera with a real lens; in single-player the game
-pauses. `F` takes a PNG into the `photos` folder of OpenEmery's preferences, `Esc` leaves.
+pauses. `F` takes a photo as PNG, `Esc` leaves.
 
 **Recording** is off until you switch it on in **Settings → Studio**. While playing: `F5` saves the last minutes,
 `Shift` + `F5` starts and stops a recording, `Ctrl` + `F5` sets a bookmark. Hold `Z` with a vehicle selected
@@ -85,12 +85,11 @@ for the cinematic camera.
 `W` `A` `S` `D`, `Q` and `E`; the wheel or a pinch goes closer. Set a keyframe, move the playhead, move the camera
 again. A value's stopwatch makes it change over time as well.
 
-| Saved | Windows | macOS | Linux |
-|---|---|---|---|
-| Videos | `%APPDATA%\OpenEmery\videos` | `~/Movies/OpenEmery` | `~/.local/share/OpenEmery/videos` |
-| Photos, recordings, films | `photos`, `replays`, `films` in `%APPDATA%\OpenEmery` | the same in `~/Library/Application Support/OpenEmery` | the same in `~/.local/share/OpenEmery` |
-
-On Linux `$XDG_DATA_HOME`, when set, takes the place of `~/.local/share`.
+Finished videos are in the folder `OpenEmery` of your **Videos** (macOS: **Movies**), photos in `OpenEmery` of your
+**Pictures**. After an export, **Folder** opens the place and **Play** the video; photo mode has a **Folder** button
+too. Recordings and films are listed in **Studio** itself. Their files are in `replays` and `films`, next to the
+settings: `%APPDATA%\OpenEmery` (Windows), `~/Library/Application Support/OpenEmery` (macOS),
+`~/.local/share/OpenEmery` (Linux).
 
 **Units** in a clip's Effect Controls hides a unit or holds its blue lights on or off. **Best** quality in the export
 window makes real depth of field and motion blur from many pictures a frame: about 9 minutes for 30 seconds of 1080p

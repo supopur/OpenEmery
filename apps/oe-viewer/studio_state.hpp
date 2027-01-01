@@ -54,7 +54,8 @@ struct StudioExportStatus {
     bool running = false;
     float done = 0;           // 0..1
     double seconds_left = -1; // unknown while negative
-    std::string message;      // the last one's outcome: where it was written, or why not
+    std::string message;      // why the last one failed
+    std::string saved;        // the finished video or folder of pictures, until the player closes the window
 };
 
 enum class StudioTool : std::uint8_t { Select, Razor };

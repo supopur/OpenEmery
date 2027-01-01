@@ -18,9 +18,9 @@ using render::operator*;
 
 namespace {
 
-// The folder `photos` of the player's preferences: photo_<date>_<time>[_n].png
+// The folder `OpenEmery` in the player's pictures: photo_<date>_<time>[_n].png
 Result<std::string> save_picture(const model::Image& picture) {
-    auto folder = drivers::preferences_folder("photos");
+    auto folder = drivers::pictures_folder();
     if (!folder) {
         return folder.error();
     }
@@ -197,7 +197,7 @@ void PhotoView::take(const Result<model::Image>& picture) {
         return;
     }
     const auto saved = save_picture(*picture);
-    mode_.told(saved ? "Saved " + *saved : saved.error().message);
+    mode_.told(saved ? "Saved" : saved.error().message);
 }
 
 } // namespace oe::viewer

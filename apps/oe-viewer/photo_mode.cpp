@@ -1,6 +1,7 @@
 #include "photo_mode.hpp"
 
 #include "oe/codec/native/look.hpp"
+#include "oe/drivers/soft_window.hpp"
 #include "oe/render/math.hpp"
 
 #include <algorithm>
@@ -514,7 +515,7 @@ void PhotoMode::draw_panel(Answer& answer) {
     }
 
     const float foot = bottom - 112;
-    const UiRect view{left, 110, right + 10, foot - 34};
+    const UiRect view{left, 110, right + 10, foot - 42};
     static constexpr const char* kScrolls[] = {"camera", "lens", "world", "light", "colour", "frame"};
     const char* id = kScrolls[static_cast<std::size_t>(page_)];
     const float offset = kit_.begin_scroll(id, view);
@@ -532,7 +533,13 @@ void PhotoMode::draw_panel(Answer& answer) {
     kit_.end_scroll(rows.y);
 
     if (message_left_ > 0) {
-        kit_.text({left, foot - 30, right, foot - 4}, message_, {.size = 17, .color = km::color::kInk2});
+        kit_.text({left, foot - 34, right - 120, foot - 6}, message_, {.size = 17, .color = km::color::kInk2});
+    }
+    if (kit_.button("Folder", {right - 112, foot - 36, right, foot - 6})) {
+        const auto folder = drivers::pictures_folder();
+        if (!folder || !drivers::open_folder(*folder)) {
+            told("No folder");
+        }
     }
     if (kit_.button("Take photo", {left, foot, right, foot + 48}, km::Look::Main)) {
         answer.take = true;

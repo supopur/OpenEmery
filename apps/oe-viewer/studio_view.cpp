@@ -234,6 +234,7 @@ struct StudioView::Data {
     double shutter = 0;                    // film seconds the samples are spread over
     double world_at = -1;                  // replay time of the last picture; negative: a jump
     studio::PictureSum sum;
+    std::string saving; // what is being written
     studio::FilmFrame film;
     studio::ClipView export_view;
     render::UiDrawList pictures;
@@ -907,6 +908,7 @@ void StudioView::start_export(const StudioExportSettings& settings) {
         refuse(started.error().message);
         return;
     }
+    data.saving = path;
     data.outgoing.stop(data.audio);
     export_ = std::move(*started);
     state_.playing = state_.flying = false;
@@ -954,7 +956,11 @@ void StudioView::export_frame(Scene& scene, SimView& sim) {
         data.shutter = 0;
         if (!data.step) {
             const auto finished = export_->finish();
-            end_export(finished ? "Saved to videos" : finished.error().message);
+            end_export(finished ? std::string() : finished.error().message);
+            if (finished) {
+                state_.exporting.saved = data.saving;
+                state_.interface_hidden = false;
+            }
             return;
         }
     }
