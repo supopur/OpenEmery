@@ -5,6 +5,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 
@@ -171,6 +172,61 @@ TEST_CASE("unit actions: doors, seats and transport places come from the unit pr
     sim.execute(cmd::EnterVehicle{driver, rtw});
     sim.tick();
     CHECK(sim.world().mover(driver)->vehicle == rtw);
+}
+
+TEST_CASE("unit actions: a firefighter reaching a far-side locker walks around the truck") {
+    Simulation sim(unit_setup());
+    const auto car = spawn(sim, ObjectKind::Vehicle, "rtw.e4p", "car", {});
+    const auto crew = spawn(sim, ObjectKind::Person, "", "crew", {20, -300, 0}, PlayerId{1});
+    Vec3 marker{20, 80, 0};
+    SUBCASE("a marker just outside the body") {}
+    SUBCASE("a marker inside the body") { marker.y = 50; }
+    SUBCASE("another responder at the locker") {
+        spawn(sim, ObjectKind::Person, "", "other", marker);
+    }
+    sim.execute(cmd::MoveTo{crew, marker});
+    sim.execute(cmd::GetEquipment{crew, car, model::kEquipEmergencyCase});
+    float clearance = 1000;
+    for (int tick = 0; tick < 300; ++tick) {
+        sim.tick();
+        const auto p = pos(sim, crew);
+        const float dx = std::max(0.0f, std::abs(p.x) - 150);
+        const float dy = std::max(0.0f, std::abs(p.y) - 60);
+        clearance = std::min(clearance, std::hypot(dx, dy));
+        if (sim.world().mover(crew)->actions.empty()) break;
+    }
+    CHECK(clearance >= 17.99f);
+    CHECK(pos(sim, crew).y >= 78);
+    CHECK(sim.world().mover(crew)->equipment == model::kEquipEmergencyCase);
+}
+
+TEST_CASE("unit actions: a recessed passenger door leaves room for the whole person") {
+    auto setup = unit_setup();
+    setup.vehicle_sizes["rtw.e4p"] = {300, 200};
+    setup.units.at("rtw.e4p").doors.front().position.x = 40; // a side door even on this wide truck
+    Simulation sim(setup);
+    const auto car = spawn(sim, ObjectKind::Vehicle, "rtw.e4p", "car", {});
+    CHECK(sim.approach_point(car, {40, -95, 0}, 30).y == doctest::Approx(-130));
+    const auto crew = spawn(sim, ObjectKind::Person, "", "crew", {});
+    sim.execute(cmd::AddPassenger{car, crew});
+    sim.execute(cmd::LeaveVehicle{crew});
+    sim.tick();
+    CHECK_FALSE(sim.world().mover(crew)->vehicle);
+    CHECK(pos(sim, crew).y <= -118);
+}
+
+TEST_CASE("unit actions: a passenger can step into a narrow gap at the door") {
+    Simulation sim(unit_setup());
+    const auto car = spawn(sim, ObjectKind::Vehicle, "rtw.e4p", "car", {});
+    spawn(sim, ObjectKind::Vehicle, "rtw.e4p", "neighbour", {0, -180, 0});
+    const auto crew = spawn(sim, ObjectKind::Person, "", "crew", {});
+    sim.execute(cmd::AddPassenger{car, crew});
+    sim.execute(cmd::LeaveVehicle{crew});
+    sim.tick();
+    REQUIRE_FALSE(sim.world().mover(crew)->vehicle);
+    CHECK(pos(sim, crew).x == doctest::Approx(80));
+    CHECK(pos(sim, crew).y <= -78);
+    CHECK(pos(sim, crew).y >= -102);
 }
 
 TEST_CASE("unit actions: an escort at the rear loading point stays there to load a prisoner") {

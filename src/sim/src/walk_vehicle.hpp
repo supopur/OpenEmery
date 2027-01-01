@@ -11,6 +11,8 @@
 namespace oe::sim::detail {
 
 inline constexpr float kWalkRadius = 18;
+inline constexpr float kWalkBlock = 12; // inscribed in the rounded clearance at a vehicle corner
+inline constexpr float kWalkCorner = 22;
 inline constexpr float kWalkGiveUp = 20; // seconds before passing through a vehicle
 
 struct WalkBox {
@@ -29,11 +31,13 @@ struct WalkBox {
         return std::max(std::abs(l.x) - hl, std::abs(l.y) - hw);
     }
     bool is_destination(const Mover& m) const {
-        return !m.route.empty() && outside(m.route.back().position) < kWalkRadius + 10;
+        // An internal destination (e.g. the boarding fallback) must stay reachable.
+        // A stand point just outside a locker still requires walking round the body.
+        return !m.route.empty() && outside(m.route.back().position) < kWalkBlock;
     }
 
-    // A walker slides around the rounded corners of the vehicle. An approach to
-    // this vehicle (e.g. its door) and an escape from inside it are unrestricted.
+    // A walker slides around the rounded corners. An internal target and an
+    // escape from inside the vehicle are unrestricted.
     std::optional<Vec3> push_out(Vec3 from, Vec3 next, const Mover& m) const {
         if (outside(from) < 0 || is_destination(m)) {
             return std::nullopt;

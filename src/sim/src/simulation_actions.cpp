@@ -7,6 +7,7 @@
 #include "oe/sim/vec.hpp"
 #include "vehicle_geometry.hpp"
 #include "walk_batch.hpp"
+#include "walk_vehicle.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -775,14 +776,10 @@ bool Simulation::start_action(Mover& m, Action& a) {
         const Vec3 vp = world_.position(v->slot);
         Vec3 door = vehicle_door(*v, vp, uses_rear_door(m));
         if (swim) door.z = vp.z;
-        constexpr float kBodyGap = 8; // closer to a body than this counts as in it; gaps are narrow
         const auto in_body = [&](const Mover& o, Vec3 spot) {
             const Vec3 op = world_.position(o.slot);
-            const float cos_h = std::cos(o.heading), sin_h = std::sin(o.heading);
-            const float local_x = (spot.x - op.x) * cos_h + (spot.y - op.y) * sin_h;
-            const float local_y = -(spot.x - op.x) * sin_h + (spot.y - op.y) * cos_h;
-            return std::abs(op.z - spot.z) <= 300 && std::abs(local_x) < o.params.length * 0.5f + kBodyGap &&
-                   std::abs(local_y) < o.params.width * 0.5f + kBodyGap;
+            return std::abs(op.z - spot.z) <= 300 &&
+                   detail::WalkBox(op, o).outside(spot) < detail::kWalkRadius;
         };
         // A door set well into the body puts its spot inside it: out across the nearest side.
         if (in_body(*v, door)) {
@@ -823,6 +820,13 @@ bool Simulation::start_action(Mover& m, Action& a) {
         const Vec3 mirrored{vp.x + 2 * ahead * along.x - out_x, vp.y + 2 * ahead * along.y - out_y, door.z};
         const Vec3 mirrored_away = along * (2 * (away.x * along.x + away.y * along.y)) - away;
         Vec3 stand = walkable(door);
+        // Between parallel cars the normal step out can be too long even
+        // when there is room to stand at the door. Try that before shifting
+        // along the vehicle or sending the passenger to the other side.
+        if (!swim && taken(stand)) {
+            const Vec3 closer = walkable(approach_point(m.vehicle, door, detail::kWalkCorner));
+            if (!taken(closer)) stand = closer;
+        }
         for (int k = 0; k < 72 && taken(stand); ++k) {
             const bool other_side = k >= 36;
             const float shift = static_cast<float>((k % 12 + 1) / 2) * kPersonSpacing * (k % 2 == 1 ? 1.0f : -1.0f);

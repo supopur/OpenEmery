@@ -958,8 +958,10 @@ built, at `Spawn` and for traffic people:
   on a nearby road. It runs Lift and EnterVehicle, presses `VcmdToHospital` and
   checks arrival, handoff and reboarding. The return must reach a station bay
   with an empty queue or begin the mod's patrol route when directed to patrol.
-  Whoever gets out stands clear of every vehicle's footprint: a door set into the body is moved
-  out to the nearest side, and if a neighbour is in the way the other side is tried.
+  When choosing an exit spot the simulation allows an 18-unit walking radius around each
+  vehicle. A door set into the body gets a stand point outside the nearest side.
+  If a neighbour is in the way, the passenger tries a shorter step out of
+  the door before looking along the vehicle and then on the other side.
   Stretcher teams and people in a transport place get in and out at the
   vehicle's rear (`Special`) door where it has one (`uses_rear_door`; **likely**: BFERF's `entercar`
   and `emptycar` send its teams to the rear point `POS_G2`).
@@ -2388,7 +2390,11 @@ Separate terrain restrictions and the building's own walls still apply.
   spot of the nearest ring, nearest the walker). So people a script sends one by one to one
   place (KH's demonstration, `FOXDemo.script`) stand side by side, as in the original
   ([legacy/behaviour.md](legacy/behaviour.md) "Civilians"). People passing by, carried, led, in
-  a vehicle or a house do not count. A point with nobody near is kept exactly. When stepping aside for another
+  a vehicle or a house do not count. The search also checks standing ground vehicles.
+  A locker marker inside the body or within the walker's radius is projected out from
+  the nearest side, with 22 units of clearance. A marker at the vehicle's centre
+  uses the side facing the walker. If another responder occupies the spot, the ring
+  search still checks the vehicle footprint. When stepping aside for another
   person or sliding around a vehicle, walkers check the step and the way back to
   the route. Vehicle detours and skipping covered waypoints also check line of sight
   on the mesh, falling back to the grid when necessary.
@@ -2769,7 +2775,10 @@ corner. The boxes have fixed sizes, so walking along that way does not change wh
 shortest (choosing a corner by where the walker stands made them turn back and forth). A vehicle
 can cover an intermediate waypoint, as at Montana's control panel. The walker then aims around
 the vehicle towards the next uncovered point. It skips the covered bend only once the walk mesh
-allows the shortcut. Only the final destination grants access to the vehicle.
+allows the shortcut. Steering still skirts the vehicle when the stand point is
+right beside a door on the far side. Only an endpoint inside the steering box
+(the body plus 12 units, as for the boarding fallback) permits entry.
+If sliding around a corner would cross a wall, the walker waits.
 
 The walker has an 18-unit radius and slides past vehicle corners. Both steering around a corner
 and being pushed out of a footprint count towards the 20-second recovery timer, including when

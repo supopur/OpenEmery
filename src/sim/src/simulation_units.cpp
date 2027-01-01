@@ -426,7 +426,8 @@ Vec3 Simulation::approach_point(ObjectId object, Vec3 from, float gap) const {
         const float lx = rel.x * c + rel.y * sn, ly = -rel.x * sn + rel.y * c;
         const float hl = mv->params.length * 0.5f, hw = mv->params.width * 0.5f;
         float px = std::clamp(lx, -hl, hl), py = std::clamp(ly, -hw, hw);
-        if (std::abs(lx) <= hl && std::abs(ly) <= hw) { // `from` inside: out across the nearest side
+        const bool inside = std::abs(lx) <= hl && std::abs(ly) <= hw;
+        if (inside) { // out across the nearest side
             if (hl - std::abs(lx) < hw - std::abs(ly)) {
                 px = lx < 0 ? -hl : hl;
             } else {
@@ -435,7 +436,7 @@ Vec3 Simulation::approach_point(ObjectId object, Vec3 from, float gap) const {
         }
         float ox = lx - px, oy = ly - py;
         const float olen = std::sqrt(ox * ox + oy * oy);
-        if (olen > 0.5f) {
+        if (!inside && olen > 0.5f) {
             ox /= olen;
             oy /= olen;
         } else {

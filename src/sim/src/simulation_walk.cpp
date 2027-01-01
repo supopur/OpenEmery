@@ -205,7 +205,7 @@ std::optional<Vec3> Simulation::walk_aim(Mover& m, Vec3 pos) {
     // The box nobody walks a straight way through, and where the way round turns. The first is
     // inside what outside_vehicles keeps a walker out of, at a corner too, so a walker is never
     // inside it; the sizes are fixed, so a step along a way does not change which way is shortest.
-    constexpr float kBlock = 12, kCorner = 22, kReached = 8;
+    constexpr float kBlock = detail::kWalkBlock, kCorner = detail::kWalkCorner, kReached = 8;
     constexpr std::size_t kMost = 6;
     if (m.house || vehicle_cells_.empty() || m.avoid_time > kWalkGiveUp) {
         m.avoiding = false;
@@ -387,9 +387,11 @@ Vec3 Simulation::outside_vehicles(const Mover& m, Vec3 from, Vec3 next) const {
             return;
         }
         const auto out = WalkBox(op, o).push_out(from, next, m);
-        if (out && walk_clear(m, from, *out) &&
-            (m.next >= m.route.size() || walk_clear(m, *out, m.route[m.next].position))) {
-            next = *out;
+        if (out) {
+            // If sliding would cross a wall, wait here instead of stepping into the vehicle.
+            const bool clear = walk_clear(m, from, *out) &&
+                               (m.next >= m.route.size() || walk_clear(m, *out, m.route[m.next].position));
+            next = clear ? *out : from;
         }
     });
     return next;
@@ -458,7 +460,7 @@ bool Simulation::walk(Mover& m, float factor) {
     const Vec3 intended = past_people(m, began, pos);
     pos = outside_vehicles(m, began, intended);
     // Count actual time, including NPC ticks between searches and pushback when
-    // no usable corner exists. Give a boxed-in walker two seconds to get clear.
+    // no usable corner exists.
     if (m.avoiding || distance_sq_xy(pos, intended) > 0.0001f) {
         m.avoid_time += dt;
         if (m.avoid_time > kWalkGiveUp) m.avoid_time = kWalkGiveUp + 1;
