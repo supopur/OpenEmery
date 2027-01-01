@@ -1,6 +1,7 @@
 #include "oe/assets/assets.hpp"
 #include "oe/codec/image/dds.hpp"
 #include "oe/codec/image/image.hpp"
+#include "oe/core/text.hpp"
 #include "oe/vfs/pack.hpp"
 #include "oe/vfs/vfs.hpp"
 
@@ -48,6 +49,48 @@ std::shared_ptr<const model::Texture> wait_for(assets::TexturePixels& pixels) {
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
     }
     return nullptr;
+}
+
+TEST_CASE("particle prototypes respect every attachment switch and the fire signal") {
+    Folder temp;
+    const auto prototype = [&](const char* name, const char* xml) {
+        Bytes data{0xff, 0xfe};
+        const auto body = text::utf8_to_utf16le(xml);
+        data.insert(data.end(), body.begin(), body.end());
+        write(temp.path / name, data);
+    };
+    prototype("effect.e4p", R"(<Prototype isparticle="1" ModelName="plume"/>)");
+    prototype("stack.e4p", R"(<Prototype><Children>
+        <Child ID="12" Name="flare" Filename="mod:effect.e4p" Instantiate="0"/>
+        <Child ID="13" Name="steam" Filename="mod:effect.e4p" Instantiate="1"/>
+    </Children></Prototype>)");
+    prototype("house.e4p", R"(<Prototype><Children>
+        <Child ID="5" Name="stack" Filename="mod:stack.e4p" Instantiate="1"/>
+        <Child ID="6" Name="FireSignal" Filename="mod:effect.e4p" Instantiate="0"/>
+    </Children></Prototype>)");
+    vfs::Vfs files;
+    auto mount = vfs::DirectoryMount::open(temp.path);
+    REQUIRE(mount);
+    files.add_mount("base", std::move(*mount));
+    assets::AssetLoader loader(files, 1);
+    const auto house = loader.prototype("mod:house.e4p");
+    REQUIRE(house);
+    REQUIRE(house->particles.size() == 3);
+    const auto& flare = house->particles[0];
+    const auto& steam = house->particles[1];
+    const auto& smoke = house->particles[2];
+    REQUIRE(flare.mounts.size() == 1);
+    CHECK(flare.mounts.front().name == "stack/flare");
+    const std::int32_t enable[] = {flare.mounts.front().id, 6};
+    const std::int32_t hide_stack[] = {5};
+    CHECK_FALSE(flare.active(true, false, {}, {}));
+    CHECK(flare.active(true, false, enable, {}));
+    CHECK_FALSE(flare.active(true, false, enable, hide_stack));
+    CHECK(steam.active(true, false, {}, {}));
+    CHECK_FALSE(steam.active(true, true, {}, hide_stack));
+    CHECK_FALSE(smoke.active(false, true, {}, {}));
+    CHECK(smoke.active(false, true, enable, {}));
+    CHECK_FALSE(smoke.active(true, false, enable, {}));
 }
 
 TEST_CASE("legacy particle default uses the base emitter sprite only if the named file is missing") {

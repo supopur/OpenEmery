@@ -698,18 +698,19 @@ void SimFire::add_particles(const sim::Snapshot& previous, const sim::Snapshot& 
         const auto change = std::ranges::lower_bound(latest.particle_switches, id, {}, &sim::ParticleSwitch::id);
         const bool own_on = change == latest.particle_switches.end() || change->id != id || change->on;
         const auto states = std::ranges::lower_bound(latest.child_states, id, {}, &sim::ChildStates::id);
-        const bool switched = states != latest.child_states.end() && states->id == id;
+        std::span<const std::int32_t> on, off;
+        if (states != latest.child_states.end() && states->id == id) {
+            on = states->on;
+            off = states->off;
+        }
         const auto* placed = stream.placed_object(raw);
         const int burnt = placed ? placed->burnt : 0;
+        // anchor() retains only the owners with positive heat this frame.
+        const bool burning = hot_.contains(raw);
         for (std::size_t i = 0; i < object.on.size(); ++i) {
             const PrototypeParticles& p = object.particles[i];
-            bool on = object.on[i] && (p.child >= 0 || own_on);
-            if (switched && p.child >= 0) {
-                const auto child = static_cast<std::int32_t>(p.child);
-                on = (on || std::ranges::find(states->on, child) != states->on.end()) &&
-                     std::ranges::find(states->off, child) == states->off.end();
-            }
-            if (!on || !(p.burn_states & (1u << burnt))) {
+            const bool initial = object.on[i] && (p.child >= 0 || own_on);
+            if (!(p.burn_states & (1u << burnt)) || !p.active(initial, burning, on, off)) {
                 continue;
             }
             const Mat4 at = *world * p.transform;

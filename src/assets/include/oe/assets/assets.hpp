@@ -227,6 +227,11 @@ struct PrototypeParticles {
     std::int64_t child = -1;
     bool child_instantiated = true;
     std::uint8_t burn_states = 7;
+    bool fire_signal = false;
+    std::vector<model::MeshChild> mounts{}; // nested attachment switches, as for model parts
+
+    bool active(bool initial, bool burning, std::span<const std::int32_t> on,
+                std::span<const std::int32_t> off) const;
 };
 
 struct Prototype {
@@ -385,6 +390,7 @@ class AssetLoader {
         Vec3 origin;
         bool enabled;
         std::size_t first, end;
+        std::size_t first_particle, end_particle;
     };
     // `child`, `child_instantiated`: the top-level Children entry the parts come from
     // (PrototypePart::child), -1 for the prototype's own parts and other lists.

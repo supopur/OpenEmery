@@ -843,10 +843,13 @@ A prototype with `isparticle` draws an effect of `Emitters/` (its `ModelName`) i
 contamination clouds, fountains. Maps and scripts place them, and other prototypes attach them as
 children (a leaking barrel). They run from the start: missions 4, 11, 13, 15, 17 and 19 stop theirs
 first and start them later. `StartParticleEffect` and `StopParticleEffect` send `SwitchParticles`;
-`Snapshot::particle_switches` holds only the switched ones. Objects whose name starts with an entry of
-`quiet_particles` (compat.toml) begin stopped. An attached effect follows `SetChildEnabled` like any
-child. Hidden objects show nothing. The simulation knows no more than that; the viewer draws them
-([presentation.md](presentation.md#contamination)). The other particle calls (`Pause`, `Resume`,
+`Snapshot::particle_switches` holds only the switched ones. Map objects matching `quiet_particles`
+in compat.toml begin stopped. Lowercase entries match a name prefix, or both ends of a name with
+one `*` between them. This keeps FUBMP's incident templates quiet while scripts can start their
+copies. Attached effects follow the switches of every attachment in the chain. Smoke children
+listed in `fire_signal_children` also require a fire on their owner
+([particle prototypes](formats/emitters.md#particle-prototypes)). The
+[viewer](presentation.md#contamination) skips hidden objects. The other particle calls (`Pause`, `Resume`,
 strength, direction, speed, size, `HasParticleEffectEnded`) are still stubs.
 
 ## Casualties

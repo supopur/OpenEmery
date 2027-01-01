@@ -1630,6 +1630,18 @@ std::shared_ptr<const CpuModel> AssetLoader::load_model(const std::string& path,
     return m;
 }
 
+bool PrototypeParticles::active(bool initial, bool burning, std::span<const std::int32_t> on,
+                                std::span<const std::int32_t> off) const {
+    if (fire_signal && !burning) return false;
+    const auto enabled = [&](std::int32_t id, bool by_default) {
+        return (by_default || std::ranges::find(on, id) != on.end()) &&
+               std::ranges::find(off, id) == off.end();
+    };
+    if (child < 0 && !initial) return false;
+    if (child >= 0 && !enabled(static_cast<std::int32_t>(child), initial)) return false;
+    return std::ranges::all_of(mounts, [&](const auto& mount) { return enabled(mount.id, mount.enabled); });
+}
+
 bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int depth, Prototype& out,
                                 std::vector<PendingMount>& mounts, std::int64_t child,
                                 bool child_instantiated, const std::string& attachment,
@@ -1676,7 +1688,11 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
             effect.resize(effect.size() - 4);
         }
         if (!effect.empty()) {
-            out.particles.push_back({std::move(effect), parent, child, child_instantiated});
+            auto& particle = out.particles.emplace_back(std::move(effect), parent, child, child_instantiated);
+            const auto signals = compat_.lists.find("fire_signal_children");
+            if (signals != compat_.lists.end() && !attachment.empty())
+                particle.fire_signal =
+                    std::ranges::find(signals->second, attachment) != signals->second.end();
         }
         return true;
     }
@@ -1796,11 +1812,18 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
             const bool loaded = collect_parts(file, placement, depth + 1, out, mounts, id, instantiated,
                                               next_attachment, next_scope, visiting, merged_setup,
                                               vfs::fold_case(list.name) == "wheels", path_prefix);
-            if (loaded && depth > 0 && vfs::fold_case(list.name) == "children" &&
-                !c.get_string("Name").value_or("").empty()) {
+            if (loaded && depth > 0 && vfs::fold_case(list.name) == "children") {
                 const bool enabled = c.get_int("Instantiate").value_or(1) != 0;
-                mounts.push_back({path_prefix.substr(0, path_prefix.size() - 1),
-                                  render::transform_point(placement, {}), enabled, first_part, out.parts.size()});
+                if (!c.get_string("Name").value_or("").empty()) {
+                    mounts.push_back({path_prefix.substr(0, path_prefix.size() - 1),
+                                      render::transform_point(placement, {}), enabled, first_part,
+                                      out.parts.size(), first_particles, out.particles.size()});
+                } else if (!enabled) {
+                    // Neither a map placement nor a script can enable an unnamed nested child.
+                    // Preserve the ranges of pending mounts until their IDs have been assigned.
+                    for (auto k = first_particles; k < out.particles.size(); ++k)
+                        out.particles[k].burn_states = 0;
+                }
             }
             // A nested part must pass every attachment mask on its way to the root.
             // No state at all would never show: earlier versions of our editor wrote 0 for new parts.
@@ -1869,7 +1892,10 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
             const auto node = names.add(std::move(mount.name), mount.origin, mount.enabled);
             for (auto i = mount.first; i < mount.end; ++i)
                 out.parts[i].mounts.push_back(node);
+            for (auto i = mount.first_particle; i < mount.end_particle; ++i)
+                out.particles[i].mounts.push_back(node);
         }
+        std::erase_if(out.particles, [](const auto& p) { return !p.burn_states; });
     }
     return true;
 }

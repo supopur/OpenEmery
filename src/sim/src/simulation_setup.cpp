@@ -297,7 +297,12 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
         if (const auto quiet = setup.compat.lists.find("quiet_particles");
             id && !o.name.empty() && quiet != setup.compat.lists.end()) {
             const std::string name = lower_ascii(o.name);
-            if (std::ranges::any_of(quiet->second, [&](const auto& prefix) { return name.starts_with(prefix); })) {
+            if (std::ranges::any_of(quiet->second, [&](std::string_view pattern) {
+                    const auto star = pattern.find('*');
+                    if (star == std::string_view::npos) return name.starts_with(pattern);
+                    return name.size() >= pattern.size() - 1 && name.starts_with(pattern.substr(0, star)) &&
+                           name.ends_with(pattern.substr(star + 1));
+                })) {
                 particles_[id.value] = false;
             }
         }

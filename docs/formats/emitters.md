@@ -267,6 +267,18 @@ attached to other prototypes as `Children/Child` (chimney smoke `funnelsmoke04`,
 which states the child is shown, fits: chimney smoke `funnelsmoke04` is `1` (stops once the
 house burns), `windowexplo01` of `tirewarehouse01` is `2` (**likely**).
 
+**Confirmed in FUBMP free play.** Eleven chimneys attached to houses have their own
+optional `feu` particle child (`Instantiate 0`). Enabling the chimney leaves that child off.
+The seven separate `Schornstein` objects also start with it off. `FOXCallManager` switches
+`feu` on for call 410, before the house itself needs to burn. The same script copies
+`FCM_*_E` objects for incidents and starts the copies as effects.
+
+**Likely.** A house's `FireSignal` smoke is a fire indicator. FUBMP lists one on a holiday
+house even when it starts cold. OpenEmery requires both an enabled child and active fire on
+that object, independent of how much of the house has burnt. Ordinary chimney smoke still
+follows the map's child list and burn mask. The `quiet_particles` and `fire_signal_children`
+lists in compat.toml let mods change these defaults ([particle objects](../sim.md#particle-objects)).
+
 ### `FireChild` in prototypes
 
 `/Prototype/Children/FireChild` (base 1,146 in 625 prototypes; BFERF 685; KH 772); every

@@ -1,6 +1,7 @@
 // Effects scripts place (effects.cpp, docs/sim.md "Script effects"): how long they last, what
 // ends them, the limit and what is refused.
 #include "oe/sim/simulation.hpp"
+#include "sim_test_maps.hpp"
 
 #include <doctest/doctest.h>
 
@@ -40,6 +41,23 @@ struct Yard {
 };
 
 } // namespace
+
+TEST_CASE("map particle switches match a prefix or both ends of a template name") {
+    auto map = test::flat_map();
+    for (const char* name : {"Cloud2", "Event_1_FX", "event_1", "other_fx", "event_1_fx_more"}) {
+        auto& object = map.objects.emplace_back();
+        object.id = static_cast<std::uint32_t>(map.objects.size());
+        object.name = name;
+    }
+    SimSetup setup;
+    setup.compat.lists["quiet_particles"] = {"cloud", "event_*_fx"};
+    Simulation sim(map, setup);
+    CHECK_FALSE(sim.particles_on(ObjectId{1}));
+    CHECK_FALSE(sim.particles_on(ObjectId{2}));
+    for (auto id : {3u, 4u, 5u}) CHECK(sim.particles_on(ObjectId{id}));
+    sim.execute(cmd::SwitchParticles{ObjectId{2}, true});
+    CHECK(sim.particles_on(ObjectId{2}));
+}
 
 TEST_CASE("particle objects run until a script stops them") {
     Yard y;
