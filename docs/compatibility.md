@@ -18,7 +18,7 @@
 | LA Mod (Los Angeles) | Primary target |
 | Bieberfelde | Primary target |
 | The project's own mods | Primary target, first to test |
-| Wegberg | The final benchmark: tightly coupled to original quirks. Runs with its DRM disabled (play observation, 2026-12-24); its DRM patch is not supported yet. |
+| Wegberg | Runs with its DRM disabled (play observation, 2026-12-24). The DRM patch remains unsupported. See the [Wegberg 8 callouts and player guide](wegberg.md) and [legacy API findings](wegberg-api.md). |
 
 Mod files are never committed. They live in the gitignored `reference/mods/` folder.
 
