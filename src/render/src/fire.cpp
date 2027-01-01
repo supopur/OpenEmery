@@ -583,7 +583,7 @@ bool FireEffects::add_effect(const std::string& name, std::uint32_t seed, Vec3 p
     const auto& layers = it->second;
     if (age < 0) {
         const auto key = (std::uint64_t{seed} << 32) | layers.front().profile;
-        auto& start = starts_.try_emplace(key, Start{now_, true}).first->second;
+        auto& start = starts_.try_emplace(key, Start{now_ - warm_, true}).first->second;
         start.active = true;
         age = static_cast<float>(std::max(0.0, now_ - start.time));
     }
@@ -646,7 +646,8 @@ bool FireEffects::add_effect(const std::string& name, std::uint32_t seed, Vec3 p
 FireEffects::FireEffects(FireSettings settings)
     : settings_(settings), looks_(kLooks), agent_looks_(kAgentLooks) {}
 
-void FireEffects::reset() {
+void FireEffects::reset(float warm_seconds) {
+    warm_ = warm_seconds;
     starts_.clear();
     bursts_.clear();
     scorches_.clear();
@@ -1571,7 +1572,8 @@ void FireEffects::update(const model::FireFrame& fires, const FireView& view, do
         }
         it->position = f.position;
         it->radius = std::max(it->radius, std::max(f.radius, 5.0f) * 1.1f);
-        it->amount = std::min(1.0f, it->amount + dt * std::clamp(f.intensity, 0.0f, 1.0f) / 40.0f);
+        const float grown = warm_ > 0 ? warm_ : dt;
+        it->amount = std::min(1.0f, it->amount + grown * std::clamp(f.intensity, 0.0f, 1.0f) / 40.0f);
         it->active = true;
     }
 
@@ -1620,6 +1622,7 @@ void FireEffects::update(const model::FireFrame& fires, const FireView& view, do
 }
 
 void FireEffects::finish(double time) {
+    warm_ = 0; // of reset(): only the first update() after it
     // Budget: coarsen the farthest emitters until the particles fit.
     const std::uint32_t budget = settings_.quality == FireQuality::High ? settings_.budget_high : settings_.budget_low;
     auto blocks_of = [](const Pending& p) {

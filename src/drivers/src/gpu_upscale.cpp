@@ -85,20 +85,26 @@ SDL_GPUGraphicsPipeline* GpuUpscale::pipeline(SDL_GPUTextureFormat format) {
 
 SDL_GPURenderPass* GpuUpscale::finish(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* output,
                                       SDL_GPUTextureFormat format, std::uint32_t width,
-                                      std::uint32_t height) {
+                                      std::uint32_t height, const render::FrameParams::Part& part) {
     SDL_GPUGraphicsPipeline* p = pipeline(format);
     if (!p || !color_) {
         return nullptr;
     }
     SDL_GPUColorTargetInfo target{};
     target.texture = output;
-    target.load_op = SDL_GPU_LOADOP_DONT_CARE;
+    target.load_op = part.width > 0 ? SDL_GPU_LOADOP_CLEAR : SDL_GPU_LOADOP_DONT_CARE;
+    target.clear_color = {0, 0, 0, 1};
     target.store_op = SDL_GPU_STOREOP_STORE;
     SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &target, 1, nullptr);
     if (!pass) {
         return nullptr;
     }
-    const SDL_GPUViewport vp{0, 0, static_cast<float>(width), static_cast<float>(height), 0, 1};
+    const SDL_GPUViewport all{0, 0, static_cast<float>(width), static_cast<float>(height), 0, 1};
+    const SDL_GPUViewport vp = part.width > 0
+                                   ? SDL_GPUViewport{static_cast<float>(part.x), static_cast<float>(part.y),
+                                                     static_cast<float>(part.width),
+                                                     static_cast<float>(part.height), 0, 1}
+                                   : all;
     SDL_SetGPUViewport(pass, &vp);
     SDL_BindGPUGraphicsPipeline(pass, p);
     const SDL_GPUTextureSamplerBinding picture{color_, linear_};
@@ -107,6 +113,7 @@ SDL_GPURenderPass* GpuUpscale::finish(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture*
     const float source[4] = {w, h, 1 / w, 1 / h};
     SDL_PushGPUFragmentUniformData(cmd, 0, source, sizeof(source));
     SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+    SDL_SetGPUViewport(pass, &all); // for the interface
     return pass;
 }
 

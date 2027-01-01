@@ -30,6 +30,7 @@
 #include "wheel_view.hpp"
 #include "fire_debug.hpp"
 #include "game_link.hpp"
+#include "oe/net/replay.hpp"
 #include "hose_view.hpp"
 #include "scene.hpp"
 #include "roof_view.hpp"
@@ -62,6 +63,8 @@
 #include <vector>
 
 namespace oe::viewer {
+
+class Recording; // recording.hpp
 class LoadingHost;
 
 // Where this user's mod settings are saved (OEConfig); empty if there is no such folder.
@@ -144,6 +147,27 @@ class SimView {
     // the simulation spawned or removed is added to or dropped from the stream.
     void frame(const drivers::InputFrame& input, MapStream& stream, Scene& scene, drivers::Renderer& renderer,
                std::uint32_t width, std::uint32_t height);
+    // Studio: a recording in place of a server. Before start(): what to join; afterwards: another
+    // one of the same map, shown from its beginning once its first state is there.
+    void play(std::shared_ptr<const net::Replay> replay);
+    net::ReplayConnection* replay() const { return replay_; } // its clock; null: a real game
+    // Records the game's messages; before start(), alive as long as this.
+    void set_recording(Recording* recording) { recording_ = recording; }
+    // After a jump in time (Studio's seeks and cuts): effects with a memory (fire, smoke, blood, debris,
+    // tracks) forget it and begin anew from the state shown.
+    void restart_effects(Scene& scene);
+    // What has arrived from the server since the last frame: objects, answers. frame() does it too.
+    void take_in();
+    // Photo mode (docs/studio-plan.md): this player's picture stands still while the connection
+    // goes on (net::GameClient::hold). While held, frame() sends no orders, selection, camera or
+    // question of the server's, and leaves the camera alone; pass it an empty InputFrame.
+    void hold(bool on);
+    bool held() const { return link_ && link_->client().held(); }
+    // The held picture one received tick on; false if none has arrived.
+    bool step_held() { return link_ && link_->client().step_held(); }
+    // The clock the effects run on, in seconds, advanced by the main loop each frame; it stands
+    // still in photo mode. Never called: the steady clock.
+    void set_presentation_time(double seconds);
     struct CameraLabel {
         std::string name;
         Vec3 position;
@@ -179,10 +203,15 @@ class SimView {
     const ViewLights& view_lights() const { return lights_; }
 
   private:
+    Result<void> update_client(); // GameClient::update() on the right clock
+    std::shared_ptr<const net::Replay> replay_data_; // before start()
+    net::ReplayConnection* replay_ = nullptr;        // owned by the client
+    Recording* recording_ = nullptr;
     std::vector<std::uint32_t> hidden_lamps_;       // map ids of hidden objects (sorted), this frame
     std::vector<render::Searchlight> searchlights_; // those on, this frame
     std::vector<std::pair<sim::ObjectId, const model::LightSetup*>> selected_setups_;
     double light_time_ = 0;
+    std::optional<double> presentation_offset_; // of the effects' clock from the caller's
 
   public:
     void light_shadows(bool on) { lights_.shadows = on; }
@@ -394,8 +423,6 @@ class SimView {
                Vec3 position, bool on_self = false, const Vec3* floor = nullptr,
                const std::vector<sim::ObjectId>& behind = {}, std::int32_t door = 0);
     void request_bar(double now);
-    // What has arrived from the server since the last frame: objects, answers.
-    void take_in();
     // With OE_VIEWER_VERBOSE: once a second, the server's loop and the client's playout clock on stderr.
     void log_net_stats();
     double net_log_s_ = 0;

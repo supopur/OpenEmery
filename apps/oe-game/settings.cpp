@@ -36,6 +36,7 @@ void preferences(codec::native::Table& table, Preferences& p, bool load) {
     };
     toggle("fullscreen", p.fullscreen);
     toggle("vsync", p.vsync);
+    toggle("record", p.record);
     toggle("audio", p.audio);
     toggle("original_fire", p.original_fire);
     toggle("traffic", p.traffic);
@@ -84,11 +85,15 @@ void preferences(codec::native::Table& table, Preferences& p, bool load) {
         p.height = static_cast<int>(std::clamp<std::int64_t>(table.get_int("height", 720), 600, 4320));
         p.edge_scroll = static_cast<int>(std::clamp<std::int64_t>(table.get_int("edge_scroll", 2), 0, 3));
         p.player = table.get_string("player", "Player");
+        p.record_minutes = static_cast<int>(std::clamp<std::int64_t>(
+            table.get_int("record_minutes", 10), kRecordMinutes[0],
+            kRecordMinutes[std::size(kRecordMinutes) - 1]));
     } else {
         table.set("width", p.width);
         table.set("height", p.height);
         table.set("edge_scroll", p.edge_scroll);
         table.set("player", p.player);
+        table.set("record_minutes", p.record_minutes);
     }
 }
 

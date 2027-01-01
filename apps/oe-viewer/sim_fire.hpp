@@ -29,6 +29,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -52,6 +53,15 @@ class SimFire {
     // Pose the vehicle attachment before drawing its stream in update().
     Mat4 pose_monitor(const sim::Snapshot& latest, sim::ObjectId id, const Mat4& world,
                       const Mat4& mount, const render::RenderMesh& mesh, float dt);
+
+    // The time the effects run on, in seconds (SimView::set_presentation_time): while it stands
+    // still nothing moves. Never called: the steady clock.
+    void set_time(double seconds) { time_ = seconds; }
+    // The next update() draws none of the events that came before it (as the first one does).
+    void skip_events() { seen_events_ = false; }
+    // After a jump in a replay: everything remembered is forgotten; the next apply_damage() and
+    // update() build it from the state shown.
+    void restart();
 
     // Once per frame: the frame for the effects and the char of burning objects;
     // each event of the fire is given once.
@@ -144,6 +154,9 @@ class SimFire {
     std::unordered_map<std::uint32_t, Body> bodies_; // objects that can burn and do not move
     std::uint64_t last_event_ = 0; // the newest event drawn (Snapshot::recent_fire_events)
     bool seen_events_ = false;
+    bool uncharr_ = false; // restart(): the instances charred by flames are cleared first
+    bool settle_ = false;  // restart(): char and soot are as of a fire that has burnt a while
+    std::optional<double> time_; // set_time()
     model::FireFrame frame_;
     std::uint32_t fires_ = 0, jets_ = 0, charred_ = 0;
 };

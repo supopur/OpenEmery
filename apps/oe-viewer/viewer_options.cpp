@@ -164,6 +164,8 @@ R"(  --lan-host               host a four-player LAN game (implies --sim)
   --lan-list               discover nearby games and exit, no game files needed
   --lobby-players <1..4>    host starts automatically at this player count (including host)
   --join <host[:port]>     join a LAN game, [IPv6]:port or auto for the only matching map
+  --studio <file>          film a recording (.oereplay) or go on with a film (.oefilm)
+  --record <minutes>       keep the last minutes: F5 saves them, Shift+F5 records by hand
   --pin <fingerprint>      require this host certificate on join
   --player <name>          display name for LAN play
   --sim                    maps: run the simulation; click to select and order units
@@ -774,6 +776,12 @@ std::optional<int> parse_options(std::span<const std::string> argv, Options& opt
             opt.lan.online = true; // internal interface used by oe-online
         } else if (a == "--lan-host") {
             opt.sim = opt.lan.host = true;
+        } else if (a == "--studio") {
+            opt.sim = true;
+            opt.hud = false;
+            opt.studio = next();
+        } else if (a == "--record") {
+            opt.record = std::clamp(static_cast<float>(std::atof(next().c_str())), 0.0f, 60.0f);
         } else if (a == "--no-discovery") {
             opt.lan.advertise = false;
         } else if (a == "--lobby-players") {

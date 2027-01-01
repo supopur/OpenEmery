@@ -4,6 +4,7 @@
 // Catmull-Rom filter. The interface is drawn over the result, at the output's own resolution.
 
 #include "oe/core/result.hpp"
+#include "oe/render/frame.hpp"
 
 #include <SDL3/SDL_gpu.h>
 
@@ -22,9 +23,10 @@ class GpuUpscale {
     static constexpr SDL_GPUTextureFormat color_format() { return SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM; }
     // The texture the finished small picture goes into, made or resized on demand; null on failure.
     SDL_GPUTexture* color(std::uint32_t width, std::uint32_t height);
-    // Enlarges color() into `output`. Returns the pass, still open, for the interface; null on failure.
+    // Enlarges color() into `output`, or into its `part` with black around it. Returns the pass, still open, for the interface; null on failure.
     SDL_GPURenderPass* finish(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* output, SDL_GPUTextureFormat format,
-                              std::uint32_t width, std::uint32_t height);
+                              std::uint32_t width, std::uint32_t height,
+                              const render::FrameParams::Part& part = {});
 
   private:
     SDL_GPUGraphicsPipeline* pipeline(SDL_GPUTextureFormat format);

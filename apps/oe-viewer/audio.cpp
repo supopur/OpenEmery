@@ -28,6 +28,7 @@
 #include <cstdio>
 #include <mutex>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace oe::viewer {
@@ -35,7 +36,8 @@ namespace {
 
 class Impl final : public ViewerAudio {
 public:
-    Impl(const vfs::Vfs& vfs, const std::filesystem::path& engine_data) : vfs_(vfs), library_(vfs), field_(engine_) {
+    Impl(const vfs::Vfs& vfs, const std::filesystem::path& engine_data, audio::EngineConfig config = {})
+        : vfs_(vfs), engine_(std::move(config)), library_(vfs), field_(engine_) {
         if (!engine_data.empty()) {
             if (auto mount = vfs::DirectoryMount::open(engine_data)) {
                 engine_vfs_ = std::make_unique<vfs::Vfs>();
@@ -131,41 +133,111 @@ public:
     }
 
     void load(const vfs::Vfs& vfs, const std::string& map_path) {
-        loader_ = std::thread([this, &vfs, map_path] {
-            {
-                auto fire = load_fire_sounds();
-                std::lock_guard lock(mutex_);
-                fire_set_ = std::move(fire);
-                fire_ready_ = true;
-            }
-            {
-                // Thunder: the game's and mods' own files first, then the engine's (D-123).
-                auto thunder = audio::load_thunder_sounds(vfs_, library_, engine_vfs_.get(), engine_library_.get());
-                std::lock_guard lock(mutex_);
-                thunder_set_ = std::move(thunder);
-                thunder_ready_ = true;
-            }
-            {
-                // Shots, impacts, fist fights: the game's and mods' files first, then the engine's,
-                // then stand-ins (docs/presentation.md "Combat").
-                auto combat = audio::load_combat_sounds(vfs_, library_, engine_vfs_.get(), engine_library_.get());
-                std::lock_guard lock(mutex_);
-                combat_set_ = std::move(combat);
-                combat_ready_ = true;
-            }
-            auto map = server::read_map(vfs, map_path);
-            if (!map) {
-                return;
-            }
-            auto coverage = audio::AmbientMap::load(*map, library_);
-            const auto st = library_.stats();
-            std::fprintf(stderr,
-                         "audio: %zu distinct map loops, %zu missing or broken files, %zu decoded (%.1f MB)\n",
-                         coverage.slots.size(), st.failed, st.clips, static_cast<double>(st.bytes) / 1e6);
+        loader_ = std::thread([this, &vfs, map_path] { load_now(vfs, map_path); });
+    }
+
+    void load_now(const vfs::Vfs& vfs, const std::string& map_path) {
+        {
+            auto fire = load_fire_sounds();
             std::lock_guard lock(mutex_);
-            pending_ = std::move(coverage);
-            ready_ = true;
-        });
+            fire_set_ = std::move(fire);
+            fire_ready_ = true;
+        }
+        {
+            // Thunder: the game's and mods' own files first, then the engine's (D-123).
+            auto thunder = audio::load_thunder_sounds(vfs_, library_, engine_vfs_.get(), engine_library_.get());
+            std::lock_guard lock(mutex_);
+            thunder_set_ = std::move(thunder);
+            thunder_ready_ = true;
+        }
+        {
+            // Shots, impacts, fist fights: the game's and mods' files first, then the engine's,
+            // then stand-ins (docs/presentation.md "Combat").
+            auto combat = audio::load_combat_sounds(vfs_, library_, engine_vfs_.get(), engine_library_.get());
+            std::lock_guard lock(mutex_);
+            combat_set_ = std::move(combat);
+            combat_ready_ = true;
+        }
+        auto map = server::read_map(vfs, map_path);
+        if (!map) {
+            return;
+        }
+        auto coverage = audio::AmbientMap::load(*map, library_);
+        const auto st = library_.stats();
+        std::fprintf(stderr,
+                     "audio: %zu distinct map loops, %zu missing or broken files, %zu decoded (%.1f MB)\n",
+                     coverage.slots.size(), st.failed, st.clips, static_cast<double>(st.bytes) / 1e6);
+        std::lock_guard lock(mutex_);
+        pending_ = std::move(coverage);
+        ready_ = true;
+    }
+
+    // Starts using what has been loaded since the last call.
+    void take_loaded() {
+        std::lock_guard lock(mutex_);
+        if (fire_ready_) {
+            fire_ = std::make_unique<audio::FireSounds>(engine_, std::move(fire_set_));
+            fire_ready_ = false;
+        }
+        if (thunder_ready_) {
+            thunder_ = std::make_unique<audio::ThunderSounds>(engine_, std::move(thunder_set_));
+            thunder_ready_ = false;
+        }
+        if (combat_ready_) {
+            combat_ = std::make_unique<audio::CombatSounds>(engine_, std::move(combat_set_));
+            combat_ready_ = false;
+        }
+        if (ready_) {
+            field_.add_map(std::move(pending_));
+            visible_.resize(field_.map_cells().size());
+            last_view_.reset();
+            ready_ = false;
+        }
+    }
+
+    void render(std::span<float> stereo) override {
+        std::fill(stereo.begin(), stereo.end(), 0.0f);
+        if (device_) {
+            return;
+        }
+        const std::size_t frames = stereo.size() / 2;
+        for (std::size_t done = 0; done < frames;) {
+            const std::size_t n = std::min<std::size_t>(frames - done, 4096); // less than a stream holds
+            engine_.pump_streams();
+            engine_.render(stereo.data() + 2 * done, n);
+            done += n;
+        }
+    }
+
+    void set_rate(float rate) override {
+        const float to = std::clamp(rate, 0.25f, 2.0f);
+        if (to == rate_) {
+            return;
+        }
+        rate_ = to;
+        for (const auto bus : {audio::Bus::Effects, audio::Bus::Ambience, audio::Bus::Voice}) {
+            engine_.set_bus_rate(bus, to);
+        }
+    }
+
+    void restart() override {
+        scripted_.clear();
+        if (fire_) {
+            fire_->clear(0.02f);
+        }
+        if (thunder_) {
+            thunder_->clear();
+        }
+        if (combat_) {
+            combat_->clear();
+        }
+        std::vector<audio::VoiceInfo> voices;
+        engine_.active_voices(voices);
+        for (const audio::VoiceInfo& v : voices) {
+            if (!v.params.loop && v.params.bus != audio::Bus::Music && v.params.bus != audio::Bus::Interface) {
+                engine_.stop(v.id);
+            }
+        }
     }
 
     void script_sounds(const GameLink::View& view, bool paused,
@@ -221,27 +293,7 @@ public:
     const audio::ScriptSoundPlayer& script_sound_player() const override { return scripted_; }
 
     void update(const render::Camera& camera, const model::FireFrame* fire, float dt, float aspect) override {
-        {
-            std::lock_guard lock(mutex_);
-            if (fire_ready_) {
-                fire_ = std::make_unique<audio::FireSounds>(engine_, std::move(fire_set_));
-                fire_ready_ = false;
-            }
-            if (thunder_ready_) {
-                thunder_ = std::make_unique<audio::ThunderSounds>(engine_, std::move(thunder_set_));
-                thunder_ready_ = false;
-            }
-            if (combat_ready_) {
-                combat_ = std::make_unique<audio::CombatSounds>(engine_, std::move(combat_set_));
-                combat_ready_ = false;
-            }
-            if (ready_) {
-                field_.add_map(std::move(pending_));
-                visible_.resize(field_.map_cells().size());
-                last_view_.reset();
-                ready_ = false;
-            }
-        }
+        take_loaded();
         // The listener hovers above the point the camera looks at, rising as the
         // camera zooms out, so a map overview sounds farther away than a close-up.
         const Vec3 eye = camera.eye();
@@ -404,6 +456,7 @@ private:
     audio::Listener last_listener_;
     float master_volume_ = 1.0f;
     bool master_muted_ = false;
+    float rate_ = 1; // set_rate()
     std::array<float, audio::kBusCount> bus_volumes_{1.0f, 1.0f, 1.0f, 1.0f, 1.0f};
     std::array<bool, audio::kBusCount> bus_muted_{};
     bool doppler_enabled_ = true;
@@ -419,6 +472,16 @@ std::unique_ptr<ViewerAudio> ViewerAudio::start(const vfs::Vfs& vfs, const std::
         return nullptr;
     }
     audio->load(vfs, map_path);
+    return audio;
+}
+
+std::unique_ptr<ViewerAudio> ViewerAudio::offline(const vfs::Vfs& vfs, const std::string& map_path,
+                                                  const std::filesystem::path& engine_data) {
+    audio::EngineConfig config;
+    config.streaming_thread = false;
+    auto audio = std::make_unique<Impl>(vfs, engine_data, std::move(config));
+    audio->load_now(vfs, map_path);
+    audio->take_loaded(); // now, so that the first frame's cues are heard
     return audio;
 }
 

@@ -140,6 +140,7 @@ public:
     void set_spread(VoiceId id, float spread);
     void set_listener(const Listener& listener);
     void set_bus_volume(Bus bus, float volume);
+    void set_bus_rate(Bus bus, float rate); // speed and pitch of its voices, for slow motion
     void set_master_volume(float volume);
     void set_doppler_scale(float scale);
 

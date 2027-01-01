@@ -362,6 +362,14 @@ void Engine::set_bus_volume(Bus bus, float volume) {
     send(c);
 }
 
+void Engine::set_bus_rate(Bus bus, float rate) {
+    Command c;
+    c.type = CommandType::BusRate;
+    c.bus = static_cast<std::uint8_t>(bus);
+    c.value = std::max(0.0f, sane(rate));
+    send(c);
+}
+
 void Engine::set_master_volume(float volume) {
     Command c;
     c.type = CommandType::MasterVolume;

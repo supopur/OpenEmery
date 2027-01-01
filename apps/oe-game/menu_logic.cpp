@@ -207,6 +207,9 @@ void MenuLogic::reset_page() {
         p.master = fresh.master;
         p.volume = fresh.volume;
         p.doppler = fresh.doppler;
+    } else if (tab == 4) {
+        p.record = fresh.record;
+        p.record_minutes = fresh.record_minutes;
     } else {
         for (auto& s : p.mod)
             s.value = s.def;

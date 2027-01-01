@@ -273,8 +273,9 @@ class FireEffects {
 
     // Foam blankets on surfaces (for tests and overlays).
     std::size_t blankets() const { return blankets_.size(); }
-    // Forgets running bursts, scorch marks and foam (a new map).
-    void reset();
+    // Forgets running bursts, scorch marks and foam (a new map). With `warm_seconds`, what the next
+    // update() finds burning has been doing so for that long (a jump in a replay).
+    void reset(float warm_seconds = 0);
 
   private:
     struct Burst {
@@ -335,6 +336,7 @@ class FireEffects {
     std::unordered_map<std::uint64_t, Start> starts_;
     std::shared_ptr<const ParticleLibrary> library_;
     double now_ = 0;
+    float warm_ = 0; // of reset(), for one update()
     FireSettings settings_;
     std::array<FireLook, model::kFireTypeCount> looks_;
     ParticleFrame frame_;

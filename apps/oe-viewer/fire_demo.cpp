@@ -141,6 +141,14 @@ void FireDemo::clear(Scene& scene) {
     knockdown_seconds_ = 12;
 }
 
+void FireDemo::restart() {
+    constexpr float kWarmSeconds = 10; // smoke columns are grown by then
+    effects_.reset(kWarmSeconds);
+    frame_.clear();
+    pending_events_.clear();
+    last_time_ = 0;
+}
+
 void FireDemo::start_test(Scene& scene, const FireTestConfig& test) {
     clear(scene);
     test_ = test;

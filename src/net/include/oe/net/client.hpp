@@ -65,6 +65,23 @@ class GameClient {
     const std::vector<CameraMarker>& cameras(const sim::Snapshot& snapshot) const;
     View view() const { return view_; }
 
+    // For a ReplayConnection: the view after update(now) is exactly that of the replay's time `now`,
+    // with no playout delay or easing: the states recorded around it and alpha between them, the last
+    // one with alpha 1 at the end. View::newest is the state at or before `now`; the objects may be
+    // one state ahead. A connection given to reconnect() keeps the mode.
+    void set_exact_clock(bool on);
+
+    // --- Holding the picture still (photo mode) ---
+    // While held, update() goes on receiving, but view() and the objects (objects(), object(),
+    // take_changed_objects()) stay those of the moment of the hold. View::newest is View::latest.
+    // Ignored before there is a picture. hold(false) goes to the live picture at the next update(),
+    // and reports every object that is then different from what was held.
+    void hold(bool on);
+    bool held() const { return holding_; }
+    // Moves the held picture on to the next received tick; false if none has arrived. At most
+    // about 200 states are kept: the oldest ones not yet shown are dropped.
+    bool step_held();
+
     // What the playout clock measured, for the debug HUD and the viewer's log.
     struct TimelineStats {
         std::uint64_t states = 0;  // states taken in
@@ -83,9 +100,9 @@ class GameClient {
         std::uint64_t resets = 0;         // times the clock was too far off and jumped
     };
     const TimelineStats& timeline() const { return timeline_; }
-    const ObjectList& objects() const { return *state_.objects; }
+    const ObjectList& objects() const { return *shown_objects(); }
     // The same list to keep: a new one replaces it, it never changes.
-    std::shared_ptr<const ObjectList> object_list() const { return state_.objects; }
+    std::shared_ptr<const ObjectList> object_list() const { return shown_objects(); }
     const WorldObject* object(sim::ObjectId id) const;
     // Objects that are new, different or gone since the last call.
     std::vector<sim::ObjectId> take_changed_objects() { return std::exchange(changed_, {}); }
@@ -121,11 +138,24 @@ class GameClient {
         std::shared_ptr<sim::Snapshot> snapshot;
         std::vector<CameraMarker> cameras;
         Time arrived; // when the server sent it (a socket transport: when it came in)
+        bool paused = false;
+        double time_scale = 1;
     };
+    struct Held {
+        Entry entry;
+        std::shared_ptr<const ObjectList> objects;
+        bool restarted; // the first of a new timeline: its tick may be lower than the one shown
+    };
+    const std::shared_ptr<const ObjectList>& shown_objects() const {
+        return holding_ ? held_objects_ : state_.objects;
+    }
+    void keep(const Entry& entry, bool restarted);
     Result<void> handle(Delivery& delivery);
     std::shared_ptr<sim::Snapshot> free_snapshot();
     void note_arrival(std::uint64_t tick, Time arrived);
     void advance_clock(Time now);
+    void exact_clock(Time now);
+    void set_look_ahead();
     double ticks_per_second() const;
     double delay_ticks() const;
 
@@ -146,6 +176,14 @@ class GameClient {
     Time last_update_{};
     bool updated_ = false;
     View view_;
+    bool holding_ = false;
+    bool exact_ = false;
+    // While held: the two states shown, then those not yet shown, oldest first.
+    std::deque<Held> kept_;
+    std::shared_ptr<const ObjectList> held_objects_;
+    bool held_restarted_ = false; // a new timeline began while held
+    // Set by hold(false) until the next update(): the tick the clock must not go back behind.
+    std::optional<double> resume_floor_;
     TimelineStats timeline_;
     // The window the averages are taken over.
     struct Window {

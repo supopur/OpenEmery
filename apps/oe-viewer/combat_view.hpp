@@ -17,6 +17,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -30,6 +31,17 @@ class CombatView {
     void update(const sim::Snapshot& latest, const GameLink& link,
                 const std::unordered_map<std::uint32_t, Vec3>& hands, const Scene& scene, std::uint32_t width,
                 std::uint32_t height);
+    // The time the effects run on, in seconds (SimView::set_presentation_time): while it stands
+    // still nothing moves. Never called: the steady clock.
+    void set_time(double seconds) { time_ = seconds; }
+    // The next update() draws none of the events that came before it (as the first one does).
+    void skip_events() { seen_ = false; }
+    // After a jump in a replay: marks and effects are forgotten; pools under those lying in the
+    // state shown are there at once.
+    void restart() {
+        reset();
+        settle_ = true;
+    }
     // Puts this frame's combat particles and muzzle lights into `frame`, merged with the fire's
     // particles already there. Call after the fire's apply(); `frame` must not outlive this.
     void apply(render::FrameParams& frame);
@@ -84,6 +96,8 @@ class CombatView {
     std::unordered_map<std::uint32_t, Trail> trails_; // persons bleeding, by id
     std::uint64_t last_seq_ = 0;
     bool seen_ = false;
+    bool settle_ = false; // restart(): the next update()'s pools are full size
+    std::optional<double> time_; // set_time()
     // Houses per cell of a coarse grid, built when the object table changes.
     std::shared_ptr<const net::ObjectList> houses_of_;
     std::unordered_map<std::int64_t, std::uint16_t> houses_;

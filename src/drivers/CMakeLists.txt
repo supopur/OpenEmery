@@ -16,6 +16,7 @@ add_library(oe_drivers
   src/gpu_lights.cpp
   src/gpu_lamps.cpp
   src/gpu_bloom.cpp
+  src/gpu_lens.cpp
   src/gpu_fog.cpp
   src/gpu_precip.cpp
   src/gpu_smaa.cpp
@@ -33,6 +34,20 @@ oe_set_warnings(oe_drivers)
 
 # Audio output (SDL3 audio streams), D-020.
 target_sources(oe_drivers PRIVATE src/sdl_audio_device.cpp)
+
+# Films (docs/studio-plan.md "Export"): the system's encoder, an installed ffmpeg, or PNG files.
+target_sources(oe_drivers PRIVATE src/video_writer.cpp src/video_writer_ffmpeg.cpp)
+target_link_libraries(oe_drivers PRIVATE oe::codec)
+if(APPLE)
+  target_sources(oe_drivers PRIVATE src/video_writer_mac.mm)
+  set_source_files_properties(src/video_writer_mac.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+  set_target_properties(oe_drivers PROPERTIES OBJCXX_STANDARD 20 OBJCXX_STANDARD_REQUIRED YES)
+  target_link_libraries(oe_drivers PRIVATE "-framework AVFoundation" "-framework CoreMedia"
+                        "-framework CoreVideo" "-framework Foundation")
+elseif(WIN32)
+  target_sources(oe_drivers PRIVATE src/video_writer_windows.cpp) # Media Foundation, loaded at run time
+  target_link_libraries(oe_drivers PRIVATE ole32 mfuuid)
+endif()
 
 # Native triangle queries use a separate compute queue. The Vulkan loader is optional at runtime.
 if(NOT OE_RAY_TRACING)

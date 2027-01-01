@@ -31,7 +31,19 @@ public:
     // base game lacks, such as thunder, are read from it when the game and its mods have none.
     static std::unique_ptr<ViewerAudio> start(const vfs::Vfs& vfs, const std::string& map_path,
                                               const std::filesystem::path& engine_data = {});
+    // The same without a device, for exports: everything of the map is loaded before this returns, and
+    // samples are made only by render(). `vfs` must outlive it.
+    static std::unique_ptr<ViewerAudio> offline(const vfs::Vfs& vfs, const std::string& map_path,
+                                                const std::filesystem::path& engine_data = {});
     virtual ~ViewerAudio() = default;
+
+    // Offline only: mixes exactly these interleaved stereo samples (48000 a second), streams included.
+    // With a device it writes silence.
+    virtual void render(std::span<float> stereo) = 0;
+    // Speed and pitch of the world's sounds, for slow motion: 1 normal, 0.25..2.
+    virtual void set_rate(float rate) = 0;
+    // After a jump in time: stops the world's sounds that would carry over (ambience and music go on).
+    virtual void restart() = 0;
 
     // Once per frame: moves the listener with the camera, starts areas that have
     // loaded, and plays the fires of `fire` (null: none). `dt`: seconds since the

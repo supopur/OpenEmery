@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdio>
 #include <numbers>
+#include <utility>
 
 namespace oe::viewer {
 
@@ -447,7 +448,8 @@ void SimFire::anchor(const sim::Snapshot& latest, const MapStream& stream, float
         c.position = e.position;
         c.radius = std::max(c.radius, std::min(90.0f + share * e.size * (vehicle ? 2.0f : 0.8f), 420.0f));
         const float strength = std::clamp(0.2f + 0.8f * share, 0.0f, 1.0f);
-        c.amount = std::min(1.0f, c.amount + sim_dt * (0.35f + 0.65f * strength) / 45.0f);
+        c.amount = settle_ ? strength
+                           : std::min(1.0f, c.amount + sim_dt * (0.35f + 0.65f * strength) / 45.0f);
         c.heat = strength;
     }
     // After the char above: what burns melts its snow, and cold again it collects it.
@@ -476,7 +478,7 @@ void SimFire::add_vents(Scene& scene, float sim_dt) {
         for (std::size_t i = 0; i < op.list.size(); ++i) {
             const float heat = op.seen ? op.heat[i] : 0.0f;
             const float flames = std::clamp((heat - 0.22f) / 0.63f, 0.0f, 1.0f);
-            op.soot[i] = std::min(1.0f, op.soot[i] + sim_dt * flames / 25.0f);
+            op.soot[i] = settle_ ? flames : std::min(1.0f, op.soot[i] + sim_dt * flames / 25.0f);
             if (heat < 0.02f && op.soot[i] < 0.01f) {
                 continue;
             }
@@ -512,7 +514,38 @@ void SimFire::add_vents(Scene& scene, float sim_dt) {
     scene.lighting.fire_vent_count = static_cast<std::uint32_t>(shown);
 }
 
+void SimFire::restart() {
+    uncharr_ = settle_ = true;
+    monitors_.clear();
+    smooth_.clear();
+    placements_.clear();
+    chars_.clear();
+    for (auto& [id, op] : openings_) { // the openings found stay: finding them is slow
+        std::fill(op.heat.begin(), op.heat.end(), 0.0f);
+        std::fill(op.soot.begin(), op.soot.end(), 0.0f);
+        op.seen = false;
+    }
+    frame_.clear();
+    last_event_ = 0;
+    seen_events_ = false;
+    last_time_ = last_sim_time_ = -1;
+}
+
 void SimFire::apply_damage(const sim::Snapshot& latest, MapStream& stream, Scene& scene) {
+    if (std::exchange(uncharr_, false)) {
+        for (const std::uint32_t id : gated_) {
+            if (const auto* o = stream.placed_object(id)) {
+                for (const auto& part : o->parts) scene.instances.set_burn(part.id, 0);
+            }
+        }
+        for (const auto& [id, hot] : hot_) {
+            if (const auto* o = stream.placed_object(id)) {
+                for (const auto& part : o->parts) scene.instances.set_heat(part.id, 0.0f);
+            }
+        }
+        gated_.clear(); // what the state still says burnt is charred again below
+        hot_.clear();
+    }
     // A script resetting the status to normal removes the entry from the sparse snapshot.
     for (const auto& b : latest.burn_amounts) {
         damaged_[b.object.value] = true;
@@ -577,8 +610,9 @@ void SimFire::update(const sim::Snapshot& latest, MapStream& stream, Scene& scen
         }
     }
     last_event_ = sim::write_fire_frame(latest, place, last_event_, frame_);
-    const double now = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-    const float dt = last_time_ < 0 ? 0.0f : static_cast<float>(std::min(0.25, now - last_time_));
+    const auto steady = std::chrono::steady_clock::now().time_since_epoch();
+    const double now = time_ ? *time_ : std::chrono::duration<double>(steady).count();
+    const float dt = last_time_ < 0 ? 0.0f : static_cast<float>(std::clamp(now - last_time_, 0.0, 0.25));
     last_time_ = now;
     const float sim_dt = last_sim_time_ < 0 ? 0.0f : static_cast<float>(std::clamp(latest.time - last_sim_time_, 0.0, 1.0));
     last_sim_time_ = latest.time;

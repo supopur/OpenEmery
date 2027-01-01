@@ -7,6 +7,7 @@
 #include "gpu_common.hpp"
 #include "gpu_fog.hpp"
 #include "gpu_lamps.hpp"
+#include "gpu_lens.hpp"
 #include "gpu_lights.hpp"
 #include "gpu_precip.hpp"
 #include "gpu_sky.hpp"
@@ -603,6 +604,12 @@ class SdlGpuRenderer final : public Renderer {
     GpuUpscale gpu_upscale_;
     float render_scale_ = 1;
     GpuSsr gpu_ssr_;
+    GpuLens gpu_lens_;
+    SDL_GPUTexture* lens_picture_ = nullptr; // this scene through the lens; null: target.hdr
+    bool lens_coronas_ = false;              // the coronas are in lens_picture_
+    // Runs the lens on the scene (FrameParams::lens), before the bloom.
+    Result<void> record_lens(SDL_GPUCommandBuffer* cmd, const Target& target, const render::FrameParams& frame);
+    static LensView lens_view(const Target& target, const render::FrameParams& frame);
     GpuSky gpu_sky_;
     bool sky_ready_ = false; // this frame has a sky map
     bool fog_this_frame_ = false;
