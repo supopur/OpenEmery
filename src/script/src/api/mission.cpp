@@ -85,10 +85,12 @@ bool squad_in(const sim::Simulation& s, const std::vector<sim::ObjectId>& ids) {
 // Objects touching a virtual object, of the kinds given.
 std::vector<sim::ObjectId> in_virtual_object(const sim::Simulation& s, const char* name) {
     std::vector<sim::ObjectId> out;
-    if (!named(name) || !s.has_virtual_object(name)) return out;
+    if (!named(name)) return out;
+    const auto area = bridge::area_query_name(s, name);
+    if (!s.has_virtual_object(area)) return out;
     for (std::uint32_t slot = 0; slot < s.world().size(); ++slot) {
         const sim::ObjectId id = s.world().id(slot);
-        if (s.colliding_with_virtual_object(id, name)) out.push_back(id);
+        if (s.colliding_with_virtual_object(id, area)) out.push_back(id);
     }
     return out;
 }
@@ -472,12 +474,14 @@ bool IsCivilianInVirtualObject(const char* name) {
 
 bool IsBurningObjectInVirtualObject(const char* name) {
     const sim::Simulation* s = bridge::simulation();
-    if (!s || !named(name) || !s->has_virtual_object(name)) return false;
+    if (!s || !named(name)) return false;
+    const auto area = bridge::area_query_name(*s, name);
+    if (!s->has_virtual_object(area)) return false;
     // Alarms poll many areas even when nothing burns. Check the owner's footprint,
     // not the individual fire point: a building can straddle the area's boundary.
     bool found = false;
     s->fire().for_each_burning([&](sim::FireId, sim::ObjectId owner, auto) {
-        if (!found && owner != sim::kNoObject && s->colliding_with_virtual_object(owner, name)) {
+        if (!found && owner != sim::kNoObject && s->colliding_with_virtual_object(owner, area)) {
             found = true;
         }
     });

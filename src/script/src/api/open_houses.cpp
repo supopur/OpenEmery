@@ -291,6 +291,18 @@ void OpenHouse::OpenDoor(int door_id) {
     bridge::execute(sim::cmd::SetHouseState{id, door_id, true, false});
 }
 
+// Likely: collision on a shut door blocks entry until the door is
+// opened or forced. The simulation represents this with its door lock.
+void OpenHouse::SetDoorCollision(int child, bool enabled) {
+    sim::ObjectId id;
+    const auto* s = bound_house(*this, id);
+    if (!s || !has_door(*s, id, child)) return;
+    const auto& doors = s->world().house_state(id).doors;
+    const auto it = doors.find(child);
+    if (it != doors.end() && it->second.first) return;
+    bridge::execute(sim::cmd::SetHouseState{id, child, false, enabled});
+}
+
 void OpenHouse::CloseDoor(int child) {
     sim::ObjectId id;
     if (bound_house(*this, id) && IsDoor(child) && !IsDoorLocked(child))

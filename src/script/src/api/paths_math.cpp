@@ -95,6 +95,45 @@ int nearest_vertex_index(const sim::Simulation::MapPath& path, oe::Vec3 target)
 
 } // namespace
 
+// Likely: a path collects visible objects whose ground footprint touches
+// the line. Query each leg locally and return each slot once in map order.
+bool Game::CollectObstaclesOnPath(const char* name, GameObjectList& out) {
+    out = GameObjectList{};
+    const auto* s = bridge::simulation();
+    const auto* path = s && name && *name ? s->find_map_path(name) : nullptr;
+    if (!path || path->points.empty()) return false;
+    const auto& w = s->world();
+    const auto& index = w.spatial();
+    std::vector<bool> matched(w.size());
+    auto leg = [&](Vec3 a, Vec3 b) {
+        const float dx = b.x - a.x, dy = b.y - a.y;
+        const float len2 = dx * dx + dy * dy;
+        for (std::size_t i = 0; i < sim::kSpatialGroups; ++i) {
+            const auto group = static_cast<sim::SpatialGroup>(i);
+            const float r = index.max_reach(group);
+            index.for_box(group, std::min(a.x, b.x) - r, std::min(a.y, b.y) - r,
+                          std::max(a.x, b.x) + r, std::max(a.y, b.y) + r, [&](const auto& e) {
+                if (matched[e.slot] || (w.flags(e.slot) & (sim::kHidden | sim::kUnplaced))) return;
+                const float x = e.x - a.x, y = e.y - a.y;
+                const float t = len2 > 0 ? std::clamp((x * dx + y * dy) / len2, 0.f, 1.f) : 0;
+                const float u = x - dx * t, v = y - dy * t;
+                const float reach = w.radius_xy(e.slot);
+                if (u * u + v * v <= reach * reach) matched[e.slot] = true;
+            });
+        }
+    };
+    const auto& points = path->points;
+    for (std::size_t i = 1; i < points.size(); ++i) leg(points[i - 1], points[i]);
+    if (path->mode == 2 || points.size() == 1) leg(points.back(), points.front());
+    std::vector<bridge::HandleItem> items;
+    for (std::uint32_t slot = 0; slot < w.size(); ++slot) {
+        if (matched[slot]) items.push_back({bridge::kObject, w.id(slot).value});
+    }
+    if (items.empty()) return false;
+    std::tie(out.oe_list_id_, out.oe_list_gen_) = bridge::alloc_list(std::move(items));
+    return true;
+}
+
 // --- PathList ----------------------------------------------------------------
 
 PathList::PathList() = default;

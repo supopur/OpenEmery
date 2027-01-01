@@ -26,6 +26,7 @@ struct ListSlot {
 
 struct BridgeState {
     std::array<ListSlot, kListRingSize> lists{};
+    std::array<std::uint32_t, kListRingSize> protected_lists{};
     std::uint32_t list_cursor = 0;
     std::uint32_t next_gen = 1;
 
@@ -249,6 +250,15 @@ Vector position_of(const Actor& a) {
     return {};
 }
 
+std::string_view area_query_name(const sim::Simulation& sim, std::string_view name) {
+    constexpr std::string_view space = " \t\r\n";
+    if (name.empty() || (space.find(name.front()) == space.npos && space.find(name.back()) == space.npos) ||
+        sim.has_virtual_object(name)) return name;
+    const auto first = name.find_first_not_of(space);
+    if (first == name.npos) return name;
+    return name.substr(first, name.find_last_not_of(space) - first + 1);
+}
+
 std::string_view name_of(const Actor& a) {
     sim::Simulation* s = simulation();
     if (!s) {
@@ -289,8 +299,20 @@ FireObject make_fire_object(sim::FireId id) {
 
 std::pair<std::uint32_t, std::uint32_t> alloc_list(std::vector<HandleItem> items) {
     BridgeState& st = state();
-    const std::uint32_t idx = st.list_cursor % kListRingSize;
-    ++st.list_cursor;
+    // A mod can cache e.g. its alarm panels for the entire session.
+    // Once per lap, skip snapshots still referenced by script globals.
+    for (std::size_t skipped = 0;; ++skipped) {
+        if (st.list_cursor == kListRingSize) {
+            st.protected_lists.fill(0);
+            script::detail::mark_global_lists(st.protected_lists);
+            st.list_cursor = 0;
+        }
+        const auto pinned = st.protected_lists[st.list_cursor];
+        if (!pinned || pinned != st.lists[st.list_cursor].gen) break;
+        if (skipped == kListRingSize) return {};
+        ++st.list_cursor;
+    }
+    const std::uint32_t idx = st.list_cursor++;
     const std::uint32_t gen = st.next_gen++;
     if (st.next_gen == 0) {
         st.next_gen = 1;
@@ -438,6 +460,7 @@ void set_bridge_simulation(sim::Simulation* sim, bool keep_dialogs) {
     }
     st.order_input.reset();
     st.list_cursor = 0;
+    st.protected_lists.fill(0);
     st.actor_cursor = 0;
     st.game_cursor = 0;
     st.fire_cursor = 0;

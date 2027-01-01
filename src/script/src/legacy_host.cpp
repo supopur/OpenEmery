@@ -396,6 +396,8 @@ struct Script {
     std::vector<ScriptObject> objects;
     std::unordered_map<std::string_view, std::size_t> object_index;
     ScopeCache ns_cache;
+    // Storage of scalar list globals, owned by CINT until the script unloads.
+    std::vector<const void*> list_globals;
     std::vector<ScriptMessage> messages;
     bool loaded = false;
     bool native_attempted = false;
@@ -1009,6 +1011,27 @@ Result<ScriptId> LegacyScriptHost::Impl::load(std::string_view path, std::string
     }
     sr.loaded = true;
     populate_scope_cache(sr.ns_cache, sr.ns, sr.cint_name, sr.source.get());
+
+    // Lists are copied as two words by both script engines. Remember
+    // persistent roots here rather than relying on C++ copy constructors.
+    G__ClassInfo scope(sr.ns.c_str());
+    if (scope.IsValid()) {
+        G__DataMemberInfo dm(scope);
+        while (dm.Next()) {
+            auto* type = dm.Type();
+            if (!type || type->Type() != 'u' || dm.ArrayDim() || (dm.Property() & G__BIT_ISREFERENCE) ||
+                type->Size() != static_cast<int>(2 * sizeof(std::uint32_t))) continue;
+            const char* type_name = type->Name();
+            if (!type_name) continue;
+            std::string_view name = type_name;
+            if (const auto pos = name.rfind("::"); pos != name.npos) name.remove_prefix(pos + 2);
+            if (name != "ActorList" && name != "GameObjectList" && name != "PersonList" &&
+                name != "VehicleList" && name != "OpenHouseList" && name != "PathList" &&
+                name != "SpawnPointList" && name != "FireObjectList") continue;
+            const auto* ptr = reinterpret_cast<const void*>(dm.Offset());
+            if (legacy_api::bridge::valid_ptr(ptr)) sr.list_globals.push_back(ptr);
+        }
+    }
 
     // The objects the script constructed.
     sr.objects.reserve(sr.decls.size());
@@ -1651,6 +1674,7 @@ void LegacyScriptHost::Impl::unload(ScriptId id)
         const ScriptId saved = current;
         current = id;
         ++script_depth; // destructors run
+        s->list_globals.clear();
         G__unloadfile(s->cint_name.c_str());
         G__oe_clear_error();
         flush_output();
@@ -2287,6 +2311,19 @@ void script_output_for(ScriptId id, ScriptMessage::Severity severity, std::strin
     while (!text.empty() && (text.back() == '\n' || text.back() == '\r')) text.pop_back();
     Script* s = g_host->find(id);
     g_host->add_message(id, ScriptMessage{severity, s != nullptr ? s->path : "", 0, std::move(text)});
+}
+
+void mark_global_lists(std::span<std::uint32_t> generations) {
+    if (!g_host) return;
+    for (const auto id : g_host->active_scripts) {
+        const auto* script = g_host->find(id);
+        if (!script) continue;
+        for (const auto* ptr : script->list_globals) {
+            std::uint32_t handle[2];
+            std::memcpy(handle, ptr, sizeof(handle));
+            if (handle[0] && handle[0] <= generations.size()) generations[handle[0] - 1] = handle[1];
+        }
+    }
 }
 
 bool log_missing_data_keys()

@@ -2,6 +2,7 @@
 // map triggers and the calls the MissionScript is asked for (docs/sim.md "Missions").
 #include "oe/model/vehicle_type.hpp"
 #include "oe/sim/mission_flags.hpp"
+#include "oe/sim/person_presence.hpp"
 #include "oe/sim/simulation.hpp"
 
 #include <algorithm>
@@ -698,7 +699,7 @@ std::int32_t Simulation::count_mission(std::string_view name, bool positive_only
         const auto* mover = world_.mover(p.id);
         if (!mover) return false;
         const auto car = world_.slot(mover->vehicle);
-        return mover->house || (car != World::kNoSlot && !(world_.flags(car) & kHidden));
+        return in_visible_house(world_, *mover) || (car != World::kNoSlot && !(world_.flags(car) & kHidden));
     };
     const auto matches_object = [&](std::uint32_t slot) {
         const ObjectKind type = world_.kind(slot);

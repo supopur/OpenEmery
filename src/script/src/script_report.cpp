@@ -27,6 +27,12 @@ struct Partial {
     const char* missing;
 };
 constexpr Partial kPartial[] = {
+    {"OpenHouse", "SetDoorCollision", "entry block on closed doors through the door lock"},
+    {"GameObject", "GetOrientedBBoxPoint", "estimated from map radii and vehicle dimensions"},
+    {"GameObject", "PushActionCheckVictim", "timed examination only"},
+    {"Person", "IsVictim", "shot casualties only"},
+    {"Vehicle", "ShootOutOfGetawayCar", "target and range for automatic rifle fire"},
+    {"Game", "CollectObstaclesOnPath", "ground footprints against the path centre line"},
     {"System", "Sleep", "waits share a budget of one simulation tick, at most 50 ms"},
     {"GameObject", "PushActionScoutArea", "timed scout action only, no mine detection"},
     {"GameObject", "PushActionScoutHouse", "walks to the house; nothing is detected or forced open"},

@@ -31,6 +31,11 @@ bool IsMultiplayer() {
     return s && s->is_multiplayer();
 }
 
+float GetGameSpeed() {
+    const auto* s = bridge::simulation();
+    return s ? s->game_speed() : 1.0f;
+}
+
 float GetTime() {
     sim::Simulation* s = bridge::simulation();
     return s ? static_cast<float>(s->time()) : 0.0f;

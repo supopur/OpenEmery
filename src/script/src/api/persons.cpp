@@ -6,6 +6,7 @@
 
 #include "legacy_api.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 namespace oe::legacy_api {
@@ -140,6 +141,23 @@ bool Person::IsInjured() const {
     return GetState() > PERSONSTATE_NORMAL;
 }
 
+// Likely: a victim for the police examination, rather than every
+// medical casualty. Winterberg also tags non-shot victims itself.
+bool Person::IsVictim() const {
+    const auto* p = state_of(*this);
+    return p && (p->injured || p->dead) && p->reason == sim::InjuryReason::Shot;
+}
+
+void GameObject::PushActionCheckVictim(ActionInsertMode mode, Person* victim, float seconds) {
+    if (bridge::valid_ptr(victim) && state_of(*victim)) PushActionWait(mode, seconds);
+}
+
+void Person::SetFoundByDog(bool found) {
+    if (!state_of(*this)) return;
+    if (found) ClearFlag(OF_HIDDEN);
+    else SetFlag(OF_HIDDEN);
+}
+
 bool Person::IsDead() const {
     const sim::PersonState* p = state_of(*this);
     return p && p->dead;
@@ -167,16 +185,24 @@ bool Person::CanDive() const {
     return s && s->persons().find(id) && s->world().find_command(s->world().slot(id), "Dive");
 }
 
-bool Person::IsDrowning() const {
-    const auto* s = bridge::simulation();
-    const auto id = bridge::as_object(*this);
-    const auto* p = s ? s->persons().find(id) : nullptr;
-    if (!p) return false;
-    if (p->role == sim::PersonRole::Drowning) return true;
-    const auto* m = s->world().mover(id);
+namespace {
+
+// Scripts can stage a drowning by animation alone. The availability
+// check on the rescue boat and the individual target must agree.
+bool drowning(const sim::Simulation& s, const sim::PersonState& p) {
+    if (p.role == sim::PersonRole::Drowning) return true;
+    const auto* m = s.world().mover(p.id);
     if (!m) return false;
     const auto action = sim::Simulation::action_clip(*m);
-    return s->animation_name(action ? action : m->animation).find("drown") != std::string::npos;
+    const auto clip = action ? action : m->animation;
+    return clip && s.animation_name(clip).find("drown") != std::string::npos;
+}
+
+} // namespace
+
+bool Person::IsDrowning() const {
+    const auto* p = state_of(*this);
+    return p && drowning(*bridge::simulation(), *p);
 }
 
 bool Person::IsHealing() const {
@@ -257,9 +283,38 @@ Person Person::GetCarried() const {
     return out;
 }
 
+namespace {
+
+// PickUp records props on the carrier. Enclosed people and passengers
+// ride in a vehicle too, but do not count as hand-carried evidence.
+sim::ObjectId carrier_of(const sim::Simulation& sim, sim::ObjectId id) {
+    if (const auto* p = sim.persons().find(id); p && p->carried_by) return p->carried_by;
+    const auto& w = sim.world();
+    if (const auto* m = w.mover(id); m && m->loaded_on) return m->loaded_on;
+    if (w.flags(w.slot(id)) & sim::kHidden) {
+        for (const auto& m : w.movers()) {
+            if (std::ranges::find(m.carried_objects, id) != m.carried_objects.end()) return m.id;
+        }
+    }
+    return {};
+}
+
+} // namespace
+
 bool GameObject::IsCarried() const {
-    const sim::PersonState* p = state_of(*this);
-    return p && p->carried_by;
+    const auto id = bridge::as_object(*this);
+    return id && carrier_of(*bridge::simulation(), id);
+}
+
+int GameObject::GetContainerObjectID() const {
+    const auto id = bridge::as_object(*this);
+    if (!id) return 0;
+    const auto& sim = *bridge::simulation();
+    if (const auto* m = sim.world().mover(id)) {
+        if (m->vehicle) return static_cast<int>(m->vehicle.value);
+        if (m->house) return static_cast<int>(m->house.value);
+    }
+    return static_cast<int>(carrier_of(sim, id).value);
 }
 
 bool GameObject::IsCarryingAnything() const {
@@ -360,7 +415,7 @@ bool ExistsNonInjuredPerson() {
 
 bool ExistsDrowningPerson() {
     const auto* s = bridge::simulation();
-    return s && s->mission_counter_positive("Drowning");
+    return s && std::ranges::any_of(s->persons().all(), [&](const auto& p) { return drowning(*s, p); });
 }
 
 bool ExistsWoundedSquad() {
@@ -384,7 +439,7 @@ int GetNumInjuredPersonNotOnTransport(bool with_dead) {
             // Being trapped inside a wreck does not count as transport.
             const auto* vehicle = world.mover(m->vehicle);
             if (!vehicle || vehicle->enclosed_person != p.id || sim::in_hidden_wreck(world, *m)) continue;
-        } else if ((world.flags(slot) & sim::kHidden) && !p.carried_by && !(m && m->house)) {
+        } else if ((world.flags(slot) & sim::kHidden) && !p.carried_by && !(m && sim::in_visible_house(world, *m))) {
             continue;
         }
         ++n;

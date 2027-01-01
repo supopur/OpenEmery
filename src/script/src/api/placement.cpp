@@ -47,7 +47,7 @@ bool GameObject::IsCollidingWithVirtualObject(const char* name) {
     sim::ObjectId id;
     std::uint32_t slot = 0;
     const sim::Simulation* s = bound(*this, id, slot);
-    return s && name && s->colliding_with_virtual_object(id, name);
+    return s && name && s->colliding_with_virtual_object(id, bridge::area_query_name(*s, name));
 }
 
 namespace Game {
@@ -55,11 +55,12 @@ namespace Game {
 bool CollectObstaclesOnVirtualObject(const char* name, GameObjectList& out, unsigned int actor_types) {
     const sim::Simulation* s = bridge::simulation();
     std::vector<bridge::HandleItem> items;
-    if (s && name && s->has_virtual_object(name)) {
+    const auto area = s && name ? bridge::area_query_name(*s, name) : std::string_view{};
+    if (s && name && s->has_virtual_object(area)) {
         for (std::uint32_t slot = 0; slot < s->world().size(); ++slot) {
             const auto type = static_cast<unsigned int>(bridge::actor_type_of(s->world().kind(slot)));
             const sim::ObjectId id = s->world().id(slot);
-            if ((actor_types & type) != 0 && s->colliding_with_virtual_object(id, name)) {
+            if ((actor_types & type) != 0 && s->colliding_with_virtual_object(id, area)) {
                 items.push_back({bridge::kObject, id.value});
             }
         }

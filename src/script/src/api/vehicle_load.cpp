@@ -128,16 +128,19 @@ bool Vehicle::SetEnclosedPerson(const char* name) {
     if (!s || !vehicle || !name || !*name) {
         return false;
     }
-    const sim::ObjectId p = s->world().find_by_name(name);
-    if (!p) {
-        return false;
+    // A wreck and its occupant can share a name. Repeated names can also
+    // denote several victims, some already assigned to other vehicles.
+    const auto& world = s->world();
+    for (const auto slot : world.named_slots(name)) {
+        if (world.kind(slot) != sim::ObjectKind::Person) continue;
+        const auto id = world.id(slot);
+        const auto* person = world.mover(id);
+        if (!person || (person->vehicle && person->vehicle != vehicle)) continue;
+        bridge::execute(sim::cmd::SetEnclosedPerson{vehicle, id});
+        const auto* car = world.mover(vehicle);
+        return car && car->enclosed_person == id;
     }
-    const std::uint32_t pslot = s->world().slot(p);
-    if (pslot == sim::World::kNoSlot || s->world().kind(pslot) != sim::ObjectKind::Person) {
-        return false;
-    }
-    bridge::execute(sim::cmd::SetEnclosedPerson{vehicle, p});
-    return HasEnclosedPerson();
+    return false;
 }
 
 bool Vehicle::RemoveEnclosedPerson() {

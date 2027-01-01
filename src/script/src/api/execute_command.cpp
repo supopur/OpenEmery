@@ -9,6 +9,20 @@
 #include <utility>
 
 namespace oe::legacy_api {
+
+namespace {
+thread_local sim::ObjectId queued_caller;
+struct CallerScope {
+    explicit CallerScope(sim::ObjectId id) : previous(std::exchange(queued_caller, id)) {}
+    ~CallerScope() { queued_caller = previous; }
+    sim::ObjectId previous;
+};
+} // namespace
+
+sim::ObjectId bridge::action_caller() {
+    return queued_caller;
+}
+
 namespace {
 
 bool truthy(const Result<script::Value>& v) {
@@ -150,6 +164,7 @@ void execute_queued_command(const sim::Simulation::ScriptCommandCall& call) {
     if (!c) {
         return; // unknown command names are silent no-ops
     }
+    const oe::legacy_api::CallerScope scope(call.caller);
     if (call.has_pos) {
         set_command_position(call.target_pos);
         // **likely**: a command queued at a position calls PushActionsWithPosition. It has no

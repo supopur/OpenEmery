@@ -197,6 +197,15 @@ bool Vehicle::SetAutoShoot(bool on) {
     return s->world().combat(id).has_rifle;
 }
 
+// The getaway car fires while driving. Leave the movement queue
+// alone and prefer the requested target within the supplied range.
+void Vehicle::ShootOutOfGetawayCar(GameObject* target, float range) {
+    const auto id = target_id(target);
+    if (!id || !std::isfinite(range) || range <= 0 || !bridge::is_kind(*this, sim::ObjectKind::Vehicle)) return;
+    set_combat(*this, sim::CombatValue::PrimaryTarget, 0, id);
+    set_combat(*this, sim::CombatValue::Range, range);
+}
+
 bool Vehicle::GetAutoShoot() const {
     sim::Simulation* s = bridge::simulation();
     const sim::ObjectId id = bridge::as_object(*this);

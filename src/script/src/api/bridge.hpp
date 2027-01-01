@@ -108,6 +108,8 @@ std::optional<sim::ObjectKind> kind_from_object_type(GameObjectType t);
 
 Vector position_of(const Actor& a);
 std::string_view name_of(const Actor& a);
+// Prefer the exact virtual object, then try a name without outer whitespace.
+std::string_view area_query_name(const sim::Simulation& sim, std::string_view name);
 
 FireObject make_fire_object(sim::FireId id);
 std::pair<std::uint32_t, std::uint32_t> alloc_list(std::vector<HandleItem> items);
@@ -131,6 +133,8 @@ oe::Vec3 command_pos();
 // The unit a player's order is running for (oe::script::set_order_unit), none otherwise. Its own
 // MoveTo / MoveWithHose then carry keep_action (docs/sim.md "Move keeps the action").
 sim::ObjectId order_unit();
+// The mover executing a queued script action, distinct from a synchronous player order.
+sim::ObjectId action_caller();
 bool priority_key();
 bool input_held(std::uint8_t mask);
 // Only the leaving person sees the old house, only inside its post-action callback.

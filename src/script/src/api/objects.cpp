@@ -214,9 +214,28 @@ SpawnPoint* SpawnPointList::GetSpawnPoint(int index) const {
 SpawnPoint::SpawnPoint() = default;
 
 SpawnPoint::SpawnPoint(const Actor* other) {
-    if (bridge::valid_ptr(other) && other->oe_kind_ == bridge::kSpawn) {
+    if (!bridge::valid_ptr(other)) return;
+    if (other->oe_kind_ == bridge::kSpawn) {
         oe_id_ = other->oe_id_;
         oe_kind_ = other->oe_kind_;
+    } else if (bridge::as_path(*other)) {
+        // A named ActorList can contain both the path and its emitter.
+        // Accept either index only for an unambiguous same-name pair.
+        const auto* s = bridge::simulation();
+        const auto name = bridge::name_of(*other);
+        if (name.empty()) return;
+        const auto spawner = s->spawner_state(name);
+        if (spawner && !bridge::equal_ci(spawner->path, name)) return;
+        std::uint32_t match = 0;
+        for (std::size_t i = 0; i < s->num_spawn_points(); ++i) {
+            if (!s->spawn_point_alive(i) || !bridge::equal_ci(name, s->spawn_point_name(i))) continue;
+            if (match) return;
+            match = static_cast<std::uint32_t>(i + 1);
+        }
+        if (match) {
+            oe_id_ = match;
+            oe_kind_ = bridge::kSpawn;
+        }
     }
 }
 

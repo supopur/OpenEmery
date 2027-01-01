@@ -257,7 +257,21 @@ Vector GameObject::GetChildPosition(int id) const {
 Vector GameObject::GetChildPosition(const char* name) const {
     const Bound b = bind(*this);
     const model::UnitChild* c = b ? find_child(b, name) : nullptr;
-    return c ? RelativeToWorldPosition(bridge::vec_to_legacy(child_position(b, *c))) : Vector{};
+    if (c) return RelativeToWorldPosition(bridge::vec_to_legacy(child_position(b, *c)));
+
+    // A queued equipment approach can ask for a compartment absent on
+    // this variant of the truck. Use its normal equipment door in that
+    // case only. Ordinary missing-child probes still get a zero vector.
+    if (b && bridge::is_kind(*this, sim::ObjectKind::Vehicle)) {
+        const auto* caller = b.sim->world().mover(bridge::action_caller());
+        if (caller && std::ranges::any_of(caller->actions, [&](const auto& action) {
+                return action.type == sim::Action::Type::GetEquipment && action.other == b.id;
+            })) {
+            return bridge::borrow_game_object(b.id)->GetTargetPoint(
+                bridge::borrow_game_object(caller->id), TARGET_EQUIPMENTDOOR);
+        }
+    }
+    return {};
 }
 
 // --- Vehicle: door animations ----------------------------------------------------------

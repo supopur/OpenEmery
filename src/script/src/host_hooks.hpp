@@ -14,6 +14,9 @@
 
 namespace oe::script::detail {
 
+// Mark list snapshots still held in loaded scripts' scalar globals.
+void mark_global_lists(std::span<std::uint32_t> generations);
+
 // script::voice_file in the host's files; empty without a host.
 std::string voice_file(std::string_view rest);
 

@@ -179,6 +179,9 @@ See the [free-play callouts and player guide](winterberg.md) for dispatch,
 patient care and what closes each event. The [legacy API and equipment
 audit](winterberg-api.md) traces the two schedulers, map requirements,
 vehicle stock and calls where OE can disagree with the scripts.
+[Headless checks](winterberg-api.md#winterberg-play-checks) cover nine
+equipment pickups, extrication and the finish conditions of five
+special call types on the unmodified default map.
 
 The in-game installer places this mod in the per-user `mods/Kahdeksas`
 folder. All 27 maps round-trip byte-for-byte (see [virtual object

@@ -726,6 +726,11 @@ void Simulation::update(Mover& m) {
         }
         m.route.clear();
         m.next = 0;
+        if (const auto* patient = world_.mover(a.other);
+            patient && distance_xy(world_.position(m.slot), world_.position(patient->slot)) <= detail::kPersonReach) {
+            constexpr std::uint32_t hidden = 1u << 13;
+            if (object_flags(a.other) & hidden) object_flags_[a.other] = object_flags(a.other) & ~hidden;
+        }
         finish_action(m, true);
         break;
     case Action::Type::Order:

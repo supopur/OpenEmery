@@ -32,8 +32,6 @@ void FireObject::StopSmall() {}
 void Game::PrintObjectText(Actor&, const char*) {}
 void Game::ScheduleMissionStart(int, bool) {}
 void Game::PlayEmitter(const char*, const Vector&) {}
-float Game::GetGameSpeed() { return 0; }
-bool Game::CollectObstaclesOnPath(const char*, GameObjectList&) { return false; }
 bool Game::ExistsFreeSquadVehicle(VehicleType, int, int) { return false; }
 bool Game::ExistsFreeSquadVehicle(VehicleType, VehicleType, int, int) { return false; }
 bool Game::ExistsFreeSquadVehicle(VehicleType, VehicleType, VehicleType, int, int) { return false; }
@@ -58,7 +56,6 @@ void GameObject::ComputePlacement(float&, float&, float&) {}
 void GameObject::SetRotationPutInXY(float, float, float, float, float, float, float, float, float) {}
 void GameObject::GetModelPosition(float&, float&, float&) {}
 float GameObject::GetPositionOffset() { return 0; }
-void GameObject::GetOrientedBBoxPoint(unsigned int, float&, float&, float&) {}
 void GameObject::DrawOrientedBBox(unsigned char, unsigned char, unsigned char) {}
 bool GameObject::IsShooted() const { return false; }
 void GameObject::GetFirehoseWaypoints(int, Vector&, Vector&) {}
@@ -91,7 +88,6 @@ bool GameObject::AddWaitingPoint() { return false; }
 bool GameObject::AddWaitingPoint(float, float) { return false; }
 bool GameObject::RemoveWaitingPoint() { return false; }
 void GameObject::DumpObjectPositionAndRotation(const char*) {}
-int GameObject::GetContainerObjectID() const { return 0; }
 void GameObject::SetLinkedPersonID(int) {}
 void GameObject::PushActionPush(ActionInsertMode, Actor*, float) {}
 void GameObject::PushActionPlanate(ActionInsertMode, Actor*) {}
@@ -111,7 +107,6 @@ void GameObject::PauseParticleEffect() {}
 void GameObject::ResumeParticleEffect() {}
 void GameObject::PauseParticleEffectChild(const char*) {}
 void GameObject::SetEffect(const char*, const char*) {}
-void GameObject::PushActionCheckVictim(ActionInsertMode, Person*, float) {}
 int Input::GetMouseX() { return 0; }
 int Input::GetMouseY() { return 0; }
 Vector Input::GetFloorPos() { return {}; }
@@ -123,7 +118,6 @@ GameObjectList GameObjectList::GetGameObjectsWithPrefix(const char*) { return {}
 GameObjectList GameObjectList::GetSelectedGameObjects() { return {}; }
 int GameObjectList::GetNumObjectsWithStatus(int) { return 0; }
 void Math::CrossProduct(float, float, float, float&, float&, float&) {}
-void OpenHouse::SetDoorCollision(int, bool) {}
 void OpenHouse::SetCeilingCollision(bool) {}
 bool Path::GetOnFinishDeleteObject() const { return false; }
 void Path::SetPathType(PathType) {}
@@ -133,7 +127,6 @@ void Person::Arrested(bool, GameObject*) {}
 bool Person::IsPsychologist() const { return false; }
 bool Person::IsRescueDogLeader() const { return false; }
 bool Person::IsShooter() const { return false; }
-void Person::SetFoundByDog(bool) {}
 void Person::OnAskPerson(Person*) {}
 bool Person::IsAutoTargetEnabled() const { return false; }
 bool Person::IsInSight(int) const { return false; }
@@ -143,7 +136,6 @@ bool Person::IsCarWithPrefixInRange(float, const char*, int&) { return false; }
 void Person::SetDogPerceptionRange(float) {}
 float Person::GetDogPerceptionRange() { return 0; }
 int Person::GetUpgradeLevel() const { return 0; }
-bool Person::IsVictim() const { return false; }
 ScriptSerializer::ScriptSerializer() {}
 ScriptSerializer::~ScriptSerializer() = default;
 bool ScriptSerializer::IsValid() const { return false; }
@@ -154,7 +146,6 @@ bool Vehicle::IsValidRopeDropPosition(GameObject*, float, float, float) const { 
 const char* Vehicle::GetStandardPath() { return ""; }
 void Vehicle::SetIgnoreUserData(int) {}
 bool Vehicle::IsDriveByShooting() const { return false; }
-void Vehicle::ShootOutOfGetawayCar(GameObject*, float) {}
 bool Vehicle::CanUnloadTransEvac() const { return false; }
 bool Vehicle::AddSquad(Person*) { return false; }
 void Vehicle::SetSirenFile(const char*) {}

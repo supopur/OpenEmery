@@ -693,13 +693,20 @@ bool Simulation::start_action(Mover& m, Action& a) {
         // find the trapped by smell; here the injured within kDogSearchRange).
         ObjectId best;
         float best_d = kDogSearchRange;
+        bool searching_hidden = false;
         for (const PersonState& t : persons_.all()) {
             const std::uint32_t ts = world_.slot(t.id);
             const Mover* tm = world_.mover(t.id);
             if (t.id == m.id || !t.injured || t.carried_by || ts == World::kNoSlot || (tm && tm->vehicle)) {
                 continue;
             }
-            if (const float d = distance_xy(pos, world_.position(ts)); d < best_d) {
+            // Search for undiscovered casualties before revisiting a
+            // patient that the dog has already found.
+            const float d = distance_xy(pos, world_.position(ts));
+            if (d >= kDogSearchRange) continue;
+            const bool hidden = (object_flags(t.id) & (1u << 13)) != 0;
+            if (hidden != searching_hidden ? hidden : d < best_d) {
+                searching_hidden = hidden;
                 best_d = d;
                 best = t.id;
             }

@@ -201,3 +201,142 @@ TEST_CASE("script placement: first ground position, explicit height and later mo
     CHECK((world.flags(slot) & sim::kUnplaced) == 0);
     (*host)->set_simulation(nullptr);
 }
+
+TEST_CASE("script object lists preserve occupants, carried props and saved scene references")
+{
+    model::Map map;
+    model::MapEntity path;
+    path.kind = model::MapEntityKind::Path;
+    path.name = "slope";
+    path.points = {{0, 100, 0}, {100, 100, 0}, {200, 100, 0}};
+    map.entities.push_back(path);
+    model::MapEntity spawn;
+    spawn.kind = model::MapEntityKind::SpawnPoint;
+    spawn.name = spawn.reference = path.name;
+    spawn.points = {{25, 100, 0}};
+    map.entities.push_back(spawn);
+    sim::SimSetup setup;
+    auto& dog = setup.units["dog"].person.emplace();
+    dog.role = static_cast<int>(sim::PersonRole::Squad);
+    dog.rescue_dog = true;
+    sim::Simulation sim(map, setup);
+    vfs::Vfs files;
+    auto host = LegacyScriptHost::create(files);
+    REQUIRE(host);
+    (*host)->set_simulation(&sim);
+
+    auto car = api::Game::CreateVehicle("car", "wreck");
+    auto person = api::Game::CreatePerson("person", "wreck");
+    auto prop = api::Game::CreateObject("object", "evidence");
+    car.SetPosition(api::Vector(1000, 1000, 0));
+    person.SetPosition(api::Vector(100, 100, 0));
+    prop.SetPosition(api::Vector(100, 110, 0));
+
+    SUBCASE("a queued pickup uses the equipment door when its compartment is missing") {
+        REQUIRE((*host)->load_source("mod:Scripts/Approach.script", R"(
+            object Approach : CommandScript {
+                void PushActions(GameObject *Caller, Actor *Target, int child) {
+                    Vehicle truck(Target);
+                    Caller->PushActionMove(ACTION_INSERT, truck.GetChildPosition("locker"));
+                }
+            };
+        )"));
+        CHECK(car.GetChildPosition("locker").GetLen() == 0);
+        person.PushActionGetEquipment(api::ACTION_NEWLIST, &car, api::EQUIP_SHEARS);
+        person.PushActionExecuteCommand(api::ACTION_INSERT, "Approach", &car, 0, false);
+        for (int i = 0; i < 400 && !person.IsEquipped(); ++i) sim.tick();
+        CHECK(person.GetEquipment() == api::EQUIP_SHEARS);
+        CHECK(car.GetChildPosition("locker").GetLen() == 0);
+    }
+    SUBCASE("a rescue dog finds an undiscovered casualty before revisiting a known one") {
+        auto searcher = api::Game::CreatePerson("dog", "searcher");
+        searcher.SetPosition(api::Vector(100, 160, 0));
+        auto known = api::Game::CreatePerson("person", "known");
+        known.SetPosition(api::Vector(110, 160, 0));
+        known.Injure(api::INJUREREASON_ENERGY);
+        person.Injure(api::INJUREREASON_ENERGY);
+        person.SetFoundByDog(false);
+        REQUIRE(person.IsFlagSet(api::OF_HIDDEN));
+        searcher.PushActionDogSearch(api::ACTION_NEWLIST);
+        for (int i = 0; i < 10; ++i) sim.tick();
+        CHECK_FALSE(person.IsFlagSet(api::OF_HIDDEN));
+    }
+    SUBCASE("injury counters include a hidden occupant only when the building is in play") {
+        const auto house = sim.world().next_id();
+        sim.execute(sim::cmd::Spawn{sim::ObjectKind::OpenHouse, "house", "", {}, 0, sim::kNoPlayer});
+        REQUIRE(person.SetEnteredHouseID(static_cast<int>(house.value)));
+        person.Injure(api::INJUREREASON_ENERGY);
+        person.Hide();
+        sim.execute(sim::cmd::SetHidden{house, true});
+        CHECK_FALSE(api::Game::ExistsInjuredPerson());
+        CHECK(api::Game::GetNumInjuredPersonNotOnTransport() == 0);
+        sim.execute(sim::cmd::SetHidden{house, false});
+        CHECK(api::Game::ExistsInjuredPerson());
+        CHECK(api::Game::GetNumInjuredPersonNotOnTransport() == 1);
+    }
+    SUBCASE("a name can identify the car and its passenger") {
+        CHECK_FALSE(car.SetEnclosedPerson("evidence"));
+        REQUIRE(car.SetEnclosedPerson("wreck"));
+        CHECK(person.GetContainerObjectID() == car.GetID());
+        CHECK_FALSE(person.IsCarried());
+        REQUIRE(car.RemoveEnclosedPerson());
+        CHECK(person.GetContainerObjectID() == 0);
+    }
+    SUBCASE("pickup hides the item but preserves the relationship in both directions") {
+        person.PushActionPickUp(api::ACTION_NEWLIST, &prop);
+        for (int i = 0; i < 10; ++i) sim.tick();
+        REQUIRE(person.GetCarriedObjects().GetNumObjects() == 1);
+        CHECK(prop.IsCarried());
+        CHECK(prop.GetContainerObjectID() == person.GetID());
+        person.PushActionDrop(api::ACTION_NEWLIST);
+        for (int i = 0; i < 10; ++i) sim.tick();
+        CHECK_FALSE(prop.IsCarried());
+        CHECK(prop.GetContainerObjectID() == 0);
+    }
+    SUBCASE("a named path and its emitter can both identify the spawn point") {
+        api::PathList paths("slope");
+        REQUIRE(paths.GetNumPaths() == 1);
+        api::SpawnPoint emitter(paths.GetPath(0));
+        REQUIRE(emitter.IsValid());
+        CHECK(emitter.GetPosition().x == 25);
+    }
+    SUBCASE("a scripted drowning enables the rescue command until the animation changes") {
+        CHECK_FALSE(api::Game::ExistsDrowningPerson());
+        person.SetAnimation("drown1");
+        CHECK(person.IsDrowning());
+        CHECK(api::Game::ExistsDrowningPerson());
+        person.SetAnimation("idle");
+        CHECK_FALSE(api::Game::ExistsDrowningPerson());
+    }
+    SUBCASE("path queries replace the output and deduplicate adjacent legs") {
+        prop.Hide();
+        api::GameObjectList list("wreck");
+        REQUIRE(api::Game::CollectObstaclesOnPath("Slope", list));
+        REQUIRE(list.GetNumObjects() == 1);
+        CHECK(list.GetObject(0)->GetID() == person.GetID());
+        CHECK_FALSE(api::Game::CollectObstaclesOnPath("missing", list));
+        CHECK(list.GetNumObjects() == 0);
+    }
+    SUBCASE("script globals retain snapshots during unrelated list churn") {
+        const auto script = (*host)->load_source("mod:Scripts/lists.script", R"(
+            VehicleList saved;
+            void Remember() {
+                VehicleList cars("wreck");
+                saved = cars;
+            }
+            int Count() { return saved.GetNumVehicles(); }
+        )");
+        REQUIRE(script);
+        REQUIRE((*host)->call_function(*script, "Remember"));
+        auto second = api::Game::CreateVehicle("other", "wreck");
+        REQUIRE(second.IsValid());
+        for (int i = 0; i < 9000; ++i) {
+            api::GameObjectList transient("wreck");
+        }
+        const auto count = (*host)->call_function(*script, "Count");
+        REQUIRE(count);
+        CHECK(std::get<std::int64_t>(*count) == 1);
+        (*host)->unload(*script);
+    }
+    (*host)->set_simulation(nullptr);
+}

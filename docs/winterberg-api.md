@@ -1,11 +1,11 @@
 # Winterberg 8.6 callouts and the OE legacy API
 
 Read this alongside the [player actions and completion conditions](winterberg.md).
-This is a static comparison of the installed Kahdeksas scripts, strings, maps
-and prototypes with OE. The call numbers below refer to `DOC_MISSION`.
-The findings describe what the two sides do, with predictions to check in
-play. They do not establish how the original executable handles ambiguous
-names, script buffers or missing keys.
+The investigation compares the installed Kahdeksas scripts, strings, maps
+and prototypes with OE. The call numbers refer to `DOC_MISSION`. The
+[headless checks](#winterberg-play-checks) exercise selected commands
+and event lifecycles. Other player steps and original-engine behaviour
+remain inferred.
 
 | Symptom | First thing to check |
 |---|---|
@@ -67,9 +67,9 @@ Winterberg's additional incidents use the following sequence.
    per simulation second this takes 2,250 seconds (37½ minutes at 1×)
    unless the clock changes. See [setup](../src/sim/src/simulation_setup.cpp)
    and [queries](../src/script/src/api/game_queries.cpp). The mod's
-   `uplus` can advance the hour. Beware the Ctrl speed controls, since
-   `GetGameSpeed()` returns zero and doubling or halving it can request
-   zero speed.
+   `uplus` can advance the hour. The Ctrl speed controls now read
+   the simulation's speed through `Game::GetGameSpeed()` before doubling
+   or halving it.
 5. The special ID must be negative. Each eligible invocation decrements
    the initial 115 and compares a roll of 2–101 **strictly greater**
    than the remainder. The earliest possible draw is the **15th eligible
@@ -90,10 +90,12 @@ Winterberg's additional incidents use the following sequence.
   missing `DOC_MISSION115` and copies the key. With a tracked two-byte
   writable literal this gives `DO`. The script ignores the boolean,
   subtracts 48 from the first byte even for a letter and tests only the
-  second for a digit. That predicts an extra **20**, then the explicit
-  idle allowance adds another 20. Check the existing `Mission` log for
-  index 14 cumulative 94 and index 15 cumulative 114 before assuming a
-  total of 134. See [literal capacity](../src/script/src/legacy_host.cpp).
+  second for a digit. In the installed mod the `Mission` log confirms
+  cumulative 94 at index 14 and 114 at index 15. The explicit idle
+  allowance adds 20, giving 134. See [literal capacity](../src/script/src/legacy_host.cpp).
+  Changing the API's general missing-key behaviour would affect other
+  mods that rely on the returned boolean or key.
+
 - `waehle_einsatz` draws from 1 through that total. The comparisons are
   strict less-than and stop at index 14. The first nominal weight 10
   therefore gets nine draws. **94 and up select nothing**, resetting
@@ -103,8 +105,9 @@ Winterberg's additional incidents use the following sequence.
   and `AddMoney` too. At budget ≤1, rolls 38–42 fall through the three
   expensive branches to **108** and its injury gate.
 - [Mission counters](../src/sim/src/mission.cpp) are global. `Injured Persons`
-  includes injured bodies, carried patients, those in houses and those
-  in visible vehicles. It excludes animals and staged hidden casualties.
+  includes injured bodies, carried patients, occupants of visible
+  buildings and people in visible vehicles. It excludes animals and
+  staged hidden casualties.
   `Burning Objects` counts props only. Burning buildings and vehicles
   need separate counts. This distinction affects 100, 102, 105–109 and
   the end of 107.
@@ -179,17 +182,14 @@ routes in [theft](../src/sim/src/freeplay_theft.cpp),
 **100, some extra wrecks.** `random_vu_do` creates the vehicle with
 a numbered `WitchDc` name. `disaster::Person_insFz` (line 2258) creates
 a person with **the same name**, calls `SetEnclosedPerson(name)` and
-only injures the person on success. OE's
-[vehicle binding](../src/script/src/api/vehicle_load.cpp) asks
-[`World::find_by_name`](../src/sim/src/world.cpp) for the first match,
-then checks its type. With the vehicle first it returns **false** before
-any enclosure command. A healthy person with that prefix can remain.
-The car has no enclosed patient for `useshears.script` to accept, and
-case 10 still counts both objects. Look for `VU Objects left` once the
-count drops to one. Check creation order, return value,
-`HasEnclosedPerson()`, surviving names and injury state together. Use a
-distinctly named passenger and a [director wreck](winterberg.md#road-accident-layouts)
-as controls. Some rolls deliberately create no trapped person.
+only injures the person on success. The
+[vehicle binding](../src/script/src/api/vehicle_load.cpp) now searches
+all matching names for an available person. Previously the first match
+was the car, so the script could leave a healthy person in the scene
+and the car was never a cutting target. Check `HasEnclosedPerson()`
+and look for `VU Objects left` once the count drops to one. Some rolls
+deliberately create no trapped person. A [director wreck](winterberg.md#road-accident-layouts)
+has its own occupant lookup.
 
 ### Raid evidence
 
@@ -198,37 +198,42 @@ empty-handed officer with `DrawWeapon` and `PickUp` before the last
 suspect disappears. On pickup, [orders.cpp](../src/sim/src/orders.cpp)
 hides the prop and adds its ID to the mover's `carried_objects`.
 [`GetCarriedObjects`](../src/script/src/api/police.cpp) can see it.
-[`GameObject::IsCarried`](../src/script/src/api/persons.cpp) checks
-only a person's `carried_by`, so the **prop still reports false**.
-It remains in the exact-name list. This predicts failure at the next
-case 90 check despite successful pickup. Check the carrier's list and
-the item's boolean on the same tick. An empty evidence list passes.
+[`GameObject::IsCarried`](../src/script/src/api/persons.cpp) now consults
+the carrier's load as well as a carried person's state. The prop remains
+in the exact-name list. Dropping it before the check loses the raid.
+An empty evidence list passes.
 
 ### Skiers and traffic
 
-**107.** `Lawine` expects `Game::CollectObstaclesOnPath` to fill the
-list of skiers. The [generated stub](../src/script/generated/legacy_api_stubs.cpp)
-returns false and leaves it empty. The script proceeds to announce the
-avalanche. Case 26 can finish without a skier being injured, or wait
-on an unrelated patient. `Person::SetFoundByDog` also does nothing.
-The same path query affects station traffic and `MegaBass`.
+**107.** [`Game::CollectObstaclesOnPath`](../src/script/src/api/paths_math.cpp)
+now returns visible objects whose horizontal bounding circles touch the
+path centre line. Each appears once in map order, even at a bend.
+This is an approximation. It also affects station traffic and `MegaBass`.
+Previously the avalanche was announced with no skiers injured by the
+script. Case 26 still waits on unrelated patients in play.
 
-There is a second problem. With the two `wintersport` actors, OE lists
-the spawn before the path. The script tries to disable index 1 and
-uses its position for the event. [`SpawnPoint`](../src/script/src/api/objects.cpp)
-rejects a path. To restart, the script uses index 0. Check actor kind,
-validity and event position even after implementing the path query.
+On default free play, six injured people start inside the hidden
+`Air_Berlin` building. OE used to include them in the city injury
+total, blocking the draw as well as completion. The [presence
+check](../src/sim/include/oe/sim/person_presence.hpp) now excludes
+these hidden occupants from injury counts, health updates and the
+free-play rating while their building is hidden. Occupants hidden by
+the roof of a visible building still count. This distinction also
+affects other calls with a citywide injury limit.
+
+The `wintersport` spawn and its path share a name. The script disables
+index 1, uses its position for the event and restarts index 0. A
+[`SpawnPoint`](../src/script/src/api/objects.cpp) constructed from a
+path can now resolve a unique matching emitter. `SetFoundByDog` uses
+the script's hidden flag. A searching dog prefers these casualties
+and clears the flag when it reaches them.
 
 **104 and 114.** In [persons.cpp](../src/script/src/api/persons.cpp),
-`IsDrowning()` accepts the role **or** a current animation containing
-`drown`. `Game::ExistsDrowningPerson()` counts the role only. The water
-branch of 104 sets `drown1` without setting the role. In `pickup.script`
-a rescue boat with space checks for flotsam or a drowning person in
-`CheckPossible`, then asks the individual in `CheckTarget`. The button
-can therefore be unavailable even for a valid target. Check with no
-other swimmers or floating objects. For 114, even the animation is
-uncertain. Placing scattered patients near water alone proves neither
-predicate.
+`IsDrowning()` and `Game::ExistsDrowningPerson()` both accept the role
+or a current animation containing `drown`. This lets the boat's
+`CheckPossible` see a person staged with `drown1` in 104. The general
+mission counter still counts the role only. For 114, placing scattered
+patients near water alone proves neither predicate.
 
 ### Alarm panels
 
@@ -238,31 +243,28 @@ for the prototype name `Brandmelder`. The inspected `bma.e4p` has name
 working vehicle panels. `wt_bma_init` builds a range-filtered
 `VehicleList` for that type and copies it into global `bmalist`.
 
-- [The bridge](../src/script/src/api/bridge.cpp) stores snapshots in a
-  4,096-slot ring. Copying a list retains the slot and generation.
-  Once reused, [`GetNumVehicles`](../src/script/src/api/units.cpp)
-  returns **zero**. At line 892 `wt_bma` takes a random remainder by
-  that count without checking it. Compare a fresh list with the saved
-  list after 4,096 further list allocations. This is a risk for long
-  sessions, not an observed crash. Already armed panels poll separately.
-  Check cached hospital lists such as `khparken` for the same issue.
-- [Virtual area lookup](../src/sim/src/virtual_areas.cpp) folds ASCII
-  case but preserves spaces. The vehicle named `814 Supermarkt Lager `
-  has a trailing space absent from its area on freeplay and the
-  seasonal and MP maps. On dfreeplay, ` 403 Umspannung 01` has an
-  extra leading space. Check the exact name passed to the burning
-  query and the obstacle scan. The latter omits hidden occupants.
-  An empty result can allow acknowledgment immediately.
-- `OpenHouse::SetDoorCollision` is a stub. A requested door change
-  offers no guarantee that the approach is blocked.
+- [The bridge](../src/script/src/api/bridge.cpp) uses a 4,096-slot ring.
+  At each wrap it now skips snapshots held by scalar list globals of
+  loaded scripts. This preserves `bmalist` and `khparken`. A fresh
+  query for role 100 can be empty because `wt_bma_scharf` changes the
+  role to `VT_NOSQUAD`. Refreshing the query would lose those panels.
+  The script still assumes a nonempty initial list at line 892.
+- The panel named `814 Supermarkt Lager ` has an extra trailing space.
+  On dfreeplay, ` 403 Umspannung 01` has an extra leading space. Legacy
+  fire and obstacle queries try the exact virtual area first, then
+  strip outer whitespace on a miss. Hidden actors are still excluded
+  from the obstacle scan. An empty result can allow immediate acknowledgment.
+- OE approximates `OpenHouse::SetDoorCollision` on a closed door with
+  the entry lock. Opening or forcing the door clears it. There is no
+  independent swinging door collision shape.
 
 ### Other consequential returns
 
 | Call or command | What OE supplies and why it matters |
 |---|---|
-| `GetOrientedBBoxPoint` | Stub with **no output writes**. Check bed placement in `PatInsBett` and `KlinikInit`, storm rooftop drops, equipment placement in `FwGeraete`, vehicle approaches in `fz_actions` and core `toranfahrt`. The result depends on the caller's prior coordinates. |
-| `IsVictim`, `PushActionCheckVictim` | False and no action. `CheckVictim.script` rejects ordinary eligible bodies without `FLAG_SOSI`. The `leiche` prefix bypasses that check. A later `WDMsg` can still run without the five-second examination. |
-| `GetContainerObjectID`, `ShootOutOfGetawayCar` | Always zero in the ASF crew filter, and no shooting action for the getaway. Check crew selection and suspect behaviour separately from the end conditions. |
+| `GetOrientedBBoxPoint` | Eight estimated corners in world space. Vehicle footprint or a square from the map radius, height from map radii where available. Check beds, roof drops, equipment and gate approaches. |
+| `IsVictim`, `PushActionCheckVictim` | Shot casualties qualify. `FLAG_SOSI` and the `leiche` prefix provide script overrides. The examination waits the requested time before `WDMsg`, with no forensic simulation. |
+| `GetContainerObjectID`, `ShootOutOfGetawayCar` | Vehicle, house or carrier ID, otherwise zero for the ASF crew filter. An armed car uses the requested primary target and range for automatic fire while moving. |
 | `GetUserData`, `GetBurningStatus` | Signed data preserves negative police codes. Normal, half and full burn values 1, 2 and 4 fit the bomb's greater-than-one check. |
 | `GetNumActions`, `IsCurrentAction` | Queue length and front action. OE maps repair to `EActionRepair` and use to `EActionUse`. In `gefahrgut.script`, `ggv_check` waits on action counts and sometimes repair. A false repair test alone cannot establish successful repair or disarming. Check the final hazard code. |
 
@@ -351,10 +353,12 @@ generic equipment or rear doors, `schnella` or no move depending on
 the slot. Otherwise it constructs **G** plus the slot character and
 queues `grollo`. The missing-row substitution does not start with F
 and is too short. Values beyond its end are unreliable. Even a literal
-G0 is absent on 8485. OE's [`GetChildPosition`](../src/script/src/api/object_animation.cpp)
-returns a zero vector on a miss. This predicts bad movement or a
-subsequent reach failure. Verify what the interpreter actually stores
-using the existing `Fz Ladeverteilung` and `GO ROLLO` messages.
+G0 is absent on 8485. In a queued command, if a named child is absent
+and the caller has a pending pickup from this vehicle,
+[`GetChildPosition`](../src/script/src/api/object_animation.cpp) falls
+back to the normal equipment door for that caller. Existing children
+retain their positions. Unrelated failed lookups still return zero.
+See the `Fz Ladeverteilung` and `GO ROLLO` log entries.
 
 Sixteen fleet entries have 24-character loads for 25 slots. Examine
 slot 24 separately. Four others have non-ASCII tank characters
@@ -370,7 +374,7 @@ The survey covered **all 109 fleet entries**. For slots 3, 5 and 6 there
 are **nine positive stock values across eight entries** without the
 matching prototype bit, even including equipment flags from referenced
 children regardless of initial visibility. This is a conservative
-comparison. Runtime dispatch and actual reach were not tested.
+comparison. Only the trucks listed in the play checks were exercised.
 
 | Fleet value | Radio ID | Prototype stem | Stock missing from flags | Default map |
 |---|---|---|---|---|
@@ -383,15 +387,11 @@ comparison. Runtime dispatch and actual reach were not tested.
 | 2134 | 2441 | TLF_Wtbg_alt | 1 shears | Parking name absent |
 | 1117 | 1241 | gtlf_berleburg | 1 saw | Parking name absent |
 
-**Check the build.** At commit `74c74623`, the pickup action for flagged
-items checks `carried_equipment` from the prototype and active children,
-even after a script has set the live flag. The working tree reviewed
-alongside that revision also contained a change marking script-originated
-`GetEquipment` commands as `scripted`. In builds with that change,
-the server accepts a scripted pickup without the prototype bit. Ordinary
-orders retain the check. The nine differences alone therefore cannot
-explain a failed scripted pickup on such builds. Movement, stock, caller
-and target checks still matter.
+Since `c081fd7e`, server-side scripted pickups can use the mod's
+inventory even when a prototype bit is missing. Ordinary orders retain
+the prototype and active child check. Movement, stock, caller and
+target checks still matter. The nine differences alone cannot explain
+a failed scripted pickup on current builds.
 
 Use **8431** and **8442** as controls. Both have four hoses, one set of
 shears and two saws with all three bits. Other flag differences deserve
@@ -400,6 +400,32 @@ bit (including 8421, 8485 and 8486). `GetAxe` has no corresponding
 Winterberg stock check. Across the whole fleet 44 entries lack the
 extinguisher bit. The police MTW BWT5 lacks both roadblock and flash
 grenade bits. These counts include vehicles a player may never target.
+
+## Winterberg play checks
+
+A headless run loaded the installed Kahdeksas 8.6 `freeplay.e4m`,
+collision data and command scripts. It ran startup with the ordinary
+director off and invoked selected special calls directly. The mod and
+its data were unchanged. The run checked simulation state after queued
+actions and the final task state after each retry.
+
+| Check | Observed outcome |
+|---|---|
+| Equipment | Before the compartment fix, all three orders on 8431 sent the firefighter towards the origin empty-handed. After it, all nine orders put the right tool in hand. Shears and saw on 8422, shears, hose and saw on 8431, hose and saw on both 8485 and 8486. |
+| Crash (100) | The first roll had no trapped patient. The second had three injured occupants in same-name wrecks. A firefighter equipped from 8431 ran `UseShears` and freed the first patient, who remained injured. Both events completed after scene clearance. |
+| Avalanche (107) | A person placed on the ski path was injured, the event appeared at the slope and the spawn stopped. After the patient was removed the count fell to zero, the event closed and the spawn resumed. All six hidden aircraft casualties stayed on the map. |
+| Alarm (110) | A separate global vehicle list retained its size through 12,500 unrelated list allocations. `wt_bma` marked a panel and `wt_bma_quittung` closed the alarm. |
+| Raid (111) | A police officer ran `PickUp` on the evidence. The prop reported the officer as carrier. The raid succeeded after removal of the suspects. |
+| Bomb (112) | The event opened and completed after removal of the bomb. |
+
+All six events completed with no reported script errors. The run placed
+trucks and crew for the checks, moved the firefighter to the wreck door and
+used simulation commands to remove patients, suspects, wrecks and the
+bomb. It did not test natural dispatch timing, a full journey to the
+scene, hospital handover, arrest, towing or disarming. The [generic
+regressions](../tests/script/test_legacy_commands.cpp) also cover dog
+search, dropping evidence, drowning by animation, list reuse and
+hidden buildings independently of mod data.
 
 ## Reproducing the investigation
 

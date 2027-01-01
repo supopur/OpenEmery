@@ -364,6 +364,11 @@ Person::CanBeAsked() const
 Person::Heal(float)
 Person::IsInjured() const
 Person::IsDead() const
+Person::IsVictim() const
+Person::SetFoundByDog(bool)
+GameObject::PushActionCheckVictim(ActionInsertMode,Person*,float)
+GameObject::GetContainerObjectID() const
+GameObject::GetOrientedBBoxPoint(unsigned int,float&,float&,float&)
 Person::IsWoundedSquad() const
 Person::GetInjuryReason() const
 Person::GetResistance(InjuryReason) const
@@ -617,6 +622,7 @@ OpenHouse::IsOpen() const
 OpenHouse::IsDoorLocked(int) const
 OpenHouse::OpenDoor(int)
 OpenHouse::CloseDoor(int)
+OpenHouse::SetDoorCollision(int,bool)
 OpenHouse::Close()
 OpenHouse::UpdateOpenCloseState()
 OpenHouse::IsEntranceDoor(int) const
@@ -749,6 +755,7 @@ Person::GetThrowPosition(float&,float&,float&)
 Vehicle::EnableAutoTarget(bool)
 Vehicle::AddRifleToGetawayCar()
 Vehicle::SetAutoShoot(bool)
+Vehicle::ShootOutOfGetawayCar(GameObject*,float)
 Vehicle::GetAutoShoot() const
 GameObject::EnableBlueLights(bool)
 GameObject::IsBlueLightEnabled() const
@@ -923,6 +930,7 @@ ScriptInterface::ShowMessageTickerTextForSinglePlayer(const GameObject*,const ch
 # Virtual objects, rotation, owner and paths (api/placement.cpp)
 GameObject::IsCollidingWithVirtualObject(const char*)
 Game::CollectObstaclesOnVirtualObject(const char*,GameObjectList&,unsigned int)
+Game::CollectObstaclesOnPath(const char*,GameObjectList&)
 GameObject::GetRotation(float&,float&,float&,float&,float&,float&,float&,float&,float&)
 GameObject::SetRotation(float,float,float,float,float,float,float,float,float)
 GameObject::SetRotation(const GameObject*)
@@ -1632,6 +1640,7 @@ ScriptInterface::GetMousePos(float&,float&)
 Game::IsMission()
 Game::GetNumActors(ActorType)
 Game::SetGameSpeed(float)
+Game::GetGameSpeed()
 Game::CloseHelpTextWindow()
 Game::GetDoctors()
 Game::GetFirefighters()

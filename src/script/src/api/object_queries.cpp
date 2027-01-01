@@ -42,6 +42,32 @@ std::string_view prototype_stem(std::string_view path) {
 
 } // namespace
 
+// Likely corner order from pairs used by scripts: 0 and 6 are
+// opposite, 0..3 circle the base, 4..7 are above them.
+void GameObject::GetOrientedBBoxPoint(unsigned int index, float& x, float& y, float& z) {
+    sim::Simulation* s = nullptr;
+    const auto slot = object_slot(*this, s);
+    x = y = z = 0;
+    if (slot == sim::World::kNoSlot || index >= 8) return;
+    const auto& w = s->world();
+    const float xy = w.radius_xy(slot);
+    const float radius = w.radius(slot);
+    // Without a vehicle footprint approximate the base by a square
+    // inscribed in the map's horizontal bounding circle.
+    float dx = xy * std::sqrt(0.5f), dy = dx;
+    if (const auto* m = w.mover(w.id(slot)); m && m->params.length > 0 && m->params.width > 0) {
+        dx = m->params.length * 0.5f;
+        dy = m->params.width * 0.5f;
+    }
+    const float height = 2 * std::sqrt(std::max(0.f, radius * radius - xy * xy));
+    const unsigned int corner = index % 4;
+    const auto pos = RelativeToWorldPosition(bridge::vec_to_legacy(
+        {corner == 1 || corner == 2 ? dx : -dx, corner >= 2 ? dy : -dy, index >= 4 ? height : 0.f}));
+    x = pos.x;
+    y = pos.y;
+    z = pos.z;
+}
+
 float GameObject::Distance(float x, float y, float z) {
     if (!IsValid()) {
         return 0.0f;
