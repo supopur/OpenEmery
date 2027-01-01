@@ -866,6 +866,39 @@ TEST_CASE("simulation: squad_always_run and unit speed scaling") {
     CHECK(((snap.find(sq)->pose.bits & kPoseRunning) != 0) == always_run);
 }
 
+TEST_CASE("simulation: dynamic squads run on approach to a vehicle task") {
+    SimSetup setup;
+    setup.behaviour.squad_always_run = false;
+    setup.units["squad"].person.emplace().role = static_cast<std::int32_t>(PersonRole::Squad);
+    Simulation sim(setup);
+    const ObjectId v = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "", "v", {1200, 0, 0}, 0, PlayerId{1}});
+    const ObjectId sq = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "squad", "sq", {}, 0, PlayerId{1}});
+    sim.execute(cmd::MoveTo{sq, {1000, 0, 0}});
+    CHECK(sim.movement_speed(sq) == 100);
+    sim.execute(cmd::TurnTo{sq, {}, ActionInsert::Append});
+    sim.execute(cmd::Wait{sq, 0.1f, ActionInsert::Append});
+    SUBCASE("boarding") { sim.execute(cmd::EnterVehicle{sq, v, ActionInsert::Append}); }
+    SUBCASE("equipment") { sim.execute(cmd::GetEquipment{sq, v, model::kEquipEmergencyCase}); }
+    SUBCASE("scripted locker") {
+        cmd::ExecuteCommand locker;
+        locker.object = sq;
+        locker.command = "OpenLocker";
+        locker.target = v;
+        locker.insert = ActionInsert::Append;
+        sim.execute(locker);
+    }
+    CHECK(sim.movement_speed(sq) == 200);
+    sim.tick();
+    Snapshot snap;
+    sim.write_snapshot(snap);
+    REQUIRE(snap.find(sq));
+    CHECK((snap.find(sq)->pose.bits & kPoseRunning) != 0);
+    sim.execute(cmd::MoveTo{sq, {1000, 0, 0}});
+    CHECK(sim.movement_speed(sq) == 100);
+}
+
 TEST_CASE("simulation: a person's explicit speed sets the run pace and zero stops travel") {
     SimSetup setup;
     SUBCASE("running") { setup.behaviour.squad_always_run = true; }

@@ -146,7 +146,8 @@ bool Person::SetEnteredHouseID(int house) {
 
 void Person::SetIdleAnimation() {
     if (const sim::ObjectId id = bridge::as_object(*this)) {
-        bridge::execute(sim::cmd::SwitchAnim{id, "idle", sim::ActionInsert::Insert});
+        // Let the current equipment select the idle, also after a later equipment change.
+        bridge::execute(sim::cmd::SwitchAnim{id, {}, sim::ActionInsert::Insert});
     }
 }
 

@@ -482,11 +482,13 @@ class SimView {
     };
     std::unordered_map<std::uint32_t, LeadState> lead_; // persons by id
     // Held equipment drawn at the hand (render::equipment_prototype); `hand` in world space.
-    void hold(MapStream& stream, Scene& scene, sim::ObjectId person, std::string_view prototype,
-              const Mat4& hand);
+    void hold(drivers::Renderer& renderer, MapStream& stream, Scene& scene, const sim::ObjectState& person,
+              std::string_view prototype, const Mat4& hand, const Mat4& world);
     struct Held {
         std::string prototype;
         Scene::Part part;
+        double phase_start_ms = 0;
+        std::uint8_t phase = 0;
         bool seen = false; // this frame
     };
     std::unordered_map<std::uint32_t, Held> held_; // person id -> what its hand shows

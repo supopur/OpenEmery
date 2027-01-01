@@ -399,7 +399,7 @@ void Menu::settings() {
                            "junction priority). The host chooses for everyone in multiplayer.") != 0)
             p.blue_lights_full_response = !p.blue_lights_full_response;
         if (option_stepper("walk_speed", "Walking Speed", p.squad_always_run ? "Run" : "Dynamic", true,
-                           "Player units always run instead of only when alerted or hurt. The host "
+                           "Dynamic makes crews run to board, fetch gear or respond to danger. The host "
                            "chooses for everyone in multiplayer.") != 0)
             p.squad_always_run = !p.squad_always_run;
         option_text("player", "Player Name", p.player, "Your name", 64);

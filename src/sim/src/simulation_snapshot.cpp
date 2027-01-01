@@ -60,6 +60,7 @@ std::uint32_t Simulation::action_clip(const Mover& m) {
     const auto& a = m.actions.front();
     switch (a.type) {
     case Action::Type::SwitchAnim: return a.mode == 1 ? a.path : 0;
+    case Action::Type::Heal:
     case Action::Type::OperatePump: return a.path;
     case Action::Type::WaterAir: return static_cast<WaterAirKind>(a.mode) == WaterAirKind::Dive ? a.path : 0;
     case Action::Type::Custom: return a.phase == kCustomWorking ? a.path : 0;

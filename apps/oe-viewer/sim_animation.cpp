@@ -1,9 +1,11 @@
 #include "sim_view.hpp"
 #include "sim_view_common.hpp"
 #include "contamination_view.hpp"
+#include "oe/model/unit.hpp"
 #include "oe/render/animation.hpp"
 #include "oe/render/math.hpp"
 #include "oe/render/person_pose.hpp"
+#include "oe/sim/treatment.hpp"
 #include "oe/vfs/path.hpp"
 
 #include <algorithm>
@@ -38,10 +40,10 @@ void include_posed_vertices(Aabb& bounds, const render::RenderMesh& mesh, std::s
 
 } // namespace
 
-void SimView::hold(MapStream& stream, Scene& scene, sim::ObjectId person, std::string_view prototype,
-                   const Mat4& hand) {
+void SimView::hold(drivers::Renderer& renderer, MapStream& stream, Scene& scene, const sim::ObjectState& person,
+                   std::string_view prototype, const Mat4& hand, const Mat4& world) {
     if (prototype.empty()) return;
-    Held& h = held_[person.value];
+    Held& h = held_[person.id.value];
     h.seen = true;
     if (h.prototype != prototype) {
         if (!h.prototype.empty()) {
@@ -54,8 +56,61 @@ void SimView::hold(MapStream& stream, Scene& scene, sim::ObjectId person, std::s
         }
         h.part = *part;
         h.prototype = prototype;
+        h.phase = 0;
     }
-    scene.instances.set_transform(h.part.id, hand * h.part.offset);
+
+    using Phase = sim::TreatmentPhase;
+    const bool treatment = !person.hand_model && person.equipment == model::kEquipEmergencyCase &&
+                           person.action == static_cast<int>(sim::Action::Type::Heal) + 1;
+    const auto phase = treatment ? static_cast<Phase>(person.pose.phase) : Phase::Approach;
+    if (h.phase != static_cast<std::uint8_t>(phase)) {
+        h.phase = static_cast<std::uint8_t>(phase);
+        h.phase_start_ms = anim_clock_ms_;
+    }
+    const auto& part = h.part;
+    if (sim::case_on_ground(phase)) {
+        // Put it on the doctor's right, with the bottom at foot level. Static
+        // replacement cases also stay here while both hands treat the patient.
+        Aabb bounds = detail::kEmptyPickBounds;
+        include_pick_box(bounds, part.model->render.bounds, part.offset);
+        // Preserve the person's model scale (e.g. 0.7 on AUBMP's crew) when leaving the hand.
+        Mat4 scale;
+        scale.m[0][0] = scale.m[1][1] = scale.m[2][2] = render::length(render::transform_direction(hand, {1, 0, 0}));
+        const Mat4 place = world * scale * render::translation({30, -32, -bounds.min.z});
+        scene.instances.set_transform(part.id, place * part.offset);
+        if (!part.morph_assets) return;
+        const auto find = [&](std::string_view name) -> const model::MorphAnimation* {
+            for (const auto& clip : part.model->mesh.morph_animations)
+                if (!clip.keys.empty() && vfs::fold_case(clip.name) == name) return &clip;
+            return nullptr;
+        };
+        const model::MorphAnimation* clip = nullptr;
+        double progress = 0;
+        if (phase == Phase::Kneel || phase == Phase::Stand) {
+            clip = find(phase == Phase::Kneel ? "opening" : "closing");
+            if (clip) {
+                const double span = render::morph_duration_ms(*clip) - clip->keys.back().duration_ms;
+                progress = span > 0 ? (anim_clock_ms_ - h.phase_start_ms) / span : 1;
+            }
+        }
+        if (!clip && (phase == Phase::Treat || phase == Phase::Kneel)) {
+            clip = find("open");
+            if (!clip) {
+                clip = find("opening");
+                progress = 1;
+            }
+        }
+        if (clip) {
+            scene.morph_pose(renderer, *part.morph_assets, part.id, *part.model, *clip, progress);
+            return;
+        }
+    } else {
+        scene.instances.set_transform(part.id, hand * part.offset);
+    }
+    if (part.morph_assets && scene.animated_meshes.contains(part.id)) {
+        scene.instances.set_mesh(part.id, part.morph_assets->held(*part.model).mesh);
+        scene.release_pose(renderer, part.id);
+    }
 }
 
 // The clips of a model by name for render::PersonAnimator; folds the name into a kept buffer, so a
@@ -199,6 +254,7 @@ std::optional<Mat4> SimView::animate_part(drivers::Renderer& renderer, Scene& sc
     in.speed = context.speed;
     in.running = (state.pose.bits & sim::kPoseRunning) != 0;
     in.equipment = state.equipment;
+    in.hand_prop = state.hand_model != 0;
     in.injured = (state.flags & sim::kInjured) != 0;
     in.dead = (state.flags & sim::kDead) != 0;
     in.carried = (state.flags & sim::kCarried) != 0;

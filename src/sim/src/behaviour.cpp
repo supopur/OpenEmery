@@ -306,8 +306,30 @@ bool Simulation::runs_now(const Mover& m) const {
         p->arrested) {
         return false;
     }
-    if (r.squad_always_run && p->role == PersonRole::Squad) {
-        return true;
+    if (p->role == PersonRole::Squad) {
+        if (r.squad_always_run) return true;
+        // Look through the approach, including a turn, door animation or wait.
+        // Mods also finish boarding and locker visits with a command on the vehicle.
+        for (const Action& a : m.actions) {
+            switch (a.type) {
+            case Action::Type::Move:
+            case Action::Type::TurnTo:
+            case Action::Type::Wait:
+            case Action::Type::SwitchAnim: continue;
+            case Action::Type::EnterVehicle:
+            case Action::Type::GetEquipment:
+            case Action::Type::Heal:
+            case Action::Type::Extinguish:
+            case Action::Type::Cool:
+            case Action::Type::UseEquipment: return true;
+            case Action::Type::ExecuteCommand:
+                if (a.other && world_.exists(a.other) && world_.kind(world_.slot(a.other)) == ObjectKind::Vehicle)
+                    return true;
+                break;
+            default: break;
+            }
+            break;
+        }
     }
     return r.alert_running &&
            (p->alert_until > tick_ || (p->max_health > 0 && p->health < p->max_health * r.low_health));

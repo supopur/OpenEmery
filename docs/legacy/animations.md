@@ -105,10 +105,13 @@ that pick these clips: [sim.md](../sim.md) "Arrests and fights" (`ObjectState::s
   The script API has
   `Person::PlaceObjectInRightHand(model)` and `RemoveObjectInRightHand()` (BFERF uses
   them, e.g. `hsr.v3o` for the hose); the clips pose `hand_r` as the holding hand.
-- A script's model path is relative to `Models/Objects/` unless it starts with `mod:`
-  (**likely**: base missions pass `HouseFurniture/…`, BFERF `Equipment/…`, KH full
-  `mod:` paths). OpenEmery draws it over the equipment's own model until
-  `RemoveObjectInRightHand` (sim command `PlaceInRightHand`).
+- A script's model path is usually relative to `Models/Objects/`. Base missions pass
+  `HouseFurniture/…`, BFERF `Equipment/…`, KH full `mod:` paths. OpenEmery also accepts
+  paths starting at `Models/` and keeps explicit device prefixes. A script prop replaces
+  the equipment model until `RemoveObjectInRightHand` (sim command `PlaceInRightHand`).
+  Even without native equipment, a prop selects the equipped idle and gait. A script
+  can override the idle with its own clip and use `SetIdleAnimation` to restore the
+  automatic choice.
 - Which prototype the engine shows for each `EQUIP_*` is **not known**; OpenEmery maps them
   by name (`render::equipment_prototype`). Mods replace the prototypes or models of the
   same path (BFERF's axe is a Halligan tool).
@@ -126,6 +129,21 @@ and draws the equipment prototype at the posed
 The viewer advances clips and cross-fades by the interpolated simulation time used for
 positions. A pause or a stalled playout clock holds the pose. A part reused for a different
 person starts with fresh playback state.
+
+**Medical treatment.** The 911 emergency case and the replacements in AUBMP, FUBMP and
+ROBMP contain `opening`, `open`, `closing` and `closed` morph clips. In those models the
+rest mesh is closed. Their timings differ, so the viewer samples each transition using
+the loaded model's keys. The extra `emcase2` models in those mods have no morph keys.
+
+During `Heal` on a casualty on the ground the simulation sends `TreatmentPhase` in the
+usual action pose. With the emergency case the doctor bends (`putobj`), releases the
+case, straightens (`putobj_b`) and kneels (`kneeldown`) as the case opens. The case
+stays open for `treatinjured1`. When the doctor stays with a stable patient the case
+closes during `standup` and the bend repeats to pick it up. Standing patients use
+`treatinjured2`. These phases run alongside healing and never delay pickup or orders.
+An interruption returns the case to the hand immediately. The placement on the
+doctor's right and the timing of pickup are estimates. A script's custom hand prop
+keeps its own attachment throughout.
 
 **Walking and running.**
 

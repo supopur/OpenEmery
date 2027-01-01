@@ -61,6 +61,20 @@ private:
 
 } // namespace
 
+TEST_CASE("person pose: a script hand prop uses the equipped gait without native equipment") {
+    PersonPoseInput in;
+    in.hand_prop = true;
+    CHECK(clips(in).front() == "idleequipped");
+    in.scripted = "holdobj2";
+    CHECK(clips(in).front() == "holdobj2");
+    in.speed = 75;
+    CHECK(clips(in).front() == "walkequipped");
+    in.running = true;
+    CHECK(clips(in).front() == "runequipped");
+    in.hand_prop = false;
+    CHECK(clips(in).front() == "run");
+}
+
 TEST_CASE("person pose: the clip follows what the person does") {
     PersonPoseInput in;
     CHECK(clips(in).front() == "idle");

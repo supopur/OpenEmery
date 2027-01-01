@@ -2,11 +2,13 @@
 // lifting, carrying, putting down and loading into a vehicle (docs/sim.md, "Casualties").
 #include "oe/sim/simulation.hpp"
 #include "sim_test_maps.hpp"
+#include "oe/sim/treatment.hpp"
 #include "oe/sim/vec.hpp"
 
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 using namespace oe;
@@ -268,6 +270,54 @@ TEST_CASE("persons: a doctor treats an injured person until life is full") {
     CHECK(distance_xy(pos(sim, doc), {0, 0, 0}) < 50);
     // Stable: no more drain.
     CHECK(person(sim, pat).life == full);
+}
+
+TEST_CASE("persons: the doctor sets down and retrieves the emergency case during treatment") {
+    Simulation sim(person_setup());
+    const ObjectId doc = spawn(sim, ObjectKind::Person, "doctor.e4p", {}, PlayerId{1});
+    const ObjectId pat = spawn(sim, ObjectKind::Person, "civil.e4p", {50, 0, 0});
+    sim.execute(cmd::InjurePerson{pat});
+    sim.execute(cmd::SetPersonValue{pat, PersonValue::Life, 930});
+    sim.execute(cmd::SetEquipment{doc, model::kEquipEmergencyCase});
+    sim.execute(cmd::Heal{doc, pat});
+    using P = TreatmentPhase;
+    Snapshot snap;
+    SUBCASE("a scripted prop takes precedence") {
+        sim.execute(cmd::PlaceInRightHand{doc, "custom bag"});
+        run(sim, 2);
+        sim.write_snapshot(snap);
+        REQUIRE(snap.find(doc));
+        CHECK(snap.find(doc)->hand_model != 0);
+        CHECK_FALSE(case_on_ground(static_cast<P>(snap.find(doc)->pose.phase)));
+        CHECK((snap.find(doc)->pose.bits & kPoseActionClip) == 0);
+        CHECK(sim.being_treated(pat));
+    }
+    SUBCASE("the native case follows treatment phases") {
+        constexpr std::array names{"putobj", "putobj_b", "kneeldown", "treatinjured1", "standup", "putobj",
+                                   "putobj_b", "idleequipped"};
+        std::size_t next = 0;
+        for (int tick = 0; tick < 500 && next < names.size(); ++tick) {
+            sim.tick();
+            sim.write_snapshot(snap);
+            const auto* state = snap.find(doc);
+            REQUIRE(state);
+            if (state->pose.phase == next) continue;
+            REQUIRE(state->pose.phase == next + 1);
+            CHECK((state->pose.bits & kPoseActionClip) != 0);
+            CHECK(sim.animation_name(state->animation) == names[next]);
+            CHECK(case_on_ground(static_cast<P>(state->pose.phase)) == (next >= 1 && next <= 5));
+            CHECK(state->equipment == model::kEquipEmergencyCase);
+            ++next;
+        }
+        CHECK(next == names.size());
+        CHECK(person(sim, pat).stable);
+        CHECK(sim.being_treated(pat));
+        sim.execute(cmd::ClearActions{doc});
+        sim.write_snapshot(snap);
+        REQUIRE(snap.find(doc));
+        CHECK((snap.find(doc)->pose.bits & kPoseActionClip) == 0);
+        CHECK(snap.find(doc)->equipment == model::kEquipEmergencyCase);
+    }
 }
 
 TEST_CASE("persons: a medic at a fully treated patient lets go when it is lifted") {

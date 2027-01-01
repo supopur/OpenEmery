@@ -1607,6 +1607,12 @@ everyone within `danger_range` (1500) of an armed gangster. A person that shoots
 walks (a kept action), carries, leads, is carried, led, arrested or injured never runs. **Not yet:** fire
 as danger.
 
+With dynamic squad speed, the approach to boarding, picking up or using equipment,
+treatment, cooling and extinguishing also counts as urgent. The simulation looks
+past moves, turns, waits and animations to the next task. A queued command targeting
+a vehicle counts as a locker or boarding visit, an inference for scripts that implement
+these operations themselves. An ordinary move alone still uses walking speed.
+
 **Not yet:** houses and objects do not break from shots, flash grenade effect, the stone as an
 object (`SetStoneThrowLifeDuration` is stored only), `ShootOutOfGetawayCar`, drive-by animation; combat
 stats and the vest are not read from prototype files other than `OEVest`.

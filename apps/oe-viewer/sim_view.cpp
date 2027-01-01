@@ -1823,13 +1823,13 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
             // A model a script put in the hand wins over the equipment's own.
             const auto& names = latest.animation_names;
             if (b->hand_model && names && b->hand_model < names->size()) {
-                hold(stream, scene, id, (*names)[b->hand_model], *held_hand);
+                hold(renderer, stream, scene, *b, (*names)[b->hand_model], *held_hand, world);
             } else if (b->equipment) {
                 const bool connected = std::ranges::any_of(latest.hoses, [&](const auto& h) {
                     return h.holder == id;
                 });
                 const auto tool = render::equipment_prototype(b->equipment, connected, &loader_->compat());
-                hold(stream, scene, id, tool, *held_hand);
+                hold(renderer, stream, scene, *b, tool, *held_hand, world);
             }
         }
         roofs_.place(scene, roof_snow);

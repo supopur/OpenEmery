@@ -2036,8 +2036,10 @@ std::shared_ptr<const Prototype> MapStream::attachment_prototype(const std::stri
         return loader_->prototype(path);
     }
     std::string full = path;
-    if (!folded.starts_with("mod:")) {
-        full = "mod:Models/Objects/" + path;
+    const auto parsed = vfs::parse(path);
+    if (parsed.device.empty()) {
+        full = vfs::fold_case(parsed.path).starts_with("models/") ? "mod:" + parsed.path
+                                                                  : "mod:Models/Objects/" + parsed.path;
     }
     auto model = loader_->model(full);
     if (!model) {
@@ -2051,6 +2053,10 @@ std::shared_ptr<const Prototype> MapStream::attachment_prototype(const std::stri
 }
 
 void MapStream::give_back_attachment(const std::string& prototype, Scene::Part part, Scene& scene) {
+    if (part.morph_assets && scene.animated_meshes.contains(part.id)) {
+        scene.instances.set_mesh(part.id, part.morph_assets->held(*part.model).mesh);
+        scene.release_pose(*renderer_, part.id);
+    }
     scene.instances.set_transform(part.id, render::translation({0, 0, -1e7f}));
     attachment_pool_[asset_key(prototype)].push_back(part);
 }

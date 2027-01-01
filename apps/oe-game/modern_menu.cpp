@@ -1151,7 +1151,7 @@ void ModernMenu::settings() {
         constexpr const char* kWalk[] = {"Dynamic", "Always run"};
         int walk = p.squad_always_run ? 1 : 0;
         rows.choice("walk", "Walking speed", kWalk, walk,
-                    "Dynamic: your people run only when alerted or hurt. In multiplayer the host chooses for "
+                    "Dynamic makes crews run to board, fetch gear or respond to danger. The host chooses for "
                     "everyone.");
         p.squad_always_run = walk == 1;
         rows.field("player", "Player name", p.player, "Your name", 64);

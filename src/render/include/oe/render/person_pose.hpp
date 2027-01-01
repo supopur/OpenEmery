@@ -46,6 +46,7 @@ struct PersonPoseInput {
     float speed = 0;            // world units per second along the heading
     std::uint32_t equipment = 0; // model::Equipment bits held
     PersonActivity activity = PersonActivity::None;
+    bool hand_prop = false; // a script attached a model without assigning equipment
     bool running = false; // selected by movement, independent of current speed
     bool injured = false, dead = false;
     bool carried = false;  // carried by another person

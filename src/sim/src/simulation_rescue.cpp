@@ -3,6 +3,7 @@
 #include "simulation_placement.hpp"
 #include "movement_rules.hpp"
 #include "oe/sim/hand_reach.hpp"
+#include "oe/sim/treatment.hpp"
 #include "oe/sim/vec.hpp"
 
 #include <algorithm>
@@ -368,6 +369,9 @@ void Simulation::heal_step(Mover& m, Action& a) {
             finish_action(m, false);
         } else {
             a.started = false; // walk up again
+            a.phase = 0;
+            a.path = 0;
+            a.timer = 0;
         }
         return;
     }
@@ -376,6 +380,45 @@ void Simulation::heal_step(Mover& m, Action& a) {
     world_.set_rotation(m.slot, rotation_z(m.heading));
     world_.set_flags(m.slot, world_.flags(m.slot) | kUpright);
     persons_.treat(*t, m.id, keep_alive, tick_);
+
+    // The clips run alongside treatment. Neither putting the case down nor taking
+    // it back should stall healing, pickup, a new order or a mission callback.
+    using Phase = TreatmentPhase;
+    const auto phase = static_cast<Phase>(a.phase);
+    const auto& times = setup_.person_actions;
+    const auto play = [&](Phase next, const char* clip, float length = 0) {
+        a.phase = static_cast<std::uint8_t>(next);
+        a.path = animation_index(clip);
+        ++m.anim_serial;
+        a.timer = length;
+        if (length > 0) {
+            if (const auto it = times.clip_seconds.find(clip); it != times.clip_seconds.end())
+                a.timer = it->second;
+        }
+    };
+    if (!t->injured) {
+        if (phase != Phase::StandingTreatment) play(Phase::StandingTreatment, "treatinjured2");
+    } else if (m.equipment != model::kEquipEmergencyCase || m.hand_model) {
+        // A prop chosen by a script has its own grip and may be unrelated to the case.
+        a.phase = 0;
+        a.path = 0;
+        a.timer = 0;
+    } else if (a.timer <= 0 || (a.timer -= dt_) <= 0.00001f) {
+        switch (phase) {
+        case Phase::StandingTreatment:
+        case Phase::Approach: play(Phase::Lower, "putobj", times.put_toolbag); break;
+        case Phase::Lower: play(Phase::Release, "putobj_b", times.lift_toolbag); break;
+        case Phase::Release: play(Phase::Kneel, "kneeldown", 2.333f); break;
+        case Phase::Kneel: play(Phase::Treat, "treatinjured1"); break;
+        case Phase::Treat:
+            if (a.agent) play(Phase::Stand, "standup", 2.333f);
+            break;
+        case Phase::Stand: play(Phase::Reach, "putobj", times.put_toolbag); break;
+        case Phase::Reach: play(Phase::Lift, "putobj_b", times.lift_toolbag); break;
+        case Phase::Lift: play(Phase::Ready, "idleequipped"); break;
+        case Phase::Ready: break;
+        }
+    }
 }
 
 bool Simulation::has_blocked_person(ObjectId object) const {

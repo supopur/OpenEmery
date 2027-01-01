@@ -53,7 +53,7 @@ std::span<const std::string_view> person_clips(const PersonPoseInput& in, std::s
     };
     const bool move = moving(in.speed) && !signalling(in.activity);
     const bool run = in.running;
-    const bool equipped = in.equipment != model::kEquipNone;
+    const bool equipped = in.hand_prop || in.equipment != model::kEquipNone;
     const bool pistol = has(in.equipment, model::kEquipPistol);
     const bool rifle = has(in.equipment, model::kEquipRifle);
     if (in.swimming && !in.carried) {
