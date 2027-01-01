@@ -1466,6 +1466,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             in.mouse_x = in.mouse_y = -1;
         }
         if (recording && !exit_open && !photo.typing()) recording->keys(in);
+        bool photo_key = in.was_pressed(oe::drivers::Key::F9);
         if (sim_view.running()) {
             // A text field a script made takes the whole keyboard; else the keys scripts bound.
             const bool typing = hud.loaded() && game_hud && !exit_open && hud.text_focused();
@@ -1477,6 +1478,11 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             } else if (!exit_open && !hud.options_open() && !photo.open()) {
                 sim_view.script_keys(in);
             }
+            // F9 is "load game" in the original's key settings, which is not built: photo mode gets it, unless
+            // a script or a text field took it.
+            constexpr auto kPhotoKey = static_cast<std::size_t>(oe::drivers::Key::F9);
+            photo_key = in.pressed[kPhotoKey];
+            in.held[kPhotoKey] = in.pressed[kPhotoKey] = false;
             in.bind_keys(sim_view.bindings());
         }
         if (config.debug_ui && !(exit_open && own_menu && own_menu->typing()) &&
@@ -1506,8 +1512,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             hud.notice("This mod has script errors. Esc shows them.");
         }
         // F9: photo mode. While it is open it alone has the input.
-        if (!exit_open && in.was_pressed(oe::drivers::Key::F9) && load_reported && !benchmark &&
-            !photo.typing()) {
+        if (!exit_open && photo_key && load_reported && !benchmark && !photo.typing()) {
             if (photo.open()) {
                 photo.leave(scene, sim_view);
             } else if (sim_view.running()) {
