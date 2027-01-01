@@ -96,3 +96,40 @@ TEST_CASE("shot: the reprojection finds where a point was") {
     CHECK(found.x / found.w == doctest::Approx(then.x / then.w).epsilon(0.01));
     CHECK(found.y / found.w == doctest::Approx(then.y / then.w).epsilon(0.01));
 }
+
+TEST_CASE("shot: the pictures of a frame keep what is in focus in place and blur the rest") {
+    using namespace oe;
+    using render::operator*;
+    using render::operator+;
+    constexpr std::uint32_t kCount = 32;
+    constexpr float kWidth = 1920, kHeight = 1080;
+    render::Shot shot;
+    shot.lens.blur = true;
+    shot.lens.focal_mm = 50;
+    shot.lens.f_stop = 2;
+    shot.lens.focus = 5 * render::kShotUnitsPerMetre;
+    shot.lens.shutter = 0.02f;
+    shot.camera.distance = shot.lens.focus;
+    render::apply_lens(shot);
+    const auto on_screen = [](const render::Camera& camera, Vec3 p) {
+        const Mat4 m = camera.projection(kWidth / kHeight) * camera.view();
+        const auto row = [&](std::size_t r) { return m.m[r][0] * p.x + m.m[r][1] * p.y + m.m[r][2] * p.z + m.m[r][3]; };
+        return Vec2{row(0) / row(3) * kWidth / 2, row(1) / row(3) * kHeight / 2}; // pixels
+    };
+    const render::Camera& own = shot.camera;
+    const Vec3 sharp = own.pivot + own.right() * 60.0f + own.up() * 30.0f; // off the middle, in focus
+    const Vec3 behind = own.eye() + own.forward() * (shot.lens.focus * 100);
+    float apart = 0;
+    for (std::uint32_t i = 0; i < kCount; ++i) {
+        render::Shot one = shot;
+        render::sample_shot(one, i, kCount, kWidth, kHeight);
+        CHECK(one.lens.shutter == 0);
+        const Vec2 a = on_screen(own, sharp), b = on_screen(one.camera, sharp);
+        CHECK(std::hypot(a.x - b.x, a.y - b.y) < 0.8f); // within the pixel
+        const Vec2 c = on_screen(own, behind), d = on_screen(one.camera, behind);
+        apart = std::max(apart, std::hypot(c.x - d.x, c.y - d.y));
+    }
+    const render::LensFrame lens = render::lens_frame(shot, kWidth / kHeight, 1080, nullptr, 0);
+    const float expected = lens.blur_scale * 0.99f / lens.focus; // the circle's radius that far away
+    CHECK(apart == doctest::Approx(expected).epsilon(0.06));
+}

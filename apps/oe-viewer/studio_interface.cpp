@@ -214,6 +214,10 @@ void StudioInterface::frame(const drivers::InputFrame& input, std::uint32_t widt
         return;
     }
     if (state.shown.valid) {
+        if (state.fade_texture != 0 && state.fade_opacity > 0) {
+            const int alpha = static_cast<int>(std::lround(std::clamp(state.fade_opacity, 0.0f, 1.0f) * 255));
+            kit_.list().quad(picture_, {0, 0, 1, 1}, state.fade_texture, km::rgb(0xffffff, alpha), picture_);
+        }
         draw_titles(kit_.list(), assets_, state.project, state.shown.titles, state.shown.fade, picture_);
     }
 
@@ -602,6 +606,8 @@ void StudioInterface::project_panel(StudioState& state, const StudioScene& scene
     kit_.pop_id();
 }
 
+constexpr const char* kQualityNames[] = {"Draft", "Normal", "Best"};
+
 void StudioInterface::open_export(const StudioState& state) {
     export_open_ = true;
     leave_asked_ = false;
@@ -659,7 +665,11 @@ void StudioInterface::export_dialog(StudioState& state) {
     kit_.segmented("fps", {control, y, right, y + 36}, kFrameRateNames, fps_);
     y += 44;
     row("Sound", export_.sound);
-    row("Draft", export_.draft);
+    label("Quality");
+    int quality = static_cast<int>(export_.quality);
+    if (kit_.segmented("quality", {control, y, right, y + 36}, kQualityNames, quality)) {
+        export_.quality = static_cast<StudioExportSettings::Quality>(quality);
+    }
     const float bottom = box.y1 - 16;
     if (kit_.button("Cancel", {left, bottom - 40, left + 140, bottom})) {
         export_open_ = false;

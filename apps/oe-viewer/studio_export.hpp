@@ -40,7 +40,6 @@ struct StudioExportStep {
     std::size_t clip = 0; // index
     double clip_time = 0;
     double film_time = 0;
-    float world_dt = 0;   // replay seconds since the step before, 0 at a new clip
     bool jump = false;    // a new clip or a jump in it: effects start anew
     float fade = 0;       // 0..1 towards black
 };

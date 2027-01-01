@@ -307,3 +307,13 @@ TEST_CASE("storm sky: darker and greyer with the storm, fog comes closer, calm c
     const float contrast_after = dark.daylight[kDaylightColumns - 1].x / dark.daylight[0].x;
     CHECK(contrast_after < contrast_before);
 }
+
+TEST_CASE("storm: a placed bolt flashes from its side and dies away") {
+    using namespace oe;
+    const render::Strike strike = render::placed_strike({0, 20000, 0}, {0, 0, 100}, 42);
+    CHECK(strike.to_strike.y == doctest::Approx(1));
+    CHECK(render::strike_flash(strike, 0).amount == 0);
+    CHECK(render::strike_flash(strike, 0.01f).amount > 0.8f);
+    CHECK(render::strike_flash(strike, strike.length + 0.01f).amount == 0);
+    CHECK(strike.length < 1); // as long as studio::ClipView::bolts holds one
+}

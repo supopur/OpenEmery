@@ -11,6 +11,7 @@ enum class Icon : std::uint8_t {
     Camera,
     Check,
     Cross,
+    Curve,
     Down,
     Expand,
     Film,

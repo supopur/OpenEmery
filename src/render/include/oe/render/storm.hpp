@@ -101,6 +101,11 @@ class Lightning {
     std::vector<Strike> active_;
 };
 
+// A bolt that somebody placed: strength 1, its pulses from the seed, `start` 0.
+Strike placed_strike(Vec3 position, Vec3 eye, std::uint32_t seed, const LightningSettings& settings = {});
+// The light of one bolt `seconds` after it began.
+Flash strike_flash(const Strike& strike, float seconds, const LightningSettings& settings = {});
+
 // How bright one pulse is `seconds` after it began (0..1): a quick rise, an exponential fall.
 float pulse_shape(float seconds, const LightningSettings& settings) noexcept;
 

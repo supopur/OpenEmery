@@ -1704,6 +1704,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
         }
         // After the camera moved and before the frame is built. A pause stops the clock, so no new bolts.
         storm_update(time_ms / 1000.0, sound);
+        if (studio) storm_view.placed(studio->bolts(), scene.camera.eye(), studio->bolts_heard() ? sound : nullptr);
         if (!paused) {
             time_ms += static_cast<double>(world_dt) * 1000.0;
         }

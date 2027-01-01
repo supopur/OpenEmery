@@ -49,6 +49,7 @@
 #include "oe/render/slush_map.hpp"
 #include "oe/render/target_highlight.hpp"
 #include "oe/server/server.hpp"
+#include "oe/studio/project.hpp"
 
 #include <array>
 #include <cstdint>
@@ -191,6 +192,8 @@ class SimView {
     // The lights of the vehicles and objects as of the last frame(), or null.
     const render::LightFrame* lights() const { return lights_.frame(); }
     // --lights: groups shown switched on on every vehicle (ViewLights).
+    // Studio: units shown otherwise than recorded (hidden, blue lights on or off). Empty: none.
+    void set_unit_looks(const std::vector<studio::UnitLook>& looks) { unit_looks_ = looks; }
     void force_lights(std::uint16_t groups) { lights_.forced_groups = groups; }
     ViewLights& view_lights() { return lights_; }
     // The light sidecars of the selected units as of the last frame(), and the clock their
@@ -429,6 +432,8 @@ class SimView {
     void update_object(sim::ObjectId id);
     // Hides what the game hid or removed of the map's standing objects, and shows again.
     void apply_hidden(MapStream& stream, Scene& scene);
+    const studio::UnitLook* look_of(sim::ObjectId id) const;
+    std::vector<studio::UnitLook> unit_looks_; // a few
     void toggle_lights(const drivers::InputFrame& input, const sim::Snapshot& snapshot);
     void request_pointer(sim::ObjectId target, Vec3 position, double now, const Vec3* floor = nullptr,
                          const std::vector<sim::ObjectId>& behind = {}, std::int32_t door = 0,

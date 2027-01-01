@@ -510,6 +510,15 @@ void SimView::log_net_stats() {
                  static_cast<unsigned long long>(t.resets));
 }
 
+const studio::UnitLook* SimView::look_of(sim::ObjectId id) const {
+    for (const studio::UnitLook& look : unit_looks_) {
+        if (look.unit == id.value) {
+            return &look;
+        }
+    }
+    return nullptr;
+}
+
 void SimView::apply_hidden(MapStream& stream, Scene& scene) {
     const auto& placed = stream.placed_objects();
     const auto draw = [&](const MapStream::PlacedObject& o) {
@@ -1381,6 +1390,15 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
             switches.beacon_controls = it->beacons;
             switches.sync = it->sync;
         }
+        if (const studio::UnitLook* look = look_of(id); look && look->blue != studio::UnitBlue::Recorded) {
+            constexpr auto kBlue = static_cast<std::uint16_t>(1u << static_cast<unsigned>(model::LightGroup::Blue));
+            if (look->blue == studio::UnitBlue::On) {
+                switches.groups |= kBlue;
+            } else {
+                switches.groups = static_cast<std::uint16_t>(switches.groups & ~kBlue);
+                switches.on_groups = {}; // a light sidecar's stages are emergency lights too
+            }
+        }
         std::vector<std::string> enabled_atts, disabled_atts;
         const auto cit = std::lower_bound(
             latest.child_states.begin(), latest.child_states.end(), id,
@@ -1458,7 +1476,9 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         const sim::ObjectState* b = latest.find(id);
         // A casualty on a paramedic team's stretcher is not drawn: the team's <name>injured model
         // has a patient of its own on the stretcher (docs/legacy/animations.md "Paramedic team").
-        if (!b || (b->flags & (sim::kHidden | sim::kInVehicle)) || (b->pose.bits & sim::kPoseStretcher)) {
+        const studio::UnitLook* look = look_of(id);
+        if (!b || (look && look->hidden) || (b->flags & (sim::kHidden | sim::kInVehicle)) ||
+            (b->pose.bits & sim::kPoseStretcher)) {
             for (const auto& part : placed[i].parts) {
                 scene.instances.set_transform(part.id, kHidden);
             }

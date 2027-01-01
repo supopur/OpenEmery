@@ -87,6 +87,15 @@ struct Bolt {
     bool operator==(const Bolt&) const = default;
 };
 
+// How a clip shows a unit, whatever the recording says. Picture only.
+enum class UnitBlue : std::uint8_t { Recorded, On, Off };
+struct UnitLook {
+    std::uint32_t unit = 0;
+    bool hidden = false;
+    UnitBlue blue = UnitBlue::Recorded; // its blue lights
+    bool operator==(const UnitLook&) const = default;
+};
+
 struct Clip {
     std::uint32_t id = 0;
     std::string name;
@@ -98,7 +107,8 @@ struct Clip {
     std::vector<CameraCut> cuts;    // by time
     std::vector<Track> tracks;      // world, look and light values
     std::vector<LightData> lights;
-    std::vector<Bolt> bolts;
+    std::vector<Bolt> bolts;       // lightning, by time
+    std::vector<UnitLook> units;   // one each
     Transition transition; // to the next clip; the last clip can only fade out
     bool operator==(const Clip&) const = default;
 };
@@ -176,6 +186,8 @@ bool remove_camera(Project& project, std::uint32_t clip, std::uint32_t camera); 
 bool set_cut(Project& project, std::uint32_t clip, double time, std::uint32_t camera);
 bool remove_cut(Project& project, std::uint32_t clip, double time);
 std::uint32_t add_light(Project& project, std::uint32_t clip, LightData light);
+// The bolt gets a seed of its own, which also names it. Returns it; 0: no such clip.
+std::uint32_t add_bolt(Project& project, std::uint32_t clip, Bolt bolt);
 std::uint32_t add_title(Project& project, Title title);
 std::uint32_t add_sound(Project& project, Sound sound);
 

@@ -85,6 +85,10 @@ for the cinematic camera.
 `W` `A` `S` `D`, `Q` and `E`; the wheel or a pinch goes closer. Set a keyframe, move the playhead, move the camera
 again. A value's stopwatch makes it change over time as well. Videos go into the `videos` folder.
 
+**Units** in a clip's Effect Controls hides a unit or holds its blue lights on or off. **Best** quality in the export
+window makes real depth of field and motion blur from many pictures a frame: about 9 minutes for 30 seconds of 1080p
+on a Mac. Film grain is lost in it.
+
 | Key | |
 |---|---|
 | `Space`, `J` `K` `L` | Play and pause; back a second, pause, play (again: faster) |
@@ -92,6 +96,8 @@ again. A value's stopwatch makes it change over time as well. Videos go into the
 | `↑` `↓` | Previous, next cut or keyframe |
 | `V`, `C` | Selection, razor |
 | `F` | Camera keyframe |
+| `G` | Curves: drag keyframes and the handles of the picked one (`Alt`: one side alone); a double click adds a keyframe |
+| `B` | Lightning at the playhead |
 | `1` to `9` | Switch to this camera from here on |
 | `Q`, `W` (timeline clicked last) | Trim the clip up to, or from, the playhead |
 | `Ctrl`/`Cmd` + `K` | Cut at the playhead |

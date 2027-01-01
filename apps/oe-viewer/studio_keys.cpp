@@ -215,10 +215,34 @@ void set_view_animated(StudioState& state, std::size_t index, std::uint32_t id, 
     }
 }
 
+const studio::ClipView& clip_on_screen(const StudioState& state) {
+    const studio::FilmFrame& shown = state.shown;
+    return shown.next && (state.blended || shown.mix > 0.5f) ? *shown.next : shown.view;
+}
+
+bool add_lightning(StudioState& state) {
+    if (!state.shown.valid) return false;
+    const studio::ClipView& view = clip_on_screen(state);
+    if (view.clip >= state.project.clips.size()) return false;
+    const studio::Clip& clip = state.project.clips[view.clip];
+    const std::uint32_t id = clip.id;
+    // To the right and a little behind: what the camera sees is lit from the side.
+    constexpr float kAway = 600 * render::kShotUnitsPerMetre;
+    const float heading = state.free_camera.yaw() + 2.0f;
+    const Vec3 eye = state.free_camera.eye();
+    studio::Bolt bolt;
+    bolt.time = std::clamp(state.time - studio::clip_start(state.project, view.clip), 0.0,
+                           studio::clip_duration(clip));
+    bolt.position = {eye.x + std::sin(heading) * kAway, eye.y + std::cos(heading) * kAway, 0};
+    std::uint32_t seed = 0;
+    state.edit("Lightning", "", [&](studio::Project& p) { seed = studio::add_bolt(p, id, bolt); });
+    state.pick = {StudioPick::Kind::Bolt, id, 0, seed, {}, bolt.time};
+    return seed != 0;
+}
+
 bool camera_on_screen(const StudioState& state, std::size_t& clip, std::uint32_t& camera, double& time) {
     if (!state.shown.valid) return false;
-    const studio::ClipView& view =
-        state.shown.next && state.shown.mix > 0.5f ? *state.shown.next : state.shown.view;
+    const studio::ClipView& view = clip_on_screen(state);
     if (view.clip >= state.project.clips.size()) return false;
     clip = view.clip;
     camera = view.camera;

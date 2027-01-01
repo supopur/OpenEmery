@@ -40,6 +40,7 @@ struct ClipView {
     render::Shot shot;
     render::SceneOverrides overrides;
     std::vector<Bolt> bolts; // struck within the last second; `time` is then their age
+    std::vector<UnitLook> units;
 };
 
 struct TitleState {

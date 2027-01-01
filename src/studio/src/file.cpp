@@ -22,6 +22,7 @@ constexpr double kMaxNumber = 1e9;
 constexpr std::array<std::string_view, 6> kEases{"hold", "linear", "in", "out", "smooth", "bezier"};
 constexpr std::array<std::string_view, kCameraKinds> kKinds{"path",    "follow", "orbit",    "look_at",
                                                             "mounted", "helmet", "cinematic"};
+constexpr std::array<std::string_view, 3> kBlues{"recorded", "on", "off"};
 constexpr std::array<std::string_view, 3> kTransitions{"cut", "fade_black", "crossfade"};
 
 // --- Writing ------------------------------------------------------------------------------------
@@ -125,6 +126,13 @@ Table write_clip(const Clip& c) {
         out.set("t", num(b.time));
         out.set("position", vec(b.position));
         out.set("seed", id_value(b.seed));
+        return out;
+    });
+    list(t, "unit", c.units, [](const UnitLook& u) {
+        Table out;
+        out.set("id", id_value(u.unit));
+        out.set("hidden", u.hidden);
+        out.set("blue", std::string(kBlues[static_cast<std::size_t>(u.blue)]));
         return out;
     });
     return t;
@@ -293,7 +301,7 @@ struct Reader {
     Clip clip(const Table& t) {
         known(t,
               {"id", "name", "replay", "in", "out", "tail", "transition", "transition_seconds", "speed", "camera",
-               "cut", "track", "light", "bolt"},
+               "cut", "track", "light", "bolt", "unit"},
               "clip");
         Clip c;
         c.id = whole(t, "id", 0);
@@ -334,6 +342,11 @@ struct Reader {
         list(t, "bolt", kMaxItems, [this, &c](const Table& x) {
             known(x, {"t", "position", "seed"}, "bolt");
             c.bolts.push_back({number(x, "t", 0), vector(x, "position", {}), whole(x, "seed", 0)});
+        });
+        list(t, "unit", kMaxItems, [this, &c](const Table& x) {
+            known(x, {"id", "hidden", "blue"}, "unit");
+            c.units.push_back({whole(x, "id", 0), flag(x, "hidden", false),
+                               static_cast<UnitBlue>(choice(x, "blue", kBlues, 0))});
         });
         return c;
     }

@@ -2,6 +2,7 @@
 #include "oe/studio/evaluate.hpp"
 #include "oe/studio/file.hpp"
 #include "oe/studio/history.hpp"
+#include "oe/studio/picture_sum.hpp"
 
 #include <doctest/doctest.h>
 
@@ -150,4 +151,45 @@ TEST_CASE("studio: the cinematic camera stays above the ground with the vehicle 
             index = camera.cut().index;
         }
     }
+}
+
+TEST_CASE("studio: lightning and unit looks are saved, split and shown") {
+    Project p = two_clips();
+    const std::uint32_t id = p.clips[0].id;
+    const std::uint32_t late = add_bolt(p, id, {3, {1, 2, 0}, 0});
+    const std::uint32_t early = add_bolt(p, id, {1, {4, 5, 0}, 0});
+    REQUIRE(late != 0);
+    CHECK(late != early);
+    CHECK(p.clips[0].bolts.front().seed == early);
+    p.clips[0].units = {{7, true, UnitBlue::Recorded}, {9, false, UnitBlue::Off}};
+
+    const auto read = read_project(write_project(p));
+    REQUIRE(read);
+    CHECK(read->warnings.empty());
+    CHECK(read->project == p);
+
+    ClipView view;
+    evaluate_clip(p, 0, 1.25, 1.25, Road{}, view);
+    REQUIRE(view.bolts.size() == 1);
+    CHECK(view.bolts[0].seed == early);
+    CHECK(view.bolts[0].time == doctest::Approx(0.25));
+    CHECK(view.units == p.clips[0].units);
+
+    REQUIRE(split_clip(p, id, 2) != 0);
+    CHECK(p.clips[0].bolts.size() == 1);
+    REQUIRE(p.clips[1].bolts.size() == 1);
+    CHECK(p.clips[1].bolts[0].time == doctest::Approx(1));
+    CHECK(p.clips[1].units == p.clips[0].units);
+}
+
+TEST_CASE("studio: many pictures of a frame are averaged in linear light") {
+    PictureSum sum;
+    const model::Image black{1, 1, {0, 0, 0, 255}}, white{1, 1, {255, 255, 255, 255}}, grey{1, 1, {90, 120, 30, 255}};
+    CHECK(sum.add(black));
+    CHECK(sum.add(white));
+    CHECK_FALSE(sum.add({2, 1, std::vector<std::uint8_t>(8)}));
+    CHECK(sum.take().rgba == std::vector<std::uint8_t>{188, 188, 188, 255}); // half the light
+    for (int i = 0; i < 32; ++i) CHECK(sum.add(grey));
+    CHECK(sum.take() == grey);
+    CHECK(sum.count() == 0);
 }

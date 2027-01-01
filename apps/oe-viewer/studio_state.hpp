@@ -20,11 +20,11 @@ namespace oe::viewer {
 
 // What is picked. Ids of studio::Project; 0 or empty: nothing. Things may vanish (undo): check them.
 struct StudioPick {
-    enum class Kind : std::uint8_t { None, Clip, Camera, Key, Cut, Light, Title, Sound };
+    enum class Kind : std::uint8_t { None, Clip, Camera, Key, Cut, Light, Title, Sound, Bolt };
     Kind kind = Kind::None;
     std::uint32_t clip = 0;
     std::uint32_t camera = 0; // of the clip; also of a camera's key
-    std::uint32_t item = 0;   // light, title or sound
+    std::uint32_t item = 0;   // light, title or sound; a bolt's seed
     std::string track;        // of a key: value id
     double time = 0;          // of a key (empty track: all of the camera's, or the clip's, there) or cut, clip seconds (a sound's: from its start)
     bool operator==(const StudioPick&) const = default;
@@ -34,7 +34,9 @@ struct StudioExportSettings {
     enum class Format : std::uint8_t { Mp4, Pictures };
     Format format = Format::Mp4;
     std::uint32_t width = 1920, height = 1080, fps = 30; // even sizes
-    bool draft = false; // half the size
+    // Draft: half the size. Best: every picture is the mean of many, over the shutter's time and the lens.
+    enum class Quality : std::uint8_t { Draft, Normal, Best };
+    Quality quality = Quality::Normal;
     bool sound = true;
 };
 
@@ -89,6 +91,11 @@ struct StudioState {
 
     // Of this frame, for the interface: what the film shows at `time`.
     studio::FilmFrame shown;
+    // During a crossfade whose outgoing pictures are ready the incoming clip is on screen from the start,
+    // under the outgoing picture of the moment.
+    bool blended = false;
+    std::uint32_t fade_texture = 0; // drawn over the picture, this opaque
+    float fade_opacity = 0;
 
     // The files the pickers offer: replays of this map (file, name).
     struct File {

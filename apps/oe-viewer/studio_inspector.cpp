@@ -236,6 +236,11 @@ const Spec* spec_for(std::string_view id) {
     return in(kOrbit);
 }
 
+constexpr const char* kBlueNames[] = {"Recorded", "On", "Off"};
+
+// What the click that answers "Pick" is for.
+enum class PickFor : std::uint8_t { Unit, Focus, Look };
+
 struct Edit {
     std::string label, merge;
     std::function<void(studio::Project&)> change;
@@ -257,7 +262,7 @@ struct Pane {
     StudioState& state;
     const StudioScene& scene;
     std::vector<Edit>& edits;
-    bool& pick_focus;
+    PickFor& pick_for;
     Hot& hot;
     float x0, x1, y;
 
@@ -641,12 +646,14 @@ struct Pane {
         double time = 0;
         bool on = false;
     } view_clicked;
-    bool add_view_key = false;
+    bool add_view_key = false, add_bolt = false;
     bool key_pane(const StudioPick& pick);
     bool cut_pane(const StudioPick& pick);
     void light_pane(std::size_t index, const studio::LightData& light);
     void title_pane(const studio::Title& title);
     void sound_pane(const studio::Sound& sound);
+    void unit_rows(std::size_t index);
+    bool bolt_pane(const StudioPick& pick);
     void body(const StudioPick& pick);
 };
 
@@ -750,6 +757,9 @@ void Pane::world_rows(std::size_t index) {
                                                                    : 0.0f;
             value(spec, ref, time, now.value_or(neutral), now.has_value());
         }
+        if (button("Lightning")) {
+            add_bolt = true;
+        }
     }
     if (section("Colour", false)) {
         const std::optional<model::LookValues> picture =
@@ -812,6 +822,7 @@ void Pane::effects(std::size_t index, std::uint32_t wanted) {
         lens_rows(index, *camera);
     }
     world_rows(index);
+    unit_rows(index);
     if (section("Clip", false)) clip_rows(index);
     if (section("Sequence", false)) sequence();
 }
@@ -954,13 +965,14 @@ void Pane::unit_row(const char* title, std::uint32_t clip, const studio::CameraR
     kit.push_id(title);
     const UiRect r = line(34);
     label(r, title);
-    const bool picking = state.ask.pick_unit && pick_focus == focus;
+    const PickFor wanted = focus ? PickFor::Focus : PickFor::Unit;
+    const bool picking = state.ask.pick_unit && pick_for == wanted;
     const UiRect box = value_part(r);
     if (kit.button(picking ? std::string("Click a unit") : unit == 0 ? std::string("Pick") : unit_text(unit),
                    {box.x0, box.y0, r.x1 - 28, box.y1}, picking ? km::Look::Main : km::Look::Plain)) {
         state.ask.pick_unit = !picking;
         state.playing = false;
-        pick_focus = focus;
+        pick_for = wanted;
         state.pick = {};
         state.pick.kind = StudioPick::Kind::Camera;
         state.pick.clip = clip;
@@ -975,6 +987,116 @@ void Pane::unit_row(const char* title, std::uint32_t clip, const studio::CameraR
         });
     }
     kit.pop_id();
+}
+
+// Units shown otherwise than recorded, for the whole clip.
+void Pane::unit_rows(std::size_t index) {
+    if (!section("Units", false)) {
+        return;
+    }
+    const studio::Clip& clip = state.project.clips[index];
+    const std::uint32_t id = clip.id;
+    for (std::size_t i = 0; i < clip.units.size(); ++i) {
+        const studio::UnitLook& look = clip.units[i];
+        const std::uint32_t unit = look.unit;
+        const auto change = [this, id, unit](const char* what, std::function<void(studio::UnitLook&)> with) {
+            edit(what, {}, [id, unit, with = std::move(with)](studio::Project& p) {
+                if (studio::Clip* c = studio::find_clip(p, id)) {
+                    for (studio::UnitLook& l : c->units) {
+                        if (l.unit == unit) with(l);
+                    }
+                }
+            });
+        };
+        kit.push_id(i + 3000);
+        UiRect r = line(32);
+        kit.text({r.x0, r.y0, r.x1 - 30, r.y1}, unit_text(unit), {.size = 17, .face = km::Face::Strong});
+        if (kit.icon_button("Remove", {r.x1 - 24, r.y0 + 3, r.x1 - 2, r.y1 - 3}, km::Icon::Cross)) {
+            edit("Remove unit", {}, [id, unit](studio::Project& p) {
+                if (studio::Clip* c = studio::find_clip(p, id)) {
+                    std::erase_if(c->units, [unit](const studio::UnitLook& l) { return l.unit == unit; });
+                }
+            });
+        }
+        r = line(32);
+        label(r, "Hide");
+        bool hidden = look.hidden;
+        if (kit.toggle("hide", {r.x1 - 54, r.y0 + 3, r.x1, r.y1 - 3}, hidden)) {
+            change("Hide unit", [hidden](studio::UnitLook& l) { l.hidden = hidden; });
+        }
+        r = line(40);
+        label(r, "Blue lights");
+        int blue = static_cast<int>(look.blue);
+        if (kit.segmented("blue", {r.x0 + 124, r.y0, r.x1, r.y1}, kBlueNames, blue)) {
+            change("Blue lights", [blue](studio::UnitLook& l) { l.blue = static_cast<studio::UnitBlue>(blue); });
+        }
+        kit.pop_id();
+    }
+    const bool picking = state.ask.pick_unit && pick_for == PickFor::Look;
+    if (button(picking ? "Click a unit" : "Pick unit", picking)) {
+        state.ask.pick_unit = !picking;
+        state.playing = false;
+        pick_for = PickFor::Look;
+        state.pick = {};
+        state.pick.kind = StudioPick::Kind::Clip;
+        state.pick.clip = id;
+    }
+}
+
+bool Pane::bolt_pane(const StudioPick& pick) {
+    const std::size_t index = clip_index(state.project, pick.clip);
+    if (index >= state.project.clips.size()) {
+        return false;
+    }
+    const studio::Clip& clip = state.project.clips[index];
+    const studio::Bolt* bolt = nullptr;
+    for (const studio::Bolt& b : clip.bolts) {
+        if (b.seed == pick.item) bolt = &b;
+    }
+    if (!bolt) {
+        return false;
+    }
+    const std::uint32_t id = clip.id, seed = bolt->seed;
+    const std::string merge = "bolt/" + std::to_string(seed);
+    const auto change = [this, id, seed, merge](std::function<void(studio::Bolt&)> with) {
+        edit("Lightning", merge, [id, seed, with = std::move(with)](studio::Project& p) {
+            if (studio::Clip* c = studio::find_clip(p, id)) {
+                for (studio::Bolt& b : c->bolts) {
+                    if (b.seed == seed) with(b);
+                }
+                std::stable_sort(c->bolts.begin(), c->bolts.end(),
+                                 [](const studio::Bolt& a, const studio::Bolt& b) { return a.time < b.time; });
+            }
+        });
+    };
+    heading("Lightning");
+    float at = static_cast<float>(bolt->time);
+    if (plain("Time", at, 0, std::max(static_cast<float>(studio::clip_duration(clip)), at), "%.2f s",
+              1.0f / static_cast<float>(std::max(state.project.fps, 1u)))) {
+        change([at](studio::Bolt& b) { b.time = static_cast<double>(at); });
+    }
+    const Vec3 eye = view_camera().eye();
+    const float dx = bolt->position.x - eye.x, dy = bolt->position.y - eye.y;
+    float metres = std::max(std::hypot(dx, dy) / kUnit, 1.0f);
+    float heading_of = std::atan2(dx, dy) / kRadians;
+    if (heading_of < 0) heading_of += 360;
+    bool moved = plain("Distance", metres, 100, 4000, "%.0f m", 0, true);
+    moved |= plain("Direction", heading_of, 0, 360, "%.0f\xc2\xb0", 1);
+    if (moved) {
+        const Vec3 to{eye.x + std::sin(heading_of * kRadians) * metres * kUnit,
+                      eye.y + std::cos(heading_of * kRadians) * metres * kUnit, bolt->position.z};
+        change([to](studio::Bolt& b) { b.position = to; });
+    }
+    y += 8;
+    if (button("Remove")) {
+        edit("Remove lightning", {}, [id, seed](studio::Project& p) {
+            if (studio::Clip* c = studio::find_clip(p, id)) {
+                std::erase_if(c->bolts, [seed](const studio::Bolt& b) { return b.seed == seed; });
+            }
+        });
+        state.pick = {};
+    }
+    return true;
 }
 
 void Pane::lens_rows(std::size_t index, const studio::CameraRig& camera) {
@@ -1463,6 +1585,11 @@ void Pane::body(const StudioPick& pick) {
             }
         }
         break;
+    case Kind::Bolt:
+        if (bolt_pane(pick)) {
+            return;
+        }
+        break;
     case Kind::Sound:
         if (const studio::Sound* sound = find_sound(project, pick.item)) {
             return sound_pane(*sound);
@@ -1480,7 +1607,7 @@ void Pane::body(const StudioPick& pick) {
 struct StudioInspector::Data {
     std::vector<Edit> edits;
     Hot hot;
-    bool pick_focus = false; // the picked unit is the focus', not the camera's
+    PickFor pick_for = PickFor::Unit;
     float press_x = -1, press_y = -1;
 };
 
@@ -1497,8 +1624,8 @@ void StudioInspector::draw(km::Kit& kit, StudioState& state, const UiRect& area,
             data.press_x = in.mouse_x;
             data.press_y = in.mouse_y;
         }
-        const bool camera_picked = state.pick.camera != 0;
-        if (!camera_picked) {
+        const bool for_look = data.pick_for == PickFor::Look;
+        if (for_look ? state.pick.clip == 0 : state.pick.camera == 0) {
             state.ask.pick_unit = false;
         } else if (in.left_released && data.press_x >= 0) {
             const bool still =
@@ -1510,9 +1637,16 @@ void StudioInspector::draw(km::Kit& kit, StudioState& state, const UiRect& area,
                                                                    : std::nullopt;
             if (unit) {
                 const std::uint32_t clip = state.pick.clip, camera = state.pick.camera, picked = *unit;
-                const bool focus = data.pick_focus;
-                state.edit("Pick unit", {}, [clip, camera, picked, focus](studio::Project& p) {
+                const bool focus = data.pick_for == PickFor::Focus;
+                state.edit("Pick unit", {}, [clip, camera, picked, focus, for_look](studio::Project& p) {
                     studio::Clip* c = studio::find_clip(p, clip);
+                    if (for_look) {
+                        if (c && std::none_of(c->units.begin(), c->units.end(),
+                                              [picked](const studio::UnitLook& l) { return l.unit == picked; })) {
+                            c->units.push_back({picked, false, studio::UnitBlue::Recorded});
+                        }
+                        return;
+                    }
                     if (studio::CameraRig* rig = c ? studio::find_camera(*c, camera) : nullptr) {
                         (focus ? rig->focus_unit : rig->unit) = picked;
                     }
@@ -1537,7 +1671,7 @@ void StudioInspector::draw(km::Kit& kit, StudioState& state, const UiRect& area,
     const float offset = kit.begin_scroll(id, view);
     kit.push_id(id);
     data.edits.clear();
-    Pane pane{kit,          state,          scene,     data.edits, data.pick_focus, data.hot,
+    Pane pane{kit,          state,          scene,     data.edits, data.pick_for, data.hot,
               view.x0,      view.x1 - 16,   view.y0 + offset, {}, false};
     pane.body(pick);
     kit.pop_id();
@@ -1554,6 +1688,27 @@ void StudioInspector::draw(km::Kit& kit, StudioState& state, const UiRect& area,
     if (pane.add_view_key) {
         write_view(state, true);
     }
+    if (pane.add_bolt) {
+        add_lightning(state);
+    }
+}
+
+std::pair<float, float> value_range(std::string_view id) {
+    if (const Spec* spec = spec_for(id)) {
+        return {spec->lo * spec->unit, spec->hi * spec->unit};
+    }
+    if (id.starts_with("look.")) {
+        if (const auto param = model::find_look_param(id.substr(5))) {
+            const model::LookParamInfo& info = model::kLookParamInfo[static_cast<std::size_t>(*param)];
+            return {info.minimum, info.maximum};
+        }
+    }
+    return {-1e6f, 1e6f};
+}
+
+std::string value_text(std::string_view id, float stored) {
+    const Spec* spec = spec_for(id);
+    return spec ? shown_text(*spec, stored / spec->unit) : number(stored, "%.2f");
 }
 
 } // namespace oe::viewer
