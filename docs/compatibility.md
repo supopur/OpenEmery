@@ -175,6 +175,11 @@ and still fails on missing positions.
 
 ### Winterberg Kahdeksas 8.6
 
+See the [free-play callouts and player guide](winterberg.md) for dispatch,
+patient care and what closes each event. The [legacy API and equipment
+audit](winterberg-api.md) traces the two schedulers, map requirements,
+vehicle stock and calls where OE can disagree with the scripts.
+
 The in-game installer places this mod in the per-user `mods/Kahdeksas`
 folder. All 27 maps round-trip byte-for-byte (see [virtual object
 tails](formats/e4m.md#virtual-object-tail)). All 90 command files load.
@@ -192,9 +197,9 @@ and the parking warnings with `--log-stubs`.
 Police crews queue a vehicle-targeted `MoveTo` before `EnterCar`. An outdoor
 pedestrian returns `MOVE_ABORT` for that move, leaving the boarding action to
 choose a door. Walking to the last click instead sends the startup crew to
-the origin and dispatched officers to the incident on foot. Set `OE_GAME_DIR`
-and `OE_WINTERBERG_DIR` (absolute mod directory) to run the script test
-`Winterberg: police board before patrol and dispatch`.
+the origin and dispatched officers to the incident on foot. The former
+police boarding check is in `tests/script/test_winterberg_game_data.cpp`
+at `e650e2ce^`. It was removed in `e650e2ce`.
 
 The script uses [writable literal buffers](legacy/engine.md#script-dialect-what-cint-accepts-and-mods-rely-on)
 for both lookup keys and results. Losing one character from the nine-byte
