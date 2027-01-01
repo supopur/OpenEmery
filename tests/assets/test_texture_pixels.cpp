@@ -51,20 +51,56 @@ std::shared_ptr<const model::Texture> wait_for(assets::TexturePixels& pixels) {
     return nullptr;
 }
 
+void write_prototype(const fs::path& path, const char* xml) {
+    Bytes data{0xff, 0xfe};
+    const auto body = text::utf8_to_utf16le(xml);
+    data.insert(data.end(), body.begin(), body.end());
+    write(path, data);
+}
+
+TEST_CASE("vehicle equipment keeps nested hose switches independent of its root attachment") {
+    Folder temp;
+    const std::string mesh = "SRF, hose, 0, 0, 0, 0, 517, 0\n"
+                             "D, 0, 0, 0, 0, 0, 256, 0, 0\n"
+                             "D, 100, 0, 0, 0, 0, 256, 1024, 0\n"
+                             "D, 0, 100, 0, 0, 0, 256, 0, 1024\n"
+                             "P, 3, 1, 2, 3, 0, 0, 0, 0, 1\n";
+    write(temp.path / "hose.v3o", Bytes(mesh.begin(), mesh.end()));
+    write_prototype(temp.path / "hose.e4p", R"(<Prototype ModelName="mod:hose.v3o"/>)");
+    write_prototype(temp.path / "kit.e4p", R"(<Prototype><Children>
+        <Child ID="10" Filename="mod:hose.e4p" Instantiate="0"/>
+        <Child ID="11" Name="hose" Filename="mod:hose.e4p" Instantiate="0"/>
+        <Child ID="12" Name="reel" Filename="mod:hose.e4p" Instantiate="1" BurnStatus="0"/>
+    </Children></Prototype>)");
+    write_prototype(temp.path / "engine.e4p", R"(<Prototype><Children>
+        <Child ID="5" Name="kit" Filename="mod:kit.e4p" Instantiate="1"/>
+    </Children></Prototype>)");
+    vfs::Vfs files;
+    auto mount = vfs::DirectoryMount::open(temp.path);
+    REQUIRE(mount);
+    files.add_mount("base", std::move(*mount));
+    assets::AssetLoader loader(files, 1);
+    const auto engine = loader.prototype("mod:engine.e4p");
+    REQUIRE(engine);
+    REQUIRE(engine->parts.size() == 3);
+    CHECK(engine->parts[0].burn_states == 0);
+    const auto& hose = engine->parts[1];
+    REQUIRE(hose.mounts.size() == 1);
+    CHECK(hose.mounts.front().name == "kit/hose");
+    CHECK_FALSE(hose.initially_visible());
+    CHECK(hose.burn_states == 7);
+    CHECK(engine->parts[2].initially_visible());
+    CHECK(engine->parts[2].burn_states == 7);
+}
+
 TEST_CASE("particle prototypes respect every attachment switch and the fire signal") {
     Folder temp;
-    const auto prototype = [&](const char* name, const char* xml) {
-        Bytes data{0xff, 0xfe};
-        const auto body = text::utf8_to_utf16le(xml);
-        data.insert(data.end(), body.begin(), body.end());
-        write(temp.path / name, data);
-    };
-    prototype("effect.e4p", R"(<Prototype isparticle="1" ModelName="plume"/>)");
-    prototype("stack.e4p", R"(<Prototype><Children>
+    write_prototype(temp.path / "effect.e4p", R"(<Prototype isparticle="1" ModelName="plume"/>)");
+    write_prototype(temp.path / "stack.e4p", R"(<Prototype><Children>
         <Child ID="12" Name="flare" Filename="mod:effect.e4p" Instantiate="0"/>
         <Child ID="13" Name="steam" Filename="mod:effect.e4p" Instantiate="1"/>
     </Children></Prototype>)");
-    prototype("house.e4p", R"(<Prototype><Children>
+    write_prototype(temp.path / "house.e4p", R"(<Prototype><Children>
         <Child ID="5" Name="stack" Filename="mod:stack.e4p" Instantiate="1"/>
         <Child ID="6" Name="FireSignal" Filename="mod:effect.e4p" Instantiate="0"/>
     </Children></Prototype>)");

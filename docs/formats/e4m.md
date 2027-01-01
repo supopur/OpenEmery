@@ -248,6 +248,14 @@ them later with `SetChildEnabled`, which the viewer follows (`Snapshot::child_st
 are matched without case (BFERF's `hide_childs` switches `baby` off for the child `Baby`; whether
 the original ignores case is **unknown**).
 
+The vehicle exception applies only to the root list. For instance, nine AUBMP
+vehicle prototypes including `1_HLF_1` attach the Weber rescue set as `TH`.
+The set itself marks both hose connectors (`h0`, `h1`) and tools (`SC`, `SP`)
+`Instantiate 0`. OpenEmery keeps these nested switches independent of `TH`.
+A script can show a named part such as `TH/h0` while its parent is visible.
+An unnamed, disabled entry below the root has no map or script switch. Its
+meshes, lamps and particles stay hidden in every burn state.
+
 ### Sequential Sections After Placed Objects (`32/32` files)
 
 Unless noted, each counted list begins with `u32 count`, and each actor entry begins with `actor_hdr`: `u32 aver` (`0x102`/`0x103`), `u32 atype`, `u32 aid`, `lstr16 name` (**confirmed** — note no duplicate `atype` word here, unlike `n_objs`).

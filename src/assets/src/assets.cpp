@@ -1812,6 +1812,10 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
             const bool loaded = collect_parts(file, placement, depth + 1, out, mounts, id, instantiated,
                                               next_attachment, next_scope, visiting, merged_setup,
                                               vfs::fold_case(list.name) == "wheels", path_prefix);
+            // A nested part must pass every attachment mask on its way to the root.
+            // Earlier versions of our editor wrote BurnStatus 0 for new parts.
+            auto mask = static_cast<std::uint8_t>(c.get_int("BurnStatus").value_or(7) & 7);
+            if (mask == 0) mask = 7;
             if (loaded && depth > 0 && vfs::fold_case(list.name) == "children") {
                 const bool enabled = c.get_int("Instantiate").value_or(1) != 0;
                 if (!c.get_string("Name").value_or("").empty()) {
@@ -1820,15 +1824,10 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
                                       out.parts.size(), first_particles, out.particles.size()});
                 } else if (!enabled) {
                     // Neither a map placement nor a script can enable an unnamed nested child.
-                    // Preserve the ranges of pending mounts until their IDs have been assigned.
-                    for (auto k = first_particles; k < out.particles.size(); ++k)
-                        out.particles[k].burn_states = 0;
+                    // Hide the entire branch in every state, preserving pending mount ranges.
+                    mask = 0;
                 }
             }
-            // A nested part must pass every attachment mask on its way to the root.
-            // No state at all would never show: earlier versions of our editor wrote 0 for new parts.
-            auto mask = static_cast<std::uint8_t>(c.get_int("BurnStatus").value_or(7) & 7);
-            if (mask == 0) mask = 7;
             for (auto k = first_part; k < out.parts.size(); ++k) {
                 auto& part = out.parts[k];
                 part.burn_states &= mask;

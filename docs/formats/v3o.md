@@ -263,6 +263,12 @@ alpha too. The vehicle's own Blender2v3o model `HLF20.v3o` uses one mode 0
 surface for the DBS 975 lightbar. Of 204 triangle centres on that surface, 78
 sample alpha 16–239 and 122 sample 255.
 
+**Confirmed in FUBMP.** The two DBS 4000 bars on station 1's `MTW_01_1` share a
+mode 0 surface with alpha reflection off. Of its 2,536 triangle centres, 1,918
+sample alpha 110 or 149, 602 sample 255 and 16 sample transparent black.
+The last group sits along both ends of both bars. Treating every triangle
+outside the blended set as solid left black patches there.
+
 **OpenEmery heuristics.** With alpha reflection off and no replacement material,
 the loader handles these cases as follows.
 
@@ -274,9 +280,10 @@ the loader handles these cases as follows.
   level at each triangle's UV centre. Blend triangles sampling alpha 16–239 when
   they form a majority, or when at least eight triangles and at least 1/16 of the
   surface's triangles qualify. The thresholds limit false matches at cutout edges.
-  Other triangles retain their original mode, including binary cutouts. A cover
-  occupying very few triangles or sharing a triangle with the housing can still
-  look opaque.
+  Once a mixed surface qualifies, alpha-test the remaining triangles if the
+  texture has holes, even in mode 0. This keeps the opaque housing in the depth
+  and shadow passes while cutting out the transparent patches. A cover occupying
+  very few triangles or sharing a triangle with the housing can still look opaque.
 
 ## Short payloads (3 base-game files)
 

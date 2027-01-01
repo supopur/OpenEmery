@@ -291,6 +291,11 @@ std::vector<std::uint32_t> apply_material_rules(const model::Mesh& source, Rende
             mesh.materials[i] = cover;
             continue;
         }
+        // A cover confirms that this atlas uses opacity. A mode-0 housing can
+        // have holes too (FUBMP's DBS 4000), including triangles with zero
+        // alpha throughout. Drawing those solid leaves dark wedges in the lens.
+        if (source.materials[i].extra.get_int("srf7") == 0 && textures.cut_out(i))
+            mesh.materials[i].alpha = AlphaMode::Test;
         // Keep both sets in file order. Solid parts still write depth and cast shadows.
         std::vector<std::uint32_t> indices;
         indices.reserve(glass.size() * 3);

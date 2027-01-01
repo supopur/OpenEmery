@@ -136,7 +136,8 @@ TEST_CASE("model prepare: mixed surfaces preserve material slots, triangle order
         model::Texture image{model::PixelFormat::Rgba8, 2, 1,
                              std::vector<std::uint8_t>{0, 0, 0, 255, 0, 0, 0, 128}};
         bool usable(std::size_t) const override { return true; }
-        bool cut_out(std::size_t i) const override { return i == 0; }
+        bool holes = false;
+        bool cut_out(std::size_t i) const override { return i == 0 || (i == 1 && holes); }
         bool invisible(std::size_t i) const override { return i != 1; }
         bool shine_mask(std::size_t) const override { return true; }
         const model::Texture* pixels(std::size_t) const override { return &image; }
@@ -144,6 +145,7 @@ TEST_CASE("model prepare: mixed surfaces preserve material slots, triangle order
     model::Mesh source;
     source.materials.resize(4);
     source.materials[0].extra.set("srf7", 0);
+    source.materials[1].extra.set("srf7", 0);
     source.materials[1].extra.set("infer_opacity", 1);
     source.materials[2].extra.set("alpha_mode", std::string("OPAQUE"));
     source.materials[3].extra.set("alpha_mode", std::string("BLEND"));
@@ -177,6 +179,14 @@ TEST_CASE("model prepare: mixed surfaces preserve material slots, triangle order
     solid.insert(solid.end(), 3, 25);
     solid.insert(solid.end(), 3, 26);
     CHECK(mesh.indices == solid);
+    // The same mode-0 atlas with transparent patches in the solid part.
+    atlas.holes = true;
+    atlas.image.data.edit()[3] = 0;
+    auto cutout = render::build_render_mesh(source);
+    REQUIRE(render::apply_material_rules(source, cutout, false, atlas) == slots);
+    CHECK(cutout.materials[1].alpha == render::AlphaMode::Test);
+    CHECK(cutout.materials[4].alpha == render::AlphaMode::Blend);
+    CHECK(cutout.indices == solid);
     CHECK(render::apply_material_rules(source, reflective, true, atlas).empty());
     for (const auto& m : reflective.materials) {
         CHECK(m.alpha == render::AlphaMode::Opaque);

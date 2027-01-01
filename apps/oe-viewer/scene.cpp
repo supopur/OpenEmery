@@ -63,6 +63,22 @@ Aabb merge(const Aabb& a, const Aabb& b) {
             {std::max(a.max.x, b.max.x), std::max(a.max.y, b.max.y), std::max(a.max.z, b.max.z)}};
 }
 
+// Preview floors sit under the tyres. A helper child can be metres below
+// the body (e.g. the hidden warning signs on FUBMP's MTW).
+Aabb preview_bounds(GpuAssets& gpu, const Prototype& prototype) {
+    Aabb bounds = kEmpty;
+    float tyres = kEmpty.min.z;
+    for (const auto& part : prototype.parts) {
+        const GpuModel& g = gpu.model(*part.model);
+        const auto box = transform_bounds(g.bounds, part.transform * g.local);
+        bounds = merge(bounds, box);
+        if (part.wheel && part.initially_visible() && (part.burn_states & 1))
+            tyres = std::min(tyres, box.min.z);
+    }
+    if (tyres < bounds.max.z) bounds.min.z = tyres;
+    return bounds;
+}
+
 // Largest difference between the corners of two boxes.
 float box_distance(const Aabb& a, const Aabb& b) {
     return std::max({std::abs(a.min.x - b.min.x), std::abs(a.min.y - b.min.y), std::abs(a.min.z - b.min.z),
@@ -791,10 +807,7 @@ Result<void> load_prototype_view(AssetLoader& loader, GpuAssets& gpu, drivers::R
                 }
             }
         }
-        for (const auto& part : proto->parts) {
-            const GpuModel& g = gpu.model(*part.model);
-            bounds = merge(bounds, transform_bounds(g.bounds, part.transform * g.local));
-        }
+        bounds = preview_bounds(gpu, *proto);
     }
     view_daylight(loader, view, scene);
     if (view.ground) {
@@ -868,11 +881,7 @@ Result<std::vector<LineupItem>> load_lineup_view(AssetLoader& loader, GpuAssets&
         if (proto->status != Prototype::Status::Ok || !blue) {
             continue;
         }
-        Aabb b = kEmpty;
-        for (const auto& part : proto->parts) {
-            const GpuModel& g = gpu.model(*part.model);
-            b = merge(b, transform_bounds(g.bounds, part.transform * g.local));
-        }
+        const Aabb b = preview_bounds(gpu, *proto);
         cell = {std::max(cell.x, b.max.x - b.min.x), std::max(cell.y, b.max.y - b.min.y), 0};
         found.push_back({std::move(proto), b});
     }
@@ -900,11 +909,7 @@ Result<std::vector<LineupItem>> load_lineup_view(AssetLoader& loader, GpuAssets&
         if (proto->status != Prototype::Status::Ok) {
             return make_error("cannot load " + p.file);
         }
-        Aabb b = kEmpty;
-        for (const auto& part : proto->parts) {
-            const GpuModel& g = gpu.model(*part.model);
-            b = merge(b, transform_bounds(g.bounds, part.transform * g.local));
-        }
+        const Aabb b = preview_bounds(gpu, *proto);
         const float c = std::cos(p.yaw * kDegrees), s = std::sin(p.yaw * kDegrees);
         Mat4 world{};
         world.m[0][0] = c, world.m[0][1] = -s, world.m[0][3] = p.x;

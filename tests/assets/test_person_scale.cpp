@@ -86,6 +86,30 @@ TEST_CASE("AUBMP scales its firefighters independently of vehicles" *
     check_scale(loader, "mod:Prototypes/Vehicles/Zivilfahrzeuge/BMW_X1_Schwarz.e4p", 1.0f);
 }
 
+TEST_CASE("AUBMP: stowed hydraulic hoses on the first engine start hidden" *
+          doctest::skip(!std::getenv("OE_GAME_DIR") || !std::getenv("OE_AUBMP_DIR"))) {
+    vfs::Vfs fs;
+    mount_game(fs);
+    auto mod = vfs::DirectoryMount::open(std::getenv("OE_AUBMP_DIR"));
+    REQUIRE(mod);
+    fs.add_mount("mod", std::move(*mod));
+    assets::AssetLoader loader(fs, 1);
+    const auto engine = loader.prototype("mod:Prototypes/Vehicles/01 Feuerwehr Auenburg/1_HLF_1.e4p");
+    REQUIRE(engine);
+    for (const auto* name : {"TH/h0", "TH/h1"}) {
+        CAPTURE(name);
+        bool found = false;
+        for (const auto& part : engine->parts) {
+            for (const auto& child : part.mounts) {
+                if (child.name != name) continue;
+                found = true;
+                CHECK_FALSE(part.initially_visible());
+            }
+        }
+        CHECK(found);
+    }
+}
+
 TEST_CASE("airfield lights: the fixture tip survives a lights-only prototype copy" *
           doctest::skip(!std::getenv("OE_GAME_DIR"))) {
     vfs::Vfs fs;

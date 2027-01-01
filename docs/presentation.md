@@ -568,6 +568,11 @@ This lifts dark room and stage textures without putting a translucent veil over
 the scene. Both passes use the same light record, switches and schedule. Darkening
 polygons still run last.
 
+Vehicle previews and lineups place the floor at the lowest visible tyre.
+This keeps helper models below ground, such as the two warning children 144 units
+below FUBMP's MTW, from raising the vehicle. Without wheels the preview uses the
+whole model's lower bound. On a map, the simulation sets vehicle height.
+
 #### Headlights and surface lighting
 
 Graphics setting `lights.headlights` (`--headlights original|new`, default new). **Original**: the
