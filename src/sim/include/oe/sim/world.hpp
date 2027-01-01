@@ -76,6 +76,7 @@ enum ObjectFlag : std::uint32_t {
     kPublicSelection = 1u << 19,
     kHighlighted = 1u << 20, // Mission guidance independent of the selected command
     kAnimalCasualty = 1u << 22, // snapshot only, excludes animals and rescue dogs from HUD totals
+    kSuspectOnRadar = 1u << 23, // snapshot only, includes suspects who are not fleeing
     kCommandabilitySet = 1u << 21, // SetCommandable overrides the squad default, even when false
 };
 

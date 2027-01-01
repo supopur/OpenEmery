@@ -1291,20 +1291,19 @@ void Hud::draw(render::UiDrawList& list, double time) const {
                 if (sym.kind != RadarSymbol::MissionSpot && !layers_[static_cast<std::size_t>(layer_of(sym.kind))]) {
                     continue;
                 }
+                const float cx = clip.x0 + (sym.x - world_[0]) / ww * clip.width();
+                const float cy = clip.y0 + (world_[3] - sym.y) / wh * clip.height();
                 const model::UiElement* style = symbol_styles_[static_cast<std::size_t>(sym.kind)];
-                if (!style || !style->look.image) {
-                    continue;
-                }
-                const UiImage* img = resources_->image(*style->look.image);
-                if (!img || img->width <= 0) {
+                const UiImage* img = style && style->look.image ? resources_->image(*style->look.image) : nullptr;
+                if (!img || img->width <= 0 || img->height <= 0) {
+                    if (sym.kind == RadarSymbol::Gangster)
+                        draw_suspect_icon(list, *resources_, cx, cy, s.at.scale, clip);
                     continue;
                 }
                 const float w = static_cast<float>(style->width.value_or(img->width));
                 const float h = static_cast<float>(style->height.value_or(img->height));
                 const float iw = static_cast<float>(style->look.image_width.value_or(img->width));
                 const float ih = static_cast<float>(style->look.image_height.value_or(img->height));
-                const float cx = clip.x0 + (sym.x - world_[0]) / ww * clip.width();
-                const float cy = clip.y0 + (world_[3] - sym.y) / wh * clip.height();
                 const float hw = w * 0.5f * s.at.scale, hh = h * 0.5f * s.at.scale;
                 const std::uint32_t color = style->look.image_color.value_or(model::UiColor{}).packed();
                 list.quad({cx - hw, cy - hh, cx + hw, cy + hh},

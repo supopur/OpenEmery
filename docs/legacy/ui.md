@@ -266,7 +266,14 @@ For the viewer's behavior see [Purchase](../sim.md#purchase).
 - A fleeing suspect carries a black square with a white running man above his head (`090813`)
   and shows on the minimap (play observation). The matching overhead asset is
   `Textures/escape_person.dds`. The radar dialog's `gangster` style uses
-  `UI/Game/radar/e3gui_radar_map_fleeing_nos3tc.tga`.
+  `UI/Game/radar/e3gui_radar_map_fleeing_nos3tc.tga`, an 8 × 8 yellow and black
+  symbol. The new HUD uses this image too. The legacy HUD honours a mod's
+  radar style and falls back to the base image if the style or image is missing.
+  OpenEmery keeps visible, uninjured gangsters on the people layer until arrest,
+  even when they stop running. Only fleeing suspects and getaway vehicles get
+  the overhead icon. It projects as a 72-world-unit square capped at 24 HUD
+  pixels up close. The size and the rule for stationary suspects are estimates.
+  A script can hide both person markers with `SetDisableGangsterSymbol(true)`.
 - **Confirmed** in the old Hradecko scripts, `FOXCMSHOW` toggles `Vehicle::SetSmoking`
   with a one-second wait and removes the indicator on reveal. Play observation reports a
   yellow radar dot for smoke. The radar dialog defines `missionspot` with a yellow-orange

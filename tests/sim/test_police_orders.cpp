@@ -371,6 +371,37 @@ TEST_CASE("orders: a helicopter evacuates a house or one person into its transpo
     CHECK(aboard == 1);
 }
 
+TEST_CASE("orders: suspect radar visibility and the overhead flight symbol") {
+    Simulation sim(order_setup());
+    const ObjectId p = spawn(sim, ObjectKind::Person, "g.e4p", {});
+    Snapshot snapshot;
+    const auto markers = [&] {
+        sim.write_snapshot(snapshot);
+        return snapshot.find(p)->flags & (kSuspectOnRadar | kFleeingSuspect);
+    };
+    sim.execute(cmd::SetPersonBehaviour{p, cmd::BehaviourSetting::Fleeing, 0, true, {}});
+    CHECK(markers() == 0); // panicking civilian
+    sim.execute(cmd::SetPersonBehaviour{p, cmd::BehaviourSetting::Fleeing, 0, false, {}});
+    sim.execute(cmd::SetPersonValue{p, PersonValue::Role, static_cast<float>(PersonRole::Gangster)});
+    CHECK(markers() == kSuspectOnRadar);
+    sim.execute(cmd::SetPersonBehaviour{p, cmd::BehaviourSetting::Fleeing, 0, true, {}});
+    CHECK(markers() == (kSuspectOnRadar | kFleeingSuspect));
+    sim.execute(cmd::SetPersonValue{p, PersonValue::GangsterSymbolDisabled, 1});
+    CHECK(markers() == 0);
+    sim.execute(cmd::SetPersonValue{p, PersonValue::GangsterSymbolDisabled, 0});
+    CHECK(markers() == (kSuspectOnRadar | kFleeingSuspect));
+    sim.execute(cmd::SetPersonBehaviour{p, cmd::BehaviourSetting::Fleeing, 0, false, {}});
+    CHECK(markers() == kSuspectOnRadar);
+    SUBCASE("injury") { sim.execute(cmd::InjurePerson{p, InjuryReason::Shot}); }
+    SUBCASE("arrest") {
+        const auto officer = spawn(sim, ObjectKind::Person, "cop.e4p", {50, 0, 0}, PlayerId{1});
+        sim.execute(cmd::Arrest{officer, p, false, ActionInsert::NewList});
+        run(sim, 3);
+        REQUIRE(sim.persons().find(p)->arrested);
+    }
+    CHECK(markers() == 0);
+}
+
 TEST_CASE("orders: gangster symbol value and invalid orders") {
     Simulation sim(order_setup());
     const ObjectId p = spawn(sim, ObjectKind::Person, "g.e4p", {0, 0, 0});

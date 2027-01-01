@@ -1045,7 +1045,8 @@ void HudView::draw_markers(const SimView& sim, const Scene& scene, const MapStre
             const auto p = project(o.position + Vec3{0, 0, 235});
             if (!p || !screen.contains(p->x, p->y)) continue;
             if (const auto* icon = resources_->image("mod:Textures/escape_person.dds")) {
-                const float r = 12 * hud_->scale();
+                // Project a 72-unit square at the suspect's depth, capped at the old close-up size.
+                const float r = std::min(36.f * focal / p->z, 12.f * hud_->scale());
                 list_.quad({p->x - r, p->y - r, p->x + r, p->y + r}, {0, 0, 1, 1}, icon->texture,
                            0xffffffffu, screen);
             }
@@ -1396,7 +1397,7 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
                 data.symbols.push_back({o.position.x, o.position.y, ui::RadarSymbol::Injured});
                 continue;
             }
-            if (o.flags & sim::kFleeingSuspect) {
+            if (o.flags & (sim::kSuspectOnRadar | sim::kFleeingSuspect)) {
                 data.symbols.push_back({o.position.x, o.position.y, ui::RadarSymbol::Gangster});
                 continue;
             }

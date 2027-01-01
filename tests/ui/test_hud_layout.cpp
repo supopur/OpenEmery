@@ -39,6 +39,7 @@ class TestResources final : public ui::UiResources {
         add("infobg", 395, 173, 2);
         add("wide", 20, 10, 43);
         add("tab", 8, 8, 3);
+        add("base:UI/Game/radar/e3gui_radar_map_fleeing_nos3tc.tga", 8, 8, 44);
         add("mod:UI/Game/GameSpeedWindow/speed0.dds", 128, 64, kSpeedTexture);
         add(kSpeed1, 128, 64, kSpeedTexture);
         add("mod:UI/Game/GameSpeedWindow/speed2.dds", 128, 64, kSpeedTexture);
@@ -484,6 +485,54 @@ TEST_CASE("hud minimap draws uncatalogued units on the correct layers") {
     render::UiDrawList neither;
     hud.draw(neither, 0);
     CHECK(neither.vertices.empty());
+}
+
+TEST_CASE("hud minimaps draw the original suspect icon on the people layer") {
+    TestResources res;
+    ui::HudData data;
+    data.symbols = {{0.5f, 0.5f, ui::RadarSymbol::Gangster}};
+    render::UiDrawList list;
+    SUBCASE("legacy radar with a missing style or a custom image") {
+        ui::HudDialogs dialogs;
+        dialogs.radar = read(R"(<dialog version="1" id="radar" width="250" height="205">
+          <button id="radar_map" x="18" y="4" width="210" height="150"/>
+        </dialog>)");
+        unsigned texture = 44;
+        SUBCASE("missing style") {}
+        SUBCASE("mod style") {
+            model::UiElement style;
+            style.kind = model::UiKind::Style;
+            style.type = "gangster";
+            style.look.image = "tab";
+            dialogs.radar->root.children.push_back(std::move(style));
+            texture = 3;
+        }
+        ui::Hud hud(std::move(dialogs), res, nullptr);
+        hud.update({}, data, 1024, 768);
+        hud.draw(list, 0);
+        REQUIRE(list.batches.size() == 1);
+        CHECK(list.batches.front().texture == texture);
+        hud.set_layer(ui::RadarLayer::People, false);
+        list.clear();
+        hud.draw(list, 0);
+        CHECK(list.empty());
+    }
+    SUBCASE("new HUD") {
+        ui::HudMinimap map;
+        map.place(data, nullptr, 1024, 1.5f, 500, true, true);
+        map.draw(list, data, res);
+        REQUIRE(!list.batches.empty());
+        CHECK(list.batches.back().texture == 44);
+        REQUIRE(list.vertices.size() >= 4);
+        CHECK(list.vertices.back().y - list.vertices[list.vertices.size() - 4].y == doctest::Approx(12));
+        model::UiField layer;
+        layer.integer = static_cast<int>(ui::RadarLayer::People);
+        ui::HudEvents events;
+        map.act("map_layer", {&layer, 1}, data, events);
+        list.clear();
+        map.draw(list, data, res);
+        for (const auto& batch : list.batches) CHECK(batch.texture != 44);
+    }
 }
 
 TEST_CASE("hud minimap uses solid terrain columns inside an asymmetric translucent grid") {

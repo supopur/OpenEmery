@@ -264,16 +264,13 @@ void Simulation::write_snapshot(Snapshot& out) const {
                              ? vehicle_type(m.id)
                              : 0;
         if (occupied_getaway(*this, m) || (!m.actions.empty() && m.actions.front().type == Action::Type::Evade))
-            s.flags |= kFleeingSuspect;
+            s.flags |= kFleeingSuspect | kSuspectOnRadar;
         s.animation = m.animation;
         s.hand_model = m.hand_model;
         s.action = m.actions.empty() ? 0 : static_cast<std::uint8_t>(static_cast<int>(m.actions.front().type) + 1);
         s.sustained = m.sustained ? static_cast<std::uint8_t>(static_cast<int>(m.sustained->type) + 1) : 0;
         write_pose(m, s);
         s.health = 1;
-        if (world_.kind(m.slot) == ObjectKind::Vehicle && !m.gave_up && !m.actions.empty() &&
-            m.actions.front().type == Action::Type::Evade)
-            s.flags |= kFleeingSuspect;
         if (world_.kind(m.slot) == ObjectKind::Vehicle && fire_.is_smoking(m.id) && !fire_.is_burning(m.id))
             s.flags |= kSmoking;
         if (const PersonState* p = persons_.find(m.id)) {
@@ -282,8 +279,11 @@ void Simulation::write_snapshot(Snapshot& out) const {
             s.health = limit > 0 ? std::clamp(value / limit, 0.f, 1.f) : 0.f;
             s.flags |= p->dead ? kDead : p->injured ? kInjured : 0u;
             if (p->injured && p->animal_casualty()) s.flags |= kAnimalCasualty;
-            if (p->role == PersonRole::Gangster && p->fleeing && !p->arrested && !p->dead && !p->injured)
-                s.flags |= kFleeingSuspect;
+            if (p->role == PersonRole::Gangster && !p->gangster_symbol_disabled && !p->arrested &&
+                !p->dead && !p->injured && !(s.flags & (kHidden | kInVehicle))) {
+                s.flags |= kSuspectOnRadar;
+                if (p->fleeing) s.flags |= kFleeingSuspect;
+            }
             if (p->dying > 0) {
                 s.flags |= kDying;
                 s.health = std::clamp(p->dying / persons_.rules().revival_reserve, 0.0f, 1.0f);

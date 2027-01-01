@@ -33,7 +33,7 @@ Look look_of(RadarSymbol s) {
     case RadarSymbol::Injured:
         return {9, kInk, rgb(0xd6, 0x3a, 0x2b), RadarLayer::Injured};
     case RadarSymbol::Gangster:
-        return {8, kInk, rgb(0x14, 0x18, 0x1a), RadarLayer::People};
+        return {8, rgb(0xe9, 0xf9, 0x15), rgb(0x14, 0x18, 0x1a), RadarLayer::People};
     default:
         return {12, rgb(0xf7, 0xc6, 0x00), rgb(0x14, 0x18, 0x1a), RadarLayer::Count}; // always shown
     }
@@ -51,6 +51,16 @@ UiRect padded_world(const HudData& d) {
 }
 
 } // namespace
+
+bool draw_suspect_icon(render::UiDrawList& list, UiResources& resources, float x, float y, float scale,
+                       const UiRect& clip) {
+    static const std::string path = "base:UI/Game/radar/e3gui_radar_map_fleeing_nos3tc.tga";
+    const auto* icon = resources.image(path);
+    if (!icon || icon->width <= 0 || icon->height <= 0) return false;
+    const float r = 4 * scale;
+    list.quad({x - r, y - r, x + r, y + r}, {0, 0, 1, 1}, icon->texture, 0xffffffffu, clip);
+    return true;
+}
 
 MapPicture map_picture(const HudData& data, const UiImage* picture) {
     MapPicture out{{0, 0, 1, 1}, at_least({data.world_x0, data.world_y0, data.world_x1, data.world_y1}), false};
@@ -248,6 +258,7 @@ void HudMinimap::draw(render::UiDrawList& list, const HudData& data, UiResources
             continue;
         }
         const auto [x, y] = at(s.x, s.y);
+        if (s.kind == RadarSymbol::Gangster && draw_suspect_icon(list, resources, x, y, scale_, map_)) continue;
         square(x, y, look.size, kRim);
         square(x, y, look.size - 2, look.color);
         if (look.core != 0) {

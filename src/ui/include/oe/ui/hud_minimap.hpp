@@ -22,6 +22,10 @@ struct MapPicture {
 };
 MapPicture map_picture(const HudData& data, const UiImage* picture);
 
+// Shared by the new HUD and legacy radar dialogs without a working gangster style.
+bool draw_suspect_icon(render::UiDrawList& list, UiResources& resources, float x, float y, float scale,
+                       const render::UiRect& clip);
+
 class HudMinimap {
   public:
     // CSS pixels, as minimap.css has them.
