@@ -3,6 +3,7 @@
 #include "simulation_placement.hpp"
 #include "movement_rules.hpp"
 #include "oe/sim/vec.hpp"
+#include "street_height.hpp"
 #include "vehicle_geometry.hpp"
 #include "walk_batch.hpp"
 
@@ -22,6 +23,7 @@ using detail::assign_radii;
 using detail::rotate;
 using detail::kBlockedPerson;
 using detail::kTurnRadius;
+using detail::terrain_of;
 
 namespace {
 
@@ -122,21 +124,6 @@ namespace {
 // clearly above the terrain. A street at grade follows the terrain, which is what is drawn;
 // its cells hold one height each, and stepping from cell to cell put vehicles and people
 // above and below the ground.
-constexpr float kBridge = 20; // a street deck this far above the terrain is a bridge or a ramp
-
-float terrain_of(const model::Heightfield& t, float x, float y) {
-    if (t.width < 2 || t.height < 2 || t.spacing <= 0) {
-        return 0;
-    }
-    const float fx = std::clamp((x - t.origin.x) / t.spacing, 0.0f, static_cast<float>(t.width - 1));
-    const float fy = std::clamp((y - t.origin.y) / t.spacing, 0.0f, static_cast<float>(t.height - 1));
-    const auto c = std::min(static_cast<std::uint32_t>(fx), t.width - 2);
-    const auto r = std::min(static_cast<std::uint32_t>(fy), t.height - 2);
-    const float u = fx - static_cast<float>(c), v = fy - static_cast<float>(r);
-    const float* h = t.heights.data() + std::size_t{r} * t.width + c;
-    return (h[0] * (1 - u) + h[1] * u) * (1 - v) + (h[t.width] * (1 - u) + h[t.width + 1] * u) * v;
-}
-
 float ground_height_of(const model::Heightfield& t, const NavGrid& grid, float x, float y) {
     const auto deck = grid.deck_height(x, y);
     if (t.width < 2 || t.height < 2 || t.spacing <= 0) {
@@ -148,7 +135,7 @@ float ground_height_of(const model::Heightfield& t, const NavGrid& grid, float x
     }
     const auto cell = grid.cell_at(x, y);
     const bool over_water = cell && (grid.water_cell(*cell) || grid.water_under_street(*cell)); // a street there is a bridge however low
-    return *deck > terrain + kBridge || over_water ? *deck : terrain;
+    return *deck > terrain + detail::kBridge || over_water ? *deck : terrain;
 }
 
 // How far under the terrain a height may be and still mean the ground under a bridge (rounding,

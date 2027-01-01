@@ -2,6 +2,7 @@
 
 #include "oe/sim/nav_grid.hpp"
 #include "oe/sim/vec.hpp"
+#include "street_height.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -82,7 +83,11 @@ RoadGraph RoadGraph::build(const model::Map& map, const Options& options) {
             water = wet * 2 > e.points.size();
         }
         const auto first_node = static_cast<std::uint32_t>(g.nodes_.size());
-        for (const auto& p : e.points) {
+        const float offset = options.grid && !water
+                                 ? detail::street_height_offset(map.terrain, *options.grid, e.points)
+                                 : 0;
+        for (Vec3 p : e.points) {
+            p.z -= offset;
             g.nodes_.push_back(p);
         }
         const auto first_seg = static_cast<std::uint32_t>(segs.size());

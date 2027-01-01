@@ -784,3 +784,30 @@ TEST_CASE("local driving: a siren takes a junction without waiting for crossing 
     CHECK(off_lane < 70); // it keeps its lane, not the middle of the road
     CHECK(sim.driving_stats().vehicle_blocks == 0);
 }
+
+TEST_CASE("local driving: choose a clear line before reaching a parked car beside a fence") {
+    auto map = test::flat_map();
+    test::add_street(map, {{-2000, 0, 0}, {2000, 0, 0}}, 100);
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, 7, {-1700, -100, 0}));
+    map.objects.push_back(placed(model::MapObjectKind::House, 9, {0, 115, 0}, {1700, 10, 0}));
+    SUBCASE("the lane limit fits between the parked car and fence") {
+        map.objects.push_back(placed(model::MapObjectKind::Vehicle, 8, {0, -110, 0}));
+    }
+    SUBCASE("the parked car lies beyond the initial traffic horizon") {
+        map.objects.push_back(placed(model::MapObjectKind::Vehicle, 8, {1100, -100, 0}));
+    }
+    SUBCASE("a tree instead of a parked car") {
+        map.objects.push_back(placed(model::MapObjectKind::House, 8, {0, -100, 0}, {18, 18, 0}));
+    }
+    Simulation sim(map, {});
+    const ObjectId car{7};
+    sim.execute(cmd::SetOwner{car, PlayerId{1}});
+    sim.execute(cmd::MoveTo{car, {1700, -100, 0}});
+    REQUIRE(run_until_idle(sim, car, 20));
+    CHECK(distance_xy(position_of(sim, car), {1700, -100, 0}) < 200);
+    const auto& stats = sim.driving_stats();
+    CHECK(stats.static_blocks == 0);
+    CHECK(stats.vehicle_blocks == 0);
+    CHECK(stats.ghosts == 0);
+    CHECK(stats.phasings == 0);
+}

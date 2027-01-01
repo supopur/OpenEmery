@@ -108,7 +108,11 @@ void Simulation::gather_standing(const Mover& self, ObstacleSet& out, bool plann
         }
         Obstacle box = mover_box(p, o);
         box.z_min = p.z;
-        if (vehicles && o.vehicle_like()) {
+        // A queue can move before we reach it. A parked vehicle still
+        // constrains the route even when it is far down the street.
+        constexpr float kTrafficReach = 2400;
+        if (vehicles && o.vehicle_like() &&
+            (o.actions.empty() || distance_sq_xy(here, p) <= kTrafficReach * kTrafficReach)) {
             vehicles->add(box);
         }
         out.add(box);
@@ -829,7 +833,6 @@ std::optional<Vec3> Simulation::clear_road(Mover& m, PathPlan* plan, const PlanV
     constexpr float kBefore = 350; // leaves the lane this far before the obstruction
     constexpr float kAfter = 300;  // and is back this far past it
     constexpr int kMaxStretches = 6;
-    constexpr float kTrafficReach = 2400; // farther queues will change before we reach them
     const MoverClass cls = m.params.mover_class;
     if (!m.id || m.traffic || m.chasing || cls == MoverClass::Boat || cls == MoverClass::Ship ||
         (static_obstacles_.empty() && view.vehicles.empty() && !m.route.front().ground)) {
@@ -900,8 +903,7 @@ std::optional<Vec3> Simulation::clear_road(Mover& m, PathPlan* plan, const PlanV
                 return !footprint_free(m, s.at, s.heading, view.standing, ignore);
             }
             const auto box = vehicle_box(s.at, s.heading, m.params);
-            return static_obstacles_.blocked(box, &ignore) ||
-                   (s.along <= kTrafficReach && view.vehicles.blocked(box, &ignore));
+            return static_obstacles_.blocked(box, &ignore) || view.vehicles.blocked(box, &ignore);
         };
         // Whether moving over within the lane and a little beyond (what choose_lane_shift may do)
         // gets by from sample `from` to `to`, on one shift from `held` on (the driver weaves between
@@ -957,7 +959,7 @@ std::optional<Vec3> Simulation::clear_road(Mover& m, PathPlan* plan, const PlanV
                         const auto cell = grid_.cell_at(at.x, at.y);
                         const Vec3 along_body = Vec3{std::cos(heading), std::sin(heading), 0} * box.half_length;
                         if ((cell && grid_.water_cell(*cell)) || static_obstacles_.blocked(box, &ignore) ||
-                            (s.along <= kTrafficReach && view.vehicles.blocked(box, &ignore)) ||
+                            view.vehicles.blocked(box, &ignore) ||
                             (level != 0 && !grid_.empty() &&
                              (!grid_.terrain_passable(cls, at.x + along_body.x, at.y + along_body.y) ||
                               !grid_.terrain_passable(cls, at.x - along_body.x, at.y - along_body.y)))) {

@@ -144,7 +144,8 @@ Simulation::LaneProbe Simulation::probe_lane(const Mover& m, const LanePath& lan
         const bool standing = std::abs(o.speed) < kStandingSpeed;
         // Followers and those beside it going the same way are the collision check's business;
         // a queue ahead is followed (gap_ahead), not driven round, except on a siren call.
-        if (same > 0.5f && (along < m.params.length * 0.5f || (!responding && o.queued && !o.actions.empty()))) {
+        // Keep parked cars alongside in the probe until our rear clears them.
+        if (same > 0.5f && !o.actions.empty() && (along < hl || (!responding && o.queued))) {
             return;
         }
         // Crossing traffic is waited for, not swerved round.
@@ -197,7 +198,8 @@ Simulation::LaneProbe Simulation::probe_lane(const Mover& m, const LanePath& lan
         return true;
     };
 
-    for (float s = step; s <= reach + 1e-3f; s += step) {
+    // Include the end even on a short approach to a fence or a parked car.
+    for (float s = std::min(step, reach); s <= reach; s = std::min(s + step, reach)) {
         const Vec3 dir = lane.direction_at(s);
         const float u = std::clamp(s / ramp, 0.0f, 1.0f);
         // The path carries lane_offset already; the rest of the shift eases in (smoothstep).
@@ -218,6 +220,7 @@ Simulation::LaneProbe Simulation::probe_lane(const Mover& m, const LanePath& lan
             out.hard = std::max(0.0f, s - step);
             return out;
         }
+        if (s >= reach) break;
     }
     return out;
 }
@@ -280,11 +283,14 @@ void Simulation::choose_lane_shift(Mover& m, const LanePath& lane, float left, f
     };
     float best = keep, best_cost = cost(keep, now);
     LaneProbe best_probe = now;
+    // The gap between the last two trial shifts can be wider than the
+    // clearance left beside a parked car. Try each lane limit once.
+    float last_left = keep, last_right = keep;
     for (const float d : kSteps) {
-        const float shift = keep + d;
-        if (shift < -left - 1e-3f || shift > right + 1e-3f) {
-            continue;
-        }
+        const float shift = std::clamp(keep + d, -left, right);
+        float& last = d < 0 ? last_left : last_right;
+        if (shift == last) continue;
+        last = shift;
         const LaneProbe probe = probe_lane(m, lane, shift, reach, traffic_too, touched);
         const float c = cost(shift, probe);
         if (c < best_cost) {

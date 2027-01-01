@@ -2056,6 +2056,14 @@ there are two levels of ground, and a point's z says which one is meant:
 A street's height reaches half its width past each of its points, and the higher one counts. Where a
 wide, steep ramp meets a flat deck this makes one step: above 24 units nobody on foot can walk up it.
 
+In AUBMP's harbour, every point of street S19 lies at −781 while the terrain and parked trucks
+are at −857. Following the street height there raised vehicles by 76 units. At map load the grid
+and road graph subtract a constant offset when an entire street sits more than 20 and at most
+80 units above dry, level terrain. The street and terrain must each stay within one unit of
+their starting heights, including samples between street points. Water, ramps and high bridges
+keep their authored heights. This is a heuristic. A deliberately raised flat platform on level
+land within this range can look the same.
+
 ### Vehicles: the road graph
 
 - Built from the map's streets: one node per street point; where two streets cross
@@ -2329,7 +2337,8 @@ Separate terrain restrictions and the building's own walls still apply.
   octile heuristic, a budget of 150,000 expanded cells; the result is shortened by
   line of sight. Searches reuse their buffers and do not allocate in steady state.
 - Heights (`ground_height`): the terrain, or a street's height where the street runs more
-  than 80 units above the terrain or over water (a bridge). Before, every street cell
+  than 20 units above the terrain or over water (a bridge), after the offset check above.
+  Before, every street cell
   gave its one height, so people and vehicles stepped above and below the drawn ground.
 - Obstacles (`NavGrid::add_obstacle`, `Simulation::add_obstacles`): the land cells whose
   centre lies in a building's footprint (inset by 40 units for doors, capped at a
@@ -2394,8 +2403,9 @@ for at most 3 s, then drives on.
 
 ### Vehicles: obstructions on the road
 
-The lane is checked for buildings and props along the whole route. Stopped vehicles
-(up to 30 units/s) count for the first 2,400 units of road. Faster traffic enters the
+The lane is checked for buildings, props and parked vehicles along the whole route.
+Slow traffic with an active order (up to 30 units/s) counts within 2,400 units
+of the start. Faster traffic enters the
 snapshot only within 900 units plus both half-lengths. Driveways and final approaches
 use full footprint checks. Planned manoeuvres already check the vehicle's turning pose.
 
@@ -2431,14 +2441,18 @@ what stands in it without bumping into it.
   or 360 units/s and the footprint was tested parallel to the lane: a car at moderate speed
   swung 40–60 degrees across the lane and put its nose into the planters at the kerb.) Two margins:
   touching (0, `hard`) ends the free way, coming within 30 (`soft`) is avoided when it can be.
-  Shifts tried: 0, then ±20, 40, 70, 100, 140, 190, 250, inside a band: on the right up to the
+  The probe includes its last point, even when less than one step remains. It tries
+  shifts of ±20, 40, 70, 100, 140, 190 and 250 from the current target, clamping each
+  side to the exact limit so a narrow gap between trials is considered. On the right
+  the limit is the
   kerb (the body stays on the road), on the left up to 0.35 of the road's half width
   past its middle line (the whole road in a chase or with siren); a vehicle off the road ±80. The cost prefers
   a small shift, the current one, and the longest free way. A chosen shift is held 1.2 s
   (keeping it does not renew the hold), then the vehicle goes back to its lane as soon as that
   is clear. The local probe can disregard an initial contact to look for a way out.
   The final collision check requires each overlapping shape to become less deeply embedded.
-  Vehicles behind or beside it going the same way,
+  Parked cars stay in the probe while the rear passes them. Vehicles with orders
+  behind or beside it going the same way,
   queued ones, its towed load and its quarry in a chase are left out. On a siren call moving
   and queued vehicles going the same or the opposite way count in the choice of shift (as
   seen driving at 0.7 of the top speed or more), but not in the free way, so a car ahead that
@@ -2733,9 +2747,11 @@ rechecks the whole turn with everyone present before moving, and the next driver
 holds the gap until the turn is clear. The return route skips waypoints already
 passed while reversing. Distances and manoeuvre geometry are OpenEmery choices.
 
-Vehicle sizes come from the prototypes' models (`codec::legacy::vehicle_sizes`: the
-model's x extent is the length, y the width), filled in by the apps into
-`SimSetup::vehicle_sizes`; placed vehicles without one fall back to the map bounds.
+Vehicle sizes come from the prototype's main model (`codec::legacy::vehicle_sizes` for
+placements and `prototype_data` for new units). Its x extent is the length and y the
+width. Child models, including POS markers, add nothing to those extents regardless of
+visibility. Placed vehicles without a size in `SimSetup::vehicle_sizes` fall back to
+the map bounds.
 Walking, driving and the debug view use those sizes even for small stationary
 units. Montana's fire station control panel (#242449) is a vehicle with collision
 enabled. Its footprint measures 20.89 × 56.12 units. Valid dimensions are bounded

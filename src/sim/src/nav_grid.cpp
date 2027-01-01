@@ -1,6 +1,7 @@
 #include "oe/sim/nav_grid.hpp"
 
 #include "nav_polygon.hpp"
+#include "street_height.hpp"
 #include "oe/sim/road_graph.hpp"
 #include "oe/sim/vec.hpp"
 
@@ -185,8 +186,11 @@ NavGrid NavGrid::build(const model::Map& map, const Options& options) {
         if (wet * 2 > e.points.size()) {
             continue; // a waterway
         }
+        const float offset = detail::street_height_offset(hf, g, e.points);
         for (std::size_t i = 0; i + 1 < e.points.size(); ++i) {
-            const Vec3 a = e.points[i], b = e.points[i + 1];
+            Vec3 a = e.points[i], b = e.points[i + 1];
+            a.z -= offset;
+            b.z -= offset;
             const float half = street_half_width(i < e.widths.size() ? e.widths[i] : 0);
             g.install_bridge(a, b, half);
         }

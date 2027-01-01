@@ -56,6 +56,30 @@ constexpr float kNorth = 1.5707963f;
 
 } // namespace
 
+TEST_CASE("under bridges: a uniformly high street over a flat yard follows the ground") {
+    auto map = test::flat_map();
+    test::add_street(map, {{-1900, 0, 76}, {-1200, 0, 76}, {1900, 0, 76}}, 80);
+    Simulation sim{map, car_setup()};
+    CHECK(sim.ground_height(0, 0) == doctest::Approx(0));
+    const auto road = sim.roads().nearest({0, 0, 0}, false, 100);
+    REQUIRE(road);
+    CHECK(road->point.z == doctest::Approx(0));
+    const Trip trip = send(sim, ObjectKind::Vehicle, {-1550, -80, 0}, 0, {1550, -80, 0}, 30);
+    CHECK(trip.end.x > 1350);
+    CHECK(trip.highest < 1);
+}
+
+TEST_CASE("under bridges: a low bridge with both ends on dry land keeps its height") {
+    auto map = test::flat_map();
+    test::set_area(map, 110, 0, 146, 255, 253);
+    test::add_street(map, {{-1900, 0, 76}, {1900, 0, 76}}, 80);
+    Simulation sim{map, car_setup()};
+    CHECK(sim.ground_height(0, 0) == doctest::Approx(76));
+    const auto road = sim.roads().nearest({0, 0, 0}, false, 100);
+    REQUIRE(road);
+    CHECK(road->point.z == doctest::Approx(76));
+}
+
 TEST_CASE("under bridges: a height picks the deck or the ground beneath it") {
     Simulation sim{crossing_map(), car_setup()};
     CHECK(sim.ground_height(0, 0) == doctest::Approx(300));

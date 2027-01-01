@@ -110,6 +110,26 @@ void drive_everyone(const Loaded& l, std::size_t min_streets) {
 
 } // namespace
 
+TEST_CASE("AUBMP: vehicles on the harbour approach stay level with the yard" *
+          doctest::skip(!std::getenv("OE_GAME_DIR") || !std::getenv("OE_AUBMP_DIR"))) {
+    auto vfs = mount(std::getenv("OE_AUBMP_DIR"));
+    REQUIRE(vfs);
+    auto loaded = load(*vfs, "Maps/freeplay.e4m");
+    REQUIRE(loaded);
+    const auto& map = loaded->map;
+    const auto street = std::ranges::find_if(map.entities, [](const auto& e) {
+        return e.kind == model::MapEntityKind::Street && e.name == "S19";
+    });
+    REQUIRE(street != map.entities.end());
+    REQUIRE(street->points.size() >= 2);
+    const auto geo = MapGeometry::build(map, loaded->types ? &*loaded->types : nullptr);
+    const auto p = lerp(street->points[0], street->points[1], 0.5f);
+    const auto road = geo.roads.nearest(p, false, 100);
+    REQUIRE(road);
+    CHECK(road->point.z == doctest::Approx(-857).epsilon(0.002));
+    CHECK(geo.ground_height(p.x, p.y) == doctest::Approx(-857).epsilon(0.002));
+}
+
 TEST_CASE("sim: the base game's maps" * doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
     auto v = mount(game_data());
     REQUIRE(v);
