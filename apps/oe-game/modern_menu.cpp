@@ -1024,12 +1024,11 @@ void ModernMenu::key_rows(Rows& rows) {
     if (!key_map_) {
         key_map_ = game.key_map();
     }
-    auto& chosen = draft.keys;
     if (key_wait_) {
         const model::InputKey key = ui_.key_pressed;
         if (key != model::kNoKey || kit_.input().left_pressed || kit_.input().right_pressed) {
             if (key != model::kNoKey && key != model::InputKey::Escape) {
-                const auto lost = model::choose_key(chosen, *key_map_, key_wait_->control,
+                const auto lost = model::choose_key(draft.keys, *key_map_, key_wait_->control,
                                                     static_cast<std::size_t>(key_wait_->slot), key);
                 const auto* loser = model::find_key_action(lost);
                 key_note_ = loser ? drivers::key_label(key) + " taken from " + loser->label + "." : "";
@@ -1044,12 +1043,12 @@ void ModernMenu::key_rows(Rows& rows) {
             rows.key_section(group);
         }
         const int waiting = key_wait_ && key_wait_->control == action.control ? key_wait_->slot : -1;
-        const auto answer = rows.keys(action, model::keys_of(*key_map_, chosen, action.control), waiting);
+        const auto answer = rows.keys(action, model::keys_of(*key_map_, draft.keys, action.control), waiting);
         if (answer.change >= 0) {
             key_wait_ = KeyWait{action.control, answer.change};
             key_note_.clear();
         } else if (answer.clear >= 0) {
-            model::choose_key(chosen, *key_map_, action.control, static_cast<std::size_t>(answer.clear),
+            model::choose_key(draft.keys, *key_map_, action.control, static_cast<std::size_t>(answer.clear),
                               model::kNoKey);
             key_note_.clear();
         }
