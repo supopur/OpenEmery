@@ -118,6 +118,13 @@ be tried per effect. While scrubbing they may be missing.
 - Leaving shows the newest state at once, with effects restarted as after a seek.
 - Orders, HUD and hotkeys are off while it is open.
 
+- The preview lies beside the panel in the shape of the photo (`PhotoMode::picture`), so the panel covers
+  nothing that is saved. What is measured in pixels (bloom, grain, sharpening) grows with the picture through
+  `FrameParams::detail_scale`: a photo looks as in the whole window at any size, a film as at 1080 lines in both
+  Studio's monitor and the export. Focus peaking and guides are only in the preview.
+- In photo mode and Studio, exports included, the world is heard from the camera itself
+  (`ViewerAudio::update`, `from_camera`); while playing, from above the point the camera looks at.
+
 ### Lens
 
 `model::Shot` holds camera, lens, focus, shutter and format. World scale is 62.5 units a metre

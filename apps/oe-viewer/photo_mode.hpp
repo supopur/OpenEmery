@@ -60,6 +60,8 @@ class PhotoMode {
     // The last frame's panel, guides and bars; empty while the panel is hidden.
     const render::UiDrawList& list() const { return kit_.list(); }
     bool typing() const { return kit_.typing(); }
+    // Where the preview lies, whole pixels of the window: beside the panel, in the shape of the photo.
+    const ui::modern::UiRect& picture() const { return picture_; }
 
     const render::Shot& shot() const { return shot_; }
     const render::SceneOverrides& overrides() const { return overrides_; }
@@ -79,7 +81,8 @@ class PhotoMode {
     void fly(const drivers::InputFrame& input, float height, float dt, bool keys, bool pointer_on_panel);
     void look_by(float right, float down); // radians, as seen on screen
     void compose();                        // shot_ and overrides_ from the state
-    void draw_overlay(float width, float height);
+    void draw_overlay();
+    float aspect(float width, float height) const; // the photo's, in a window of this size
     void draw_panel(Answer& answer);
     void camera_page(Rows& rows);
     void lens_page(Rows& rows);
@@ -94,7 +97,7 @@ class PhotoMode {
 
     drivers::Renderer* gpu_ = nullptr;
     PhotoStart start_;
-    std::optional<render::Lens> preview_lens_; // while shot_ holds the lens of a picture being taken
+    ui::modern::UiRect picture_;
     render::Camera camera_; // without the roll
     float roll_ = 0;        // degrees
     Page page_ = Page::Camera;

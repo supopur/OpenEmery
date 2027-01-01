@@ -47,8 +47,10 @@ public:
 
     // Once per frame: moves the listener with the camera, starts areas that have
     // loaded, and plays the fires of `fire` (null: none). `dt`: seconds since the
-    // previous call.
-    virtual void update(const render::Camera& camera, const model::FireFrame* fire, float dt, float aspect) = 0;
+    // previous call. `from_camera`: heard from the camera itself (photo mode, Studio) instead of from
+    // above the point it looks at.
+    virtual void update(const render::Camera& camera, const model::FireFrame* fire, float dt, float aspect,
+                        bool from_camera) = 0;
 
     // A lightning bolt hit `position`, `distance` away from the listener, `delay` seconds from now;
     // the thunder follows after the sound has travelled (audio::ThunderSounds). Dropped while the

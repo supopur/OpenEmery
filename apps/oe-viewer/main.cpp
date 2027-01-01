@@ -1681,6 +1681,9 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
         if (studio && !taking_photo && studio->part().width > 0) { // the monitor, not the whole window
             w = studio->part().width;
             h = studio->part().height;
+        } else if (photo.open() && !taking_photo && photo.part().width > 0) { // beside the panel
+            w = photo.part().width;
+            h = photo.part().height;
         }
         const float aspect = static_cast<float>(std::max(w, 1u)) / static_cast<float>(std::max(h, 1u));
         oe::viewer::ViewerAudio* const sound = studio ? studio->audio() : audio.get();
@@ -1701,7 +1704,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
                 sound->combat(sim_view.combat().cues()); // the last frame's shots and blows
             }
             sound->update(scene.camera, fire.enabled() ? &fire.fire_frame() : nullptr,
-                          world_dt, aspect);
+                          world_dt, aspect, studio || photo.open());
         }
         // After the camera moved and before the frame is built. A pause stops the clock, so no new bolts.
         storm_update(time_ms / 1000.0, sound);
@@ -1749,6 +1752,14 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
                                  : hud.draw_selection(sim_view, static_cast<float>(w), static_cast<float>(h),
                                                       hud.loaded() && game_hud);
         if (studio && !taking_photo) params.part = studio->part();
+        if (photo.open() && !taking_photo) params.part = photo.part();
+        // Glow, grain and sharpening look the same in the preview and the picture, whatever their sizes: a
+        // film's as at 1080 lines, a photo's as in the whole window.
+        if (studio || photo.open()) {
+            std::uint32_t lines = opt.height, across = opt.width;
+            if (!opt.offscreen) gpu.drawable_size(across, lines);
+            params.detail_scale = static_cast<float>(h) / (studio ? 1080.0f : static_cast<float>(std::max(lines, 1u)));
+        }
         shot_view.add_lights(params);
         // In a benchmark the flash clock follows the frame number, so that runs compare.
         const double light_clock = benchmark ? static_cast<double>(records.size()) / 60.0 : time_ms / 1000.0;
@@ -1910,7 +1921,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             }
         }
         if (!pending_shot.empty()) { // --input: the frame just drawn, again into a picture
-            if (auto img = gpu.draw_to_image(params, visible, window_w, window_h, nullptr)) {
+            if (auto img = gpu.draw_to_image(params, visible, window_w, window_h, shadows)) {
                 if (auto png = oe::codec::image::write_png(*img)) {
                     std::ofstream out(to_path(pending_shot), std::ios::binary);
                     out.write(reinterpret_cast<const char*>(png->data()),

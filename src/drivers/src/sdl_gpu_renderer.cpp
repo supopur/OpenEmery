@@ -667,6 +667,7 @@ Result<void> SdlGpuRenderer::record_tonemap(SDL_GPUCommandBuffer* cmd, const Tar
     struct {
         float head[8];
         std::array<std::array<float, 4>, render::kLookVectors> look;
+        float detail[4];
     } params{{frame.exposure,
               (haze_this_frame_ ? 1.0f : 0.0f) + (frame.daylight_on ? 2.0f : 0.0f) +
                   (frame.look.enabled ? 4.0f : 0.0f),
@@ -676,7 +677,8 @@ Result<void> SdlGpuRenderer::record_tonemap(SDL_GPUCommandBuffer* cmd, const Tar
                              fog_this_frame_ ? 1.0f : 0.0f,
                              frame.photographic && frame.ray_debug == 0 ? (lens_picture_ ? 2.0f : 1.0f) : 0.0f,
                              0.5f * static_cast<float>(target.height) * frame.projection.m[1][1]},
-             frame.look.block};
+             frame.look.block,
+             {std::clamp(frame.detail_scale, 0.25f, 8.0f), 0, 0, 0}};
     if (frame.look.lut_from >= textures_.size()) {
         params.look[5][3] = 0; // no lookup table
     }

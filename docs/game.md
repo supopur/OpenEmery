@@ -77,7 +77,7 @@ What the new interface shows: [presentation.md](presentation.md#new-interface).
 The keys below are the defaults, see [Keys](#keys).
 
 **Photo mode** (`F9`) holds the picture and gives you a free camera with a real lens; in single-player the game
-pauses. `F` takes a photo as PNG, `Esc` leaves.
+pauses. `F` takes a photo as PNG, `Esc` leaves. What you see beside the panel is the whole photo.
 
 **Recording** is off until you switch it on in **Settings → Studio**. While playing: `F5` saves the last minutes,
 `F8` (or `Shift` + `F5`) starts and stops a recording, `Ctrl` + `F5` sets a bookmark. Hold `Z` with a vehicle selected
@@ -85,7 +85,7 @@ for the cinematic camera.
 
 **Studio** in the main menu makes a film of a recording. Move the camera by dragging in the picture or with
 `W` `A` `S` `D`, `Q` and `E`; the wheel or a pinch goes closer. Set a keyframe, move the playhead, move the camera
-again. A value's stopwatch makes it change over time as well.
+again. A value's stopwatch makes it change over time as well. You hear the world from where the camera is.
 
 Finished videos are in the folder `OpenEmery` of your **Videos** (macOS: **Movies**), photos in `OpenEmery` of your
 **Pictures**. After an export, **Folder** opens the place and **Play** the video; photo mode has a **Folder** button

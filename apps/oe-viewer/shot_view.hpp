@@ -44,6 +44,7 @@ class ShotView {
     float sun_azimuth_ = 0, sun_elevation_ = 0;
     std::optional<model::LookValues> look_edit_;
     render::LensFrame lens_;
+    float last_aspect_ = 0;
     std::optional<Mat4> last_view_projection_;
 };
 

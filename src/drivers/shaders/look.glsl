@@ -81,8 +81,8 @@ vec3 look_lut(sampler2D lut, vec3 c) {
     return mix(a, b, slice - low);
 }
 
-// Colour grading of the display value (sRGB encoded).
-vec3 look_grade(vec4 look[LOOK_VECTORS], sampler2D lut_from, sampler2D lut_to, vec3 c, vec2 uv) {
+// Colour grading of the display value (sRGB encoded). `grain_at`: the grain's place, in whole steps.
+vec3 look_grade(vec4 look[LOOK_VECTORS], sampler2D lut_from, sampler2D lut_to, vec3 c, vec2 uv, vec2 grain_at) {
     float temperature = look[5].x;
     float tint = look[5].y;
     vec3 balance = vec3(1.0 + 0.18 * temperature + 0.08 * tint, 1.0 - 0.12 * tint,
@@ -120,7 +120,12 @@ vec3 look_grade(vec4 look[LOOK_VECTORS], sampler2D lut_from, sampler2D lut_to, v
         c *= 1.0 - look[6].z * smoothstep(look[6].w * 0.5, look[6].w * 0.5 + 0.75, r);
     }
     if (look[7].y > 0.0) {
-        c += (look_hash(gl_FragCoord.xy + look[10].w * 61.0) - 0.5) * look[7].y;
+        c += (look_hash(grain_at + look[10].w * 61.0) - 0.5) * look[7].y;
     }
     return clamp(c, 0.0, 1.0);
+}
+
+// Grain of one pixel (mods' tone mapping).
+vec3 look_grade(vec4 look[LOOK_VECTORS], sampler2D lut_from, sampler2D lut_to, vec3 c, vec2 uv) {
+    return look_grade(look, lut_from, lut_to, c, uv, gl_FragCoord.xy);
 }

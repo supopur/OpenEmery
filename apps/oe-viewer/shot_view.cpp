@@ -2,6 +2,8 @@
 
 #include "oe/render/math.hpp"
 
+#include <cmath>
+
 namespace oe::viewer {
 
 using render::operator*;
@@ -102,6 +104,9 @@ void ShotView::apply_lens(render::FrameParams& frame, float aspect, std::uint32_
         return;
     }
     const Mat4 now = frame.projection * frame.view;
+    if (std::abs(aspect - last_aspect_) > 0.01f) {
+        last_view_projection_.reset(); // the picture's shape changed, the camera did not move
+    }
     lens_ = render::lens_frame(shot_, aspect, height,
                                last_view_projection_ ? &*last_view_projection_ : nullptr, dt);
     if (taking_) {
@@ -109,6 +114,7 @@ void ShotView::apply_lens(render::FrameParams& frame, float aspect, std::uint32_
     }
     if (follow) {
         last_view_projection_ = now;
+        last_aspect_ = aspect;
     }
     frame.lens = lens_.enabled ? &lens_ : nullptr;
 }
