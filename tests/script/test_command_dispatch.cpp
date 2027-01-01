@@ -38,6 +38,37 @@ std::vector<std::string> names(const std::vector<CommandButton>& bar) {
 
 } // namespace
 
+TEST_CASE("command dispatch: a self-executing button with floor targets also competes on the map") {
+    sim::SimSetup setup;
+    setup.units["truck"].commands = {"Toggle", "Direct"};
+    sim::Simulation sim(setup);
+    const auto truck = sim.world().next_id();
+    sim.execute(sim::cmd::Spawn{sim::ObjectKind::Vehicle, "truck", "", {}, 0, sim::PlayerId{1}});
+    const auto other = sim.world().next_id();
+    sim.execute(sim::cmd::Spawn{sim::ObjectKind::Vehicle, "truck", "", {500, 0, 0}, 0, sim::PlayerId{1}});
+    vfs::Vfs fs;
+    auto created = LegacyScriptHost::create(fs);
+    REQUIRE(created);
+    auto& host = **created;
+    host.set_simulation(&sim);
+    REQUIRE(host.load_source("mod:Scripts/Game/Command/map.script", R"(
+        object Toggle : CommandScript {
+            Toggle() { SetRestrictions(RESTRICT_SELFEXECUTE); SetValidTargets(ACTOR_VEHICLE); }
+            void PushActions(GameObject *c, Actor *t, int n) {}
+        };
+        object Direct : CommandScript {
+            Direct() { SetRestrictions(RESTRICT_SELFEXECUTE); SetValidTargets(ACTOR_FLOOR | ACTOR_OBJECT); }
+            void PushActions(GameObject *c, Actor *t, int n) {}
+        };
+    )"));
+    CHECK(press_command(host, sim, "Direct", truck).ran);
+    CHECK(default_command(host, sim, truck, sim::kNoObject, {}) == "Direct");
+    CHECK(run_command(host, sim, "Direct", truck, sim::kNoObject, {}).ran);
+    CHECK_FALSE(check_target(host, sim, "Direct", truck, other, {}).valid);
+    CHECK_FALSE(check_target(host, sim, "Toggle", truck, other, {}).valid);
+    CHECK_FALSE(run_command(host, sim, "Toggle", truck, sim::kNoObject, {}).ran);
+}
+
 TEST_CASE("command dispatch: bar, default actions, running commands") {
     sim::SimSetup setup;
     model::UnitPrototype truck, medic;

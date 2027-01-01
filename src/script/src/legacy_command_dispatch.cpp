@@ -203,10 +203,15 @@ bool self_executing(const CommandInfo& c) {
     return (c.settings.restrictions.value_or(0) & kRestrictSelfExecute) != 0;
 }
 
+// A self-executing button can also declare a world action. An explicit floor
+// target opts into it, unlike ordinary toggles that list only their caller type.
+bool self_only(const CommandInfo& c) {
+    return self_executing(c) && (c.settings.valid_targets.value_or(0) & kActorFloor) == 0;
+}
+
 bool target_allowed(const sim::World& w, const CommandInfo& c, sim::ObjectId unit, sim::ObjectId target) {
-    if (self_executing(c)) {
-        return target == unit;
-    }
+    if (target == unit && self_executing(c)) return true;
+    if (self_only(c)) return false;
     if (target) {
         const std::uint32_t s = w.slot(target);
         if (s != sim::World::kNoSlot && (w.flags(s) & sim::kHidden) != 0) {
@@ -634,7 +639,7 @@ CommandChoice choose(LegacyScriptHost& host, sim::Simulation& sim, std::span<con
         const CommandInfo* c = host.find_command(button.name);
         if (!button.enabled || !c || same(button.name, picked) ||
             (c->fast.present_mask & CommandFastMethods::kPushActions) == 0 ||
-            (button.self_execute && !own) || (double_click && !c->settings.double_clickable.value_or(false))) {
+            (!own && self_only(*c)) || (double_click && !c->settings.double_clickable.value_or(false))) {
             continue;
         }
         for (const auto unit : units) {

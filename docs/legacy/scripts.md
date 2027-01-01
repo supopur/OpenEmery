@@ -186,9 +186,20 @@ means to show (`DLKAction3`/`4`) and for `FOXA_1`, whose only picture is `FOXA_1
 5. **Afterwards** the unit is deselected unless `SetDeselectCaller(false)`, and the command
    stops being the active one unless `SetKeepAsCurrentCommand(true)` (**likely**).
 
-`RESTRICT_SELFEXECUTE` commands (LightOn, EmptyCar, GoHome, DrawWeapon, Stop, WaterOn…) test
+Most `RESTRICT_SELFEXECUTE` commands (LightOn, EmptyCar, GoHome, DrawWeapon, Stop, WaterOn…) test
 `Target == Caller` in `CheckTarget`. Pressing their button runs them on the unit at once,
 without a target click; so do other commands that accept the unit itself (next section).
+
+**Inferred from scripts and play reports.** A self-executing command that explicitly
+includes `ACTOR_FLOOR` in `SetValidTargets` also competes for right-clicks on
+the ground and the other listed target types. Its button still acts on the caller.
+Self-executing toggles with no such declaration remain confined to the caller.
+In AUBMP and FUBMP, deploying a powered light mast disables movement and assigns
+`TurnLM`. A ground click gives the Aim cursor and turns on the separate mast
+object facing `Game::GetCommandPos()`. Pressing the button instead folds the
+mast and restores movement. AUBMP waits two seconds for deployment before
+accepting a new direction. The installed-script tests use `OE_GAME_DIR` with
+`OE_AUBMP_DIR` or `OE_FUBMP_DIR`.
 
 #### Pressing a button
 
