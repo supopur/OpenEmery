@@ -94,7 +94,7 @@ oe_add_tests(model
   SOURCES
     model/test_property_tree.cpp
     model/test_map_children.cpp
-    model/test_dents.cpp
+    model/test_dents.cpp model/test_key_settings.cpp
 )
 
 oe_add_tests(codec

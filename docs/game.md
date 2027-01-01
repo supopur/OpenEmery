@@ -74,11 +74,13 @@ What the new interface shows: [presentation.md](presentation.md#new-interface).
 
 ## Photo mode and Studio
 
+The keys below are the defaults, see [Keys](#keys).
+
 **Photo mode** (`F9`) holds the picture and gives you a free camera with a real lens; in single-player the game
 pauses. `F` takes a photo as PNG, `Esc` leaves.
 
 **Recording** is off until you switch it on in **Settings → Studio**. While playing: `F5` saves the last minutes,
-`Shift` + `F5` starts and stops a recording, `Ctrl` + `F5` sets a bookmark. Hold `Z` with a vehicle selected
+`F8` (or `Shift` + `F5`) starts and stops a recording, `Ctrl` + `F5` sets a bookmark. Hold `Z` with a vehicle selected
 for the cinematic camera.
 
 **Studio** in the main menu makes a film of a recording. Move the camera by dragging in the picture or with
@@ -118,7 +120,7 @@ The picture behind the menus is the first view of the current game's or mod's fr
 OpenEmery renders it itself the first time, which takes some seconds, and keeps it in the preferences
 folder under `backdrops`; free play and campaign maps get their pictures the same way. Deleting the
 folder is safe. A baked mod brings them along ([packaging](modding/packaging.md#pictures)), and a mod can
-have its own picture or video there ([mod.toml](formats/native-mod.md)). The keyboard works everywhere: Tab and the arrows move, Enter chooses, Esc goes back.
+have its own picture or video there ([mod.toml](formats/native-mod.md)). The keyboard works everywhere: the arrows go to the neighbour on that side, Tab goes through everything in order, Enter chooses, Esc goes back. Left and right change a slider. In the settings, Page Up and Page Down switch pages.
 
 - A mod is a folder or one baked `.oemod` file ([packaging](modding/packaging.md)) in the same
   places; its name and icon come from its `mod.toml`, or `e4mod.info` and `e4mod.dds`, either way. With both
@@ -167,9 +169,21 @@ below are relative to OpenEmery's preferences folder.
 | Page | Controls |
 |---|---|
 | Game | Fullscreen, window size, vertical sync, game interface visibility and scale, civilian traffic, player name and the [in-game interface](#in-game-interface) |
+| Controls | [Keys](#keys), a primary and a secondary one for each action |
 | Graphics | Quality presets and individual renderer settings, shared with the F12 Graphics panel through `graphics/graphics.toml` |
 | Sound | Enable audio, master volume, effects, ambience, music, voice, interface and Doppler scale |
 | Mods | Settings declared by the active mod through [OEConfig](sim.md#mod-settings), loaded by the server at game start |
+
+### Keys
+
+**Settings → Controls** lists the actions with their two keys. Enter or a click on a key, then the new key, sets it;
+Esc cancels. Delete, Backspace or a right click clears it. A key has one action: the one that had it loses it, and the
+page says which. **Reset page** brings all keys of the game or mod back.
+
+The page starts from the key map of the game or mod in use (`Specs/keys.xml`). Only your changes are kept, in `[keys]` of
+`oe-game/game.toml`, and they apply to every mod. Esc is always the menu. The mouse, the keys inside photo mode and
+Studio, the developer keys (`F10` to `F12`) and keys that mods' scripts bind are not on the page; if you give an action
+a key that a script uses, yours wins. `--legacy-ui` has no Controls page, but uses your keys.
 
 Under **Graphics → Appearance**, choose [Photographic](presentation.md#photographic-shading)
 for enhanced shading on any map or Classic for the original lighting.

@@ -179,3 +179,37 @@ TEST_CASE("modern kit: Escape answers one asker") {
         CHECK_FALSE(k.escape());
     });
 }
+
+TEST_CASE("modern kit: the arrows go to the neighbour on their side") {
+    Bench b;
+    std::string hit;
+    float volume = 0.5f;
+    const auto draw = [&](Kit& k) {
+        const auto cell = [&](const char* name, UiRect r) {
+            if (k.hit(name, r).focused) hit = name;
+        };
+        cell("tab", {0, 100, 100, 140});
+        const float y = 100 + k.begin_scroll("list", {200, 100, 800, 200});
+        cell("a1", {500, y, 600, y + 40});
+        cell("a2", {620, y, 720, y + 40});
+        if (k.slider("volume", {500, y + 54, 720, y + 94}, volume, 0, 1, 0.1f)) hit = "volume";
+        cell("c1", {500, y + 108, 600, y + 148}); // scrolled out of sight at first
+        cell("c2", {620, y + 108, 720, y + 148});
+        k.end_scroll(y + 148);
+        cell("done", {200, 300, 300, 340});
+    };
+    const auto press = [&](Input::Key k) {
+        hit.clear();
+        b.frame(key(k), draw);
+        return hit;
+    };
+    b.frame({}, draw);
+    CHECK(press(Input::Down) == "tab");
+    CHECK(press(Input::Right) == "a1");
+    CHECK(press(Input::Right) == "a2");
+    CHECK(press(Input::Down) == ""); // the slider, which left and right change
+    CHECK(press(Input::Left) == "volume");
+    CHECK(volume == doctest::Approx(0.4f));
+    CHECK(press(Input::Down) != "done"); // the list goes on below what is shown
+    CHECK(press(Input::Down) == "done");
+}

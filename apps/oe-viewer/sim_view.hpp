@@ -15,9 +15,6 @@
 //   Escape: drop the picked command.
 //   While a picked command waits for its target, what it could be used on near the view pulses
 //   blue (the target highlight, D-131; the graphics settings' target_highlight switches it).
-//   B / F7: blue lights / headlights of the selected vehicles on or off; F8: their
-//      blinkers (off, left, right, both). Brake lights and blinkers also come on by
-//      themselves while driving (docs/sim.md).
 //   G: show the road network (centre lines, and the street edges as the map's
 //      widths give them) and the route of the selection
 //
@@ -39,6 +36,7 @@
 #include "view_lights.hpp"
 
 #include "oe/drivers/renderer.hpp"
+#include "oe/model/key_settings.hpp"
 #include "oe/model/ui.hpp"
 #include "oe/net/click_selection.hpp"
 #include "oe/net/lan.hpp"
@@ -154,6 +152,8 @@ class SimView {
     net::ReplayConnection* replay() const { return replay_; } // its clock; null: a real game
     // Records the game's messages; before start(), alive as long as this.
     void set_recording(Recording* recording) { recording_ = recording; }
+    // The player's own keys, over those of the game or mod. Before start().
+    void set_key_choices(model::KeyChoices choices) { key_choices_ = std::move(choices); }
     // After a jump in time (Studio's seeks and cuts): effects with a memory (fire, smoke, blood, debris,
     // tracks) forget it and begin anew from the state shown.
     void restart_effects(Scene& scene);
@@ -237,7 +237,7 @@ class SimView {
     const render::SlushMap& slush() const { return slush_; }
     // A short status for the window title.
     std::string status() const;
-    // The mod's bindings, with the wheel as scripts left it (System::Execute "invertcontrol").
+    // The mod's bindings with the player's own keys, and with the wheel as scripts left it (System::Execute "invertcontrol").
     model::ControlMap bindings() const { return model::with_inverted_wheel(bindings_, inverted_wheel_); }
     // The keys scripts bound (OEInput): sends the pressed actions and takes those keys from the
     // game. Before InputFrame::bind_keys.
@@ -434,7 +434,6 @@ class SimView {
     void apply_hidden(MapStream& stream, Scene& scene);
     const studio::UnitLook* look_of(sim::ObjectId id) const;
     std::vector<studio::UnitLook> unit_looks_; // a few
-    void toggle_lights(const drivers::InputFrame& input, const sim::Snapshot& snapshot);
     void request_pointer(sim::ObjectId target, Vec3 position, double now, const Vec3* floor = nullptr,
                          const std::vector<sim::ObjectId>& behind = {}, std::int32_t door = 0,
                          const sim::CommandButton* launch = nullptr);
@@ -659,6 +658,7 @@ class SimView {
     ViewLights lights_;
     std::vector<std::string> script_actions_; // take_script_actions()
     model::ControlMap bindings_;
+    model::KeyChoices key_choices_;
     std::uint8_t inverted_wheel_ = 0; // model::kInvertWheel... bits from the last snapshot
     Vec3 entry_{};
     float start_pitch_ = 0;

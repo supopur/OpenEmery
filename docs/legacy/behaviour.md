@@ -521,7 +521,7 @@ does not guarantee they are active. See [viewer controls](../building.md) for Op
 | Tab | Toggle objectives |
 | F1 / F2 / F3 / F4 | Switch base panel to fire / police / ambulance / technical services |
 | Numpad 4 / 5 | `Kill` / `Burn`. Availability and targets **unknown** |
-| B | Toggle blue lights |
+| B | Toggle blue lights (not in OpenEmery, D-201) |
 | P | Toggle pause |
 | F5 / F9 | Save / load |
 | T | Chat |

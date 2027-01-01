@@ -29,7 +29,7 @@ constexpr std::string_view kActions[] = {
     "LoadGame", "Chat", "Kill", "Burn"
 };
 static_assert(std::size(kKeys) == static_cast<unsigned>(K::Count));
-static_assert(std::size(kActions) == static_cast<unsigned>(C::Count));
+static_assert(std::size(kActions) == static_cast<unsigned>(C::RotateLeft));
 
 bool same(std::string_view a, std::string_view b) {
     const auto fold = [](char c) { return c >= 'A' && c <= 'Z' ? c + 32 : int(c); };

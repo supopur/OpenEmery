@@ -75,6 +75,35 @@ void preferences(codec::native::Table& table, Preferences& p, bool load) {
             choices.set(key, is_new ? "new" : "legacy");
         table.set("mod_interface", std::move(choices));
     }
+    if (load) {
+        if (const auto* v = table.find("keys")) {
+            if (const auto* chosen = std::get_if<codec::native::Table>(&v->data)) {
+                for (const auto& [id, value] : chosen->entries) {
+                    const auto* action = model::find_key_action(id);
+                    const auto* names = std::get_if<codec::native::Array>(&value.data);
+                    if (!action || !names)
+                        continue;
+                    model::KeySlots slots{model::kNoKey, model::kNoKey};
+                    for (std::size_t i = 0; i < slots.size() && i < names->size(); ++i) {
+                        if (const auto* name = std::get_if<std::string>(&(*names)[i].data))
+                            slots[i] = model::key_by_name(*name);
+                    }
+                    p.keys[action->control] = slots;
+                }
+            }
+        }
+    } else if (!p.keys.empty()) {
+        codec::native::Table chosen;
+        for (const auto& [control, slots] : p.keys) {
+            if (const auto* action = model::find_key_action(control)) {
+                codec::native::Array names;
+                for (const model::InputKey key : slots)
+                    names.emplace_back(std::string(model::key_name(key)));
+                chosen.set(action->id, std::move(names));
+            }
+        }
+        table.set("keys", std::move(chosen));
+    }
     slider("ui_scale", p.scale, 0.5f, 2);
     slider("master", p.master);
     slider("doppler", p.doppler, 0, 2);

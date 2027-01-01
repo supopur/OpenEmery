@@ -652,12 +652,15 @@ void Scene::control(const drivers::InputFrame& in, float dt, bool simulating) {
     if (camera.pivot.x != previous.x || camera.pivot.y != previous.y) {
         focus_ground(camera.pivot.x, camera.pivot.y);
     }
-    if (const int turning = in.is_held(Key::E) - in.is_held(Key::Q); turning != 0) {
+    if (const int turning = simulating ? held(C::RotateRight) - held(C::RotateLeft)
+                                       : in.is_held(Key::E) - in.is_held(Key::Q);
+        turning != 0) {
         turn(static_cast<float>(turning) * 1.5f * dt, 0);
     }
     float zoom = in.wheel;
-    zoom += static_cast<float>((in.is_held(Key::R) || (simulating ? held(C::ZoomIn) : in.is_held(Key::PageUp))) -
-                               (in.is_held(Key::F) || (simulating ? held(C::ZoomOut) : in.is_held(Key::PageDown)))) *
+    zoom += static_cast<float>(
+                (simulating ? held(C::ZoomIn) : in.is_held(Key::R) || in.is_held(Key::PageUp)) -
+                (simulating ? held(C::ZoomOut) : in.is_held(Key::F) || in.is_held(Key::PageDown))) *
             4 * dt;
     if (zoom != 0) {
         camera.zoom(std::pow(0.88f, zoom), zoom_min, zoom_max);

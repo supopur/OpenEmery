@@ -389,6 +389,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
     oe::viewer::SimView sim_view;
     if (studio) sim_view.play(studio->replay());
     if (recording) sim_view.set_recording(&*recording);
+    sim_view.set_key_choices(session.keys);
     oe::viewer::LoadingHost* const loading = opt.screenshot.empty() ? session.loading : nullptr;
     if (loading) {
         loading->open(gpu, loader, assets);
@@ -1465,8 +1466,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             in = {};
             in.mouse_x = in.mouse_y = -1;
         }
-        if (recording && !exit_open && !photo.typing()) recording->keys(in);
-        bool photo_key = in.was_pressed(oe::drivers::Key::F9);
+        if (recording && !exit_open && !photo.typing()) recording->keys(in, sim_view.bindings());
         if (sim_view.running()) {
             // A text field a script made takes the whole keyboard; else the keys scripts bound.
             const bool typing = hud.loaded() && game_hud && !exit_open && hud.text_focused();
@@ -1478,13 +1478,9 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             } else if (!exit_open && !hud.options_open() && !photo.open()) {
                 sim_view.script_keys(in);
             }
-            // F9 is "load game" in the original's key settings, which is not built: photo mode gets it, unless
-            // a script or a text field took it.
-            constexpr auto kPhotoKey = static_cast<std::size_t>(oe::drivers::Key::F9);
-            photo_key = in.pressed[kPhotoKey];
-            in.held[kPhotoKey] = in.pressed[kPhotoKey] = false;
             in.bind_keys(sim_view.bindings());
         }
+        const bool photo_key = in.controls.was_pressed(oe::model::Control::PhotoMode);
         if (config.debug_ui && !(exit_open && own_menu && own_menu->typing()) &&
             (in.was_pressed(oe::drivers::Key::F12) || in.was_pressed(oe::drivers::Key::Grave))) {
             debug_hud.set_visible(!debug_hud.visible());
@@ -1511,7 +1507,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             script_errors_told = true;
             hud.notice("This mod has script errors. Esc shows them.");
         }
-        // F9: photo mode. While it is open it alone has the input.
+        // Photo mode (F9). While it is open it alone has the input.
         if (!exit_open && photo_key && load_reported && !benchmark && !photo.typing()) {
             if (photo.open()) {
                 photo.leave(scene, sim_view);
@@ -1526,7 +1522,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             in.mouse_x = in.mouse_y = -1;
         }
         const bool cinematic_held = sim_view.running() && !studio && !benchmark && !hud.options_open() &&
-                                    in.is_held(oe::drivers::Key::Z);
+                                    in.controls.is_held(oe::model::Control::Cinematic);
         if (cinematic.active()) { // nothing to click on
             in = {};
             in.mouse_x = in.mouse_y = -1;

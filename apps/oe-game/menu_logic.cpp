@@ -1,5 +1,6 @@
 // What both interfaces of the menus share (MenuLogic, game.hpp). The network part is in internet.cpp.
 #include "game.hpp"
+#include "oe/codec/legacy/controls.hpp"
 #include "oe/codec/legacy/ui.hpp"
 #include "oe/codec/legacy/units.hpp"
 #include "oe/model/vehicle_type.hpp"
@@ -178,6 +179,15 @@ void MenuLogic::submit_network() {
     }
 }
 
+model::ControlMap Game::key_map() const {
+    model::ControlMap map = codec::legacy::default_controls();
+    if (const auto xml = files.read("Specs/keys.xml")) {
+        if (const auto own = codec::legacy::read_controls(*xml))
+            map = *own;
+    }
+    return model::with_engine_keys(map);
+}
+
 void MenuLogic::reset_page() {
     auto& p = draft;
     Preferences fresh;
@@ -206,6 +216,8 @@ void MenuLogic::reset_page() {
         p.master = fresh.master;
         p.volume = fresh.volume;
         p.doppler = fresh.doppler;
+    } else if (tab == kControlsTab) {
+        p.keys.clear();
     } else if (tab == 4) {
         p.record = fresh.record;
         p.record_minutes = fresh.record_minutes;

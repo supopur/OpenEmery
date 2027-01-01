@@ -369,8 +369,7 @@ roads, light in fog) are built; step 8 is not.
   distance with a small tolerance, so quads at ground height do not fight with the ground.
 - **Enhanced look** (default, D-084): [as designed below](#better-look-lights-legacy--enhanced),
   with what differs noted there.
-- **Viewer:** `oe-viewer --sim`: B blue lights, F7 headlights, F8 blinkers of the selected
-  vehicles. F11 switches between the enhanced and the original look (`--lights legacy`). `--lights blue,head,brake,special,left,right,hazard,green,yellow,red` shows groups
+- **Viewer:** `oe-viewer --sim`: F11 switches between the enhanced and the original look (`--lights legacy`). `--lights blue,head,brake,special,left,right,hazard,green,yellow,red` shows groups
   switched on in a model or prototype view (`--time <ms>` is the time since) or on every
   vehicle of a map with `--sim`. `--time-of-day HH:MM` sets a map's clock (or lights a model or
   lineup view by the base gradient), `off` gives the plain sun.

@@ -3,6 +3,7 @@
 // the saving on a worker. Off: costs nothing.
 
 #include "oe/drivers/renderer.hpp"
+#include "oe/model/controls.hpp"
 #include "oe/model/image.hpp"
 #include "oe/net/replay.hpp"
 
@@ -33,9 +34,10 @@ class Recording {
     std::unique_ptr<net::Connection> wrap(std::unique_ptr<net::Connection> connection);
     // Once a frame after GameClient::update().
     void frame(const net::GameClient& client);
-    // F5: save the last minutes, Shift+F5: start or stop a recording by hand, Ctrl+F5: bookmark.
-    // Those keys are taken out of `input`.
-    void keys(drivers::InputFrame& input);
+    // The key of ToggleRecording (F8) starts or stops a recording by hand. That of SaveRecording (F5) saves
+    // the last minutes, with Shift it does what F8 does, with Ctrl it sets a bookmark. Both are taken out
+    // of `input`.
+    void keys(drivers::InputFrame& input, const model::ControlMap& bindings);
     void save(); // what is held, in the background
 
     // A small picture of the game for the file is wanted: take the next frame at this size.

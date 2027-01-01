@@ -114,6 +114,7 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
             std::fprintf(stderr, "controls: invalid bindings, using built-in defaults\n");
         }
     }
+    bindings_ = model::with_key_choices(model::with_engine_keys(bindings_), key_choices_);
     hose_view_.start(loader, renderer, scene);
     // Use the same mounted playback settings as the server.
     if (auto xml = loader.read("Specs/animationinfo.xml")) {
@@ -1262,7 +1263,6 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         if (in.was_pressed(drivers::Key::G)) {
             show_roads(scene, !overlay_);
         }
-        toggle_lights(in, latest);
         fire_debug_.handle_input(in, ray.origin, ray.direction, ground, latest, *link_);
     }
     fire_debug_.update(renderer, scene, latest);
@@ -1883,41 +1883,6 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
                         static_cast<float>(anim_dt_ms / 1000));
     hose_hands_.clear();
     gather_target_parts(stream);
-}
-
-// The lights of the selected vehicles, through the simulation's own command.
-void SimView::toggle_lights(const drivers::InputFrame& in, const sim::Snapshot& snapshot) {
-    const bool blue = in.controls.was_pressed(model::Control::ToggleBL);
-    const bool head = in.was_pressed(drivers::Key::F7), blinker = in.was_pressed(drivers::Key::F8);
-    if (!blue && !head && !blinker) {
-        return;
-    }
-    for (const sim::ObjectId id : selected_) {
-        if (!is_vehicle(id)) {
-            continue;
-        }
-        std::uint16_t on = 0;
-        for (const sim::ObjectLights& l : snapshot.lights) {
-            if (l.id == id) {
-                on = l.groups;
-                break;
-            }
-        }
-        const auto lit = [&](model::LightGroup g) { return (on & sim::light_bit(g)) != 0; };
-        if (blue) {
-            link_->command(
-                sim::cmd::SetLight{id, sim::LightKind::Blue, lit(model::LightGroup::Blue) ? 0u : 1u});
-        }
-        if (head) {
-            link_->submit(
-                sim::cmd::SetLight{id, sim::LightKind::Head, lit(model::LightGroup::Head) ? 0u : 1u});
-        }
-        if (blinker) { // off, left, right, both
-            const std::uint32_t now = (lit(model::LightGroup::BlinkerLeft) ? 1u : 0u) |
-                                      (lit(model::LightGroup::BlinkerRight) ? 2u : 0u);
-            link_->submit(sim::cmd::SetLight{id, sim::LightKind::Blinker, (now + 1) % 4});
-        }
-    }
 }
 
 void SimView::ignite_near(Vec3 centre, std::uint32_t n) {

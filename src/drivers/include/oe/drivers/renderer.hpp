@@ -46,6 +46,8 @@
 namespace oe::drivers {
 
 using Key = model::InputKey;
+// What the player's keyboard has on that key, "Z" or "Left Ctrl"; UTF-8.
+std::string key_label(Key key);
 
 // How far the pointer may move with a button down and still click, in window points (the
 // system's logical units, so the same hand movement on every display density).

@@ -226,7 +226,6 @@ project gives a message, never a crash.
 
 ## 5. Open
 
-- The keys of photo mode, recording and the cinematic camera are fixed; they should be bindable.
 - How long effects must run ahead after a seek, and what that costs on a large fire.
 - Whether script sounds and sounds of one shot can be started in the middle after a seek.
 - The largest still that is free of seams.

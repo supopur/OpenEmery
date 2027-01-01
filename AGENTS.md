@@ -289,8 +289,8 @@ ms, interval, ticks per wake-up) and the client's playout clock (delay, states r
 shows the same (docs/multiplayer.md "Smooth movement").
 `oe-viewer --sim` runs the map's simulation (click to select and move units; Shift + click
 selects the clicked type on screen, Ctrl/Cmd + click adds or removes one unit; `G`
-shows the roads, numpad 5 ignites under the cursor, F6 toggles the fire overlay, B/F7/F8
-blue lights, headlights and blinkers of the selection (`--lights blue,head,...` shows them in
+shows the roads, numpad 5 ignites under the cursor, F6 toggles the fire overlay
+(`--lights blue,head,...` shows them in
 any view; `--lights search` lights the squad helicopter's searchlight, `--light-shadows off` drops
 the real shadows of searchlights and near lamps, `--wet 1`, `--fog 1` and `--bloom 0` switch rain,
 fog light and bloom, `--distance-fog off` drops the map's distance fog, `--model-budget <MB>` limits the memory for a map's models (docs/presentation.md "Model streaming"), `--snow-cover 1` whitens up-facing ground, roads and roofs (docs/presentation.md "Weather on surfaces");
