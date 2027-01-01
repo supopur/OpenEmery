@@ -143,7 +143,9 @@ closes during `standup` and the bend repeats to pick it up. Standing patients us
 `treatinjured2`. These phases run alongside healing and never delay pickup or orders.
 An interruption returns the case to the hand immediately. The placement on the
 doctor's right and the timing of pickup are estimates. A script's custom hand prop
-keeps its own attachment throughout.
+takes precedence. When a script removes that prop during treatment, it can show
+its own case on the ground without the viewer adding a second one
+([medical bags](scripts.md#ambulances-and-medical-bags)).
 
 **Walking and running.**
 

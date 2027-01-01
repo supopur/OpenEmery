@@ -135,6 +135,9 @@ std::vector<bridge::HandleItem> collect_game_objects(std::optional<std::string_v
                 out.push_back({bridge::kObject, s->world().id(slot).value});
             }
         }
+        // Match GetGameObjects() order. Crew may share their vehicle's name
+        // and scripts use index zero even after swap removal moved a crew member.
+        std::ranges::sort(out, {}, &bridge::HandleItem::id);
         return out;
     }
     for (std::uint32_t slot = 0; slot < s->world().size(); ++slot) {

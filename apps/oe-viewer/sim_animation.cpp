@@ -42,7 +42,11 @@ void include_posed_vertices(Aabb& bounds, const render::RenderMesh& mesh, std::s
 
 void SimView::hold(drivers::Renderer& renderer, MapStream& stream, Scene& scene, const sim::ObjectState& person,
                    std::string_view prototype, const Mat4& hand, const Mat4& world) {
-    if (prototype.empty()) return;
+    using Phase = sim::TreatmentPhase;
+    const bool treatment = !person.hand_model && person.equipment == model::kEquipEmergencyCase &&
+                           person.action == static_cast<int>(sim::Action::Type::Heal) + 1;
+    const auto phase = treatment ? static_cast<Phase>(person.pose.phase) : Phase::Approach;
+    if (prototype.empty() || phase == Phase::ScriptedCase) return;
     Held& h = held_[person.id.value];
     h.seen = true;
     if (h.prototype != prototype) {
@@ -59,10 +63,6 @@ void SimView::hold(drivers::Renderer& renderer, MapStream& stream, Scene& scene,
         h.phase = 0;
     }
 
-    using Phase = sim::TreatmentPhase;
-    const bool treatment = !person.hand_model && person.equipment == model::kEquipEmergencyCase &&
-                           person.action == static_cast<int>(sim::Action::Type::Heal) + 1;
-    const auto phase = treatment ? static_cast<Phase>(person.pose.phase) : Phase::Approach;
     if (h.phase != static_cast<std::uint8_t>(phase)) {
         h.phase = static_cast<std::uint8_t>(phase);
         h.phase_start_ms = anim_clock_ms_;

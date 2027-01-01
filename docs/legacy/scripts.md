@@ -970,6 +970,24 @@ Water and air (S5, `src/script/src/api/water_air.cpp`, rules in docs/sim.md "Wat
   particular place or stop after the entry's distance? Does buying need the unit to fit a
   station or a limit?
 
+## Ambulances and medical bags
+
+FUBMP's `GetEmcase` in `FOXEquip.script` takes the first game object with the
+medic's name as the ambulance. The ambulance is created before its crew. Removing
+an unrelated object can move a medic to an earlier storage slot. Treating that
+medic as a vehicle gives an invalid door or locker point at the origin and no
+equipment source. OpenEmery returns exact-name game object lists in ascending
+object ID order, as it does for the full list. This preserves the first match
+without giving any object type priority. The optional script test uses
+`OE_GAME_DIR` and `OE_FUBMP_DIR` for the manual and queued pickup paths.
+
+The VMP medical scripts keep the emergency-case equipment bit while replacing
+its model. They select a variant using the ambulance prototype or unit name and
+can switch from a hand prop to a separate animated object during treatment.
+Removing a custom hand prop during a Heal with the case equipped leaves drawing
+the case to the mod for that action (`TreatmentPhase::ScriptedCase`). The
+equipment stays usable and the next Heal can use the normal case again.
+
 ## KH's shift start (2026-12-17)
 
 - **confirmed (KH's scripts):** the person KH selects when the shift starts is `FOXA_Start`

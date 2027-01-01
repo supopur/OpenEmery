@@ -2,7 +2,9 @@
 // against the stub API. Needs OE_GAME_DIR (the game folder).
 
 #include "oe/script/legacy_api_table.hpp"
+#include "oe/script/legacy_command_dispatch.hpp"
 #include "oe/script/legacy_host.hpp"
+#include "oe/sim/simulation.hpp"
 #include "oe/vfs/path.hpp"
 #include "oe/vfs/vfs.hpp"
 
@@ -63,4 +65,51 @@ TEST_CASE("base game: startup.script and every command script load and run" * do
         }
     }
     CHECK(commands >= 90);
+}
+
+TEST_CASE("FUBMP: emergency case pickup uses the ambulance locker" *
+          doctest::skip(!std::getenv("OE_GAME_DIR") || !std::getenv("OE_FUBMP_DIR"))) {
+    using namespace oe;
+    auto base = vfs::DirectoryMount::open(game_data());
+    auto mod = vfs::DirectoryMount::open(std::getenv("OE_FUBMP_DIR"));
+    REQUIRE(base);
+    REQUIRE(mod);
+    vfs::Vfs fs;
+    fs.add_mount("base", std::move(*base));
+    fs.add_mount("mod", std::move(*mod));
+    sim::SimSetup setup;
+    setup.units["ambulance"].children.push_back({"POS_G1", 1, {0, 130, 0}});
+    setup.units["medic"].commands = {"GetEmcase"};
+    sim::Simulation sim(setup);
+    const auto temporary = sim.world().next_id();
+    sim.execute(sim::cmd::Spawn{sim::ObjectKind::Object, "", "temporary", {}, 0, sim::kNoPlayer});
+    sim.execute(sim::cmd::Spawn{sim::ObjectKind::Vehicle, "ambulance", "11_83_01", {1400, 800, 0}, 0, sim::PlayerId{1}});
+    const auto doc = sim.world().next_id();
+    sim.execute(sim::cmd::Spawn{sim::ObjectKind::Person, "medic", "11_83_01", {1400, 1100, 0}, 0, sim::PlayerId{1}});
+    sim.execute(sim::cmd::Remove{temporary});
+    auto created = LegacyScriptHost::create(fs);
+    REQUIRE(created);
+    auto& host = **created;
+    host.set_simulation(&sim);
+    REQUIRE(host.load("mod:Scripts/Game/Command/FOXEquip.script"));
+
+    SUBCASE("manual pickup") {
+        const auto result = press_command(host, sim, "GetEmcase", doc);
+        INFO(result.refused);
+        REQUIRE(result.ran);
+    }
+    SUBCASE("queued pickup on disembarking") {
+        sim::cmd::ExecuteCommand command;
+        command.object = command.target = doc;
+        command.command = "GetEmcase";
+        sim.execute(command);
+        sim.tick();
+    }
+    const auto& actions = sim.world().mover(doc)->actions;
+    REQUIRE_FALSE(actions.empty());
+    CHECK(actions.front().target.x == 1400);
+    CHECK(actions.front().target.y == 930);
+    for (int i = 0; i < 120; ++i) sim.tick();
+    CHECK(sim.world().mover(doc)->equipment == model::kEquipEmergencyCase);
+    CHECK(sim.world().find_command(sim.world().slot(doc), "Heal"));
 }

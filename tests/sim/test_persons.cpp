@@ -292,6 +292,24 @@ TEST_CASE("persons: the doctor sets down and retrieves the emergency case during
         CHECK((snap.find(doc)->pose.bits & kPoseActionClip) == 0);
         CHECK(sim.being_treated(pat));
     }
+    SUBCASE("a script puts its own case down for this treatment only") {
+        sim.execute(cmd::PlaceInRightHand{doc, "custom bag"});
+        run(sim, 2);
+        sim.execute(cmd::PlaceInRightHand{doc, {}});
+        run(sim, 40);
+        sim.write_snapshot(snap);
+        const auto* state = snap.find(doc);
+        REQUIRE(state);
+        CHECK(state->hand_model == 0);
+        CHECK(state->equipment == model::kEquipEmergencyCase);
+        CHECK(static_cast<P>(state->pose.phase) == P::ScriptedCase);
+        CHECK((state->pose.bits & kPoseActionClip) == 0);
+        CHECK(sim.being_treated(pat));
+        sim.execute(cmd::ClearActions{doc});
+        sim.write_snapshot(snap);
+        REQUIRE(snap.find(doc));
+        CHECK(static_cast<P>(snap.find(doc)->pose.phase) != P::ScriptedCase);
+    }
     SUBCASE("the native case follows treatment phases") {
         constexpr std::array names{"putobj", "putobj_b", "kneeldown", "treatinjured1", "standup", "putobj",
                                    "putobj_b", "idleequipped"};

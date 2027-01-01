@@ -1137,3 +1137,33 @@ TEST_CASE("command dispatch: SetPossibleEquipment(EQUIP_NONE), SetPossibleExists
     CHECK(is_possible("BreakIn"));
     CHECK(is_possible("PutOut"));
 }
+
+TEST_CASE("script: same-name vehicle and crew keep their lookup order after unrelated removal") {
+    sim::Simulation sim(sim::SimSetup{});
+    const auto temporary = sim.world().next_id();
+    sim.execute(sim::cmd::Spawn{sim::ObjectKind::Object, "", "", {}, 0, sim::kNoPlayer});
+    const auto vehicle = sim.world().next_id();
+    sim.execute(sim::cmd::Spawn{sim::ObjectKind::Vehicle, "", "unit", {}, 0, sim::kNoPlayer});
+    sim.execute(sim::cmd::Spawn{sim::ObjectKind::Person, "", "unit", {}, 0, sim::kNoPlayer});
+
+    vfs::Vfs fs;
+    auto created = LegacyScriptHost::create(fs);
+    REQUIRE(created);
+    auto& host = **created;
+    host.set_simulation(&sim);
+    const auto sid = host.load_source("lookup.script", R"(
+        int FirstUnit() {
+            GameObjectList units = Game::GetGameObjects("unit");
+            return units.GetObject(0)->GetID();
+        }
+    )");
+    REQUIRE(sid);
+    const auto check_first = [&] {
+        const auto result = host.call_function(*sid, "FirstUnit");
+        REQUIRE(result);
+        CHECK(std::get<std::int64_t>(*result) == vehicle.value);
+    };
+    check_first();
+    sim.execute(sim::cmd::Remove{temporary}); // Moves the crew member into the first slot.
+    check_first();
+}

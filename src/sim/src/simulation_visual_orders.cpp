@@ -1,4 +1,5 @@
 #include "oe/sim/simulation.hpp"
+#include "oe/sim/treatment.hpp"
 #include "simulation_animation.hpp"
 #include "simulation_names.hpp"
 #include "command_checks.hpp"
@@ -389,6 +390,15 @@ bool Simulation::apply_visual_orders(const CommandMessage& msg) {
             } else if constexpr (std::is_same_v<T, cmd::PlaceInRightHand>) {
                 if (checks.check(c.person) && world_.kind(world_.slot(c.person)) == ObjectKind::Person) {
                     Mover& m = world_.ensure_mover(c.person, default_params(ObjectKind::Person));
+                    // A script may put its own case on the ground during treatment.
+                    // Removing the hand prop must not bring back a second, native case.
+                    if (c.model.empty() && m.hand_model && m.equipment == model::kEquipEmergencyCase &&
+                        !m.actions.empty() && m.actions.front().type == Action::Type::Heal) {
+                        auto& heal = m.actions.front();
+                        heal.phase = static_cast<std::uint8_t>(TreatmentPhase::ScriptedCase);
+                        heal.path = 0;
+                        heal.timer = 0;
+                    }
                     m.hand_model = animation_index(c.model);
                 }
             }

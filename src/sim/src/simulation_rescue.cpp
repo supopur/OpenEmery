@@ -416,6 +416,7 @@ void Simulation::heal_step(Mover& m, Action& a) {
         case Phase::Stand: play(Phase::Reach, "putobj", times.put_toolbag); break;
         case Phase::Reach: play(Phase::Lift, "putobj_b", times.lift_toolbag); break;
         case Phase::Lift: play(Phase::Ready, "idleequipped"); break;
+        case Phase::ScriptedCase: // the mod owns the case until this treatment ends
         case Phase::Ready: break;
         }
     }
