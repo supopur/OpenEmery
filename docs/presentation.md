@@ -113,7 +113,7 @@ in the header, which saving, "Custom", clamping and the debug HUD's panel all re
   `--bloom`, `--light-shadows`, `--emergency-shadows`, `--beacons`) are applied on top of the tier,
   whatever their order on the command line. `main.cpp` copies the settings to the scene, the lights
   and the fire effects at the start of every frame, so a flag, the **View/Graphics** panel and a
-  loaded file all take one path. The keys `O` (shadows) and `H` (water) write back into the settings.
+  loaded file all take one path. What the debug HUD changes in the scene (shadows, water) is written back into the settings.
 - **Live changes in F12.** **View → Graphics** applies the preset and MSAA controls on
   the next frame. The panel shows the active sample count and any higher request the GPU
   could not support. Save writes the request for future sessions. A switch may briefly
@@ -121,7 +121,7 @@ in the header, which saving, "Custom", clamping and the debug HUD's panel all re
   builds replacement mesh and light polygon pipelines, depth buffers and multisampled
   colour targets before releasing the old ones. Failure keeps the previous set. Resolved
   images, shadow caches, uploaded assets and the simulation stay in place.
-  **F11** toggles enhanced and legacy lighting independently during play.
+  F12 → **Lights → Better look** toggles enhanced and legacy lighting independently during play.
   See the [BFERF measurements](performance.md#bferf-graphics-presets).
 - **`oe-editor`.** Reads the saved file at start (not with `--hidden` or `--config-dir`): its MSAA
   samples, mesh detail, sun shadows, water, bloom, fog light and wet roads. It has no panel for it; change them
@@ -369,7 +369,7 @@ roads, light in fog) are built; step 8 is not.
   distance with a small tolerance, so quads at ground height do not fight with the ground.
 - **Enhanced look** (default, D-084): [as designed below](#better-look-lights-legacy--enhanced),
   with what differs noted there.
-- **Viewer:** `oe-viewer --sim`: F11 switches between the enhanced and the original look (`--lights legacy`). `--lights blue,head,brake,special,left,right,hazard,green,yellow,red` shows groups
+- **Viewer:** `oe-viewer --sim`: F12 → **Lights → Better look** switches between the enhanced and the original look (`--lights legacy`). `--lights blue,head,brake,special,left,right,hazard,green,yellow,red` shows groups
   switched on in a model or prototype view (`--time <ms>` is the time since) or on every
   vehicle of a map with `--sim`. `--time-of-day HH:MM` sets a map's clock (or lights a model or
   lineup view by the base gradient), `off` gives the plain sun.
@@ -2030,9 +2030,7 @@ budgets, scene depth and lighting.
 - `oe-viewer --fire off|low|high`; `--fire-demo <n>` lights n fires on a map; `--fire-test <type|all>`
   lights one fire of the given type (or all 7 in a row) on open ground at the camera
   target with fixed time for repeatable shots (`--fire-test-agent`, `--fire-test-event`
-  exercise agents and events); keys X (set the object at the cursor burning, again: put it out),
-  M (next fire type), C (explosion), U (hose on the fire at the cursor; again: spray, foam,
-  powder, CO2, off). `OE_FIRE_DEMO_AGENTS=1` starts the demo with every agent in use and the
+  exercise agents and events); the debug HUD's Fire panel lights, hoses and clears them. `OE_FIRE_DEMO_AGENTS=1` starts the demo with every agent in use and the
   demo's stand-in reactions (water on fuel fires flares up, on electrical fires arcs).
 - **Sound** (`audio::FireSounds`): crackle and roar loops per cluster of fires, mixed
   by size and fire type; the loudest 10 clusters heard; heard to about 70 m
@@ -2090,10 +2088,10 @@ draws what such a fire looks like from outside (the reference photos, [fire-visu
 
 Not drawn yet: arcs (water on live equipment: the sim raises no event), air drops (one tick, no jet), a model swap
 for fully burnt objects (only char), the aim of a ladder cannon (it sprays along the base heading),
-`IsWaterCannonActive` (an unimplemented script stub), smoke from persons and ignition progress (only the F6
+`IsWaterCannonActive` (an unimplemented script stub), smoke from persons and ignition progress (only the debug
 overlay), flashover and flare-up events at an emitter's raw sim position (they are not snapped to the object),
-events older than the last 64 or missed by a frame slower than that. `oe-viewer --sim` keys: numpad 5 sets the object
-under the cursor burning, `C` explodes at the cursor, F6 toggles the debug overlay (off by default), `--fire-demo
+events older than the last 64 or missed by a frame slower than that. In `oe-viewer --sim` the debug HUD's Fire panel
+ignites and explodes at the cursor and toggles the debug overlay (off by default), `--fire-demo
 <n>` sets the n houses nearest the camera on fire through the sim, `--sim-speed <x>` runs the sim faster; `--input`
 scripts have `key <letter>` and `command <name>`.
 

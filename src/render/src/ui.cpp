@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <utility>
 
 namespace oe::render {
@@ -69,6 +70,30 @@ void UiDrawList::line(float x, float y, float end_x, float end_y, float width, s
         batches.push_back({0, false, static_cast<std::uint32_t>(indices.size()), 0});
     indices.insert(indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
     batches.back().index_count += 6;
+}
+
+void UiDrawList::disc(float x, float y, float radius, std::uint32_t color) {
+    if (!(radius > 0.5f) || !std::isfinite(x + y + radius)) {
+        return;
+    }
+    constexpr std::uint32_t kSides = 32;
+    const auto base = static_cast<std::uint32_t>(vertices.size());
+    const std::uint32_t clear_edge = color & 0x00ffffffu;
+    vertices.push_back({x, y, 0, 0, color});
+    for (std::uint32_t i = 0; i < kSides; ++i) {
+        const float a = 2 * std::numbers::pi_v<float> * static_cast<float>(i) / static_cast<float>(kSides);
+        const float c = std::cos(a), s = std::sin(a);
+        vertices.push_back({x + c * (radius - 0.5f), y + s * (radius - 0.5f), 0, 0, color});
+        vertices.push_back({x + c * (radius + 0.5f), y + s * (radius + 0.5f), 0, 0, clear_edge});
+    }
+    if (batches.empty() || batches.back().texture || batches.back().repeat) {
+        batches.push_back({0, false, static_cast<std::uint32_t>(indices.size()), 0});
+    }
+    for (std::uint32_t i = 0; i < kSides; ++i) {
+        const std::uint32_t a = base + 1 + 2 * i, b = base + 1 + 2 * ((i + 1) % kSides);
+        indices.insert(indices.end(), {base, a, b, a, a + 1, b + 1, a, b + 1, b});
+    }
+    batches.back().index_count += 9 * kSides;
 }
 
 void UiDrawList::quad(const UiRect& rect, const UiRect& uv, std::uint32_t texture, std::uint32_t color,

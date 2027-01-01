@@ -161,6 +161,10 @@ bool Recording::on() const {
     return data_->recorder.mode() != Mode::Off;
 }
 
+bool Recording::by_hand() const {
+    return data_->manual;
+}
+
 std::unique_ptr<net::Connection> Recording::wrap(std::unique_ptr<net::Connection> connection) {
     return data_->recorder.wrap(std::move(connection));
 }
@@ -213,7 +217,6 @@ void Recording::keys(drivers::InputFrame& input, const model::ControlMap& bindin
     } else {
         d.manual = true;
         d.recorder.start(Mode::Manual);
-        d.notices.push_back("Recording");
     }
 }
 
@@ -241,8 +244,8 @@ std::optional<std::string> Recording::take_notice() {
     if (data_->notices.empty()) {
         return std::nullopt;
     }
-    std::string line = std::move(data_->notices.front());
-    data_->notices.pop_front();
+    std::string line = std::move(data_->notices.back());
+    data_->notices.clear();
     return line;
 }
 

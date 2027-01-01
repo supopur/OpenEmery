@@ -1527,11 +1527,6 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             in = {};
             in.mouse_x = in.mouse_y = -1;
         }
-        const auto lighting_key = sim_view.running() ? oe::drivers::Key::F11 : oe::drivers::Key::F4;
-        if (in.was_pressed(lighting_key)) {
-            model_lights.enhanced = !model_lights.enhanced;
-            sim_view.enhance_lights(model_lights.enhanced);
-        }
         loader.tidy();
         bool menu_picture = false; // this frame is for the menu's bug report
         const auto now = Clock::now();
@@ -1661,8 +1656,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
                 time_ms = 0;
             }
             scene.control(in, dt, sim_view.running());
-            scene.control_sun(in, dt);
-            // The keys O (shadows) and H (water) change the scene: the settings follow them.
+            // The debug HUD changes shadows and water in the scene: the settings follow them.
             graphics.shadows.sun = scene.shadows.quality();
             graphics.water.quality = scene.water;
         }
@@ -1718,9 +1712,10 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
         shot_view.apply_time(scene);
         if (game_hud && !photo.open() && !cinematic.active() && !exit_open && (!benchmark || !pending_shot.empty()))
             hud.draw_markers(sim_view, scene, stream, static_cast<float>(w), static_cast<float>(h));
-        if (!benchmark && !sim_fire) {
-            fire.control(in, scene, w, h);
-        }
+        if (recording && game_hud && !photo.open() && !cinematic.active() && !exit_open)
+            hud.draw_recording(recording->by_hand(), recording->take_notice(),
+                               std::chrono::duration<double>(now - start_time).count(), static_cast<float>(w),
+                               static_cast<float>(h));
         const auto update_start = Clock::now();
         const std::uint64_t allocations_before = t_allocations;
         update_night_windows(benchmark);
@@ -1855,7 +1850,6 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             continue;
         }
         if (recording) {
-            if (auto told = recording->take_notice()) hud.notice(std::move(*told));
             if (recording->wants_picture() && !photo.open() && !exit_open) {
                 auto small = params;
                 small.ui = nullptr;

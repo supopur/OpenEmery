@@ -10,6 +10,9 @@ Our own actions (rotate, photo mode, cinematic camera, recording) are `model::Co
 there is one map from keys to actions. Rejected: storing the whole map (a mod's own keys would be lost) and one
 set of choices per mod (players expect their keys everywhere).
 The original's `ToggleBL` (B) is read but does nothing, by the maintainer's decision: mods switch blue lights with their own commands.
+The viewer's fixed debug keys (sun, shadows, water, decals, roads, fire, lighting style) and the original's `Burn` are
+gone, also by the maintainer's decision: they clashed with players' and mods' keys. Their switches are in the debug HUD
+(F12), and mods may bind those keys.
 
 ## D-200 — 2026-12-31 — Photo mode, replays and Studio: recorded messages, a program of its own, system video encoders
 The plan is [studio-plan.md](studio-plan.md); nothing is built yet.

@@ -3387,14 +3387,14 @@ unit. Shift replaces the selection with the clicked unit and its visible peers. 
 match by current type, people by prototype and held equipment. Left drag selects a group
 and Ctrl or Cmd + drag adds to it. Middle drag orbits. See
 [selection and orders](legacy/behaviour.md#selection-and-orders-engine).
-Right click sends the selection there (several units use `MoveGroup`). `G` shows the
+Right click sends the selection there (several units use `MoveGroup`). The debug HUD (F12) shows the
 road network (yellow centre lines, cyan street edges at the street width, `street_half_width()`, blue
-waterways) and the route of the first selected unit, **numpad 5** ignites the burnable object
-or map fire under the cursor, and **F6** toggles the 3D fire debug overlay (heat
+waterways) and the route of the first selected unit, ignites the burnable object
+or map fire under the cursor, and toggles the 3D fire debug overlay (heat
 release pillars, ignition dose progress rings, burn status; off by default). `--traffic` leaves named objects under map and script control and lets the spawn points
 make traffic (see "Traffic"); spawned objects are placed when their prototype has
 loaded, and the parts of removed ones are reused for the next of the same
-prototype. `--roads` shows the network from the start. **`C`** explodes at the cursor (`ExplodeAt`), `--sim-speed <x>`
+prototype. `--roads` shows the network from the start. Its Fire panel also explodes at the cursor (`ExplodeAt`). `--sim-speed <x>`
 runs the simulation faster (below 1: slower). `--script-event <name>[,<int>[,<text>]]` (repeatable) raises an
 `OEEvent` a second after the start, to drive a mod's scripts without clicking. `--fire-demo <n>` sets the n houses nearest the camera on fire through the sim. The sim's
 fire is drawn by the fire effects (docs/presentation.md "Fire": `Snapshot::agent_jets`, one `AgentJet` per hose,

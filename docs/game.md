@@ -80,7 +80,8 @@ The keys below are the defaults, see [Keys](#keys).
 pauses. `F` takes a photo as PNG, `Esc` leaves. What you see beside the panel is the whole photo.
 
 **Recording** is off until you switch it on in **Settings → Studio**. While playing: `F5` saves the last minutes,
-`F8` (or `Shift` + `F5`) starts and stops a recording, `Ctrl` + `F5` sets a bookmark. Hold `Z` with a vehicle selected
+`F8` (or `Shift` + `F5`) starts and stops a recording, `Ctrl` + `F5` sets a bookmark. A red circle at the top left
+shows that a recording runs. Hold `Z` with a vehicle selected
 for the cinematic camera.
 
 **Studio** in the main menu makes a film of a recording. Move the camera by dragging in the picture or with

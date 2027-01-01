@@ -667,33 +667,6 @@ void Scene::control(const drivers::InputFrame& in, float dt, bool simulating) {
     }
 }
 
-void Scene::control_sun(const drivers::InputFrame& in, float dt) {
-    using drivers::Key;
-    sun_azimuth += static_cast<float>(in.is_held(Key::L) - in.is_held(Key::J)) * 30 * dt;
-    sun_elevation = std::clamp(
-        sun_elevation + static_cast<float>(in.is_held(Key::I) - in.is_held(Key::K)) * 20 * dt, 3.0f, 90.0f);
-    if (in.was_pressed(Key::T)) {
-        sun_speed = sun_speed == 0 ? 3.0f : 0.0f;
-    }
-    if (in.was_pressed(Key::O)) {
-        const auto q = shadows.quality();
-        shadows.configure(q == render::ShadowQuality::Off   ? render::ShadowQuality::Low
-                          : q == render::ShadowQuality::Low ? render::ShadowQuality::High
-                                                            : render::ShadowQuality::Off);
-    }
-    if (in.was_pressed(Key::V)) {
-        shadow_debug = !shadow_debug;
-    }
-    if (in.was_pressed(Key::H)) {
-        water = water == render::WaterQuality::Off   ? render::WaterQuality::Low
-                : water == render::WaterQuality::Low ? render::WaterQuality::High
-                                                     : render::WaterQuality::Off;
-    }
-    if (in.was_pressed(Key::B)) {
-        overlays = !overlays;
-    }
-}
-
 void Scene::advance_sun(float dt) {
     sun_azimuth = std::fmod(sun_azimuth + sun_speed * dt, 360.0f);
     time_s += dt;

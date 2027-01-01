@@ -21,8 +21,6 @@ using render::operator+;
 using render::operator-;
 using render::operator*;
 
-constexpr float kMaxObjectRadius = 2500; // larger spheres are terrain chunks or whole blocks
-constexpr float kMinObjectRadius = 60;
 
 const char* type_name(model::FireType t) {
     switch (t) {
@@ -49,21 +47,6 @@ float next01(std::uint32_t& s) {
     s ^= s >> 17;
     s ^= s << 5;
     return static_cast<float>(s >> 8) * (1.0f / 16777216.0f);
-}
-
-struct Ray {
-    Vec3 origin, direction;
-};
-
-Ray ray_at(const Scene& scene, float x, float y, std::uint32_t width, std::uint32_t height) {
-    const auto& cam = scene.camera;
-    const Vec3 eye = cam.eye();
-    const Vec3 forward = cam.forward(), right = cam.right(), up = cam.up();
-    const float aspect = static_cast<float>(width) / static_cast<float>(std::max(height, 1u));
-    const float tan_half = std::tan(cam.lens_fov() * 0.5f);
-    const float nx = 2 * x / static_cast<float>(std::max(width, 1u)) - 1;
-    const float ny = 1 - 2 * y / static_cast<float>(std::max(height, 1u));
-    return {eye, render::normalize(forward + right * (nx * tan_half * aspect) + up * (ny * tan_half))};
 }
 
 } // namespace
@@ -404,91 +387,6 @@ void FireDemo::start_demo(Scene& scene) {
                          : s.kind == model::AgentKind::Powder ? "powder"
                                                               : "CO2",
                          type_name(fb.type), c.x, c.y, c.z);
-        }
-    }
-}
-
-FireDemo::Burning* FireDemo::fire_under(const Scene& scene, Vec3 origin, Vec3 dir) {
-    const auto hit = scene.instances.pick(origin, dir, kMaxObjectRadius);
-    if (!hit) {
-        return nullptr;
-    }
-    for (auto& b : burning_) {
-        if (std::find(b.parts.begin(), b.parts.end(), hit->id) != b.parts.end()) {
-            return &b;
-        }
-    }
-    return nullptr;
-}
-
-void FireDemo::control(const drivers::InputFrame& in, Scene& scene, std::uint32_t width,
-                       std::uint32_t height) {
-    if (!enabled()) {
-        return;
-    }
-    const Ray ray = ray_at(scene, in.mouse_x, in.mouse_y, width, height);
-    if (in.was_pressed(drivers::Key::M)) {
-        next_type_ = static_cast<model::FireType>((static_cast<int>(next_type_) + 1) % model::kFireTypeCount);
-        std::fprintf(stderr, "fire: next fire is %s\n", type_name(next_type_));
-    }
-    if (in.was_pressed(drivers::Key::X)) {
-        if (Burning* b = fire_under(scene, ray.origin, ray.direction); b && !b->out) {
-            b->out = true; // put out at once
-        } else if (auto hit = scene.instances.pick(ray.origin, ray.direction, kMaxObjectRadius);
-                   hit && hit->sphere.w >= kMinObjectRadius * 0.5f) {
-            ignite(scene, hit->id, next_type_);
-            std::fprintf(stderr, "fire: %s fire on an object of radius %.0f\n", type_name(next_type_),
-                         hit->sphere.w);
-        }
-    }
-    if (in.was_pressed(drivers::Key::C)) {
-        // At the object or ground under the cursor.
-        Vec3 p;
-        if (auto hit = scene.instances.pick(ray.origin, ray.direction, kMaxObjectRadius)) {
-            p = ray.origin + ray.direction * hit->distance;
-        } else {
-            p = scene.camera.pivot;
-        }
-        p.z = std::max(p.z, ground(scene, p.x, p.y, p.z));
-        explode(p, 180, next_type_);
-    }
-    if (in.was_pressed(drivers::Key::U)) {
-        Burning* b = fire_under(scene, ray.origin, ray.direction);
-        if (b) {
-            const auto index = static_cast<std::size_t>(b - burning_.data());
-            auto it = std::find(hose_fire_.begin(), hose_fire_.end(), index);
-            if (it != hose_fire_.end()) {
-                // Next agent: water jet, water spray, foam, powder, CO2, then off.
-                model::AgentStream& h = hoses_[static_cast<std::size_t>(it - hose_fire_.begin())];
-                if (h.kind == model::AgentKind::Water && h.spray == 0) {
-                    h.spray = 1;
-                } else if (h.kind == model::AgentKind::Water) {
-                    h.spray = 0;
-                    h.kind = model::AgentKind::Foam;
-                } else if (h.kind == model::AgentKind::Foam) {
-                    h.kind = model::AgentKind::Powder;
-                    h.nozzle = h.target + (h.nozzle - h.target) * 0.4f; // an extinguisher: closer
-                } else if (h.kind == model::AgentKind::Powder) {
-                    h.kind = model::AgentKind::CO2;
-                } else {
-                    hoses_.erase(hoses_.begin() + (it - hose_fire_.begin()));
-                    hose_fire_.erase(it);
-                }
-            } else {
-                model::AgentStream s;
-                s.id = next_id_++;
-                s.kind = model::AgentKind::Water;
-                const Vec3 c{b->sphere.x, b->sphere.y, b->sphere.z};
-                // The nozzle on the ground towards the camera, a few metres away.
-                Vec3 toward = scene.camera.eye() - c;
-                toward.z = 0;
-                toward = render::normalize(toward);
-                const Vec3 n = c + toward * (b->sphere.w + 600);
-                s.nozzle = {n.x, n.y, ground(scene, n.x, n.y, c.z) + 60};
-                s.target = c;
-                hoses_.push_back(s);
-                hose_fire_.push_back(index);
-            }
         }
     }
 }

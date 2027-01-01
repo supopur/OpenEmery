@@ -950,6 +950,43 @@ const render::UiDrawList* HudView::draw_selection(const SimView& sim, float widt
     return &list_;
 }
 
+void HudView::draw_recording(bool recording, std::optional<std::string> message, double time, float width,
+                             float height) {
+    if (message) {
+        recording_message_ = std::move(*message);
+        recording_message_until_ = time + (recording_message_.size() > 20 ? 8 : 3);
+    }
+    if (!hud_) {
+        return;
+    }
+    constexpr std::uint32_t kRed = 0xff2626e6u, kRim = 0xa0000000u, kInk = 0xffffffffu;
+    const float s = std::max(1.0f, height / 1080);
+    const float radius = 10 * s, y = 28 * s;
+    float x = 18 * s;
+    if (recording) {
+        list_.disc(x + radius, y, radius + 2 * s, kRim);
+        list_.disc(x + radius, y, radius, kRed);
+        x += 2 * radius + 10 * s;
+    }
+    if (time >= recording_message_until_) {
+        return;
+    }
+    render::UiTextStyle style;
+    style.font = resources_->font("mod:Fonts/arial_8");
+    if (!style.font) {
+        return;
+    }
+    style.scale = 1.5f * s;
+    style.char_spacing = style.font->natural_char_spacing(-6.0f);
+    style.valign = model::UiVAlign::Center;
+    const render::UiRect screen{0, 0, width, height};
+    const float pad = 8 * s, half = 14 * s;
+    const render::UiRect text{x + pad, y - half, x + pad + render::text_width(recording_message_, style), y + half};
+    list_.quad({x, text.y0, text.x1 + pad, text.y1}, {}, 0, kRim, screen);
+    style.color = kInk;
+    render::draw_text(list_, recording_message_, text, style, screen);
+}
+
 void HudView::draw_markers(const SimView& sim, const Scene& scene, const MapStream& stream,
                            float width, float height) {
     if (suppress_markers_ || !hud_ || !sim.game()) return;

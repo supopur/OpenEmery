@@ -29,6 +29,7 @@ class Recording {
     Recording& operator=(const Recording&) = delete;
 
     bool on() const;
+    bool by_hand() const; // started with its key, not the last minutes kept in the background
     // For the client's connection, also after a reconnect. Taps it also while off, so that a recording
     // by hand can start at any time; off, that costs a lock and a clock difference per message.
     std::unique_ptr<net::Connection> wrap(std::unique_ptr<net::Connection> connection);
@@ -45,7 +46,7 @@ class Recording {
     static constexpr std::uint32_t kPictureWidth = 480, kPictureHeight = 270;
     void take_picture(const Result<model::Image>& picture);
 
-    // A line for the player, once: "Saved 10:00", "Recording", why it failed.
+    // A line for the player, once: "Saved 10:00", "Bookmark", why it failed. Only the newest counts.
     std::optional<std::string> take_notice();
 
   private:

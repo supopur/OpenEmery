@@ -1260,10 +1260,6 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         if (!targeting && pointer_over_world_ && (hovered || ground)) {
             request_pointer(hovered, point, now, floor, aim.behind, aim.door, launch);
         }
-        if (in.was_pressed(drivers::Key::G)) {
-            show_roads(scene, !overlay_);
-        }
-        fire_debug_.handle_input(in, ray.origin, ray.direction, ground, latest, *link_);
     }
     fire_debug_.update(renderer, scene, latest);
     sync_spawned(latest, stream, scene);

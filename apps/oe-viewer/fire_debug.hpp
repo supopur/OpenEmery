@@ -1,8 +1,6 @@
 #pragma once
-// Debug controls and 3D overlay for fire in `oe-viewer --sim`:
-//   Numpad 5 (Burn): ignite the burnable object or map fire under the cursor
-//   F6: toggle the fire debug overlay (heat release, ignition dose, burn state)
-//   C: explosion at the cursor (the ground under it)
+// 3D overlay for fire in `oe-viewer --sim` (heat release, ignition dose, burn state) and igniting what is
+// under the cursor, both for the debug HUD's Fire panel.
 
 #include "assets.hpp"
 #include "scene.hpp"
@@ -23,9 +21,6 @@ namespace oe::viewer {
 class FireDebug {
   public:
     void init(const std::vector<net::Burnable>& burnables, drivers::Renderer& renderer, Scene& scene);
-    void handle_input(const drivers::InputFrame& in, Vec3 ray_origin, Vec3 ray_dir,
-                      std::optional<Vec3> ground_hit, const sim::Snapshot& snapshot,
-                      GameLink& game);
     void update(drivers::Renderer& renderer, Scene& scene, const sim::Snapshot& snapshot);
     std::string status(const sim::Snapshot& snapshot) const;
     bool visible() const { return visible_; }
@@ -46,7 +41,7 @@ class FireDebug {
     std::unordered_map<std::uint32_t, Vec3> pos_by_id_;
     sim::ObjectId last_ignited_;
 
-    bool visible_ = false; // P: the flames and smoke show the fire; the overlay shows its numbers
+    bool visible_ = false; // the flames and smoke show the fire; the overlay shows its numbers
     std::optional<render::InstanceSet::Id> instance_;
     std::uint32_t mesh_ = 0;
     std::vector<render::Vertex> vertices_;

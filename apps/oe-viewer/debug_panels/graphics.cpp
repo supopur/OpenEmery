@@ -253,7 +253,7 @@ void add_graphics_panels(DebugHud& hud) {
         const bool enhanced = ctx.sim.game() ? ctx.sim.view_lights().enhanced
                                              : !ctx.model_lights || ctx.model_lights->enhanced;
         if (r.emergency && !enhanced) {
-            ImGui::TextDisabled("Needs the enhanced light look (F11)");
+            ImGui::TextDisabled("Needs the better light look (Lights)");
         }
         ImGui::Checkbox("Global illumination", &r.indirect);
         ImGui::Checkbox("Ground ambient occlusion", &r.sky_occlusion);

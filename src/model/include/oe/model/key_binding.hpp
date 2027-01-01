@@ -138,11 +138,10 @@ inline bool key_chord_reserved(const KeyChord& chord) {
         return arrow || group_digit || ((chord.modifiers & kChordCtrl) && k == K::End) ||
                ((chord.modifiers & kChordAlt) && k == K::F4);
     }
-    constexpr K kUsed[] = {K::W, K::A, K::S, K::D, K::Q, K::E, K::R, K::F, K::N, K::B, K::P, K::T,
-                           K::I, K::J, K::K, K::L, K::O, K::V, K::H, K::G, K::C, K::PageUp,
+    constexpr K kUsed[] = {K::W, K::A, K::S, K::D, K::Q, K::E, K::R, K::F, K::N, K::P, K::PageUp,
                            K::PageDown, K::Home, K::Space, K::Tab, K::Grave, K::F1, K::F2, K::F3, K::F4,
-                           K::F6, K::F7, K::F8, K::F10, K::F11, K::F12, K::Keypad0, K::Keypad1,
-                           K::Keypad2, K::Keypad3, K::Keypad5, K::KeypadPlus, K::KeypadMinus};
+                           K::F8, K::F10, K::F12, K::Keypad0, K::Keypad1,
+                           K::Keypad2, K::Keypad3, K::KeypadPlus, K::KeypadMinus};
     for (const K used : kUsed) {
         if (k == used) {
             return true;
@@ -155,7 +154,7 @@ inline bool key_chord_reserved(const KeyChord& chord) {
 // steps aside: a mod's binding of that key is not in the way of anything.
 inline bool control_does_nothing(Control c) {
     return c == Control::None || c == Control::OnVoice || c == Control::Chat || c == Control::SaveGame ||
-           c == Control::LoadGame || c == Control::ToggleBL || c == Control::Kill || c == Control::OnKey0 || c == Control::PhotoMode ||
+           c == Control::LoadGame || c == Control::ToggleBL || c == Control::Kill || c == Control::Burn || c == Control::OnKey0 || c == Control::PhotoMode ||
            c == Control::Cinematic || c == Control::SaveRecording;
 }
 

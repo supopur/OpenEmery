@@ -288,14 +288,14 @@ play session.
 ms, interval, ticks per wake-up) and the client's playout clock (delay, states run out of); the debug HUD's Sim / Net panel
 shows the same (docs/multiplayer.md "Smooth movement").
 `oe-viewer --sim` runs the map's simulation (click to select and move units; Shift + click
-selects the clicked type on screen, Ctrl/Cmd + click adds or removes one unit; `G`
-shows the roads, numpad 5 ignites under the cursor, F6 toggles the fire overlay
+selects the clicked type on screen, Ctrl/Cmd + click adds or removes one unit;
+roads, igniting, the fire overlay, sun, shadows and water are in the debug HUD, F12, never on keys of their own
 (`--lights blue,head,...` shows them in
 any view; `--lights search` lights the squad helicopter's searchlight, `--light-shadows off` drops
 the real shadows of searchlights and near lamps, `--wet 1`, `--fog 1` and `--bloom 0` switch rain,
 fog light and bloom, `--distance-fog off` drops the map's distance fog, `--model-budget <MB>` limits the memory for a map's models (docs/presentation.md "Model streaming"), `--snow-cover 1` whitens up-facing ground, roads and roofs (docs/presentation.md "Weather on surfaces");
 `--rain 0.8`, `--snow 0.6`, `--wind 8,30`, `--splashes off` and `--rain-look simple|detailed` (detailed: High and Ultra, D-159) make rain and snow fall, docs/presentation.md "Weather"; the lights start in the enhanced look,
-`--lights legacy` or F11 (F4 outside simulation) shows the original's;
+`--lights legacy` shows the original's;
 `--lineup --lights blue "<game>" "<mod>" "<prototype folder>,..."` shows every vehicle
 of the folders with blue lights side by side, and `<prototype>.e4p@x:y:yaw` places one thing;
 `--time-of-day 23:00` shows night; `--lights stage3,ta_right` switches groups of light sidecars
@@ -326,8 +326,8 @@ plays one file (positioned, passing by for Doppler, or rendered to WAV without a
 device), `oe-sound check <dir>...` decodes every sound of a corpus, and
 `oe-sound bench` measures the mixer (Release; numbers go into docs/performance.md).
 
-Fire: `oe-viewer --fire-demo 60 <map>` lights 60 fires (`--fire off|low|high`; keys X,
-M, C, U, see docs/presentation.md "Fire"); add `--audio` to hear them.
+Fire: `oe-viewer --fire-demo 60 <map>` lights 60 fires (`--fire off|low|high`,
+see docs/presentation.md "Fire"); add `--audio` to hear them.
 
 The supported compilers are Clang (macOS), MSVC (Windows) and GCC (Linux). Check a change on
 those you have and say in the pull request which you did not. GitHub Actions

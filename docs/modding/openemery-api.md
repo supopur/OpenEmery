@@ -880,8 +880,8 @@ OEInput::Bind("radio", "F9", "Radio", "OnRadio");
 - **Keys:** `A`-`Z`, `0`-`9`, `F1`-`F12`, `Insert`, `Delete`, `Backspace`, `Home`, `End`, `PageUp`,
   `PageDown`, `Space`, `Tab`, `Grave`, `Minus`, `Equals`, `Comma`, `Period`, `Slash`, `NP0`-`NP9`,
   `NP+`, `NP-`, each with optional `Ctrl+` (also Cmd), `Alt+` and `Shift+`. Modifiers must match exactly.
-- **Game keys:** without `Ctrl` or `Alt`, a key the engine uses is refused (letters `A B C D E F G H I
-  J K L N O P Q R S T V W`, digits 1 to 9, arrows, `F1`-`F4`, `F6`-`F8`, `F10`-`F12`, the camera and
+- **Game keys:** without `Ctrl` or `Alt`, a key the engine uses is refused (letters `A D E F N P Q R S W`,
+  digits 1 to 9, arrows, `F1`-`F4`, `F8`, `F10`, `F12`, the camera and
   speed keys). If a player's own key map gives a plain key to an action, the game wins on that computer.
   With `Ctrl` or `Alt` the binding wins; arrows, `Ctrl`/`Alt` + 1 to 9, `Ctrl+End`, `Alt+F4`, `Enter`
   and `Escape` are never bindable.

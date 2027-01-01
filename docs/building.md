@@ -313,11 +313,9 @@ assignments see [default controls](legacy/behaviour.md#default-controls).
 | Numpad 0 | Order the selection home |
 | P, numpad 1–3 | Pause or resume at the previous speed, set 1× / 2× / 4× (host only) |
 | F1–F4, Tab | Toggle fire, police, ambulance or technical services, toggle calls |
-| Numpad 5 | Ignite under the pointer with the viewer's fire tool |
 
-AUBMP binds F1–F5 to groups 1–5. Viewer shortcuts yield to assigned gameplay keys.
-F6 toggles the fire overlay, F11 changes
-the lighting style and Ctrl+End toggles player markers. UI panels use physical mouse
+AUBMP binds F1–F5 to groups 1–5. The viewer has no debug keys: roads, fire, sun,
+shadows, water and the lighting style are in the debug HUD (F12). Ctrl+End toggles player markers. UI panels use physical mouse
 buttons. Mouse bindings apply to the world after the UI takes its input.
 
 Home, Enter, Ctrl rotation and the order for cycling units are OpenEmery approximations.

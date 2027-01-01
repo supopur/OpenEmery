@@ -4,10 +4,7 @@
 // lines of stand-in logic: a burning object's fire grows, chars it, burns out; an
 // agent put on it puts it out; water on a fuel fire flares up and on an electrical
 // fire arcs. Not the game's fire model.
-//
-// Keys: X sets the object under the cursor burning (again: puts it out), M changes
-// the type of the next fire, C sets off an explosion at the cursor, U turns a hose
-// onto the fire under the cursor; again: water spray, foam, powder, CO2, off.
+// The debug HUD's Fire panel drives it.
 
 #include "scene.hpp"
 
@@ -63,7 +60,7 @@ class FireDemo {
     model::FireType next_type() const { return next_type_; }
     void set_next_type(model::FireType type) { next_type_ = type; }
 
-    // For the debug HUD (--fire-test and the U key, without a cursor): puts out and uncharrs
+    // For the debug HUD (--fire-test, without a cursor): puts out and uncharrs
     // every demo fire; starts a --fire-test scene at the camera target; turns a hose of `agent`
     // on every fire, or all hoses off.
     void clear(Scene& scene);
@@ -76,8 +73,6 @@ class FireDemo {
     void restart();
     // Lights the demo fires (call once after the map has loaded).
     void start_demo(Scene& scene);
-    // Keys and the mouse.
-    void control(const drivers::InputFrame& input, Scene& scene, std::uint32_t width, std::uint32_t height);
     // Advances the stand-in fire logic, writes burn amounts into the scene's
     // instances and builds this frame's particles and lights.
     void update(Scene& scene, float aspect, std::uint32_t height, double time, float dt);
@@ -111,7 +106,6 @@ class FireDemo {
     };
 
     void update_effects(Scene& scene, float aspect, std::uint32_t height, double time, float dt);
-    Burning* fire_under(const Scene& scene, Vec3 origin, Vec3 dir);
     float ground(const Scene& scene, float x, float y, float fallback) const;
 
     render::FireQuality quality_ = render::FireQuality::Off;
