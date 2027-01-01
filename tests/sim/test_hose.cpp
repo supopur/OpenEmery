@@ -82,6 +82,57 @@ bool crosses(const Simulation& sim, const Hose& h, Vec3 centre, float half_x, fl
 
 } // namespace
 
+TEST_CASE("sim hose: a hidden stand-in feeds the inlet of its linked splitter") {
+    auto settings = setup();
+    auto& fixture = settings.units["manifold"];
+    fixture.connectors = {{-6, -12, 9}, {-6, -36, 9}, {1, -24, 9}};
+    auto& body = fixture.doors.emplace_back();
+    body.position = {-12, -24, 3};
+    body.front = {-1, 0, 0};
+    bool attached = true;
+    SUBCASE("a wheeled pump uses the script's position") {
+        fixture.wheels = 4;
+        attached = false;
+    }
+    SUBCASE("a portable splitter faces across the map") {}
+    Simulation sim(settings);
+    const auto source = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Object, "hydrant.e4p", "", {}, 0, kNoPlayer});
+    const auto holder = sim.world().next_id();
+    const Vec3 at{1000, 0, -8};
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "", at, kPi / 2, kNoPlayer});
+    sim.execute(cmd::SetEquipment{holder, model::kEquipFireHose});
+    sim.execute(cmd::ConnectHose{holder, source, -1});
+    const auto target = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "manifold", "", {1000, 35, 0}, kPi / 2, kNoPlayer});
+    sim.execute(cmd::SetUserData{holder, static_cast<int>(target.value)});
+    REQUIRE(sim.hose_of(holder));
+    CHECK(sim.hose_end(*sim.hose_of(holder)) == at); // visible, still in hand
+
+    sim.execute(cmd::SetHidden{holder, true});
+    sim.tick();
+    Snapshot snap;
+    sim.write_snapshot(snap);
+    REQUIRE(snap.hoses.size() == 1);
+    const auto& line = snap.hoses[0];
+    CHECK_FALSE(line.in_hand);
+    CHECK(line.holder == holder);
+    CHECK(line.source == source);
+    CHECK(line.to == sim.hose_of(holder)->laid_to);
+    CHECK(sim.world().position(sim.world().slot(holder)) == at);
+    if (attached) {
+        CHECK(line.to.x == doctest::Approx(1024));
+        CHECK(line.to.y == doctest::Approx(3));
+        CHECK(line.to.z == doctest::Approx(3));
+    } else {
+        CHECK(line.to == at);
+    }
+    sim.execute(cmd::SetPosition{target, {1200, 35, 0}});
+    CHECK(sim.hose_end(*sim.hose_of(holder)) == at); // no stretch to a distant object
+    sim.execute(cmd::Remove{target});
+    CHECK(sim.hose_end(*sim.hose_of(holder)) == at);
+}
+
 TEST_CASE("sim hose: scripts add, move, pin, smooth and resample points") {
     Simulation sim(setup());
     const auto id = loose(sim, {0, 0, 0}, {1000, 0, 0}, 4);

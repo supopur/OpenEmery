@@ -664,10 +664,10 @@ void Simulation::update_hoses() {
             }
         }
         if (!off) {
-            // Indoors or in a vehicle it lies to the door. A holder a script merely hid (KH's
-            // stand-in at a splitter) is still where the hose goes.
+            // Indoors or in a vehicle it lies to the door. For a hidden stand-in
+            // measure and lay the line to the same fitting the snapshot draws.
             if ((world_.flags(p->slot) & (kInHouse | kInVehicle)) == 0) {
-                shape_hose(h, *start, world_.position(p->slot), length);
+                if (const auto end = hose_end(h)) shape_hose(h, *start, *end, length);
             }
             hose_pressure(h);
             surge_hose(h);

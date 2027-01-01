@@ -243,9 +243,40 @@ std::optional<Vec3> Simulation::hose_end(const Hose& hose) const {
     if (const auto* receiver = aerial(hose.holder); receiver && hose.size == HoseSize::B) return receiver->inlet;
     const auto slot = world_.slot(hose.holder);
     if (slot == World::kNoSlot) return std::nullopt;
+    const auto flags = world_.flags(slot);
+    const Vec3 holder = world_.position(slot);
     // Indoors or in a vehicle it lies to the door.
-    if ((world_.flags(slot) & (kInHouse | kInVehicle)) && !hose.path.empty()) return hose.path.back();
-    return world_.position(slot);
+    if (flags & (kInHouse | kInVehicle)) return hose.path.empty() ? holder : hose.path.back();
+    if (!(flags & kHidden) || hose.size != HoseSize::None) return holder;
+
+    // Splitter scripts leave the hidden hose holder beside the inlet and store
+    // the fixture's ID on it. User data alone is arbitrary, so require a nearby
+    // wheelless distributor with its body mounted as a single decorative door.
+    const int link = world_.user_data(slot);
+    if (link <= 0) return holder;
+    const ObjectId fixture{static_cast<std::uint32_t>(link)};
+    const auto target = world_.slot(fixture);
+    if (fixture == hose.source || target == World::kNoSlot || world_.kind(target) != ObjectKind::Vehicle ||
+        (world_.flags(target) & (kHidden | kUnplaced | kInVehicle))) return holder;
+    const auto* u = unit(fixture);
+    if (!u || u->wheels || u->connectors.size() < 2 || u->doors.size() != 1 ||
+        u->doors.front().use != model::DoorUse::None) return holder;
+
+    // The numbered connectors are outlets. Project the stand-in onto the
+    // body's inlet axis, overlapping the coupling slightly to close the seam.
+    const auto& body = u->doors.front();
+    const float heading = heading_of(world_.rotation(target));
+    const Vec3 mount = world_.position(target) + turned(heading, body.position);
+    if (distance3(holder, mount) > 50) return holder;
+    Vec3 axis = turned(heading, body.front);
+    axis.z = 0;
+    const float flat = length_xy(axis);
+    if (flat < 0.5f) return holder;
+    axis = axis * (1 / flat);
+    const Vec3 delta = holder - mount;
+    const float along = delta.x * axis.x + delta.y * axis.y;
+    if (!(along > 0 && along <= 40)) return holder;
+    return mount + axis * std::max(0.0f, along - 3.0f);
 }
 
 float Simulation::hose_laid(const Hose& hose) const {

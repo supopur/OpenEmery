@@ -2148,9 +2148,19 @@ holder's hand.
 - **Missing:** floors inside houses (the simulation has none yet: a holder indoors is hidden
   and the hose ends at the door).
 
-**Ends.** A coupling sits at both ends. A hose in hand rises to it over the last steps; one
-whose holder a script hid (KH's stand-in at a splitter) or who is indoors lies flat on the
-ground to the holder's place (`Snapshot::HoseLine::in_hand`).
+**Ends.** A coupling sits at both ends. A hose in hand rises to it over the last steps.
+A hidden holder leaves the hose on the ground (`Snapshot::HoseLine::in_hand`). Indoors
+or in a vehicle the hose ends at the door.
+
+**Splitters.** AUBMP and FUBMP equipment scripts hide the original firefighter holding
+the feed hose, store the splitter's ID in the holder's user data and place the splitter
+35 units ahead. Its body is a decorative door offset about 23–27 units sideways.
+The numbered connectors are outlets. For an ordinary hose linked to this kind of
+nearby wheelless fixture, `Simulation::hose_end` estimates the inlet by projecting
+the holder onto the door's forward axis and moving the coupling 3 units towards the
+body for overlap. Both the laid path and the snapshot use this point. The holder
+stays where the script put it. A missing, distant or wheeled target leaves the end
+at the holder.
 
 
 ## Dents
