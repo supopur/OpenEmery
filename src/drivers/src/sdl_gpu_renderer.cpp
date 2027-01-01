@@ -1126,6 +1126,17 @@ Result<std::string> preferences_folder(std::string_view program) {
     return out;
 }
 
+Result<std::string> videos_folder() {
+#ifdef SDL_PLATFORM_MACOS
+    const char* root = SDL_getenv("OE_PREFS_DIR"); // tests keep to their own folder
+    if (const char* movies = root && *root ? nullptr : SDL_GetUserFolder(SDL_FOLDER_VIDEOS)) {
+        const std::string dir = std::string(movies) + "OpenEmery";
+        if (SDL_CreateDirectory(dir.c_str())) return dir + '/';
+    }
+#endif
+    return preferences_folder("videos");
+}
+
 Result<std::unique_ptr<Renderer>> Renderer::create(const RendererConfig& config) {
     auto r = std::make_unique<sdl_gpu::SdlGpuRenderer>();
     if (auto ok = r->init(config); !ok) {

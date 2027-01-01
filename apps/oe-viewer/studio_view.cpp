@@ -893,7 +893,7 @@ void StudioView::start_export(const StudioExportSettings& settings) {
         refuse("No clips");
         return;
     }
-    const auto folder = drivers::preferences_folder("videos");
+    const auto folder = drivers::videos_folder();
     if (!folder) {
         refuse(folder.error().message);
         return;

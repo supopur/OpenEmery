@@ -83,7 +83,14 @@ for the cinematic camera.
 
 **Studio** in the main menu makes a film of a recording. Move the camera by dragging in the picture or with
 `W` `A` `S` `D`, `Q` and `E`; the wheel or a pinch goes closer. Set a keyframe, move the playhead, move the camera
-again. A value's stopwatch makes it change over time as well. Videos go into the `videos` folder.
+again. A value's stopwatch makes it change over time as well.
+
+| Saved | Windows | macOS | Linux |
+|---|---|---|---|
+| Videos | `%APPDATA%\OpenEmery\videos` | `~/Movies/OpenEmery` | `~/.local/share/OpenEmery/videos` |
+| Photos, recordings, films | `photos`, `replays`, `films` in `%APPDATA%\OpenEmery` | the same in `~/Library/Application Support/OpenEmery` | the same in `~/.local/share/OpenEmery` |
+
+On Linux `$XDG_DATA_HOME`, when set, takes the place of `~/.local/share`.
 
 **Units** in a clip's Effect Controls hides a unit or holds its blue lights on or off. **Best** quality in the export
 window makes real depth of field and motion blur from many pictures a frame: about 9 minutes for 30 seconds of 1080p
