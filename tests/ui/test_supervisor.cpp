@@ -70,12 +70,13 @@ const char* kSupervisor = R"(<?xml version="1.0" ?>
   <staticbitmap id="background" image="bg" width="1024" height="768"/>
 </dialog>)";
 
-ui::SupervisorWindow make_window(TestResources& res, ui::SupervisorSettings settings = {}) {
+ui::SupervisorWindow make_window(TestResources& res, int button_x = 0) {
     const std::string xml = kSupervisor;
     Bytes bytes(xml.begin(), xml.end());
     auto d = codec::legacy::read_ui_dialog(bytes, {});
     REQUIRE(d.ok());
-    return ui::SupervisorWindow(std::move(*d), res, settings);
+    d->root.children.front().x = button_x;
+    return ui::SupervisorWindow(std::move(*d), res);
 }
 
 ui::HudInput pointer(float x, float y) {
@@ -200,10 +201,10 @@ TEST_CASE("supervisor window sits above the info bar at the right edge and colla
     TestResources res;
     ui::SupervisorWindow w = make_window(res);
     REQUIRE_FALSE(w.empty());
+    w.show_picture("video", 160, 120);
     w.update(pointer(-1, -1), 1, 1024, 600);
     CHECK(w.frame_rect() == render::UiRect{802, 439, 1024, 600});
     CHECK(w.button_rect() == render::UiRect{802, 481, 815, 558});
-    CHECK(w.screen_rect().empty()); // nothing plays: the background's screen
     CHECK_FALSE(w.captures_mouse());
 
     w.update(pointer(900, 500), 1, 1024, 600);
@@ -224,7 +225,8 @@ TEST_CASE("supervisor window anchors the clipped dialog even with oversized or m
     using Background = TestResources::Background;
     for (const auto background : {Background::Oversized, Background::Missing}) {
         TestResources res(background);
-        ui::SupervisorWindow w = make_window(res);
+        // Pager layouts can put the button well inside the frame.
+        ui::SupervisorWindow w = make_window(res, 90);
         w.show_picture("video", 160, 120);
         w.update(pointer(900, 500), 1, 1024, 600);
         CHECK(w.frame_rect() == render::UiRect{802, 439, 1024, 600});
@@ -232,9 +234,26 @@ TEST_CASE("supervisor window anchors the clipped dialog even with oversized or m
         CHECK(w.captures_mouse());
         w.update(pointer(900, 620), 1, 1024, 600);
         CHECK_FALSE(w.captures_mouse()); // the clipped background must not take the info bar's clicks
-        click(w, 808, 520);
-        CHECK(w.collapsed());
-        CHECK(w.button_rect().x1 == 1024);
+        click(w, 898, 520);
+        REQUIRE(w.collapsed());
+        const auto tab = w.button_rect();
+        CHECK(tab == render::UiRect{1011, 481, 1024, 558});
+        CHECK(w.frame_rect() == tab);
+        CHECK(w.screen_rect().empty());
+        w.update(pointer(970, 500), 1, 1024, 600);
+        CHECK_FALSE(w.captures_mouse());
+        render::UiDrawList list;
+        w.draw(list, 0);
+        REQUIRE_FALSE(list.empty());
+        for (const auto& v : list.vertices) {
+            CHECK(v.x >= tab.x0);
+            CHECK(v.x <= tab.x1);
+            CHECK(v.y >= tab.y0);
+            CHECK(v.y <= tab.y1);
+        }
+        click(w, 1015, 520);
+        CHECK_FALSE(w.collapsed());
+        CHECK_FALSE(w.screen_rect().empty());
     }
 }
 
@@ -284,14 +303,27 @@ TEST_CASE("supervisor window clears the page's info tab and fits the available r
 TEST_CASE("supervisor window shows a clip's picture over its screen and opens for it") {
     TestResources res;
     ui::SupervisorWindow w = make_window(res);
+    const auto check_hidden = [&] {
+        w.update(pointer(900, 500), 1, 1024, 600);
+        CHECK_FALSE(w.captures_mouse());
+        CHECK(w.frame_rect().empty());
+        CHECK(w.button_rect().empty());
+        CHECK(w.screen_rect().empty());
+        render::UiDrawList idle;
+        w.draw(idle, 0);
+        CHECK(idle.empty());
+    };
+    check_hidden();
     w.set_collapsed(true);
     w.queue().push({"ID_SUPERV_EVENT09"});
     auto clip = w.next(false);
     REQUIRE(clip);
     CHECK_FALSE(w.collapsed()); // opened by itself
 
-    w.update(pointer(-1, -1), 1, 1024, 600);
+    check_hidden(); // still decoding the first picture, or no file for this clip
     w.show_picture("video", 160, 120);
+    w.update(pointer(900, 500), 1, 1024, 600);
+    CHECK(w.captures_mouse());
     CHECK(w.screen_rect() == render::UiRect{841, 459, 1001, 579});
     render::UiDrawList list;
     w.draw(list, 0);
@@ -308,6 +340,8 @@ TEST_CASE("supervisor window shows a clip's picture over its screen and opens fo
         CHECK(v.y <= 600 + 0.01f);
     }
 
+    CHECK_FALSE(w.next(true));
     w.show_picture({}, 0, 0);
-    CHECK(w.screen_rect().empty());
+    CHECK_FALSE(w.captures_mouse());
+    check_hidden();
 }

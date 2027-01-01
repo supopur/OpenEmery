@@ -2,7 +2,7 @@
 // The supervisor window (UI/Game/Supervisor/supervisor.xml, 222 x 161): at the right edge above the
 // info bar, the dispatcher's video clip of a free-play event, a mission comment or an award, with its
 // sound, played into the dialog's `supervisor` picture (`base:Textures/Buffer/supervisor.dds`, a
-// buffer the original renders the video into). Its button on the left edge collapses it to that tab.
+// buffer the original renders the video into). Its button collapses it to a tab at the right edge.
 // docs/legacy/ui.md "Supervisor window", docs/presentation.md "In-game interface".
 //
 // This is the window's logic and layout without decoding: which clip plays and which wait
@@ -115,8 +115,8 @@ class SupervisorWindow {
     void set_collapsed(bool c) { collapsed_ = c; }
 
     // The screen shows `image` (a path of the resources), of which the top left `width` x `height`
-    // texels are the picture, stretched over the screen. Empty: the background's screen, as when idle
-    // (**likely**: what the original shows between clips is not recorded).
+    // texels are the picture, stretched over the screen. Clearing it hides the whole window and
+    // releases the mouse, including when a mod uses the background as a pager.
     void show_picture(const std::string& image, int width, int height);
 
     // Screen rectangles: the window's picture and its screen (the clip's place); empty when not shown.
@@ -128,6 +128,7 @@ class SupervisorWindow {
   private:
     void update_at(const HudInput& input, UiPlacement open);
     render::UiRect to_screen(const render::UiRect& r) const;
+    render::UiRect clip_rect() const;
 
     Panel panel_;
     UiPlacement at_;

@@ -1872,14 +1872,16 @@ Built (D-078): `oe-viewer --sim` draws the original's HUD from the game's (or mo
   extension. The video ([formats/mpeg.md](formats/mpeg.md)) is decoded on a worker thread a few
   pictures ahead, its pictures go to a streamed texture drawn in the dialog's `supervisor` picture
   (stretched over it: BFERF's is 148 × 85), its sound plays on the voice bus. A clip with no file shows
-  its text alone.
+  its text alone. The whole window stays hidden until the first video frame or still picture
+  is ready. When playback ends, the frame and button disappear and stop taking mouse input.
+  Collapsing the window during playback limits both drawing and input to the button at the
+  right edge, even when a mod places it inside the pager artwork.
   - **A still picture** (OpenEmery): a `.png`, `.jpg`, `.dds`, `.tga` or `.bmp` file in place of the
     video, by path or under a key in the same folders, stays for its seconds (default 6).
   - **Behaviour, ours where the original's is not known:** a new clip waits for the one that plays
     (**unknown**; `SupervisorSettings::queue`), at most 4 wait and the oldest waiting is dropped; a
-    collapsed window opens when a clip starts (**unknown**); between clips the screen shows the
-    background's empty screen (**likely**); collapsed, only the button stays at the right edge
-    (**likely**). The clips play on while the game is paused (**unknown**).
+    collapsed window opens when a clip starts (**unknown**). The clips play on while the game
+    is paused (**unknown**).
   - Cost: the clip's file is read and opened on the worker; per frame one 77 KB copy into the texture
     when a new picture is due (25 a second), no allocation.
 

@@ -243,7 +243,7 @@ void SupervisorView::show_video() {
     }
     const codec::video::MpegPlayer::Picture picture = player_->picture(clock_);
     if (!picture.rgba) {
-        return; // its first picture is still being decoded: the background shows
+        return; // keep the window hidden until the first picture is ready
     }
     if (picture.number != shown_picture_) {
         renderer_.update_stream_texture(texture_, std::span<const std::uint8_t>(picture.rgba, std::size_t{w} * h * 4));

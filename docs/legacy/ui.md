@@ -159,6 +159,12 @@ the `.dds` extension. Its background control can be larger than the dialog. Open
 hit area to the dialog, anchors it above the info bar's tab and shrinks it if necessary to
 clear the radar. With no space left the clip keeps playing without covering either panel.
 
+The base dialog places its 13 × 77 collapse button at (0, 42). FUBMP's supplied
+`1_DATA_FILES` dialog and BFERF's dialog use a 64 × 64 button at (43, 171) inside
+the pager background (`dme.dds`). Moving that button to the right edge alone leaves
+107 layout pixels of the dialog on screen. OpenEmery clips the collapsed window to
+the button and hides the entire dialog between clips.
+
 Plays the event's video with its sound: a dispatcher with a headset when Endless Game's first
 event starts (`090708`). The clip is the event's `SupervisorStart` key as a file:
 `Lang/<lang>/Supervisor/<key>.mpg` (the vehicle fire is `ID_SUPERV_EVENT09`; its text is in

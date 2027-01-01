@@ -208,7 +208,19 @@ std::optional<SupervisorClip> SupervisorWindow::next(bool current_done) {
 }
 
 UiRect SupervisorWindow::to_screen(const UiRect& r) const {
+    if (picture_.empty()) {
+        return {};
+    }
     return {at_.sx(r.x0), at_.sy(r.y0), at_.sx(r.x1), at_.sy(r.y1)};
+}
+
+UiRect SupervisorWindow::clip_rect() const {
+    // The background can exceed the dialog. A mod can also put the button in the middle of
+    // its pager, so sliding it to the edge alone would leave part of the pager on screen.
+    if (panel_.empty()) {
+        return {};
+    }
+    return collapsed_ ? button_rect() : to_screen(panel_.rect(0));
 }
 
 void SupervisorWindow::update(const HudInput& input, const Hud& hud) {
@@ -220,24 +232,21 @@ void SupervisorWindow::update(const HudInput& input, float scale, float right, f
 }
 
 void SupervisorWindow::update_at(const HudInput& input, UiPlacement open) {
-    if (panel_.empty() || open.scale <= 0) {
-        at_ = open; // no room this frame; the clip and its sound keep playing
-        held_ = captures_ = false;
-        return;
-    }
     const auto place = [&] {
         at_ = open;
-        // Collapsed, only the button stays at the right edge; the window slides out to the right
-        // (**likely**: the collapsed window is not recorded).
-        if (collapsed_) {
-            const float tab_right = button_ >= 0 ? panel_.rect(button_).x1 : frame_.x0;
-            at_.x += (frame_.x1 - tab_right) * at_.scale;
+        if (collapsed_ && button_ >= 0) {
+            at_.x += (frame_.x1 - panel_.rect(button_).x1) * at_.scale;
         }
     };
     place();
+    const UiRect clip = clip_rect();
+    if (clip.empty()) {
+        held_ = captures_ = false;
+        return;
+    }
 
     Panel::Hit hit;
-    if (to_screen(panel_.rect(0)).contains(input.mouse_x, input.mouse_y)) {
+    if (clip.contains(input.mouse_x, input.mouse_y)) {
         hit = panel_.pick(input.mouse_x, input.mouse_y, at_);
     }
     const bool on_button = button_ >= 0 && hit.node == button_;
@@ -265,12 +274,10 @@ void SupervisorWindow::update_at(const HudInput& input, UiPlacement open) {
 }
 
 void SupervisorWindow::draw(render::UiDrawList& list, double time) const {
-    if (panel_.empty() || at_.scale <= 0) {
-        return;
+    const UiRect clip = clip_rect();
+    if (!clip.empty()) {
+        panel_.draw(list, at_, clip, time);
     }
-    // The background is 1024 x 768 in the dialog with a smaller picture: cut at the dialog's size, so
-    // that the picture is not repeated.
-    panel_.draw(list, at_, to_screen(panel_.rect(0)), time);
 }
 
 void SupervisorWindow::show_picture(const std::string& image, int width, int height) {
@@ -279,6 +286,7 @@ void SupervisorWindow::show_picture(const std::string& image, int width, int hei
     }
     Panel::Node& n = panel_.node(screen_);
     if (image.empty() || width <= 0 || height <= 0) {
+        held_ = captures_ = false;
         n.visible = false;
         picture_.clear();
         n.image.reset();
@@ -295,10 +303,10 @@ void SupervisorWindow::show_picture(const std::string& image, int width, int hei
     n.visible = true;
 }
 
-UiRect SupervisorWindow::frame_rect() const { return panel_.empty() ? UiRect{} : to_screen(frame_); }
+UiRect SupervisorWindow::frame_rect() const { return collapsed_ ? button_rect() : to_screen(frame_); }
 
 UiRect SupervisorWindow::screen_rect() const {
-    if (screen_ < 0 || !panel_.node(screen_).visible) {
+    if (screen_ < 0 || collapsed_) {
         return {};
     }
     return to_screen(panel_.rect(screen_));

@@ -578,7 +578,6 @@ call in execute_command.cpp and distinguish the position flag in units.cpp.
 - [source](../src/ui/include/oe/ui/supervisor.hpp) A clip asked for while another plays waits for it (unknown in the original, which may cut the playing one off; false does that).
 - [source](../src/ui/include/oe/ui/supervisor.hpp) A collapsed window opens when a clip starts (unknown in the original).
 - [source](../src/ui/include/oe/ui/supervisor.hpp) The file a clip plays, or "" if there is none. `exists` answers for a virtual path ("mod:..." is the whole stack, "base:..." the base game alone). docs/presentation.md "In-game interface": - A name with a folder or a device ("mod:Lang/de/Melder/EVENT_FEU1", "lang:Supervisor/x") is a file: as it is when it has a video or picture extension, else with .mpg, then a picture's extension. `lang:` is Lang/&lt;language&gt;/; a name without a device is looked up through `mod:`. - A key ("ID_SUPERV_EVENT09") is looked for in Lang/&lt;language&gt;/Supervisor/, Supervisor/ (BFERF keeps its own event clips there, likely a folder the original reads too), then Lang/us/ and Lang/de/, each as .mpg, then as a picture. A file only a mod has wins over the base game's in any of these folders, so a mod's clip in its own language replaces the base game's.
-- [source](../src/ui/include/oe/ui/supervisor.hpp) `show_picture` — The screen shows `image` (a path of the resources), of which the top left `width` x `height` texels are the picture, stretched over the screen. Empty: the background's screen, as when idle (likely: what the original shows between clips is not recorded).
 
 ### include/oe/ui/ticker.hpp
 
@@ -603,7 +602,7 @@ call in execute_command.cpp and distinguish the position flag in units.cpp.
 
 ### src/supervisor.cpp
 
-- [source](../src/ui/src/supervisor.cpp) Collapsed, only the button stays at the right edge; the window slides out to the right (likely: the collapsed window is not recorded).
+- [source](../src/ui/src/supervisor.cpp) OpenEmery hides the supervisor window between clips and keeps only the button visible when collapsed during playback. The original's collapsed state is unverified.
 
 ## src/editor
 
