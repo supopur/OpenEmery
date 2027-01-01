@@ -759,6 +759,42 @@ TEST_CASE("server: the target highlight names exactly the objects the command's 
     const auto once = host.client->take_order_results();
     REQUIRE(once.size() == 1);
     CHECK(once.front().deselect == std::vector<sim::ObjectId>{medic});
+
+    // Assigned commands survive an injury. Neither the bar nor a stale client
+    // order may use them, even when the script would accept the target.
+    host.client->game_command(sim::cmd::RemoveCommand{medic, "Treated"});
+    host.client->game_command(sim::cmd::RemoveCommand{fine, "Treated"});
+    step(server, {&host});
+    host.client->send(net::RequestCommandBar{{medic}, 0});
+    step(server, {&host});
+    REQUIRE_FALSE(host.client->command_bar().buttons.empty());
+    for (bool dead : {false, true}) {
+        if (dead)
+            host.client->game_command(sim::cmd::KillPerson{medic});
+        else
+            host.client->game_command(sim::cmd::InjurePerson{medic});
+        step(server, {&host});
+        REQUIRE(host.state().find(medic));
+        REQUIRE((host.state().find(medic)->flags & (dead ? sim::kDead : sim::kInjured)) != 0);
+        host.client->command(sim::cmd::SetSelected{medic, true});
+        host.client->send(net::RequestCommandBar{{medic}, 0});
+        host.client->send(net::RequestPointer{{medic}, "Treat", patient, 0});
+        host.client->send(net::RequestTargets{9, {medic}, "Treat", {0, 0, 0}, 4000, 0});
+        host.client->send(net::Order{{medic}, "Treat", patient, false, 0});
+        step(server, {&host});
+        CHECK(selected(host, medic));
+        CHECK(marked(medic, "Treat"));
+        CHECK(host.client->command_bar().buttons.empty());
+        CHECK_FALSE(host.client->pointer().valid);
+        CHECK(host.client->targets().objects.empty());
+        CHECK_FALSE(treated(medic));
+    }
+    host.client->send(net::RequestCommandBar{pair, 0});
+    host.client->send(net::Order{pair, "Treat", patient, false, 0});
+    step(server, {&host});
+    CHECK_FALSE(host.client->command_bar().buttons.empty());
+    CHECK(treated(fine));
+    CHECK_FALSE(treated(medic));
     fs::remove_all(temp);
 }
 

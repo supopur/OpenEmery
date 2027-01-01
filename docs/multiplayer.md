@@ -652,8 +652,11 @@ cover what the camera shows. Not done: smoothing a coarse object's steps on the 
   belong to the calling player. Changing the owner of a seat clears its interface.
 - **Control policy**, checked on the server against the issuer: `Shared` (server default),
   `Owner` (viewer multiplayer), or any rule through `SimSetup::control` / `ServerOptions::control` (roles).
-  Orders, the command bar and the pointer check the policy (`Simulation::may_command`); a raw
-  command of a player also needs the object to be commandable.
+  Orders, command buttons, pointer actions and target highlights all use `Simulation::may_command`.
+  It excludes injured and dead people from player orders, even in a mixed selection. They remain
+  selectable for inspection and can still be targets of other units. The viewer clears the picked
+  command and cached buttons as soon as the last selected responder goes down. A raw player
+  command also requires the object to be commandable.
 
 ### Placed controls
 

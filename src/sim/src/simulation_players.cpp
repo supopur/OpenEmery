@@ -60,6 +60,8 @@ bool Simulation::may_command(PlayerId player, ObjectId object, std::string* reas
         why = "no such object";
     } else if (player == kSystemPlayer) {
         // the game itself
+    } else if (const auto* p = persons_.find(object); p && (p->injured || p->dead)) {
+        why = "person is down";
     } else if (setup_.control) {
         why = setup_.control(player, world_, s);
     } else if (setup_.policy == ControlPolicy::Owner && world_.owner(s) != player) {
@@ -161,11 +163,11 @@ bool Simulation::selectable_by(PlayerId player, ObjectId object) const {
         !(world_.flags(s) & kCommandable)) {
         return false;
     }
-    if (is_player_unit(object)) {
-        return may_command(player, object);
+    // A fallen squad member can still be inspected like any other casualty.
+    if (const auto* p = persons_.find(object); p && (p->injured || p->dead)) {
+        return player.value > 0 && player.value <= kMaxPlayerId;
     }
-    const PersonState* p = persons_.find(object);
-    return p && (p->injured || p->dead); // a downed person: to see its health
+    return is_player_unit(object) && may_command(player, object);
 }
 
 // --- Commands -------------------------------------------------------------------

@@ -1181,9 +1181,24 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
             ++bar_.serial;
             bar_requested_ = -1;
         }
-        shortcuts(in, view.newest ? *view.newest : latest, scene);
-        sync_selection(view.newest ? *view.newest : latest); // the player's own choice waits for nothing
-        if (drop || selected_.empty()) {
+        const auto& newest = view.newest ? *view.newest : latest;
+        shortcuts(in, newest, scene);
+        sync_selection(newest); // the player's own choice waits for nothing
+        // Keep the health display, but retire even a late bar or pointer answer
+        // immediately when the last standing member of the selection falls.
+        const bool casualties = !selected_.empty() && std::ranges::all_of(selected_, [&](sim::ObjectId id) {
+            const auto* o = newest.find(id);
+            return o && (o->flags & (sim::kInjured | sim::kDead));
+        });
+        if (casualties) {
+            if (bar_.units == selected_ && !bar_.buttons.empty()) {
+                bar_.buttons.clear();
+                ++bar_.serial;
+            }
+            pointer_ = {};
+            pointer_target_ = {};
+        }
+        if (drop || selected_.empty() || casualties) {
             drop_current_command();
         }
         const double now =
