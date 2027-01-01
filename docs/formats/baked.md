@@ -23,8 +23,11 @@ The reader checks the directory before inflating and validates the decoded recor
 The current reader loads all blocks and parses TOML at load time. Precomputed
 navigation, flat runtime arrays and on-demand chunk loading remain future work.
 
-A mesh entry is schema 2 when it has morph animations (appended after the metadata), else
-schema 1 (**confirmed** by the writer and reader).
+A mesh entry with scene nodes uses schema 3 (**confirmed** by the writer and reader).
+After the metadata and the schema 2 morph animation list (possibly empty), a count
+precedes the nodes in import order. Each stores the name, pivot and triangle count.
+The ranges are consecutive and cover all triangles. Without nodes the writer keeps
+schema 2 for morphs and schema 1 otherwise. Re-bake older models to expose their nodes.
 
 ## Baked files under legacy names
 

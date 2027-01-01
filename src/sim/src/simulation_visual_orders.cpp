@@ -104,7 +104,7 @@ bool Simulation::apply_visual_orders(const CommandMessage& msg) {
     using Commands = CommandSet<
         cmd::SetLight, cmd::SetLightEnabled, cmd::SetLightGroup, cmd::SetBeacon, cmd::SetLightSync,
         cmd::LightOnAction, cmd::SwitchAnim, cmd::SetObjectAnimation, cmd::SetChildEnabled,
-        cmd::PlayDoorAnimation, cmd::PlaceInRightHand>;
+        cmd::PlayDoorAnimation, cmd::PlaceInRightHand, cmd::SetChildTransform>;
     const CommandChecks checks{*this, msg};
     return Commands::visit(
         [&](const auto& c) {
@@ -252,6 +252,26 @@ bool Simulation::apply_visual_orders(const CommandMessage& msg) {
                         }
                     }
                 }
+            } else if constexpr (std::is_same_v<T, cmd::SetChildTransform>) {
+                if (!checks.system_only() || !checks.check(c.object))
+                    return true;
+                const auto valid = [](Vec3 v) {
+                    return std::abs(v.x) <= 100000 && std::abs(v.y) <= 100000 && std::abs(v.z) <= 100000;
+                };
+                if (!valid(c.offset) || !valid(c.rotation)) {
+                    checks.reject("invalid child transform");
+                    return true;
+                }
+                const auto key = lower_ascii(c.child);
+                if (const auto* u = unit(c.object)) {
+                    for (const auto& ch : u->children) {
+                        if (ch.mesh && lower_ascii(ch.name) == key) {
+                            world_.edit_anim_state(c.object).transforms[key] = {ch.id, c.offset, c.rotation};
+                            return true;
+                        }
+                    }
+                }
+                checks.reject("unknown mesh child");
             } else if constexpr (std::is_same_v<T, cmd::SetChildEnabled>) {
                 if (checks.check(c.object)) {
                     const model::UnitPrototype* u = unit(c.object);

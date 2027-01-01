@@ -536,7 +536,10 @@ Each frame can carry the following updates.
   by id); `PersonState::bleeding` also travels with the persons. Blood pools, holes and sounds are each client's own,
 - the prototype children a script switched on or off (protocol 24, `GameObject::SetChildEnabled`; BFERF's
   doctor / police / obese signs on an ambulance): `Snapshot::child_states`, `{id, on, off}` by child ID, keyed by
-  object; children not listed are as the prototype or map makes them,
+  object. Children outside the list keep their prototype or map defaults. Protocol 73
+  adds `ChildStates::transforms`, sorted by child ID, with object-space offsets and XYZ
+  rotations in degrees. Mesh IDs start at −2 and skip reserved IDs. Clients derive
+  linked visibility and emission from the same light switches and clock as the lamps,
 - the free play weather and whether a challenge is lost ([sim.md](sim.md) "Freeplay", protocol version 10),
 - what scripts ask of the cameras and the music ([sim.md](sim.md) "Script camera and sound", protocol version 11); each client carries it out with its own camera and mixer; the camera is per player (a script's move reaches only its target, D-111) and travels in the per-player part,
 - events of the tick,

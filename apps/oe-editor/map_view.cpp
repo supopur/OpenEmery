@@ -141,7 +141,7 @@ Result<void> MapView::show_model(const std::string& path) {
     // load_model_view places the parts in order before the ground.
     for (const auto& part : shown->parts) {
         model_slots_.push_back(static_cast<render::InstanceSet::Id>(model_slots_.size()));
-        if (part.model->render.indices.size() >= 3) {
+        if (part.mesh_child.enabled && part.model->render.indices.size() >= 3) {
             model_shapes_.add_mesh({1}, part.model->render, part.transform);
         }
     }
@@ -168,8 +168,8 @@ void MapView::preview_model(const viewer::Prototype& model, bool visible) {
             instances.set_bone_base(id, g.bone_base);
             instances.set_casts_shadow(id, model.casts_shadow);
         }
-        instances.set_visible(model_slots_[i], visible);
-        if (visible && part.model->render.indices.size() >= 3) {
+        instances.set_visible(model_slots_[i], visible && part.mesh_child.enabled);
+        if (visible && part.mesh_child.enabled && part.model->render.indices.size() >= 3) {
             model_shapes_.add_mesh({1}, part.model->render, part.transform);
         }
         ++i;
@@ -177,8 +177,14 @@ void MapView::preview_model(const viewer::Prototype& model, bool visible) {
     if (bounds.min.x <= bounds.max.x)
         scene_.world_bounds = bounds;
     if (!model_slots_.empty()) {
-        scene_.preview_animation(renderer_, assets_, model.parts.empty() ? nullptr : model.parts.front().model.get(),
-                                 model_slots_.front());
+        const auto* main = model.parts.empty() ? nullptr : model.parts.front().model.get();
+        scene_.preview_animation(renderer_, assets_, main, model_slots_.front());
+        if (main && main->skinned) {
+            if (const auto source = main->source.lock()) {
+                for (std::size_t k = 1; k < std::min(source->nodes.size(), model.parts.size()); ++k)
+                    scene_.preview_animation(renderer_, assets_, main, model_slots_[k]);
+            }
+        }
     }
     for (; i < model_slots_.size(); ++i) {
         instances.set_visible(model_slots_[i], false);
@@ -473,7 +479,8 @@ bool MapView::static_instance(const Visual& v, const viewer::Scene::Part& part) 
 
 // Whether the object's part `i` is there: not a child the map leaves off or a burnt-only one.
 bool MapView::part_drawn(const Visual& v, std::size_t i) {
-    return i >= v.parts.size() || (v.parts[i].child_on && v.parts[i].burn_visible);
+    return i >= v.parts.size() || (v.parts[i].child_on && v.parts[i].burn_visible &&
+           (!v.prototype || i >= v.prototype->parts.size() || v.prototype->parts[i].mesh_child.enabled));
 }
 
 void MapView::show_parts(const Visual& v, bool visible) {
@@ -597,7 +604,7 @@ void MapView::add_placed() {
         }
         set_local_box(slot);
         add_shapes(slot);
-        if (v.prototype && !v.prototype->lights.empty()) {
+        if (v.prototype && (!v.prototype->lights.empty() || v.prototype->light_setup)) {
             v.lit = true;
             lit_.push_back(static_cast<std::uint32_t>(slot));
             ++lamp_revision_;
@@ -684,7 +691,7 @@ void MapView::build(std::size_t slot, std::shared_ptr<const viewer::Prototype> p
     set_local_box(slot);
     show_parts(v, visible(e));
     add_shapes(slot);
-    if (!v.prototype->lights.empty() && !v.lit) {
+    if ((!v.prototype->lights.empty() || v.prototype->light_setup) && !v.lit) {
         v.lit = true;
         lit_.push_back(static_cast<std::uint32_t>(slot));
     }
@@ -1261,7 +1268,7 @@ std::optional<MaterialTarget> MapView::material_target(Vec2 at, Vec2 size) {
     };
     for (std::size_t p = 0; p < prototype->parts.size(); ++p) {
         const assets::PrototypePart& part = prototype->parts[p];
-        if (!part.model || (held && !part_drawn(*held, p))) {
+        if (!part.model || !part.mesh_child.enabled || (held && !part_drawn(*held, p))) {
             continue;
         }
         const render::RenderMesh& mesh = part.model->render;
@@ -1286,8 +1293,9 @@ std::optional<MaterialTarget> MapView::material_target(Vec2 at, Vec2 size) {
     }
     out.model = found->model->path;
     out.index = material;
-    if (material < found->model->mesh.materials.size()) {
-        out.name = found->model->mesh.materials[material].name;
+    const auto original = loader_.model(out.model);
+    if (original && material < original->mesh.materials.size()) {
+        out.name = original->mesh.materials[material].name;
     }
     const render::RenderMesh& mesh = found->model->render;
     const Mat4 placed = world * found->transform;
@@ -1474,7 +1482,10 @@ bool MapView::show_ghost(const std::string& path) {
                                                                 : model::MapObjectKind::Object;
                     const auto hidden = viewer::children_left_off(*p, kind, {});
                     scene_.place(assets_, *p, Mat4{}, true, &at->second, &hidden);
-                    for (const auto& part : at->second) {
+                    for (auto& part : at->second) {
+                        const auto i = static_cast<std::size_t>(&part - at->second.data());
+                        if (i < p->parts.size() && !p->parts[i].mesh_child.enabled)
+                            part.child_on = false;
                         scene_.instances.set_casts_shadow(part.id, false);
                     }
                 }
@@ -1547,7 +1558,8 @@ render::FrameParams MapView::frame_params(const Environment& environment, float 
     for (const std::uint32_t slot : lit_) {
         const Visual& v = visuals_[slot];
         if (v.prototype && visible(elements[slot])) {
-            lights_.add(*v.prototype, v.world, {}, !v.mover);
+            lights_.add(*v.prototype, v.world, {}, !v.mover, false,
+                        viewer::ViewLights::MeshInstances{scene_.instances, v.parts.empty() ? 0 : v.parts.front().id});
         }
     }
     lights_.end();

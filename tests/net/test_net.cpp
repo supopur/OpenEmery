@@ -822,7 +822,8 @@ TEST_CASE("net: children a script switched reach the client, then only what chan
         s.snapshot.child_states.write() = std::move(children);
         return s;
     };
-    const SharedState first = state({{sim::ObjectId{4}, {28614}, {}, {}, 8, {{"boom", .45f}, {"slide", .2f}}}});
+    SharedState first = state({{sim::ObjectId{4}, {28614}, {-2}, {}, 8, {{"boom", .45f}, {"slide", .2f}}}});
+    first.snapshot.child_states.write().front().transforms.push_back({-2, {1, 2, 3}, {0, 0, 45}});
     SharedState client;
     sim::NavigatorState navigator;
     REQUIRE(read_state(payload(nullptr, first, nullptr, {}, {}), true, client, navigator));

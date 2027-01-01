@@ -639,6 +639,12 @@ struct SetChildEnabled {
     std::string child;
     bool enabled = true;
 };
+// Absolute displacement in prototype space and rotation in degrees about the exported origin.
+struct SetChildTransform {
+    ObjectId object;
+    std::string child;
+    Vec3 offset{}, rotation{};
+};
 // Plays a vehicle door animation. `door` is "type:<n>" (n = DoorUse 1..3, every door of
 // that use) or the name of a door child; `duration` is in seconds.
 struct PlayDoorAnimation {
@@ -2073,7 +2079,7 @@ using CommandTypes = detail::TypeList<
     cmd::PlaceEffect, cmd::ChangeEffect, cmd::StopEffect, cmd::FreeEnclosedPerson,
     cmd::JoinScene, cmd::CancelScene, cmd::SetUiField, cmd::RemoveUiRows, cmd::SetUiAction,
     cmd::SendUiNote, cmd::UiAction, cmd::HoseOrder, cmd::SwitchParticles,
-    cmd::SetInterface, cmd::HitchVehicle, cmd::SetHitchAxle, cmd::SetLiquidActive>;
+    cmd::SetInterface, cmd::HitchVehicle, cmd::SetHitchAxle, cmd::SetLiquidActive, cmd::SetChildTransform>;
 
 // A command: one of the alternatives of CommandTypes. Works like a std::variant of them
 // (index(), get_if, holds, get, visit), except that its code lives in commands.cpp.

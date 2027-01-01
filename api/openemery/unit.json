@@ -5,6 +5,9 @@
       "kind": "namespace",
       "name": "OEUnit",
       "functions": [
+        {"name": "GetMeshChildCount", "returns": "int", "params": [{"type": "GameObject*", "default": null}]},
+        {"name": "GetMeshChildName", "returns": "const char*", "params": [{"type": "GameObject*", "default": null}, {"type": "int", "default": null}]},
+        {"name": "SetChildTransform", "returns": "bool", "params": [{"type": "GameObject*", "default": null}, {"type": "const char*", "default": null}, {"type": "const Vector&", "default": null}, {"type": "const Vector&", "default": null}]},
         {"name": "IsHeadLightOn", "returns": "bool", "params": [{"type": "GameObject*", "default": null}]},
         {"name": "IsSelectable", "returns": "bool", "params": [{"type": "GameObject*", "default": null}]},
         {"name": "IsHighlighted", "returns": "bool", "params": [{"type": "GameObject*", "default": null}]},

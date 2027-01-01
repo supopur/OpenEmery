@@ -175,6 +175,17 @@ commands are now merged into the parent vehicle and gated by `SetChildEnabled`
 ([vehicle acceptance criteria](../editor-plan.md#vehicle-authoring-acceptance-criteria-phase-6)).
 The original's fields outside the prototype are a separate import concern.
 
+## Mesh children
+
+**Confirmed** by the loader and editor. Each glTF mesh node with triangles yields one
+child, even when two nodes reuse geometry. The node name wins, then the mesh name,
+then `mesh0`, `mesh1` and so on by emitted node index. Explicit child names are reserved.
+Duplicates gain `#2`, `#3`, etc. Mounted nodes get an attachment prefix such as
+`bar/` or `c0/` for an unnamed attachment. The prototype stores only visibility overrides
+in the `MeshChildren` list under `Prototype`. Each `MeshChild` holds `Name` and
+`Instantiate` (0 hidden, 1 visible). Light links use [the embedded light setup](../modding/vehicle-lights.md#glowing-model-surfaces).
+The model retains its original collision and placement.
+
 ## Motion tracks for attached parts
 
 A native prototype can drive several root attachments with one named

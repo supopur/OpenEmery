@@ -682,6 +682,15 @@ or rotation around the vehicle axes. The Inspector also offers door use and entr
 wheel steering metadata and a child's initial map state. Steering animation still uses
 axle positions. The **Lights** tab switches panels without closing the vehicle.
 
+**Prototype → Mesh children** lists each mesh node in a glTF or GLB, including those
+inside mounted parts. The checkbox sets its starting visibility. Leave it checked for
+a lamp lens. Choose a light or beacon in **No light**, then drag **Glow** from 0 to 20.
+Zero keeps the visibility switch and adds no emission. Pick **No light** to unlink.
+In **Lights**, select a named light or beacon and use **Link object** to choose a mesh
+or an entire named attachment. Select it again to unlink. The editor starts with all groups on.
+Switch the group off in **Lights** to check the dark state. [Script calls](modding/openemery-api.md#oeunit-and-model-children) can move,
+rotate and switch the meshes independently on each object.
+
 For a selected attachment use the [map transform controls](#grab-rotate-scale).
 **G** moves, **R** rotates and **S** scales. Follow with **X**, **Y** or **Z** and
 a number, then Enter. For example **G Z 0.1 Enter** lifts the part by 10 cm.

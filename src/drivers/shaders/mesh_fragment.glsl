@@ -171,6 +171,9 @@ void main() {
     }
     // Only what burns now is hot: a cold, charred surface collects snow again.
     surface_hot = in_burn.y < 0.0 ? -1.0 - in_burn.y : in_burn.y;
+    // A linked lens shares this instance word with ember heat. Keep the low 0..1 for fire.
+    float lens = floor(surface_hot * 0.5);
+    surface_hot -= 2.0 * lens;
     // A response map owns the material's response, including on legacy meshes.
     if (own_response) {
         surface_shine = 0.0;
@@ -260,7 +263,7 @@ void main() {
         traced_coat = ray_mirror * (pane ? 1.0 : paint);
         rgb = mix(rgb, ray_image, schlick(COAT_F0, dot(n, normalize(eye.xyz - in_world))) * traced_coat);
     }
-    rgb += glow;
+    rgb += glow + c.rgb * (lens / 1024.0);
     // The original's shine (docs/legacy/vehicle-lights.md "Reflective materials"): a picture of
     // highlights, sphere-mapped, added in display values times the mask. It ignores the lights.
     if (!own_response && material_params.z > 0.5) {

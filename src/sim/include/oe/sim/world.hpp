@@ -424,6 +424,12 @@ struct DoorAnimation {
     float hold = -1;      // >= 0: stays open this long, then shuts by itself (somebody got in or out)
 };
 
+struct ChildTransform {
+    std::int32_t id = 0;
+    Vec3 offset{}, rotation{};
+    bool operator==(const ChildTransform&) const = default;
+};
+
 // What scripts did to an object's animation and children. The viewer plays the animation
 // from here; children not listed are as the prototype makes them (UnitChild::instantiate).
 struct AnimState {
@@ -432,6 +438,7 @@ struct AnimState {
     float time = 0;              // SetAnimationTime: seconds into it
     bool has_time = false;       // time was set
     bool playing = true;         // false: SetAnimationTime(t, false) froze it
+    std::map<std::string, ChildTransform> transforms{}; // folded mesh child name
     std::map<std::string, bool> children;        // lower-case name -> enabled (scripted)
     std::map<std::string, DoorAnimation> doors;  // "type:<n>" or lower-case door name
 };

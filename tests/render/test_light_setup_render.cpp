@@ -158,7 +158,10 @@ TEST_CASE("sidecar bake: rules by priority, owned lamps, beacons and shape bits"
     const std::vector<model::Light> part{blue_lamp(1, {0, 40, 150}), blue_lamp(2, {0, -40, 150})};
     const PlacedLights placed[] = {{&part, Mat4{}}};
     LightLibrary lib;
-    const model::LightSetup s = setup();
+    auto s = setup();
+    auto& link = s.surfaces.emplace_back();
+    link.mesh = "led";
+    link.light = "left";
     const auto set = lib.add(placed, kBox, textures, &s);
     REQUIRE(set);
     const LightSetRange& range = lib.set(*set);
@@ -185,6 +188,26 @@ TEST_CASE("sidecar bake: rules by priority, owned lamps, beacons and shape bits"
     CHECK((rules[1].what >> 16) == 4);
     CHECK(rules[1].on_low == 0b0101);
     CHECK(rules[1].frequency == doctest::Approx(2.5f));
+    LightFrameBuilder builder;
+    LightSwitches switches;
+    const std::vector<std::string> active{"stage1"};
+    switches.on_groups = active;
+    switches.sync = 2;
+    const auto linked =
+        std::ranges::find_if(range.linked_records, [](const auto& pair) { return pair.first == "left"; });
+    REQUIRE(linked != range.linked_records.end());
+    const auto level = [&](double t) {
+        builder.begin(lib, nullptr, t, 0.016, false);
+        const auto* object = builder.add(*set, Mat4{}, switches);
+        REQUIRE(object);
+        return linked_light_level(builder.frame(), *object, linked->second);
+    };
+    CHECK(level(0.05) == 1);
+    CHECK(level(0.15) == 0);
+    CHECK(level(0.25) == 1);
+    const std::vector<std::uint32_t> disabled{1};
+    switches.disabled = disabled;
+    CHECK(level(0.25) == 0);
     const LightRecordGpu& replaced = record(2);
     CHECK((replaced.flags & kRecordOwned) == 0); // in no group: still the legacy switch
     REQUIRE((replaced.rules >> 20) == 2);

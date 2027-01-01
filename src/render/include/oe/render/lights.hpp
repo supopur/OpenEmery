@@ -6,7 +6,7 @@
 // triangles (every vertex names its light) and the textures. LightFrameBuilder writes, per frame,
 // one record per visible object with lights: its transform, which groups are on and when each was
 // switched on. Nothing is computed per light on the CPU; whether a light is lit at an instant is
-// evaluated on the GPU (flash_level is the same function, kept for tests).
+// evaluated on the GPU. Linked mesh children evaluate the same records before instance culling.
 //
 // The layout is meant to serve the clustered light binning of later steps too: one (object, light)
 // pair is found from the object record and the light table alone.
@@ -118,6 +118,8 @@ static_assert(sizeof(SurfaceLightGpu) == 48);
 
 // Where one prototype's lights are in the library.
 struct LightSetRange {
+    // Only populated for setups with mesh links. One light may take over several lamps.
+    std::vector<std::pair<std::string, std::uint32_t>> linked_records;
     std::uint32_t first_record = 0, record_count = 0;
     std::uint32_t corona_count = 0; // the first records
     std::uint32_t brighten_first = 0, brighten_count = 0; // vertices of lit polygons
@@ -407,7 +409,8 @@ class LightFrameBuilder {
     // The shadow slot of an object of the frame (see LightObjectGpu::shadow), after end().
     void set_shadow(std::uint32_t object, Vec3 origin, std::uint32_t slot);
     double time() const { return time_; } // the frame's, as given to begin()
-    void add(std::uint32_t set, const Mat4& world, const LightSwitches& switches, bool baked = false);
+    // Resolved switches for linked meshes, valid until the next add/begin. Null when dark.
+    const LightObjectGpu* add(std::uint32_t set, const Mat4& world, const LightSwitches& switches, bool baked = false);
     const LightFrame& end(std::uint8_t parts = kLightAllParts, bool enhanced = false,
                           bool original_headlights = false);
     const LightFrame& frame() const { return frame_; }
@@ -434,6 +437,7 @@ class LightFrameBuilder {
     Vec3 eye_{};
     float focal_ = 0;
     std::vector<std::uint8_t> surface_counts_; // per scratch object, after the level of detail
+    LightObjectGpu culled_{}; // a linked mesh can be in view even with its lamp outside it
     std::vector<LightObjectGpu> scratch_;
     std::vector<Pending> pending_;
     std::vector<Extra> extra_; // per scratch object
@@ -442,6 +446,9 @@ class LightFrameBuilder {
     Vec3 ray_pivot_{};
     ShadowCasters casters_ = ShadowCasters::Sidecar;
 };
+
+// Visibility and relative emission of one linked record in the current frame.
+float linked_light_level(const LightFrame& frame, const LightObjectGpu& object, std::uint32_t record);
 
 // The legacy flash curve as the shaders evaluate it: the level of a light `t` seconds after it
 // was switched on, with frames `frame_time` seconds apart (0: any instant).

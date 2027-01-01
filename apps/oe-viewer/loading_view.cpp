@@ -155,7 +155,7 @@ render::FrameParams LoadingView::frame(double seconds, double dt, bool emergency
     p.smaa = render::smaa_params(render::SmaaQuality::High);
 
     lights_.begin(*loader_, scene_.camera, aspect, height, seconds, dt, true);
-    lights_.add(*vehicle_, Mat4{});
+    lights_.add(*vehicle_, Mat4{}, {}, false, false, ViewLights::MeshInstances{scene_.instances});
     lights_.end();
     p.object_lights = lights_.frame();
     list_ = &scene_.visible(aspect);

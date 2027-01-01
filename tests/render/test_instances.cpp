@@ -470,6 +470,18 @@ TEST_CASE("a parked instance is nowhere until it is back, with everything set on
     CHECK(seen() == std::vector<std::uint32_t>{1, 7});
     REQUIRE(set.drawable(b));
     CHECK(set.drawable(b)->gpu.burn == doctest::Approx(0.5f));
+    set.set_mesh_light(b, false, 0);
+    set.set_visible(b, true);
+    CHECK_FALSE(set.drawable(b));
+    set.set_visible(b, false);
+    set.set_mesh_light(b, true, 3);
+    CHECK_FALSE(set.drawable(b));
+    set.set_visible(b, true);
+    set.set_heat(b, 0.5f);
+    REQUIRE(set.drawable(b));
+    CHECK(set.drawable(b)->gpu.heat == doctest::Approx(6144.5f));
+    set.set_mesh_light(b, true, 0);
+    CHECK(set.drawable(b)->gpu.heat == doctest::Approx(0.5f));
     CHECK(set.sphere(b).x == doctest::Approx(5000));
     CHECK(set.size() == 2);
     CHECK(set.sphere(a).x == doctest::Approx(0));

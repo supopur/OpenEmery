@@ -83,6 +83,9 @@ class LightEdit {
     bool add_property(const std::vector<std::uint32_t>& path, std::string key, model::PropertyValue value);
     bool remove_property(const std::vector<std::uint32_t>& path, std::size_t index);
 
+    // Empty light unlinks the mesh. Intensity zero still switches visibility.
+    bool set_mesh_light(const std::string& mesh, const std::string& light, float intensity,
+                        std::uint64_t gesture = 0);
     bool set_light(std::size_t i, model::SetupLight light, std::uint64_t gesture = 0);
     // Gives a light that takes over lamps their lit polygons and radiation quad as its own, which
     // can then be edited; what it already has stays. `legacy`: the prototype's lamps, placed.

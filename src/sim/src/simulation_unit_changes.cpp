@@ -157,7 +157,11 @@ bool Simulation::apply_unit_changes(const CommandMessage& msg) {
                 if (checks.system_only() && checks.check(c.object) && !c.prototype.empty()) {
                     ensure_prototype(c.prototype);
                     const std::uint32_t s = world_.slot(c.object);
-                    if (world_.prototype(s) != c.prototype) dive_placements_.erase(c.object);
+                    if (world_.prototype(s) != c.prototype) {
+                        dive_placements_.erase(c.object);
+                        if (!world_.anim_state(c.object).transforms.empty())
+                            world_.edit_anim_state(c.object).transforms.clear();
+                    }
                     world_.set_prototype(s, c.prototype);
                     world_.set_model(s, {});
                     adopt_prototype(c.object, c.prototype);

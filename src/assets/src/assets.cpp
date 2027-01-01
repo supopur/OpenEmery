@@ -488,6 +488,10 @@ void AssetLoader::forget(const Prototype& prototype) { prototypes_.erase(asset_k
 
 void AssetLoader::forget(const CpuModel& model) {
     const std::string key = asset_key(model.path);
+    if (const auto source = model.source.lock()) {
+        forget(*source);
+        return;
+    }
     models_.erase(key, &model);
     models_.erase(key + "|reflective", &model);
 }
@@ -1219,6 +1223,127 @@ std::shared_ptr<const CpuModel> AssetLoader::model(const std::string& path, bool
     return slot->get([&] { return load_model(path, reflective); });
 }
 
+// Split before mesh optimisation reorders triangles. Remap only the vertices and materials used
+// by this occurrence. The textures, material conversions and animation clips remain shared.
+static void split_nodes(const std::shared_ptr<CpuModel>& source) {
+    using render::operator-;
+    const auto& mesh = source->mesh;
+    if (mesh.nodes.size() <= 1)
+        return;
+    std::unordered_map<std::uint32_t, std::uint32_t> vertices, slots;
+    for (const auto& node : mesh.nodes) {
+        auto part = std::make_shared<CpuModel>();
+        part->path = source->path;
+        part->source = source;
+        auto& dst = part->mesh;
+        vertices.clear();
+        slots.clear();
+        for (auto tri : std::span(mesh.triangles).subspan(node.first, node.count)) {
+            const auto slot = tri.material;
+            if (slot >= mesh.materials.size())
+                continue;
+            const auto [at, fresh] = slots.try_emplace(slot, static_cast<std::uint32_t>(slots.size()));
+            if (fresh) {
+                part->node_slots.push_back(slot);
+                dst.materials.push_back(mesh.materials[slot]);
+                part->textures.push_back(source->textures[slot]);
+                if (!source->surfaces.empty())
+                    part->surfaces.push_back(source->surfaces[slot]);
+            }
+            tri.material = at->second;
+            for (auto& index : tri.vertices) {
+                const auto [v, added] =
+                    vertices.try_emplace(index, static_cast<std::uint32_t>(vertices.size()));
+                if (added) {
+                    dst.vertices.push_back(mesh.vertices[index]);
+                    if (!mesh.vertex_colors.empty())
+                        dst.vertex_colors.push_back(mesh.vertex_colors[index]);
+                    if (!mesh.skin.empty())
+                        dst.skin.push_back(mesh.skin[index]);
+                }
+                index = v->second;
+            }
+            dst.triangles.push_back(tri);
+        }
+        part->render = render::build_render_mesh(dst);
+        for (std::size_t i = 0; i < part->node_slots.size(); ++i)
+            part->render.materials[i] = source->render.materials[part->node_slots[i]];
+        if (source->skinned) {
+            dst.bones = mesh.bones;
+            part->skinned = true;
+            part->bind_pose = source->bind_pose;
+            part->bone_order = source->bone_order;
+            part->own_animations = source->own_animations;
+            part->animation_sets = source->animation_sets;
+            part->render.skinned_vertices = render::build_skinned_vertices(dst);
+            for (const auto& [from, to] : vertices)
+                part->render.vertices[to] = source->render.vertices[from];
+            part->render.bounds = render::compute_bounds(part->render.vertices);
+        }
+        dst.bounds = part->render.bounds;
+        dst.sphere_center = (dst.bounds.min + dst.bounds.max) * 0.5f;
+        dst.sphere_radius = render::length(dst.bounds.max - dst.sphere_center);
+        render::prepare_mesh(part->render);
+        source->nodes.push_back(std::move(part));
+    }
+}
+
+const model::GlowSurface* mesh_light(const PrototypePart& part, const model::LightSetup& setup) {
+    if (setup.surfaces.empty())
+        return nullptr;
+    const auto name = vfs::fold_case(part.mesh_child.name);
+    for (const auto& link : setup.surfaces) {
+        if (link.mesh.empty() || !link.model.empty())
+            continue;
+        const auto key = vfs::fold_case(link.mesh);
+        if (key == name || key == part.attachment)
+            return &link;
+    }
+    return nullptr;
+}
+
+void scope_mesh_children(std::span<PrototypePart> parts, model::MeshChildNames& names,
+                         const std::string& prefix, std::span<model::GlowSurface> links) {
+    std::unordered_map<std::string, std::string> renamed;
+    for (auto& part : parts) {
+        auto& node = part.mesh_child;
+        if (!node.id)
+            continue;
+        auto next = names.add(prefix + node.name, node.origin, node.enabled);
+        if (!links.empty())
+            renamed.emplace(vfs::fold_case(node.name), next.name);
+        node = std::move(next);
+    }
+    for (auto& link : links) {
+        const auto it = renamed.find(vfs::fold_case(link.mesh));
+        link.mesh = it == renamed.end() ? prefix + link.mesh : it->second;
+    }
+}
+
+void append_model_parts(std::vector<PrototypePart>& parts, PrototypePart body, model::MeshChildNames& names) {
+    const auto& model = *body.model;
+    if (model.mesh.nodes.empty()) {
+        parts.push_back(std::move(body));
+        return;
+    }
+    for (std::size_t i = 0; i < model.mesh.nodes.size(); ++i) {
+        const auto& node = model.mesh.nodes[i];
+        auto& part = parts.emplace_back(body);
+        if (!model.nodes.empty())
+            part.model = model.nodes[i];
+        part.mesh_child = names.add(node.name, render::transform_point(body.transform, node.origin));
+        // A replacement burnt model covers the whole body once.
+        if (i > 0) {
+            if (!body.half_burnt.empty())
+                part.burn_states &= 1;
+            if (!body.full_burnt.empty())
+                part.burn_states &= 3;
+            part.half_burnt.clear();
+            part.full_burnt.clear();
+        }
+    }
+}
+
 std::shared_ptr<const CpuModel> AssetLoader::load_model(const std::string& path, bool reflective) {
     std::shared_ptr<CpuModel> m;
     guarded(*this, path, [&] {
@@ -1240,7 +1365,9 @@ std::shared_ptr<const CpuModel> AssetLoader::load_model(const std::string& path,
                                         : !baked_path.empty() && use_baked_mesh(vfs_, path, baked_path);
         if (try_baked) {
             if (auto bdata = read(baked_path)) {
-                if (auto bm = codec::native::read_baked_mesh(*bdata)) {
+                // An older bake has no node table. Recover the children from the source if available.
+                if (auto bm = codec::native::read_baked_mesh(*bdata);
+                    bm && !(is_gltf && bm->mesh.nodes.empty() && vfs_.exists(path))) {
                     embedded.resize(bm->mesh.materials.size());
                     for (std::size_t i = 0; i < embedded.size() && i < bm->material_image.size(); ++i) {
                         const std::int32_t k = bm->material_image[i];
@@ -1265,7 +1392,7 @@ std::shared_ptr<const CpuModel> AssetLoader::load_model(const std::string& path,
                     loaded = std::move(bm->mesh);
                     loaded_from_baked = true;
                 } else {
-                    warn(baked_path + ": " + bm.error().message);
+                    if (!bm) warn(baked_path + ": " + bm.error().message);
                     if (is_baked) {
                         return;
                     }
@@ -1439,6 +1566,7 @@ std::shared_ptr<const CpuModel> AssetLoader::load_model(const std::string& path,
             stats_.skin_influences_truncated += truncated;
             pose_bind(*out);
         }
+        split_nodes(out);
         // Morphs rewrite the vertices in the order of the file.
         if (out->mesh.morph_animations.empty()) {
             // A baked mod stores the finished result beside the model; used only if it was made from
@@ -1604,6 +1732,7 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
     if (!wheel_mesh && !source->lamps.empty()) {
         out.lights.push_back({std::move(source->lamps), parent, depth == 0, attachment, child_instantiated});
     }
+    model::MeshChildNames names(*proto);
     const std::string model_name = proto->get_string("ModelName").value_or("");
     if (!model_name.empty()) {
         if (auto m = model(model_name, proto->get_int("AlphaReflection").value_or(0) != 0)) {
@@ -1614,10 +1743,10 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
                 constexpr Vec3 kChildScale{0.7f, 0.7f, 0.7f};
                 placement = render::operator*(parent, render::scaled_affine({}, {}, kChildScale));
             }
-            out.parts.push_back({std::move(m), placement,
+            append_model_parts(out.parts, {std::move(m), placement,
                                  proto->get_string("HalfBurnedModelName").value_or(""),
                                  proto->get_string("FullBurnedModelName").value_or(""), child,
-                                 child_instantiated});
+                                 child_instantiated}, names);
         } else if (depth == 0) {
             return false; // the prototype's own model is missing: draw a placeholder
         }
@@ -1651,6 +1780,7 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
             const std::string seg = "c" + std::to_string(ord);
             const std::string next_scope = scope.empty() ? seg : scope + "/" + seg;
             const std::size_t first_part = out.parts.size();
+            const auto first_surface = merged_setup ? merged_setup->surfaces.size() : 0;
             const auto first_light = out.lights.size();
             const auto first_particles = out.particles.size();
             collect_parts(file, render::operator*(parent, child_transform(c)), depth + 1, out, id,
@@ -1661,8 +1791,14 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
             auto mask = static_cast<std::uint8_t>(c.get_int("BurnStatus").value_or(7) & 7);
             if (mask == 0) mask = 7;
             for (auto k = first_part; k < out.parts.size(); ++k) {
-                out.parts[k].burn_states &= mask;
+                auto& part = out.parts[k];
+                part.burn_states &= mask;
             }
+            std::span<model::GlowSurface> links;
+            if (merged_setup)
+                links = std::span(merged_setup->surfaces).subspan(first_surface);
+            scope_mesh_children(std::span(out.parts).subspan(first_part), names,
+                                model::MeshChildNames::prefix(c, ord), links);
             for (auto k = first_particles; k < out.particles.size(); ++k) {
                 out.particles[k].burn_states &= mask;
             }

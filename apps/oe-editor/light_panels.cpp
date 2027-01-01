@@ -1175,6 +1175,92 @@ void LightTools::property_fields() {
     draw(document_->definition().tree.root, "", true);
 }
 
+void LightTools::mesh_light_picker(const std::string& mesh) {
+    const auto& s = setup();
+    const auto it = std::ranges::find_if(
+        s.surfaces, [&](const auto& link) { return link.mesh == mesh && link.model.empty(); });
+    const bool linked = it != s.surfaces.end();
+    const std::string current = linked ? it->light : "";
+    float intensity = linked ? it->intensity : 1;
+    ImGui::PushID(mesh.c_str());
+    const bool opened = ImGui::BeginCombo("##light", linked ? current.c_str() : "No light");
+    ui_mark("mesh.light." + mesh);
+    if (opened) {
+        if (ImGui::IsWindowAppearing())
+            link_filter_.Clear();
+        if (s.lights.size() + s.beacons.size() > 10)
+            link_filter_.Draw("##filter", -1);
+        if (ImGui::Selectable("No light", !linked))
+            edit_->set_mesh_light(mesh, "", 0);
+        ui_mark("mesh.unlink");
+        const auto choice = [&](const std::string& id) {
+            if (!link_filter_.PassFilter(id.c_str()))
+                return;
+            if (ImGui::Selectable(id.c_str(), current == id))
+                edit_->set_mesh_light(mesh, id, intensity);
+            ui_mark("mesh.choose." + id);
+        };
+        for (const auto& light : s.lights)
+            choice(light.id);
+        for (const auto& beacon : s.beacons)
+            choice(beacon.id);
+        if (s.lights.empty() && s.beacons.empty())
+            ImGui::TextDisabled("Add a light in Lights");
+        ImGui::EndCombo();
+    }
+    if (linked) {
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(-1);
+        if (ImGui::DragFloat("##emission", &intensity, 0.05f, 0, 20, "Glow %.2f",
+                             ImGuiSliderFlags_AlwaysClamp)) {
+            edit_->set_mesh_light(mesh, current, intensity, field_gesture());
+        }
+        ui_mark("mesh.glow." + mesh);
+        ImGui::SetItemTooltip("Emission strength");
+    }
+    ImGui::PopID();
+}
+
+void LightTools::linked_meshes(const std::string& id) {
+    const auto& parts = (assembled_ ? assembled_ : prototype_)->parts;
+    if (parts.empty())
+        return;
+    if (ImGui::BeginCombo(prop("Link object"), "Choose mesh or attachment")) {
+        if (ImGui::IsWindowAppearing())
+            link_filter_.Clear();
+        link_filter_.Draw("##filter", -1);
+        std::unordered_set<std::string> seen;
+        const auto choice = [&](const std::string& name) {
+            if (name.empty() || !seen.insert(name).second || !link_filter_.PassFilter(name.c_str()))
+                return;
+            const auto& links = setup().surfaces;
+            const auto it = std::ranges::find_if(
+                links, [&](const auto& link) { return link.model.empty() && link.mesh == name; });
+            const bool active = it != links.end() && it->light == id;
+            if (ImGui::Selectable(name.c_str(), active)) {
+                edit_->set_mesh_light(name, active ? "" : id, it == links.end() ? 1 : it->intensity);
+            }
+            ui_mark("light.link." + name);
+        };
+        for (const auto& part : parts) {
+            choice(part.attachment);
+            choice(part.mesh_child.name);
+        }
+        ImGui::EndCombo();
+    }
+    ui_mark("light.link");
+    for (const auto& link : setup().surfaces) {
+        if (link.light != id || link.mesh.empty() || !link.model.empty())
+            continue;
+        float intensity = link.intensity;
+        if (ImGui::DragFloat(prop(link.mesh.c_str()), &intensity, 0.05f, 0, 20, "Glow %.2f",
+                             ImGuiSliderFlags_AlwaysClamp)) {
+            edit_->set_mesh_light(link.mesh, id, intensity, field_gesture());
+            return;
+        }
+    }
+}
+
 void LightTools::light_fields(std::size_t i) {
     model::SetupLight l = setup().lights[i];
     if (text_field("Id", l.id)) {
@@ -1266,6 +1352,7 @@ void LightTools::light_fields(std::size_t i) {
         edit_->set_light(i, std::move(l), field_gesture());
         return;
     }
+    linked_meshes(l.id);
     const std::vector<std::string> one{l.id};
     shared_fields(one);
     membership_fields(one);
@@ -1363,6 +1450,7 @@ void LightTools::beacon_fields(std::size_t i) {
         edit_->set_beacon(i, std::move(b), field_gesture());
         return;
     }
+    linked_meshes(b.id);
 }
 
 void LightTools::pattern_fields(std::size_t i) {

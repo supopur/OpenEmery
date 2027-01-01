@@ -83,7 +83,19 @@ bool child_enabled(const Bound& b, const model::UnitChild& c) {
     if (it != over.end()) {
         return it->second;
     }
-    return c.instantiate || b.sim->world().kind(b.sim->world().slot(b.id)) == sim::ObjectKind::Vehicle;
+    return c.instantiate ||
+           (!c.mesh && b.sim->world().kind(b.sim->world().slot(b.id)) == sim::ObjectKind::Vehicle);
+}
+
+Vec3 child_position(const Bound& b, const model::UnitChild& c) {
+    Vec3 at = c.position;
+    const auto& transforms = b.sim->world().anim_state(b.id).transforms;
+    if (const auto it = transforms.find(lower(c.name)); it != transforms.end()) {
+        at.x += it->second.offset.x;
+        at.y += it->second.offset.y;
+        at.z += it->second.offset.z;
+    }
+    return at;
 }
 
 void play_door(const Actor& self, const std::string& door, bool open, float duration, GameObject* person) {
@@ -206,6 +218,7 @@ bool GameObject::HasChild(const char* name) const {
     const Bound b = bind(*this);
     const auto* child = find_child(b, name);
     if (!child) return false;
+    if (child->mesh) return true;
     // Mission scripts identify specific scenery placements by their optional
     // attachments. Other placements of the same prototype can omit them.
     const auto& world = b.sim->world();
@@ -238,13 +251,13 @@ bool GameObject::IsChildEnabled(int id) {
 Vector GameObject::GetChildPosition(int id) const {
     const Bound b = bind(*this);
     const model::UnitChild* c = b ? find_child(b, id) : nullptr;
-    return c ? RelativeToWorldPosition(bridge::vec_to_legacy(c->position)) : Vector{};
+    return c ? RelativeToWorldPosition(bridge::vec_to_legacy(child_position(b, *c))) : Vector{};
 }
 
 Vector GameObject::GetChildPosition(const char* name) const {
     const Bound b = bind(*this);
     const model::UnitChild* c = b ? find_child(b, name) : nullptr;
-    return c ? RelativeToWorldPosition(bridge::vec_to_legacy(c->position)) : Vector{};
+    return c ? RelativeToWorldPosition(bridge::vec_to_legacy(child_position(b, *c))) : Vector{};
 }
 
 // --- Vehicle: door animations ----------------------------------------------------------

@@ -607,25 +607,29 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
         }
         model_lights.begin(loader, scene.camera, aspect, height, seconds, frame_seconds, scene.night());
         if (viewed) {
-            model_lights.add(*viewed, oe::Mat4{});
+            model_lights.add(*viewed, oe::Mat4{}, {}, false, false, oe::viewer::ViewLights::MeshInstances{scene.instances});
         }
         // Without simulation IDs, give each placement a stable key for its flash phase and
         // emergency shadow cache. The map can still be streaming while the lineup is visible.
         oe::render::LightSwitches switches{};
         for (const auto& item : lineup) {
             ++switches.object;
-            model_lights.add(*item.prototype, item.world, switches);
+            model_lights.add(*item.prototype, item.world, switches, false, false,
+                             oe::viewer::ViewLights::MeshInstances{scene.instances, item.first});
         }
         const auto map_base = switches.object + 1;
         switches.object = map_base + static_cast<std::uint32_t>(stream.objects());
         for (const auto& object : stream.lit_objects()) {
-            model_lights.add(*object.prototype, object.world, switches, !object.mover);
+            model_lights.add(*object.prototype, object.world, switches, !object.mover, false,
+                             oe::viewer::ViewLights::MeshInstances{scene.instances, object.first});
             ++switches.object;
         }
         for (const auto& object : stream.placed_objects()) {
             if (object.prototype) {
                 switches.object = map_base + object.index;
-                model_lights.add(*object.prototype, object.world, switches, !object.mover);
+                model_lights.add(*object.prototype, object.world, switches, !object.mover, false,
+                                 oe::viewer::ViewLights::MeshInstances{
+                                     scene.instances, object.parts.empty() ? 0 : object.parts.front().id});
             }
         }
         model_lights.end();
@@ -1138,9 +1142,11 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
                 gpu.poll_input(in);
                 in = hud.frame(in, sim_view, scene, opt.width, opt.height, 0);
                 sim_view.frame(in, stream, scene, gpu, opt.width, opt.height);
-                return gpu.draw(frame_params(), scene.visible(aspect), sf);
+                const auto params = frame_params();
+                return gpu.draw(params, scene.visible(aspect), sf);
             }
-            return gpu.draw_and_wait(frame_params(), scene.visible(aspect), opt.width, opt.height, sf);
+            const auto params = frame_params();
+            return gpu.draw_and_wait(params, scene.visible(aspect), opt.width, opt.height, sf);
         };
         // The shadow cache fills within a budget per frame: bake it completely first
         // (frames drawn and thrown away).
@@ -1173,8 +1179,8 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
                        opt.width, opt.height);
         hud.draw_markers(sim_view, scene, stream, static_cast<float>(opt.width), static_cast<float>(opt.height));
         const auto* shadows = scene.shadow_frame(aspect, opt.height, 1.0 / 60);
-        auto img =
-            gpu.draw_to_image(frame_params(true), scene.visible(aspect), opt.width, opt.height, shadows);
+        const auto params = frame_params(true);
+        auto img = gpu.draw_to_image(params, scene.visible(aspect), opt.width, opt.height, shadows);
         if (!img) {
             std::fprintf(stderr, "drawing failed: %s\n", img.error().message.c_str());
             return 1;
@@ -1717,17 +1723,9 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
         } else {
             fire.update(scene, aspect, h, fire_clock, dt);
         }
-        const auto& visible = scene.visible(aspect);
-        const auto* shadows = scene.shadow_frame(aspect, h, dt);
         if (measuring) {
             current.update_ms = ms_since(update_start);
             current.scene_allocations = t_allocations - allocations_before;
-            if (shadows) {
-                current.cache_tiles = shadows->stats.cache_tiles;
-                current.dynamic_casters = shadows->stats.dynamic_casters;
-                current.rebaking = shadows->stats.rebaking;
-                current.fading = shadows->stats.fading;
-            }
         }
         auto params = scene.frame(aspect);
         fire.apply(params);
@@ -1824,6 +1822,21 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
                 current.surface_lights = static_cast<std::uint32_t>(l->surface_lights.size());
             }
             current.hud_ms = hud.last_ms();
+        }
+        // Linked meshes need this frame's light switches before culling and shadow preparation.
+        const auto cull_start = Clock::now();
+        const auto before_cull = t_allocations;
+        const auto& visible = scene.visible(aspect);
+        const auto* shadows = scene.shadow_frame(aspect, h, dt);
+        if (measuring) {
+            current.update_ms += ms_since(cull_start);
+            current.scene_allocations += t_allocations - before_cull;
+            if (shadows) {
+                current.cache_tiles = shadows->stats.cache_tiles;
+                current.dynamic_casters = shadows->stats.dynamic_casters;
+                current.rebaking = shadows->stats.rebaking;
+                current.fading = shadows->stats.fading;
+            }
         }
         if (probing) { // the settings as the player left them
             shown.no_lamps = false;

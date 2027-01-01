@@ -1068,6 +1068,11 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
             }
         }
         needs.push_back(need);
+        if (setup && !setup->surfaces.empty() && (s.setup >= 0 || s.beacon >= 0)) {
+            const auto& id = s.setup >= 0 ? setup->lights[static_cast<std::size_t>(s.setup)].id
+                                          : set.beacons[static_cast<std::size_t>(s.beacon)].id;
+            set.linked_records.emplace_back(id, static_cast<std::uint32_t>(records_.size()));
+        }
         records_.push_back(r);
         set.ids.push_back(l.id);
         if (l.states != 7 || !set.record_states.empty()) {
@@ -1620,9 +1625,87 @@ void LightLibrary::night_lamps(std::uint32_t set, const Mat4& world, std::vector
     }
 }
 
-void LightFrameBuilder::add(std::uint32_t set, const Mat4& world, const LightSwitches& switches, bool baked) {
+// CPU counterpart of light_common.glsl for the handful of lamps driving geometry.
+// Use the actual baked records (including quantized frequencies and rule priority).
+float linked_light_level(const LightFrame& frame, const LightObjectGpu& o, std::uint32_t record) {
+    if (!frame.library || record >= frame.library->records().size() || record < o.first_record)
+        return 0;
+    const auto& r = frame.library->records()[record];
+    const auto local = record - o.first_record;
+    if (local < kMaxSwitchedLights && (o.disabled[local / 32] & (1u << (local % 32))))
+        return 0;
+    if ((r.flags & kRecordBeacon) && !frame.beacons_on)
+        return 0;
+    const auto clock = [&](float offset) {
+        const float t = (frame.time + offset) * frame.flash_speed;
+        return t - kLightTimeWrap * std::floor(t / kLightTimeWrap);
+    };
+    const auto flash = [&](float t) {
+        return flash_level({r.rate, r.phase, r.threshold, (r.flags & kRecordFull) != 0}, t, frame.frame_time);
+    };
+    for (unsigned i = 0; i < (r.rules >> 20); ++i) {
+        const auto& rule = frame.library->rules()[(r.rules & 0xfffffu) + i];
+        if (!(o.mask & (1u << (rule.what & 31))))
+            continue;
+        const unsigned wig = (rule.what >> 8) & 15;
+        if (wig == 5) {
+            if (frame.beacons_on)
+                return 0;
+            continue;
+        }
+        if (wig) {
+            const unsigned stops = (1u << (wig % 2 ? 8 : 9)) | (wig >= 3 ? 2u : 0u);
+            if (o.groups & stops)
+                break;
+        }
+        const unsigned steps = rule.what >> 16;
+        const float t = clock(o.offset);
+        if (!steps)
+            return flash(t);
+        const float rate = rule.frequency * static_cast<float>(steps);
+        const float cycle = rule.frequency * t;
+        const float at = (cycle - std::floor(cycle)) * static_cast<float>(steps);
+        const unsigned step = std::min(static_cast<unsigned>(at), steps - 1);
+        const auto lit = [&](unsigned back) {
+            const unsigned n = (step + steps - back) % steps;
+            return ((n < 32 ? rule.on_low : rule.on_high) & (1u << (n % 32))) != 0;
+        };
+        const bool on = lit(0) || (rate * frame.frame_time > 1 && lit(1));
+        if (!r.smooth)
+            return on ? 1 : 0;
+        unsigned back = 1;
+        while (back < steps && lit(back) == on)
+            ++back;
+        if (back == steps)
+            return on ? 1 : 0;
+        const float since = (at - static_cast<float>(step) + static_cast<float>(back - 1)) / rate;
+        const auto duration = static_cast<float>(on ? r.smooth & 65535u : r.smooth >> 16) * (2.0f / 65535);
+        const float fade = std::min(since / std::max(duration, 0.001f), 1.0f);
+        return on ? fade : 1 - fade;
+    }
+    if (r.flags & kRecordOwned)
+        return 0;
+    const auto group = (r.flags >> 4) & 15u;
+    if (group == 0) {
+        const auto schedule = (r.flags >> 8) & 3u;
+        if (schedule && !frame.night)
+            return 0;
+        if (schedule == 2) {
+            auto h = o.seed ^ (local * 2654435761u);
+            h = (h ^ (h >> 16)) * 2146121773u;
+            if (frame.windows_replaced || ((h >> 15) & 1u))
+                return 0;
+        }
+    } else if (!(o.groups & (1u << group))) {
+        return 0;
+    }
+    return group < std::size(o.since) ? flash(clock(-o.since[group])) : 0;
+}
+
+const LightObjectGpu* LightFrameBuilder::add(std::uint32_t set, const Mat4& world,
+                                             const LightSwitches& switches, bool baked) {
     if (!frame_.library || set >= frame_.library->set_count()) {
-        return;
+        return nullptr;
     }
     const LightSetRange& s = frame_.library->set(set);
     std::uint32_t mask = 0; // sidecar groups that are on
@@ -1640,11 +1723,12 @@ void LightFrameBuilder::add(std::uint32_t set, const Mat4& world, const LightSwi
     // Nothing of it can be lit.
     if ((s.groups & switches.groups) == 0 && !s.always_lit && !(frame_.night && (s.groups & 1u)) &&
         mask == 0) {
-        return;
+        return nullptr;
     }
-    if (frustum_ && !sphere_visible(*frustum_, transform_point(world, s.center), s.radius)) {
-        return;
-    }
+    const Vec3 middle = transform_point(world, s.center);
+    bool culled = frustum_ && !sphere_visible(*frustum_, middle, s.radius);
+    if (culled && s.linked_records.empty())
+        return nullptr;
     LightObjectGpu o;
     for (std::size_t r = 0; r < 3; ++r) {
         for (std::size_t c = 0; c < 4; ++c) {
@@ -1693,16 +1777,23 @@ void LightFrameBuilder::add(std::uint32_t set, const Mat4& world, const LightSwi
     }
     std::uint32_t surfaces = s.surface_count;
     bool far = false;
-    const Vec3 middle = transform_point(world, s.center);
     if (focal_ > 0) { // small on screen: fewer lights
         const float away =
             std::max(std::hypot(middle.x - eye_.x, middle.y - eye_.y, middle.z - eye_.z), 1.0f);
         const float pixels = 2 * s.lod_radius * focal_ / away;
-        if (s.sidecar() && pixels < kCoronaLodNone) {
-            return;
-        }
+        culled = culled || (s.sidecar() && pixels < kCoronaLodNone);
         far = s.sidecar() && pixels < kSurfaceLodNone;
         surfaces = pixels < kSurfaceLodNone ? 0 : pixels < kSurfaceLodFew ? std::min(surfaces, 2u) : surfaces;
+    }
+    o.mask = mask;
+    const bool synced = switches.sync == 2 || (switches.sync == 0 && s.sync);
+    const double offset = !s.sidecar() || synced ? 0 : pattern_offset(switches.object);
+    o.offset = static_cast<float>(offset);
+    if (culled) {
+        if (s.linked_records.empty())
+            return nullptr;
+        culled_ = o;
+        return &culled_;
     }
     Extra extra;
     extra.id = switches.object;
@@ -1731,10 +1822,6 @@ void LightFrameBuilder::add(std::uint32_t set, const Mat4& world, const LightSwi
         extra.body = s.body;
     }
     if (s.sidecar()) {
-        o.mask = mask;
-        const bool synced = switches.sync == 2 || (switches.sync == 0 && s.sync);
-        const double offset = synced ? 0 : pattern_offset(switches.object);
-        o.offset = static_cast<float>(offset);
         for (std::size_t i = 0; i < s.beacons.size() && i < kMaxBeacons; ++i) {
             const double t = (time_ + offset) * frame_.flash_speed;
             o.beacons[i] = beacon_angle(s.beacons[i], switches.beacon_controls, t, offset) *
@@ -1748,6 +1835,7 @@ void LightFrameBuilder::add(std::uint32_t set, const Mat4& world, const LightSwi
     extra_.push_back(extra);
     pending_.push_back({set, static_cast<std::uint32_t>(scratch_.size()), far});
     scratch_.push_back(o);
+    return &scratch_.back();
 }
 
 void LightFrameBuilder::cull_weak() {

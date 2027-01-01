@@ -4,6 +4,7 @@
 
 #include "oe/codec/gltf/gltf.hpp"
 #include "oe/codec/native/baked.hpp"
+#include "oe/model/mesh_children.hpp"
 
 #include <doctest/doctest.h>
 
@@ -171,6 +172,10 @@ TEST_CASE("gltf: a .gltf with an external buffer, node transforms and attachment
     const auto in = gltf::read_gltf(bytes_of(h.json), {}, reader_of(h));
     REQUIRE_MESSAGE(in.ok(), (in.ok() ? std::string() : in.error().message));
     REQUIRE(in->mesh.vertices.size() == 3);
+    REQUIRE(in->mesh.nodes.size() == 1);
+    CHECK(in->mesh.nodes.front().name == "hull");
+    CHECK(near(in->mesh.nodes.front().origin.x, 500));
+    CHECK(in->mesh.nodes.front().count == 1);
     // glTF (10, 0, 0) is the node's origin: x 10 m = 500 units; its (1,0,0) vertex is at 12 m.
     CHECK(near(in->mesh.vertices[0].position.x, 500));
     CHECK(near(in->mesh.vertices[1].position.x, 600));
@@ -182,6 +187,22 @@ TEST_CASE("gltf: a .gltf with an external buffer, node transforms and attachment
     CHECK(near(in->attachments[0].position.z, 25));
     CHECK(in->mesh.triangles.size() == 1);
     CHECK(in->mesh.materials.size() == 1); // the default material
+
+    // Separate occurrences, even with a shared geometry and a case-insensitive name collision.
+    const auto twin = triangle(R"({"name":"lamp","mesh":0},{"name":"LAMP","mesh":0,"translation":[0,1,0]})");
+    const auto repeated = gltf::read_gltf(bytes_of(twin.json), {}, reader_of(twin));
+    REQUIRE(repeated);
+    const auto& nodes = repeated->mesh.nodes;
+    REQUIRE(nodes.size() == 2);
+    CHECK(nodes[0].first == 0);
+    CHECK(nodes[1].first == 1);
+    CHECK(near(nodes[1].origin.z, 50));
+    model::MeshChildNames names(model::PropertyNode{});
+    const auto first = names.add(nodes[0].name, nodes[0].origin);
+    const auto second = names.add(nodes[1].name, nodes[1].origin);
+    CHECK(first.name == "lamp");
+    CHECK(second.name == "LAMP#2");
+    CHECK(first.id != second.id);
 
     // Without the buffer there is an error, not a crash.
     CHECK_FALSE(gltf::read_gltf(bytes_of(h.json)).ok());

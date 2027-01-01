@@ -1007,26 +1007,18 @@ approximation from the shared point; a per-lamp map is the later answer if that 
 
 #### Emissive surfaces from glTF models
 
-Lit polygons stay supported (drawn and creatable), but they are hard to make. A modder can
-instead use real model geometry as the glowing part of a light (project decision, 2026-12-16):
+The editor links named mesh children or attachments to lights and beacons through
+[`lights.surface`](modding/vehicle-lights.md#glowing-model-surfaces). The viewer resolves
+the record indices once per prototype. For linked parts it evaluates the same switches,
+pattern clock, priorities, flash and halogen fade as `light_common.glsl`. A light covering
+several lamps uses the brightest current level. The light gate and script visibility are
+independent. Mounted lightbars qualify light IDs and child names when they are assembled.
 
-- **Source:** either a separate small light-head glTF attached to the vehicle at a point
-  (reusable across vehicles), or meshes/materials inside the vehicle's own glTF. glTF only;
-  legacy `.v3o` models keep coronas and polygons.
-- **Marking:** picked in the editor (prototype editor, editor phase 8); stored in the sidecar
-  as a list of surfaces, each naming its mesh or material and the light it follows.
-- **Look:** the surface's own texture becomes the glow, tinted by the linked light's colour and
-  scaled by an intensity; a glTF emissive texture is used instead when the material has one.
-  The surface is **hidden while its light is off**.
-- **Behaviour:** a surface only follows a linked light's on/off (and halogen fade); it is not a
-  light of its own in patterns or groups.
-- **Only glow:** it adds glow and bloom, no light on the surroundings; the linked light does
-  that.
-- **With legacy lights:** a vehicle's lit polygon for that light is hidden, its corona still
-  flashes on top.
-
-This needs glTF models in the engine (editor phase 5); step 8 only reserves the sidecar fields
-and draws surfaces once glTF meshes exist.
+The mesh shader adds base colour times the chosen intensity times the lamp level, keeping
+texture alpha and any existing emissive map. The light itself illuminates the surroundings.
+The 64-byte instance keeps heat in 0–1 and adds twice the emission rounded to 1/1024 units
+in the same word. The shader separates them before weather and fire calculations.
+Material-wide links and separate light-head model files remain planned.
 
 #### Not in step 8
 

@@ -126,7 +126,7 @@ struct LightGroupDef {
 };
 
 // Model geometry that glows with a light (presentation.md "Emissive surfaces from glTF
-// models"). Reserved: read and written, drawn once the engine draws glTF models.
+// models"). Mesh names identify prototype children. External models and materials are reserved.
 struct GlowSurface {
     std::string light;    // the SetupLight or Beacon it follows
     std::string mesh;     // the mesh of the vehicle's (or `model`'s) glTF that glows,

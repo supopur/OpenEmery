@@ -1,4 +1,5 @@
 #include "oe/codec/native/baked.hpp"
+#include "oe/model/mesh_children.hpp"
 
 #include "oe/core/parallel.hpp"
 
@@ -370,8 +371,8 @@ bool read_props(ByteReader& in, model::PropertyNode& node) {
 
 Bytes serialize_mesh(const model::Mesh& mesh) {
     Bytes out;
-    // Schema 2 adds morph animations; a mesh without any keeps the bytes of schema 1.
-    put_u32(out, mesh.morph_animations.empty() ? 1 : 2);
+    // Schema 2 adds morph animations. Schema 3 also stores mesh node ranges and pivots.
+    put_u32(out, !mesh.nodes.empty() ? 3 : mesh.morph_animations.empty() ? 1 : 2);
     put_u32(out, static_cast<std::uint32_t>(mesh.materials.size()));
     for (const auto& m : mesh.materials) {
         put_str(out, m.name);
@@ -416,7 +417,7 @@ Bytes serialize_mesh(const model::Mesh& mesh) {
     put_vec3(out, mesh.sphere_center);
     put_f32(out, mesh.sphere_radius);
     put_props(out, mesh.metadata);
-    if (!mesh.morph_animations.empty()) {
+    if (!mesh.nodes.empty() || !mesh.morph_animations.empty()) {
         put_u32(out, static_cast<std::uint32_t>(mesh.morph_animations.size()));
         for (const auto& anim : mesh.morph_animations) {
             put_str(out, anim.name);
@@ -432,13 +433,21 @@ Bytes serialize_mesh(const model::Mesh& mesh) {
             }
         }
     }
+    if (!mesh.nodes.empty()) {
+        put_u32(out, static_cast<std::uint32_t>(mesh.nodes.size()));
+        for (const auto& node : mesh.nodes) {
+            put_str(out, node.name);
+            put_vec3(out, node.origin);
+            put_u32(out, node.count);
+        }
+    }
     return out;
 }
 
 Result<model::Mesh> deserialize_mesh(ByteView bytes) {
     ByteReader in(bytes);
     const auto ver = in.u32();
-    if (!ver || (*ver != 1 && *ver != 2)) {
+    if (!ver || *ver < 1 || *ver > 3) {
         return make_error("unsupported baked mesh schema");
     }
     model::Mesh mesh;
@@ -469,7 +478,8 @@ Result<model::Mesh> deserialize_mesh(ByteView bytes) {
     mesh.triangles.resize(*nt);
     for (auto& t : mesh.triangles) {
         const auto a = in.u32(), b = in.u32(), c = in.u32(), mat = in.u32();
-        if (!a || !b || !c || !mat || *a >= *nv || *b >= *nv || *c >= *nv) {
+        if (!a || !b || !c || !mat || *a >= *nv || *b >= *nv || *c >= *nv ||
+            (*ver >= 3 && *mat >= *nmat)) {
             return make_error("corrupt baked mesh triangle");
         }
         t.vertices = {*a, *b, *c};
@@ -526,7 +536,7 @@ Result<model::Mesh> deserialize_mesh(ByteView bytes) {
         !read_props(in, mesh.metadata)) {
         return make_error("corrupt baked mesh trailer");
     }
-    if (*ver == 2) {
+    if (*ver >= 2) {
         const auto na = in.u32();
         if (!na || *na > kMaxMorphs) {
             return make_error("bad baked morph animation count");
@@ -559,6 +569,28 @@ Result<model::Mesh> deserialize_mesh(ByteView bytes) {
                 }
             }
         }
+    }
+    if (*ver >= 3) {
+        const auto count = in.u32();
+        if (!count || *count > model::kMaxMeshChildren || *count > *nt ||
+            *count * mesh.bones.size() > 65536) {
+            return make_error("bad baked mesh node count");
+        }
+        std::uint32_t first = 0;
+        for (std::uint32_t i = 0; i < *count; ++i) {
+            model::MeshNode node;
+            if (!read_str(in, node.name) || !read_vec3(in, node.origin))
+                return make_error("corrupt baked mesh node");
+            const auto n = in.u32();
+            if (!n || !*n || *n > *nt - first)
+                return make_error("bad baked mesh node range");
+            node.first = first;
+            node.count = *n;
+            first += *n;
+            mesh.nodes.push_back(std::move(node));
+        }
+        if (first != *nt)
+            return make_error("incomplete baked mesh nodes");
     }
     if (!in.at_end()) {
         return make_error("corrupt baked mesh trailer");

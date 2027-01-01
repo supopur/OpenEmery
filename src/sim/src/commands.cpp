@@ -750,6 +750,9 @@ template <class A> void fields(A& a, cmd::LightOnAction& c) {
 template <class A> void fields(A& a, cmd::SetObjectAnimation& c) {
     a(c.object, c.op, c.animation, c.time, c.flag);
 }
+template <class A> void fields(A& a, cmd::SetChildTransform& c) {
+    a(c.object, c.child, c.offset, c.rotation);
+}
 template <class A> void fields(A& a, cmd::SetChildEnabled& c) {
     a(c.object, c.child, c.enabled);
 }
@@ -2127,6 +2130,9 @@ std::string describe(const Command& command) {
         std::string operator()(const cmd::SetObjectAnimation& c) const {
             return "SetObjectAnimation " + id_text(c.object) + " op " + std::to_string(static_cast<int>(c.op)) +
                    " '" + c.animation + "' " + std::to_string(c.time);
+        }
+        std::string operator()(const cmd::SetChildTransform& c) const {
+            return "SetChildTransform " + id_text(c.object) + " '" + c.child + "'";
         }
         std::string operator()(const cmd::SetChildEnabled& c) const {
             return "SetChildEnabled " + id_text(c.object) + " '" + c.child + "' " + (c.enabled ? "on" : "off");

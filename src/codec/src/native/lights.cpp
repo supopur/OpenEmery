@@ -584,7 +584,11 @@ struct Reader {
             return;
         }
         s.light = *light;
-        s.mesh = name(t, "mesh", where).value_or("");
+        s.mesh = string(t, "mesh", where).value_or("");
+        if (s.mesh.size() > 1024) {
+            warn(where + ": mesh name too long, left out");
+            return;
+        }
         s.material = name(t, "material", where).value_or("");
         s.model = string(t, "model", where).value_or("");
         // A file beside the prototype, never a path out of its folder.

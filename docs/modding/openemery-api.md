@@ -1891,15 +1891,37 @@ wrong object, and a number that does not exist, give `false`, 0, `""` or the val
 | `OELook::GetColor(setting)` | r, g, b in x, y, z; `Get`'s value in all three when no script holds it |
 | `OEPhysics::GetGripAlong(v)`, `GetGripAcross(v)` | the body's tyre grip; 0 without a body |
 
-## OEUnit: reading what the original API only sets
+## OEUnit and model children
 
 | Call | Gives |
 |---|---|
+| `GetMeshChildCount(o)` | number of model children, including hidden ones |
+| `GetMeshChildName(o, i)` | child name at zero-based index `i`, or an empty string outside the list |
+| `SetChildTransform(o, name, offset, rotation)` | move and rotate a mesh child on this object. Returns false for an unknown mesh or invalid transform |
 | `IsHeadLightOn(o)` | switched on by a script (`EnableHeadLights`) or by the night |
 | `IsSelectable(o)`, `IsHighlighted(o)` | what `SetSelectable` and `SetHighlighted` hold |
 | `GetMaxPassengers(v)`, `GetMaxTransports(v)` | seats and transport places |
 | `GetSirenFile(v)` | the siren sound of the prototype or an active part |
 | `GetShootRange(p)`, `GetShootPower(p)`, `GetShootFrequency(p)` | metres, power and milliseconds as set by `SetShoot*`; 0 when nothing set it and the engine's default applies |
+
+Each glTF or GLB mesh node becomes a child. Use the names in **Prototype → Mesh children**
+or enumerate them in a script. An attachment named `bar` can expose `bar/display`.
+Names ignore ASCII case. A repeated name gets a suffix such as `#2`.
+
+```cpp
+Vector up(0.f, 0.f, 6.f);
+Vector turn(0.f, 0.f, 15.f);
+Caller->SetChildEnabled("display", true);
+OEUnit::SetChildTransform(Caller, "display", up, turn);
+Vector pivot = Caller->GetChildPosition("display");
+```
+
+The offset uses the object's axes and engine units. Rotation uses degrees around the
+exported node origin, X then Y then Z. Each call replaces the previous transform relative
+to the authored pose. Two zero vectors restore it. This moves the visual mesh only.
+`GetChildPosition` gives the pivot in world space. `IsChildEnabled` reports the child's own
+switch. A hidden parent or a [linked light](vehicle-lights.md#glowing-model-surfaces)
+can also hide it.
 
 For a vehicle's role use the original `Vehicle::GetVehicleType`. `SetSightAngle`, `SetSpreadAngle`
 and `SetSirenFile` do nothing in OpenEmery yet, so there is no call that reads them.

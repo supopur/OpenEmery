@@ -181,13 +181,29 @@ A beacon shows a flare when it points at the camera, a faint beam in clear air a
 one in fog. `sweep = [-60, 60]` turns it back and forth, `angle = 90` holds it, `start` is the
 angle at time 0. A beacon is switched by its `groups`.
 
-### Glowing model surfaces (not drawn yet)
+### Glowing model surfaces
 
-`[[lights.surface]]` names geometry of a glTF model that glows while a light is on:
-`light` (a light or beacon id), `mesh` or `material`, `intensity`, and for a light head of its
-own `model` (a file beside the prototype) with `position`. The keys are reserved: they are read
-now and drawn once OpenEmery draws glTF models. Already now a surface with its own `model` hides
-the lit polygon of the lamps it follows (their coronas stay).
+In **Prototype → Mesh children**, leave the lens checked, choose a light or beacon and
+adjust **Glow**. In **Lights → Link object** you can also choose a named attachment.
+Use one link per target. Several targets can follow one lamp. Save the prototype as usual.
+
+```toml
+[[lights.surface]]
+light = "amber_left"
+mesh = "bar/lens_left"
+intensity = 3.0
+```
+
+`light` is a light or beacon ID. `mesh` is the child name shown by the editor.
+The part appears during the light's pulses and disappears between them. The linked
+surface emits its own texture colour, scaled by the flash level and `intensity`
+(0–20, default 1). Zero gives visibility switching alone. The light controls its own
+corona and illumination of nearby objects. A hidden parent or a script calling
+`SetChildEnabled` with false keeps the mesh hidden even during a pulse.
+
+Each setup accepts up to 64 surfaces. The separate `model`, `position` and
+`material` selectors remain reserved. A separate `model` suppresses the lamp's
+lit polygon.
 
 ## Scripts
 

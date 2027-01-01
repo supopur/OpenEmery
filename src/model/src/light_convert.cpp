@@ -142,6 +142,13 @@ std::string scoped_id(const std::string& scope, const std::string& id) {
 void merge_child_light_setup(LightSetup& dst, const LightSetup& src, const Mat4& transform,
                              const std::string& scope, const std::string& attachment,
                              bool default_enabled) {
+    for (const GlowSurface& g : src.surfaces) {
+        if (g.mesh.empty() || !g.model.empty() || dst.surfaces.size() >= kMaxGlowSurfaces)
+            continue;
+        auto& copy = dst.surfaces.emplace_back(g);
+        copy.light = scoped_id(scope, g.light);
+        // The assembler qualifies the mesh name along with the actual parts (including duplicates).
+    }
     if (src.sync) {
         dst.sync = true;
     }

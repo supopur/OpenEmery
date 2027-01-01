@@ -43,7 +43,7 @@ struct GpuInstance {
     float rows[3][4] = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}}; // affine model-to-world, three rows
     std::uint32_t bone_base = 0;                                   // first bone of the palette (skinned)
     float burn = 0; // 2 * damage stage + local char (0 .. 1) (fire, docs/presentation.md)
-    float heat = 0; // 0 .. 1: glow of embers at the edge of the char (burning now)
+    float heat = 0; // ember heat 0..1 + 2 * round(linked emission * 1024), see mesh_fragment.glsl
     // Snow (docs/presentation.md "Weather", surfaces): below 0 the instance is ground, road or
     // building and takes the snow of the weather grid where it stands; 0 .. 1 is its own snow on the
     // surfaces that face up (a vehicle's roof), and 0 none at all (people, props).
@@ -138,6 +138,8 @@ class InstanceSet {
     void set_mobility(Id id, Mobility mobility);
     // A hidden instance is not drawn, casts nothing and is not picked (the editor's layers).
     void set_visible(Id id, bool visible);
+    // Independent of script/attachment visibility. Unlink with (true, 0).
+    void set_mesh_light(Id id, bool on, float emission);
     // A parked instance keeps its id and everything set on it, but is in no cell: nothing draws, picks or
     // finds it and it costs a frame nothing (its model is not loaded, docs/presentation.md "Model streaming").
     void park(Id id);
@@ -216,7 +218,7 @@ class InstanceSet {
   private:
     static constexpr std::uint8_t kDynamic = 1;
     static constexpr std::uint8_t kCastsShadow = 2;
-    static constexpr std::uint8_t kHidden = 4;
+    static constexpr std::uint8_t kManualHidden = 4, kLightOff = 8, kHidden = kManualHidden | kLightOff;
     static constexpr std::uint32_t kNoCell = 0xffffffffu; // parked
 
     // What culling reads of an instance, stored together with its neighbours.

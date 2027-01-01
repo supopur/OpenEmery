@@ -56,10 +56,17 @@ class ViewLights {
     // A new frame. `time` and `frame_time` in seconds of the simulation (or of the viewer).
     void begin(AssetLoader& loader, const render::Camera& camera, float aspect, std::uint32_t height,
                double time, double frame_time, bool night);
+    // Contiguous slots for placed prototypes, explicit slots for reassembled editor previews.
+    struct MeshInstances {
+        render::InstanceSet& instances;
+        render::InstanceSet::Id first = 0;
+        std::span<const render::InstanceSet::Id> slots{};
+    };
     // A prototype placed at `world`; `switches` as the simulation has them. `fixed`: a map
     // object that never moves, whose fixed lamps are in the lamp map.
     void add(const Prototype& prototype, const Mat4& world, render::LightSwitches switches = {},
-             bool fixed = false, bool has_switches = false);
+             bool fixed = false, bool has_switches = false,
+             std::optional<MeshInstances> meshes = std::nullopt);
     // The better look's fixed lamps (street lamps, windows) of a map, baked once it is loaded
     // (render::LampMap). Call every frame that draws them; `all`: bake everything at once. Null
     // while loading, without lamps to show and in the original's look. `hidden`: map ids (sorted)
@@ -114,6 +121,12 @@ class ViewLights {
     render::LightFrameBuilder builder_;
     render::Frustum frustum_;
     std::unordered_map<const Prototype*, std::optional<std::uint32_t>> sets_;
+    struct MeshLink {
+        std::uint32_t part;
+        float intensity;
+        std::vector<std::uint32_t> records;
+    };
+    std::unordered_map<const Prototype*, std::vector<MeshLink>> links_;
     model::Image decoded_; // the texture being baked
     render::LampMap lamp_map_;
     const void* lamp_stream_ = nullptr; // whose lamps are in it (a stream, or another list)

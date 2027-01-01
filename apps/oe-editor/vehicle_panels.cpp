@@ -203,9 +203,10 @@ std::string door_key(const PropertyNode& child) {
 
 } // namespace
 
-void LightTools::assemble() {
+void LightTools::assemble(model::LightSetup merged_setup) {
     const auto& tree = document_->definition().tree;
-    shown_tree_ = tree;
+    const bool changed = !shown_tree_ || *shown_tree_ != tree;
+    if (changed) shown_tree_ = tree;
     const auto* root = tree.root.child("Prototype");
     if (!root) {
         return;
@@ -224,14 +225,14 @@ void LightTools::assemble() {
     if (root->get_int("isparticle").value_or(0)) {
         body.clear();
     }
+    model::MeshChildNames mesh_names(*root);
     if (!body.empty()) {
         auto model = view_.loader().model(body, root->get_int("AlphaReflection").value_or(0) != 0);
         if (model) {
-            preview->parts.push_back({std::move(model), Mat4{}});
+            assets::append_model_parts(preview->parts, {std::move(model), Mat4{}}, mesh_names);
         }
     }
     const auto* selected = selected_part();
-    model::LightSetup merged_setup = document_->setup();
     bool has_merged_setup = !merged_setup.empty() || !merged_setup.patterns.empty() || merged_setup.sync ||
                             !merged_setup.blue_switch.empty();
     std::size_t child_ord = 0;
@@ -286,8 +287,16 @@ void LightTools::assemble() {
                     }
                 }
             }
+            const auto first_part = preview->parts.size();
+            const auto first_link = merged_setup.surfaces.size();
+            const std::string att = vfs::fold_case(placed.get_string("Name").value_or(""));
             for (auto part : attached->parts) {
+                part.attachment = att;
                 part.transform = local * part.transform;
+                auto& node = part.mesh_child;
+                if (node.id) {
+                    node.origin = render::transform_point(local, node.origin);
+                }
                 if (open > 0) {
                     posed.push_back({preview->parts.size(), open, opening});
                 }
@@ -299,12 +308,14 @@ void LightTools::assemble() {
                 preview->lights.push_back(std::move(set));
             }
             if (attached->light_setup) {
-                const std::string att = vfs::fold_case(placed.get_string("Name").value_or(""));
                 const bool inst = placed.get_int("Instantiate").value_or(1) != 0;
                 model::merge_child_light_setup(merged_setup, *attached->light_setup, local,
                                                "c" + std::to_string(ord), att, inst);
                 has_merged_setup = true;
             }
+            assets::scope_mesh_children(std::span(preview->parts).subspan(first_part), mesh_names,
+                                        model::MeshChildNames::prefix(child, ord),
+                                        std::span(merged_setup.surfaces).subspan(first_link));
         }
     }
     if (has_merged_setup) {
@@ -313,7 +324,7 @@ void LightTools::assemble() {
         preview->light_setup.reset();
     }
     refresh_overlays();
-    view_.preview_model(*preview, show_model_);
+    if (changed) view_.preview_model(*preview, show_model_);
     for (const DoorPose& door : posed) {
         view_.pose_preview_door(*preview, door.part, door.phase, door.opening);
     }
@@ -462,6 +473,53 @@ void LightTools::vehicle_outliner(const std::function<void()>& marker_group) {
     }
     ui_mark("vehicle.root");
     marker_group();
+    const auto& parts = (assembled_ ? assembled_ : prototype_)->parts;
+    if (std::ranges::any_of(parts, [](const auto& p) { return p.mesh_child.id != 0; })) {
+        const bool open = ImGui::TreeNodeEx("Mesh children", ImGuiTreeNodeFlags_DefaultOpen);
+        ui_mark("vehicle.meshes");
+        if (open) {
+            for (const auto& part : parts) {
+                const auto& node = part.mesh_child;
+                if (!node.id)
+                    continue;
+                ImGui::PushID(node.id);
+                bool enabled = node.enabled;
+                const bool changed = ImGui::Checkbox("##enabled", &enabled);
+                ui_mark("vehicle.mesh." + node.name);
+                ImGui::SetItemTooltip("Initially visible");
+                ImGui::SameLine();
+                const float width = ImGui::GetContentRegionAvail().x;
+                ImGui::BeginGroup();
+                const auto at = ImGui::GetCursorScreenPos();
+                ImGui::PushClipRect(at, {at.x + width * 0.42f, at.y + ImGui::GetFrameHeight()}, true);
+                ImGui::AlignTextToFramePadding();
+                ImGui::TextUnformatted(node.name.c_str());
+                ImGui::PopClipRect();
+                ImGui::SetItemTooltip("%s", node.name.c_str());
+                ImGui::EndGroup();
+                ImGui::SameLine(ImGui::GetCursorPosX() + width * 0.42f + ImGui::GetFrameHeightWithSpacing());
+                ImGui::SetNextItemWidth(width * 0.30f);
+                mesh_light_picker(node.name);
+                ImGui::PopID();
+                if (changed) {
+                    VehicleEdit edit(*document_);
+                    auto* list = edit.list("MeshChildren", true);
+                    auto it = std::ranges::find_if(list->children, [&](const auto& entry) {
+                        return entry.name == "MeshChild" &&
+                               vfs::fold_case(entry.get_string("Name").value_or("")) ==
+                                   vfs::fold_case(node.name);
+                    });
+                    auto& entry = it == list->children.end() ? VehicleEdit::append(*list, "MeshChild") : *it;
+                    entry.set("Name", node.name);
+                    entry.set("Instantiate", enabled ? 1 : 0);
+                    edit.commit(*document_, history(), "Change mesh visibility");
+                    ImGui::TreePop();
+                    return;
+                }
+            }
+            ImGui::TreePop();
+        }
+    }
     for (const auto* group : kGroups) {
         const std::string_view name = group;
         if (!root->child(group) && name != "Children" &&

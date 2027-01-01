@@ -1,5 +1,7 @@
 #include "oe/codec/legacy/units.hpp"
 
+#include "oe/codec/gltf/gltf.hpp"
+#include "oe/model/mesh_children.hpp"
 #include "oe/codec/legacy/collision.hpp"
 #include "oe/codec/legacy/e4p.hpp"
 #include "oe/codec/legacy/vmo.hpp"
@@ -795,6 +797,7 @@ struct ChildCache {
         float start = 0, stop = 0;
     };
     std::unordered_map<std::string, Timing> rotors;
+    std::unordered_map<std::string, std::shared_ptr<const std::vector<model::MeshNode>>> nodes;
     std::mutex mutex;
 };
 // Attached prototypes one vehicle may hold: a few files that each list many could ask for millions.
@@ -970,6 +973,91 @@ void merge_children_recursive(const FileReader& read, const model::PropertyNode&
     }
 }
 
+// Keep only the node table on the server. A lightbar may occur on hundreds of vehicles.
+std::vector<model::MeshNode> read_nodes(const FileReader& read, const std::string& path) {
+    const auto key = lower(path);
+    const bool baked = key.ends_with(".oemesh");
+    if (baked) {
+        if (const auto bytes = read(path)) {
+            if (auto result = native::read_baked_mesh(*bytes))
+                return std::move(result->mesh.nodes);
+        }
+        return {};
+    }
+    const auto source = read(path);
+    if (!source)
+        return read_nodes(read, native::baked_mesh_path(path));
+    gltf::ImportSettings settings;
+    if (auto text = read(path.substr(0, path.find_last_of('.')) + ".import.toml")) {
+        if (auto parsed = gltf::parse_import_settings(
+                std::string_view(reinterpret_cast<const char*>(text->data()), text->size())))
+            settings = *parsed;
+    }
+    const auto dir = path.substr(0, path.find_last_of("/\\") + 1);
+    auto imported =
+        gltf::read_gltf(*source, settings, [&](const std::string& name) { return read(dir + name); });
+    return imported ? std::move(imported->mesh.nodes) : std::vector<model::MeshNode>{};
+}
+
+void mesh_children(const FileReader& read, const model::PropertyNode& proto, ChildCache& cache,
+                   std::vector<std::string>& visiting, const Mat4& world, int& budget,
+                   std::vector<model::MeshChild>& out) {
+    if (proto.get_int("isparticle").value_or(0))
+        return;
+    const auto file = proto.get_string("ModelName").value_or("");
+    const auto key = lower(file);
+    model::MeshChildNames names(proto);
+    if (key.ends_with(".glb") || key.ends_with(".gltf") || key.ends_with(".oemesh")) {
+        std::shared_ptr<const std::vector<model::MeshNode>> nodes;
+        {
+            const std::scoped_lock lock(cache.mutex);
+            if (const auto it = cache.nodes.find(key); it != cache.nodes.end())
+                nodes = it->second;
+        }
+        if (!nodes) {
+            nodes = std::make_shared<const std::vector<model::MeshNode>>(read_nodes(read, file));
+            const std::scoped_lock lock(cache.mutex);
+            cache.nodes.try_emplace(key, nodes);
+        }
+        for (const auto& node : *nodes) {
+            out.push_back(names.add(node.name, mul_point(world, node.origin)));
+        }
+    }
+    if (visiting.size() >= 5)
+        return;
+    std::size_t ordinal = 0;
+    for (const auto& group : proto.children) {
+        for (const auto& c : group.children) {
+            const auto path = c.name == "Child" ? c.get_string("Filename").value_or("") : "";
+            if (path.empty())
+                continue;
+            const auto index = ordinal++;
+            if (--budget < 0 || out.size() >= model::kMaxMeshChildren)
+                return;
+            const auto child_key = lower(path);
+            if (std::ranges::find(visiting, child_key) != visiting.end())
+                continue;
+            const auto* parsed = child_prototype(read, path, child_key, cache);
+            const auto* child = parsed ? parsed->doc.root.child("Prototype") : nullptr;
+            if (!child)
+                continue;
+            std::vector<model::MeshChild> parts;
+            visiting.push_back(child_key);
+            mesh_children(read, *child, cache, visiting, mul_mat4(world, parse_child_transform(c)), budget,
+                          parts);
+            visiting.pop_back();
+            if (parts.empty())
+                continue;
+            const auto prefix = model::MeshChildNames::prefix(c, index);
+            for (const auto& part : parts) {
+                if (out.size() >= model::kMaxMeshChildren)
+                    return;
+                out.push_back(names.add(prefix + part.name, part.origin, part.enabled));
+            }
+        }
+    }
+}
+
 void merge_child_unit_prototypes(const FileReader& read, const model::PropertyDocument& doc, const std::string& path,
                                  model::UnitPrototype& out, ChildCache& cache) {
     const model::PropertyNode* proto = doc.root.child("Prototype");
@@ -980,6 +1068,18 @@ void merge_child_unit_prototypes(const FileReader& read, const model::PropertyDo
     std::vector<std::string> visiting{lower(path)};
     int budget = kMaxAttached;
     merge_children_recursive(read, *proto, Mat4::identity(), 0, {}, nullptr, true, out, visiting, cache, budget, {});
+    // Append only after the functional pass, which holds pointers into out.children.
+    std::vector<model::MeshChild> meshes;
+    budget = kMaxAttached;
+    mesh_children(read, *proto, cache, visiting, Mat4::identity(), budget, meshes);
+    for (const auto& part : meshes) {
+        auto& child = out.children.emplace_back();
+        child.mesh = true;
+        child.name = part.name;
+        child.id = part.id;
+        child.position = part.origin;
+        child.instantiate = part.enabled;
+    }
 }
 
 } // namespace
@@ -1048,7 +1148,8 @@ unit_prototypes(const FileReader& read, const model::Map& map,
         model::UnitPrototype u = unit_prototype(*doc);
         merge_child_unit_prototypes(read, *doc, *w.path, u, children);
         if (w.only_if_relevant && u.object_flags == 0 && !u.hydrant && !u.jumppad && u.connectors.empty() &&
-            u.doors.empty() && u.animations.empty() && u.surface_terrain.empty()) {
+            u.doors.empty() && u.animations.empty() && u.surface_terrain.empty() &&
+            (u.children.empty() || !u.children.back().mesh)) {
             return; // plain scenery: nothing a unit uses
         }
         if (!u.person && (u.wheels > 0 || u.flying())) read_light_groups(read, *w.path, u);

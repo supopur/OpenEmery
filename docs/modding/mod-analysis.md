@@ -199,7 +199,7 @@ From reading the engine's code on 2026-12-27:
 | `OEPhysics` | vehicles as rigid bodies that are launched and hit each other and the scenery, with impact events | scripted crashes and wrecks that are only placed | ordinary driving. The engine decides nothing about injuries, trapping or jammed doors: that stays in script |
 | `OEDamage` | dents in vehicle bodywork, pushed-in doors, thrown debris | swapping in damaged models or child objects to show damage (**likely**) | rules of the damage: the script applies its own |
 | `OETrapped` | putting a person inside a vehicle and letting them out | | the same state as `Vehicle::SetEnclosedPerson`, which the original also has |
-| `OEUnit` | reading what the original API only sets: headlights, selectable, seats, siren, shooting values | script variables or dummy commands that remember what was last set | values the original can already read |
+| `OEUnit` | mesh children and their transforms, headlights, selectable, seats, siren, shooting values | script variables or dummy commands that remember what was last set | values the original can already read |
 | `OEScene` | several people working on a vehicle in step, from a file of the mod: a door or roof cut off | command scripts that time several people's animations against each other | work on anything but vehicles. The original shears command keeps working |
 
 OpenEmery's maintainer has tested `OETags` and `OEUI` and reports that they work well.
@@ -911,6 +911,9 @@ bool HasPartRemoved(GameObject*, const char*);
 **`OEUnit`**
 
 ```cpp
+int GetMeshChildCount(GameObject*);
+const char* GetMeshChildName(GameObject*, int);
+bool SetChildTransform(GameObject*, const char*, const Vector&, const Vector&);
 bool IsHeadLightOn(GameObject*);
 bool IsSelectable(GameObject*);
 bool IsHighlighted(GameObject*);
@@ -2645,15 +2648,37 @@ wrong object, and a number that does not exist, give `false`, 0, `""` or the val
 | `OELook::GetColor(setting)` | r, g, b in x, y, z; `Get`'s value in all three when no script holds it |
 | `OEPhysics::GetGripAlong(v)`, `GetGripAcross(v)` | the body's tyre grip; 0 without a body |
 
-### OEUnit: reading what the original API only sets
+### OEUnit and model children
 
 | Call | Gives |
 |---|---|
+| `GetMeshChildCount(o)` | number of model children, including hidden ones |
+| `GetMeshChildName(o, i)` | child name at zero-based index `i`, or an empty string outside the list |
+| `SetChildTransform(o, name, offset, rotation)` | move and rotate a mesh child on this object. Returns false for an unknown mesh or invalid transform |
 | `IsHeadLightOn(o)` | switched on by a script (`EnableHeadLights`) or by the night |
 | `IsSelectable(o)`, `IsHighlighted(o)` | what `SetSelectable` and `SetHighlighted` hold |
 | `GetMaxPassengers(v)`, `GetMaxTransports(v)` | seats and transport places |
 | `GetSirenFile(v)` | the siren sound of the prototype or an active part |
 | `GetShootRange(p)`, `GetShootPower(p)`, `GetShootFrequency(p)` | metres, power and milliseconds as set by `SetShoot*`; 0 when nothing set it and the engine's default applies |
+
+Each glTF or GLB mesh node becomes a child. Use the names in **Prototype → Mesh children**
+or enumerate them in a script. An attachment named `bar` can expose `bar/display`.
+Names ignore ASCII case. A repeated name gets a suffix such as `#2`.
+
+```cpp
+Vector up(0.f, 0.f, 6.f);
+Vector turn(0.f, 0.f, 15.f);
+Caller->SetChildEnabled("display", true);
+OEUnit::SetChildTransform(Caller, "display", up, turn);
+Vector pivot = Caller->GetChildPosition("display");
+```
+
+The offset uses the object's axes and engine units. Rotation uses degrees around the
+exported node origin, X then Y then Z. Each call replaces the previous transform relative
+to the authored pose. Two zero vectors restore it. This moves the visual mesh only.
+`GetChildPosition` gives the pivot in world space. `IsChildEnabled` reports the child's own
+switch. A hidden parent or a [linked light](vehicle-lights.md#glowing-model-surfaces)
+can also hide it.
 
 For a vehicle's role use the original `Vehicle::GetVehicleType`. `SetSightAngle`, `SetSpreadAngle`
 and `SetSirenFile` do nothing in OpenEmery yet, so there is no call that reads them.

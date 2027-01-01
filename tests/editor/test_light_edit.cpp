@@ -113,9 +113,22 @@ TEST_CASE("editor lights: add, group, pattern and beacon, then undo and redo all
 TEST_CASE("editor lights: a rename is carried to everything that names it, a removal takes it out") {
     Fixture f;
     f.build();
+    REQUIRE(f.edit.set_mesh_light("bar/left #2", "left", 2));
+    REQUIRE(f.edit.set_mesh_light("bar/left #2", "roof", 0));
+    REQUIRE(f.d.setup().surfaces.size() == 1);
+    CHECK(f.d.setup().surfaces[0].intensity == 0);
+    REQUIRE(f.edit.set_mesh_light("bar/left #2", "", 0));
+    CHECK(f.d.setup().surfaces.empty());
+    REQUIRE(f.history.undo());
+    REQUIRE(f.history.undo());
+    REQUIRE(f.d.setup().surfaces.size() == 1);
+    CHECK(f.d.setup().surfaces[0].intensity == 2);
+    CHECK_FALSE(f.edit.set_mesh_light("lens", "missing", 1));
+    CHECK_FALSE(f.edit.set_mesh_light("lens", "left", 21));
     model::SetupLight left = f.d.setup().lights[0];
     left.id = "front";
     REQUIRE(f.edit.set_light(0, left));
+    CHECK(f.d.setup().surfaces[0].light == "front");
     CHECK(f.d.setup().patterns[0].rows[0].lights == std::vector<std::string>{"front"});
     model::LightGroupDef g = f.d.setup().groups[1];
     g.name = "alarm";
@@ -129,6 +142,7 @@ TEST_CASE("editor lights: a rename is carried to everything that names it, a rem
     CHECK_FALSE(f.edit.set_light(0, left));
 
     REQUIRE(f.edit.remove_light(0));
+    CHECK(f.d.setup().surfaces.empty());
     CHECK(f.d.setup().patterns[0].rows.size() == 1); // its row went with it
     REQUIRE(f.edit.remove_pattern(0));
     CHECK(f.d.setup().groups[0].patterns.empty());

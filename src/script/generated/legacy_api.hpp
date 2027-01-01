@@ -2333,6 +2333,9 @@ void Reject(const char* = "");
 }
 
 namespace OEUnit {
+int GetMeshChildCount(GameObject*);
+const char* GetMeshChildName(GameObject*, int);
+bool SetChildTransform(GameObject*, const char*, const Vector&, const Vector&);
 bool IsHeadLightOn(GameObject*);
 bool IsSelectable(GameObject*);
 bool IsHighlighted(GameObject*);

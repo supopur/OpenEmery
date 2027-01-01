@@ -79,6 +79,7 @@ struct UnitChild {
     std::string siren{};
     std::int32_t hose_size = 0;
     std::int32_t water_direction = -1;
+    bool mesh = false; // a named mesh node, independent of optional attachment IDs
     bool operator==(const UnitChild&) const = default;
 };
 

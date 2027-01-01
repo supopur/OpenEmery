@@ -290,6 +290,7 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::HitchVehicle{ObjectId{77}, ObjectId{79}, {-8, 0, 0}, {2, 0, 0}, -45, 70, true},
         cmd::SetHitchAxle{ObjectId{79}, -3.5f},
         cmd::SetLiquidActive{"floodplain", false},
+        cmd::SetChildTransform{ObjectId{42}, "display", {1, 2, 3}, {4, 5, 6}},
         cmd::SetAtmosphere{0.5f, {1, 0, 0}, true},
         cmd::FlashNow{false},
         cmd::MissionInput{true, 2, 24, PlayerId{1}},

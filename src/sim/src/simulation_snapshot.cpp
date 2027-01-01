@@ -417,7 +417,7 @@ void Simulation::write_snapshot(Snapshot& out) const {
         const bool mesh = anim.started >= 0 && world_.kind(world_.slot(id)) != ObjectKind::Person;
         const auto ladder = ladder_pose(id);
         const CraneState* boom = crane(id);
-        if (!u && anim.doors.empty() && !rig && !mesh && !ladder && !boom) continue;
+        if (!u && anim.doors.empty() && anim.transforms.empty() && !rig && !mesh && !ladder && !boom) continue;
         ChildStates states{id, {}, {}, {}};
         if (mesh) {
             states.animation = anim.animation;
@@ -470,8 +470,11 @@ void Simulation::write_snapshot(Snapshot& out) const {
                 (it->second ? states.on : states.off).push_back(c.id);
             }
         }
-        if (mesh || !states.on.empty() || !states.off.empty() || !states.doors.empty() ||
-            !states.joints.empty()) {
+        for (const auto& [name, transform] : anim.transforms)
+            states.transforms.push_back(transform);
+        std::ranges::sort(states.transforms, {}, &ChildTransform::id);
+        if (mesh || !states.transforms.empty() || !states.on.empty() || !states.off.empty() ||
+            !states.doors.empty() || !states.joints.empty()) {
             children.push_back(std::move(states));
         }
     }

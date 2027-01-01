@@ -38,6 +38,37 @@ const sim::CombatState* combat_of(const Person* person) {
 
 } // namespace
 
+int GetMeshChildCount(GameObject* o) {
+    int count = 0;
+    if (const auto id = object_of(o)) {
+        if (const auto* unit = bridge::simulation()->unit(id)) {
+            for (const auto& child : unit->children)
+                if (child.mesh)
+                    ++count;
+        }
+    }
+    return count;
+}
+
+const char* GetMeshChildName(GameObject* o, int index) {
+    if (const auto id = object_of(o); id && index >= 0) {
+        if (const auto* unit = bridge::simulation()->unit(id)) {
+            for (const auto& child : unit->children) {
+                if (child.mesh && index-- == 0)
+                    return bridge::intern_name(child.name);
+            }
+        }
+    }
+    return "";
+}
+
+bool SetChildTransform(GameObject* o, const char* name, const Vector& offset, const Vector& rotation) {
+    const auto id = object_of(o);
+    return id && name &&
+           bridge::try_execute(sim::cmd::SetChildTransform{id, name, bridge::vec_from_legacy(offset),
+                                                           bridge::vec_from_legacy(rotation)});
+}
+
 // Switched on by a script, or by the night.
 bool IsHeadLightOn(GameObject* o) {
     const sim::ObjectId id = object_of(o);

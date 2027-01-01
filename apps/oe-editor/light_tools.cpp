@@ -906,11 +906,13 @@ void LightTools::refresh_preview() {
     preview_revision_ = document_->revision();
     // What the viewer would read from the saved file.
     auto parsed = codec::native::read_light_setup(codec::native::write_light_setup(setup()));
-    if ((vehicle_ || assembled_) && (!shown_tree_ || *shown_tree_ != document_->definition().tree)) {
-        assemble();
+    // Rebuild mounted setups too. Links may change without changing the property tree.
+    if (vehicle_ || assembled_ || (prototype_->light_setup && !prototype_->light_setup->surfaces.empty())) {
+        assemble(parsed ? std::move(parsed->setup) : model::LightSetup{});
     }
+    for (const auto slot : view_.model_slots()) view_.scene().instances.set_mesh_light(slot, true, 0);
     auto copy = std::make_shared<viewer::Prototype>(assembled_ ? *assembled_ : *prototype_);
-    copy->light_setup.reset();
+    if (!assembled_) copy->light_setup.reset();
     // The document's lamps are the prototype's own; those of its parts stay as they are.
     bool replaced = false;
     for (assets::PrototypeLights& set : copy->lights) {
@@ -922,7 +924,7 @@ void LightTools::refresh_preview() {
     if (!replaced && !lamps().empty()) {
         copy->lights.insert(copy->lights.begin(), assets::PrototypeLights{lamps(), Mat4{}, true});
     }
-    if (parsed) {
+    if (parsed && !assembled_) {
         copy->light_setup = std::make_shared<const model::LightSetup>(std::move(parsed->setup));
     }
     preview_.emplace();
@@ -953,7 +955,8 @@ void LightTools::light(render::FrameParams& params, float aspect, std::uint32_t 
     shown.beacons = beacons_on_;
     viewer::Scene& scene = view_.scene();
     shown.begin(view_.loader(), scene.camera, aspect, height, time, dt, scene.night());
-    shown.add(*preview_prototype_, Mat4{});
+    shown.add(*preview_prototype_, Mat4{}, {}, false, false,
+              viewer::ViewLights::MeshInstances{scene.instances, 0, view_.model_slots()});
     shown.end();
     params.object_lights = shown.frame();
     if (params.object_lights) {

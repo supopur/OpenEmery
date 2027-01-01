@@ -13442,204 +13442,229 @@ const ApiParam params_1903[] = {
 };
 void call_1904(void* /*self*/, const Slot* a, Slot* r)
 {
-    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEUnit::IsHeadLightOn(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
+    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEUnit::GetMeshChildCount(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
 }
 const ApiParam params_1904[] = {
     {"GameObject*", false, {.i = 0}},
 };
 void call_1905(void* /*self*/, const Slot* a, Slot* r)
 {
-    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEUnit::IsSelectable(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
+    r->p = const_cast<void*>(static_cast<const void*>(::oe::legacy_api::OEUnit::GetMeshChildName(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<int>(a[1].i))));
 }
 const ApiParam params_1905[] = {
     {"GameObject*", false, {.i = 0}},
+    {"int", false, {.i = 0}},
 };
 void call_1906(void* /*self*/, const Slot* a, Slot* r)
 {
-    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEUnit::IsHighlighted(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
+    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEUnit::SetChildTransform(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<const char*>(a[1].p), *static_cast<const ::oe::legacy_api::Vector*>(a[2].p), *static_cast<const ::oe::legacy_api::Vector*>(a[3].p)));
 }
 const ApiParam params_1906[] = {
     {"GameObject*", false, {.i = 0}},
+    {"const char*", false, {.i = 0}},
+    {"const Vector&", false, {.i = 0}},
+    {"const Vector&", false, {.i = 0}},
 };
 void call_1907(void* /*self*/, const Slot* a, Slot* r)
 {
-    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEUnit::GetMaxPassengers(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
+    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEUnit::IsHeadLightOn(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
 }
 const ApiParam params_1907[] = {
     {"GameObject*", false, {.i = 0}},
 };
 void call_1908(void* /*self*/, const Slot* a, Slot* r)
 {
-    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEUnit::GetMaxTransports(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
+    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEUnit::IsSelectable(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
 }
 const ApiParam params_1908[] = {
     {"GameObject*", false, {.i = 0}},
 };
 void call_1909(void* /*self*/, const Slot* a, Slot* r)
 {
-    r->p = const_cast<void*>(static_cast<const void*>(::oe::legacy_api::OEUnit::GetSirenFile(static_cast<::oe::legacy_api::GameObject*>(a[0].p))));
+    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEUnit::IsHighlighted(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
 }
 const ApiParam params_1909[] = {
     {"GameObject*", false, {.i = 0}},
 };
 void call_1910(void* /*self*/, const Slot* a, Slot* r)
 {
-    r->d = static_cast<double>(::oe::legacy_api::OEUnit::GetShootRange(static_cast<::oe::legacy_api::Person*>(a[0].p)));
+    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEUnit::GetMaxPassengers(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
 }
 const ApiParam params_1910[] = {
-    {"Person*", false, {.i = 0}},
+    {"GameObject*", false, {.i = 0}},
 };
 void call_1911(void* /*self*/, const Slot* a, Slot* r)
 {
-    r->d = static_cast<double>(::oe::legacy_api::OEUnit::GetShootPower(static_cast<::oe::legacy_api::Person*>(a[0].p)));
+    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEUnit::GetMaxTransports(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
 }
 const ApiParam params_1911[] = {
-    {"Person*", false, {.i = 0}},
+    {"GameObject*", false, {.i = 0}},
 };
 void call_1912(void* /*self*/, const Slot* a, Slot* r)
 {
-    r->d = static_cast<double>(::oe::legacy_api::OEUnit::GetShootFrequency(static_cast<::oe::legacy_api::Person*>(a[0].p)));
+    r->p = const_cast<void*>(static_cast<const void*>(::oe::legacy_api::OEUnit::GetSirenFile(static_cast<::oe::legacy_api::GameObject*>(a[0].p))));
 }
 const ApiParam params_1912[] = {
-    {"Person*", false, {.i = 0}},
+    {"GameObject*", false, {.i = 0}},
 };
 void call_1913(void* /*self*/, const Slot* a, Slot* r)
 {
-    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEVehicle::SetAcceleration(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<float>(a[1].d)));
+    r->d = static_cast<double>(::oe::legacy_api::OEUnit::GetShootRange(static_cast<::oe::legacy_api::Person*>(a[0].p)));
 }
 const ApiParam params_1913[] = {
-    {"GameObject*", false, {.i = 0}},
-    {"float", false, {.i = 0}},
+    {"Person*", false, {.i = 0}},
 };
 void call_1914(void* /*self*/, const Slot* a, Slot* r)
 {
-    r->d = static_cast<double>(::oe::legacy_api::OEVehicle::GetAcceleration(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
+    r->d = static_cast<double>(::oe::legacy_api::OEUnit::GetShootPower(static_cast<::oe::legacy_api::Person*>(a[0].p)));
 }
 const ApiParam params_1914[] = {
-    {"GameObject*", false, {.i = 0}},
+    {"Person*", false, {.i = 0}},
 };
 void call_1915(void* /*self*/, const Slot* a, Slot* r)
 {
-    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEVehicle::SetBraking(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<float>(a[1].d)));
+    r->d = static_cast<double>(::oe::legacy_api::OEUnit::GetShootFrequency(static_cast<::oe::legacy_api::Person*>(a[0].p)));
 }
 const ApiParam params_1915[] = {
-    {"GameObject*", false, {.i = 0}},
-    {"float", false, {.i = 0}},
+    {"Person*", false, {.i = 0}},
 };
 void call_1916(void* /*self*/, const Slot* a, Slot* r)
 {
-    r->d = static_cast<double>(::oe::legacy_api::OEVehicle::GetBraking(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
+    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEVehicle::SetAcceleration(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<float>(a[1].d)));
 }
 const ApiParam params_1916[] = {
     {"GameObject*", false, {.i = 0}},
+    {"float", false, {.i = 0}},
 };
 void call_1917(void* /*self*/, const Slot* a, Slot* r)
 {
-    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEVehicle::SetTurningRadius(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<float>(a[1].d)));
+    r->d = static_cast<double>(::oe::legacy_api::OEVehicle::GetAcceleration(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
 }
 const ApiParam params_1917[] = {
     {"GameObject*", false, {.i = 0}},
-    {"float", false, {.i = 0}},
 };
 void call_1918(void* /*self*/, const Slot* a, Slot* r)
 {
-    r->d = static_cast<double>(::oe::legacy_api::OEVehicle::GetTurningRadius(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
+    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEVehicle::SetBraking(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<float>(a[1].d)));
 }
 const ApiParam params_1918[] = {
     {"GameObject*", false, {.i = 0}},
+    {"float", false, {.i = 0}},
 };
 void call_1919(void* /*self*/, const Slot* a, Slot* r)
 {
-    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEVehicle::SetCornerGrip(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<float>(a[1].d)));
+    r->d = static_cast<double>(::oe::legacy_api::OEVehicle::GetBraking(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
 }
 const ApiParam params_1919[] = {
     {"GameObject*", false, {.i = 0}},
-    {"float", false, {.i = 0}},
 };
 void call_1920(void* /*self*/, const Slot* a, Slot* r)
 {
-    r->d = static_cast<double>(::oe::legacy_api::OEVehicle::GetCornerGrip(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
+    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEVehicle::SetTurningRadius(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<float>(a[1].d)));
 }
 const ApiParam params_1920[] = {
     {"GameObject*", false, {.i = 0}},
+    {"float", false, {.i = 0}},
 };
 void call_1921(void* /*self*/, const Slot* a, Slot* r)
 {
-    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEVehicle::SetResponseApproach(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<float>(a[1].d)));
+    r->d = static_cast<double>(::oe::legacy_api::OEVehicle::GetTurningRadius(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
 }
 const ApiParam params_1921[] = {
     {"GameObject*", false, {.i = 0}},
-    {"float", false, {.i = 0}},
 };
 void call_1922(void* /*self*/, const Slot* a, Slot* r)
 {
-    r->d = static_cast<double>(::oe::legacy_api::OEVehicle::GetResponseApproach(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
+    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEVehicle::SetCornerGrip(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<float>(a[1].d)));
 }
 const ApiParam params_1922[] = {
     {"GameObject*", false, {.i = 0}},
+    {"float", false, {.i = 0}},
 };
 void call_1923(void* /*self*/, const Slot* a, Slot* r)
 {
-    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEVehicle::SetResponseYield(static_cast<::oe::legacy_api::GameObject*>(a[0].p), a[1].i != 0));
+    r->d = static_cast<double>(::oe::legacy_api::OEVehicle::GetCornerGrip(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
 }
 const ApiParam params_1923[] = {
     {"GameObject*", false, {.i = 0}},
-    {"bool", false, {.i = 0}},
 };
 void call_1924(void* /*self*/, const Slot* a, Slot* r)
 {
-    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEVehicle::GetResponseYield(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
+    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEVehicle::SetResponseApproach(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<float>(a[1].d)));
 }
 const ApiParam params_1924[] = {
     {"GameObject*", false, {.i = 0}},
+    {"float", false, {.i = 0}},
 };
 void call_1925(void* /*self*/, const Slot* a, Slot* r)
 {
-    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEVehicle::ResetHandling(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
+    r->d = static_cast<double>(::oe::legacy_api::OEVehicle::GetResponseApproach(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
 }
 const ApiParam params_1925[] = {
     {"GameObject*", false, {.i = 0}},
 };
 void call_1926(void* /*self*/, const Slot* a, Slot* r)
 {
-    r->d = static_cast<double>(::oe::legacy_api::OEVehicle::GetSpeed(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
+    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEVehicle::SetResponseYield(static_cast<::oe::legacy_api::GameObject*>(a[0].p), a[1].i != 0));
 }
 const ApiParam params_1926[] = {
     {"GameObject*", false, {.i = 0}},
+    {"bool", false, {.i = 0}},
 };
 void call_1927(void* /*self*/, const Slot* a, Slot* r)
 {
-    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEVehicle::GetResponse(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
+    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEVehicle::GetResponseYield(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
 }
 const ApiParam params_1927[] = {
     {"GameObject*", false, {.i = 0}},
 };
 void call_1928(void* /*self*/, const Slot* a, Slot* r)
 {
-    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEVehicle::IsBlocked(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
+    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEVehicle::ResetHandling(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
 }
 const ApiParam params_1928[] = {
     {"GameObject*", false, {.i = 0}},
 };
 void call_1929(void* /*self*/, const Slot* a, Slot* r)
 {
-    r->p = const_cast<void*>(static_cast<const void*>(::oe::legacy_api::OEVehicle::GetBlocker(static_cast<::oe::legacy_api::GameObject*>(a[0].p))));
+    r->d = static_cast<double>(::oe::legacy_api::OEVehicle::GetSpeed(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
 }
 const ApiParam params_1929[] = {
     {"GameObject*", false, {.i = 0}},
 };
 void call_1930(void* /*self*/, const Slot* a, Slot* r)
 {
-    new (r->p) ::oe::legacy_api::Vector(::oe::legacy_api::OEVehicle::GetDestination(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
+    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEVehicle::GetResponse(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
 }
 const ApiParam params_1930[] = {
     {"GameObject*", false, {.i = 0}},
 };
 void call_1931(void* /*self*/, const Slot* a, Slot* r)
 {
-    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEVehicle::Hitch(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<const char*>(a[1].p), static_cast<::oe::legacy_api::GameObject*>(a[2].p), static_cast<const char*>(a[3].p), static_cast<float>(a[4].d), static_cast<float>(a[5].d)));
+    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEVehicle::IsBlocked(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
 }
 const ApiParam params_1931[] = {
+    {"GameObject*", false, {.i = 0}},
+};
+void call_1932(void* /*self*/, const Slot* a, Slot* r)
+{
+    r->p = const_cast<void*>(static_cast<const void*>(::oe::legacy_api::OEVehicle::GetBlocker(static_cast<::oe::legacy_api::GameObject*>(a[0].p))));
+}
+const ApiParam params_1932[] = {
+    {"GameObject*", false, {.i = 0}},
+};
+void call_1933(void* /*self*/, const Slot* a, Slot* r)
+{
+    new (r->p) ::oe::legacy_api::Vector(::oe::legacy_api::OEVehicle::GetDestination(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
+}
+const ApiParam params_1933[] = {
+    {"GameObject*", false, {.i = 0}},
+};
+void call_1934(void* /*self*/, const Slot* a, Slot* r)
+{
+    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEVehicle::Hitch(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<const char*>(a[1].p), static_cast<::oe::legacy_api::GameObject*>(a[2].p), static_cast<const char*>(a[3].p), static_cast<float>(a[4].d), static_cast<float>(a[5].d)));
+}
+const ApiParam params_1934[] = {
     {"GameObject*", false, {.i = 0}},
     {"const char*", false, {.i = 0}},
     {"GameObject*", false, {.i = 0}},
@@ -13647,101 +13672,77 @@ const ApiParam params_1931[] = {
     {"float", true, {.d = static_cast<double>(static_cast<float>(-180))}},
     {"float", true, {.d = static_cast<double>(static_cast<float>(180))}},
 };
-void call_1932(void* /*self*/, const Slot* a, Slot* r)
+void call_1935(void* /*self*/, const Slot* a, Slot* r)
 {
     r->i = static_cast<std::int64_t>(::oe::legacy_api::OEVehicle::Unhitch(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
 }
-const ApiParam params_1932[] = {
-    {"GameObject*", false, {.i = 0}},
-};
-void call_1933(void* /*self*/, const Slot* a, Slot* r)
-{
-    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEVehicle::SetAxle(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<const char*>(a[1].p)));
-}
-const ApiParam params_1933[] = {
-    {"GameObject*", false, {.i = 0}},
-    {"const char*", false, {.i = 0}},
-};
-void call_1934(void* /*self*/, const Slot* a, Slot* r)
-{
-    r->p = const_cast<void*>(static_cast<const void*>(::oe::legacy_api::OEVehicle::GetTrailer(static_cast<::oe::legacy_api::GameObject*>(a[0].p))));
-}
-const ApiParam params_1934[] = {
-    {"GameObject*", false, {.i = 0}},
-};
-void call_1935(void* /*self*/, const Slot* a, Slot* r)
-{
-    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEWater::Configure(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<float>(a[1].d), static_cast<float>(a[2].d), static_cast<float>(a[3].d), static_cast<float>(a[4].d)));
-}
 const ApiParam params_1935[] = {
     {"GameObject*", false, {.i = 0}},
-    {"float", false, {.i = 0}},
-    {"float", false, {.i = 0}},
-    {"float", false, {.i = 0}},
-    {"float", false, {.i = 0}},
 };
 void call_1936(void* /*self*/, const Slot* a, Slot* r)
 {
-    r->d = static_cast<double>(::oe::legacy_api::OEWater::Litres(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
+    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEVehicle::SetAxle(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<const char*>(a[1].p)));
 }
 const ApiParam params_1936[] = {
     {"GameObject*", false, {.i = 0}},
+    {"const char*", false, {.i = 0}},
 };
 void call_1937(void* /*self*/, const Slot* a, Slot* r)
 {
-    r->d = static_cast<double>(::oe::legacy_api::OEWater::Capacity(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
+    r->p = const_cast<void*>(static_cast<const void*>(::oe::legacy_api::OEVehicle::GetTrailer(static_cast<::oe::legacy_api::GameObject*>(a[0].p))));
 }
 const ApiParam params_1937[] = {
     {"GameObject*", false, {.i = 0}},
 };
 void call_1938(void* /*self*/, const Slot* a, Slot* r)
 {
-    r->d = static_cast<double>(::oe::legacy_api::OEWater::Flow(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
+    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEWater::Configure(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<float>(a[1].d), static_cast<float>(a[2].d), static_cast<float>(a[3].d), static_cast<float>(a[4].d)));
 }
 const ApiParam params_1938[] = {
     {"GameObject*", false, {.i = 0}},
+    {"float", false, {.i = 0}},
+    {"float", false, {.i = 0}},
+    {"float", false, {.i = 0}},
+    {"float", false, {.i = 0}},
 };
 void call_1939(void* /*self*/, const Slot* a, Slot* r)
 {
-    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEWater::Pumping(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
+    r->d = static_cast<double>(::oe::legacy_api::OEWater::Litres(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
 }
 const ApiParam params_1939[] = {
     {"GameObject*", false, {.i = 0}},
 };
 void call_1940(void* /*self*/, const Slot* a, Slot* r)
 {
-    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEWater::PortCount(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
+    r->d = static_cast<double>(::oe::legacy_api::OEWater::Capacity(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
 }
 const ApiParam params_1940[] = {
     {"GameObject*", false, {.i = 0}},
 };
 void call_1941(void* /*self*/, const Slot* a, Slot* r)
 {
-    r->p = const_cast<void*>(static_cast<const void*>(::oe::legacy_api::OEWater::PortName(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<int>(a[1].i))));
+    r->d = static_cast<double>(::oe::legacy_api::OEWater::Flow(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
 }
 const ApiParam params_1941[] = {
     {"GameObject*", false, {.i = 0}},
-    {"int", false, {.i = 0}},
 };
 void call_1942(void* /*self*/, const Slot* a, Slot* r)
 {
-    r->p = const_cast<void*>(static_cast<const void*>(::oe::legacy_api::OEWater::PortSize(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<int>(a[1].i))));
+    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEWater::Pumping(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
 }
 const ApiParam params_1942[] = {
     {"GameObject*", false, {.i = 0}},
-    {"int", false, {.i = 0}},
 };
 void call_1943(void* /*self*/, const Slot* a, Slot* r)
 {
-    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEWater::IsOpen(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<int>(a[1].i)));
+    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEWater::PortCount(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
 }
 const ApiParam params_1943[] = {
     {"GameObject*", false, {.i = 0}},
-    {"int", false, {.i = 0}},
 };
 void call_1944(void* /*self*/, const Slot* a, Slot* r)
 {
-    r->d = static_cast<double>(::oe::legacy_api::OEWater::PortFlow(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<int>(a[1].i)));
+    r->p = const_cast<void*>(static_cast<const void*>(::oe::legacy_api::OEWater::PortName(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<int>(a[1].i))));
 }
 const ApiParam params_1944[] = {
     {"GameObject*", false, {.i = 0}},
@@ -13749,7 +13750,7 @@ const ApiParam params_1944[] = {
 };
 void call_1945(void* /*self*/, const Slot* a, Slot* r)
 {
-    r->d = static_cast<double>(::oe::legacy_api::OEWater::PortPressure(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<int>(a[1].i)));
+    r->p = const_cast<void*>(static_cast<const void*>(::oe::legacy_api::OEWater::PortSize(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<int>(a[1].i))));
 }
 const ApiParam params_1945[] = {
     {"GameObject*", false, {.i = 0}},
@@ -13757,37 +13758,61 @@ const ApiParam params_1945[] = {
 };
 void call_1946(void* /*self*/, const Slot* a, Slot* r)
 {
-    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEWater::SetValve(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<int>(a[1].i), a[2].i != 0));
+    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEWater::IsOpen(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<int>(a[1].i)));
 }
 const ApiParam params_1946[] = {
     {"GameObject*", false, {.i = 0}},
     {"int", false, {.i = 0}},
-    {"bool", false, {.i = 0}},
 };
 void call_1947(void* /*self*/, const Slot* a, Slot* r)
 {
-    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEWater::Operate(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<::oe::legacy_api::GameObject*>(a[1].p), static_cast<int>(a[2].i), static_cast<const char*>(a[3].p)));
+    r->d = static_cast<double>(::oe::legacy_api::OEWater::PortFlow(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<int>(a[1].i)));
 }
 const ApiParam params_1947[] = {
     {"GameObject*", false, {.i = 0}},
-    {"GameObject*", false, {.i = 0}},
     {"int", false, {.i = 0}},
-    {"const char*", false, {.i = 0}},
 };
 void call_1948(void* /*self*/, const Slot* a, Slot* r)
 {
-    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEWater::HasOutlet(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<::oe::legacy_api::GameObject*>(a[1].p), static_cast<const char*>(a[2].p)));
+    r->d = static_cast<double>(::oe::legacy_api::OEWater::PortPressure(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<int>(a[1].i)));
 }
 const ApiParam params_1948[] = {
+    {"GameObject*", false, {.i = 0}},
+    {"int", false, {.i = 0}},
+};
+void call_1949(void* /*self*/, const Slot* a, Slot* r)
+{
+    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEWater::SetValve(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<int>(a[1].i), a[2].i != 0));
+}
+const ApiParam params_1949[] = {
+    {"GameObject*", false, {.i = 0}},
+    {"int", false, {.i = 0}},
+    {"bool", false, {.i = 0}},
+};
+void call_1950(void* /*self*/, const Slot* a, Slot* r)
+{
+    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEWater::Operate(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<::oe::legacy_api::GameObject*>(a[1].p), static_cast<int>(a[2].i), static_cast<const char*>(a[3].p)));
+}
+const ApiParam params_1950[] = {
+    {"GameObject*", false, {.i = 0}},
+    {"GameObject*", false, {.i = 0}},
+    {"int", false, {.i = 0}},
+    {"const char*", false, {.i = 0}},
+};
+void call_1951(void* /*self*/, const Slot* a, Slot* r)
+{
+    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEWater::HasOutlet(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<::oe::legacy_api::GameObject*>(a[1].p), static_cast<const char*>(a[2].p)));
+}
+const ApiParam params_1951[] = {
     {"GameObject*", false, {.i = 0}},
     {"GameObject*", false, {.i = 0}},
     {"const char*", false, {.i = 0}},
 };
-void call_1949(void* /*self*/, const Slot* a, Slot* r)
+void call_1952(void* /*self*/, const Slot* a, Slot* r)
 {
     r->i = static_cast<std::int64_t>(::oe::legacy_api::OEWater::Connect(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<::oe::legacy_api::GameObject*>(a[1].p), static_cast<const char*>(a[2].p), static_cast<float>(a[3].d), static_cast<float>(a[4].d), static_cast<int>(a[5].i), static_cast<float>(a[6].d)));
 }
-const ApiParam params_1949[] = {
+const ApiParam params_1952[] = {
     {"GameObject*", false, {.i = 0}},
     {"GameObject*", false, {.i = 0}},
     {"const char*", false, {.i = 0}},
@@ -13796,63 +13821,63 @@ const ApiParam params_1949[] = {
     {"int", false, {.i = 0}},
     {"float", false, {.i = 0}},
 };
-void call_1950(void* /*self*/, const Slot* a, Slot* r)
-{
-    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEWater::Connected(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
-}
-const ApiParam params_1950[] = {
-    {"GameObject*", false, {.i = 0}},
-};
-void call_1951(void* /*self*/, const Slot* a, Slot* r)
-{
-    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEWater::Disconnect(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
-}
-const ApiParam params_1951[] = {
-    {"GameObject*", false, {.i = 0}},
-};
-void call_1952(void* /*self*/, const Slot* a, Slot* r)
-{
-    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEWater::SetNozzle(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<float>(a[1].d), static_cast<float>(a[2].d), a[3].i != 0));
-}
-const ApiParam params_1952[] = {
-    {"GameObject*", false, {.i = 0}},
-    {"float", false, {.i = 0}},
-    {"float", false, {.i = 0}},
-    {"bool", false, {.i = 0}},
-};
 void call_1953(void* /*self*/, const Slot* a, Slot* r)
 {
-    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEWater::Refill(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
+    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEWater::Connected(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
 }
 const ApiParam params_1953[] = {
     {"GameObject*", false, {.i = 0}},
 };
 void call_1954(void* /*self*/, const Slot* a, Slot* r)
 {
-    r->d = static_cast<double>(::oe::legacy_api::OEWater::NozzlePressure(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
+    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEWater::Disconnect(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
 }
 const ApiParam params_1954[] = {
     {"GameObject*", false, {.i = 0}},
 };
 void call_1955(void* /*self*/, const Slot* a, Slot* r)
 {
-    r->d = static_cast<double>(::oe::legacy_api::OEWater::NozzleSpread(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
+    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEWater::SetNozzle(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<float>(a[1].d), static_cast<float>(a[2].d), a[3].i != 0));
 }
 const ApiParam params_1955[] = {
     {"GameObject*", false, {.i = 0}},
+    {"float", false, {.i = 0}},
+    {"float", false, {.i = 0}},
+    {"bool", false, {.i = 0}},
 };
 void call_1956(void* /*self*/, const Slot* a, Slot* r)
 {
-    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEWater::AutomaticNozzle(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
+    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEWater::Refill(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
 }
 const ApiParam params_1956[] = {
     {"GameObject*", false, {.i = 0}},
 };
 void call_1957(void* /*self*/, const Slot* a, Slot* r)
 {
-    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEWater::Supply(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<float>(a[1].d), static_cast<float>(a[2].d), static_cast<float>(a[3].d), static_cast<float>(a[4].d), static_cast<int>(a[5].i)));
+    r->d = static_cast<double>(::oe::legacy_api::OEWater::NozzlePressure(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
 }
 const ApiParam params_1957[] = {
+    {"GameObject*", false, {.i = 0}},
+};
+void call_1958(void* /*self*/, const Slot* a, Slot* r)
+{
+    r->d = static_cast<double>(::oe::legacy_api::OEWater::NozzleSpread(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
+}
+const ApiParam params_1958[] = {
+    {"GameObject*", false, {.i = 0}},
+};
+void call_1959(void* /*self*/, const Slot* a, Slot* r)
+{
+    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEWater::AutomaticNozzle(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
+}
+const ApiParam params_1959[] = {
+    {"GameObject*", false, {.i = 0}},
+};
+void call_1960(void* /*self*/, const Slot* a, Slot* r)
+{
+    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEWater::Supply(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<float>(a[1].d), static_cast<float>(a[2].d), static_cast<float>(a[3].d), static_cast<float>(a[4].d), static_cast<int>(a[5].i)));
+}
+const ApiParam params_1960[] = {
     {"GameObject*", false, {.i = 0}},
     {"float", false, {.i = 0}},
     {"float", false, {.i = 0}},
@@ -13860,178 +13885,178 @@ const ApiParam params_1957[] = {
     {"float", false, {.i = 0}},
     {"int", false, {.i = 0}},
 };
-void call_1958(void* /*self*/, const Slot* a, Slot* r)
-{
-    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEWater::RunPump(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<::oe::legacy_api::GameObject*>(a[1].p), a[2].i != 0, static_cast<float>(a[3].d)));
-}
-const ApiParam params_1958[] = {
-    {"GameObject*", false, {.i = 0}},
-    {"GameObject*", false, {.i = 0}},
-    {"bool", false, {.i = 0}},
-    {"float", false, {.i = 0}},
-};
-void call_1959(void* /*self*/, const Slot* a, Slot* r)
-{
-    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEWater::SetLevels(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<float>(a[1].d), static_cast<float>(a[2].d)));
-}
-const ApiParam params_1959[] = {
-    {"GameObject*", false, {.i = 0}},
-    {"float", false, {.i = 0}},
-    {"float", false, {.i = 0}},
-};
-void call_1960(void* /*self*/, const Slot* a, Slot* r)
-{
-    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEWater::Feed(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<::oe::legacy_api::GameObject*>(a[1].p), static_cast<float>(a[2].d)));
-}
-const ApiParam params_1960[] = {
-    {"GameObject*", false, {.i = 0}},
-    {"GameObject*", false, {.i = 0}},
-    {"float", false, {.i = 0}},
-};
 void call_1961(void* /*self*/, const Slot* a, Slot* r)
 {
-    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEWater::Stream(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<::oe::legacy_api::GameObject*>(a[1].p), static_cast<int>(a[2].i), static_cast<float>(a[3].d), static_cast<float>(a[4].d), a[5].i != 0));
+    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEWater::RunPump(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<::oe::legacy_api::GameObject*>(a[1].p), a[2].i != 0, static_cast<float>(a[3].d)));
 }
 const ApiParam params_1961[] = {
     {"GameObject*", false, {.i = 0}},
     {"GameObject*", false, {.i = 0}},
+    {"bool", false, {.i = 0}},
+    {"float", false, {.i = 0}},
+};
+void call_1962(void* /*self*/, const Slot* a, Slot* r)
+{
+    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEWater::SetLevels(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<float>(a[1].d), static_cast<float>(a[2].d)));
+}
+const ApiParam params_1962[] = {
+    {"GameObject*", false, {.i = 0}},
+    {"float", false, {.i = 0}},
+    {"float", false, {.i = 0}},
+};
+void call_1963(void* /*self*/, const Slot* a, Slot* r)
+{
+    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEWater::Feed(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<::oe::legacy_api::GameObject*>(a[1].p), static_cast<float>(a[2].d)));
+}
+const ApiParam params_1963[] = {
+    {"GameObject*", false, {.i = 0}},
+    {"GameObject*", false, {.i = 0}},
+    {"float", false, {.i = 0}},
+};
+void call_1964(void* /*self*/, const Slot* a, Slot* r)
+{
+    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEWater::Stream(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<::oe::legacy_api::GameObject*>(a[1].p), static_cast<int>(a[2].i), static_cast<float>(a[3].d), static_cast<float>(a[4].d), a[5].i != 0));
+}
+const ApiParam params_1964[] = {
+    {"GameObject*", false, {.i = 0}},
+    {"GameObject*", false, {.i = 0}},
     {"int", false, {.i = 0}},
     {"float", false, {.i = 0}},
     {"float", false, {.i = 0}},
     {"bool", false, {.i = 0}},
 };
-void call_1962(void* /*self*/, const Slot* a, Slot* r)
+void call_1965(void* /*self*/, const Slot* a, Slot* r)
 {
     r->i = static_cast<std::int64_t>(::oe::legacy_api::OEWater::Unlink(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<::oe::legacy_api::GameObject*>(a[1].p)));
 }
-const ApiParam params_1962[] = {
-    {"GameObject*", false, {.i = 0}},
-    {"GameObject*", false, {.i = 0}},
-};
-void call_1963(void* /*self*/, const Slot* a, Slot* r)
-{
-    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEWater::RemoveSupply(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
-}
-const ApiParam params_1963[] = {
-    {"GameObject*", false, {.i = 0}},
-};
-void call_1964(void* /*self*/, const Slot* a, Slot* r)
-{
-    r->d = static_cast<double>(::oe::legacy_api::OEWater::Foam(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
-}
-const ApiParam params_1964[] = {
-    {"GameObject*", false, {.i = 0}},
-};
-void call_1965(void* /*self*/, const Slot* a, Slot* r)
-{
-    r->d = static_cast<double>(::oe::legacy_api::OEWater::Intake(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
-}
 const ApiParam params_1965[] = {
+    {"GameObject*", false, {.i = 0}},
     {"GameObject*", false, {.i = 0}},
 };
 void call_1966(void* /*self*/, const Slot* a, Slot* r)
 {
-    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEWater::Charged(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
+    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEWater::RemoveSupply(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
 }
 const ApiParam params_1966[] = {
     {"GameObject*", false, {.i = 0}},
 };
 void call_1967(void* /*self*/, const Slot* a, Slot* r)
 {
-    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEWater::HasTank(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
+    r->d = static_cast<double>(::oe::legacy_api::OEWater::Foam(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
 }
 const ApiParam params_1967[] = {
     {"GameObject*", false, {.i = 0}},
 };
 void call_1968(void* /*self*/, const Slot* a, Slot* r)
 {
-    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEWater::HasPort(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<const char*>(a[1].p)));
+    r->d = static_cast<double>(::oe::legacy_api::OEWater::Intake(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
 }
 const ApiParam params_1968[] = {
     {"GameObject*", false, {.i = 0}},
-    {"const char*", false, {.i = 0}},
 };
 void call_1969(void* /*self*/, const Slot* a, Slot* r)
 {
-    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEWater::HasSupply(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
+    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEWater::Charged(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
 }
 const ApiParam params_1969[] = {
     {"GameObject*", false, {.i = 0}},
 };
 void call_1970(void* /*self*/, const Slot* a, Slot* r)
 {
-    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEWater::IsLinked(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<::oe::legacy_api::GameObject*>(a[1].p)));
+    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEWater::HasTank(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
 }
 const ApiParam params_1970[] = {
     {"GameObject*", false, {.i = 0}},
-    {"GameObject*", false, {.i = 0}},
 };
-void call_1971(void* /*self*/, const Slot* a, Slot* /*r*/)
+void call_1971(void* /*self*/, const Slot* a, Slot* r)
 {
-    ::oe::legacy_api::OEWeather::SetRain(static_cast<float>(a[0].d), static_cast<float>(a[1].d));
+    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEWater::HasPort(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<const char*>(a[1].p)));
 }
 const ApiParam params_1971[] = {
-    {"float", false, {.i = 0}},
-    {"float", true, {.d = static_cast<double>(static_cast<float>(0.0f))}},
+    {"GameObject*", false, {.i = 0}},
+    {"const char*", false, {.i = 0}},
 };
-void call_1972(void* /*self*/, const Slot* a, Slot* /*r*/)
+void call_1972(void* /*self*/, const Slot* a, Slot* r)
 {
-    ::oe::legacy_api::OEWeather::SetSnow(static_cast<float>(a[0].d), static_cast<float>(a[1].d));
+    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEWater::HasSupply(static_cast<::oe::legacy_api::GameObject*>(a[0].p)));
 }
 const ApiParam params_1972[] = {
-    {"float", false, {.i = 0}},
-    {"float", true, {.d = static_cast<double>(static_cast<float>(0.0f))}},
+    {"GameObject*", false, {.i = 0}},
 };
-void call_1973(void* /*self*/, const Slot* a, Slot* /*r*/)
+void call_1973(void* /*self*/, const Slot* a, Slot* r)
 {
-    ::oe::legacy_api::OEWeather::SetStorm(static_cast<float>(a[0].d), static_cast<float>(a[1].d));
+    r->i = static_cast<std::int64_t>(::oe::legacy_api::OEWater::IsLinked(static_cast<::oe::legacy_api::GameObject*>(a[0].p), static_cast<::oe::legacy_api::GameObject*>(a[1].p)));
 }
 const ApiParam params_1973[] = {
-    {"float", false, {.i = 0}},
-    {"float", true, {.d = static_cast<double>(static_cast<float>(0.0f))}},
+    {"GameObject*", false, {.i = 0}},
+    {"GameObject*", false, {.i = 0}},
 };
 void call_1974(void* /*self*/, const Slot* a, Slot* /*r*/)
 {
-    ::oe::legacy_api::OEWeather::SetWind(static_cast<float>(a[0].d), static_cast<float>(a[1].d), static_cast<float>(a[2].d));
+    ::oe::legacy_api::OEWeather::SetRain(static_cast<float>(a[0].d), static_cast<float>(a[1].d));
 }
 const ApiParam params_1974[] = {
+    {"float", false, {.i = 0}},
+    {"float", true, {.d = static_cast<double>(static_cast<float>(0.0f))}},
+};
+void call_1975(void* /*self*/, const Slot* a, Slot* /*r*/)
+{
+    ::oe::legacy_api::OEWeather::SetSnow(static_cast<float>(a[0].d), static_cast<float>(a[1].d));
+}
+const ApiParam params_1975[] = {
+    {"float", false, {.i = 0}},
+    {"float", true, {.d = static_cast<double>(static_cast<float>(0.0f))}},
+};
+void call_1976(void* /*self*/, const Slot* a, Slot* /*r*/)
+{
+    ::oe::legacy_api::OEWeather::SetStorm(static_cast<float>(a[0].d), static_cast<float>(a[1].d));
+}
+const ApiParam params_1976[] = {
+    {"float", false, {.i = 0}},
+    {"float", true, {.d = static_cast<double>(static_cast<float>(0.0f))}},
+};
+void call_1977(void* /*self*/, const Slot* a, Slot* /*r*/)
+{
+    ::oe::legacy_api::OEWeather::SetWind(static_cast<float>(a[0].d), static_cast<float>(a[1].d), static_cast<float>(a[2].d));
+}
+const ApiParam params_1977[] = {
     {"float", false, {.i = 0}},
     {"float", false, {.i = 0}},
     {"float", true, {.d = static_cast<double>(static_cast<float>(0.0f))}},
 };
-void call_1975(void* /*self*/, const Slot* /*a*/, Slot* r)
+void call_1978(void* /*self*/, const Slot* /*a*/, Slot* r)
 {
     r->d = static_cast<double>(::oe::legacy_api::OEWeather::GetRain());
 }
-void call_1976(void* /*self*/, const Slot* /*a*/, Slot* r)
+void call_1979(void* /*self*/, const Slot* /*a*/, Slot* r)
 {
     r->d = static_cast<double>(::oe::legacy_api::OEWeather::GetSnow());
 }
-void call_1977(void* /*self*/, const Slot* /*a*/, Slot* r)
+void call_1980(void* /*self*/, const Slot* /*a*/, Slot* r)
 {
     r->d = static_cast<double>(::oe::legacy_api::OEWeather::GetStorm());
 }
-void call_1978(void* /*self*/, const Slot* /*a*/, Slot* r)
+void call_1981(void* /*self*/, const Slot* /*a*/, Slot* r)
 {
     r->d = static_cast<double>(::oe::legacy_api::OEWeather::GetWindSpeed());
 }
-void call_1979(void* /*self*/, const Slot* /*a*/, Slot* r)
+void call_1982(void* /*self*/, const Slot* /*a*/, Slot* r)
 {
     r->d = static_cast<double>(::oe::legacy_api::OEWeather::GetWindDirection());
 }
-void call_1980(void* /*self*/, const Slot* a, Slot* r)
+void call_1983(void* /*self*/, const Slot* a, Slot* r)
 {
     r->d = static_cast<double>(::oe::legacy_api::OEWeather::GetWetness(static_cast<float>(a[0].d), static_cast<float>(a[1].d)));
 }
-const ApiParam params_1980[] = {
+const ApiParam params_1983[] = {
     {"float", false, {.i = 0}},
     {"float", false, {.i = 0}},
 };
-void call_1981(void* /*self*/, const Slot* a, Slot* r)
+void call_1984(void* /*self*/, const Slot* a, Slot* r)
 {
     r->d = static_cast<double>(::oe::legacy_api::OEWeather::GetSnowCover(static_cast<float>(a[0].d), static_cast<float>(a[1].d)));
 }
-const ApiParam params_1981[] = {
+const ApiParam params_1984[] = {
     {"float", false, {.i = 0}},
     {"float", false, {.i = 0}},
 };
@@ -15908,86 +15933,89 @@ const ApiFunction kApiFunctions[] = {
     {1901, "OEUI", "ArgString", "const char*", params_1901, 2, 1, 0, &call_1901},
     {1902, "OEUI", "Accept", "void", params_1902, 1, 0, 0, &call_1902},
     {1903, "OEUI", "Reject", "void", params_1903, 1, 0, 0, &call_1903},
-    {1904, "OEUnit", "IsHeadLightOn", "bool", params_1904, 1, 1, 0, &call_1904},
-    {1905, "OEUnit", "IsSelectable", "bool", params_1905, 1, 1, 0, &call_1905},
-    {1906, "OEUnit", "IsHighlighted", "bool", params_1906, 1, 1, 0, &call_1906},
-    {1907, "OEUnit", "GetMaxPassengers", "int", params_1907, 1, 1, 0, &call_1907},
-    {1908, "OEUnit", "GetMaxTransports", "int", params_1908, 1, 1, 0, &call_1908},
-    {1909, "OEUnit", "GetSirenFile", "const char*", params_1909, 1, 1, 0, &call_1909},
-    {1910, "OEUnit", "GetShootRange", "float", params_1910, 1, 1, 0, &call_1910},
-    {1911, "OEUnit", "GetShootPower", "float", params_1911, 1, 1, 0, &call_1911},
-    {1912, "OEUnit", "GetShootFrequency", "float", params_1912, 1, 1, 0, &call_1912},
-    {1913, "OEVehicle", "SetAcceleration", "bool", params_1913, 2, 2, 0, &call_1913},
-    {1914, "OEVehicle", "GetAcceleration", "float", params_1914, 1, 1, 0, &call_1914},
-    {1915, "OEVehicle", "SetBraking", "bool", params_1915, 2, 2, 0, &call_1915},
-    {1916, "OEVehicle", "GetBraking", "float", params_1916, 1, 1, 0, &call_1916},
-    {1917, "OEVehicle", "SetTurningRadius", "bool", params_1917, 2, 2, 0, &call_1917},
-    {1918, "OEVehicle", "GetTurningRadius", "float", params_1918, 1, 1, 0, &call_1918},
-    {1919, "OEVehicle", "SetCornerGrip", "bool", params_1919, 2, 2, 0, &call_1919},
-    {1920, "OEVehicle", "GetCornerGrip", "float", params_1920, 1, 1, 0, &call_1920},
-    {1921, "OEVehicle", "SetResponseApproach", "bool", params_1921, 2, 2, 0, &call_1921},
-    {1922, "OEVehicle", "GetResponseApproach", "float", params_1922, 1, 1, 0, &call_1922},
-    {1923, "OEVehicle", "SetResponseYield", "bool", params_1923, 2, 2, 0, &call_1923},
-    {1924, "OEVehicle", "GetResponseYield", "bool", params_1924, 1, 1, 0, &call_1924},
-    {1925, "OEVehicle", "ResetHandling", "bool", params_1925, 1, 1, 0, &call_1925},
-    {1926, "OEVehicle", "GetSpeed", "float", params_1926, 1, 1, 0, &call_1926},
-    {1927, "OEVehicle", "GetResponse", "int", params_1927, 1, 1, 0, &call_1927},
-    {1928, "OEVehicle", "IsBlocked", "bool", params_1928, 1, 1, 0, &call_1928},
-    {1929, "OEVehicle", "GetBlocker", "GameObject*", params_1929, 1, 1, 0, &call_1929},
-    {1930, "OEVehicle", "GetDestination", "Vector", params_1930, 1, 1, 0, &call_1930},
-    {1931, "OEVehicle", "Hitch", "bool", params_1931, 6, 4, 0, &call_1931},
-    {1932, "OEVehicle", "Unhitch", "bool", params_1932, 1, 1, 0, &call_1932},
-    {1933, "OEVehicle", "SetAxle", "bool", params_1933, 2, 2, 0, &call_1933},
-    {1934, "OEVehicle", "GetTrailer", "GameObject*", params_1934, 1, 1, 0, &call_1934},
-    {1935, "OEWater", "Configure", "bool", params_1935, 5, 5, 0, &call_1935},
-    {1936, "OEWater", "Litres", "float", params_1936, 1, 1, 0, &call_1936},
-    {1937, "OEWater", "Capacity", "float", params_1937, 1, 1, 0, &call_1937},
-    {1938, "OEWater", "Flow", "float", params_1938, 1, 1, 0, &call_1938},
-    {1939, "OEWater", "Pumping", "bool", params_1939, 1, 1, 0, &call_1939},
-    {1940, "OEWater", "PortCount", "int", params_1940, 1, 1, 0, &call_1940},
-    {1941, "OEWater", "PortName", "const char*", params_1941, 2, 2, 0, &call_1941},
-    {1942, "OEWater", "PortSize", "const char*", params_1942, 2, 2, 0, &call_1942},
-    {1943, "OEWater", "IsOpen", "bool", params_1943, 2, 2, 0, &call_1943},
-    {1944, "OEWater", "PortFlow", "float", params_1944, 2, 2, 0, &call_1944},
-    {1945, "OEWater", "PortPressure", "float", params_1945, 2, 2, 0, &call_1945},
-    {1946, "OEWater", "SetValve", "bool", params_1946, 3, 3, 0, &call_1946},
-    {1947, "OEWater", "Operate", "bool", params_1947, 4, 4, 0, &call_1947},
-    {1948, "OEWater", "HasOutlet", "bool", params_1948, 3, 3, 0, &call_1948},
-    {1949, "OEWater", "Connect", "bool", params_1949, 7, 7, 0, &call_1949},
-    {1950, "OEWater", "Connected", "bool", params_1950, 1, 1, 0, &call_1950},
-    {1951, "OEWater", "Disconnect", "bool", params_1951, 1, 1, 0, &call_1951},
-    {1952, "OEWater", "SetNozzle", "bool", params_1952, 4, 4, 0, &call_1952},
-    {1953, "OEWater", "Refill", "bool", params_1953, 1, 1, 0, &call_1953},
-    {1954, "OEWater", "NozzlePressure", "float", params_1954, 1, 1, 0, &call_1954},
-    {1955, "OEWater", "NozzleSpread", "float", params_1955, 1, 1, 0, &call_1955},
-    {1956, "OEWater", "AutomaticNozzle", "bool", params_1956, 1, 1, 0, &call_1956},
-    {1957, "OEWater", "Supply", "bool", params_1957, 6, 6, 0, &call_1957},
-    {1958, "OEWater", "RunPump", "bool", params_1958, 4, 4, 0, &call_1958},
-    {1959, "OEWater", "SetLevels", "bool", params_1959, 3, 3, 0, &call_1959},
-    {1960, "OEWater", "Feed", "bool", params_1960, 3, 3, 0, &call_1960},
-    {1961, "OEWater", "Stream", "bool", params_1961, 6, 6, 0, &call_1961},
-    {1962, "OEWater", "Unlink", "bool", params_1962, 2, 2, 0, &call_1962},
-    {1963, "OEWater", "RemoveSupply", "bool", params_1963, 1, 1, 0, &call_1963},
-    {1964, "OEWater", "Foam", "float", params_1964, 1, 1, 0, &call_1964},
-    {1965, "OEWater", "Intake", "float", params_1965, 1, 1, 0, &call_1965},
-    {1966, "OEWater", "Charged", "bool", params_1966, 1, 1, 0, &call_1966},
-    {1967, "OEWater", "HasTank", "bool", params_1967, 1, 1, 0, &call_1967},
-    {1968, "OEWater", "HasPort", "bool", params_1968, 2, 2, 0, &call_1968},
-    {1969, "OEWater", "HasSupply", "bool", params_1969, 1, 1, 0, &call_1969},
-    {1970, "OEWater", "IsLinked", "bool", params_1970, 2, 2, 0, &call_1970},
-    {1971, "OEWeather", "SetRain", "void", params_1971, 2, 1, 0, &call_1971},
-    {1972, "OEWeather", "SetSnow", "void", params_1972, 2, 1, 0, &call_1972},
-    {1973, "OEWeather", "SetStorm", "void", params_1973, 2, 1, 0, &call_1973},
-    {1974, "OEWeather", "SetWind", "void", params_1974, 3, 2, 0, &call_1974},
-    {1975, "OEWeather", "GetRain", "float", nullptr, 0, 0, 0, &call_1975},
-    {1976, "OEWeather", "GetSnow", "float", nullptr, 0, 0, 0, &call_1976},
-    {1977, "OEWeather", "GetStorm", "float", nullptr, 0, 0, 0, &call_1977},
-    {1978, "OEWeather", "GetWindSpeed", "float", nullptr, 0, 0, 0, &call_1978},
-    {1979, "OEWeather", "GetWindDirection", "float", nullptr, 0, 0, 0, &call_1979},
-    {1980, "OEWeather", "GetWetness", "float", params_1980, 2, 2, 0, &call_1980},
-    {1981, "OEWeather", "GetSnowCover", "float", params_1981, 2, 2, 0, &call_1981},
+    {1904, "OEUnit", "GetMeshChildCount", "int", params_1904, 1, 1, 0, &call_1904},
+    {1905, "OEUnit", "GetMeshChildName", "const char*", params_1905, 2, 2, 0, &call_1905},
+    {1906, "OEUnit", "SetChildTransform", "bool", params_1906, 4, 4, 0, &call_1906},
+    {1907, "OEUnit", "IsHeadLightOn", "bool", params_1907, 1, 1, 0, &call_1907},
+    {1908, "OEUnit", "IsSelectable", "bool", params_1908, 1, 1, 0, &call_1908},
+    {1909, "OEUnit", "IsHighlighted", "bool", params_1909, 1, 1, 0, &call_1909},
+    {1910, "OEUnit", "GetMaxPassengers", "int", params_1910, 1, 1, 0, &call_1910},
+    {1911, "OEUnit", "GetMaxTransports", "int", params_1911, 1, 1, 0, &call_1911},
+    {1912, "OEUnit", "GetSirenFile", "const char*", params_1912, 1, 1, 0, &call_1912},
+    {1913, "OEUnit", "GetShootRange", "float", params_1913, 1, 1, 0, &call_1913},
+    {1914, "OEUnit", "GetShootPower", "float", params_1914, 1, 1, 0, &call_1914},
+    {1915, "OEUnit", "GetShootFrequency", "float", params_1915, 1, 1, 0, &call_1915},
+    {1916, "OEVehicle", "SetAcceleration", "bool", params_1916, 2, 2, 0, &call_1916},
+    {1917, "OEVehicle", "GetAcceleration", "float", params_1917, 1, 1, 0, &call_1917},
+    {1918, "OEVehicle", "SetBraking", "bool", params_1918, 2, 2, 0, &call_1918},
+    {1919, "OEVehicle", "GetBraking", "float", params_1919, 1, 1, 0, &call_1919},
+    {1920, "OEVehicle", "SetTurningRadius", "bool", params_1920, 2, 2, 0, &call_1920},
+    {1921, "OEVehicle", "GetTurningRadius", "float", params_1921, 1, 1, 0, &call_1921},
+    {1922, "OEVehicle", "SetCornerGrip", "bool", params_1922, 2, 2, 0, &call_1922},
+    {1923, "OEVehicle", "GetCornerGrip", "float", params_1923, 1, 1, 0, &call_1923},
+    {1924, "OEVehicle", "SetResponseApproach", "bool", params_1924, 2, 2, 0, &call_1924},
+    {1925, "OEVehicle", "GetResponseApproach", "float", params_1925, 1, 1, 0, &call_1925},
+    {1926, "OEVehicle", "SetResponseYield", "bool", params_1926, 2, 2, 0, &call_1926},
+    {1927, "OEVehicle", "GetResponseYield", "bool", params_1927, 1, 1, 0, &call_1927},
+    {1928, "OEVehicle", "ResetHandling", "bool", params_1928, 1, 1, 0, &call_1928},
+    {1929, "OEVehicle", "GetSpeed", "float", params_1929, 1, 1, 0, &call_1929},
+    {1930, "OEVehicle", "GetResponse", "int", params_1930, 1, 1, 0, &call_1930},
+    {1931, "OEVehicle", "IsBlocked", "bool", params_1931, 1, 1, 0, &call_1931},
+    {1932, "OEVehicle", "GetBlocker", "GameObject*", params_1932, 1, 1, 0, &call_1932},
+    {1933, "OEVehicle", "GetDestination", "Vector", params_1933, 1, 1, 0, &call_1933},
+    {1934, "OEVehicle", "Hitch", "bool", params_1934, 6, 4, 0, &call_1934},
+    {1935, "OEVehicle", "Unhitch", "bool", params_1935, 1, 1, 0, &call_1935},
+    {1936, "OEVehicle", "SetAxle", "bool", params_1936, 2, 2, 0, &call_1936},
+    {1937, "OEVehicle", "GetTrailer", "GameObject*", params_1937, 1, 1, 0, &call_1937},
+    {1938, "OEWater", "Configure", "bool", params_1938, 5, 5, 0, &call_1938},
+    {1939, "OEWater", "Litres", "float", params_1939, 1, 1, 0, &call_1939},
+    {1940, "OEWater", "Capacity", "float", params_1940, 1, 1, 0, &call_1940},
+    {1941, "OEWater", "Flow", "float", params_1941, 1, 1, 0, &call_1941},
+    {1942, "OEWater", "Pumping", "bool", params_1942, 1, 1, 0, &call_1942},
+    {1943, "OEWater", "PortCount", "int", params_1943, 1, 1, 0, &call_1943},
+    {1944, "OEWater", "PortName", "const char*", params_1944, 2, 2, 0, &call_1944},
+    {1945, "OEWater", "PortSize", "const char*", params_1945, 2, 2, 0, &call_1945},
+    {1946, "OEWater", "IsOpen", "bool", params_1946, 2, 2, 0, &call_1946},
+    {1947, "OEWater", "PortFlow", "float", params_1947, 2, 2, 0, &call_1947},
+    {1948, "OEWater", "PortPressure", "float", params_1948, 2, 2, 0, &call_1948},
+    {1949, "OEWater", "SetValve", "bool", params_1949, 3, 3, 0, &call_1949},
+    {1950, "OEWater", "Operate", "bool", params_1950, 4, 4, 0, &call_1950},
+    {1951, "OEWater", "HasOutlet", "bool", params_1951, 3, 3, 0, &call_1951},
+    {1952, "OEWater", "Connect", "bool", params_1952, 7, 7, 0, &call_1952},
+    {1953, "OEWater", "Connected", "bool", params_1953, 1, 1, 0, &call_1953},
+    {1954, "OEWater", "Disconnect", "bool", params_1954, 1, 1, 0, &call_1954},
+    {1955, "OEWater", "SetNozzle", "bool", params_1955, 4, 4, 0, &call_1955},
+    {1956, "OEWater", "Refill", "bool", params_1956, 1, 1, 0, &call_1956},
+    {1957, "OEWater", "NozzlePressure", "float", params_1957, 1, 1, 0, &call_1957},
+    {1958, "OEWater", "NozzleSpread", "float", params_1958, 1, 1, 0, &call_1958},
+    {1959, "OEWater", "AutomaticNozzle", "bool", params_1959, 1, 1, 0, &call_1959},
+    {1960, "OEWater", "Supply", "bool", params_1960, 6, 6, 0, &call_1960},
+    {1961, "OEWater", "RunPump", "bool", params_1961, 4, 4, 0, &call_1961},
+    {1962, "OEWater", "SetLevels", "bool", params_1962, 3, 3, 0, &call_1962},
+    {1963, "OEWater", "Feed", "bool", params_1963, 3, 3, 0, &call_1963},
+    {1964, "OEWater", "Stream", "bool", params_1964, 6, 6, 0, &call_1964},
+    {1965, "OEWater", "Unlink", "bool", params_1965, 2, 2, 0, &call_1965},
+    {1966, "OEWater", "RemoveSupply", "bool", params_1966, 1, 1, 0, &call_1966},
+    {1967, "OEWater", "Foam", "float", params_1967, 1, 1, 0, &call_1967},
+    {1968, "OEWater", "Intake", "float", params_1968, 1, 1, 0, &call_1968},
+    {1969, "OEWater", "Charged", "bool", params_1969, 1, 1, 0, &call_1969},
+    {1970, "OEWater", "HasTank", "bool", params_1970, 1, 1, 0, &call_1970},
+    {1971, "OEWater", "HasPort", "bool", params_1971, 2, 2, 0, &call_1971},
+    {1972, "OEWater", "HasSupply", "bool", params_1972, 1, 1, 0, &call_1972},
+    {1973, "OEWater", "IsLinked", "bool", params_1973, 2, 2, 0, &call_1973},
+    {1974, "OEWeather", "SetRain", "void", params_1974, 2, 1, 0, &call_1974},
+    {1975, "OEWeather", "SetSnow", "void", params_1975, 2, 1, 0, &call_1975},
+    {1976, "OEWeather", "SetStorm", "void", params_1976, 2, 1, 0, &call_1976},
+    {1977, "OEWeather", "SetWind", "void", params_1977, 3, 2, 0, &call_1977},
+    {1978, "OEWeather", "GetRain", "float", nullptr, 0, 0, 0, &call_1978},
+    {1979, "OEWeather", "GetSnow", "float", nullptr, 0, 0, 0, &call_1979},
+    {1980, "OEWeather", "GetStorm", "float", nullptr, 0, 0, 0, &call_1980},
+    {1981, "OEWeather", "GetWindSpeed", "float", nullptr, 0, 0, 0, &call_1981},
+    {1982, "OEWeather", "GetWindDirection", "float", nullptr, 0, 0, 0, &call_1982},
+    {1983, "OEWeather", "GetWetness", "float", params_1983, 2, 2, 0, &call_1983},
+    {1984, "OEWeather", "GetSnowCover", "float", params_1984, 2, 2, 0, &call_1984},
 };
-const std::size_t kApiFunctionCount = 1947;
+const std::size_t kApiFunctionCount = 1950;
 
 const ApiClass kApiClasses[] = {
     {"Actor", "", sizeof(::oe::legacy_api::Actor), alignof(::oe::legacy_api::Actor), true, true, &construct<::oe::legacy_api::Actor>, &copy_construct<::oe::legacy_api::Actor>, &assign<::oe::legacy_api::Actor>},

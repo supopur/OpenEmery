@@ -5,7 +5,7 @@
 
 namespace oe::legacy_api {
 
-const std::size_t kFunctionCount = 1982;
+const std::size_t kFunctionCount = 1985;
 
 const FunctionInfo kFunctions[] = {
     {"", "snprintf", "int snprintf(char*, unsigned int, const char*, ...)", true},
@@ -1912,6 +1912,9 @@ const FunctionInfo kFunctions[] = {
     {"OEUI", "ArgString", "const char* OEUI::ArgString(const char*, const char*)", true},
     {"OEUI", "Accept", "void OEUI::Accept(const char*)", true},
     {"OEUI", "Reject", "void OEUI::Reject(const char*)", true},
+    {"OEUnit", "GetMeshChildCount", "int OEUnit::GetMeshChildCount(GameObject*)", true},
+    {"OEUnit", "GetMeshChildName", "const char* OEUnit::GetMeshChildName(GameObject*, int)", true},
+    {"OEUnit", "SetChildTransform", "bool OEUnit::SetChildTransform(GameObject*, const char*, const Vector&, const Vector&)", true},
     {"OEUnit", "IsHeadLightOn", "bool OEUnit::IsHeadLightOn(GameObject*)", true},
     {"OEUnit", "IsSelectable", "bool OEUnit::IsSelectable(GameObject*)", true},
     {"OEUnit", "IsHighlighted", "bool OEUnit::IsHighlighted(GameObject*)", true},
@@ -2575,7 +2578,7 @@ const ConstantInfo kConstants[] = {
     {"OEUI", "PART_MESSAGES"},
 };
 
-std::uint64_t g_call_counts[1982] = {};
+std::uint64_t g_call_counts[1985] = {};
 
 void* neutral_object(std::string_view class_name)
 {

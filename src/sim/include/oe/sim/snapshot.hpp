@@ -215,6 +215,7 @@ struct ChildStates {
     double started = -1;
     float offset = 0;
     bool playing = true;
+    std::vector<ChildTransform> transforms{};
     bool operator==(const ChildStates&) const = default;
 };
 

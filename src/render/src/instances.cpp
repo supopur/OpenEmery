@@ -293,13 +293,14 @@ void InstanceSet::set_burn(Id id, float burn, float heat) {
     if (id < mesh_.size()) {
         GpuInstance& g = gpu_[id];
         g.burn = 2.0f * std::floor(g.burn * 0.5f) + std::clamp(burn, 0.0f, 1.0f);
-        g.heat = std::clamp(heat, 0.0f, 1.0f);
+        set_heat(id, heat);
     }
 }
 
 void InstanceSet::set_heat(Id id, float heat) {
     if (id < mesh_.size()) {
-        gpu_[id].heat = std::clamp(heat, 0.0f, 1.0f);
+        float& packed = gpu_[id].heat;
+        packed = 2 * std::floor(packed * 0.5f) + std::clamp(heat, 0.0f, 1.0f);
     }
 }
 
@@ -381,11 +382,24 @@ void InstanceSet::set_visible(Id id, bool visible) {
     if (id >= mesh_.size()) {
         return;
     }
-    if (((flags_[id] & kHidden) == 0) != visible) {
-        flags_[id] ^= kHidden;
+    if (((flags_[id] & kManualHidden) == 0) != visible) {
+        flags_[id] ^= kManualHidden;
         show_flags(id);
         note_static_change(id); // its shadow goes or comes
     }
+}
+
+void InstanceSet::set_mesh_light(Id id, bool on, float emission) {
+    if (id >= mesh_.size())
+        return;
+    if (((flags_[id] & kLightOff) == 0) != on) {
+        flags_[id] ^= kLightOff;
+        show_flags(id);
+        note_static_change(id);
+    }
+    float& packed = gpu_[id].heat;
+    const float heat = packed - 2 * std::floor(packed * 0.5f);
+    packed = heat + 2 * std::round(std::clamp(emission, 0.0f, 20.0f) * 1024);
 }
 
 Aabb InstanceSet::bounds() const {

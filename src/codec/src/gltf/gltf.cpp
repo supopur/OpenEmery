@@ -1,4 +1,5 @@
 #include "oe/codec/gltf/gltf.hpp"
+#include "oe/model/mesh_children.hpp"
 #include "oe/core/uri.hpp"
 
 #define CGLTF_IMPLEMENTATION
@@ -1332,8 +1333,17 @@ struct Importer {
             }
         }
         if (n.mesh) {
+            const auto first = out.mesh.triangles.size();
             for (std::size_t i = 0; i < n.mesh->primitives_count; ++i) {
                 primitive(n.mesh->primitives[i], world, n.skin);
+            }
+            const auto count = out.mesh.triangles.size() - first;
+            if (count) {
+                const char* name = n.name && *n.name ? n.name : n.mesh->name;
+                const Vec3 origin = axes.position({world.m[12], world.m[13], world.m[14]});
+                out.mesh.nodes.push_back(
+                    {name && *name ? name : "mesh" + std::to_string(out.mesh.nodes.size()), origin,
+                     static_cast<std::uint32_t>(first), static_cast<std::uint32_t>(count)});
             }
         } else if (n.name && *n.name && !n.camera && !n.light && !n.skin && !joints.count(&n)) {
             out.attachments.push_back({n.name, axes.position({world.m[12], world.m[13], world.m[14]})});
@@ -1389,6 +1399,10 @@ struct Importer {
                 r2 = std::max(r2, dx * dx + dy * dy + dz * dz);
             }
             mesh.sphere_radius = std::sqrt(r2);
+        }
+        if (mesh.nodes.size() > model::kMaxMeshChildren || mesh.nodes.size() * mesh.bones.size() > 65536) {
+            warn("too many mesh nodes or skeleton copies for independent children; keeping one model");
+            mesh.nodes.clear();
         }
         import_animations();
         mesh.metadata.set("source", std::string("glTF"));

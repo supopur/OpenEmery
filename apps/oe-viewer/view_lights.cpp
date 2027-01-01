@@ -69,6 +69,7 @@ void ViewLights::begin(AssetLoader& loader, const render::Camera& camera, float 
     loader_ = &loader;
     frustum_ = render::frustum_from(render::operator*(camera.projection(aspect), camera.view()));
     builder_.begin(library_, &frustum_, time, frame_time, night);
+    builder_.set_flash_speed(flash_speed);
     builder_.set_view(camera.eye(), 0.5f * static_cast<float>(height) / std::tan(camera.lens_fov() / 2));
     builder_.set_beacons(beacons);
     builder_.set_original_vehicle_lights(original_vehicle_lights);
@@ -78,7 +79,8 @@ void ViewLights::begin(AssetLoader& loader, const render::Camera& camera, float 
 }
 
 void ViewLights::add(const Prototype& prototype, const Mat4& world, render::LightSwitches switches,
-                     bool fixed, bool has_switches) {
+                     bool fixed, bool has_switches, std::optional<MeshInstances> meshes) {
+    const render::LightObjectGpu* object = nullptr;
     auto it = sets_.find(&prototype);
     if (it == sets_.end()) {
         it = sets_.emplace(&prototype, bake(prototype)).first;
@@ -95,8 +97,25 @@ void ViewLights::add(const Prototype& prototype, const Mat4& world, render::Ligh
             names_.insert(names_.end(), forced_names.begin(), forced_names.end());
             switches.on_groups = names_;
         }
-        builder_.add(*it->second, world, switches,
-                     fixed && enhanced && lamp_frame_ && lamp_frame_->strength > 0);
+        object = builder_.add(*it->second, world, switches,
+                              fixed && enhanced && lamp_frame_ && lamp_frame_->strength > 0);
+    }
+    if (!meshes || !prototype.light_setup || prototype.light_setup->surfaces.empty())
+        return;
+    const auto found = links_.find(&prototype);
+    if (found == links_.end())
+        return;
+    for (const auto& link : found->second) {
+        float level = 0;
+        if (object) {
+            for (const auto record : link.records) {
+                level = std::max(level, render::linked_light_level(builder_.frame(), *object, record));
+            }
+        }
+        if (!meshes->slots.empty() && link.part >= meshes->slots.size())
+            continue;
+        const auto id = meshes->slots.empty() ? meshes->first + link.part : meshes->slots[link.part];
+        meshes->instances.set_mesh_light(id, level > 0, level * link.intensity);
     }
 }
 
@@ -232,7 +251,6 @@ void ViewLights::set_window_lamps(std::span<const render::LampGpu> ground_lamps,
 }
 
 void ViewLights::end() {
-    builder_.set_flash_speed(flash_speed);
     builder_.end(parts, enhanced, original_headlights);
 }
 
@@ -276,10 +294,26 @@ std::optional<std::uint32_t> ViewLights::bake(const Prototype& prototype) {
     render::LightFixture fixture;
     fixture.scenery = !prototype.movable && !prototype.vehicle && !prototype.native;
     fixture.peak = prototype.light_peak;
-    return library_.add(
+    const auto set = library_.add(
         placed, bounds,
         [this](render::LightTextureKind kind, const std::string& name) { return image(kind, name); },
         prototype.light_setup.get(), fixture);
+    if (prototype.light_setup && !prototype.light_setup->surfaces.empty()) {
+        auto& links = links_[&prototype];
+        for (std::uint32_t i = 0; i < prototype.parts.size(); ++i) {
+            const auto* surface = assets::mesh_light(prototype.parts[i], *prototype.light_setup);
+            if (!surface)
+                continue;
+            auto& link = links.emplace_back(MeshLink{i, surface->intensity, {}});
+            if (set) {
+                for (const auto& [id, record] : library_.set(*set).linked_records) {
+                    if (surface->light == id)
+                        link.records.push_back(record);
+                }
+            }
+        }
+    }
+    return set;
 }
 
 const render::HeroFrame* ViewLights::heroes(render::InstanceSet& instances,

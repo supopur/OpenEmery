@@ -414,6 +414,34 @@ bool LightEdit::remove_property(const std::vector<std::uint32_t>& path, std::siz
 
 // --- Lights ------------------------------------------------------------------------------------
 
+bool LightEdit::set_mesh_light(const std::string& mesh, const std::string& light, float intensity,
+                               std::uint64_t gesture) {
+    if (mesh.empty() || mesh.size() > 1024 || !std::isfinite(intensity) || intensity < 0 || intensity > 20 ||
+        (!light.empty() && light_id_free(light, kNone, kNone)))
+        return false;
+    const auto& links = setup().surfaces;
+    model::GlowSurface link;
+    link.mesh = mesh;
+    link.light = light;
+    link.intensity = intensity;
+    for (std::size_t i = 0; i < links.size(); ++i) {
+        const auto& before = links[i];
+        if (before.mesh != mesh || !before.model.empty())
+            continue;
+        if (light.empty())
+            return push({removed(before, i)}, "Unlink " + mesh);
+        if (before.light == light && before.intensity == intensity)
+            return false;
+        link = before;
+        link.light = light;
+        link.intensity = intensity;
+        return push({changed(before, std::move(link), i)}, "Change glow of " + mesh, gesture);
+    }
+    if (light.empty() || links.size() >= model::kMaxGlowSurfaces)
+        return false;
+    return push({added(std::move(link), links.size())}, "Link " + mesh);
+}
+
 bool LightEdit::set_light(std::size_t i, model::SetupLight light, std::uint64_t gesture) {
     const model::LightSetup& s = setup();
     if (i >= s.lights.size() || !fits(light.id) || !light_id_free(light.id, i, kNone) ||

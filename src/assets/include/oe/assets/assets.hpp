@@ -20,6 +20,7 @@
 #include "oe/model/light_setup.hpp"
 #include "oe/model/map.hpp"
 #include "oe/model/mesh.hpp"
+#include "oe/model/mesh_children.hpp"
 #include "oe/model/property_tree.hpp"
 #include "oe/model/surface_material.hpp"
 #include "oe/model/texture.hpp"
@@ -144,7 +145,11 @@ struct CpuModel {
     std::vector<std::shared_ptr<const CpuMaterial>> surfaces;
     // Glass split off from a mixed surface still uses that surface's texture and editor slot.
     std::vector<std::uint32_t> glass_slots;
+    std::vector<std::shared_ptr<const CpuModel>> nodes; // shared by every prototype using this model
+    std::weak_ptr<const CpuModel> source;
+    std::vector<std::uint32_t> node_slots; // compact material index -> original file slot
     std::uint32_t source_slot(std::uint32_t material) const {
+        if (material < node_slots.size()) return node_slots[material];
         const auto first = render.materials.size() - glass_slots.size();
         return material >= first && material < render.materials.size() ? glass_slots[material - first] : material;
     }
@@ -172,8 +177,17 @@ struct PrototypePart {
     std::string attachment{}; // folded root child name, empty for the main mesh
     std::shared_ptr<const std::vector<render::PartTrack>> tracks{};
     std::uint8_t burn_states = 7; // normal, half burnt, fully burnt
+    model::MeshChild mesh_child{}; // independent of the attachment that holds the model
     bool wheel = false; // attached through the prototype's Wheels list: spins (and steers) when drawn
 };
+
+// Expand the body of a prototype, preserving its authored placement and material slots.
+void append_model_parts(std::vector<PrototypePart>& parts, PrototypePart body, model::MeshChildNames& names);
+
+// Assign the same qualified names to mounted parts and their light links.
+void scope_mesh_children(std::span<PrototypePart> parts, model::MeshChildNames& names,
+                         const std::string& prefix, std::span<model::GlowSurface> links);
+const model::GlowSurface* mesh_light(const PrototypePart& part, const model::LightSetup& setup);
 
 // The swing of a house's door without authored motion (an entry of the "Doors" list with a plain
 // hinge about Z): from closed (phase 0) to its OpenAngle. Its channel is empty.

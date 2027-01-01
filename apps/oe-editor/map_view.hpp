@@ -98,6 +98,7 @@ class MapView {
     // Whether everything asked for is in the scene. Editing waits for it.
     bool loaded() const { return !stream_ || complete_; }
 
+    std::span<const render::InstanceSet::Id> model_slots() const { return model_slots_; }
     viewer::Scene& scene() { return scene_; }
     const std::string& path() const { return path_; }
     // The open map and its history, else null.

@@ -410,8 +410,11 @@ template <class A> void fields(A& a, sim::DoorMotion& d) {
 template <class A> void fields(A& a, sim::JointPose& j) {
     a(j.channel, j.phase);
 }
+template <class A> void fields(A& a, sim::ChildTransform& t) {
+    a(t.id, t.offset, t.rotation);
+}
 template <class A> void fields(A& a, sim::ChildStates& c) {
-    a(c.id, c.on, c.off, c.doors, c.lift, c.joints, c.animation, c.started, c.offset, c.playing);
+    a(c.id, c.on, c.off, c.doors, c.lift, c.joints, c.animation, c.started, c.offset, c.playing, c.transforms);
 }
 template <class A> void fields(A& a, sim::FireEmitter& e) {
     a(e.fire, e.object, e.position, e.size, e.intensity, e.smoke, e.heat_release, e.fire_class, e.category,

@@ -84,6 +84,14 @@ struct MorphAnimation {
     bool operator==(const MorphAnimation&) const = default;
 };
 
+// One occurrence of a mesh in scene order. Vertices already include its node transform.
+struct MeshNode {
+    std::string name;
+    Vec3 origin{};
+    std::uint32_t first = 0, count = 0; // range in Mesh::triangles
+    bool operator==(const MeshNode&) const = default;
+};
+
 struct Mesh {
     std::vector<MeshMaterial> materials;
     std::vector<MeshVertex> vertices;
@@ -105,6 +113,7 @@ struct Mesh {
 
     // Free-form information from the source (exporter name, options).
     PropertyNode metadata;
+    std::vector<MeshNode> nodes{}; // empty for models without separate objects
 
     bool operator==(const Mesh&) const = default;
 };

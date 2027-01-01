@@ -36,7 +36,14 @@
 #include <unordered_set>
 #include <vector>
 
+namespace oe::sim {
+struct ChildTransform;
+}
+
 namespace oe::viewer {
+
+Mat4 mesh_child_pose(const model::MeshChild& node, std::span<const sim::ChildTransform> transforms,
+                     const Mat4& rest);
 
 struct ViewOptions {
     bool allow_empty_model = false;
@@ -252,6 +259,7 @@ Result<void> load_prototype_view(AssetLoader& loader, GpuAssets& gpu, drivers::R
 struct LineupItem {
     std::shared_ptr<const Prototype> prototype;
     Mat4 world;
+    render::InstanceSet::Id first = 0;
 };
 // `folders`: vfs folders, separated by commas.
 Result<std::vector<LineupItem>> load_lineup_view(AssetLoader& loader, GpuAssets& gpu, drivers::Renderer& renderer,
@@ -330,7 +338,8 @@ class MapStream {
     void pose_door(Scene& scene, std::uint32_t id, const std::string& channel, float phase);
     // Change the visibility of the attached meshes in place, including the picking mask.
     void switch_scenery_children(Scene& scene, std::uint32_t id, std::span<const std::int32_t> on,
-                                 std::span<const std::int32_t> off);
+                                 std::span<const std::int32_t> off,
+                                 std::span<const sim::ChildTransform> transforms = {});
     void move_scenery(Scene& scene, std::uint32_t id, const Mat4& world);
     // Bends the bodywork of a placed vehicle; cheap when nothing changed.
     void dent_object(Scene& scene, std::uint32_t id, std::span<const render::Dent> dents);
@@ -363,6 +372,7 @@ class MapStream {
         const Prototype* prototype = nullptr; // kept alive by the loader
         Mat4 world;
         bool mover = false; // a parked vehicle, on a map without simulation
+        render::InstanceSet::Id first = 0;
     };
     // An object stays here when its models are dropped: its light shows from further than itself.
     const std::vector<LitObject>& lit_objects() const { return lit_; }
@@ -439,6 +449,7 @@ class MapStream {
         Aabb local{};
         std::size_t cell = 0;
         Group group = 0;
+        std::vector<Mat4> posed{}; // local matrices when scripts move individual meshes
     };
     struct Stationary {
         Mat4 world;
@@ -446,6 +457,7 @@ class MapStream {
         std::optional<render::InstanceSet::Id> first;
         std::uint32_t parts = 0; // instances from `first` on
         std::optional<std::size_t> scenery, lamp;
+        std::vector<bool> parent_off{};
     };
     std::unordered_map<std::uint32_t, Stationary> stationary_;
     render::PickGrid pick_grid_;

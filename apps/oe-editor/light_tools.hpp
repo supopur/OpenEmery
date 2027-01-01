@@ -22,6 +22,8 @@
 #include "oe/editor/open_document.hpp"
 #include "oe/editor/project.hpp"
 
+#include "imgui.h"
+
 #include <array>
 #include <filesystem>
 #include <functional>
@@ -182,7 +184,7 @@ class LightTools {
     std::optional<Vec3> part_pivot() const;
     void preview_part(const editor::Motion& motion);
     void finish_part(bool keep);
-    void assemble();
+    void assemble(model::LightSetup merged_setup);
     void draw_handles(ImDrawList& draw, Vec2 from, const editor::PickView& view) const;
     void vehicle_outliner(const std::function<void()>& marker_group);
     void vehicle_root();
@@ -328,6 +330,9 @@ class LightTools {
     bool selection_buttons(const char* mark);
     void list_rows(); // the outliner's sections
 
+    void mesh_light_picker(const std::string& mesh);
+    void linked_meshes(const std::string& id);
+    ImGuiTextFilter link_filter_;
     void light_fields(std::size_t i);
     void lamp_fields();
     void beacon_fields(std::size_t i);

@@ -1336,15 +1336,14 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
             if (states.playing) elapsed += std::max(0.0, light_time_ - states.started);
             stream.pose_object(renderer, scene, states.id.value, states.animation, elapsed);
         }
-        // Stationary racks and pallets have no mover to apply SetChildEnabled below.
-        if (!states.on.empty() || !states.off.empty()) {
-            stream.switch_scenery_children(scene, states.id.value, states.on, states.off);
-        }
         for (const auto& door : states.doors) {
             if (!seen)
                 break;
             if (!door.attachment.starts_with("house:")) continue;
             stream.pose_door(scene, states.id.value, door.attachment, door.pose(light_time_));
+        }
+        if (!states.on.empty() || !states.off.empty() || !states.transforms.empty()) {
+            stream.switch_scenery_children(scene, states.id.value, states.on, states.off, states.transforms);
         }
     }
     // Slush follows the weather grids' rectangle; made again when the map (and so the grid) changes.
@@ -1452,7 +1451,8 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         if (o.prototype->light_setup && std::find(selected_.begin(), selected_.end(), id) != selected_.end()) {
             selected_setups_.emplace_back(id, o.prototype->light_setup.get());
         }
-        lights_.add(*o.prototype, world, switches, !o.mover, has_switches);
+        lights_.add(*o.prototype, world, switches, !o.mover, has_switches,
+                    ViewLights::MeshInstances{scene.instances, o.parts.empty() ? 0 : o.parts.front().id});
     };
     if (lamps_dirty_) {
         hidden_lamps_.assign(hidden_objects_.begin(), hidden_objects_.end());
@@ -1678,10 +1678,25 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
                     shown = has(children->on) || (shown && !has(children->off));
                 }
                 shown = shown && part.burn_visible;
-                scene.instances.set_visible(part.id, shown);
             }
             // Taken off: drawn where it was put, shut, and no longer part of the car's pick box.
             const auto part_index = static_cast<std::size_t>(&part - placed[i].parts.data());
+            const auto* prototype = placed[i].prototype;
+            const auto* node = prototype && part_index < prototype->parts.size()
+                                   ? &prototype->parts[part_index].mesh_child
+                                   : nullptr;
+            if (node && node->id) {
+                bool enabled = node->enabled;
+                if (children) {
+                    if (std::ranges::find(children->on, node->id) != children->on.end())
+                        enabled = true;
+                    if (std::ranges::find(children->off, node->id) != children->off.end())
+                        enabled = false;
+                }
+                shown = shown && enabled;
+            }
+            if (part.child >= 0 || (node && node->id))
+                scene.instances.set_visible(part.id, shown);
             const Mat4* off = removals_.world(part_index);
             if (!off) {
                 off = roofs_.world(part_index);
@@ -1764,6 +1779,8 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
                 !(children && !children->joints.empty() && part.tracks)) {
                 local = fire_.pose_monitor(latest, id, world, local, part.model->render, frame_dt);
             }
+            if (node && children && !children->transforms.empty())
+                local = mesh_child_pose(*node, children->transforms, local);
             scene.instances.set_transform(part.id, world * local);
             Aabb* part_bounds = update_box && shown && part.model ? &bounds : nullptr;
             if (part.model && part.model->skinned) {
@@ -1862,7 +1879,8 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         }
     }
     for (const auto& object : stream.lit_objects()) { // unnamed lamps and windows
-        lights_.add(*object.prototype, object.world, {}, !object.mover);
+        lights_.add(*object.prototype, object.world, {}, !object.mover, false,
+                    ViewLights::MeshInstances{scene.instances, object.first});
     }
     lights_.end();
     if (hose_view_.stressed()) {
