@@ -256,7 +256,7 @@ TEST_CASE("water ripples: High leaves the old course in place on turns and after
     CHECK_FALSE(sample(0, {-85, 0, 0}, {1, 0})); // no course before the boat appeared
     const auto* grid = sample(0.24, {11, 0, 0}, {1, 0});
     REQUIRE(grid);
-    CHECK(grid->waves[0].centre.x == 0);
+    CHECK(grid->waves[0].centre.x == doctest::Approx(0)); // rounded on some compilers
     CHECK(grid->waves[0].shape.x == 96);
     REQUIRE(sample(0.48, {96, 11, 0}, {0, 1}));
     const auto latest = grid->waves[0];
@@ -271,7 +271,7 @@ TEST_CASE("water ripples: High leaves the old course in place on turns and after
     ripples.begin(2.8, render::WaterQuality::High);
     REQUIRE(ripples.finish());
     CHECK(grid->waves[0].centre.w == doctest::Approx(2.32));
-    CHECK(grid->waves[1].centre.x == 0);
+    CHECK(grid->waves[1].centre.x == doctest::Approx(0));
     const auto t = grid->transform;
     // The first wave can now travel 350 units across the old heading.
     const auto x = static_cast<unsigned>((48 - t.x) * t.z);

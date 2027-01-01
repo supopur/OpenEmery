@@ -281,7 +281,8 @@ TEST_CASE("LAN game: the guest remembers the host fingerprint across launches") 
     {
         auto guest = net::Lan::create(temp.path, game);
         REQUIRE(guest);
-        REQUIRE((*guest)->join(address));
+        auto joined = (*guest)->join(address);
+        REQUIRE_MESSAGE(joined.ok(), joined.error().message);
     }
     // Simulate a different previous host on that endpoint without relying on port reuse.
     for (const auto& file : std::filesystem::directory_iterator(temp.path)) {

@@ -210,7 +210,7 @@ rasterization, supports, deck rejection and any render-time offsets.
 
 - [Water actions](../tests/sim/test_water_air.cpp) cover direct Move then Dive, a swimmer
   approach starting in water, transport capacity, drift and a nearby wreck. The
-  [script bridge](../tests/script/test_water_air_bridge.cpp) checks callbacks and stored
+  script bridge (`tests/script/test_water_air_bridge.cpp`, removed) checks callbacks and stored
   floatage. [SetFloatage](../src/script/src/api/water_air.cpp) stores a number with no
   corresponding vertical-motion consumer found. Base Missions 8 and 13 issue it. Assigned
   currents in [movement orders](../src/sim/src/simulation_movement_orders.cpp) move unowned
@@ -218,9 +218,9 @@ rasterization, supports, deck rejection and any render-time offsets.
 - [Freeplay tests](../tests/sim/test_freeplay.cpp) check cancellation, life loss, death and
   hospital credit using a synthetic river and direct Lift. [Map tests](../tests/sim/test_sim_game_data.cpp)
   check approaches on five base paths. Neither exercise demonstrates both FUBMP jump heights.
-- [Missions 8 and 12](../tests/script/test_mission_rescues_game_data.cpp),
-  [13 and 14](../tests/script/test_mission_disasters_game_data.cpp) and
-  [20](../tests/script/test_mission20_game_data.cpp) use real client orders but stage divers
+- Missions 8 and 12 (`tests/script/test_mission_rescues_game_data.cpp`, removed),
+  13 and 14 (`tests/script/test_mission_disasters_game_data.cpp`, removed) and
+  20 (`tests/script/test_mission20_game_data.cpp`, removed) use real client orders but stage divers
   and relocate carriers. See [campaign water](campaign-water.md) and
   [wreck recovery checks](mission-rescue-checks.md). These test objectives and local
   interactions without establishing a complete return swim.

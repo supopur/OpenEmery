@@ -437,6 +437,8 @@ void write_entity(ByteWriter& out, const model::MapEntity& e) {
         write_vec(out, e.waiting->centre);
         out.f32(e.waiting->radius);
         out.u8(e.waiting->type);
+        out.f32(e.waiting->click_radius);
+        out.u8(e.waiting->active ? 1 : 0);
     }
     write_node(out, e.extra);
 }
@@ -539,11 +541,15 @@ bool read_entity(ByteReader& in, model::MapEntity& e) {
         model::MapWaitingPoint w;
         const auto radius = read_vec(in, w.direction) && read_vec(in, w.centre) ? in.f32() : std::nullopt;
         const auto type = radius ? in.u8() : std::nullopt;
-        if (!type) {
+        const auto click_radius = type ? in.f32() : std::nullopt;
+        const auto waiting_active = click_radius ? in.u8() : std::nullopt;
+        if (!waiting_active) {
             return false;
         }
         w.radius = *radius;
         w.type = *type;
+        w.click_radius = *click_radius;
+        w.active = *waiting_active != 0;
         e.waiting = w;
     }
     return read_node(in, e.extra, 0);

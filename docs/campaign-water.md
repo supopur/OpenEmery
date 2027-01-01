@@ -133,7 +133,7 @@ height when the map provides no liquid. The Mission 12 scenario stages
 divers by the casualties, issues Lift via the client and moves them to
 the rig for UnloadPerson.
 
-The FUBMP test in [freeplay startup](../tests/script/test_freeplay_start_game_data.cpp)
+The FUBMP test in freeplay startup (`tests/script/test_freeplay_start_game_data.cpp`, removed)
 loads the mod's map, terrain, collision, prototypes and scripts. It stages a
 BFT on the bank by Dive04 and issues the mod's commands. It checks the
 queued script, search location and elevation, both animations, time hidden,
@@ -142,5 +142,5 @@ unloading in water and return ashore. It stages a wreck and occupant with
 the mod's flags. It does not test the dispatcher's choice of incident or
 the firefighter's outfit change. [Water action tests](../tests/sim/test_water_air.cpp)
 also exercise an unreachable bank, interrupted submersion, marker cleanup
-and repeated role assignment. [Script tests](../tests/script/test_equipment_bridge.cpp)
+and repeated role assignment. Script tests (`tests/script/test_equipment_bridge.cpp`, removed)
 check hiding and delayed reveal independently.

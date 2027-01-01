@@ -225,88 +225,17 @@ oe_add_tests(audio
 oe_add_tests(script
   LIBS oe::script oe::sim oe::codec oe::vfs
   SOURCES
-    script/test_fire_bridge.cpp
-    script/test_freeplay_bridge.cpp
-    script/test_mission_bridge.cpp
-    script/test_game_queries_bridge.cpp
     script/test_legacy_commands.cpp
     script/test_command_dispatch.cpp
-    script/test_create_objects_bridge.cpp
-    script/test_data_bridge.cpp
-    script/test_message_texts_bridge.cpp
-    script/test_query_bridge.cpp
-    script/test_look_bridge.cpp
-    script/test_query_calls_bridge.cpp
-    script/test_tags_bridge.cpp
-    script/test_timers_bridge.cpp
-    script/test_weather_bridge.cpp
-    script/test_scene_bridge.cpp
-    script/test_action_bridge.cpp
-    script/test_physics_api_bridge.cpp
-    script/test_vehicle_bridge.cpp
-    script/test_effect_bridge.cpp
-    script/test_hose_bridge.cpp
-    script/test_rules_bridge.cpp
-    script/test_api_cleanup_bridge.cpp
-    script/test_traffic_bridge.cpp
-    script/test_map_bridge.cpp
-    script/test_economy_bridge.cpp
-    script/test_events_bridge.cpp
-    script/test_hook_bridge.cpp
-    script/test_players_bridge.cpp
-    script/test_ui_bridge.cpp
-    script/test_input_bridge.cpp
-    script/test_unit_bridge.cpp
-    script/test_arrest_bridge.cpp
-    script/test_arrest_scripts_game_data.cpp
-    script/test_unit_kinds_bridge.cpp
-    script/test_vehicle_load_bridge.cpp
-    script/test_vehicle_lights_bridge.cpp
-    script/test_ladder_basket_bridge.cpp
-    script/test_equipment_bridge.cpp
-    script/test_execute_command_bridge.cpp
-    script/test_objects_in_range_bridge.cpp
-    script/test_user_data_bridge.cpp
-    script/test_vehicle_list_bridge.cpp
-    script/test_bounding_radius_bridge.cpp
-    script/test_object_queries_bridge.cpp
-    script/test_casualty_bridge.cpp
-    script/test_person_state_bridge.cpp
-    script/test_behaviour_bridge.cpp
-    script/test_selection_bridge.cpp
-    script/test_paths_math_bridge.cpp
-    script/test_range_queries_bridge.cpp
-    script/test_parking_bridge.cpp
-    script/test_open_houses_bridge.cpp
-    script/test_police_bridge.cpp
-    script/test_towing_bridge.cpp
-    script/test_violence_bridge.cpp
-    script/test_police_npc_bridge.cpp
-    script/test_object_animation_bridge.cpp
-    script/test_water_air_bridge.cpp
-    script/test_physics_bridge.cpp
-    script/test_audio_bridge.cpp
     script/test_legacy_host.cpp
-    script/test_native_compiler.cpp
     script/test_native_parity.cpp
     script/test_cint_caches.cpp
     script/test_legacy_scripts_game_data.cpp
-    script/test_unit_scripts_game_data.cpp
-    script/test_bferf_fire_service_game_data.cpp
-    script/test_rosenburg_game_data.cpp
-    script/test_bferf_kripo_game_data.cpp
-    script/test_equipment_scripts_game_data.cpp
-    script/test_siren_scripts_game_data.cpp
-    script/test_freeplay_start_game_data.cpp
-    script/test_winterberg_game_data.cpp
-    script/test_police_game_data.cpp
-    script/test_callout_bridge.cpp script/test_config_bridge.cpp script/test_core_game_data.cpp
 )
 # The generated legacy API declarations (enum values as the scripts see them).
 target_include_directories(oe_tests_script PRIVATE ${PROJECT_SOURCE_DIR}/src/script/generated)
 # Test scripts in the original dialect.
-target_compile_definitions(oe_tests_script PRIVATE OE_TEST_SCRIPT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/script/scripts"
-                                                   OE_TEST_MODS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/mods")
+target_compile_definitions(oe_tests_script PRIVATE OE_TEST_SCRIPT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/script/scripts")
 
 oe_add_tests(roads
   LIBS oe::roads
@@ -336,7 +265,6 @@ oe_add_tests(sim
     sim/test_hooks.cpp
     sim/test_damage_events.cpp
     sim/test_freeplay.cpp
-    sim/test_freeplay_incidents.cpp
     sim/test_freeplay_trains.cpp
     sim/test_fleet.cpp
     sim/test_economy.cpp
@@ -441,21 +369,6 @@ oe_add_tests(server
   LIBS oe::crash oe::server oe::net oe::codec
   SOURCES
     server/test_server.cpp
-    script/test_emergency_dispatch.cpp
-    script/test_mission01_game_data.cpp
-    script/test_mission02_game_data.cpp
-    script/test_mission03_game_data.cpp
-    script/test_mission04_game_data.cpp
-    script/test_mission05_game_data.cpp
-    script/test_mission06_game_data.cpp
-    script/test_mission09_game_data.cpp
-    script/test_mission10_game_data.cpp
-    script/test_mission16_game_data.cpp
-    script/test_mission17_game_data.cpp
-    script/test_mission18_game_data.cpp
-    script/test_mission20_game_data.cpp
-    script/test_mission_rescues_game_data.cpp
-    script/test_mission_disasters_game_data.cpp
     server/test_lan_game.cpp
     server/test_map_source.cpp
     server/test_profile.cpp

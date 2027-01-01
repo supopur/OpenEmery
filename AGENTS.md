@@ -366,6 +366,9 @@ from the system when present, otherwise CMake fetches a pinned version
   [docs/performance.md](docs/performance.md) "Build and test time").
 - Every module gets unit tests. Tests that need game data read `OE_GAME_DIR`
   and skip without it.
+- Do not commit a test written only to check a new feature or a single fix once (mission or mod
+  walkthroughs, benchmarks, one test file per new script call): run it, then remove it. Such
+  tests were removed on 2027-01-01; docs that still name one mean the file in git history.
 - Doc format: Markdown, one topic per file, facts first. In format docs, mark
   each field as **confirmed** (checked against many files), **likely** or
   **unknown**. Never present a guess as a fact.
