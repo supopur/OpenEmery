@@ -171,3 +171,9 @@ the mesh material. There is no height map in glTF.
 `roughness` below 1 (glTF's defaults are 1, so a file said both; Blender's untouched defaults, 0 and 0.5, do not count, so older models keep their look); or a
 type other than standard, a coat, emission or an `ior` other than 1.5. Everything else keeps the plain path,
 including models converted by us, which say `metallicFactor = 0` alone.
+
+On the plain path, an unskinned mesh with `alphaMode = BLEND` and **AlphaReflection** off
+uses the base texture's alpha in the glass pass. This works with Blender's default
+metallic and roughness values. Transparent pixels reveal the surface underneath.
+If several message panels occupy the same space, all their visible pixels blend
+together. Export only the desired message for a static sign.

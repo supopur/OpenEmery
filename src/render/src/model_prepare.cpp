@@ -250,9 +250,17 @@ std::vector<std::uint32_t> apply_material_rules(const model::Mesh& source, Rende
                                    [](const Vertex& v) { return (v.color >> 24) != 255; });
     for (std::size_t i = 0; i < source.materials.size() && i < mesh.materials.size(); ++i) {
         const auto& src = source.materials[i];
+        // Plain glTF materials still carry the author's alpha mode. Use the same depth and
+        // blending as a PBR surface, even when the only map is the base colour.
+        const auto alpha = src.extra.get_string("alpha_mode");
+        if (alpha == "BLEND" && !reflective && source.skin.empty()) {
+            mesh.materials[i].alpha = AlphaMode::Blend;
+            mesh.materials[i].shading = Shading::Glass;
+            continue;
+        }
         // SRF field 7 = 2 marks alpha-tested surfaces (docs/formats/v3o.md); a glTF material says MASK.
         const auto mode = src.extra.get_int("srf7");
-        const bool tested = mode == 2 || src.extra.get_string("alpha_mode").value_or("") == "MASK";
+        const bool tested = mode == 2 || alpha == "MASK";
         // Mods also attach invisible helpers with an opaque surface and a blank texture.
         const bool blank = !reflective && mode == 0 && textures.usable(i) && textures.invisible(i);
         // Most of the data's alpha-tested surfaces have solid textures. Testing them would cost the

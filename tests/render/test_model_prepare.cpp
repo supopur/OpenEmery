@@ -142,11 +142,12 @@ TEST_CASE("model prepare: mixed surfaces preserve material slots, triangle order
         const model::Texture* pixels(std::size_t) const override { return &image; }
     } atlas;
     model::Mesh source;
-    source.materials.resize(3);
+    source.materials.resize(4);
     source.materials[0].extra.set("srf7", 0);
     source.materials[1].extra.set("infer_opacity", 1);
     source.materials[2].extra.set("alpha_mode", std::string("OPAQUE"));
-    source.vertices.resize(26);
+    source.materials[3].extra.set("alpha_mode", std::string("BLEND"));
+    source.vertices.resize(27);
     source.triangles.push_back({{0, 0, 0}, 0});
     std::vector<std::uint32_t> solid{0, 0, 0}, glass;
     for (std::uint32_t i = 1; i <= 24; ++i) {
@@ -157,20 +158,24 @@ TEST_CASE("model prepare: mixed surfaces preserve material slots, triangle order
         expected.insert(expected.end(), 3, i);
     }
     source.triangles.push_back({{25, 25, 25}, 2});
+    source.triangles.push_back({{26, 26, 26}, 3});
     auto mesh = render::build_render_mesh(source);
     auto reflective = mesh;
     const auto slots = render::apply_material_rules(source, mesh, false, atlas);
     CHECK(slots == std::vector<std::uint32_t>{1});
-    REQUIRE(mesh.materials.size() == 4);
+    REQUIRE(mesh.materials.size() == 5);
     CHECK(mesh.materials[0].alpha == render::AlphaMode::Test);
     CHECK(mesh.materials[1].alpha == render::AlphaMode::Opaque);
     CHECK(mesh.materials[2].alpha == render::AlphaMode::Opaque);
     CHECK(mesh.materials[3].shading == render::Shading::Glass);
     CHECK(mesh.materials[3].alpha == render::AlphaMode::Blend);
-    const std::vector<render::Submesh> parts{{0, 3, 0}, {3, 48, 1}, {51, 24, 3}, {75, 3, 2}};
+    CHECK(mesh.materials[4].shading == render::Shading::Glass);
+    CHECK(mesh.materials[4].alpha == render::AlphaMode::Blend);
+    const std::vector<render::Submesh> parts{{0, 3, 0}, {3, 48, 1}, {51, 24, 4}, {75, 3, 2}, {78, 3, 3}};
     CHECK(same(mesh.submeshes, parts));
     solid.insert(solid.end(), glass.begin(), glass.end());
     solid.insert(solid.end(), 3, 25);
+    solid.insert(solid.end(), 3, 26);
     CHECK(mesh.indices == solid);
     CHECK(render::apply_material_rules(source, reflective, true, atlas).empty());
     for (const auto& m : reflective.materials) {
