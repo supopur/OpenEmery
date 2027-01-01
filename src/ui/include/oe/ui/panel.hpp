@@ -123,6 +123,8 @@ class Panel {
 
     // Convenience setters that ignore -1.
     void set_visible(int i, bool v);
+    // Keep a full last page, even after the list shrinks. A zero delta only reclamps.
+    void scroll_list(int list, int delta, bool pages = false);
     void set_text(int i, std::string text);
     // How element i draws its text at `scale` pixels per layout unit; false without a font.
     bool text_style(int i, float scale, render::UiTextStyle& out) const;

@@ -3400,7 +3400,7 @@ and Ctrl or Cmd + drag adds to it. Middle drag orbits. See
 [selection and orders](legacy/behaviour.md#selection-and-orders-engine).
 Right click sends the selection there (several units use `MoveGroup`). The debug HUD (F12) shows the
 road network (yellow centre lines, cyan street edges at the street width, `street_half_width()`, blue
-waterways) and the route of the first selected unit, ignites the burnable object
+waterways) and the route of the first selected unit (Route overlay, off by default), ignites the burnable object
 or map fire under the cursor, and toggles the 3D fire debug overlay (heat
 release pillars, ignition dose progress rings, burn status; off by default). `--traffic` leaves named objects under map and script control and lets the spawn points
 make traffic (see "Traffic"); spawned objects are placed when their prototype has

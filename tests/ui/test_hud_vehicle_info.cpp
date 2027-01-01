@@ -50,7 +50,9 @@ class TestResources final : public ui::UiResources {
 const char* kBrowser = R"(<?xml version="1.0"?>
 <dialog version="1" id="Dialog_VehicleBrowser" x="0" y="0" width="165" height="600">
   <button id="btnClose" x="152" y="229" width="13" height="93"/>
-  <em3vehiclelist id="listVehicles" x="0" y="0" width="165" height="600" contentTopEdge="14" elementHeight="61" numDisplayElements="9">
+  <em3vehiclelist id="listVehicles" x="0" y="0" width="165" height="600" contentTopEdge="14" elementHeight="61" numDisplayElements="4">
+    <prev id="btnUp" x="14" y="563" width="31" height="19"/>
+    <next id="btnDown" x="95" y="563" width="31" height="19"/>
     <element id="vehicle">
       <button id="btnSelect" x="10" y="0" width="140" height="58"/>
     </element>
@@ -155,6 +157,38 @@ int quads(const render::UiDrawList& list, std::uint32_t texture) {
 }
 
 } // namespace
+
+TEST_CASE("hud vehicle list: wheel steps, page buttons and picked rows share the dialog layout") {
+    TestResources res;
+    model::UnitCatalog units;
+    for (int i = 0; i < 10; ++i) {
+        auto& unit = units.units.emplace_back();
+        unit.id = "unit" + std::to_string(i);
+        unit.prototype = unit.id;
+    }
+    ui::HudDialogs dialogs;
+    dialogs.vehicle_browser = read(kBrowser);
+    ui::Hud hud(std::move(dialogs), res, &units);
+    ui::HudData data;
+    hud.open_service(model::Service::Fire);
+    frame(hud, data);
+    const auto list = hud.element_rect(Part::VehicleBrowser, "listVehicles");
+    ui::HudInput in;
+    in.mouse_x = list.x0 + 80;
+    in.mouse_y = list.y0 + 44;
+    in.wheel = -1;
+    frame(hud, data, in);
+    CHECK(click_row(hud, data, 0).call_unit == "unit1");
+    click(hud, data, hud.element_rect(Part::VehicleBrowser, "btnDown"));
+    CHECK(click_row(hud, data, 0).call_unit == "unit5");
+    click(hud, data, hud.element_rect(Part::VehicleBrowser, "btnDown"));
+    CHECK(click_row(hud, data, 3).call_unit == "unit9");
+    click(hud, data, hud.element_rect(Part::VehicleBrowser, "btnUp"));
+    CHECK(click_row(hud, data, 0).call_unit == "unit2");
+    in.wheel = 1;
+    frame(hud, data, in);
+    CHECK(click_row(hud, data, 0).call_unit == "unit1");
+}
 
 TEST_CASE("hud purchase panel: a unit of the list opens it, and its send buttons buy") {
     TestResources res;

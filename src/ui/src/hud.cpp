@@ -1101,12 +1101,8 @@ void Hud::clicked(Part p, const Panel::Hit& hit, bool right, HudEvents& out, con
         if (list < 0) {
             return;
         }
-        auto& n = s.panel.node(list);
-        const int rows = 9;
-        if (eq(id, "btnUp")) {
-            n.first_item = std::max(0, n.first_item - 1);
-        } else if (eq(id, "btnDown")) {
-            n.first_item = std::clamp(n.first_item + 1, 0, std::max(0, static_cast<int>(n.items.size()) - rows));
+        if (eq(id, "btnUp") || eq(id, "btnDown")) {
+            s.panel.scroll_list(list, eq(id, "btnUp") ? -1 : 1, true);
         } else if (hit.node == list && hit.item >= 0) {
             // A unit of the list opens its purchase panel (without one, it is bought at once).
             const auto units = listed_units();
@@ -1159,6 +1155,11 @@ HudEvents Hud::update(const HudInput& input, const HudData& data, float width, f
         }
         if (const Panel::Hit h = s.panel.pick(input.mouse_x, input.mouse_y, s.at)) {
             hover = h;
+            if (p == Part::VehicleBrowser && input.wheel != 0 && held_part_ == Part::Count &&
+                !input.left_down && !input.right_down) {
+                s.panel.scroll_list(s.panel.find("listVehicles"), input.wheel > 0 ? -1 : 1);
+                hover = s.panel.pick(input.mouse_x, input.mouse_y, s.at);
+            }
             hover_part = p;
             break;
         }

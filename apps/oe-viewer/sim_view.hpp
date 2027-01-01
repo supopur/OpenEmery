@@ -646,7 +646,7 @@ class SimView {
     std::vector<CameraLabel> camera_labels_;
     bool show_players_ = true;
     bool overlay_ = false;
-    bool route_overlay_ = true;
+    bool route_overlay_ = false;
     std::optional<render::InstanceSet::Id> roads_instance_, route_instance_;
     std::uint32_t route_mesh_ = 0;
     std::vector<render::Vertex> route_vertices_;

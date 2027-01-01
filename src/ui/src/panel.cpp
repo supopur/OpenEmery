@@ -560,6 +560,15 @@ int Panel::list_rows(int list) const {
     return std::max(0, int_attribute(*node(list).element, "numDisplayElements", 1));
 }
 
+void Panel::scroll_list(int list, int delta, bool pages) {
+    if (list < 0) return;
+    auto& n = node(list);
+    const int rows = std::max(1, list_rows(list));
+    const int last = std::max(0, static_cast<int>(n.items.size()) - rows);
+    const int step = pages ? std::min(rows, last) : 1;
+    n.first_item = std::clamp(n.first_item + delta * step, 0, last);
+}
+
 void Panel::draw_list(render::UiDrawList& list, int i, const UiPlacement& at, const UiRect& clip,
                       double time) const {
     const Node& n = node(i);

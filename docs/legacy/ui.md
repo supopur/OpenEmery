@@ -179,7 +179,9 @@ Base game (`090612`, `090718`, `090747`):
 
 - **Vehicle list**: one row per unit of the service (`Units/…`, ordered by the folders' number
   prefix, `010RW`, `020GTF`…): picture, price at the top right, and at the bottom right the
-  **number the player owns**.
+  **number the player owns**. In the legacy HUD the wheel moves one unit at a time.
+  The arrows move a page (`numDisplayElements`, nine in the base game). The last
+  page stays full when there are enough units.
 - **Unit panel** (`VehicleInfo.xml`): title, picture; *Deployment costs*; *Deployed n/m*
   (**n on the map, m owned**, play observation); a **buy (+)** and a **sell (−)** button; *Places*
   (the seats, filled with personnel icons); *Equipment*; *Available Personnel* (the person

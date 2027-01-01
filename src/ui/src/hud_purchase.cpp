@@ -234,7 +234,8 @@ void Hud::fill_vehicle_list() {
         n.items.push_back(std::move(item));
     }
     // A refill (a purchase changed a count) keeps the list where it was scrolled to.
-    n.first_item = std::clamp(first, 0, std::max(0, static_cast<int>(n.items.size()) - 1));
+    n.first_item = first;
+    p.scroll_list(list, 0);
 }
 
 // --- The purchase panel ----------------------------------------------------------
