@@ -152,6 +152,16 @@ Result<model::PropertyDocument> read_legacy_xml(ByteView data) {
             }
         }
     }
+    // Wegberg 8's equipment table ends in <\strings>. Repair only the failing
+    // final tag, then let the parser check that it closes the right element.
+    if (res.status == pugi::status_unrecognized_tag && res.offset > 0) {
+        const auto at = static_cast<std::size_t>(res.offset);
+        if (at < utf8.size() && utf8[at - 1] == '<' && utf8[at] == '\\' &&
+            utf8.find('>', at) == utf8.find_last_not_of(" \t\r\n")) {
+            utf8[at] = '/';
+            res = doc.load_buffer(utf8.data(), utf8.size(), options, pugi::encoding_utf8);
+        }
+    }
     if (!res) {
         return make_error(std::string("XML error at byte ") + std::to_string(res.offset) + ": " +
                           res.description());

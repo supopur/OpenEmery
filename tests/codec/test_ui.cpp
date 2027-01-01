@@ -114,7 +114,8 @@ TEST_CASE("ui xml: text tables from the manifest, later tables win") {
          R"(<meta><file name="lang:gui.xml"/><file name="mod:Strings/extra.xml"/><file name="lang:gui.xml"/>
             <file name="lang:missing.xml"/></meta>)"},
         {"mod:Lang/us/gui.xml", R"(<strings><string name="ID_A">Alpha</string><string name="ID_B">Beta</string></strings>)"},
-        {"mod:Strings/extra.xml", R"(<strings><string name="ID_B">Bravo</string></strings>)"},
+        // A backslash in the last closing tag must not discard the table.
+        {"mod:Strings/extra.xml", R"(<strings><string name="ID_B">Bravo</string><\strings>)" "\r\n"},
     });
     std::vector<std::string> warnings;
     const auto t = load_string_tables(read, "us", &warnings);
@@ -122,6 +123,11 @@ TEST_CASE("ui xml: text tables from the manifest, later tables win") {
     CHECK(t.text("ID_B") == "Bravo");
     CHECK(t.text("literal") == "literal");
     REQUIRE(warnings.size() == 1); // missing.xml
+
+    model::StringTable invalid;
+    CHECK_FALSE(read_string_table(bytes_of(R"(<strings><string name="id">text</string><\other>)"), invalid));
+    CHECK_FALSE(read_string_table(bytes_of(R"(<strings><string name="id">text<\string></strings>)"), invalid));
+    CHECK(invalid.entries.empty());
 }
 
 TEST_CASE("ui xml: the unit catalogue from the Units folders and portraits") {
