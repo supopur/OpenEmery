@@ -1699,12 +1699,12 @@ float linked_light_level(const LightFrame& frame, const LightObjectGpu& o, std::
         };
         const bool on = lit(0) || (rate * frame.frame_time > 1 && lit(1));
         if (!r.smooth)
-            return on ? 1 : 0;
+            return on ? 1.0f : 0.0f;
         unsigned back = 1;
         while (back < steps && lit(back) == on)
             ++back;
         if (back == steps)
-            return on ? 1 : 0;
+            return on ? 1.0f : 0.0f;
         const float since = (at - static_cast<float>(step) + static_cast<float>(back - 1)) / rate;
         const auto duration = static_cast<float>(on ? r.smooth & 65535u : r.smooth >> 16) * (2.0f / 65535);
         const float fade = std::min(since / std::max(duration, 0.001f), 1.0f);
