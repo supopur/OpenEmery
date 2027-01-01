@@ -4485,6 +4485,15 @@ See [open houses](legacy/open-houses.md) for entry, visibility and regression co
   dispatchers this way (**likely** what the original does). Scripts still find and select it.
   `GetPosition` reports `(-65500, 65500, -65500)` while unplaced. The simulation
   excludes unplaced actors from spatial queries and movement avoidance.
+- `UpdatePlacement` leaves a newly created person unplaced until the script supplies
+  a position. On the first `SetPosition`, custom placement (the default for a new
+  person) also accepts a point 200 or more units above walkable dry ground and
+  brings the person down to the local ground or bridge deck. This extra reach
+  excludes people in buildings or vehicles. `SetPlacementNone` preserves the
+  supplied height. **Likely** behaviour inferred from AUBMP's electrical cabinet
+  call 512. Its script calls `UpdatePlacement` before injuring the technician,
+  then adds 500 to the Z returned by `FindFreePosition`, with no further update.
+  The technician and 179 other AUBMP person prototypes use placement mode 6.
 - Script closest-object searches measure to a building's footprint (0 inside it), not to its
   origin (**likely**: Montana searches 20 units for an open house around a point deep inside one).
 - An open house is drawn without its ceiling while an active squad member is inside or after

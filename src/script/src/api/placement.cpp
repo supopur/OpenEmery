@@ -137,6 +137,11 @@ void GameObject::UpdatePlacement() {
     if (!s) {
         return;
     }
+    // Before SetPosition a new person still has a placeholder at the map origin.
+    const bool is_person = s->world().kind(slot) == sim::ObjectKind::Person;
+    if (is_person && (s->world().flags(slot) & sim::kUnplaced)) {
+        return;
+    }
     if (const auto found = bridge::placement().find(id.value); found != bridge::placement().end()) {
         if (found->second != PLACEMENT_NONE) {
             bridge::set_position(id, s->world().position(slot));
@@ -146,7 +151,6 @@ void GameObject::UpdatePlacement() {
     oe::Vec3 at = s->world().position(slot);
     const float floor = s->ground_height(at.x, at.y);
     const float diff = std::fabs(at.z - floor);
-    const bool is_person = s->world().kind(slot) == sim::ObjectKind::Person;
     if (std::isfinite(floor) && diff > 1.0f && (is_person || diff < 200.0f)) {
         at.z = floor;
         bridge::execute(sim::cmd::SetPosition{id, at});
@@ -218,30 +222,45 @@ void GameObject::SetPlacementNone() { SetPlacement(PLACEMENT_NONE); }
 
 namespace bridge {
 
+// AUBMP starts a person well above a free spot. Only extend the search on first
+// placement over walkable ground. Later moves can deliberately put someone on a roof.
+static bool can_drop_person(const sim::Simulation& s, sim::ObjectId id, Vec3 ground) {
+    const auto* mover = s.world().mover(id);
+    return mover && !mover->house && !mover->vehicle && !mover->staged_in_building &&
+           (s.grid().empty() || s.grid().passable(mover->params.mover_class, ground.x, ground.y)) &&
+           !s.water_at(ground);
+}
+
 void set_position(sim::ObjectId id, oe::Vec3 position) {
     sim::Simulation* s = simulation();
-    const auto found = placement().find(id.value);
-    const int mode = found == placement().end() ? PLACEMENT_NONE : found->second;
+    const auto slot = s ? s->world().slot(id) : sim::World::kNoSlot;
+    if (slot == sim::World::kNoSlot) {
+        return;
+    }
+    const bool person = s->world().kind(slot) == sim::ObjectKind::Person;
+    const bool new_person = person && (s->world().flags(slot) & sim::kUnplaced);
+    int mode = new_person ? PLACEMENT_CUSTOM_PLACEMENT : PLACEMENT_NONE;
+    if (const auto found = placement().find(id.value); found != placement().end()) {
+        mode = found->second;
+    }
     const bool to_floor = (mode >= PLACEMENT_AXISALIGNED && mode <= PLACEMENT_ALIGNED_SAMPLED) ||
                           mode == PLACEMENT_CUSTOM_PLACEMENT;
     bool placed = false;
-    if (s && to_floor) {
-        // Only what is near the floor: a roof or a bridge must not drop its things below it.
+    if (to_floor && std::isfinite(position.z)) {
         const float floor = s->ground_height(position.x, position.y);
-        if (std::fabs(position.z - floor) < 200.0f) {
+        const bool near = std::fabs(position.z - floor) < 200.0f;
+        const bool drop = new_person && mode == PLACEMENT_CUSTOM_PLACEMENT && position.z >= floor + 200.0f &&
+                          can_drop_person(*s, id, {position.x, position.y, floor});
+        if (std::isfinite(floor) && (near || drop)) {
             position.z = floor;
             placed = true;
         }
     }
     execute(sim::cmd::SetPosition{id, position});
-    if (!placed || mode == PLACEMENT_AXISALIGNED) {
+    if (!placed || mode == PLACEMENT_AXISALIGNED || new_person) {
         return;
     }
     // Tilted with the slope, keeping the way it faces.
-    const std::uint32_t slot = s->world().slot(id);
-    if (slot == sim::World::kNoSlot) {
-        return;
-    }
     constexpr float kStep = 50.0f;
     const float dx = (s->ground_height(position.x + kStep, position.y) -
                       s->ground_height(position.x - kStep, position.y)) / (2 * kStep);
