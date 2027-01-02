@@ -418,13 +418,10 @@ Vec3 Simulation::approach_point(ObjectId object, Vec3 from, float gap) const {
     }
     const Vec3 centre = world_.position(s);
     const Mover* mv = world_.mover(object);
-    Vec3 p;
-    if (mv && mv->vehicle_like()) {
-        // The nearest point of the vehicle's box, pushed out by `gap`.
-        const float h = mv->heading, c = std::cos(h), sn = std::sin(h);
-        const Vec3 rel = from - centre;
+    const auto box_approach = [&](float cx, float cy, float h, float hl, float hw) {
+        const float c = std::cos(h), sn = std::sin(h);
+        const Vec3 rel = from - Vec3{cx, cy, centre.z};
         const float lx = rel.x * c + rel.y * sn, ly = -rel.x * sn + rel.y * c;
-        const float hl = mv->params.length * 0.5f, hw = mv->params.width * 0.5f;
         float px = std::clamp(lx, -hl, hl), py = std::clamp(ly, -hw, hw);
         const bool inside = std::abs(lx) <= hl && std::abs(ly) <= hw;
         if (inside) { // out across the nearest side
@@ -445,7 +442,24 @@ Vec3 Simulation::approach_point(ObjectId object, Vec3 from, float gap) const {
         }
         px += ox * gap;
         py += oy * gap;
-        p = centre + Vec3{px * c - py * sn, px * sn + py * c, 0};
+        return Vec3{cx, cy, centre.z} + Vec3{px * c - py * sn, px * sn + py * c, 0};
+    };
+    Vec3 p;
+    if (mv && mv->vehicle_like()) {
+        // The nearest point of the vehicle's box, pushed out by `gap`.
+        p = box_approach(centre.x, centre.y, mv->heading, mv->params.length * 0.5f, mv->params.width * 0.5f);
+    } else if (const ObjectKind kind = world_.kind(s);
+               kind == ObjectKind::House || kind == ObjectKind::OpenHouse) {
+        const auto it = std::ranges::find(building_footprints_, object, &Footprint::id);
+        if (it != building_footprints_.end()) {
+            p = box_approach(it->x, it->y, it->heading, it->half_length, it->half_width);
+        } else {
+            Vec3 dir = from - centre;
+            dir.z = 0;
+            const float len = length_xy(dir);
+            dir = len > 1 ? dir * (1 / len) : Vec3{1, 0, 0};
+            p = centre + dir * (50.0f + gap);
+        }
     } else {
         const float radius = world_.kind(s) == ObjectKind::Person ? 25.0f : 50.0f;
         Vec3 dir = from - centre;

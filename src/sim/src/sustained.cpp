@@ -160,6 +160,10 @@ void Simulation::sustained_step(Mover& m) {
         fire_shot(m.id, pos, a.other, tp, st);
         return;
     }
+    if (!can_extinguish_at(m, pos, a.other, a.fire)) {
+        end_sustained(m, false);
+        return;
+    }
     if (water_attack(m, a, true)) return;
     // Extinguish, Cool: a hand line (a hose or an extinguisher) aimed while walking.
     Vec3 goal;

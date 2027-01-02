@@ -867,3 +867,52 @@ TEST_CASE("open house: scripted entry takes priority over a gangster's automatic
     CHECK_FALSE(sim.persons().find(guard)->fleeing);
     CHECK(distance_xy(pos(sim, guard), {}) < 30);
 }
+
+TEST_CASE("extinguish: person inside an open house cannot fight an outside fire") {
+    SimSetup setup = unit_setup();
+    model::FirePrototype prop_fire;
+    model::FireChildSpec fc;
+    fc.name = "main";
+    fc.material = "wood";
+    prop_fire.children.push_back(fc);
+    setup.fire.prototypes["prop.e4p"] = prop_fire;
+
+    Simulation sim(setup);
+    const auto home = spawn(sim, ObjectKind::OpenHouse, "house.e4p", "home", {});
+    const auto prop = spawn(sim, ObjectKind::Object, "prop.e4p", "prop", {400, 0, 0});
+    sim.execute(cmd::SetFireValue{prop, {}, FireValue::Temperature, 1000.0f});
+    const auto ff = spawn(sim, ObjectKind::Person, "", "ff", {0, -360, 0});
+    sim.execute(cmd::SetEquipment{ff, model::kEquipFireExtinguisher});
+    sim.execute(cmd::EnterHouse{ff, home, ActionInsert::NewList});
+    REQUIRE(run_until_idle(sim, ff, 10));
+    REQUIRE(sim.world().mover(ff)->house == home);
+
+    sim.execute(cmd::ExtinguishAction{ff, prop, {}, {}, Agent::WaterSpray, ExtinguishMode::Hand});
+    sim.tick();
+    CHECK(sim.world().mover(ff)->actions.empty());
+}
+
+TEST_CASE("extinguish: person in reach starts fighting from current position without moving") {
+    SimSetup setup = unit_setup();
+    model::FirePrototype prop_fire;
+    model::FireChildSpec fc;
+    fc.name = "main";
+    fc.material = "wood";
+    prop_fire.children.push_back(fc);
+    setup.fire.prototypes["prop.e4p"] = prop_fire;
+
+    Simulation sim(setup);
+    const auto prop = spawn(sim, ObjectKind::Object, "prop.e4p", "prop", {0, 0, 0});
+    sim.execute(cmd::SetFireValue{prop, {}, FireValue::Temperature, 1000.0f});
+    const auto ff = spawn(sim, ObjectKind::Person, "", "ff", {380, 0, 0});
+    sim.execute(cmd::SetEquipment{ff, model::kEquipFireExtinguisher});
+
+    sim.execute(cmd::ExtinguishAction{ff, prop, {}, {}, Agent::WaterSpray, ExtinguishMode::Hand});
+    sim.tick();
+    const Mover* m = sim.world().mover(ff);
+    REQUIRE(m);
+    REQUIRE_FALSE(m->actions.empty());
+    CHECK(m->actions.front().type == Action::Type::Extinguish);
+    CHECK(m->route.empty());
+    CHECK(distance_xy(pos(sim, ff), {380, 0, 0}) < 1.0f);
+}

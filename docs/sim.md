@@ -185,9 +185,13 @@ Chain 4 of [legacy/scripts.md](legacy/scripts.md) (`src/sim/src/equipment.cpp`, 
 - **Hose reach.** A connected legacy hose reaches an estimated 1,200 world
   units at the default `hand_range` of 450. This estimate uses the scale of
   a gameplay view in Poland Mod. The exact maximum is unknown. A scripted
-  approach uses 70% of that reach (840 units). Changing `hand_range` scales
-  both the hose and the handheld extinguisher proportionally. Pressure-driven
-  nozzles still calculate their own throw.
+  approach uses 70% of that reach (840 units) when out of reach, and keeps
+  the unit at its current position when already in reach. Changing `hand_range`
+  scales both the hose and the handheld extinguisher proportionally.
+  Pressure-driven nozzles still calculate their own throw. A person inside an
+  open house (`m.house` or inside its footprint) cannot fight fires outside
+  that building, and extinguishing moves never enter an open house to fight
+  an outside fire.
 - **Automatic firefighting.** Idle people with a connected hose or a usable extinguisher
   scan every 0.25 s by default (the same scan interval as combat). They spray the nearest
   visible burning point within hand range from where they stand. An installed legacy

@@ -872,15 +872,19 @@ bool Simulation::start_action(Mover& m, Action& a) {
         return !inside && water_jobs_.contains(m.id);
     case Action::Type::Extinguish:
     case Action::Type::Cool: {
-        if (auto* hose = hose_of(m.id); hose && hose->size != HoseSize::None) return !inside;
         const bool basket = in_basket(m); // a person at a ladder's cannon works from the basket
         if (inside && !m.vehicle_like() && !basket) {
             return false;
         }
         const auto mode = static_cast<ExtinguishMode>(a.mode);
+        if (mode != ExtinguishMode::Air && !can_extinguish_at(m, pos, a.other, a.fire)) {
+            return false;
+        }
+        if (auto* hose = hose_of(m.id); hose && hose->size != HoseSize::None) return !inside;
         Vec3 goal = a.target;
+        std::uint32_t ts = World::kNoSlot;
         if (mode != ExtinguishMode::Air) {
-            const std::uint32_t ts = world_.slot(a.other);
+            ts = world_.slot(a.other);
             if (a.fire) {
                 const auto f = fire_.fire(a.fire);
                 if (!f) {
@@ -902,17 +906,39 @@ bool Simulation::start_action(Mover& m, Action& a) {
         // The aircraft flies the approach itself. A ground route here would
         // send it through vehicle steering and snap it to the terrain.
         if (mode == ExtinguishMode::Air) return m.params.mover_class == MoverClass::Airplane;
-        const float d = distance_xy(pos, goal);
+        const float d = a.fire ? distance_xy(pos, goal) : std::sqrt(range_distance_sq(ts, pos));
         if (d > reach) {
             if (a.auto_extinguish) return false;
-            const Vec3 spot = d > 1 ? goal + (pos - goal) * ((reach * 0.8f) / d) : goal;
             const auto cls = m.params.mover_class;
             if (cls == MoverClass::Ship || cls == MoverClass::Boat) {
+                const Vec3 spot = d > 1 ? goal + (pos - goal) * ((reach * 0.8f) / d) : goal;
                 // A shore fire can have an approach point deep on land. Pick
                 // navigable water in cannon range, never a spot across the bank.
                 if (grid_.passable(cls, spot.x, spot.y) && plan_move(m, spot)) return true;
                 const auto near = grid_.nearest_passable(cls, goal, reach);
                 return near && plan_move(m, *near);
+            }
+            const float cd = distance_xy(pos, goal);
+            Vec3 spot = (!a.fire && ts != World::kNoSlot &&
+                         (world_.kind(ts) == ObjectKind::House || world_.kind(ts) == ObjectKind::OpenHouse))
+                            ? approach_point(a.other, pos, reach * 0.8f)
+                            : (cd > 1 ? goal + (pos - goal) * ((reach * 0.8f) / cd) : goal);
+            if (!m.vehicle_like() && !m.house && open_house_at(spot)) {
+                const Vec3 dir = cd > 1 ? (pos - goal) * (1.0f / cd) : Vec3{1, 0, 0};
+                bool found = false;
+                for (int i = 0; i < 16 && !found; ++i) {
+                    const int step = (i % 2 ? 1 : -1) * ((i + 1) / 2);
+                    const float angle = static_cast<float>(step) * kPi / 8.0f;
+                    const Vec3 rot{std::cos(angle) * dir.x - std::sin(angle) * dir.y,
+                                   std::sin(angle) * dir.x + std::cos(angle) * dir.y, 0};
+                    Vec3 cand = goal + rot * (reach * 0.8f);
+                    cand.z = ground_height(cand.x, cand.y);
+                    if (!open_house_at(cand) && grid_.passable(cls, cand.x, cand.y)) {
+                        spot = cand;
+                        found = true;
+                    }
+                }
+                if (!found) return false;
             }
             return plan_move(m, spot);
         }

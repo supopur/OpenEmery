@@ -1198,3 +1198,64 @@ TEST_CASE("script: same-name vehicle and crew keep their lookup order after unre
     sim.execute(sim::cmd::Remove{temporary}); // Moves the crew member into the first slot.
     check_first();
 }
+
+TEST_CASE("script: PushActionMove for extinguish stays put in reach and never enters an open house for outside fire") {
+    sim::SimSetup setup;
+    model::UnitPrototype house_proto;
+    house_proto.doors = {{{0, -100, 0}, model::DoorUse::None, true, {}, {}, 7700, 0, {0, -1, 0}}};
+    setup.units["house.e4p"] = house_proto;
+
+    model::FirePrototype house_fire;
+    model::FireChildSpec fc;
+    fc.name = "roof";
+    fc.material = "wood";
+    fc.inside = false;
+    house_fire.children.push_back(fc);
+    setup.fire.prototypes["house.e4p"] = house_fire;
+
+    sim::Simulation sim(setup);
+    const auto house = sim.world().next_id();
+    sim.execute(sim::cmd::Spawn{sim::ObjectKind::OpenHouse, "house.e4p", "house", {0, 0, 0}, 0, sim::kNoPlayer});
+    sim.execute(sim::cmd::SetFireValue{house, {}, sim::FireValue::Temperature, 1000.0f});
+
+    const auto ff_near = sim.world().next_id();
+    sim.execute(sim::cmd::Spawn{sim::ObjectKind::Person, "", "ff_near", {350, 0, 0}, 0, sim::PlayerId{1}});
+    sim.execute(sim::cmd::SetEquipment{ff_near, model::kEquipFireExtinguisher});
+
+    const auto ff_far = sim.world().next_id();
+    sim.execute(sim::cmd::Spawn{sim::ObjectKind::Person, "", "ff_far", {800, 0, 0}, 0, sim::PlayerId{1}});
+    sim.execute(sim::cmd::SetEquipment{ff_far, model::kEquipFireExtinguisher});
+
+    vfs::Vfs fs;
+    auto created = LegacyScriptHost::create(fs);
+    REQUIRE(created);
+    auto& host = **created;
+    host.set_simulation(&sim);
+    const auto sid = host.load_source("ext_move.script", R"(
+        void OrderMoveNear() {
+            GameObjectList units = Game::GetGameObjects("ff_near");
+            GameObjectList houses = Game::GetGameObjects("house");
+            units.GetObject(0)->PushActionMove(ACTION_NEWLIST, houses.GetObject(0), TARGET_EXTINGUISH_PERSON);
+        }
+        void OrderMoveFar() {
+            GameObjectList units = Game::GetGameObjects("ff_far");
+            GameObjectList houses = Game::GetGameObjects("house");
+            units.GetObject(0)->PushActionMove(ACTION_NEWLIST, houses.GetObject(0), TARGET_EXTINGUISH_PERSON);
+        }
+    )");
+    REQUIRE(sid);
+
+    REQUIRE(host.call_function(*sid, "OrderMoveNear"));
+    const sim::Mover* near_m = sim.world().mover(ff_near);
+    REQUIRE(near_m);
+    REQUIRE(near_m->actions.size() == 1);
+    CHECK(near_m->actions.front().type == sim::Action::Type::Move);
+    CHECK(sim::distance_xy(near_m->actions.front().target, {350, 0, 0}) < 1.0f);
+
+    REQUIRE(host.call_function(*sid, "OrderMoveFar"));
+    const sim::Mover* far_m = sim.world().mover(ff_far);
+    REQUIRE(far_m);
+    for (const auto& a : far_m->actions) {
+        CHECK(a.type != sim::Action::Type::EnterHouse);
+    }
+}

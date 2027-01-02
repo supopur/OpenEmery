@@ -376,8 +376,10 @@ bool Simulation::water_attack(Mover& m, Action& a, bool walking) {
             reach, throw_metres(h->size, port.pressure, h->nozzle.automatic ? 0 : h->nozzle.spread) / scale);
     auto viable = [&](Vec3 p) {
         return distance_xy(p, goal) <= reach && distance_xy(p, origin) * scale <= h->metres &&
-               line_of_sight(world_, p, goal) && water_safe(p);
+               line_of_sight(world_, p, goal) && water_safe(p) && can_extinguish_at(m, p, a.other, aimed);
     };
+    if (!can_extinguish_at(m, at, a.other, aimed))
+        return stop(false);
     if (!water_available(*h) && water_safe(at))
         return stop(false);
     if (!viable(at)) {
@@ -663,6 +665,8 @@ bool Simulation::supply_attack(Mover& m, Action& a, bool walking) {
         point = f->position;
     }
     const auto at = world_.position(m.slot);
+    if (!can_extinguish_at(m, at, a.other, aimed))
+        return stop(false);
     const auto origin = world_.position(world_.slot(source));
     const auto scale = fire_.params().metres_per_unit;
     float length = 0;
