@@ -2,6 +2,7 @@
 #include "oe/sim/simulation.hpp"
 #include "oe/sim/vec.hpp"
 #include "vehicle_geometry.hpp"
+#include "walk_vehicle.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -107,21 +108,55 @@ PathLive Simulation::path_live(bool polygons) {
     live.gear = m->next > 0 && m->next <= m->route.size() ? m->route[m->next - 1].gear : 0;
     live.action = m->actions.empty() ? 0 : static_cast<std::uint8_t>(static_cast<int>(m->actions.front().type) + 1);
     live.chasing = m->chasing;
+    const Vec3 fwd{std::cos(m->heading) * 10, std::sin(m->heading) * 10, 0};
+    const Vec3 ahead = live.position + fwd, back = live.position - fwd;
     if (live.vehicle) {
-        const Vec3 fwd{std::cos(m->heading) * 10, std::sin(m->heading) * 10, 0};
-        live.forward_refused = collides(*m, live.position, live.position + fwd, m->heading, &live.forward_by);
-        live.back_refused = collides(*m, live.position, live.position - fwd, m->heading, &live.back_by);
-    }
-    if (live.vehicle) {
+        live.forward_refused = collides(*m, live.position, ahead, m->heading, &live.forward_by);
+        live.back_refused = collides(*m, live.position, back, m->heading, &live.back_by);
         build_vehicle_index(); // the last tick's may name movers that are gone
         const Gap gap = gap_ahead(*m);
         if (gap.id) {
             live.gap = gap.distance;
         }
-        for (const Mover& o : world_.movers()) { // every mover: ten times a second, one unit
-            if (o.id != m->id && o.vehicle_like() && (world_.flags(o.slot) & (kHidden | kInVehicle)) == 0 &&
-                live.others.size() < 64 && distance_xy(world_.position(o.slot), live.position) < 1500) {
-                live.others.push_back({o.id, world_.position(o.slot), o.heading, o.params.length, o.params.width});
+    } else {
+        live.radius = detail::kWalkRadius;
+        live.blocked_time = m->avoid_time;
+        live.phasing = false;
+        if (!m->house || interior_houses_.contains(m->house.value)) {
+            live.forward_refused = !walk_clear(*m, live.position, ahead);
+            live.back_refused = !walk_clear(*m, live.position, back);
+        }
+    }
+    for (const Mover& o : world_.movers()) { // every mover: ten times a second, one unit
+        if (o.id == m->id || !o.vehicle_like() || !o.collides || o.loaded_on || o.vehicle ||
+            (world_.flags(o.slot) & (kHidden | kInVehicle | kUnplaced))) {
+            continue;
+        }
+        const Vec3 at = world_.position(o.slot);
+        const float distance_sq = distance_sq_xy(at, live.position);
+        const float reach = (o.params.length + o.params.width) * 0.5f + detail::kWalkRadius + 10;
+        if (!live.vehicle && !m->house && !live.phasing && distance_sq <= reach * reach &&
+            std::abs(at.z - live.position.z) <= 300) {
+            const detail::WalkBox box(at, o);
+            if (box.push_out(live.position, ahead, *m)) {
+                live.forward_refused = true;
+                live.forward_by = o.id;
+            }
+            if (box.push_out(live.position, back, *m)) {
+                live.back_refused = true;
+                live.back_by = o.id;
+            }
+        }
+        // Keep the step blockers visible even in a crowded vehicle depot.
+        const auto blocker = [&](ObjectId id) { return id == live.forward_by || id == live.back_by; };
+        if (blocker(o.id) || (live.others.size() < 64 && distance_sq < 1500 * 1500)) {
+            const PathBox box{o.id, at, o.heading, o.params.length, o.params.width};
+            if (live.others.size() < 64) {
+                live.others.push_back(box);
+            } else {
+                auto it = std::find_if(live.others.rbegin(), live.others.rend(),
+                                       [&](const PathBox& b) { return !blocker(b.id); });
+                if (it != live.others.rend()) *it = box;
             }
         }
     }

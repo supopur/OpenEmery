@@ -11,7 +11,7 @@
 namespace oe::viewer {
 
 // The vehicle as it drives: without what mods hang on it for scripts to show later.
-std::shared_ptr<const Prototype> as_driven(const std::shared_ptr<const Prototype>& p);
+std::shared_ptr<const Prototype> as_driven(const std::shared_ptr<const Prototype>& p, Aabb* bounds = nullptr);
 
 class LoadingView {
   public:

@@ -1,9 +1,11 @@
 #include "oe/sim/simulation.hpp"
+#include "bird_flight.hpp"
 #include "simulation_timing.hpp"
 #include "movement_rules.hpp"
 #include "oe/sim/vec.hpp"
 #include "vehicle_geometry.hpp"
 #include "walk_batch.hpp"
+#include "walk_vehicle.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -80,11 +82,29 @@ std::optional<Vec3> Simulation::free_stand_spot(const Mover& m, Vec3 target, std
         }
     }
     const float gap_sq = kPersonSpacing * kPersonSpacing;
-    const auto free = [&](Vec3 spot) {
+    const auto unoccupied = [&](Vec3 spot) {
         return std::none_of(stand_spots_.begin(), stand_spots_.end(),
                             [&](Vec3 q) { return distance_sq_xy(q, spot) < gap_sq; });
     };
-    if (free(target)) {
+    // Locker markers and even the centre of a truck can be script walk targets.
+    // Keep the requested side and enough space for the walker, including when
+    // looking for a neighbouring place for a second firefighter.
+    const bool walking = !m.actions.empty() && (m.actions.front().type == Action::Type::Move ||
+                                                m.actions.front().type == Action::Type::MoveWithHose);
+    const auto parked_at = [&](Vec3 spot) {
+        ObjectId vehicle;
+        if (walking && !vehicle_cells_.empty()) {
+            for_each_vehicle_near(spot, [&](const Mover& o) {
+                if (vehicle || !o.ground_vehicle() || o.speed != 0) return;
+                const Vec3 at = world_.position(o.slot);
+                if (std::abs(at.z - spot.z) <= 300 && detail::WalkBox(at, o).outside(spot) < detail::kWalkRadius)
+                    vehicle = o.id;
+            });
+        }
+        return vehicle;
+    };
+    const auto vehicle = parked_at(target);
+    if (!vehicle && unoccupied(target)) {
         return std::nullopt;
     }
     // Rings around the target, kPersonSpacing apart; on the nearest ring with room, the spot
@@ -95,6 +115,16 @@ std::optional<Vec3> Simulation::free_stand_spot(const Mover& m, Vec3 target, std
                          m.actions.front().mode == static_cast<std::uint8_t>(OrderKind::Jump);
     const bool afloat = !m.house && (jumping || world_.find_command(m.slot, "Dive")) && water_at(target);
     const auto site = afloat ? dive_site(target) : std::nullopt;
+    const auto passable = [&](Vec3 spot) {
+        return nav_mesh_.empty() ? grid_.empty() || grid_.passable(cls, spot.x, spot.y)
+                                 : nav_mesh_.speed(cls, spot.x, spot.y, *nav_scratch_, spot.z) > 0;
+    };
+    if (vehicle && !afloat) {
+        const auto centre = world_.position(world_.slot(vehicle));
+        const Vec3 side = distance_sq_xy(centre, target) < 1 ? from : target;
+        const Vec3 spot = approach_point(vehicle, side, detail::kWalkCorner);
+        if (unoccupied(spot) && !parked_at(spot) && passable(spot)) return spot;
+    }
     for (int ring = 1; ring <= kRings; ++ring) {
         const int count = 6 * ring;
         const float radius = kPersonSpacing * static_cast<float>(ring);
@@ -105,7 +135,7 @@ std::optional<Vec3> Simulation::free_stand_spot(const Mover& m, Vec3 target, std
         for (int k = 0; k < count; ++k) {
             const float angle = 2 * kPi * (static_cast<float>(k) + turn) / static_cast<float>(count);
             Vec3 spot{target.x + radius * std::cos(angle), target.y + radius * std::sin(angle), target.z};
-            if (!free(spot)) continue;
+            if (!unoccupied(spot)) continue;
             if (afloat) {
                 // A second rescuer needs room on the same side of the bank and in the same site.
                 if (site && !is_in_virtual_object(*site, spot)) continue;
@@ -115,9 +145,7 @@ std::optional<Vec3> Simulation::free_stand_spot(const Mover& m, Vec3 target, std
                 if (!water_at(spot)) continue;
             } else {
                 if (!m.house) spot.z = ground_height_near(spot);
-                const bool passable = nav_mesh_.empty() ? grid_.empty() || grid_.passable(cls, spot.x, spot.y)
-                    : nav_mesh_.speed(cls, spot.x, spot.y, *nav_scratch_, spot.z) > 0;
-                if (!passable) continue;
+                if (parked_at(spot) || !passable(spot)) continue;
             }
             const float d = distance_sq_xy(from, spot);
             if (!best || d < best_d) {
@@ -181,6 +209,34 @@ bool Simulation::plan_vehicle(Mover& m, Vec3 from, Vec3 target) {
         }
     };
     auto done = [&](bool ok) {
+        if (ok && water && distance > 0) {
+            // A shore click describes where the bow should arrive, not where the centre can sit.
+            // Back up along the actual approach, including short final legs of a grid path.
+            ok = false;
+            const float step = std::max(1.f, grid_.cell_size() * 0.5f);
+            float left = 600.f + m.params.length * 0.5f;
+            while (m.route.size() > 1 && left >= 0) {
+                auto& end = m.route.back().position;
+                const Vec3 prev = m.route[m.route.size() - 2].position;
+                const float len = distance_xy(prev, end);
+                const float heading = len > 0 ? heading_to(prev, end) : m.heading;
+                for (float back = 0; back <= left && back < len; back += step) {
+                    Vec3 at = lerp(end, prev, back / len);
+                    at.z = water_height(at.x, at.y).value_or(from.z);
+                    if (!vessel_fits(m, at, heading)) continue;
+                    end = at;
+                    ok = true;
+                    break;
+                }
+                if (ok) break;
+                left -= len;
+                m.route.pop_back();
+            }
+            if (!ok) {
+                note("No room for the hull at the destination.");
+                m.route.clear();
+            }
+        }
         const double ms = ms_since(t0);
         stats_.planning_ms += ms;
         end_plan(plan, m, ok, ms);
@@ -724,12 +780,20 @@ void Simulation::plan_path(Mover& m, const MapPath& path) {
         }
     }
     const auto* person = m.vehicle_like() ? nullptr : persons_.find(m.id);
+    const bool flight = detail::flying_bird(person) && !m.actions.empty() &&
+                        m.actions.front().type == Action::Type::FollowPath;
+    if (flight) m.route.front().position = detail::flight_point(*this, pos);
     const bool escape = (person && (person->role == PersonRole::Gangster || person->fleeing)) ||
                         (!m.actions.empty() && m.actions.front().type == Action::Type::Flee);
     unsigned missed = 0;
     for (std::size_t k = first; k < count; ++k) {
         const auto offset = loop ? k + 1 : k;
         Vec3 to = point((nearest + (forward ? offset : n - offset)) % n);
+        if (flight) {
+            // Fly over obstacles on the original line, independent of walkability.
+            m.route.push_back({detail::flight_point(*this, to), 0, false});
+            continue;
+        }
         const Vec3 from = m.route.back().position;
         // Escape paths can end far beyond the playable area. Route to the exit
         // on its boundary rather than drawing a straight line through the last block.
@@ -776,8 +840,8 @@ void Simulation::plan_path(Mover& m, const MapPath& path) {
             if (k + 1 < count && ++missed <= 3) {
                 continue;
             }
-            if (escape) {
-                // A failed escape must not cross a wall or report a successful map exit.
+            if (escape || house_mesh) {
+                // Neither a failed escape nor an indoor path may cut through a solid wall.
                 m.route.clear();
                 m.next = 0;
                 return;

@@ -15,9 +15,6 @@
 //   Escape: drop the picked command.
 //   While a picked command waits for its target, what it could be used on near the view pulses
 //   blue (the target highlight, D-131; the graphics settings' target_highlight switches it).
-//   B / F7: blue lights / headlights of the selected vehicles on or off; F8: their
-//      blinkers (off, left, right, both). Brake lights and blinkers also come on by
-//      themselves while driving (docs/sim.md).
 //   G: show the road network (centre lines, and the street edges as the map's
 //      widths give them) and the route of the selection
 //
@@ -30,6 +27,7 @@
 #include "wheel_view.hpp"
 #include "fire_debug.hpp"
 #include "game_link.hpp"
+#include "oe/net/replay.hpp"
 #include "hose_view.hpp"
 #include "scene.hpp"
 #include "roof_view.hpp"
@@ -38,6 +36,7 @@
 #include "view_lights.hpp"
 
 #include "oe/drivers/renderer.hpp"
+#include "oe/model/key_settings.hpp"
 #include "oe/model/ui.hpp"
 #include "oe/net/click_selection.hpp"
 #include "oe/net/lan.hpp"
@@ -48,6 +47,7 @@
 #include "oe/render/slush_map.hpp"
 #include "oe/render/target_highlight.hpp"
 #include "oe/server/server.hpp"
+#include "oe/studio/project.hpp"
 
 #include <array>
 #include <cstdint>
@@ -62,6 +62,8 @@
 #include <vector>
 
 namespace oe::viewer {
+
+class Recording; // recording.hpp
 class LoadingHost;
 
 // Where this user's mod settings are saved (OEConfig); empty if there is no such folder.
@@ -144,6 +146,29 @@ class SimView {
     // the simulation spawned or removed is added to or dropped from the stream.
     void frame(const drivers::InputFrame& input, MapStream& stream, Scene& scene, drivers::Renderer& renderer,
                std::uint32_t width, std::uint32_t height);
+    // Studio: a recording in place of a server. Before start(): what to join; afterwards: another
+    // one of the same map, shown from its beginning once its first state is there.
+    void play(std::shared_ptr<const net::Replay> replay);
+    net::ReplayConnection* replay() const { return replay_; } // its clock; null: a real game
+    // Records the game's messages; before start(), alive as long as this.
+    void set_recording(Recording* recording) { recording_ = recording; }
+    // The player's own keys, over those of the game or mod. Before start().
+    void set_key_choices(model::KeyChoices choices) { key_choices_ = std::move(choices); }
+    // After a jump in time (Studio's seeks and cuts): effects with a memory (fire, smoke, blood, debris,
+    // tracks) forget it and begin anew from the state shown.
+    void restart_effects(Scene& scene);
+    // What has arrived from the server since the last frame: objects, answers. frame() does it too.
+    void take_in();
+    // Photo mode (docs/studio-plan.md): this player's picture stands still while the connection
+    // goes on (net::GameClient::hold). While held, frame() sends no orders, selection, camera or
+    // question of the server's, and leaves the camera alone; pass it an empty InputFrame.
+    void hold(bool on);
+    bool held() const { return link_ && link_->client().held(); }
+    // The held picture one received tick on; false if none has arrived.
+    bool step_held() { return link_ && link_->client().step_held(); }
+    // The clock the effects run on, in seconds, advanced by the main loop each frame; it stands
+    // still in photo mode. Never called: the steady clock.
+    void set_presentation_time(double seconds);
     struct CameraLabel {
         std::string name;
         Vec3 position;
@@ -167,6 +192,8 @@ class SimView {
     // The lights of the vehicles and objects as of the last frame(), or null.
     const render::LightFrame* lights() const { return lights_.frame(); }
     // --lights: groups shown switched on on every vehicle (ViewLights).
+    // Studio: units shown otherwise than recorded (hidden, blue lights on or off). Empty: none.
+    void set_unit_looks(const std::vector<studio::UnitLook>& looks) { unit_looks_ = looks; }
     void force_lights(std::uint16_t groups) { lights_.forced_groups = groups; }
     ViewLights& view_lights() { return lights_; }
     // The light sidecars of the selected units as of the last frame(), and the clock their
@@ -179,10 +206,15 @@ class SimView {
     const ViewLights& view_lights() const { return lights_; }
 
   private:
+    Result<void> update_client(); // GameClient::update() on the right clock
+    std::shared_ptr<const net::Replay> replay_data_; // before start()
+    net::ReplayConnection* replay_ = nullptr;        // owned by the client
+    Recording* recording_ = nullptr;
     std::vector<std::uint32_t> hidden_lamps_;       // map ids of hidden objects (sorted), this frame
     std::vector<render::Searchlight> searchlights_; // those on, this frame
     std::vector<std::pair<sim::ObjectId, const model::LightSetup*>> selected_setups_;
     double light_time_ = 0;
+    std::optional<double> presentation_offset_; // of the effects' clock from the caller's
 
   public:
     void light_shadows(bool on) { lights_.shadows = on; }
@@ -205,11 +237,12 @@ class SimView {
     const render::SlushMap& slush() const { return slush_; }
     // A short status for the window title.
     std::string status() const;
-    // The mod's bindings, with the wheel as scripts left it (System::Execute "invertcontrol").
+    // The mod's bindings with the player's own keys, and with the wheel as scripts left it (System::Execute "invertcontrol").
     model::ControlMap bindings() const { return model::with_inverted_wheel(bindings_, inverted_wheel_); }
     // The keys scripts bound (OEInput): sends the pressed actions and takes those keys from the
     // game. Before InputFrame::bind_keys.
     void script_keys(drivers::InputFrame& input);
+    void script_input(const drivers::InputFrame& input);
     // The actions pressed since the last call, for the pages of mods.
     std::vector<std::string> take_script_actions() { return std::exchange(script_actions_, {}); }
     bool running() const { return link_ != nullptr; }
@@ -394,15 +427,14 @@ class SimView {
                Vec3 position, bool on_self = false, const Vec3* floor = nullptr,
                const std::vector<sim::ObjectId>& behind = {}, std::int32_t door = 0);
     void request_bar(double now);
-    // What has arrived from the server since the last frame: objects, answers.
-    void take_in();
     // With OE_VIEWER_VERBOSE: once a second, the server's loop and the client's playout clock on stderr.
     void log_net_stats();
     double net_log_s_ = 0;
     void update_object(sim::ObjectId id);
     // Hides what the game hid or removed of the map's standing objects, and shows again.
     void apply_hidden(MapStream& stream, Scene& scene);
-    void toggle_lights(const drivers::InputFrame& input, const sim::Snapshot& snapshot);
+    const studio::UnitLook* look_of(sim::ObjectId id) const;
+    std::vector<studio::UnitLook> unit_looks_; // a few
     void request_pointer(sim::ObjectId target, Vec3 position, double now, const Vec3* floor = nullptr,
                          const std::vector<sim::ObjectId>& behind = {}, std::int32_t door = 0,
                          const sim::CommandButton* launch = nullptr);
@@ -451,11 +483,13 @@ class SimView {
     };
     std::unordered_map<std::uint32_t, LeadState> lead_; // persons by id
     // Held equipment drawn at the hand (render::equipment_prototype); `hand` in world space.
-    void hold(MapStream& stream, Scene& scene, sim::ObjectId person, std::string_view prototype,
-              const Mat4& hand);
+    void hold(drivers::Renderer& renderer, MapStream& stream, Scene& scene, const sim::ObjectState& person,
+              std::string_view prototype, const Mat4& hand, const Mat4& world);
     struct Held {
         std::string prototype;
         Scene::Part part;
+        double phase_start_ms = 0;
+        std::uint8_t phase = 0;
         bool seen = false; // this frame
     };
     std::unordered_map<std::uint32_t, Held> held_; // person id -> what its hand shows
@@ -615,7 +649,7 @@ class SimView {
     std::vector<CameraLabel> camera_labels_;
     bool show_players_ = true;
     bool overlay_ = false;
-    bool route_overlay_ = true;
+    bool route_overlay_ = false;
     std::optional<render::InstanceSet::Id> roads_instance_, route_instance_;
     std::uint32_t route_mesh_ = 0;
     std::vector<render::Vertex> route_vertices_;
@@ -627,6 +661,7 @@ class SimView {
     ViewLights lights_;
     std::vector<std::string> script_actions_; // take_script_actions()
     model::ControlMap bindings_;
+    model::KeyChoices key_choices_;
     std::uint8_t inverted_wheel_ = 0; // model::kInvertWheel... bits from the last snapshot
     Vec3 entry_{};
     float start_pitch_ = 0;

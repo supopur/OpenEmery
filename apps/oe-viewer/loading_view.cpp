@@ -48,12 +48,13 @@ bool looks_like_vehicle(const Prototype& p) {
 
 // The vehicle as it drives. Mods hang things on it that a script shows later (a bottle in the grass,
 // cones on the road): under or beside it they would lift the ground away from the wheels.
-std::shared_ptr<const Prototype> as_driven(const std::shared_ptr<const Prototype>& p) {
+std::shared_ptr<const Prototype> as_driven(const std::shared_ptr<const Prototype>& p, Aabb* bounds) {
     if (p->status != Prototype::Status::Ok || p->parts.empty()) {
         return p;
     }
     auto out = std::make_shared<Prototype>(*p);
     const Aabb body = box_of(out->parts.front());
+    if (bounds) *bounds = body;
     const float slack = (body.max.z - body.min.z) * 0.15f;
     bool main = true; // the body itself stays
     std::erase_if(out->parts, [&](const PrototypePart& part) {
@@ -61,10 +62,18 @@ std::shared_ptr<const Prototype> as_driven(const std::shared_ptr<const Prototype
             return false;
         }
         const Aabb b = box_of(part);
-        const float x = (b.min.x + b.max.x) * 0.5f, y = (b.min.y + b.max.y) * 0.5f;
-        return (part.child >= 0 && !part.child_instantiated) || b.max.z < body.min.z ||
-               x < body.min.x - slack || x > body.max.x + slack || y < body.min.y - slack ||
-               y > body.max.y + slack;
+        // Match Scene::place: a vehicle carries its ordinary Children even with Instantiate off.
+        // A long attachment may reach the body even when its centre lies beyond the bumper.
+        if ((!p->vehicle && part.child >= 0 && !part.child_instantiated) || b.max.z < body.min.z ||
+            b.max.x < body.min.x - slack || b.min.x > body.max.x + slack ||
+            b.max.y < body.min.y - slack || b.min.y > body.max.y + slack) return true;
+        // Frame the visible geometry, not the much larger spheres used for culling.
+        if (bounds && part.initially_visible() && (part.burn_states & 1)) {
+            auto& [lo, hi] = *bounds;
+            lo = {std::min(lo.x, b.min.x), std::min(lo.y, b.min.y), std::min(lo.z, b.min.z)};
+            hi = {std::max(hi.x, b.max.x), std::max(hi.y, b.max.y), std::max(hi.z, b.max.z)};
+        }
+        return false;
     });
     return out;
 }
@@ -155,7 +164,7 @@ render::FrameParams LoadingView::frame(double seconds, double dt, bool emergency
     p.smaa = render::smaa_params(render::SmaaQuality::High);
 
     lights_.begin(*loader_, scene_.camera, aspect, height, seconds, dt, true);
-    lights_.add(*vehicle_, Mat4{});
+    lights_.add(*vehicle_, Mat4{}, {}, false, false, ViewLights::MeshInstances{scene_.instances});
     lights_.end();
     p.object_lights = lights_.frame();
     list_ = &scene_.visible(aspect);

@@ -23,6 +23,7 @@
 #include "oe/drivers/renderer.hpp"
 #include "oe/render/camera.hpp"
 #include "oe/render/ui.hpp"
+#include "oe/ui/edge_cursor.hpp"
 #include "oe/ui/hud.hpp"
 #include "oe/ui/hud_buy_page.hpp"
 #include "oe/ui/hud_messages_page.hpp"
@@ -62,8 +63,8 @@ class HudView {
     // start money). Problems are noted in `scene.notes`; without the UI files the
     // HUD stays off. `catalog_mission` is the campaign mission whose unit catalogue
     // the server uses (0: the general one).
-    void load(AssetLoader& loader, drivers::Renderer& renderer, const std::string& map_path,
-              std::int32_t catalog_mission, Scene& scene);
+    void load(AssetLoader& loader, GpuAssets& assets, drivers::Renderer& renderer, const std::string& map_path,
+              std::int32_t catalog_mission, Scene& scene, bool interactive);
     bool loaded() const { return hud_ != nullptr; }
     // The engine the supervisor window's clips play their sound through (null: silent).
     void set_audio(audio::Engine* engine);
@@ -92,6 +93,9 @@ class HudView {
                               std::uint32_t height, double time);
     // Project labels only after input and script camera movement have settled.
     void draw_markers(const SimView& sim, const Scene& scene, const MapStream& stream, float width, float height);
+    // Top left: a red circle while a recording made by hand runs, and the recorder's last message beside it
+    // for a few seconds. A new message takes the place of the old one. After frame().
+    void draw_recording(bool recording, std::optional<std::string> message, double time, float width, float height);
     const render::UiDrawList* draw_selection(const SimView& sim, float width, float height, bool show_hud);
     const render::UiDrawList& draw_list() const { return list_; }
     double last_ms() const { return last_ms_; } // CPU time of the last frame()
@@ -142,6 +146,7 @@ class HudView {
     std::unique_ptr<ui::HudMessagesPage> messages_;
     std::unique_ptr<ui::HudBuyPage> buy_;
     std::unique_ptr<UnitPictures> pictures_;
+    std::unique_ptr<VehiclePreview> preview_; // classic purchase panel only
     std::unordered_map<std::string, std::string> original_pictures_; // for the buy menu, by prototype
     ui::HudMinimap map_panel_;
     ui::PageRows page_rows_;
@@ -167,6 +172,8 @@ class HudView {
     render::UiDrawList list_;
     ui::HudData data_;
     std::vector<std::string> notices_;
+    std::string recording_message_;
+    double recording_message_until_ = 0;
     sim::ObjectId selected_;
     struct RadarInfo {
         model::Service service = model::Service::Count;
@@ -191,6 +198,7 @@ class HudView {
     std::vector<sim::CommandButton> command_buttons_, equipment_buttons_;
     std::unordered_map<std::string, std::array<std::string, 4>> command_images_;
     std::unordered_map<std::string, std::string> cursor_images_;
+    std::array<std::uint32_t, ui::kEdgeCursors.size()> edge_cursors_{};
     std::string unit_name_;          // the selected unit's name, for the status line
     std::string status_label_;       // the command the status line names now (a text key)
     bool status_dirty_ = true;       // the unit changed: write the status line again

@@ -28,6 +28,47 @@ auto find_prototype(const auto& index, const std::string& path) {
 
 constexpr std::uint32_t kEntranceLocked = 1u << 1;
 
+// Sample only this house's floor, not the terrain that can also be walkable below it.
+// The door pivot and the ends of a straight route need not be at the height underfoot.
+std::optional<float> house_floor(const World& world, const SimSetup& setup, ObjectId house, Vec3 at) {
+    const auto slot = world.slot(house);
+    if (slot == World::kNoSlot || world.kind(slot) != ObjectKind::OpenHouse) return std::nullopt;
+    const auto parts = find_prototype(setup.interior_meshes, world.prototype(slot));
+    if (parts == setup.interior_meshes.end()) return std::nullopt;
+    const auto origin = world.position(slot);
+    const auto& rotation = world.rotation(slot);
+    at = at - origin;
+    std::optional<float> floor;
+    for (const auto& part : parts->second) {
+        if (!part.walkable || part.indices.size() % 3 != 0) continue;
+        const auto& vertices = part.vertices;
+        for (std::size_t i = 0; i < part.indices.size(); i += 3) {
+            const auto ia = part.indices[i], ib = part.indices[i + 1], ic = part.indices[i + 2];
+            if (ia >= vertices.size() || ib >= vertices.size() || ic >= vertices.size()) continue;
+            const auto a = rotate(rotation, vertices[ia]);
+            const auto ab = rotate(rotation, vertices[ib]) - a;
+            const auto ac = rotate(rotation, vertices[ic]) - a;
+            const auto p = at - a;
+            // Same upward, below-45-degree slope test as the walk mesh. Reject slab undersides.
+            const float nz = ab.x * ac.y - ab.y * ac.x;
+            if (!(nz > 0)) continue;
+            const float u = (p.x * ac.y - p.y * ac.x) / nz;
+            const float v = (ab.x * p.y - ab.y * p.x) / nz;
+            constexpr float kEdge = 1e-5f; // round-off at shared triangle edges
+            if (u < -kEdge || v < -kEdge || u + v > 1 + kEdge) continue;
+            const float nx = ab.y * ac.z - ab.z * ac.y;
+            const float ny = ab.z * ac.x - ab.x * ac.z;
+            if (!(nz * nz > nx * nx + ny * ny)) continue;
+            const float z = a.z + u * ab.z + v * ac.z;
+            if (std::isfinite(z) && (!floor || std::abs(z - at.z) < std::abs(*floor - at.z))) {
+                floor = z;
+            }
+        }
+    }
+    if (floor) *floor += origin.z;
+    return floor;
+}
+
 } // namespace
 
 void Simulation::initialize_house_doors(ObjectId house) {
@@ -164,6 +205,20 @@ float Simulation::range_distance_sq(std::uint32_t slot, Vec3 from) const {
 }
 
 void Simulation::place(Mover& m, Vec3 position) {
+    if (!setup_.interior_meshes.empty() && world_.kind(m.slot) == ObjectKind::Person) {
+        ObjectId house = m.house;
+        // Door membership changes only after the crossing. The last step out is outdoors.
+        if (!m.actions.empty()) {
+            const auto& action = m.actions.front();
+            if (action.type == Action::Type::EnterHouse) house = action.other;
+            const bool outside = action.type == Action::Type::LeaveHouse && m.next >= m.route.size();
+            if (action.assigned_track || outside) house = kNoObject;
+        }
+        if (house) {
+            const Vec3 feet{position.x, position.y, world_.position(m.slot).z};
+            if (const auto z = house_floor(world_, setup_, house, feet)) position.z = *z;
+        }
+    }
     world_.set_position(m.slot, position);
 }
 
@@ -418,15 +473,13 @@ Vec3 Simulation::approach_point(ObjectId object, Vec3 from, float gap) const {
     }
     const Vec3 centre = world_.position(s);
     const Mover* mv = world_.mover(object);
-    Vec3 p;
-    if (mv && mv->vehicle_like()) {
-        // The nearest point of the vehicle's box, pushed out by `gap`.
-        const float h = mv->heading, c = std::cos(h), sn = std::sin(h);
-        const Vec3 rel = from - centre;
+    const auto box_approach = [&](float cx, float cy, float h, float hl, float hw) {
+        const float c = std::cos(h), sn = std::sin(h);
+        const Vec3 rel = from - Vec3{cx, cy, centre.z};
         const float lx = rel.x * c + rel.y * sn, ly = -rel.x * sn + rel.y * c;
-        const float hl = mv->params.length * 0.5f, hw = mv->params.width * 0.5f;
         float px = std::clamp(lx, -hl, hl), py = std::clamp(ly, -hw, hw);
-        if (std::abs(lx) <= hl && std::abs(ly) <= hw) { // `from` inside: out across the nearest side
+        const bool inside = std::abs(lx) <= hl && std::abs(ly) <= hw;
+        if (inside) { // out across the nearest side
             if (hl - std::abs(lx) < hw - std::abs(ly)) {
                 px = lx < 0 ? -hl : hl;
             } else {
@@ -435,7 +488,7 @@ Vec3 Simulation::approach_point(ObjectId object, Vec3 from, float gap) const {
         }
         float ox = lx - px, oy = ly - py;
         const float olen = std::sqrt(ox * ox + oy * oy);
-        if (olen > 0.5f) {
+        if (!inside && olen > 0.5f) {
             ox /= olen;
             oy /= olen;
         } else {
@@ -444,7 +497,24 @@ Vec3 Simulation::approach_point(ObjectId object, Vec3 from, float gap) const {
         }
         px += ox * gap;
         py += oy * gap;
-        p = centre + Vec3{px * c - py * sn, px * sn + py * c, 0};
+        return Vec3{cx, cy, centre.z} + Vec3{px * c - py * sn, px * sn + py * c, 0};
+    };
+    Vec3 p;
+    if (mv && mv->vehicle_like()) {
+        // The nearest point of the vehicle's box, pushed out by `gap`.
+        p = box_approach(centre.x, centre.y, mv->heading, mv->params.length * 0.5f, mv->params.width * 0.5f);
+    } else if (const ObjectKind kind = world_.kind(s);
+               kind == ObjectKind::House || kind == ObjectKind::OpenHouse) {
+        const auto it = std::ranges::find(building_footprints_, object, &Footprint::id);
+        if (it != building_footprints_.end()) {
+            p = box_approach(it->x, it->y, it->heading, it->half_length, it->half_width);
+        } else {
+            Vec3 dir = from - centre;
+            dir.z = 0;
+            const float len = length_xy(dir);
+            dir = len > 1 ? dir * (1 / len) : Vec3{1, 0, 0};
+            p = centre + dir * (50.0f + gap);
+        }
     } else {
         const float radius = world_.kind(s) == ObjectKind::Person ? 25.0f : 50.0f;
         Vec3 dir = from - centre;
@@ -590,6 +660,7 @@ void Simulation::remove_object(ObjectId id) {
         if (auto* leader = persons_.find(p->led_by); leader && leader->leading == id) leader->leading = {};
     }
     hidden_actors_.erase(id);
+    freeplay_.pending_fires.erase(id);
     object_flags_.erase(id);
     dive_placements_.erase(id);
     const auto marker = world_.water_air(id).dive_marker;

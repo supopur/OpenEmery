@@ -46,6 +46,8 @@
 namespace oe::drivers {
 
 using Key = model::InputKey;
+// What the player's keyboard has on that key, "Z" or "Left Ctrl"; UTF-8.
+std::string key_label(Key key);
 
 // How far the pointer may move with a button down and still click, in window points (the
 // system's logical units, so the same hand movement on every display density).
@@ -70,12 +72,14 @@ struct InputFrame {
     bool quit = false;
     float mouse_dx = 0, mouse_dy = 0; // pixels
     float wheel = 0;                  // scroll steps, positive away from the user
+    float wheel_x = 0; // sideways, positive to the right
     // Scrolling with Alt / Option held, instead of `wheel`: the way the fingers went, whatever the system's
     // scroll direction is; x positive to the right, y away from the user.
     float scroll_turn_x = 0, scroll_turn_y = 0;
     float pinch = 1;                  // a touchpad's pinch: how much apart the fingers got
     bool left_button = false, right_button = false, middle_button = false;
     float mouse_x = 0, mouse_y = 0; // cursor in drawable pixels from the top left
+    bool pointer_active = false; // focused window with an absolute pointer, never a cleared frame
     // A button went down and up again within click_slop (a click, not a drag).
     float click_slop = kClickSlop; // kClickSlop in drawable pixels
     bool left_clicked = false, right_clicked = false;
@@ -111,6 +115,11 @@ struct InputFrame {
     bool debug_ui_keyboard = false; // ImGui wants the keyboard this frame
 };
 
+// Each edge requests full speed along its axis. Positive X is right and positive Y is forward.
+Vec2 edge_direction(const InputFrame& input, std::uint32_t width, std::uint32_t height);
+// This frame's travel in fractions of the camera height above ground.
+Vec2 edge_travel(const InputFrame& input, std::uint32_t width, std::uint32_t height, float dt, float speed);
+
 // Shared across successive renderers on the main thread. The window outlives scene
 // resources and GPU pipelines (including a change in MSAA between sessions).
 class Window;
@@ -141,6 +150,10 @@ struct RendererConfig {
 
 // The folder for a program's per-user files (created if missing), ending in a separator; UTF-8.
 Result<std::string> preferences_folder(std::string_view program);
+// Where the player finds what they made: `OpenEmery` in the system's own folder for videos or pictures (created
+// if missing), ending in a separator; UTF-8. Where that fails: `videos` or `photos` of the preferences.
+Result<std::string> videos_folder();
+Result<std::string> pictures_folder();
 
 // The light grid of a frame a little while ago (Renderer::cluster_stats).
 struct ClusterStats {
@@ -227,8 +240,9 @@ class Renderer {
     // Hides the pointer and holds it: InputFrame::mouse_dx/dy go on without edges, also over the
     // debug interface.
     virtual void capture_mouse(bool on) { (void)on; }
-    // Shows or hides the system's mouse pointer (the interface draws its own).
-    virtual void show_cursor(bool show) { (void)show; }
+    // Native cursors live until the renderer closes. Zero selects the system pointer.
+    virtual std::uint32_t create_cursor(model::Image, int, int) { return 0; }
+    virtual void show_cursor(bool, std::uint32_t = 0) {}
     // Turns text entry on or off (and with it InputFrame::typed).
     virtual void set_text_input(bool on) { (void)on; }
     // Size of the drawing area in pixels.
@@ -347,6 +361,9 @@ class Renderer {
     // ImGui::Image, valid until the next call for that view. Call between debug_ui_begin() and
     // the call that presents or saves the interface.
     static constexpr std::uint32_t kViews = 4;
+    // A view can also be sampled by the game's UiDrawList, without a GPU readback.
+    // These are reserved handles, not owned textures. Never use one in the view drawing itself.
+    static constexpr std::uint32_t view_texture(std::uint32_t view) { return 0xffff0000u + view; }
     virtual Result<std::uint64_t> draw_to_view(std::uint32_t view, const render::FrameParams& frame,
                                                const render::DrawList& list, std::uint32_t width,
                                                std::uint32_t height,

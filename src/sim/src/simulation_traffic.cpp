@@ -1,6 +1,8 @@
 #include "oe/sim/simulation.hpp"
+#include "bird_flight.hpp"
 #include "simulation_names.hpp"
 #include "simulation_placement.hpp"
+#include "oe/model/road.hpp"
 #include "oe/sim/vec.hpp"
 #include "vehicle_geometry.hpp"
 
@@ -41,6 +43,11 @@ void Simulation::build_spawners(const model::Map& map) {
         Spawner s;
         s.path = static_cast<std::uint32_t>(it - paths_.begin());
         s.vehicles = e.spawn.kind == 1;
+        // Spawn speeds use the script scale, not nominal unit speeds. Use the editor's range;
+        // zero (including generated road traffic) or invalid data leaves the vehicle alone.
+        if (s.vehicles && e.spawn.speed > 0 && e.spawn.speed <= 100) {
+            s.vehicle_speed = e.spawn.speed * model::kRoadUnitsPerMetre;
+        }
         s.interval = std::max(1.0f, e.spawn.interval);
         s.limit = std::max(1.0f, e.spawn.limit);
         for (const auto& c : e.spawns) {
@@ -135,8 +142,9 @@ void Simulation::run_spawners() {
         spec.rotation = rotation_z(heading);
         spec.flags = kUpright | kTraffic;
         spec.commands = prototype_commands(spec.prototype);
-        const MoverParams p = sp.vehicles ? vehicle_params(spec.prototype) : default_params(spec.kind);
+        MoverParams p = sp.vehicles ? vehicle_params(spec.prototype) : default_params(spec.kind);
         if (sp.vehicles) {
+            if (sp.vehicle_speed > 0) p.max_speed = sp.vehicle_speed;
             Mover candidate;
             candidate.params = p;
             candidate.heading = heading;
@@ -164,6 +172,8 @@ void Simulation::run_spawners() {
         fire_.add_object(world_, id);
         if (!sp.vehicles) {
             add_person(id, spec.prototype, nullptr, false);
+            // The first snapshot precedes the first movement tick.
+            if (detail::flying_bird(persons_.find(id))) place(m, detail::flight_point(*this, at));
         }
         events_.push_back(event::Spawned{id});
         sp.timer = sp.interval / busy;
@@ -194,8 +204,11 @@ void Simulation::retire_traffic() {
     const auto stuck = [&](Mover& m) {
         const Vec3 pos = world_.position(m.slot);
         // A car wedged against a wall backs off a few lengths now and then: more ground for one.
-        if (m.idle_time <= 0 ||
-            distance_xy(pos, m.idle_anchor) > (m.vehicle_like() ? kStuckGroundVehicle : kStuckGroundPerson)) {
+        // A slow traffic stream may never cover 800 units within the timeout, even at full speed.
+        const float progress = m.vehicle_like()
+                                   ? std::min(kStuckGroundVehicle, m.params.max_speed * (0.5f * kTrafficStuck))
+                                   : kStuckGroundPerson;
+        if (m.idle_time <= 0 || distance_xy(pos, m.idle_anchor) > progress) {
             m.idle_anchor = pos;
             m.idle_time = dt_;
             return false;

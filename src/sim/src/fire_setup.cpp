@@ -128,12 +128,16 @@ std::uint32_t FireSystem::material_index(const std::string& name) {
     out.explodes = m->explodes;
     out.fireproof = is_fireproof_material(*m, params_);
     out.declared_class = m->fire_class;
-    // Base mission 1's wood pile (heapm01): above the combustion threshold so that nothing
-    // spreads to it, yet a fire with a burn time, no resistance and no blast, lit by Burn().
-    out.script_burns = out.fireproof && !m->explodes && m->heat_resistance <= 0.0f && m->burn_time > 1.0f &&
-                       m->heat_output > 1.0f;
-
     const bool fp_base = bm ? is_fireproof_material(*bm, params_) : false;
+    // A mod can extend an existing building's burn time while raising its heat threshold
+    // above the automatic spread cutoff. Only allow explicit Burn(), never heat transfer.
+    const bool extended_building = cat == FireCategory::Building && bm && !fp_base && !bm->explodes &&
+                                   bm->burn_time > 1.0f && bm->heat_output > 1.0f &&
+                                   m->burn_time > bm->burn_time && m->growth_time > 0.0f &&
+                                   m->heat_resistance < params_.fireproof_heat_resistance;
+    // Keep the existing zero-resistance exception for mission 1's wood pile (heapm01).
+    out.script_burns = out.fireproof && !m->explodes && m->burn_time > 1.0f && m->heat_output > 1.0f &&
+                       (m->heat_resistance <= 0.0f || extended_building);
     out.burn_ratio = ratio_of(m->burn_time, bm ? bm->burn_time : 0.0f, med.burn_time);
     out.growth_ratio = ratio_of(m->growth_time, bm ? bm->growth_time : 0.0f, med.growth_time);
     out.ignition_ratio =
@@ -201,6 +205,7 @@ std::uint32_t FireSystem::add_fire(ObjectId owner, const std::string& name, Vec3
     material_.push_back(material);
     class_.push_back(decl.value_or(model::category_fire_class(cat)));
     declared_class_.push_back(decl);
+    class_override_.push_back(declared_class.has_value());
     category_.push_back(cat);
     flags_.push_back(static_cast<std::uint8_t>(flags | (inside ? kInside : 0)));
 
@@ -303,6 +308,71 @@ void FireSystem::add_object_fires(const World& world, std::uint32_t slot) {
     objects_.push_back(std::move(o));
 }
 
+void FireSystem::change_body_material(ObjectId id, const std::string& prototype) {
+    auto* o = object(id);
+    if (!o || (o->kind != ObjectKind::Person && o->kind != ObjectKind::Vehicle)) return;
+    const auto i = index_of(o->own);
+    if (i == kNone) return;
+    const auto it = prototypes_.find(lower(prototype));
+    if (it == prototypes_.end()) return;
+    const auto& proto = it->second;
+    if (proto.material.empty() && o->kind == ObjectKind::Vehicle) return;
+    const auto mat = material_index(proto.material);
+    // Missing materials cannot provide a replacement. A cosmetic change with
+    // the same material must not undo a script's class or fuel overrides.
+    if ((!proto.material.empty() && mat == 0) || mat == material_[i]) return;
+    replace_material(i, mat, proto.fire_class);
+}
+
+bool FireSystem::set_material(ObjectId owner, FireId fire, const std::string& name) {
+    const auto i = index_of(fire);
+    if (i == kNone || owners_[i] != owner || name.empty()) return false;
+    const auto mat = material_index(name);
+    if (!mat) return false; // unknown names must not install the default material
+    if (material_[i] != mat) {
+        replace_material(i, mat, class_override_[i] ? declared_class_[i] : std::nullopt);
+    }
+    return true;
+}
+
+void FireSystem::replace_material(std::uint32_t i, std::uint32_t mat, std::optional<FireClass> override_class) {
+    const bool person = (flags_[i] & kPersonFire) != 0;
+    auto* o = person ? object(owners_[i]) : nullptr;
+
+    // Persons lose health when the fraction of the burn threshold rises. Keep that
+    // fraction stable, or removing gear would charge the wearer for old exposure twice.
+    if (o && o->heat_dose > 0) {
+        const float before = std::max(params_.person_heat_burn_dose, materials_[material_[i]].heat_resistance);
+        const float after = std::max(params_.person_heat_burn_dose, materials_[mat].heat_resistance);
+        if (before > 0 && after > 0 && before != after) {
+            o->heat_dose = (o->heat_dose / before) * after;
+        }
+    }
+
+    // Keep the fire id and relative fuel and intensity.
+    const float intensity = q_[i] / peak_[i];
+    const float fuel_share = fuel_[i] / start_fuel_[i];
+    const auto old_class = class_[i];
+    const auto was_live = live_[i];
+    material_[i] = mat;
+    class_override_[i] = override_class.has_value();
+    declared_class_[i] = override_class ? override_class : materials_[mat].declared_class;
+    const bool inside = (flags_[i] & kInside) != 0;
+    init_fire_category(i, person ? FireCategory::Person
+                                 : model::classify_material_category(materials_[mat].name, inside));
+    if (class_[i] == old_class) {
+        live_[i] = was_live;
+    } else {
+        gas_cloud_[i] = bleve_[i] = 0;
+        valve_closing_[i] = 0;
+    }
+    // SetFuel can exceed the nominal load.
+    if (fuel_share > 1 && std::isfinite(fuel_share * start_fuel_[i])) {
+        fuel_[i] = fuel_share * start_fuel_[i];
+    }
+    q_[i] = intensity * peak_[i];
+}
+
 void FireSystem::build(const World& world, FireSetup setup) {
     original_ = setup.original;
     params_ = setup.params;
@@ -325,6 +395,7 @@ void FireSystem::build(const World& world, FireSetup setup) {
     material_.clear();
     class_.clear();
     declared_class_.clear();
+    class_override_.clear();
     category_.clear();
     flags_.clear();
     q_.clear();

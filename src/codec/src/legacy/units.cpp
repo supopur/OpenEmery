@@ -1,5 +1,7 @@
 #include "oe/codec/legacy/units.hpp"
 
+#include "oe/codec/gltf/gltf.hpp"
+#include "oe/model/mesh_children.hpp"
 #include "oe/codec/legacy/collision.hpp"
 #include "oe/codec/legacy/e4p.hpp"
 #include "oe/codec/legacy/vmo.hpp"
@@ -213,7 +215,21 @@ std::optional<model::PersonTraits> person_traits(const model::MapObject& object)
     if (object.extra.get_int("b_no_hall") == 0) {
         t.message_group = object.extra.get_string("waiting_point").value_or("");
     }
-    if (mode == 4) {
+    if (mode == 1) {
+        // A civilian placement can reuse a gangster prototype as a bystander.
+        const auto block = hex_bytes(object.extra.get_string("person_b").value_or(""));
+        if (block && block->size() == 5) t.role = 1;
+    } else if (mode == 5) {
+        // A placed animal can use another behaviour than its prototype.
+        const auto block = hex_bytes(object.extra.get_string("person_b").value_or(""));
+        if (block && block->size() == 5) {
+            const auto behaviour = u32_at(*block, 1);
+            if (behaviour <= 13) {
+                t.role = 5;
+                t.behaviour = static_cast<std::int8_t>(behaviour);
+            }
+        }
+    } else if (mode == 4) {
         t.role = 4; // Drowning. Injury reason alone also occurs on dry, staged civilians.
     } else if (mode == 3) {
         const auto block = hex_bytes(object.extra.get_string("person_b").value_or(""));
@@ -795,6 +811,7 @@ struct ChildCache {
         float start = 0, stop = 0;
     };
     std::unordered_map<std::string, Timing> rotors;
+    std::unordered_map<std::string, std::shared_ptr<const std::vector<model::MeshNode>>> nodes;
     std::mutex mutex;
 };
 // Attached prototypes one vehicle may hold: a few files that each list many could ask for millions.
@@ -970,6 +987,113 @@ void merge_children_recursive(const FileReader& read, const model::PropertyNode&
     }
 }
 
+// Keep only the node table on the server. A lightbar may occur on hundreds of vehicles.
+std::vector<model::MeshNode> read_nodes(const FileReader& read, const std::string& path) {
+    const auto key = lower(path);
+    const bool baked = key.ends_with(".oemesh");
+    if (baked) {
+        if (const auto bytes = read(path)) {
+            if (auto result = native::read_baked_mesh(*bytes))
+                return std::move(result->mesh.nodes);
+        }
+        return {};
+    }
+    const auto source = read(path);
+    if (!source)
+        return read_nodes(read, native::baked_mesh_path(path));
+    gltf::ImportSettings settings;
+    if (auto text = read(path.substr(0, path.find_last_of('.')) + ".import.toml")) {
+        if (auto parsed = gltf::parse_import_settings(
+                std::string_view(reinterpret_cast<const char*>(text->data()), text->size())))
+            settings = *parsed;
+    }
+    const auto dir = path.substr(0, path.find_last_of("/\\") + 1);
+    auto imported =
+        gltf::read_gltf(*source, settings, [&](const std::string& name) { return read(dir + name); });
+    return imported ? std::move(imported->mesh.nodes) : std::vector<model::MeshNode>{};
+}
+
+struct MountedParts {
+    std::vector<model::MountedLightGroup> groups;
+    std::vector<model::MeshChild> mounts;
+};
+
+void mesh_children(const FileReader& read, const model::PropertyNode& proto, ChildCache& cache,
+                   std::vector<std::string>& visiting, const Mat4& world, int& budget,
+                   std::vector<model::MeshChild>& out, MountedParts& mounted,
+                   const std::string& parent_prefix) {
+    if (proto.get_int("isparticle").value_or(0))
+        return;
+    const auto file = proto.get_string("ModelName").value_or("");
+    const auto key = lower(file);
+    model::MeshChildNames names(proto);
+    if (key.ends_with(".glb") || key.ends_with(".gltf") || key.ends_with(".oemesh")) {
+        std::shared_ptr<const std::vector<model::MeshNode>> nodes;
+        {
+            const std::scoped_lock lock(cache.mutex);
+            if (const auto it = cache.nodes.find(key); it != cache.nodes.end())
+                nodes = it->second;
+        }
+        if (!nodes) {
+            nodes = std::make_shared<const std::vector<model::MeshNode>>(read_nodes(read, file));
+            const std::scoped_lock lock(cache.mutex);
+            cache.nodes.try_emplace(key, nodes);
+        }
+        for (const auto& node : *nodes) {
+            out.push_back(names.add(node.name, mul_point(world, node.origin)));
+        }
+    }
+    if (visiting.size() >= 5)
+        return;
+    std::size_t ordinal = 0;
+    for (const auto& group : proto.children) {
+        for (const auto& c : group.children) {
+            const auto path = c.name == "Child" ? c.get_string("Filename").value_or("") : "";
+            if (path.empty())
+                continue;
+            const auto index = ordinal++;
+            if (--budget < 0 || out.size() >= model::kMaxMeshChildren)
+                return;
+            const auto child_key = lower(path);
+            if (std::ranges::find(visiting, child_key) != visiting.end())
+                continue;
+            const auto* parsed = child_prototype(read, path, child_key, cache);
+            const auto* child = parsed ? parsed->doc.root.child("Prototype") : nullptr;
+            if (!child)
+                continue;
+            const auto prefix = model::MeshChildNames::prefix(c, index);
+            const auto path_prefix = parent_prefix + prefix;
+            if (!parsed->unit.light_groups.empty())
+                model::add_mounted_groups(mounted.groups, path_prefix, parsed->unit.light_groups);
+            std::vector<model::MeshChild> parts;
+            visiting.push_back(child_key);
+            const auto placement = mul_mat4(world, parse_child_transform(c));
+            mesh_children(read, *child, cache, visiting, placement, budget, parts, mounted, path_prefix);
+            visiting.pop_back();
+            if (!parent_prefix.empty() && equal_ci(group.name, "Children") &&
+                !c.get_string("Name").value_or("").empty()) {
+                mounted.mounts.push_back({path_prefix.substr(0, path_prefix.size() - 1),
+                                          mul_point(placement, {}), 0,
+                                          c.get_int("Instantiate").value_or(1) != 0});
+            }
+            if (parts.empty())
+                continue;
+            for (const auto& part : parts) {
+                if (out.size() >= model::kMaxMeshChildren)
+                    return;
+                out.push_back(names.add(prefix + part.name, part.origin, part.enabled));
+            }
+        }
+    }
+    if (parent_prefix.empty()) {
+        for (auto& mount : mounted.mounts) {
+            if (out.size() >= model::kMaxMeshChildren)
+                break;
+            out.push_back(names.add(std::move(mount.name), mount.origin, mount.enabled));
+        }
+    }
+}
+
 void merge_child_unit_prototypes(const FileReader& read, const model::PropertyDocument& doc, const std::string& path,
                                  model::UnitPrototype& out, ChildCache& cache) {
     const model::PropertyNode* proto = doc.root.child("Prototype");
@@ -980,6 +1104,30 @@ void merge_child_unit_prototypes(const FileReader& read, const model::PropertyDo
     std::vector<std::string> visiting{lower(path)};
     int budget = kMaxAttached;
     merge_children_recursive(read, *proto, Mat4::identity(), 0, {}, nullptr, true, out, visiting, cache, budget, {});
+    // Append only after the functional pass, which holds pointers into out.children.
+    std::vector<model::MeshChild> meshes;
+    budget = kMaxAttached;
+    MountedParts mounted;
+    mesh_children(read, *proto, cache, visiting, Mat4::identity(), budget, meshes, mounted, {});
+    const auto& groups = mounted.groups;
+    if ((!out.person && (out.wheels > 0 || out.flying())) || !groups.empty())
+        read_light_groups(read, path, out);
+    // Reserve every shared switch first, even on an optional, initially hidden part.
+    for (const auto& entry : groups)
+        add_light_group(out.light_groups, entry.group);
+    for (const auto& entry : groups) {
+        if (out.light_groups.size() >= model::kMaxSetupGroups)
+            break;
+        add_light_group(out.light_groups, entry.path);
+    }
+    for (const auto& part : meshes) {
+        auto& child = out.children.emplace_back();
+        child.mesh = true;
+        child.name = part.name;
+        child.id = part.id;
+        child.position = part.origin;
+        child.instantiate = part.enabled;
+    }
 }
 
 } // namespace
@@ -993,7 +1141,6 @@ model::PrototypeData prototype_data(const FileReader& read, const std::string& p
         return out;
     }
     out.unit = unit_prototype(*doc);
-    if (!out.unit->person && (out.unit->wheels > 0 || out.unit->flying())) read_light_groups(read, path, *out.unit);
     ChildCache children(rotor);
     // Reuse the parsed prototype and the same model read for size and rotor timing.
     if (const auto* proto = doc->root.child("Prototype")) {
@@ -1048,10 +1195,10 @@ unit_prototypes(const FileReader& read, const model::Map& map,
         model::UnitPrototype u = unit_prototype(*doc);
         merge_child_unit_prototypes(read, *doc, *w.path, u, children);
         if (w.only_if_relevant && u.object_flags == 0 && !u.hydrant && !u.jumppad && u.connectors.empty() &&
-            u.doors.empty() && u.animations.empty() && u.surface_terrain.empty()) {
+            u.doors.empty() && u.animations.empty() && u.surface_terrain.empty() && u.light_groups.empty() &&
+            (u.children.empty() || !u.children.back().mesh)) {
             return; // plain scenery: nothing a unit uses
         }
-        if (!u.person && (u.wheels > 0 || u.flying())) read_light_groups(read, *w.path, u);
         apply_seats(u, seats, w.key);
         w.unit = std::move(u);
     };
@@ -1163,6 +1310,31 @@ std::vector<InteriorMesh> open_house_meshes(const FileReader& read, const model:
             out.push_back({std::move(*mesh), true});
         }
     }
+    const auto add_part = [&](const model::PropertyNode& child, const std::string& file, bool walkable) {
+        const auto cdoc = read_prototype_tree(read, file);
+        const auto* cproto = cdoc ? cdoc->root.child("Prototype") : nullptr;
+        if (!cproto) return;
+        const auto model_name = cproto->get_string("ModelName");
+        if (!model_name) return;
+        auto mesh = load_v3o(*model_name);
+        if (!mesh) return;
+        const Mat4 tx = parse_child_transform(child);
+        for (auto& v : mesh->vertices) {
+            v.position = mul_point(tx, v.position);
+        }
+        out.push_back({std::move(*mesh), walkable});
+    };
+    // Walls are structural attachments, not optional Children. As in the viewer, their
+    // filenames and Instantiate do not select them. Leave Doors and Ceiling out of the bake.
+    if (const auto* walls = find_child_ci(*proto, "Walls")) {
+        for (const auto& child : walls->children) {
+            if (!equal_ci(child.name, "Child")) continue;
+            const int mask = child.get_int("BurnStatus").value_or(7) & 7;
+            if (mask && !(mask & 1)) continue; // only visible after burning; zero means all states
+            const auto file = child.get_string("Filename");
+            if (file && !file->empty()) add_part(child, *file, false);
+        }
+    }
     const model::PropertyNode* list = find_child_ci(*proto, "Children");
     if (!list) {
         return out;
@@ -1185,21 +1357,7 @@ std::vector<InteriorMesh> open_house_meshes(const FileReader& read, const model:
         if (!is_wall && !is_floor) {
             continue;
         }
-        const auto cdoc = read_prototype_tree(read, *file);
-        const model::PropertyNode* cproto = cdoc ? cdoc->root.child("Prototype") : nullptr;
-        const auto model_name = cproto ? cproto->get_string("ModelName") : std::nullopt;
-        if (!model_name) {
-            continue;
-        }
-        auto mesh = load_v3o(*model_name);
-        if (!mesh) {
-            continue;
-        }
-        const Mat4 tx = parse_child_transform(child);
-        for (auto& v : mesh->vertices) {
-            v.position = mul_point(tx, v.position);
-        }
-        out.push_back({std::move(*mesh), is_floor});
+        add_part(child, *file, is_floor);
     }
     return out;
 }

@@ -9,6 +9,7 @@
 #include "oe/crash/crash.hpp"
 #include "oe/crash/script_errors.hpp"
 #include "oe/crash/send.hpp"
+#include "oe/server/map_source.hpp"
 #include "oe/server/mod_config.hpp"
 #include "oe/vfs/container.hpp"
 #include "oe/vfs/pack.hpp"
@@ -235,7 +236,6 @@ bool Game::mount(std::size_t index) {
     }
     maps.clear();
     assets.clear();
-    freeplay.clear();
     for (auto& name : next.list()) {
         auto key = vfs::fold_case(name);
         // Advertise the same logical name as the session, even for an unpacked native map.
@@ -250,12 +250,11 @@ bool Game::mount(std::size_t index) {
                 }))
                 continue;
             maps.push_back(name);
-            if (key.starts_with("maps/freeplay"))
-                freeplay.push_back(name);
         } else if (kind != model::AssetKind::Model && kind != model::AssetKind::Prototype)
             continue;
         assets.push_back(name);
     }
+    freeplay = server::freeplay_maps(next, maps);
     maps.emplace_back("flat");
     assets.emplace_back("flat");
     prefs.mod = server::load_mod_config(next, viewer::mod_settings_folder(),
@@ -278,7 +277,8 @@ void Game::play(std::string target, std::vector<std::string> extra) {
         return;
     }
     loading_map = target;
-    launch = {"--graphics", "saved", "--ui-scale", std::to_string(prefs.scale), "--sim"};
+    launch = {"--graphics", "saved", "--ui-scale", std::to_string(prefs.scale),
+              "--edge-scroll", kEdgeScroll[prefs.edge_scroll], "--sim"};
     if (!prefs.original_fire)
         launch.push_back("--realistic-fire");
     if (!prefs.unstuck_vehicles)
@@ -315,10 +315,33 @@ void Game::play(std::string target, std::vector<std::string> extra) {
             launch.push_back(std::move(pictures));
         }
     }
+    if (prefs.record) {
+        launch.push_back("--record");
+        launch.push_back(std::to_string(prefs.record_minutes));
+    }
     launch.insert(launch.end(), extra.begin(), extra.end());
     launch.push_back(utf8(base));
     if (active)
         launch.push_back(utf8(mods[active].path));
+    launch.push_back(std::move(target));
+}
+
+// Only how it looks and sounds: a replay brings its own rules, and nothing is simulated or recorded.
+void Game::play_replay(std::string target, const std::string& path, const std::vector<std::size_t>& used) {
+    if (target.starts_with("--") || target == "-h") {
+        message = "Choose an asset path.";
+        return;
+    }
+    loading_map = target;
+    launch = {"--graphics", "saved", "--ui-scale", std::to_string(prefs.scale), "--studio", path};
+    if (prefs.audio)
+        launch.push_back("--audio");
+    if (!prefs.vsync)
+        launch.push_back("--no-vsync");
+    launch.push_back(utf8(base));
+    for (const std::size_t i : used)
+        if (i && i < mods.size())
+            launch.push_back(utf8(mods[i].path));
     launch.push_back(std::move(target));
 }
 
@@ -412,7 +435,10 @@ int start(int argc, char** argv) {
         else if (page_arg == "network") game.page = Page::Network;
         else if (page_arg == "host") game.page = Page::Host;
         else if (page_arg == "direct") game.page = Page::Direct;
-        else if (page_arg == "loading") game.show_loading = true;
+        else if (page_arg == "loading") {
+            if (positional.size() > 1) game.mount(game.add_mod(path_of(positional[1])));
+            game.show_loading = true;
+        }
         else if (page_arg == "bug") game.page = Page::Bug;
         else if (page_arg == "pause") game.show_pause = true;
         else if (page_arg == "bug-picture") game.show_bug = true;
@@ -421,6 +447,9 @@ int start(int argc, char** argv) {
         else if (page_arg == "settings:graphics") { game.page = Page::Settings; game.initial_tab = 1; }
         else if (page_arg == "settings:audio" || page_arg == "settings:sound") { game.page = Page::Settings; game.initial_tab = 2; }
         else if (page_arg == "settings:mods") { game.page = Page::Settings; game.initial_tab = 3; }
+        else if (page_arg == "settings:studio") { game.page = Page::Settings; game.initial_tab = 4; }
+        else if (page_arg == "settings:controls") { game.page = Page::Settings; game.initial_tab = kControlsTab; }
+        else if (page_arg == "studio" && !game.legacy_ui) game.page = Page::Studio;
         else if (page_arg == "settings:interface" || page_arg == "mod-interface") {
             if (positional.size() > 1) // with the first mod given in use
                 game.mount(game.add_mod(path_of(positional[1])));
@@ -553,6 +582,7 @@ int start(int argc, char** argv) {
         session.master = game.prefs.master;
         session.volume = game.prefs.volume;
         session.doppler = game.prefs.doppler;
+        session.keys = game.prefs.keys;
         ModernLoading loading(frontend);
         PauseMenu pause(frontend);
         if (game.legacy_ui) {
@@ -583,6 +613,7 @@ int start(int argc, char** argv) {
             };
         }
         game.message.clear();
+        const bool from_studio = game.page == Page::Studio;
         if (viewer::run(game.launch, session) != 0) {
             game.message = session.error.empty() ? "Could not start. Check the game folder and settings."
                                                  : session.error;
@@ -597,7 +628,7 @@ int start(int argc, char** argv) {
             drivers::configure_window(*game.window, game.prefs.fullscreen, game.prefs.width,
                                       game.prefs.height);
         game.launch.clear();
-        game.page = Page::Home;
+        game.page = from_studio ? Page::Studio : Page::Home;
         if (game.report.status.active) {
             game.page = Page::Debriefing;
             const auto& m = game.missions[game.operation];

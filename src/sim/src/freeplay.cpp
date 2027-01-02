@@ -4,6 +4,9 @@
 #include "oe/sim/person_presence.hpp"
 #include "oe/sim/queries.hpp"
 #include "oe/sim/simulation.hpp"
+#include "movement_rules.hpp"
+#include "simulation_placement.hpp"
+#include "vehicle_math.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -121,15 +124,19 @@ float Simulation::freeplay_time_factor(const char* tag) const {
 }
 
 void Simulation::update_climate(const model::FreeplayParams& params) {
-    if (params.climate.empty()) {
+    if (params.climate.empty() || freeplay_.over) {
         return;
     }
+    if (freeplay_.climate_blend.remaining > 0) blend_climate(base_dt_);
     const auto find = [&](std::string_view name) -> const model::FreeplayWeather* {
         for (const auto& w : params.climate) {
             if (w.name == name) return &w;
         }
         return nullptr;
     };
+    if (freeplay_.climate_blend.retry_sounds && sounds_.size() < kMaxScriptSounds) {
+        if (const auto* w = find(freeplay_.weather.name)) set_climate_sounds(w->sound, w->sound2);
+    }
     const model::FreeplayWeather* next = nullptr;
     if (freeplay_.weather.name.empty()) {
         next = find(params.initial_weather);
@@ -158,7 +165,10 @@ void Simulation::update_climate(const model::FreeplayParams& params) {
     // Durations are **likely** seconds.
     const double lasts = static_cast<double>(next->min_seconds) +
                          rng_unit(freeplay_.rng) * static_cast<double>(next->max_seconds - next->min_seconds);
-    apply(CommandMessage{kSystemPlayer, cmd::SetWeather{next->name}});
+    // A self-transition extends this state. Do not restart a blend or undo a manual override.
+    if (next->name != freeplay_.weather.name) {
+        apply(CommandMessage{kSystemPlayer, cmd::SetWeather{next->name}});
+    }
     freeplay_.weather_until = time() + std::max(1.0, lasts);
 }
 
@@ -312,6 +322,7 @@ bool Simulation::apply_freeplay(const CommandMessage& msg) {
         return true;
     }
     if (const auto* c = msg.command.get_if<cmd::SetAtmosphere>()) {
+        freeplay_.climate_blend.fog_override = true;
         auto& w = freeplay_.weather;
         auto unit = [](float v) { return std::isfinite(v) ? std::clamp(v, 0.0f, 1.0f) : 0.0f; };
         w.fog = unit(c->fog);
@@ -322,12 +333,11 @@ bool Simulation::apply_freeplay(const CommandMessage& msg) {
         return true;
     }
     if (const auto* c = msg.command.get_if<cmd::SetWeather>()) {
-        if (setup_.freeplay_params) {
+        if (setup_.freeplay_params && !freeplay_.over) {
             for (const auto& w : setup_.freeplay_params->climate) {
                 if (w.name == c->state) {
-                    freeplay_.weather = {w.name,  w.fog,         w.fog_red, w.fog_green,     w.fog_blue,
-                                         w.rain,  w.storm,       w.storm_speed, w.flash,     w.change_seconds,
-                                         freeplay_.weather.hail, freeplay_.weather.flash_until};
+                    start_climate(w);
+                    break;
                 }
             }
         }
@@ -336,6 +346,8 @@ bool Simulation::apply_freeplay(const CommandMessage& msg) {
     if (const auto* end = msg.command.get_if<cmd::EndFreeplay>()) {
         if (!freeplay_.over) {
             freeplay_.over = true;
+            freeplay_.climate_blend.remaining = 0;
+            set_climate_sounds({}, {});
             if (end->quiet) {
                 return true; // a script's end: it says what it wants to say
             }
@@ -1059,6 +1071,10 @@ void Simulation::reset_accident(AccidentScene scene) {
         } else if (spec.kind == ObjectKind::Person) {
             world_.ensure_mover(id, placement.params);
             add_person(id, spec.prototype, placement.traits ? &*placement.traits : nullptr, false);
+            if (placement.blocked_person) {
+                const auto flags = object_flags(id) | detail::kBlockedPerson;
+                apply(CommandMessage{kSystemPlayer, cmd::SetObjectFlags{id, flags}});
+            }
         }
         fire_.add_object(world_, id);
         created_.push_back(id);
@@ -1123,10 +1139,11 @@ ObjectId Simulation::start_accident(const model::FreeplayEventDef& def) {
             const auto match = std::find_if(scene.people.begin(), scene.people.end(), [&](ObjectId id) {
                 return same_command_name(world_.name(world_.slot(id)), w.linked_person);
             });
-            if (match != scene.people.end() && trapped.insert(*match).second) {
+            if (match != scene.people.end() && !trapped.contains(*match)) {
                 const ObjectId person = *match;
-                apply(CommandMessage{kSystemPlayer, cmd::SetPosition{person, world_.position(world_.slot(w.id))}});
                 apply(CommandMessage{kSystemPlayer, cmd::SetEnclosedPerson{w.id, person}});
+                if (const auto* car = world_.mover(w.id); car && car->enclosed_person == person)
+                    trapped.insert(person);
             }
         }
     }
@@ -1144,6 +1161,7 @@ ObjectId Simulation::start_accident(const model::FreeplayEventDef& def) {
     for (const ObjectId person : scene.people) {
         if (!trapped.contains(person)) {
             apply(CommandMessage{kSystemPlayer, cmd::SetHidden{person, false}});
+            freeplay_.casualty_placements[person] = true;
         }
         apply(CommandMessage{kSystemPlayer, cmd::InjurePerson{person}});
         if (drain >= 0 && std::isfinite(drain)) {
@@ -1151,6 +1169,60 @@ ObjectId Simulation::start_accident(const model::FreeplayEventDef& def) {
         }
     }
     return scene.primary;
+}
+
+// A script can show or injure the patient before showing the car or trapping its driver.
+// Check the finished layout once, in ID order, not every time traffic passes a patient.
+void Simulation::place_accident_casualties() {
+    constexpr float kSearchRadius = 400;
+    const auto move_clear = [&](const Mover& m, Vec3 at) {
+        // The dry-land search sees live vehicles and people already moved this tick.
+        const auto spot = free_places(m.id, {&at, 1}, at, m.heading, kSearchRadius, 0, 0, true).front();
+        if (spot) apply(CommandMessage{kSystemPlayer, cmd::SetPosition{m.id, *spot}});
+    };
+    std::vector<ObjectId> roadside;
+    for (const auto& [id, accident] : freeplay_.casualty_placements) {
+        const auto* p = persons_.find(id);
+        const auto* m = world_.mover(id);
+        if (!p || !p->injured || p->dead || p->role != PersonRole::Civilian || p->carried_by || p->led_by ||
+            p->arrested || !m || m->vehicle || m->house || m->loaded_on ||
+            world_.owner(m->slot) != kNoPlayer || (object_flags(id) & detail::kBlockedPerson) ||
+            (world_.flags(m->slot) & (kHidden | kUnplaced | kInVehicle | kInHouse | kCarried))) continue;
+
+        const Vec3 at = world_.position(m->slot);
+        const auto f = footprint_of(m, m->slot, at, m->heading);
+        const Obstacle room{at.x, at.y, f.half_length, f.half_width, m->heading, at.z, at.z + 60, id};
+        const auto blocked = [&](const Mover& car) {
+            if (!car.ground_vehicle() || !car.collides || car.loaded_on || car.vehicle ||
+                (world_.flags(car.slot) & (kHidden | kUnplaced | kInVehicle))) return false;
+            const auto body = footprint(world_, car, world_.position(car.slot), 150);
+            if (body.z_min >= room.z_max || body.z_max <= room.z_min || !overlaps(body, room)) return false;
+            return accident || car.enclosed_person || (object_flags(car.id) & kTransportable) ||
+                   freeplay_.wrecks.contains(car.id) || fire_.destroyed(car.id);
+        };
+        // The search snaps to ground. Leave off-ground placements (e.g. SetPlacementNone) intact.
+        if (water_at(at) || std::abs(at.z - ground_height_near(at)) > 1.0f) continue;
+        if (std::ranges::any_of(world_.movers(), blocked)) move_clear(*m, at);
+        else if (accident) roadside.push_back(id);
+    }
+
+    // Separate shared drop points only for confirmed accidents and extractions.
+    // Clear the cars first so their occupants don't displace
+    // someone already lying safely beside them.
+    for (const auto id : roadside) {
+        const auto& m = *world_.mover(id);
+        const Vec3 at = world_.position(m.slot);
+        const auto stacked = [&](const PersonState& other) {
+            if (other.id == id || !other.injured || other.carried_by || other.led_by) return false;
+            const auto* o = world_.mover(other.id);
+            if (!o || o->vehicle || o->house || o->loaded_on ||
+                (world_.flags(o->slot) & (kHidden | kUnplaced | kInVehicle | kInHouse | kCarried))) return false;
+            const Vec3 there = world_.position(o->slot);
+            return std::abs(there.z - at.z) <= 1.0f && distance_xy(at, there) < detail::kPersonSpacing;
+        };
+        if (std::ranges::any_of(persons_.all(), stacked)) move_clear(m, at);
+    }
+    freeplay_.casualty_placements.clear();
 }
 
 bool Simulation::accident_finished(const AccidentScene& scene, bool& success) {

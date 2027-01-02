@@ -1,4 +1,5 @@
 #include "oe/sim/simulation.hpp"
+#include "simulation_animation.hpp"
 #include "simulation_names.hpp"
 #include "simulation_placement.hpp"
 #include "oe/sim/vec.hpp"
@@ -24,7 +25,7 @@ namespace {
 // prototypes' "router collision" flag is not read yet, docs/sim.md "People: the nav grid").
 constexpr std::string_view kWalkThrough[] = {
     "trees", "bushes", "plants", "particles", "objectchildren", "housechildren", "vehicleparts",
-    "dummy", "debris", "street", "highway", "bridges", "railway", "signs", "verkehrszeichen",
+    "dummy", "debris", "highway", "bridges", "railway", "signs", "verkehrszeichen",
     "lanterns", "_lsa", "equipment"};
 
 // The rectangle whose turned outline fits world bounds: half length, half width and heading.
@@ -181,6 +182,10 @@ void Simulation::set_in_pathfinder(ObjectId object, bool in) {
         (world_.kind(slot) == ObjectKind::Vehicle || world_.kind(slot) == ObjectKind::Person)) {
         return; // Only the standing snapshot contains movers. It filters hidden ones.
     }
+    if (in && detail::open_pose(world_.anim_state(object).animation) &&
+        detail::gate_panel(world_, setup_, object)) {
+        in = false; // showing a raised gate must not restore the closed panel
+    }
     wait_for_routes();
     aerial_obstacles_.set_enabled(object, in);
     static_obstacles_.set_enabled(object, in);
@@ -219,7 +224,8 @@ void Simulation::add_obstacles(const model::Map& map, const std::vector<ObjectId
         if (kind == ObjectKind::OpenHouse && ids[i] && interior_houses_.contains(ids[i].value)) {
             continue; // open house interior walls/floors are rasterized into nav_mesh_
         }
-        const auto found = setup_.collision.find(lower_ascii(o.prototype));
+        const std::string key = lower_ascii(o.prototype);
+        const auto found = setup_.collision.find(key);
         const bool shaped = found != setup_.collision.end() && !found->second.empty();
         if (shaped) {
             add_walk_shapes(ids[i], found->second);
@@ -230,20 +236,45 @@ void Simulation::add_obstacles(const model::Map& map, const std::vector<ObjectId
         }
         const Aabb& b = o.bounds;
         const float dz = b.max.z - b.min.z;
-        if (!std::isfinite(dz) || dz < 80 || !std::isfinite(b.min.x) || !std::isfinite(b.max.y)) {
+        if (!std::isfinite(dz) || dz < 80 || !std::isfinite(b.min.x) || !std::isfinite(b.max.x) ||
+            !std::isfinite(b.min.y) || !std::isfinite(b.max.y)) {
             continue;
         }
-        const std::string folder = lower_ascii(o.prototype);
         if (std::any_of(std::begin(kWalkThrough), std::end(kWalkThrough),
-                        [&](std::string_view w) { return folder.find(w) != std::string::npos; })) {
+                        [&](std::string_view w) { return key.find(w) != std::string::npos; })) {
             continue;
+        }
+        const auto unit = setup_.units.find(key);
+        if (unit != setup_.units.end() && !unit->second.collision) {
+            continue; // An explicitly disabled collision also produces an empty shape list.
         }
         const Vec3 centre{(b.min.x + b.max.x) * 0.5f, (b.min.y + b.max.y) * 0.5f, 0};
-        if (b.min.z > ground_height(centre.x, centre.y) + 80) {
+        const float ground = ground_height(centre.x, centre.y);
+        if (b.min.z > ground + 80) {
             continue; // hangs above the ground (a roof, a sign, a bridge deck)
         }
         const auto [half_l, half_w, heading] = rect_in_bounds(b, heading_of(o.rotation));
-        if (half_l > 1500 || half_w > 1500 || grid_.road_share(centre, half_l, half_w, heading) > 0.2f) {
+        if (half_l > 1500 || half_w > 1500) {
+            continue;
+        }
+        if (key.find("street") != std::string::npos) {
+            // Only infer a fixed, ground-level panel among street pieces. With an imported
+            // empty shape list but no retained unit we cannot rule out Collision=0.
+            const bool missing_flags = found != setup_.collision.end() && unit == setup_.units.end();
+            const bool animated = unit != setup_.units.end() && !unit->second.animations.empty();
+            const auto [thin, span] = std::minmax(half_l, half_w);
+            const bool panel = thin > 0 && thin <= 32 && span >= 64 && span >= 4 * thin;
+            if (missing_flags || animated || !panel || b.min.z > ground + 24 || b.max.z < ground + 60) {
+                continue;
+            }
+            // A thin panel can sit between every cell centre. Probe the road, not just
+            // the panel's centre line, without inflating the actual mesh footprint.
+            const float reach =
+                grid_.cell_size() * 0.5f * (std::abs(std::cos(heading)) + std::abs(std::sin(heading)));
+            if (grid_.road_share(centre, half_l + reach, half_w + reach, heading) > 0) {
+                continue;
+            }
+        } else if (grid_.road_share(centre, half_l, half_w, heading) > 0.2f) {
             continue;
         }
         add_walk_obstacle(ids[i], {centre.x, centre.y, half_l, half_w, heading});

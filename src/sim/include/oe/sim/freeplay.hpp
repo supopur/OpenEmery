@@ -106,6 +106,7 @@ struct AccidentScene {
         World::ObjectSpec spec;
         MoverParams params;
         std::optional<model::PersonTraits> traits;
+        bool blocked_person = false;
     };
     std::string key;
     std::vector<Placement> placements;
@@ -118,6 +119,11 @@ struct AccidentScene {
 struct FreeplayState {
     std::map<std::string, AccidentScene> layouts; // available, by map suffix (including leading zeros)
     std::map<std::int32_t, AccidentScene> accidents; // active, by event id
+    // Fires saved on hidden incident props start on the first reveal, not at map load.
+    std::map<ObjectId, std::vector<FireId>> pending_fires;
+    // One placement check per patient after scripts finish staging this tick's incidents.
+    // True for a known accident or extraction; otherwise require an overlapping wreck.
+    std::map<ObjectId, bool> casualty_placements;
     struct Breakdown {
         std::optional<double> explode_at; // simulation time, disarmed by suppression or explosion
         bool recovered = false;           // the tow vehicle reached base with this load
@@ -238,6 +244,21 @@ struct FreeplayState {
     std::shared_ptr<const FreeplayTaskList> tasks_view = std::make_shared<const FreeplayTaskList>();
     bool over = false; // a challenge is lost
     WeatherState weather;
+    // Server-only interpolation. Clients already receive the atmosphere, live weather and sounds.
+    struct ClimateBlend {
+        float remaining = 0;
+        float fog = 0;
+        Vec3 color{1, 1, 1};
+        bool fog_override = false;
+        std::uint8_t startup_channels = 0;
+        bool owns_snow = false;
+        bool retry_sounds = false; // script sound table was full at the transition
+        struct Loop {
+            std::uint32_t id;
+            bool fading_out;
+        };
+        std::vector<Loop> loops; // at most two incoming and two outgoing
+    } climate_blend;
     double weather_until = 0.0;               // sim time of the next change
     std::map<ObjectId, double> cleanup_due;   // wrecks and bodies: when they may be removed
     // Casualty events: the people each director event must get rescued (by event id), who
@@ -346,6 +367,7 @@ struct FreeplayState {
         temporary_people.clear();
         layouts.clear();
         accidents.clear();
+        casualty_placements.clear();
         wrecks.clear();
         breakdowns.clear();
         pickpocket.reset();

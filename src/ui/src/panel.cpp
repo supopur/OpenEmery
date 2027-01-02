@@ -457,7 +457,9 @@ void Panel::draw_node(render::UiDrawList& list, int i, const UiPlacement& at, co
     Look l = look(n, state, image_override);
 
     // Picture.
-    if (l.image && !l.image->empty()) {
+    if (n.preview_texture) {
+        list.quad(screen, {0, 0, 1, 1}, n.preview_texture, 0xffffffffu, clip);
+    } else if (l.image && !l.image->empty()) {
         const UiImage* img = resources_->image(*l.image);
         std::uint32_t color = l.image_color.packed();
         const bool blink = n.blink || (item && item->blink && image_override);
@@ -558,6 +560,15 @@ float Panel::list_top(int list) const {
 
 int Panel::list_rows(int list) const {
     return std::max(0, int_attribute(*node(list).element, "numDisplayElements", 1));
+}
+
+void Panel::scroll_list(int list, int delta, bool pages) {
+    if (list < 0) return;
+    auto& n = node(list);
+    const int rows = std::max(1, list_rows(list));
+    const int last = std::max(0, static_cast<int>(n.items.size()) - rows);
+    const int step = pages ? std::min(rows, last) : 1;
+    n.first_item = std::clamp(n.first_item + delta * step, 0, last);
 }
 
 void Panel::draw_list(render::UiDrawList& list, int i, const UiPlacement& at, const UiRect& clip,

@@ -1,10 +1,12 @@
 #include "oe/sim/simulation.hpp"
+#include "bird_flight.hpp"
 #include "simulation_timing.hpp"
 #include "movement_rules.hpp"
 #include "oe/sim/pull.hpp"
 #include "oe/sim/vec.hpp"
 #include "vehicle_geometry.hpp"
 #include "walk_batch.hpp"
+#include "walk_vehicle.hpp"
 
 #include <algorithm>
 #include <array>
@@ -17,12 +19,36 @@ using detail::Clock;
 using detail::ms_since;
 using detail::kGridBudget;
 using detail::kPersonSpacing;
+using detail::WalkBox;
 
 namespace {
 
 constexpr float kDoorwayWait = 5;        // seconds somebody waits for room behind a door
 
+// Keep the outdoor tolerance for ramps. Inside, a car on the floor below
+// must not block a responder walking above it.
+float vehicle_height_tolerance(const Mover& m) {
+    return m.house ? 90.f : 300.f;
+}
+
+float person_speed(const Mover& m, float factor) {
+    if (m.equipment == model::kEquipShears || m.equipment == model::kEquipChainsaw) {
+        factor *= 0.75f;
+    }
+    if (m.pulling) {
+        factor *= 0.5f;
+    }
+    return m.params.max_speed * factor;
+}
+
 } // namespace
+
+float Simulation::movement_speed(ObjectId unit) const {
+    const Mover* m = world_.mover(unit);
+    if (!m) return 0;
+    if (world_.kind(m->slot) != ObjectKind::Person) return m->params.max_speed;
+    return person_speed(*m, runs_now(*m) ? setup_.behaviour.run_factor : 1.0f);
+}
 
 bool Simulation::plan_walk(Mover& m, Vec3 from, Vec3 target) {
     const auto t0 = Clock::now();
@@ -58,6 +84,19 @@ bool Simulation::plan_walk(Mover& m, Vec3 from, Vec3 target) {
     const bool swim = !m.house && (dive || (casualty != World::kNoSlot && inside_water(m.id)) ||
                        (world_.find_command(m.slot, "Dive") && (water_at(target) || water_at(from))));
     const MoverClass cls = m.params.mover_class;
+    // Scripted approaches bypass free_stand_spot. Route to the edge of a
+    // parked vehicle before the mesh search, never to a point under it.
+    if (!swim && !vehicle_cells_.empty() && (!m.house || interior_houses_.contains(m.house.value))) {
+        const Vec3 requested = target;
+        for_each_vehicle_near(requested, [&](const Mover& other) {
+            if (!other.ground_vehicle() || other.speed != 0 || target != requested) return;
+            const auto at = world_.position(other.slot);
+            if (std::abs(at.z - (m.house ? from.z : requested.z)) > vehicle_height_tolerance(m) ||
+                WalkBox(at, other).outside(requested) >= detail::kWalkRadius) return;
+            const Vec3 side = distance_sq_xy(at, requested) < 1 ? from : requested;
+            target = approach_point(other.id, side, detail::kWalkCorner);
+        });
+    }
     m.route.clear();
     m.next = 1;
     bool ok = false;
@@ -185,10 +224,10 @@ std::optional<Vec3> Simulation::walk_aim(Mover& m, Vec3 pos) {
     // The box nobody walks a straight way through, and where the way round turns. The first is
     // inside what outside_vehicles keeps a walker out of, at a corner too, so a walker is never
     // inside it; the sizes are fixed, so a step along a way does not change which way is shortest.
-    constexpr float kBlock = 12, kCorner = 22, kReached = 8;
-    constexpr float kGiveUp = 20; // seconds of going round before going straight through
+    constexpr float kBlock = detail::kWalkBlock, kCorner = detail::kWalkCorner, kReached = 8;
     constexpr std::size_t kMost = 6;
-    if (m.house || vehicle_cells_.empty()) {
+    if (vehicle_cells_.empty() || (m.house && !interior_houses_.contains(m.house.value))) {
+        m.avoiding = false;
         return std::nullopt;
     }
     // NPCs look every fourth tick, staggered, and keep their corner in between.
@@ -201,63 +240,43 @@ std::optional<Vec3> Simulation::walk_aim(Mover& m, Vec3 pos) {
             return m.avoid;
         } // at the corner: look now
     }
-    const float elapsed = dt_ * (npc ? 4.0f : 1.0f);
     m.avoiding = false;
     auto& r = m.route;
-    struct Box {
-        Vec3 centre;
-        float c, s, hl, hw;
-        Vec3 local(Vec3 q) const {
-            return {(q.x - centre.x) * c + (q.y - centre.y) * s, -(q.x - centre.x) * s + (q.y - centre.y) * c, 0};
-        }
-        float outside(Vec3 q) const {
-            const Vec3 l = local(q);
-            return std::max(std::abs(l.x) - hl, std::abs(l.y) - hw);
-        }
-        // Whether the straight way from p to q goes through the box grown by `margin`.
-        bool blocks(Vec3 p, Vec3 q, float margin) const {
-            const Vec3 a = local(p), b = local(q);
-            float t0 = 0, t1 = 1;
-            for (const auto& [from, d, half] : {std::array<float, 3>{a.x, b.x - a.x, hl + margin},
-                                                std::array<float, 3>{a.y, b.y - a.y, hw + margin}}) {
-                if (std::abs(d) < 1e-4f) {
-                    if (std::abs(from) >= half) {
-                        return false;
-                    }
-                    continue;
-                }
-                float u = (-half - from) / d, v = (half - from) / d;
-                if (u > v) {
-                    std::swap(u, v);
-                }
-                t0 = std::max(t0, u);
-                t1 = std::min(t1, v);
-            }
-            return t0 < t1 - 1e-3f;
-        }
-    };
-    std::array<Box, kMost> boxes;
+    std::array<WalkBox, kMost> boxes;
     std::size_t count = 0;
     for_each_vehicle_near(pos, [&](const Mover& o) {
         const Vec3 op = world_.position(o.slot);
-        if (count == kMost || std::abs(op.z - pos.z) > 300 ||
+        if (std::abs(op.z - pos.z) > vehicle_height_tolerance(m) ||
             distance_xy(pos, op) > o.params.length * 0.5f + 350) {
             return;
         }
-        const Box box{op, std::cos(o.heading), std::sin(o.heading), o.params.length * 0.5f,
-                      o.params.width * 0.5f};
-        // A route point under the vehicle is passed over; the last one is where it is going.
-        while (m.next + 1 < r.size() && box.outside(r[m.next].position) < kCorner &&
-               walk_clear(m, pos, r[m.next + 1].position)) {
-            ++m.next;
+        const WalkBox box(op, o);
+        if (count < kMost) {
+            boxes[count++] = box;
+        } else {
+            // In a depot, keep the closest bodies rather than the first six spawned.
+            auto farthest = std::ranges::max_element(
+                boxes, {}, [&](const WalkBox& b) { return b.outside(pos); });
+            if (box.outside(pos) < farthest->outside(pos)) *farthest = box;
         }
-        boxes[count++] = box;
     });
-    const Vec3 goal = r[m.next].position;
-    // Going to a vehicle (its door, someone in it) or already in it: that one is no obstacle.
+    // A vehicle can cover a bend in the mesh route. Plan round it towards the
+    // next uncovered waypoint, but keep the bend until the mesh permits skipping it.
+    auto rejoin = m.next;
+    while (rejoin + 1 < r.size() &&
+           std::any_of(boxes.begin(), boxes.begin() + count, [&](const WalkBox& box) {
+               return box.outside(r[rejoin].position) < kCorner;
+           })) {
+        ++rejoin;
+    }
+    const Vec3 goal = r[rejoin].position;
+    if (rejoin != m.next && walk_clear(m, pos, goal)) {
+        m.next = rejoin;
+    }
+    // Keep steering and the actual collision check in agreement.
     std::size_t kept = 0;
     for (std::size_t k = 0; k < count; ++k) {
-        if (boxes[k].outside(pos) > kBlock && boxes[k].outside(goal) > kBlock + 1) {
+        if (boxes[k].outside(pos) > kBlock && !boxes[k].allows_entry(m)) {
             boxes[kept++] = boxes[k];
         }
     }
@@ -271,14 +290,14 @@ std::optional<Vec3> Simulation::walk_aim(Mover& m, Vec3 pos) {
         return true;
     };
     std::optional<Vec3> aim;
-    if (!clear(pos, goal)) {
+    if (m.next != rejoin || !clear(pos, goal)) {
         // The shortest way over the boxes' corners (Dijkstra; at most 4 * kMost + 2 points).
         std::array<Vec3, 4 * kMost + 2> node{};
         std::size_t n = 0;
         node[n++] = pos;
         node[n++] = goal;
         for (std::size_t k = 0; k < count; ++k) {
-            const Box& b = boxes[k];
+            const WalkBox& b = boxes[k];
             for (const float sx : {-1.0f, 1.0f}) {
                 for (const float sy : {-1.0f, 1.0f}) {
                     const float x = sx * (b.hl + kCorner), y = sy * (b.hw + kCorner);
@@ -336,11 +355,6 @@ std::optional<Vec3> Simulation::walk_aim(Mover& m, Vec3 pos) {
             }
         }
     }
-    m.avoid_time = std::max(0.0f, m.avoid_time + (aim ? elapsed : -0.5f * elapsed));
-    if (m.avoid_time > kGiveUp) {
-        m.avoid_time = std::min(m.avoid_time, kGiveUp * 1.5f); // boxed in: straight on for a while
-        return std::nullopt;
-    }
     if (aim) {
         m.avoid = *aim;
         m.avoiding = true;
@@ -391,47 +405,33 @@ Vec3 Simulation::past_people(const Mover& m, Vec3 pos, Vec3 next) const {
 }
 
 Vec3 Simulation::outside_vehicles(const Mover& m, Vec3 from, Vec3 next) const {
-    constexpr float kRadius = 18; // a walker is round: it slides round a vehicle's corners
-    // In a house, or given up on going round: straight on, so nobody stays stuck for good.
-    if (m.house || m.route.empty() || vehicle_cells_.empty() || m.avoid_time > 20) {
+    if (m.route.empty() || vehicle_cells_.empty() || (m.house && !interior_houses_.contains(m.house.value))) {
         return next;
     }
-    const Vec3 goal = m.route.back().position;
+    const Vec3 intended = next;
+    const float vertical_reach = vehicle_height_tolerance(m);
     for_each_vehicle_near(next, [&](const Mover& o) {
         const Vec3 op = world_.position(o.slot);
-        if (std::abs(op.z - next.z) > 300) {
+        if (next == from || std::abs(op.z - next.z) > vertical_reach) {
             return;
         }
-        const float c = std::cos(o.heading), s = std::sin(o.heading);
-        const float hl = o.params.length * 0.5f, hw = o.params.width * 0.5f;
-        const auto local = [&](Vec3 q) {
-            return Vec3{(q.x - op.x) * c + (q.y - op.y) * s, -(q.x - op.x) * s + (q.y - op.y) * c, 0};
-        };
-        const auto outside = [&](Vec3 q) { return std::max(std::abs(q.x) - hl, std::abs(q.y) - hw); };
-        // Going to this vehicle (its door, someone in it), or already in it: let through.
-        if (outside(local(goal)) < kRadius + 10 || outside(local(from)) < 0) {
-            return;
-        }
-        Vec3 q = local(next);
-        const float cx = std::clamp(q.x, -hl, hl), cy = std::clamp(q.y, -hw, hw);
-        const float dx = q.x - cx, dy = q.y - cy;
-        const float d = std::sqrt(dx * dx + dy * dy);
-        if (d >= kRadius) {
-            return;
-        }
-        if (d > 0.01f) {
-            q = {cx + dx / d * kRadius, cy + dy / d * kRadius, 0};
-        } else if (hl - std::abs(q.x) < hw - std::abs(q.y)) {
-            q.x = std::copysign(hl + kRadius, q.x);
-        } else {
-            q.y = std::copysign(hw + kRadius, q.y);
-        }
-        const Vec3 out{op.x + q.x * c - q.y * s, op.y + q.x * s + q.y * c, next.z};
-        if (walk_clear(m, from, out) &&
-            (m.next >= m.route.size() || walk_clear(m, out, m.route[m.next].position))) {
-            next = out;
+        const auto out = WalkBox(op, o).push_out(from, next, m);
+        if (out) {
+            // If sliding would cross a wall, wait here instead of stepping into the vehicle.
+            const bool clear = *out != from && walk_clear(m, from, *out) &&
+                               (m.next >= m.route.size() || walk_clear(m, *out, m.route[m.next].position));
+            next = clear ? *out : from;
         }
     });
+    // A later slide can push someone back into a vehicle already checked.
+    if (next != intended && next != from) {
+        for_each_vehicle_near(next, [&](const Mover& o) {
+            const auto at = world_.position(o.slot);
+            if (!o.ground_vehicle() || std::abs(at.z - next.z) > vertical_reach) return;
+            const WalkBox box(at, o);
+            if (box.outside(from) >= 0 && box.blocks(from, next, 0)) next = from;
+        });
+    }
     return next;
 }
 
@@ -441,11 +441,13 @@ bool Simulation::walk(Mover& m, float factor) {
         m.speed = 0;
         return true;
     }
-    if (!freeplay_.trains.empty() && waits_at_crossing(m)) {
+    const bool flight = !m.actions.empty() && m.actions.front().type == Action::Type::FollowPath &&
+                        detail::flying_bird(persons_.find(m.id));
+    if (!flight && !freeplay_.trains.empty() && waits_at_crossing(m)) {
         m.speed = 0;
         return false;
     }
-    if (!crossings_.empty() && waits_at_kerb(m, world_.position(m.slot))) {
+    if (!flight && !crossings_.empty() && waits_at_kerb(m, world_.position(m.slot))) {
         m.speed = 0;
         return false;
     }
@@ -459,17 +461,11 @@ bool Simulation::walk(Mover& m, float factor) {
     if (run) {
         factor = std::max(factor, setup_.behaviour.run_factor);
     }
-    if (m.equipment == model::kEquipShears || m.equipment == model::kEquipChainsaw) {
-        factor *= 0.75f;
-    }
-    if (m.pulling) {
-        factor *= 0.5f;
-    }
-    m.speed = std::min(p.max_speed * factor, m.speed + p.acceleration * dt);
+    m.speed = std::min(person_speed(m, factor), m.speed + p.acceleration * dt);
     float step = m.speed * dt;
     const Vec3 began = pos;
     const auto original_next = m.next;
-    if (const auto aim = walk_aim(m, pos)) {
+    if (const auto aim = flight ? std::nullopt : walk_aim(m, pos)) {
         // Round a vehicle: towards its corner, the route point waits.
         const float d = distance_xy(pos, *aim);
         if (d > 0.01f) {
@@ -501,8 +497,14 @@ bool Simulation::walk(Mover& m, float factor) {
         pos.y = target.y;
         ++m.next;
     }
-    pos = outside_vehicles(m, began, past_people(m, began, pos));
-    if (!freeplay_.trains.empty() && grid_.rail_gate_blocks(p.mover_class, pos) &&
+    const Vec3 intended = flight ? pos : past_people(m, began, pos);
+    if (!flight) pos = outside_vehicles(m, began, intended);
+    // A collision can undo the final step. Do not consume a waypoint or
+    // complete an interaction from the wrong side of an obstruction.
+    const bool blocked = distance_sq_xy(pos, intended) > 0.0001f;
+    if (blocked) m.next = original_next;
+    m.avoid_time = blocked ? m.avoid_time + dt : 0;
+    if (!flight && !freeplay_.trains.empty() && grid_.rail_gate_blocks(p.mover_class, pos) &&
         !grid_.rail_gate_blocks(p.mover_class, began) && waits_at_crossing(m, pos)) {
         m.next = original_next;
         m.speed = 0;
@@ -522,7 +524,8 @@ bool Simulation::walk(Mover& m, float factor) {
         const float len = distance_xy(a, b);
         pos.z = len > 0 ? a.z + (b.z - a.z) * std::clamp(distance_xy(a, pos) / len, 0.0f, 1.0f) : b.z;
     }
-    place(m, pos);
+    // A ridge can rise above the line between two distant path points.
+    place(m, flight ? detail::flight_point(*this, pos) : pos);
     world_.set_rotation(m.slot, rotation_z(m.heading));
     world_.set_flags(m.slot, world_.flags(m.slot) | kUpright);
     if (m.next >= r.size()) {

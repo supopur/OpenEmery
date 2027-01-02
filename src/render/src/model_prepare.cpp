@@ -2,6 +2,7 @@
 
 #include "oe/render/mesh_lod.hpp"
 #include "oe/render/mesh_order.hpp"
+#include "oe/render/texture_decode.hpp"
 #include "oe/render/texture_streaming.hpp"
 
 #include <algorithm>
@@ -233,48 +234,113 @@ std::vector<std::string> model_texture_candidates(const std::string& model_path,
     }
     out.push_back(join(dir, file_name(ref)));
     out.push_back("basedata/" + file_name(ref));
-    const std::size_t bases = out.size();
-    for (std::size_t i = 0; i < bases; ++i) {
-        const std::string stem = without_extension(out[i]);
+    const auto alternatives = [&](const std::string& stem) {
         for (const char* ext : {".dds", ".png", ".tga", ".jpg", ".bmp"}) {
             out.push_back(stem + ext);
         }
+    };
+    const std::size_t bases = out.size();
+    for (std::size_t i = 0; i < bases; ++i) alternatives(without_extension(out[i]));
+    // Some vehicle sets share a loose texture one folder up. Never let it displace a local
+    // extension substitute, search other vehicles' folders, or reinterpret an explicit path.
+    const auto shared = parent(dir);
+    if (ref == file_name(ref) && !shared.empty() && shared != dir && shared.back() != ':') {
+        const auto path = join(shared, ref);
+        out.push_back(path);
+        alternatives(without_extension(path));
     }
     return out;
 }
 
-void apply_material_rules(const model::Mesh& source, RenderMesh& mesh, bool reflective,
-                          const MaterialTextures& textures) {
+std::vector<std::uint32_t> apply_material_rules(const model::Mesh& source, RenderMesh& mesh, bool reflective,
+                                                const MaterialTextures& textures) {
     // Vertex colours take part in the alpha test.
     const bool faded = std::any_of(mesh.vertices.begin(), mesh.vertices.end(),
                                    [](const Vertex& v) { return (v.color >> 24) != 255; });
     for (std::size_t i = 0; i < source.materials.size() && i < mesh.materials.size(); ++i) {
         const auto& src = source.materials[i];
+        const bool mask = textures.reflection_mask(i);
+        const bool alpha_shine = reflective && !mask;
+        mesh.materials[i].reflective = mask || (alpha_shine && textures.usable(i) && textures.shine_mask(i));
+        // Plain glTF materials still carry the author's alpha mode. Use the same depth and
+        // blending as a PBR surface, even when the only map is the base colour.
+        const auto alpha = src.extra.get_string("alpha_mode");
+        if (alpha == "BLEND" && !alpha_shine && source.skin.empty()) {
+            mesh.materials[i].alpha = AlphaMode::Blend;
+            mesh.materials[i].shading = Shading::Glass;
+            continue;
+        }
         // SRF field 7 = 2 marks alpha-tested surfaces (docs/formats/v3o.md); a glTF material says MASK.
-        const bool tested = src.extra.get_int("srf7").value_or(0) == 2 ||
-                            src.extra.get_string("alpha_mode").value_or("") == "MASK";
+        const auto mode = src.extra.get_int("srf7");
+        const bool tested = mode == 2 || alpha == "MASK";
+        // Mods also attach invisible helpers with an opaque surface and a blank texture.
+        const bool blank = !alpha_shine && mode == 0 && textures.usable(i) && textures.invisible(i);
         // Most of the data's alpha-tested surfaces have solid textures. Testing them would cost the
         // depth pre-pass and early depth rejection, so only the ones with holes are tested.
-        const bool holes = tested && (faded || !textures.usable(i) || textures.cut_out(i));
-        mesh.materials[i].alpha = !reflective && holes ? AlphaMode::Test : AlphaMode::Opaque;
-        mesh.materials[i].matte = !reflective && tested && !holes;
-        mesh.materials[i].reflective = reflective && textures.usable(i) && textures.shine_mask(i);
+        const bool holes = (tested || (mask && mode == 0)) &&
+                           (faded || !textures.usable(i) || textures.cut_out(i));
+        mesh.materials[i].alpha = !alpha_shine && (holes || blank) ? AlphaMode::Test : AlphaMode::Opaque;
+        mesh.materials[i].matte = !alpha_shine && tested && !holes;
     }
-    if (reflective || !source.skin.empty()) {
-        return;
+    if (!source.skin.empty()) {
+        return {};
     }
-    for (const auto& sm : mesh.submeshes) {
+    std::vector<std::uint32_t> slots;
+    for (std::size_t s = 0; s < mesh.submeshes.size(); ++s) {
+        auto& sm = mesh.submeshes[s];
         const auto i = sm.material;
-        if (i >= source.materials.size() || !source.materials[i].extra.get_int("infer_opacity").value_or(0)) {
+        if (i >= source.materials.size()) continue;
+        const bool mask = textures.reflection_mask(i);
+        const auto& extra = source.materials[i].extra;
+        if ((reflective && !mask) ||
+            !(extra.get_int("infer_opacity").value_or(0) || (mask && extra.get_int("srf7")))) {
             continue;
         }
         const model::Texture* texture = textures.pixels(i);
-        if (texture && samples_translucency(mesh, sm, *texture)) {
-            auto& material = mesh.materials[i];
-            material.alpha = AlphaMode::Blend;
-            material.shading = Shading::Glass;
+        if (!texture) continue;
+        const auto glass = translucent_triangles(mesh, sm, *texture, mask);
+        // A decal can be just two triangles, neither centre on a translucent pixel. Do not
+        // discard a painted facade with an entirely unused, zero-filled alpha channel.
+        if (glass.empty()) {
+            if (extra.get_int("srf7") == 0 && textures.cut_out(i) && has_cutout_artwork(*texture))
+                mesh.materials[i].alpha = AlphaMode::Test;
+            continue;
         }
+        Material cover = mesh.materials[i];
+        cover.alpha = AlphaMode::Blend;
+        cover.shading = Shading::Glass;
+        if (glass.size() * 3 == sm.index_count) {
+            mesh.materials[i] = cover;
+            continue;
+        }
+        // A cover confirms that this atlas uses opacity. A mode-0 housing can
+        // have holes too (FUBMP's DBS 4000), including triangles with zero
+        // alpha throughout. Drawing those solid leaves dark wedges in the lens.
+        if (source.materials[i].extra.get_int("srf7") == 0 && textures.cut_out(i))
+            mesh.materials[i].alpha = AlphaMode::Test;
+        // Keep both sets in file order. Solid parts still write depth and cast shadows.
+        std::vector<std::uint32_t> indices;
+        indices.reserve(glass.size() * 3);
+        auto dst = mesh.indices.begin() + glass.front();
+        auto src = dst;
+        const auto end = mesh.indices.begin() + sm.first_index + sm.index_count;
+        for (const auto first : glass) {
+            const auto tri = mesh.indices.begin() + first;
+            if (src != tri) dst = std::copy(src, tri, dst);
+            indices.insert(indices.end(), tri, tri + 3);
+            src = tri + 3;
+        }
+        dst = std::copy(src, end, dst);
+        std::copy(indices.begin(), indices.end(), dst);
+        const auto n = static_cast<std::uint32_t>(indices.size());
+        sm.index_count -= n;
+        const Submesh pane{sm.first_index + sm.index_count, n, static_cast<std::uint32_t>(mesh.materials.size())};
+        mesh.materials.push_back(cover);
+        slots.push_back(i);
+        ++s;
+        mesh.submeshes.insert(mesh.submeshes.begin() + static_cast<std::ptrdiff_t>(s), pane);
     }
+    return slots;
 }
 
 bool prepared_mesh_storable(const RenderMesh& mesh) {

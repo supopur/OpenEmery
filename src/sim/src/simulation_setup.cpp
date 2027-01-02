@@ -3,6 +3,7 @@
 #include "simulation_placement.hpp"
 #include "movement_rules.hpp"
 #include "oe/sim/vec.hpp"
+#include "street_height.hpp"
 #include "vehicle_geometry.hpp"
 #include "walk_batch.hpp"
 
@@ -22,6 +23,18 @@ using detail::assign_radii;
 using detail::rotate;
 using detail::kBlockedPerson;
 using detail::kTurnRadius;
+using detail::terrain_of;
+
+namespace {
+
+// Some vehicle units are small stationary controls. Keep their measured dimensions
+// while bounding bad data and keeping both axes usable for collision sweeps.
+void set_vehicle_size(MoverParams& p, std::pair<float, float> size) {
+    p.length = std::isfinite(size.first) && size.first > 0 ? std::clamp(size.first, 1.f, 3000.f) : 50.f;
+    p.width = std::isfinite(size.second) && size.second > 0 ? std::clamp(size.second, 1.f, 600.f) : 30.f;
+}
+
+} // namespace
 
 MoverParams Simulation::default_params(ObjectKind kind) {
     MoverParams p;
@@ -111,21 +124,6 @@ namespace {
 // clearly above the terrain. A street at grade follows the terrain, which is what is drawn;
 // its cells hold one height each, and stepping from cell to cell put vehicles and people
 // above and below the ground.
-constexpr float kBridge = 20; // a street deck this far above the terrain is a bridge or a ramp
-
-float terrain_of(const model::Heightfield& t, float x, float y) {
-    if (t.width < 2 || t.height < 2 || t.spacing <= 0) {
-        return 0;
-    }
-    const float fx = std::clamp((x - t.origin.x) / t.spacing, 0.0f, static_cast<float>(t.width - 1));
-    const float fy = std::clamp((y - t.origin.y) / t.spacing, 0.0f, static_cast<float>(t.height - 1));
-    const auto c = std::min(static_cast<std::uint32_t>(fx), t.width - 2);
-    const auto r = std::min(static_cast<std::uint32_t>(fy), t.height - 2);
-    const float u = fx - static_cast<float>(c), v = fy - static_cast<float>(r);
-    const float* h = t.heights.data() + std::size_t{r} * t.width + c;
-    return (h[0] * (1 - u) + h[1] * u) * (1 - v) + (h[t.width] * (1 - u) + h[t.width + 1] * u) * v;
-}
-
 float ground_height_of(const model::Heightfield& t, const NavGrid& grid, float x, float y) {
     const auto deck = grid.deck_height(x, y);
     if (t.width < 2 || t.height < 2 || t.spacing <= 0) {
@@ -137,7 +135,7 @@ float ground_height_of(const model::Heightfield& t, const NavGrid& grid, float x
     }
     const auto cell = grid.cell_at(x, y);
     const bool over_water = cell && (grid.water_cell(*cell) || grid.water_under_street(*cell)); // a street there is a bridge however low
-    return *deck > terrain + kBridge || over_water ? *deck : terrain;
+    return *deck > terrain + detail::kBridge || over_water ? *deck : terrain;
 }
 
 // How far under the terrain a height may be and still mean the ground under a bridge (rounding,
@@ -272,8 +270,7 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
             if (!setup.mover_params && spec.kind == ObjectKind::Vehicle &&
                 !setup.vehicle_sizes.contains(lower_ascii(o.prototype))) {
                 if (auto f = footprint(o.bounds, heading_of(o.rotation))) {
-                    p.length = std::clamp(f->first, 50.0f, 3000.0f);
-                    p.width = std::clamp(f->second, 30.0f, 600.0f);
+                    set_vehicle_size(p, *f);
                 }
             }
         }
@@ -287,7 +284,12 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
         if (const auto quiet = setup.compat.lists.find("quiet_particles");
             id && !o.name.empty() && quiet != setup.compat.lists.end()) {
             const std::string name = lower_ascii(o.name);
-            if (std::ranges::any_of(quiet->second, [&](const auto& prefix) { return name.starts_with(prefix); })) {
+            if (std::ranges::any_of(quiet->second, [&](std::string_view pattern) {
+                    const auto star = pattern.find('*');
+                    if (star == std::string_view::npos) return name.starts_with(pattern);
+                    return name.size() >= pattern.size() - 1 && name.starts_with(pattern.substr(0, star)) &&
+                           name.ends_with(pattern.substr(star + 1));
+                })) {
                 particles_[id.value] = false;
             }
         }
@@ -377,6 +379,8 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
             const std::optional<model::PersonTraits> traits =
                 setup.person_traits ? setup.person_traits(o) : std::nullopt;
             add_person(id, o.prototype, traits ? &*traits : nullptr, false);
+            // A visible map casualty may never receive an injury or reveal command.
+            if (setup.freeplay && traits && traits->injured) freeplay_.casualty_placements.emplace(id, false);
             if (o.path.empty() && !equal_ci(o.name, "notinhouse")) residents.push_back(id);
             // A mission may wait for a click before promoting a civilian to a squad
             // member. Only offer inspection, and only for commands on this placement.
@@ -434,12 +438,29 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
     // These have map IDs and consume no spawn slots. A named one is the mission's: it stays.
     for (const auto& [id, path] : on_paths) {
         Mover* m = world_.mover(id);
-        if (m && m->ground_vehicle() && !is_player_unit(id) && !script_can_find(world_.name(m->slot)) &&
-            std::ranges::any_of(spawners_, [path](const Spawner& sp) { return sp.vehicles && sp.path == path; })) {
-            m->traffic = true;
-            world_.set_flags(m->slot, world_.flags(m->slot) | kTraffic);
-            traffic_.push_back({id, kNoSpawner, {}});
+        if (!m || !m->ground_vehicle() || is_player_unit(id) || script_can_find(world_.name(m->slot))) {
+            continue;
         }
+        // A placed car has no source ID. Only inherit a speed if the route is unambiguous.
+        bool stream = false;
+        std::optional<float> speed;
+        for (const auto& sp : spawners_) {
+            if (!sp.vehicles || sp.path != path) continue;
+            stream = true;
+            if (!sp.enabled) continue;
+            if (speed && *speed != sp.vehicle_speed) {
+                speed.reset();
+                break;
+            }
+            speed = sp.vehicle_speed;
+        }
+        if (!stream) continue;
+        if (!setup.mover_params && !m->initially_parked && speed && *speed > 0) {
+            m->params.max_speed = m->default_max_speed = *speed;
+        }
+        m->traffic = true;
+        world_.set_flags(m->slot, world_.flags(m->slot) | kTraffic);
+        traffic_.push_back({id, kNoSpawner, {}});
     }
     build_signals(map);
     build_water_air(map);
@@ -462,6 +483,7 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
     for (std::uint32_t s = 0; s < world_.size(); ++s) {
         fire_.add_object(world_, world_.id(s));
     }
+    if (setup_.freeplay) hide_event_layouts(map, map_ids);
     for (const auto& [placement, child, active, burning] : setup.initial_fires) {
         if (placement >= map_ids.size()) continue;
         const ObjectId id = map_ids[placement];
@@ -470,7 +492,11 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
             if (!active) {
                 execute(cmd::SetFireValue{id, fire, FireValue::Active, 0});
             } else if (burning) {
-                execute(cmd::Ignite{id, fire});
+                if (setup_.freeplay && (world_.flags(world_.slot(id)) & kHidden)) {
+                    freeplay_.pending_fires[id].push_back(fire);
+                } else {
+                    execute(cmd::Ignite{id, fire});
+                }
             }
         }
     }
@@ -479,10 +505,7 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
         conditions_ = map.conditions;
         execute(cmd::SetMissionActive{true});
     }
-    if (setup_.freeplay) {
-        hide_event_layouts(map, map_ids);
-        if (setup_.freeplay_params) init_freeplay_trains();
-    }
+    if (setup_.freeplay && setup_.freeplay_params) init_freeplay_trains();
     // Resolve forward references before scripts run. The director owns both sides of
     // hidden ccar layouts and links their occupants only when it activates a scene.
     // Scripted scenes can instead hide just the wreck, leaving its patient aboard.
@@ -612,17 +635,21 @@ void Simulation::hide_event_layouts(const model::Map& map, const std::vector<Obj
         if (const Mover* mover = world_.mover(id)) {
             placement.params = mover->params;
         }
-        if (spec.kind == ObjectKind::Person && setup_.person_traits) {
-            placement.traits = setup_.person_traits(o);
+        if (spec.kind == ObjectKind::Person) {
+            placement.blocked_person = (o.object_flags & kBlockedPerson) != 0;
+            if (setup_.person_traits) placement.traits = setup_.person_traits(o);
         }
+        // As for scripted wrecks, an old link string without OF_PERSON_ENCLOSED
+        // neither traps a patient nor turns vehicle-shaped scenery into a wreck.
+        const bool enclosed = (o.object_flags & 1u) && !o.linked_object.empty();
         if (o.kind == model::MapObjectKind::Person) {
             scene.people.push_back(id);
         } else if (o.kind == model::MapObjectKind::Vehicle &&
-                   (prefix == "ccar" || (o.object_flags & 16u) || !o.linked_object.empty())) {
+                   (prefix == "ccar" || (o.object_flags & 16u) || enclosed)) {
             if (prefix == "ccar") {
                 scene.primary = id;
             }
-            scene.wrecks.push_back({id, o.linked_object, o.object_flags});
+            scene.wrecks.push_back({id, enclosed ? o.linked_object : std::string{}, o.object_flags});
         } else {
             scene.props.push_back(id); // includes vehicle-shaped scenery without OF_TRANSPORTABLE
         }
@@ -634,8 +661,7 @@ MoverParams Simulation::vehicle_params(const std::string& prototype) const {
     MoverParams p = default_params(ObjectKind::Vehicle);
     const std::string key = lower_ascii(prototype);
     if (const auto it = setup_.vehicle_sizes.find(key); it != setup_.vehicle_sizes.end()) {
-        p.length = std::clamp(it->second.first, 50.0f, 3000.0f);
-        p.width = std::clamp(it->second.second, 30.0f, 600.0f);
+        set_vehicle_size(p, it->second);
     }
     if (const auto it = setup_.units.find(key); it != setup_.units.end() && it->second.speed > 0) {
         // unit.xml / vehicles.xml nominal speed (e.g. 120 for NEF/STW) -> world units/s:

@@ -20,8 +20,13 @@ namespace oe::render {
 
 // The paths a model's texture reference is looked for under, best first: a virtual path, relative
 // to the model's folder, the bare file name there and in "basedata" (each as written), then each of
-// those with the other image extensions. Empty for no reference ("" or "0").
+// those with the other image extensions. Bare names may also be shared one directory up.
+// Empty for no reference ("" or "0").
 std::vector<std::string> model_texture_candidates(const std::string& model_path, const std::string& reference);
+
+// Beside the resolved texture, independent of its own extension. Shared with the mod exporter.
+inline constexpr const char* kReflectionMaskExtensions[] = {
+    ".png", ".dds", ".tga", ".jpg", ".jpeg", ".bmp", ".gif", ".psd", ".hdr", ".pic", ".pgm", ".ppm", ".pnm"};
 
 // What the rules need to know about each material's texture. Asked only when needed.
 class MaterialTextures {
@@ -31,14 +36,17 @@ class MaterialTextures {
     virtual bool usable(std::size_t material) const = 0;
     // An alpha test at one half can discard something of it (has_cutouts).
     virtual bool cut_out(std::size_t material) const = 0;
+    virtual bool invisible(std::size_t material) const = 0;
     virtual bool shine_mask(std::size_t material) const = 0; // carries_shine_mask
-    virtual const model::Texture* pixels(std::size_t material) const = 0; // for samples_translucency
+    virtual bool reflection_mask(std::size_t) const { return false; } // separate mask, alpha stays opacity
+    virtual const model::Texture* pixels(std::size_t material) const = 0; // for glass inference
 };
 
 // Sets alpha, matte, reflective and glass of `mesh.materials` (from build_render_mesh of `source`).
-// `reflective`: the prototype has AlphaReflection, so the texture's alpha is a shine mask.
-void apply_material_rules(const model::Mesh& source, RenderMesh& mesh, bool reflective,
-                          const MaterialTextures& textures);
+// `reflective`: AlphaReflection uses texture alpha for shine unless a separate mask supplies it.
+// Mixed surfaces gain a glass submesh. Returns the source slots of the appended materials, in order.
+std::vector<std::uint32_t> apply_material_rules(const model::Mesh& source, RenderMesh& mesh, bool reflective,
+                                                const MaterialTextures& textures);
 
 // Raise when order_mesh, the levels of detail (mesh_lod.cpp, mesh_simplify.cpp) or their tuning
 // constants change: stored results of the old version are then computed again.

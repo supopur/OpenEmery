@@ -384,13 +384,14 @@ void HudView::set_audio(audio::Engine* engine) {
     }
 }
 
-void HudView::load(AssetLoader& loader, drivers::Renderer& renderer, const std::string& map_path,
-                   std::int32_t catalog_mission, Scene& scene) {
+void HudView::load(AssetLoader& loader, GpuAssets& assets, drivers::Renderer& renderer, const std::string& map_path,
+                   std::int32_t catalog_mission, Scene& scene, bool interactive) {
     const auto t0 = std::chrono::steady_clock::now();
     const codec::legacy::FileReader read = [&loader](const std::string& p) { return loader.read(p); };
     radar_info_.clear();
     liveries_.clear();
     resources_ = std::make_unique<HudResources>(loader, renderer);
+    preview_ = std::make_unique<VehiclePreview>(loader, assets, renderer, interactive);
     std::vector<std::string> warnings;
 
     // Texts (US English: the only language of 911: First Responders).
@@ -432,6 +433,15 @@ void HudView::load(AssetLoader& loader, drivers::Renderer& renderer, const std::
         scene.notes.push_back("hud: no interface files; HUD off");
         resources_.reset();
         return;
+    }
+
+    // Prepare the system cursors before play. No decoding or GPU uploads on edge entry.
+    for (std::size_t i = 0; i < ui::kEdgeCursors.size(); ++i) {
+        const auto& cursor = ui::kEdgeCursors[i];
+        if (!cursor.path) continue;
+        const auto texture = loader.texture(cursor.path);
+        if (texture && texture->ok())
+            edge_cursors_[i] = renderer.create_cursor(texture->picture(), cursor.hot_x, cursor.hot_y);
     }
 
     // Free play settings: the clock (the server reads the money).
@@ -950,6 +960,43 @@ const render::UiDrawList* HudView::draw_selection(const SimView& sim, float widt
     return &list_;
 }
 
+void HudView::draw_recording(bool recording, std::optional<std::string> message, double time, float width,
+                             float height) {
+    if (message) {
+        recording_message_ = std::move(*message);
+        recording_message_until_ = time + (recording_message_.size() > 20 ? 8 : 3);
+    }
+    if (!hud_) {
+        return;
+    }
+    constexpr std::uint32_t kRed = 0xff2626e6u, kRim = 0xa0000000u, kInk = 0xffffffffu;
+    const float s = std::max(1.0f, height / 1080);
+    const float radius = 10 * s, y = 28 * s;
+    float x = 18 * s;
+    if (recording) {
+        list_.disc(x + radius, y, radius + 2 * s, kRim);
+        list_.disc(x + radius, y, radius, kRed);
+        x += 2 * radius + 10 * s;
+    }
+    if (time >= recording_message_until_) {
+        return;
+    }
+    render::UiTextStyle style;
+    style.font = resources_->font("mod:Fonts/arial_8");
+    if (!style.font) {
+        return;
+    }
+    style.scale = 1.5f * s;
+    style.char_spacing = style.font->natural_char_spacing(-6.0f);
+    style.valign = model::UiVAlign::Center;
+    const render::UiRect screen{0, 0, width, height};
+    const float pad = 8 * s, half = 14 * s;
+    const render::UiRect text{x + pad, y - half, x + pad + render::text_width(recording_message_, style), y + half};
+    list_.quad({x, text.y0, text.x1 + pad, text.y1}, {}, 0, kRim, screen);
+    style.color = kInk;
+    render::draw_text(list_, recording_message_, text, style, screen);
+}
+
 void HudView::draw_markers(const SimView& sim, const Scene& scene, const MapStream& stream,
                            float width, float height) {
     if (suppress_markers_ || !hud_ || !sim.game()) return;
@@ -999,7 +1046,8 @@ void HudView::draw_markers(const SimView& sim, const Scene& scene, const MapStre
             const auto p = project(o.position + Vec3{0, 0, 235});
             if (!p || !screen.contains(p->x, p->y)) continue;
             if (const auto* icon = resources_->image("mod:Textures/escape_person.dds")) {
-                const float r = 12 * hud_->scale();
+                // Project a 72-unit square at the suspect's depth, capped at the old close-up size.
+                const float r = std::min(36.f * focal / p->z, 12.f * hud_->scale());
                 list_.quad({p->x - r, p->y - r, p->x + r, p->y + r}, {0, 0, 1, 1}, icon->texture,
                            0xffffffffu, screen);
             }
@@ -1075,6 +1123,25 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
         if (!bars) return;
         list_.quad({0, 0, w, screen_height * 0.12f}, {}, 0, 0xff000000u, screen_rect);
         list_.quad({0, screen_height * 0.88f, w, screen_height}, {}, 0, 0xff000000u, screen_rect);
+    };
+
+    const auto edge_cursor = [&](bool allow_scroll) {
+        const auto direction = allow_scroll && !input.left_button
+                                   ? drivers::edge_direction(input, width, height)
+                                   : Vec2{};
+        return edge_cursors_[ui::edge_cursor_index(direction)];
+    };
+    // Scripts can still ask for the mouse position while the HUD is hidden.
+    const auto report_navigator = [&] {
+        sim.report_navigator({!hud_->collapsed(ui::Hud::Part::Navigator),
+                              open_service() == model::Service::Fire, info_unit(),
+                              open_service() == model::Service::Ambulance, 0, false,
+                              messages_open() && (messages_ ? messages_->tab() : hud_->message_tab()) == 0,
+                              bar_ ? bar_->equipment_open() : hud_->equipment_open(), sim.picking_call_target(),
+                              static_cast<int>((buy_ ? buy_->info_crew() : hud_->info_crew()).size()), hud_->ticker_open(),
+                              nav.mouse_requested ? input.mouse_x : 0, nav.mouse_requested ? input.mouse_y : 0,
+                              0, false, open_service() == model::Service::Police,
+                              open_service() == model::Service::Technical});
     };
 
     // Pointer, in the window's pixels.
@@ -1189,7 +1256,18 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
         list_.clear();
         suppress_markers_ = true;
         const bool movie = supervisor_ && supervisor_->movie_frame(list_, w, screen_height, time);
-        if (movie || scene_running || nav.interface_hidden || !nav.notice.empty()) {
+        const bool modal = movie || scene_running || !nav.notice.empty();
+        if (nav.interface_hidden && !modal && !nav.overlay) {
+            // HideInterface removes the panels. The map still takes clicks, drags and camera controls.
+            letterbox();
+            sim.set_pointer_over_world(true);
+            if (nav.mouse_requested) report_navigator();
+            if (renderer_) renderer_->show_cursor(!nav.cursor_hidden, edge_cursor(!nav.cursor_hidden));
+            drivers::InputFrame world = input;
+            if (nav.cursor_hidden) world.pointer_active = false;
+            return world;
+        }
+        if (modal || nav.interface_hidden) {
             sim.set_pointer_over_world(false);
             if (!movie) letterbox();
             const bool notice = !movie && !nav.notice.empty();
@@ -1320,7 +1398,7 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
                 data.symbols.push_back({o.position.x, o.position.y, ui::RadarSymbol::Injured});
                 continue;
             }
-            if (o.flags & sim::kFleeingSuspect) {
+            if (o.flags & (sim::kSuspectOnRadar | sim::kFleeingSuspect)) {
                 data.symbols.push_back({o.position.x, o.position.y, ui::RadarSymbol::Gangster});
                 continue;
             }
@@ -1642,6 +1720,9 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
     if (over_panel) {
         leave_mouse();
     }
+    const bool allow_scroll = shortcuts && !text_focused_ && !nav.cursor_hidden;
+    const auto arrow = edge_cursor(allow_scroll);
+    if (arrow) data.cursor.clear();
     ui::HudEvents ev = hud_->update(in, data, static_cast<float>(width), static_cast<float>(height));
     if (bar_) {
         take_page_clicks(sim, in.ctrl, ev);
@@ -1729,27 +1810,20 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
         !over_panel && !over_supervisor && open_service() != model::Service::Count) {
         open_service(model::Service::Count);
     }
-    // What scripts ask of the navigator, and what they may read back.
-    sim.report_navigator({!hud_->collapsed(ui::Hud::Part::Navigator),
-                          open_service() == model::Service::Fire, info_unit(),
-                          open_service() == model::Service::Ambulance, 0, false,
-                          messages_open() && (messages_ ? messages_->tab() : hud_->message_tab()) == 0,
-                          bar_ ? bar_->equipment_open() : hud_->equipment_open(), sim.picking_call_target(),
-                          static_cast<int>((buy_ ? buy_->info_crew() : hud_->info_crew()).size()), hud_->ticker_open(),
-                          nav.mouse_requested ? input.mouse_x : 0, nav.mouse_requested ? input.mouse_y : 0,
-                          0, false, open_service() == model::Service::Police,
-                          open_service() == model::Service::Technical});
-    // The command's cursor replaces the system's over the world.
-    if (renderer_) {
-        renderer_->show_cursor(!nav.cursor_hidden &&
-                               (data.cursor.empty() || hud_->captures_mouse() || over_panel || over_supervisor));
-    }
+    report_navigator();
     const bool captured = hud_->captures_mouse() || over_panel || over_supervisor;
+    if (renderer_) renderer_->show_cursor(!nav.cursor_hidden && (data.cursor.empty() || captured), arrow);
     sim.set_pointer_over_world(!captured);
 
     list_.clear();
     if (bar_) { // under the page, which leaves an opening for it
         map_panel_.draw(list_, data, *resources_);
+    } else {
+        const auto* vehicle = hud_->preview_vehicle();
+        const auto box = vehicle ? hud_->element_rect(ui::Hud::Part::VehicleInfo, "btnIcon") : render::UiRect{};
+        const auto texture = box.empty() ? preview_->draw({}, 0, time)
+                                         : preview_->draw(vehicle->prototype, box.width() / box.height(), time);
+        hud_->set_vehicle_preview(texture);
     }
     hud_->draw(list_, time);
     if (supervisor_) {
@@ -1765,6 +1839,10 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
     // The world gets the mouse only where the HUD is not.
     drivers::InputFrame world = input;
     if (!shortcuts) world.controls = {};
+    // Allow scrolling across the bottom bar, but never while dragging a HUD control.
+    if (!allow_scroll || ev.call_to_target ||
+        (captured && (input.left_button || input.middle_button || input.right_button)))
+        world.pointer_active = false;
     if (captured || ev.call_to_target) {
         world.left_clicked = world.right_clicked = world.left_double_clicked = world.right_double_clicked = false;
         world.left_pressed = world.right_pressed = false;

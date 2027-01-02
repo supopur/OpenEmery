@@ -27,7 +27,8 @@ bool provides(const vfs::Mount& mod, const std::string& map) {
 // A free play map as the menus name it (oe-game's Game::mount).
 std::optional<std::string> free_play_map(std::string name) {
     std::string key = vfs::fold_case(name);
-    if (!key.starts_with("maps/freeplay")) {
+    if (!key.starts_with("maps/freeplay") && key != "maps/dfreeplay.e4m" &&
+        key != "maps/dfreeplay.oemap" && key != "maps/dfreeplay/map.toml") {
         return std::nullopt;
     }
     if (key.ends_with(kFolderEnd)) {

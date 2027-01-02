@@ -96,6 +96,8 @@ void configure_window(Window& window, bool fullscreen, int width, int height) {
 namespace sdl_gpu {
 
 SdlGpuRenderer::~SdlGpuRenderer() {
+    if (cursor_id_) SDL_SetCursor(SDL_GetDefaultCursor());
+    for (auto* cursor : cursors_) SDL_DestroyCursor(cursor);
     if (device_) {
         if (upload_cmd_) {
             (void)flush_uploads();
@@ -124,6 +126,7 @@ SdlGpuRenderer::~SdlGpuRenderer() {
         gpu_upscale_.release();
         gpu_smaa_.release();
         gpu_ssr_.release();
+        gpu_lens_.release();
         gpu_sky_.release();
         if (ray_buffer_) SDL_ReleaseGPUBuffer(device_, ray_buffer_);
         if (ray_dummy_) SDL_ReleaseGPUBuffer(device_, ray_dummy_);
@@ -373,6 +376,11 @@ Result<void> SdlGpuRenderer::init(const RendererConfig& config) {
         SDL_Log("Reflections are off: %s", r.error().message.c_str());
         gpu_ssr_.release();
     }
+    // And photo mode's lens.
+    if (auto r = gpu_lens_.create(device_, clamp_linear_, frame_sampler_, hdr_format_); !r) {
+        SDL_Log("The lens is off: %s", r.error().message.c_str());
+        gpu_lens_.release();
+    }
     if (!gpu_sky_.create(device_, weather_wrap_)) {
         SDL_Log("The sky is off: %s", SDL_GetError());
         gpu_sky_.release();
@@ -583,6 +591,10 @@ void SdlGpuRenderer::record_ui(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cm
         }
         SDL_GPUTexture* tex =
             b.texture < textures_.size() && textures_[b.texture] ? textures_[b.texture] : textures_[0];
+        const auto view = b.texture - view_texture(0);
+        if (view < kViews && view_targets_[view].ldr) {
+            tex = view_targets_[view].ldr;
+        }
         const SDL_GPUTextureSamplerBinding tsb{tex, b.repeat ? sampler_ : ui_sampler_};
         SDL_BindGPUFragmentSamplers(pass, 0, &tsb, 1);
         SDL_DrawGPUIndexedPrimitives(pass, b.index_count, 1, b.first_index, 0, 0);
@@ -599,7 +611,7 @@ Result<void> SdlGpuRenderer::record_tonemap(SDL_GPUCommandBuffer* cmd, const Tar
     SDL_GPUTexture* const final_output = output;
     const SDL_GPUTextureFormat final_format = format;
     const std::uint32_t final_width = width, final_height = height;
-    if (target.width != width || target.height != height) {
+    if (target.width != width || target.height != height || frame.part.width > 0) {
         if (SDL_GPUTexture* reduced = gpu_upscale_.color(target.width, target.height)) {
             output = reduced;
             format = GpuUpscale::color_format();
@@ -608,10 +620,18 @@ Result<void> SdlGpuRenderer::record_tonemap(SDL_GPUCommandBuffer* cmd, const Tar
         }
     }
     const bool enlarge = output != final_output; // else: stretched by the tone mapper's sampler
+    // The lens's distortion, fringes and peaking work on the finished picture: it goes into a texture
+    // of the lens first.
+    SDL_GPUTexture* optics = frame.lens && GpuLens::works_on_output(*frame.lens)
+                                 ? gpu_lens_.output_color(width, height, format)
+                                 : nullptr;
+    SDL_GPUTexture* const smoothed = optics ? optics : output;
+    const SDL_GPUTextureFormat smoothed_format = optics ? SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM : format;
     // With SMAA the tone-mapped picture goes into its own texture; SMAA writes the output, and the
     // interface is drawn over that, unsmoothed.
-    SDL_GPUTexture* picture = frame.smaa.enabled ? gpu_smaa_.color(width, height, format) : nullptr;
-    const SDL_GPUTextureFormat scene_format = picture ? GpuSmaa::color_format() : format;
+    SDL_GPUTexture* picture =
+        frame.smaa.enabled ? gpu_smaa_.color(width, height, smoothed_format) : nullptr;
+    const SDL_GPUTextureFormat scene_format = picture ? GpuSmaa::color_format() : smoothed_format;
     SDL_GPUGraphicsPipeline* pipeline = tonemap_pipeline(scene_format);
     if (!pipeline) {
         return make_error(sdl_error("creating the tone-mapping pipeline"));
@@ -627,7 +647,7 @@ Result<void> SdlGpuRenderer::record_tonemap(SDL_GPUCommandBuffer* cmd, const Tar
         }
     }
     SDL_GPUColorTargetInfo color{};
-    color.texture = picture ? picture : output;
+    color.texture = picture ? picture : smoothed;
     color.load_op = SDL_GPU_LOADOP_DONT_CARE;
     color.store_op = SDL_GPU_STOREOP_STORE;
     SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &color, 1, nullptr);
@@ -642,7 +662,7 @@ Result<void> SdlGpuRenderer::record_tonemap(SDL_GPUCommandBuffer* cmd, const Tar
         return SDL_GPUTextureSamplerBinding{t ? t : textures_[black_], clamp_linear_};
     };
     const SDL_GPUTextureSamplerBinding tsb[7] = {
-        {target.hdr, clamp_linear_},
+        {lens_picture_ ? lens_picture_ : target.hdr, clamp_linear_},
         {target.haze, frame_sampler_},
         {bloom_strength_ > 0 ? gpu_bloom_.result() : target.hdr, clamp_linear_},
         {fog_this_frame_ ? gpu_fog_.result() : target.hdr, clamp_linear_},
@@ -653,6 +673,7 @@ Result<void> SdlGpuRenderer::record_tonemap(SDL_GPUCommandBuffer* cmd, const Tar
     struct {
         float head[8];
         std::array<std::array<float, 4>, render::kLookVectors> look;
+        float detail[4];
     } params{{frame.exposure,
               (haze_this_frame_ ? 1.0f : 0.0f) + (frame.daylight_on ? 2.0f : 0.0f) +
                   (frame.look.enabled ? 4.0f : 0.0f),
@@ -660,9 +681,10 @@ Result<void> SdlGpuRenderer::record_tonemap(SDL_GPUCommandBuffer* cmd, const Tar
                              1.0f / static_cast<float>(target.height),
                              bloom_strength_,
                              fog_this_frame_ ? 1.0f : 0.0f,
-                             frame.photographic && frame.ray_debug == 0 ? 1.0f : 0.0f,
+                             frame.photographic && frame.ray_debug == 0 ? (lens_picture_ ? 2.0f : 1.0f) : 0.0f,
                              0.5f * static_cast<float>(target.height) * frame.projection.m[1][1]},
-             frame.look.block};
+             frame.look.block,
+             {std::clamp(frame.detail_scale, 0.25f, 8.0f), 0, 0, 0}};
     if (frame.look.lut_from >= textures_.size()) {
         params.look[5][3] = 0; // no lookup table
     }
@@ -673,7 +695,10 @@ Result<void> SdlGpuRenderer::record_tonemap(SDL_GPUCommandBuffer* cmd, const Tar
         SDL_PushGPUFragmentUniformData(cmd, 1, mod_frame, sizeof(mod_frame));
     }
     SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
-    Result<void> coronas = gpu_lights_.record_coronas(cmd, pass, target.dist, scene_format);
+    Result<void> coronas;
+    if (!lens_coronas_) {
+        coronas = gpu_lights_.record_coronas(cmd, pass, target.dist, scene_format);
+    }
     stats_.light_draws = gpu_lights_.draws();
     stats_.corona_slots = gpu_lights_.corona_slots();
     stats_.light_bytes = gpu_lights_.memory() + gpu_lamps_.memory() +
@@ -685,14 +710,25 @@ Result<void> SdlGpuRenderer::record_tonemap(SDL_GPUCommandBuffer* cmd, const Tar
     stats_.draws += gpu_lights_.draws();
     if (picture) {
         SDL_EndGPURenderPass(pass);
-        pass = gpu_smaa_.finish(cmd, output, format, width, height, frame.smaa);
+        pass = gpu_smaa_.finish(cmd, smoothed, smoothed_format, width, height, frame.smaa);
         if (!pass) {
             return make_error(sdl_error("SMAA"));
         }
     }
+    if (optics) {
+        SDL_EndGPURenderPass(pass);
+        LensView view = lens_view(target, frame);
+        view.width = width;
+        view.height = height;
+        pass = gpu_lens_.finish_output(cmd, output, format, target.dist, view, *frame.lens);
+        if (!pass) {
+            return make_error(sdl_error("the lens's last pass"));
+        }
+    }
     if (enlarge) {
         SDL_EndGPURenderPass(pass);
-        pass = gpu_upscale_.finish(cmd, final_output, final_format, final_width, final_height);
+        pass = gpu_upscale_.finish(cmd, final_output, final_format, final_width, final_height,
+                                   frame.part);
         if (!pass) {
             return make_error(sdl_error("enlarging the picture"));
         }
@@ -703,6 +739,41 @@ Result<void> SdlGpuRenderer::record_tonemap(SDL_GPUCommandBuffer* cmd, const Tar
     }
     SDL_EndGPURenderPass(pass);
     return coronas;
+}
+
+LensView SdlGpuRenderer::lens_view(const Target& target, const render::FrameParams& frame) {
+    return {target.width,
+            target.height,
+            frame.projection.m[0][0],
+            frame.projection.m[1][1],
+            frame.projection.m[2][3],
+            frame.exposure};
+}
+
+Result<void> SdlGpuRenderer::record_lens(SDL_GPUCommandBuffer* cmd, const Target& target,
+                                         const render::FrameParams& frame) {
+    lens_picture_ = nullptr;
+    lens_coronas_ = false;
+    const bool enabled = frame.lens && frame.lens->enabled;
+    gpu_lens_.tick(enabled);
+    if (!enabled || !GpuLens::works_on_scene(*frame.lens)) {
+        return {};
+    }
+    // Coronas are blurred with the scene: drawn here, and neither into the bloom nor at tone mapping.
+    bool coronas = false;
+    if (GpuLens::wants_coronas(*frame.lens)) {
+        if (SDL_GPURenderPass* pass = gpu_lens_.begin_coronas(cmd, target.width, target.height)) {
+            Result<void> drawn = gpu_lights_.record_coronas(cmd, pass, target.dist, hdr_format_, true);
+            SDL_EndGPURenderPass(pass);
+            if (!drawn) {
+                return drawn;
+            }
+            coronas = true;
+        }
+    }
+    lens_picture_ = gpu_lens_.run(cmd, target.hdr, target.dist, lens_view(target, frame), *frame.lens, coronas);
+    lens_coronas_ = coronas && lens_picture_;
+    return {};
 }
 
 Result<void> SdlGpuRenderer::draw(const render::FrameParams& frame, const render::DrawList& list,
@@ -717,7 +788,7 @@ Result<void> SdlGpuRenderer::draw(const render::FrameParams& frame, const render
     {
         std::uint32_t dw = 0, dh = 0;
         drawable_size(dw, dh);
-        stream_textures(frame, list, scaled(dh), 32ull << 20);
+        stream_textures(frame, list, scaled(frame.part.width > 0 ? frame.part.height : dh), 32ull << 20);
     }
     if (auto r = flush_uploads(); !r) {
         return r;
@@ -730,6 +801,10 @@ Result<void> SdlGpuRenderer::draw(const render::FrameParams& frame, const render
     // while the GPU finishes earlier frames.
     std::uint32_t w = 0, h = 0;
     drawable_size(w, h);
+    if (frame.part.width > 0) {
+        w = frame.part.width;
+        h = frame.part.height;
+    }
     if (auto r = ensure_target(window_target_, w, h, false); !r) {
         SDL_CancelGPUCommandBuffer(cmd);
         return r;
@@ -1057,6 +1132,33 @@ Result<std::string> preferences_folder(std::string_view program) {
     std::string out = path;
     SDL_free(path);
     return out;
+}
+
+namespace {
+Result<std::string> media_folder(SDL_Folder kind, const char* usual, const char* fallback) {
+    // Tests keep to their own folder.
+    if (const char* root = SDL_getenv("OE_PREFS_DIR"); !root || !*root) {
+        std::string dir;
+        if (const char* media = SDL_GetUserFolder(kind)) {
+            dir = media;
+        } else if (const char* home = SDL_GetUserFolder(SDL_FOLDER_HOME)) { // Linux without xdg-user-dirs
+            dir = std::string(home) + usual + '/';
+        }
+        if (!dir.empty()) {
+            dir += "OpenEmery";
+            if (SDL_CreateDirectory(dir.c_str())) return dir + '/';
+        }
+    }
+    return preferences_folder(fallback);
+}
+} // namespace
+
+Result<std::string> videos_folder() {
+    return media_folder(SDL_FOLDER_VIDEOS, "Videos", "videos");
+}
+
+Result<std::string> pictures_folder() {
+    return media_folder(SDL_FOLDER_PICTURES, "Pictures", "photos");
 }
 
 Result<std::unique_ptr<Renderer>> Renderer::create(const RendererConfig& config) {

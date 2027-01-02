@@ -95,8 +95,8 @@ struct RouteLane {
         return lane_last;
     }
 
-    float speed_limit(const auto& lane_path, std::size_t lane_last, Vec3 pos, bool following_path,
-                      float turn_radius, float top, float decel, float brake) const {
+    float corner_speed(const auto& lane_path, std::size_t lane_last, Vec3 pos, bool following_path,
+                       float turn_radius, float top, float decel, float brake) const {
         const auto& r = m.route;
         const auto& p = m.params;
         const bool chasing = m.chasing;
@@ -137,14 +137,6 @@ struct RouteLane {
             }
         }
 
-        if (stop + 1 < r.size() && !following_path) { // slow enough to begin the manoeuvre
-            float rest = distance_xy(pos, point(seg, 1));
-            for (std::size_t k = seg + 1; k < stop && rest < brake; ++k) {
-                rest += distance_xy(r[k].position, r[k + 1].position);
-            }
-            const float begin = r[stop].gear < 0 ? 60.0f : 300.0f;
-            corner_limit = std::min(corner_limit, std::sqrt(begin * begin + 2 * decel * rest));
-        }
         return corner_limit;
     }
 };
@@ -223,6 +215,31 @@ bool Simulation::drive(Mover& m) {
         }
         if (steer) {
             pos.z = water_height(pos.x, pos.y).value_or(pos.z);
+            if (vessel_hits_shore(m, pos, old_heading, m.heading)) {
+                m.speed = 0;
+                m.heading = old_heading;
+                const Vec3 at = world_.position(m.slot);
+                // A bow flush against the quay cannot swing around. Back off once before
+                // turning away, checking the new leg on the same water grid as the route.
+                if (old_next == 1 && r.front().gear >= 0 && distance_xy(at, pos) < 0.01f) {
+                    const Vec3 forward{std::cos(old_heading), std::sin(old_heading), 0};
+                    const Vec3 delta = r[1].position - at;
+                    Vec3 back = at - forward * (m.params.width * 0.5f + 1);
+                    back.z = water_height(back.x, back.y).value_or(at.z);
+                    const auto cls = m.params.mover_class;
+                    if (delta.x * forward.x + delta.y * forward.y < 0 &&
+                        grid_.line_passable(cls, at, back) && grid_.line_passable(cls, back, r[1].position) &&
+                        vessel_fits(m, back, old_heading) && !vessel_hits_shore(m, back, old_heading, old_heading)) {
+                        r.front().gear = -1;
+                        r.insert(r.begin() + 1, Waypoint{back, 0, false});
+                        m.next = 1;
+                        return false;
+                    }
+                }
+                // A stop at a fixed quay is not arrival at the water exit.
+                finish_action(m, false);
+                return false;
+            }
             if (vessel_must_wait(m, pos, old_heading)) {
                 m.speed = 0;
                 m.heading = old_heading;
@@ -389,8 +406,6 @@ bool Simulation::drive(Mover& m) {
     LanePath lane_path;
     const float lane_reach = std::max(look + 3 * turn_radius + 600, brake + 300);
     const auto lane_last = route.round_corners(lane_path, t_now, turn_radius, lane_reach);
-    const float corner_limit = route.speed_limit(lane_path, lane_last, pos, following_path,
-                                                 turn_radius, top, decel, brake);
 
     auto point_at = [&](float ahead) { return lane_path.at(ahead); };
     // Points inside either turning circle cannot be reached driving forwards.
@@ -440,9 +455,9 @@ bool Simulation::drive(Mover& m) {
         m.speed = 0; // close enough: park rather than shunt back and forth
         return true;
     }
-    // Stuck just short of the goal (the spot is taken, a queue ahead): give up there,
-    // it counts as arrived, rather than wait, shunt or push through.
-    if (!following_path && m.jam_time > kGiveUpTime && m.ghost_time <= 0 &&
+    // Jam time decays gradually. Only give up short of the goal if still crawling or shunting.
+    const auto hardly_moving = [&m] { return std::abs(m.speed) < 100 || m.reverse_time > 0; };
+    if (!following_path && m.jam_time > kGiveUpTime && m.ghost_time <= 0 && hardly_moving() &&
         to_end < std::clamp(p.length * 1.5f, kGiveUpMin, kGiveUpMax)) {
         m.speed = 0;
         m.reverse_time = 0;
@@ -550,12 +565,31 @@ bool Simulation::drive(Mover& m) {
                                           -v / steering_radius, v / steering_radius);
         new_heading = wrap_angle(m.heading + std::clamp(yaw_rate * dt, -std::abs(steer), std::abs(steer)));
 
-        // Speed: top speed, less for sharp steering, corners, the end, and vehicles ahead.
-        float target = top * std::clamp(1 - std::abs(steer) / (chasing ? 2.2f : 1.6f), chasing ? 0.25f : 0.15f, 1.0f);
+        // A responding road unit does not brake just for a bend. Steering
+        // around other traffic still needs the ordinary passing speed limit.
+        const bool responding = m.response != Response::None && !m.traffic && m.ground_vehicle();
+        const auto avoiding = [&m] {
+            return m.overtake_time > 0 || std::abs(m.lane_target) >= 1 || std::abs(m.lane_offset) >= 1;
+        };
+        float target = top;
+        if (!responding || avoiding()) {
+            target *= std::clamp(1 - std::abs(steer) / (chasing ? 2.2f : 1.6f), chasing ? 0.25f : 0.15f, 1.0f);
+        }
+        if (!responding) {
+            target = std::min(target, route.corner_speed(lane_path, lane_last, pos, following_path,
+                                                         turn_radius, top, decel, brake));
+        }
         if (std::abs(err) > (chasing ? 1.5f : 1.2f)) {
             target = std::min(target, 60.0f); // nearly behind: slow, so it turns on the spot or backs up
         }
-        target = std::min(target, corner_limit);
+        if (stop + 1 < r.size() && !following_path) { // slow enough to begin the manoeuvre
+            float rest = distance_xy(pos, route.point(seg, 1));
+            for (std::size_t k = seg + 1; k < stop && rest < brake; ++k) {
+                rest += distance_xy(r[k].position, r[k + 1].position);
+            }
+            const float begin = r[stop].gear < 0 ? 60.0f : 300.0f;
+            target = std::min(target, std::sqrt(begin * begin + 2 * decel * rest));
+        }
         // Ordinary traffic keeps to the speed limits of a road network, and slows down in time for them.
         float cruise = top;
         if (r[seg].lanes.known && obeys_limits) {
@@ -841,8 +875,7 @@ bool Simulation::drive(Mover& m) {
         }
         // A move order should get a clear road unit up to speed promptly.
         // Use the *limited* target, never a minimum speed through obstacles.
-        const bool clear = !gap.id && m.lane_free >= 1e29f && std::abs(m.lane_target) < 1 &&
-                           std::abs(m.lane_offset) < 1 && m.overtake_time <= 0;
+        const bool clear = !gap.id && m.lane_free >= 1e29f && !avoiding();
         const float pickup = player_drive && local && clear && m.handling.acceleration <= 0 && m.speed >= 0
                                  ? std::max(accel, top / 0.55f)
                                  : accel;
@@ -850,8 +883,7 @@ bool Simulation::drive(Mover& m) {
                                    : std::max(target, m.speed - decel * dt);
     }
 
-    // Hardly moving (backing up counts as not moving: shunting is no progress).
-    if (std::abs(m.speed) < 100 || m.reverse_time > 0) {
+    if (hardly_moving()) {
         m.jam_time += dt;
     } else {
         m.jam_time = std::max(0.0f, m.jam_time - 2 * dt);
@@ -1006,10 +1038,18 @@ bool Simulation::drive(Mover& m) {
     return false;
 }
 
+bool Simulation::vehicle_headlight_time() const {
+    // The original uses a separate clock for Head, independent of the sky gradient.
+    return (day_cycle_ && (time_of_day_ <= 8 * 3600 || time_of_day_ >= 20 * 3600)) ||
+           freeplay_.weather.fog > 0.1f || freeplay_.weather.hail ||
+           weather_.now().rain > 0.3f || weather_.now().snow > 0.1f;
+}
+
 // Brake lights while slowing down and blinkers before a turn, without any script
 // (docs/sim.md, "Lights").
 void Simulation::update_driving_lights() {
     const DrivingLightRules& rules = setup_.driving_lights;
+    const bool headlight_time = vehicle_headlight_time();
     for (Mover& m : world_.movers()) {
         if (!m.vehicle_like() || m.params.mover_class == MoverClass::Airplane) {
             continue;
@@ -1039,11 +1079,9 @@ void Simulation::update_driving_lights() {
         const bool brake = m.brake_hold > 0;
         // Headlights at night and in bad weather for vehicles somebody drives: civilian traffic,
         // or a crew on board.
-        const bool murk = freeplay_.weather.fog > 0.1f || freeplay_.weather.hail ||
-                          weather_.now().rain > 0.3f || weather_.now().snow > 0.1f;
-        const bool head = (night() || murk) && (m.traffic || !m.passengers.empty());
-        const std::uint8_t blinker = m.blinker_hold > 0 ? m.blinker_side : 0;
         const LightState& current = world_.lights(m.id);
+        const bool head = !current.head_controlled && headlight_time && (m.traffic || !m.passengers.empty());
+        const std::uint8_t blinker = m.blinker_hold > 0 ? m.blinker_side : 0;
         if (current.auto_brake != brake || current.auto_blinker != blinker || current.auto_head != head) {
             LightState& l = world_.edit_lights(m.id);
             const std::uint16_t before = l.groups();

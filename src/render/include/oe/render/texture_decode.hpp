@@ -15,6 +15,12 @@ namespace oe::render {
 // an empty image for other formats or if the data is too short.
 model::Image decode_texture(const model::Texture& texture);
 
+// A blank top level, or a small dummy texture with zero alpha throughout.
+bool invisible_placeholder(const model::Texture& texture);
+
+// Both solid artwork and transparent background in the top level, ignoring block padding.
+bool has_cutout_artwork(const model::Texture& texture);
+
 // One wrapped diffuse sample in linear RGB, decoding only the addressed BC block.
 std::optional<Vec3> ray_texel(const model::Texture& texture, Vec2 uv);
 std::optional<Vec3> ray_texel(const model::Image& image, Vec2 uv);

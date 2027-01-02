@@ -546,6 +546,7 @@ class Simulation {
     float day_speed() const { return day_speed_; }
     // False until a map loader has sent its day cycle (cmd::SetDayCycle).
     bool night() const { return day_cycle_ && day_cycle_->is_night(time_of_day_); }
+    bool vehicle_headlight_time() const;
     bool is_multiplayer() const { return setup_.multiplayer; }
     bool is_freeplay() const { return setup_.freeplay; }
     float event_frequency_factor() const { return freeplay_.event_frequency_factor; }
@@ -589,7 +590,7 @@ class Simulation {
     }
     const WeatherState& weather() const { return freeplay_.weather; }
     const std::vector<model::LookOverride>& look_overrides() const { return look_overrides_; }
-    // The weather of rain, snow, storm and wind and the ground it wets (not the free play climate above).
+    // Live weather and ground cover, including changes driven by the free play climate above.
     const Weather& current_weather() const { return weather_; }
     std::int32_t next_freeplay_event_id() const { return freeplay_.next_event_id; }
 
@@ -969,6 +970,8 @@ class Simulation {
     // over the walk grid for a person; -1 if it cannot get there or cannot move. Answers
     // are remembered until the next tick.
     float driving_distance(ObjectId unit, Vec3 to);
+    // Speed for an ordinary move in world units/s, including gait and load even at rest.
+    float movement_speed(ObjectId unit) const;
     // driving_distance at the unit's top speed, in seconds; -1 as above.
     float driving_time(ObjectId unit, Vec3 to);
     // The points of the route a move order would plan from where the vehicle is to `to`
@@ -1015,6 +1018,10 @@ class Simulation {
     bool in_building(ObjectId building, Vec3 point, bool picked = true) const;
     // The open house whose footprint contains `point`, or none.
     ObjectId open_house_at(Vec3 point) const;
+    // Whether `m` standing at `pos` may extinguish/cool `target`/`fire` (blocks fighting outside fires from inside a building).
+    bool can_extinguish_at(const Mover& m, Vec3 pos, ObjectId target, FireId fire) const;
+    // Throw reach of a pressure-driven hose nozzle in world units.
+    float nozzle_reach(const Hose& hose) const;
     // The object stands in water (as SetInsideWater says, else by its position: a water cell, not on a deck).
     bool inside_water(ObjectId object) const;
     // The legacy vehicle type of the object (0 if not a vehicle with one).
@@ -1589,7 +1596,6 @@ class Simulation {
     void submit_water();
     void finish_water();
     bool water_safe(Vec3 position) const;
-    float nozzle_reach(const Hose& hose) const;
     std::vector<AgentJet> jets_; // this tick's
     std::vector<NumberedEvent> recent_fire_events_;
     std::uint64_t event_seq_ = 0;
@@ -1805,6 +1811,8 @@ class Simulation {
     PathPlan* begin_plan(const Mover& m, PathPlanner planner, Vec3 from, Vec3 target);
     void end_plan(PathPlan* plan, const Mover& m, bool ok, double milliseconds);
     void sample_explored(PathPlan& plan, const std::vector<std::uint32_t>& expanded, bool cells) const;
+    bool vessel_fits(const Mover& m, Vec3 at, float heading) const;
+    bool vessel_hits_shore(const Mover& m, Vec3 to, float from_heading, float to_heading) const;
     // Give way to another hull and try to navigate around persistent blockers.
     bool vessel_must_wait(Mover& m, Vec3 to, float old_heading);
     void detour_vessel(Mover& m);
@@ -1935,6 +1943,7 @@ class Simulation {
         std::uint32_t path = 0;
         bool vehicles = false;
         float interval = 0, limit = 0;
+        float vehicle_speed = 0; // world units/s; zero keeps the prototype speed
         std::vector<model::MapSpawnChoice> choices;
         float total_weight = 0;
         float timer = 0; // seconds to the next spawn
@@ -1952,6 +1961,7 @@ class Simulation {
     void reset_accident(AccidentScene scene);
     ObjectId start_breakdown(const model::FreeplayEventDef& def);
     ObjectId start_accident(const model::FreeplayEventDef& def);
+    void place_accident_casualties();
     bool accident_finished(const AccidentScene& scene, bool& success);
 
     void set_path_lanes(std::vector<Waypoint>& route) const;
@@ -2312,6 +2322,9 @@ class Simulation {
     void start_thief_escape(ObjectId suspect, GangsterBehaviour behaviour,
                             std::optional<std::uint32_t> path);
     void update_climate(const model::FreeplayParams& params);
+    void start_climate(const model::FreeplayWeather& state);
+    void blend_climate(float dt);
+    void set_climate_sounds(std::string_view first, std::string_view second);
     void update_cleanup(const model::FreeplayParams& params);
     // The <timezones> factor of the time of day for a tag ("vehicletraffic"), else 1.
     float freeplay_time_factor(const char* tag) const;

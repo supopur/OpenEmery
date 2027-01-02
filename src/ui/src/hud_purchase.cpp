@@ -234,7 +234,8 @@ void Hud::fill_vehicle_list() {
         n.items.push_back(std::move(item));
     }
     // A refill (a purchase changed a count) keeps the list where it was scrolled to.
-    n.first_item = std::clamp(first, 0, std::max(0, static_cast<int>(n.items.size()) - 1));
+    n.first_item = first;
+    p.scroll_list(list, 0);
 }
 
 // --- The purchase panel ----------------------------------------------------------
@@ -270,7 +271,7 @@ void Hud::init_info() {
         i.optional_crew[c] = p.find("bntPotCrewp" + std::to_string(c));
         i.equipment[c] = p.find("bntEquipp" + std::to_string(c));
     }
-    // Not modelled: the 3D picture (the unit's big picture stands in for it). The pause overlay
+    // The live picture replaces the icon without obscuring its click target. The pause overlay
     // darkens the whole screen and "overlay" greys out the crew: both hidden. The buy and sell
     // buttons and the free play box show with a fleet (show_info).
     for (const char* id : {"v_bitmap_p", "overlay", "bmpPauseOverlay"}) {
@@ -285,6 +286,19 @@ void Hud::init_info() {
 const std::string& Hud::info_unit() const {
     static const std::string none;
     return info_panel_.unit ? info_panel_.unit->id : none;
+}
+
+const model::UnitEntry* Hud::preview_vehicle() const {
+    const auto& s = slot(Part::VehicleInfo);
+    const auto* u = info_panel_.unit;
+    if (!s.shown || info_panel_.icon < 0 || !u || !u->vehicle || u->prototype.empty()) return nullptr;
+    return u;
+}
+
+void Hud::set_vehicle_preview(std::uint32_t texture) {
+    if (info_panel_.icon >= 0) {
+        slot(Part::VehicleInfo).panel.node(info_panel_.icon).preview_texture = texture;
+    }
 }
 
 const std::vector<std::string>& Hud::info_crew() const {

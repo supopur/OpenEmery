@@ -267,7 +267,8 @@ struct SetHeading {
     ObjectId object;
     float heading = 0; // radians around +Z, 0 along +X
 };
-// Top speed in world units per second; 0 restores the default of the object's kind.
+// World units per second. For people this sets the unladen running speed, including
+// zero to stop. For other movers zero restores the default top speed.
 struct SetMaxSpeed {
     ObjectId object;
     float speed = 0;
@@ -363,6 +364,12 @@ struct SetFireValue {
     FireId fire;
     FireValue what = FireValue::Temperature;
     float value = 0;
+};
+// One fire point. Material indices are local to the running simulation.
+struct SetFireMaterial {
+    ObjectId object;
+    FireId fire;
+    std::string name;
 };
 // Wind: direction on the ground and speed in m/s.
 struct SetWind {
@@ -638,6 +645,12 @@ struct SetChildEnabled {
     std::string child;
     bool enabled = true;
 };
+// Absolute displacement in prototype space and rotation in degrees about the exported origin.
+struct SetChildTransform {
+    ObjectId object;
+    std::string child;
+    Vec3 offset{}, rotation{};
+};
 // Plays a vehicle door animation. `door` is "type:<n>" (n = DoorUse 1..3, every door of
 // that use) or the name of a door child; `duration` is in seconds.
 struct PlayDoorAnimation {
@@ -680,6 +693,7 @@ struct GetEquipment {
     ObjectId source;
     std::uint32_t equipment = 0;
     ActionInsert insert = ActionInsert::Append;
+    bool legacy_script = false; // Local PushActionGetEquipment only; never serialized.
 };
 // The person puts its equipment away (a connected hose comes off first).
 struct RemoveEquipment {
@@ -2072,7 +2086,8 @@ using CommandTypes = detail::TypeList<
     cmd::PlaceEffect, cmd::ChangeEffect, cmd::StopEffect, cmd::FreeEnclosedPerson,
     cmd::JoinScene, cmd::CancelScene, cmd::SetUiField, cmd::RemoveUiRows, cmd::SetUiAction,
     cmd::SendUiNote, cmd::UiAction, cmd::HoseOrder, cmd::SwitchParticles,
-    cmd::SetInterface, cmd::HitchVehicle, cmd::SetHitchAxle, cmd::SetLiquidActive>;
+    cmd::SetInterface, cmd::HitchVehicle, cmd::SetHitchAxle, cmd::SetLiquidActive, cmd::SetChildTransform,
+    cmd::SetFireMaterial>;
 
 // A command: one of the alternatives of CommandTypes. Works like a std::variant of them
 // (index(), get_if, holds, get, visit), except that its code lives in commands.cpp.

@@ -87,6 +87,7 @@ class Panel {
         bool blink = false;     // blinking texts and buttons
         std::optional<std::string> text;
         std::optional<std::string> image;
+        std::uint32_t preview_texture = 0; // a live picture instead of the file, with the same button
         std::optional<model::UiColor> image_color, text_color;
         float image_rotation = 0; // clockwise radians about the image centre
         int image_x = 0, image_y = 0; // source offset in texels for a stretched picture
@@ -123,6 +124,8 @@ class Panel {
 
     // Convenience setters that ignore -1.
     void set_visible(int i, bool v);
+    // Keep a full last page, even after the list shrinks. A zero delta only reclamps.
+    void scroll_list(int list, int delta, bool pages = false);
     void set_text(int i, std::string text);
     // How element i draws its text at `scale` pixels per layout unit; false without a font.
     bool text_style(int i, float scale, render::UiTextStyle& out) const;

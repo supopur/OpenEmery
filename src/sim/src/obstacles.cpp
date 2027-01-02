@@ -17,12 +17,14 @@ constexpr float kSpot = 48; // poses closer than this (and of one heading) count
 constexpr float kReverseCost = 2;  // per unit, against driving forwards
 constexpr float kGearCost = 200;   // stopping to change direction
 
-// The nearest point of a line to `p`: how far, on which segment, the point and the segment's heading.
+// The nearest point of a line to `p`. Only poses close enough to join need the segment heading.
 struct LinePoint {
     float distance = 1e30f;
     std::size_t segment = 0;
     Vec3 point;
-    float heading = 0;
+    float heading(const std::vector<Vec3>& line) const {
+        return heading_to(line[segment], line[segment + 1]);
+    }
 };
 LinePoint line_distance(const std::vector<Vec3>& line, Vec3 p) {
     LinePoint best;
@@ -37,7 +39,7 @@ LinePoint line_distance(const std::vector<Vec3>& line, Vec3 p) {
         const Vec3 q = lerp(a, b, t);
         const float d = distance_xy(p, q);
         if (d < best.distance) {
-            best = {d, i, q, std::atan2(dy, dx)};
+            best = {d, i, q};
         }
     }
     return best;
@@ -389,10 +391,13 @@ bool plan_around(const VehiclePlanRequest& request, VehiclePlanResult& out, std:
     // Hopeless as far as the coarse map tells: look only for a way that gets nearer.
     const bool hopeful = way.reaches(request.start);
     const std::uint32_t budget = hopeful ? request.budget : std::min(request.budget, 6000u);
-    const auto estimate = [&](Vec3 p) {
+    const auto estimate = [&](Vec3 p, bool on_road) {
         // Without a way on the coarse map: near the Detour corridor, which is for a point.
         const float away = hopeful || request.corridor.empty() ? 0 : line_distance(request.corridor, p).distance;
-        return way(p) * 1.2f + std::min(away, 500.f);
+        // Every road pose must still pay to leave the street for an off-road goal. Otherwise
+        // the search tries thousands of ways to stay on the street before taking the first exit.
+        const float exit = hopeful && on_road && request.off_road_goal ? request.kerb_cost : 0.f;
+        return way(p) * 1.2f + std::min(away, 500.f) + exit;
     };
 
     std::vector<Node> nodes;
@@ -404,7 +409,7 @@ bool plan_around(const VehiclePlanRequest& request, VehiclePlanResult& out, std:
     const int first = 0;
     nodes.push_back({request.start, 0, 0, first, road, false, 0});
     at.emplace(key(request.start, first, 1), 0);
-    open.emplace_back(estimate(request.start), 0);
+    open.emplace_back(estimate(request.start, road), 0);
 
     const bool to_line = request.goal_line.size() >= 2;
     const auto goal_distance = [&](Vec3 p) {
@@ -442,9 +447,10 @@ bool plan_around(const VehiclePlanRequest& request, VehiclePlanResult& out, std:
         // A turning step travels along the chord between its two headings.
         // Both that approach and the final pose must line up with the road.
         const auto joins_line = [&] {
-            if (from.gear <= 0 || !aligned(angle(static_cast<float>(from.heading)), joined.heading)) return false;
+            const float heading = joined.heading(request.goal_line);
+            if (from.gear <= 0 || !aligned(angle(static_cast<float>(from.heading)), heading)) return false;
             const Vec3 delta = from.position - nodes[from.parent].position;
-            return aligned(std::atan2(delta.y, delta.x), joined.heading);
+            return aligned(std::atan2(delta.y, delta.x), heading);
         };
         const bool there = d <= request.goal_radius && (!to_line || joins_line());
         if (there) {
@@ -464,33 +470,40 @@ bool plan_around(const VehiclePlanRequest& request, VehiclePlanResult& out, std:
                 const float along = step * static_cast<float>(gear);
                 const Vec3 to{from.position.x + std::cos(mid_angle) * along,
                               from.position.y + std::sin(mid_angle) * along, from.position.z};
-                // Been there for less: asked before the ground, which costs far more.
+                const auto step_cost = [&](float factor) {
+                    return from.cost + step * factor * (1 + 0.025f * static_cast<float>(std::abs(bend))) *
+                                           (gear < 0 ? kReverseCost : 1.0f) +
+                           (from.gear != 0 && from.gear != gear ? kGearCost : 0.0f);
+                };
+                // If even the cheapest step loses, neither footprint needs testing.
                 const auto k = key(to, h, gear);
                 const auto found = at.find(k);
                 if (found != at.end() &&
-                    (nodes[found->second].closed || nodes[found->second].cost <= from.cost)) {
+                    (nodes[found->second].closed ||
+                     nodes[found->second].cost <= step_cost(request.min_ground_cost))) {
                     continue;
                 }
                 bool on_road = false;
                 const float factor = request.ground(to, angle(static_cast<float>(h)), on_road);
+                if (factor < 0) {
+                    continue;
+                }
+                const float cost = step_cost(factor) + (from.on_road && !on_road ? request.kerb_cost : 0.f);
+                if (found != at.end() && nodes[found->second].cost <= cost) {
+                    continue;
+                }
                 bool mid_road = false;
-                if (factor < 0 || request.ground(lerp(from.position, to, 0.5f), mid_angle, mid_road) < 0) {
+                if (request.ground(lerp(from.position, to, 0.5f), mid_angle, mid_road) < 0) {
                     continue;
                 }
                 if (request.sweep && !request.sweep(from.position, angle(static_cast<float>(from.heading)), to,
                                                     angle(static_cast<float>(h)))) {
                     continue;
                 }
-                const float cost = from.cost + step * factor * (1 + 0.025f * static_cast<float>(std::abs(bend))) * (gear < 0 ? kReverseCost : 1.0f) +
-                                   (from.gear != 0 && from.gear != gear ? kGearCost : 0.0f) +
-                                   (from.on_road && !on_road ? request.kerb_cost : 0.0f);
-                if (found != at.end() && nodes[found->second].cost <= cost) {
-                    continue;
-                }
                 const auto index = static_cast<std::uint32_t>(nodes.size());
                 nodes.push_back({to, cost, current, h, on_road, false, gear});
                 at[k] = index;
-                open.emplace_back(cost + estimate(to), index);
+                open.emplace_back(cost + estimate(to, on_road), index);
                 std::push_heap(open.begin(), open.end(), later);
             }
         }
@@ -515,7 +528,7 @@ bool plan_around(const VehiclePlanRequest& request, VehiclePlanResult& out, std:
         float line_heading = 0;
         if (to_line) {
             const LinePoint j = line_distance(request.goal_line, last);
-            line_heading = j.heading;
+            line_heading = j.heading(request.goal_line);
             const Vec3 b = request.goal_line[j.segment + 1];
             const float rest = distance_xy(j.point, b);
             goal = rest > 1 ? lerp(j.point, b, std::min(1.0f, best_distance / rest)) : b;

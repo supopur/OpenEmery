@@ -27,6 +27,10 @@
 #include "session.hpp"
 #include "flat_map.hpp"
 #include "sim_view.hpp"
+#include "cinematic_view.hpp"
+#include "photo_view.hpp"
+#include "recording.hpp"
+#include "studio_view.hpp"
 #include "storm_view.hpp"
 #include "view_lights.hpp"
 
@@ -359,7 +363,33 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
         return 0;
     }
 
+    std::unique_ptr<oe::viewer::StudioView> studio;
+    if (!opt.studio.empty()) {
+        auto film = oe::viewer::StudioView::load(opt.studio);
+        if (!film) {
+            session.error = film.error().message;
+            std::fprintf(stderr, "Studio: %s\n", film.error().message.c_str());
+            return 1;
+        }
+        studio = std::move(*film);
+    }
+    std::optional<oe::viewer::Recording> recording; // outlives sim_view, whose connection it taps
+    if (opt.sim && !studio && opt.screenshot.empty() && opt.benchmark_s <= 0) {
+        oe::viewer::RecordingSettings keep;
+        keep.minutes = opt.record;
+        keep.player = opt.lan.player;
+        for (std::size_t i = 1; i + 1 < positional.size(); ++i) {
+            auto folder = to_path(positional[i]);
+            if (!folder.has_filename()) folder = folder.parent_path(); // a trailing separator
+            const auto name = folder.filename().u8string();
+            keep.mods.push_back({std::string(name.begin(), name.end()), {}});
+        }
+        recording.emplace(std::move(keep));
+    }
     oe::viewer::SimView sim_view;
+    if (studio) sim_view.play(studio->replay());
+    if (recording) sim_view.set_recording(&*recording);
+    sim_view.set_key_choices(session.keys);
     oe::viewer::LoadingHost* const loading = opt.screenshot.empty() ? session.loading : nullptr;
     if (loading) {
         loading->open(gpu, loader, assets);
@@ -453,7 +483,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
     }
     if (opt.sim && is_map && opt.hud) {
         // Before the simulation: it sets the clock.
-        hud.load(loader, gpu, path, *sequence.catalog_mission, scene);
+        hud.load(loader, assets, gpu, path, *sequence.catalog_mission, scene, opt.screenshot.empty());
         hud.set_debug_overlay(opt.debug_overlay);
         hud.debug_buttons() = opt.debug_buttons;
         hud.set_ui_scale(opt.ui_scale);
@@ -577,25 +607,29 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
         }
         model_lights.begin(loader, scene.camera, aspect, height, seconds, frame_seconds, scene.night());
         if (viewed) {
-            model_lights.add(*viewed, oe::Mat4{});
+            model_lights.add(*viewed, oe::Mat4{}, {}, false, false, oe::viewer::ViewLights::MeshInstances{scene.instances});
         }
         // Without simulation IDs, give each placement a stable key for its flash phase and
         // emergency shadow cache. The map can still be streaming while the lineup is visible.
         oe::render::LightSwitches switches{};
         for (const auto& item : lineup) {
             ++switches.object;
-            model_lights.add(*item.prototype, item.world, switches);
+            model_lights.add(*item.prototype, item.world, switches, false, false,
+                             oe::viewer::ViewLights::MeshInstances{scene.instances, item.first});
         }
         const auto map_base = switches.object + 1;
         switches.object = map_base + static_cast<std::uint32_t>(stream.objects());
         for (const auto& object : stream.lit_objects()) {
-            model_lights.add(*object.prototype, object.world, switches, !object.mover);
+            model_lights.add(*object.prototype, object.world, switches, !object.mover, false,
+                             oe::viewer::ViewLights::MeshInstances{scene.instances, object.first});
             ++switches.object;
         }
         for (const auto& object : stream.placed_objects()) {
             if (object.prototype) {
                 switches.object = map_base + object.index;
-                model_lights.add(*object.prototype, object.world, switches, !object.mover);
+                model_lights.add(*object.prototype, object.world, switches, !object.mover, false,
+                                 oe::viewer::ViewLights::MeshInstances{
+                                     scene.instances, object.parts.empty() ? 0 : object.parts.front().id});
             }
         }
         model_lights.end();
@@ -617,6 +651,10 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
     std::shared_ptr<const oe::sim::WeatherGrids> ground_grids; // the frame's weather grids, kept alive
     oe::viewer::RayView ray_view;
     ray_view.debug = opt.ray_debug;
+    oe::viewer::PhotoView photo;
+    oe::viewer::CinematicView cinematic; // while Z is held
+    // What lies over the game's picture: Studio's film, else photo mode's shot.
+    oe::viewer::ShotView& shot_view = studio ? studio->view() : photo.view();
     // The better look's extras of one frame.
     auto set_extras = [&](oe::render::FrameParams& p) {
         const bool on = !opt.lights_off && model_lights.enhanced && model_lights.parts != 0;
@@ -691,9 +729,10 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             if (opt.snow_cover >= 0) {
                 g.snow_all = opt.snow_cover;
             }
+            shot_view.apply_ground(p);
         }
         // Rain alone brings a little mist.
-        p.fog = on && fog_variant && l.fog_light ? std::max(opt.extras.fog, 0.35f * std::min(wet, 1.0f))
+        p.fog = on && fog_variant && l.fog_light ? std::max(shot_view.fog().value_or(opt.extras.fog), 0.35f * std::min(wet, 1.0f))
                                                  : 0.0f;
         p.bloom_levels = l.bloom_levels;
         p.fog_divide = l.fog_divide;
@@ -725,6 +764,16 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
         if (opt.rain >= 0) moment.rain = opt.rain;
         if (opt.snow >= 0) moment.snow = opt.snow;
         if (opt.storm) moment.storm = *opt.storm;
+        if (shot_view.active()) {
+            oe::sim::WeatherValues shown;
+            shown.rain = moment.rain;
+            shown.storm = moment.storm;
+            shown.snow = moment.snow;
+            shot_view.apply(shown);
+            moment.rain = shown.rain;
+            moment.storm = shown.storm;
+            moment.snow = shown.snow;
+        }
         scene.look.apply(p, moment, graphics.style == oe::render::SceneStyle::Photographic, graphics.looks,
                          oe::render::kLookPresetNames[static_cast<std::size_t>(graphics.look_preset)],
                          graphics.sky.quality, scene.sun_cycle);
@@ -758,6 +807,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
                 }
             }
         }
+        shot_view.apply(in);
         precip_frame = {};
         if (in.rain <= 0 && in.snow <= 0) {
             p.precipitation = nullptr;
@@ -822,7 +872,10 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             if (snow < 0) snow = latest->weather.hail ? 1.0f : latest->weather_now.snow;
             if (rain < 0) rain = latest->weather_now.rain;
         }
+        const auto photo_fog = shot_view.fog();
+        if (photo_fog) fog = *photo_fog;
         frame.headlight_fog = oe::render::headlight_fog(fog, snow, rain);
+        if (photo_fog && !(*photo_fog > 0)) return;
         if (!latest || !(latest->weather.fog > 0)) return;
         const auto& a = latest->weather;
         frame.background = {a.fog_red, a.fog_green, a.fog_blue};
@@ -857,6 +910,11 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
         if (opt.rain >= 0) {
             forced_weather = weather ? *weather : oe::sim::WeatherValues{};
             forced_weather.rain = opt.rain;
+            weather = &forced_weather;
+        }
+        if (shot_view.active()) {
+            if (weather != &forced_weather && weather) forced_weather = *weather;
+            shot_view.apply(forced_weather);
             weather = &forced_weather;
         }
         storm_view.update(latest ? latest->time : fallback_clock, weather, scene.camera.pivot, sound,
@@ -1084,9 +1142,11 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
                 gpu.poll_input(in);
                 in = hud.frame(in, sim_view, scene, opt.width, opt.height, 0);
                 sim_view.frame(in, stream, scene, gpu, opt.width, opt.height);
-                return gpu.draw(frame_params(), scene.visible(aspect), sf);
+                const auto params = frame_params();
+                return gpu.draw(params, scene.visible(aspect), sf);
             }
-            return gpu.draw_and_wait(frame_params(), scene.visible(aspect), opt.width, opt.height, sf);
+            const auto params = frame_params();
+            return gpu.draw_and_wait(params, scene.visible(aspect), opt.width, opt.height, sf);
         };
         // The shadow cache fills within a budget per frame: bake it completely first
         // (frames drawn and thrown away).
@@ -1119,8 +1179,8 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
                        opt.width, opt.height);
         hud.draw_markers(sim_view, scene, stream, static_cast<float>(opt.width), static_cast<float>(opt.height));
         const auto* shadows = scene.shadow_frame(aspect, opt.height, 1.0 / 60);
-        auto img =
-            gpu.draw_to_image(frame_params(true), scene.visible(aspect), opt.width, opt.height, shadows);
+        const auto params = frame_params(true);
+        auto img = gpu.draw_to_image(params, scene.visible(aspect), opt.width, opt.height, shadows);
         if (!img) {
             std::fprintf(stderr, "drawing failed: %s\n", img.error().message.c_str());
             return 1;
@@ -1178,6 +1238,18 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
         oe::viewer::HudView& hud;
         ~HudAudioGuard() { hud.set_audio(nullptr); }
     } const hud_audio_guard{hud};
+    if (studio) {
+        studio->open(gpu, scene, sim_view, audio.get(), [&] {
+            return oe::viewer::ViewerAudio::offline(vfs, path, oe::viewer::engine_data_dir());
+        });
+    }
+    struct CloseStudio {
+        oe::viewer::StudioView* studio;
+        oe::viewer::Scene& scene;
+        ~CloseStudio() {
+            if (studio) studio->close(scene);
+        }
+    } const close_studio{studio.get(), scene};
 
     // Frame loop. With --benchmark: warm-up frames, then the camera path flown
     // twice: the first pass meets every view for the first time (textures and
@@ -1200,6 +1272,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
     const long max_frames = frames_env ? std::atol(frames_env) : 0;
     long frames = 0;
     double time_ms = opt.view.time_ms;
+    double shown_seconds = 0; // the clock of everything that moves by itself: stands still in photo mode
     bool paused = false;
     bool game_hud = true; // the debug HUD can hide the game's interface
     auto last = Clock::now();
@@ -1260,6 +1333,13 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             if (menu) menu->close();
         }
     } const close_menu{own_menu};
+    // Photo mode gives its textures back before the renderer goes, too.
+    struct ClosePhoto {
+        oe::viewer::PhotoView& photo;
+        oe::viewer::Scene& scene;
+        oe::viewer::SimView& sim;
+        ~ClosePhoto() { photo.leave(scene, sim); }
+    } const close_photo{photo, scene, sim_view};
     std::uint32_t menu_requests = 0;
     bool exit_open = false, resume_on_continue = false, script_errors_told = false;
     auto toggle_exit = [&] {
@@ -1313,6 +1393,8 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
         report_mod_shaders();
         oe::drivers::InputFrame in;
         gpu.poll_input(in);
+        std::uint32_t w = opt.width, h = opt.height;
+        if (!opt.offscreen) gpu.drawable_size(w, h);
         std::erase_if(opt.board, [&](const auto& b) { return sim_view.board_by_name(b.first, b.second); });
         if (select_pending && sim_view.select_by_name(opt.select)) {
             select_pending = false;
@@ -1321,14 +1403,10 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             if (!script_start) {
                 script_start = Clock::now();
             }
-            std::uint32_t sw = opt.width, sh = opt.height;
-            if (!opt.offscreen) {
-                gpu.drawable_size(sw, sh);
-            }
             const double t = sequence.input_elapsed +
                              std::chrono::duration<double>(Clock::now() - *script_start).count();
             bool quit = false;
-            for (const auto& a : script.apply(in, t, static_cast<float>(sw), static_cast<float>(sh))) {
+            for (const auto& a : script.apply(in, t, static_cast<float>(w), static_cast<float>(h))) {
                 using Kind = oe::viewer::InputScript::Action::Kind;
                 if (a.kind == Kind::Quit) {
                     quit = true;
@@ -1386,18 +1464,27 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             session.quit = true;
             break;
         }
+        cinematic.restore(scene); // the game goes on with the player's camera
+        const auto photo_input = in; // before the game's key bindings take theirs out (WASD)
+        if (studio) { // it alone has the input
+            in = {};
+            in.mouse_x = in.mouse_y = -1;
+        }
+        if (recording && !exit_open && !photo.typing()) recording->keys(in, sim_view.bindings());
         if (sim_view.running()) {
             // A text field a script made takes the whole keyboard; else the keys scripts bound.
             const bool typing = hud.loaded() && game_hud && !exit_open && hud.text_focused();
             const bool menu_typing = exit_open && own_menu && own_menu->typing();
-            gpu.set_text_input(typing || menu_typing);
+            gpu.set_text_input(typing || menu_typing || (photo.open() && photo.typing()) ||
+                               (studio && studio->typing()));
             if (typing) {
                 in.claim_keyboard();
-            } else if (!exit_open && !hud.options_open()) {
+            } else if (!exit_open && !hud.options_open() && !photo.open()) {
                 sim_view.script_keys(in);
             }
             in.bind_keys(sim_view.bindings());
         }
+        const bool photo_key = in.controls.was_pressed(oe::model::Control::PhotoMode);
         if (config.debug_ui && !(exit_open && own_menu && own_menu->typing()) &&
             (in.was_pressed(oe::drivers::Key::F12) || in.was_pressed(oe::drivers::Key::Grave))) {
             debug_hud.set_visible(!debug_hud.visible());
@@ -1406,10 +1493,10 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
         const auto& interface_state = sim_view.navigator();
         if (menu_requests != interface_state.menu_requests) {
             menu_requests = interface_state.menu_requests;
-            if (has_exit_panel && game_hud && !exit_open) toggle_exit();
+            if (has_exit_panel && game_hud && !exit_open && !photo.open() && !studio) toggle_exit();
         }
         // Escape first cancels a picked command or a full-screen script menu.
-        if (in.was_pressed(oe::drivers::Key::Escape) && !(exit_open && own_menu && own_menu->in_page()) &&
+        if (!photo.open() && in.was_pressed(oe::drivers::Key::Escape) && !(exit_open && own_menu && own_menu->in_page()) &&
             (!interface_state.overlay || interface_state.exit_unlocked || exit_open) &&
             (exit_open || (sim_view.current_command().empty() && !sim_view.picking_call_target() &&
                            !hud.fullscreen_open()))) {
@@ -1424,15 +1511,25 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             script_errors_told = true;
             hud.notice("This mod has script errors. Esc shows them.");
         }
+        // Photo mode (F9). While it is open it alone has the input.
+        if (!exit_open && photo_key && load_reported && !benchmark && !photo.typing()) {
+            if (photo.open()) {
+                photo.leave(scene, sim_view);
+            } else if (sim_view.running()) {
+                photo.enter(gpu, loader, scene, sim_view, opt.extras.fog);
+            }
+            in = {};
+        }
         const auto menu_input = in;
-        if (exit_open) {
+        if (exit_open || photo.open()) {
             in = {};
             in.mouse_x = in.mouse_y = -1;
         }
-        const auto lighting_key = sim_view.running() ? oe::drivers::Key::F11 : oe::drivers::Key::F4;
-        if (in.was_pressed(lighting_key)) {
-            model_lights.enhanced = !model_lights.enhanced;
-            sim_view.enhance_lights(model_lights.enhanced);
+        const bool cinematic_held = sim_view.running() && !studio && !benchmark && !hud.options_open() &&
+                                    in.controls.is_held(oe::model::Control::Cinematic);
+        if (cinematic.active()) { // nothing to click on
+            in = {};
+            in.mouse_x = in.mouse_y = -1;
         }
         loader.tidy();
         bool menu_picture = false; // this frame is for the menu's bug report
@@ -1440,24 +1537,47 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
         const double frame_time = std::chrono::duration<double, std::milli>(now - last).count();
         const float dt = std::min(0.1f, static_cast<float>(frame_time / 1000));
         last = now;
+        // Sample before the HUD consumes the press and before edge scrolling gates pointer_active.
+        sim_view.script_input(in);
+        if (!sim_view.running() || !load_reported || scene.camera_pan_locked || opt.edge_scroll == 0)
+            in.pointer_active = false;
+        bool taking_photo = false;
+        if (photo.open()) {
+            photo.frame(photo_input, std::max(w, 1u), std::max(h, 1u), dt, scene, stream, sim_view);
+            taking_photo = photo.taking();
+            gpu.show_cursor(true);
+        }
+        if (studio) {
+            if (!studio->frame(photo_input, std::max(w, 1u), std::max(h, 1u), dt, scene, stream, sim_view,
+                               graphics.ground_weather.puddles)) {
+                break;
+            }
+            taking_photo = studio->taking();
+            gpu.show_cursor(true);
+            if (studio->jumped()) {
+                fire.restart();
+                storm_view.restart();
+            }
+        }
+        // The world's own step: nothing while photo mode holds the picture, a tick when it goes one on.
+        const float world_dt = studio         ? studio->world_dt()
+                               : !photo.open() ? dt : photo.stepped() ? 0.05f : 0.0f;
+        shown_seconds += static_cast<double>(world_dt);
+        sim_view.set_presentation_time(shown_seconds);
         if (hud.loaded() && !game_hud) {
             gpu.show_cursor(true);
         }
-        if (hud.loaded() && game_hud) {
+        if (hud.loaded() && game_hud && !photo.open() && !cinematic.active()) {
             // The interface first: what it takes of the mouse does not reach the world.
-            std::uint32_t hw = opt.width, hh = opt.height;
-            if (!opt.offscreen) {
-                gpu.drawable_size(hw, hh);
-            }
             hud.set_frame_stats(frame_time, gpu.stats().triangles); // the last frame's, for --debug-overlay
             const double seconds = std::chrono::duration<double>(now - start_time).count();
-            in = hud.frame(in, sim_view, scene, hw, hh, seconds);
+            in = hud.frame(in, sim_view, scene, w, h, seconds);
             if (exit_open) {
                 using Exit = oe::viewer::HudView::Exit;
                 auto action = Exit::Open;
                 if (own_menu) {
                     using Choice = oe::viewer::GameMenu::Choice;
-                    const Choice choice = own_menu->frame(menu_input, hw, hh);
+                    const Choice choice = own_menu->frame(menu_input, w, h);
                     menu_picture = choice == Choice::None && own_menu->wants_picture();
                     if (choice == Choice::None && !menu_picture) { // else its textures may go before this frame is drawn
                         hud.draw_over(own_menu->list());
@@ -1468,7 +1588,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
                              : choice == Choice::Desktop ? Exit::Desktop
                                                          : Exit::Open;
                 } else {
-                    action = hud.exit_panel(menu_input, static_cast<float>(hw), static_cast<float>(hh),
+                    action = hud.exit_panel(menu_input, static_cast<float>(w), static_cast<float>(h),
                                             seconds);
                 }
                 sim_view.set_pointer_over_world(false);
@@ -1524,7 +1644,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
                     scene.sun_azimuth = start_azimuth;
                 }
             }
-        } else {
+        } else if (!photo.open() && !studio) {
             if (!sim_view.running() && in.was_pressed(oe::drivers::Key::Space)) {
                 paused = !paused;
             }
@@ -1536,20 +1656,32 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
                 scene.next_clip(-1);
                 time_ms = 0;
             }
-            scene.control(in, dt, sim_view.running());
-            scene.control_sun(in, dt);
-            // The keys O (shadows) and H (water) change the scene: the settings follow them.
+            const Vec2 edge = drivers::edge_travel(in, w, h, dt, opt.edge_scroll);
+            scene.control(in, dt, sim_view.running(), edge);
+            // The debug HUD changes shadows and water in the scene: the settings follow them.
             graphics.shadows.sun = scene.shadows.quality();
             graphics.water.quality = scene.water;
         }
         if (is_map && stream.pump(scene, load_reported ? 2 : 4) && !load_reported) {
             report_load();
         }
-        scene.advance_sun(dt);
-        std::uint32_t w = opt.width, h = opt.height;
-        if (!opt.offscreen) gpu.drawable_size(w, h);
+        if (studio) studio->set_settled(load_reported && stream.settled());
+        scene.advance_sun(world_dt);
+        if (taking_photo) {
+            w = studio ? studio->picture_width() : photo.picture_width();
+            h = studio ? studio->picture_height() : photo.picture_height();
+        }
+        const std::uint32_t window_w = w, window_h = h;
+        if (studio && !taking_photo && studio->part().width > 0) { // the monitor, not the whole window
+            w = studio->part().width;
+            h = studio->part().height;
+        } else if (photo.open() && !taking_photo && photo.part().width > 0) { // beside the panel
+            w = photo.part().width;
+            h = photo.part().height;
+        }
         const float aspect = static_cast<float>(std::max(w, 1u)) / static_cast<float>(std::max(h, 1u));
-        if (audio) {
+        oe::viewer::ViewerAudio* const sound = studio ? studio->audio() : audio.get();
+        if (sound) {
             if (const auto* game = sim_view.game()) {
                 const auto game_view = game->view();
                 std::span<const oe::audio::ScriptSoundState> coughs;
@@ -1562,51 +1694,60 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
                         },
                         loader);
                 }
-                audio->script_sounds(game_view, game->paused(), coughs);
-                audio->combat(sim_view.combat().cues()); // the last frame's shots and blows
+                sound->script_sounds(game_view, studio ? !(world_dt > 0) : game->paused(), coughs);
+                sound->combat(sim_view.combat().cues()); // the last frame's shots and blows
             }
-            audio->update(scene.camera, fire.enabled() ? &fire.fire_frame() : nullptr,
-                          static_cast<float>(dt), aspect);
+            sound->update(scene.camera, fire.enabled() ? &fire.fire_frame() : nullptr,
+                          world_dt, aspect, studio || photo.open());
         }
         // After the camera moved and before the frame is built. A pause stops the clock, so no new bolts.
-        storm_update(time_ms / 1000.0, audio.get());
+        storm_update(time_ms / 1000.0, sound);
+        if (studio) storm_view.placed(studio->bolts(), scene.camera.eye(), studio->bolts_heard() ? sound : nullptr);
         if (!paused) {
-            time_ms += dt * 1000.0;
+            time_ms += static_cast<double>(world_dt) * 1000.0;
         }
         sim_view.set_target_highlight(graphics.target_highlight.on);
         sim_view.frame(in, stream, scene, gpu, w, h);
-        if (game_hud && !exit_open && (!benchmark || !pending_shot.empty()))
+        cinematic.frame(cinematic_held, dt, scene, sim_view, &stream);
+        shot_view.apply_time(scene);
+        if (game_hud && !photo.open() && !cinematic.active() && !exit_open && (!benchmark || !pending_shot.empty()))
             hud.draw_markers(sim_view, scene, stream, static_cast<float>(w), static_cast<float>(h));
-        if (!benchmark && !sim_fire) {
-            fire.control(in, scene, w, h);
-        }
+        if (recording && game_hud && !photo.open() && !cinematic.active() && !exit_open)
+            hud.draw_recording(recording->by_hand(), recording->take_notice(),
+                               std::chrono::duration<double>(now - start_time).count(), static_cast<float>(w),
+                               static_cast<float>(h));
         const auto update_start = Clock::now();
         const std::uint64_t allocations_before = t_allocations;
         update_night_windows(benchmark);
         scene.update(gpu, time_ms);
-        const double fire_clock = std::chrono::duration<double>(now - start_time).count() + 20;
+        const double fire_clock = shown_seconds + 20;
         if (sim_fire) {
-            fire.update_from_frame(scene, sim_view.fire_frame(), aspect, h, fire_clock, dt);
+            fire.update_from_frame(scene, sim_view.fire_frame(), aspect, h, fire_clock, world_dt);
         } else {
             fire.update(scene, aspect, h, fire_clock, dt);
         }
-        const auto& visible = scene.visible(aspect);
-        const auto* shadows = scene.shadow_frame(aspect, h, dt);
         if (measuring) {
             current.update_ms = ms_since(update_start);
             current.scene_allocations = t_allocations - allocations_before;
-            if (shadows) {
-                current.cache_tiles = shadows->stats.cache_tiles;
-                current.dynamic_casters = shadows->stats.dynamic_casters;
-                current.rebaking = shadows->stats.rebaking;
-                current.fading = shadows->stats.fading;
-            }
         }
         auto params = scene.frame(aspect);
         fire.apply(params);
         sim_view.combat().apply(params); // blood, hits, muzzle flashes over the fire's particles
-        params.ui = hud.draw_selection(sim_view, static_cast<float>(w), static_cast<float>(h),
-                                       hud.loaded() && game_hud);
+        params.ui = studio ? (taking_photo ? &studio->picture_list() : &studio->list())
+                    : cinematic.active() ? nullptr
+                    : photo.open() ? (taking_photo ? nullptr : &photo.list())
+                                 : hud.draw_selection(sim_view, static_cast<float>(w), static_cast<float>(h),
+                                                      hud.loaded() && game_hud);
+        if (studio && !taking_photo) params.part = studio->part();
+        if (photo.open() && !taking_photo) params.part = photo.part();
+        // Glow, grain and sharpening look the same in the preview and the picture, whatever their sizes: a
+        // film's as at 1080 lines, a photo's as in the whole window.
+        if (studio || photo.open()) {
+            std::uint32_t lines = opt.height, across = opt.width;
+            if (!opt.offscreen) gpu.drawable_size(across, lines);
+            params.detail_scale = static_cast<float>(h) / (studio ? 1080.0f : static_cast<float>(std::max(lines, 1u)));
+        }
+        shot_view.add_lights(params);
         // In a benchmark the flash clock follows the frame number, so that runs compare.
         const double light_clock = benchmark ? static_cast<double>(records.size()) / 60.0 : time_ms / 1000.0;
         if (opt.light_compare && benchmark) {
@@ -1655,11 +1796,14 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
                     static_cast<std::uint32_t>(params.hero->renders[k].list.instances.size());
             }
         }
-        params.object_lights = view_lights(aspect, h, light_clock, benchmark ? 1.0 / 60 : paused ? 0 : dt);
+        params.object_lights = view_lights(aspect, h, light_clock, benchmark ? 1.0 / 60 : paused ? 0 : world_dt);
         if (params.object_lights) {
             params.vehicle_shadows = shown.vehicle_shadows(scene.instances, scene.camera.pivot, false);
         }
         apply_look(params);
+        // While an export waits, the window's frames are not the film's.
+        shot_view.apply_lens(params, aspect, h, studio ? studio->frame_dt() : dt,
+                             !studio || !studio->exporting() || studio->taking());
         trace_scene(params, false);
         if (benchmark && measuring && params.ray_texture != 0xffffffffu) {
             unsigned linked = 0;
@@ -1682,6 +1826,21 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             }
             current.hud_ms = hud.last_ms();
         }
+        // Linked meshes need this frame's light switches before culling and shadow preparation.
+        const auto cull_start = Clock::now();
+        const auto before_cull = t_allocations;
+        const auto& visible = scene.visible(aspect);
+        const auto* shadows = scene.shadow_frame(aspect, h, dt);
+        if (measuring) {
+            current.update_ms += ms_since(cull_start);
+            current.scene_allocations += t_allocations - before_cull;
+            if (shadows) {
+                current.cache_tiles = shadows->stats.cache_tiles;
+                current.dynamic_casters = shadows->stats.dynamic_casters;
+                current.rebaking = shadows->stats.rebaking;
+                current.fading = shadows->stats.fading;
+            }
+        }
         if (probing) { // the settings as the player left them
             shown.no_lamps = false;
             shown.shadows = shown_shadows;
@@ -1695,6 +1854,24 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             oe::crash::context("View", where);
             auto taken = gpu.draw_to_image(params, visible, w, h, shadows);
             own_menu->take_picture(taken ? std::move(*taken) : oe::model::Image{});
+            continue;
+        }
+        if (recording) {
+            if (recording->wants_picture() && !photo.open() && !exit_open) {
+                auto small = params;
+                small.ui = nullptr;
+                recording->take_picture(gpu.draw_to_image(small, visible, oe::viewer::Recording::kPictureWidth,
+                                                          oe::viewer::Recording::kPictureHeight, shadows));
+                continue;
+            }
+        }
+        if (taking_photo) {
+            auto taken = gpu.draw_to_image(params, visible, w, h, shadows);
+            if (studio) {
+                studio->take(taken);
+            } else {
+                photo.take(std::move(taken));
+            }
             continue;
         }
         if (config.debug_ui && debug_hud.visible()) {
@@ -1714,7 +1891,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             ctx.reload_mod_shaders = &reload_mod_shaders;
             debug_hud.frame(ctx);
         }
-        const auto drawn = opt.offscreen ? gpu.draw_and_wait(params, visible, w, h, shadows)
+        const auto drawn = opt.offscreen ? gpu.draw_and_wait(params, visible, window_w, window_h, shadows)
                                          : gpu.draw(params, visible, shadows);
         if (!drawn) {
             std::fprintf(stderr, "drawing failed: %s\n", drawn.error().message.c_str());
@@ -1745,7 +1922,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             }
         }
         if (!pending_shot.empty()) { // --input: the frame just drawn, again into a picture
-            if (auto img = gpu.draw_to_image(params, visible, w, h, nullptr)) {
+            if (auto img = gpu.draw_to_image(params, visible, window_w, window_h, shadows)) {
                 if (auto png = oe::codec::image::write_png(*img)) {
                     std::ofstream out(to_path(pending_shot), std::ios::binary);
                     out.write(reinterpret_cast<const char*>(png->data()),

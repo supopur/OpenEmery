@@ -10,6 +10,7 @@
 #include "oe/vfs/path.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
@@ -28,7 +29,7 @@ constexpr std::uint32_t kVehicle[2] = {640, 400}, kPerson[2] = {320, 268};
 constexpr std::size_t kBatch = 16; // units a renderer draws before its memory is given back
 constexpr float kPi = std::numbers::pi_v<float>;
 using render::operator+, render::operator-, render::operator*;
-constexpr std::uint64_t kVersion = 3; // of how they are drawn
+constexpr std::uint64_t kVersion = 4; // of how they are drawn
 
 fs::path path_of(const std::string& s) {
     return std::u8string(s.begin(), s.end());
@@ -148,6 +149,22 @@ model::Image shrink(const std::vector<Pixel>& from, float x, float y, float scal
     return out;
 }
 
+render::FrameParams studio_frame(const Scene& scene, float aspect) {
+    auto p = scene.frame(aspect);
+    const Vec3 ahead = scene.camera.forward(), right = scene.camera.right();
+    p.light_count = 2;
+    p.lights[0].direction = render::normalize(ahead * 0.8f + right * 0.55f + Vec3{0, 0, -0.75f});
+    p.lights[0].color = {1.45f, 1.41f, 1.33f};
+    p.lights[1].direction = render::normalize(ahead * 0.7f - right * 0.8f + Vec3{0, 0, -0.1f});
+    p.lights[1].color = {0.42f, 0.46f, 0.52f};
+    p.sky_ambient = {0.5f, 0.53f, 0.58f};
+    p.ground_ambient = {0.26f, 0.26f, 0.27f};
+    p.fog_start = 1e9f;
+    p.fog_end = 2e9f;
+    p.bloom = 0;
+    return p;
+}
+
 Result<model::Image> draw(AssetLoader& loader, GpuAssets& gpu, drivers::Renderer& renderer, const std::string& prototype,
                           bool vehicle) {
     auto shape = loader.prototype(prototype);
@@ -180,18 +197,7 @@ Result<model::Image> draw(AssetLoader& loader, GpuAssets& gpu, drivers::Renderer
     scene.camera.distance = radius / std::sin(0.125f) * 1.05f;
 
     constexpr float aspect = static_cast<float>(kWidth) / static_cast<float>(kHeight);
-    auto p = scene.frame(aspect);
-    const Vec3 ahead = scene.camera.forward(), right = scene.camera.right();
-    p.light_count = 2;
-    p.lights[0].direction = render::normalize(ahead * 0.8f + right * 0.55f + Vec3{0, 0, -0.75f});
-    p.lights[0].color = {1.45f, 1.41f, 1.33f};
-    p.lights[1].direction = render::normalize(ahead * 0.7f - right * 0.8f + Vec3{0, 0, -0.1f});
-    p.lights[1].color = {0.42f, 0.46f, 0.52f};
-    p.sky_ambient = {0.5f, 0.53f, 0.58f};
-    p.ground_ambient = {0.26f, 0.26f, 0.27f};
-    p.fog_start = 1e9f;
-    p.fog_end = 2e9f;
-    p.bloom = 0;
+    auto p = studio_frame(scene, aspect);
     const render::DrawList& list = scene.visible(aspect);
     p.background = {0, 0, 0};
     const auto black = renderer.draw_to_image(p, list, kWidth, kHeight);
@@ -281,6 +287,96 @@ bool save(const fs::path& file, const Bytes& data) {
 }
 
 } // namespace
+
+VehiclePreview::VehiclePreview(AssetLoader& loader, GpuAssets& assets, drivers::Renderer& renderer, bool interactive)
+    : loader_(loader), assets_(assets), renderer_(renderer), interactive_(interactive) {}
+
+VehiclePreview::~VehiclePreview() { clear(); }
+
+void VehiclePreview::clear() {
+    scene_.reset();
+    if (!vehicle_) return;
+    GpuAssets::Freed freed;
+    for (const auto& part : vehicle_->parts) assets_.release(*part.model, freed);
+    // Drop preview-only assets just like the map streamer. Models in the map stay acquired.
+    for (const auto* texture : freed.textures) loader_.forget(*texture);
+    for (const auto* model : freed.models) loader_.forget(*model);
+    if (!freed.models.empty()) loader_.forget(*source_);
+    vehicle_.reset();
+    loader_.run([last = std::move(source_)] {});
+}
+
+std::uint32_t VehiclePreview::draw(const std::string& path, float aspect, double seconds) {
+    constexpr auto view = drivers::Renderer::kViews - 1;
+    std::shared_ptr<const Prototype> shape;
+    if (loading_.valid()) {
+        // Only one read in flight. If the player switched again, skip stale results.
+        if (loading_.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return 0;
+        if (auto loaded = loading_.get(); path == path_) shape = std::move(loaded);
+    }
+    if (path != path_) {
+        clear();
+        path_ = path;
+        if (path.empty()) return 0;
+        if (interactive_) {
+            auto result = std::make_shared<std::promise<std::shared_ptr<const Prototype>>>();
+            loading_ = result->get_future();
+            loader_.run([loader = &loader_, path, result] { result->set_value(loader->prototype(path)); });
+            return 0;
+        }
+        shape = loader_.prototype(path); // single-frame screenshots
+    }
+    if (shape) {
+        if (shape->status != Prototype::Status::Ok || shape->parts.empty()) return 0;
+        scene_ = std::make_unique<Scene>();
+        source_ = shape;
+        vehicle_ = as_driven(shape, &scene_->world_bounds);
+        bool missing = false;
+        for (const auto& part : vehicle_->parts) {
+            if (assets_.acquire(*part.model).placeholder) missing = true;
+        }
+        if (missing) {
+            clear();
+            return 0;
+        }
+        scene_->place(assets_, *vehicle_, Mat4{}, false, nullptr, nullptr, true);
+        start_ = seconds;
+        last_ = -1;
+    }
+    if (!scene_) return 0; // keep the portrait on failure, without retrying every frame
+    if (aspect == aspect_ && seconds >= last_ && seconds - last_ < 1.0 / 30.0) {
+        return drivers::Renderer::view_texture(view);
+    }
+    aspect_ = aspect;
+    last_ = seconds;
+    const auto& box = scene_->world_bounds;
+    const Vec3 size = box.max - box.min;
+    const float diameter = std::hypot(size.x, size.y);
+    if (!(diameter > 0 && size.z >= 0 && aspect >= 0.25f && aspect <= 4.f) ||
+        !std::isfinite(diameter + size.z)) {
+        clear();
+        return 0;
+    }
+    // Fit every heading at one distance so the model never zooms while turning.
+    constexpr float pitch = 0.26f;
+    auto& camera = scene_->camera;
+    camera.pivot = (box.min + box.max) * 0.5f;
+    camera.fov = 0.25f;
+    camera.look_along(-0.88f + static_cast<float>(seconds - start_) * kPi / 8, pitch);
+    const float height = size.z * std::cos(pitch) + diameter * std::sin(pitch);
+    camera.distance = std::max(height, diameter / aspect) * 0.53f / std::tan(camera.fov / 2) +
+                      render::length(size) * 0.5f;
+    auto frame = studio_frame(*scene_, aspect);
+    frame.background = {0.016f, 0.054f, 0.085f};
+    constexpr std::uint32_t width = 384;
+    const auto rows = static_cast<std::uint32_t>(std::round(static_cast<float>(width) / aspect));
+    const auto& visible = scene_->visible(aspect);
+    if (visible.instances.empty() || !renderer_.draw_to_view(view, frame, visible, width, rows)) {
+        clear();
+        return 0;
+    }
+    return drivers::Renderer::view_texture(view);
+}
 
 int draw_unit_pictures(const vfs::Vfs& files, const drivers::RendererConfig& config, unsigned threads,
                        const fs::path& folder, bool own) {

@@ -72,7 +72,9 @@ namespace oe::net {
 //     (Snapshot::contaminated, decontaminating, particle_switches; cmd::SwitchParticles).
 // 71: the parts of the new interface scripts show (Snapshot::interface_parts, cmd::SetInterface).
 // 72: landing-stage orders and launch areas, liquid activation and water rescue state.
-inline constexpr std::uint32_t kProtocolVersion = 72;
+// 73: script-controlled transforms of model children.
+// 74: per-player held mouse buttons and named fire material changes.
+inline constexpr std::uint32_t kProtocolVersion = 74;
 inline constexpr std::uint8_t kMaxLobbySeats = 16;
 
 // One team per frozen seat. Zero is private, including between two zeroes.
@@ -238,7 +240,7 @@ struct Disembark {
 using ClientMessage =
     std::variant<Hello, SendCommand, Order, RequestCommandBar, RequestPointer, PickCommand, CallUnit, Control,
                  Watch, RequestFireParams, SpawnSquad, StartCallout, RequestDetails, NavigatorReport,
-                 RequestTargets, RequestPathDebug, LobbyRequest, Disembark>;
+                 RequestTargets, RequestPathDebug, LobbyRequest, Disembark, sim::MouseButtons>;
 
 // --- Server to client ------------------------------------------------------------
 

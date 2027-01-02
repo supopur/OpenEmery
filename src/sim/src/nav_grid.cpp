@@ -1,6 +1,7 @@
 #include "oe/sim/nav_grid.hpp"
 
 #include "nav_polygon.hpp"
+#include "street_height.hpp"
 #include "oe/sim/road_graph.hpp"
 #include "oe/sim/vec.hpp"
 
@@ -50,6 +51,18 @@ float segment_distance_sq(float px, float py, Vec3 a, Vec3 b) {
     t = std::clamp(t, 0.0f, 1.0f);
     const float ex = a.x + t * dx - px, ey = a.y + t * dy - py;
     return ex * ex + ey * ey;
+}
+
+// A narrow panel can fall between cell centres. Cover at least the projection of
+// one cell across it, without expanding small posts or changing road_share.
+void cover_thin_barrier(float& half_length, float& half_width, float heading, float cell) {
+    const auto [thin, span] = std::minmax(half_length, half_width);
+    if (!(thin > 0 && span >= cell * 0.5f && span >= 4 * thin)) {
+        return;
+    }
+    const float reach = cell * 0.5f * (std::abs(std::cos(heading)) + std::abs(std::sin(heading)));
+    half_length = std::max(half_length, reach);
+    half_width = std::max(half_width, reach);
 }
 
 // Values of the map's 256 x 256 area grid (docs/formats/e4m.md).
@@ -185,8 +198,11 @@ NavGrid NavGrid::build(const model::Map& map, const Options& options) {
         if (wet * 2 > e.points.size()) {
             continue; // a waterway
         }
+        const float offset = detail::street_height_offset(hf, g, e.points);
         for (std::size_t i = 0; i + 1 < e.points.size(); ++i) {
-            const Vec3 a = e.points[i], b = e.points[i + 1];
+            Vec3 a = e.points[i], b = e.points[i + 1];
+            a.z -= offset;
+            b.z -= offset;
             const float half = street_half_width(i < e.widths.size() ? e.widths[i] : 0);
             g.install_bridge(a, b, half);
         }
@@ -293,6 +309,7 @@ std::size_t NavGrid::add_obstacle(Vec3 centre, float half_length, float half_wid
     }
     std::size_t marked = 0;
     const Lifted lifted(*this);
+    cover_thin_barrier(half_length, half_width, heading, cell_);
     for_cells_in(centre, half_length, half_width, heading, [&](std::uint32_t cell) {
         if (types_[cell] == kLand) {
             types_[cell] = obstacle_type_;
@@ -307,6 +324,7 @@ std::size_t NavGrid::add_obstacle(Vec3 centre, float half_length, float half_wid
 
 void NavGrid::remove_obstacle(Vec3 centre, float half_length, float half_width, float heading) {
     const Lifted lifted(*this);
+    cover_thin_barrier(half_length, half_width, heading, cell_);
     for_cells_in(centre, half_length, half_width, heading, [&](std::uint32_t cell) {
         if (built_[cell] > 0 && --built_[cell] == 0 && types_[cell] == obstacle_type_) {
             types_[cell] = kLand;

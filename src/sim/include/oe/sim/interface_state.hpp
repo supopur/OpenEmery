@@ -26,6 +26,12 @@ struct ScreenClip {
     bool operator==(const ScreenClip&) const = default;
 };
 
+// Held buttons, independent of the selected unit, cursor position or command bar.
+struct MouseButtons {
+    bool left = false, right = false, middle = false;
+    bool operator==(const MouseButtons&) const = default;
+};
+
 // The parts of the in-game interface that scripts drive and read (ScriptInterface::
 // …Navigator…, BlinkFireDepartmentVehicle, IsFireDepartmentVehicleSelected): mods
 // and tutorials hide, open, disable or highlight the navigator and its vehicle list

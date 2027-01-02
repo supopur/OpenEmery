@@ -155,22 +155,19 @@ void RoadTools::draw_stroke(ImDrawList& d) const {
         line3(d, {on_ground(cursor_.guide->first), on_ground(cursor_.guide->second)}, faded(kGood, 170), 1.5f);
     }
     if (corner_ && start_) {
-        line3(d, {on_ground(start_->snap.point, start_->lift), on_ground(*corner_), on_ground(cursor_.point, settings_.lift)},
+        line3(d, {on_ground(start_->snap.point, start_->lift), on_ground(*corner_),
+                  on_ground(cursor_.point, cursor_lift_)},
               faded(kGood, 150), 1.5f);
     }
     if (stroke_) {
-        const Line line = Line::of(stroke_->curve);
+        const SegmentShape shape = roads::stroke_shape(roads(), *stroke_);
+        const Line& line = shape.line;
+        const Ground& ground = stroke_->ground;
         const Section section = Section::of(stroke_->style.lanes);
         const float whole = std::max(line.length(), 1.0f);
-        const auto end_lift = [&](const Snap& s, float own) {
-            if (const RoadNode* n = roads().node(s.node)) return n->lift;
-            if (const RoadSegment* seg = roads().segment(s.segment)) return roads::lift_at(roads(), *seg, s.t);
-            return own;
-        };
-        const float from = end_lift(stroke_->from, stroke_->lift_from), to = end_lift(stroke_->to, stroke_->lift_to);
         const auto at = [&](float s, float offset) -> std::optional<Vec3> {
-            const float t = s / whole;
-            return on_ground(line.beside(s, offset), from + (to - from) * t * t * (3 - 2 * t));
+            const Vec2 p = line.beside(s, offset);
+            return Vec3{p.x, p.y, height_at(shape, s, p, ground) + 4};
         };
         const bool good = why_.empty();
         const std::vector<float> along = stations(line, 0, whole);
@@ -186,7 +183,7 @@ void RoadTools::draw_stroke(ImDrawList& d) const {
             for (const float s : along) side.push_back(*at(s, edge));
             line3(d, side, good ? kGood : kBad, 2);
         }
-        if (from > 0 || to > 0) { // pillars to the ground, to see how high it is
+        if (shape.lifted) { // pillars to the ground, to see how high it is
             for (float s = 0; s <= whole; s += std::max(15 * kMetre, whole / 40)) {
                 const Vec3 top = *at(s, 0);
                 line3(d, {top, on_ground(flat(top))}, faded(kWhiteInk, 120), 1);
@@ -194,12 +191,11 @@ void RoadTools::draw_stroke(ImDrawList& d) const {
         }
         // Where it will make a junction by itself.
         for (const SegmentShape& other : layout().segments) {
-            const RoadSegment* seg = roads().segment(other.id);
             for (const Crossing& c : roads::crossings(line, other.line)) {
-                const float t = c.s / whole, mine = from + (to - from) * t * t * (3 - 2 * t);
-                const float theirs = roads::lift_at(roads(), *seg, c.u / std::max(other.line.length(), 1.0f));
-                const auto p = screen(on_ground(c.point, mine));
-                if (p && std::abs(mine - theirs) < kClearance) {
+                const float mine = height_at(shape, c.s, c.point, ground);
+                const float theirs = height_at(other, c.u, c.point, ground);
+                const auto p = screen({c.point.x, c.point.y, mine + 4});
+                if (p && std::abs(mine - theirs) < kClearance * kMetre) {
                     d.AddCircle({p->x, p->y}, 13, kGood, 0, 2.5f);
                     draw_road_icon(d, RoadIcon::Junction, {p->x, p->y}, 7, kWhiteInk);
                 }
@@ -210,20 +206,23 @@ void RoadTools::draw_stroke(ImDrawList& d) const {
         const float turn = std::atan2(cross(way, out), dot(way, out)) * 57.29578f;
         int used = std::snprintf(text, sizeof text, "%.1f m", whole / kMetre);
         if (std::abs(turn) > 1) used += std::snprintf(text + used, sizeof text - static_cast<std::size_t>(used), "   %.0f°", std::abs(turn));
-        if (std::abs(to - from) > 0.05f) {
-            std::snprintf(text + used, sizeof text - static_cast<std::size_t>(used), "   %.1f %%", std::abs(to - from) / (whole / kMetre) * 100);
+        const float rise = std::abs(shape.z_b - shape.z_a);
+        if (shape.lifted && rise > 0.05f * kMetre) {
+            std::snprintf(text + used, sizeof text - static_cast<std::size_t>(used), "   %.1f %%",
+                          rise / whole * 100);
         }
         const Vec2 beside{from_.x + mouse_.x + 18, from_.y + mouse_.y + 14};
         label(d, beside, good ? IM_COL32(235, 235, 235, 255) : IM_COL32(255, 150, 140, 255), good ? text : why_);
     }
-    if (const auto p = screen(on_ground(cursor_.point, settings_.lift))) {
+    if (const auto p = screen(on_ground(cursor_.point, cursor_lift_))) {
         const bool held = cursor_.kind == Snap::Kind::Node || cursor_.kind == Snap::Kind::Segment;
         disc(d, *p, held ? 7.0f : 5.0f, held ? kPicked : why_.empty() ? kGood : kBad);
-        if (settings_.lift > 0) {
-            line3(d, {on_ground(cursor_.point, settings_.lift), on_ground(cursor_.point)}, faded(kWhiteInk, 160), 1.5f);
+        if (cursor_lift_ > 0) {
+            line3(d, {on_ground(cursor_.point, cursor_lift_), on_ground(cursor_.point)},
+                  faded(kWhiteInk, 160), 1.5f);
             if (!stroke_) {
                 char text[32];
-                std::snprintf(text, sizeof text, "+%.1f m", settings_.lift);
+                std::snprintf(text, sizeof text, "+%.1f m", cursor_lift_);
                 label(d, {p->x + 14, p->y + 12}, kWhiteInk, text);
             }
         }
@@ -232,11 +231,14 @@ void RoadTools::draw_stroke(ImDrawList& d) const {
         if (const auto p = screen(on_ground(start_->snap.point, start_->lift))) disc(d, *p, 6, kGood);
     }
     if (pen_from_) {
-        if (const auto tip = ground_under(mouse_, settings_.lift)) {
+        if (const auto tip = ground_under(mouse_, cursor_lift_)) {
             const Vec2 other = *pen_from_ * 2.0f - *tip;
-            line3(d, {on_ground(other), on_ground(*pen_from_), on_ground(*tip)}, kPicked, 1.5f);
+            line3(d, {on_ground(other, cursor_lift_), on_ground(*pen_from_, cursor_lift_),
+                      on_ground(*tip, cursor_lift_)}, kPicked, 1.5f);
             for (const Vec2 q : {other, *tip}) {
-                if (const auto p = screen(on_ground(q))) d.AddRectFilled({p->x - 4, p->y - 4}, {p->x + 4, p->y + 4}, kPicked);
+                if (const auto p = screen(on_ground(q, cursor_lift_))) {
+                    d.AddRectFilled({p->x - 4, p->y - 4}, {p->x + 4, p->y + 4}, kPicked);
+                }
             }
         }
     }

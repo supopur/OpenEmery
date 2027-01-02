@@ -11,7 +11,7 @@ bool Simulation::apply_fire_orders(const CommandMessage& msg) {
     using Commands = CommandSet<
         cmd::AerialOrder, cmd::WaterOrder, cmd::Ignite, cmd::StopBurning, cmd::ExtinguishAll,
         cmd::Extinguish, cmd::Explode, cmd::ExplodeAt, cmd::SetFireValue, cmd::SetWind, cmd::SetFireParam,
-        cmd::SetRule, cmd::ExtinguishAction>;
+        cmd::SetRule, cmd::ExtinguishAction, cmd::SetFireMaterial>;
     const CommandChecks checks{*this, msg};
     return Commands::visit(
         [&](const auto& c) {
@@ -60,6 +60,10 @@ bool Simulation::apply_fire_orders(const CommandMessage& msg) {
             } else if constexpr (std::is_same_v<T, cmd::SetFireValue>) {
                 if (checks.system_only() && !fire_.set_value(world_, c.object, c.fire, c.what, c.value, fire_events_)) {
                     checks.reject("no such fire or value");
+                }
+            } else if constexpr (std::is_same_v<T, cmd::SetFireMaterial>) {
+                if (checks.system_only() && !fire_.set_material(c.object, c.fire, c.name)) {
+                    checks.reject("no such fire or material");
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetWind>) {
                 if (checks.system_only()) {

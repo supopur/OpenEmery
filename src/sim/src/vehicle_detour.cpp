@@ -39,8 +39,8 @@ void enter_ground(const NavGrid& grid, const Mover& m, VehiclePlanRequest& reque
     if (grid.empty()) return;
     const Vec3 forward{std::cos(request.heading), std::sin(request.heading), 0};
     const Vec3 side{-forward.y, forward.x, 0};
-    const float length = std::max(m.params.length, 100.f);
-    const float width = std::max(m.params.width, 60.f) * 0.5f + kMargin;
+    const float length = m.params.length;
+    const float width = m.params.width * 0.5f + kMargin;
     for (const float direction : {1.f, -1.f}) {
         if (direction < 0 && !request.reverse) break;
         const Vec3 trailing = request.start - forward * (direction * length * 0.5f);
@@ -108,7 +108,11 @@ void Simulation::gather_standing(const Mover& self, ObstacleSet& out, bool plann
         }
         Obstacle box = mover_box(p, o);
         box.z_min = p.z;
-        if (vehicles && o.vehicle_like()) {
+        // A queue can move before we reach it. A parked vehicle still
+        // constrains the route even when it is far down the street.
+        constexpr float kTrafficReach = 2400;
+        if (vehicles && o.vehicle_like() &&
+            (o.actions.empty() || distance_sq_xy(here, p) <= kTrafficReach * kTrafficReach)) {
             vehicles->add(box);
         }
         out.add(box);
@@ -124,15 +128,9 @@ bool Simulation::vehicle_line_passable(MoverClass cls, Vec3 from, Vec3 to) const
 
 bool Simulation::footprint_free(const Mover& m, Vec3 position, float heading, const ObstacleSet& standing,
                                 const std::vector<ObjectId>& ignore, bool any_ground) const {
-    Obstacle box;
-    box.x = position.x;
-    box.y = position.y;
-    box.heading = heading;
-    box.half_length = std::max(m.params.length, 100.0f) * 0.5f;
-    box.half_width = std::max(m.params.width, 60.0f) * 0.5f + kMargin;
-    const float ground = ground_height_near(position); // position.z says which side of a bridge
-    box.z_min = ground + 30;
-    box.z_max = ground + 150;
+    position.z = ground_height_near(position); // position.z says which side of a bridge
+    auto box = vehicle_box(position, heading, m.params);
+    box.half_width += kMargin;
     // The boxes are far cheaper to ask than the ground.
     if (static_obstacles_.blocked(box, &ignore) || standing.blocked(box, &ignore)) {
         return false;
@@ -144,7 +142,7 @@ bool Simulation::footprint_free(const Mover& m, Vec3 position, float heading, co
         if (!nav_mesh_.footprint_passable(m.params.mover_class,
                                          {box.x, box.y, box.half_length, box.half_width, heading},
                                            under_bridge_possible(box.x, box.y)
-                                               ? ground : std::numeric_limits<float>::quiet_NaN())) {
+                                               ? position.z : std::numeric_limits<float>::quiet_NaN())) {
             return false;
         }
     } else if (!grid_.empty()) {
@@ -165,8 +163,8 @@ bool Simulation::footprint_free(const Mover& m, Vec3 position, float heading, co
 int Simulation::ground_points(const Mover& m, Vec3 position, float heading) const {
     constexpr int kAlong = 2, kAcross = 1;
     const float c = std::cos(heading), s = std::sin(heading);
-    const float length = std::max(m.params.length, 100.0f) * 0.5f / kAlong;
-    const float width = std::max(m.params.width, 60.0f) * 0.5f / kAcross;
+    const float length = m.params.length * 0.5f / kAlong;
+    const float width = m.params.width * 0.5f / kAcross;
     int on = 0;
     for (int i = -kAlong; i <= kAlong; ++i) {
         for (int j = -kAcross; j <= kAcross; ++j) {
@@ -292,16 +290,11 @@ bool Simulation::sweep_free(const Mover& m, Vec3 a, Vec3 b, const ObstacleSet& s
 
 // What the vehicle already touches: it may drive out of it.
 std::vector<ObjectId> Simulation::touching(const Mover& m, const ObstacleSet& standing) const {
-    Obstacle box;
-    const Vec3 p = world_.position(m.slot);
-    box.x = p.x;
-    box.y = p.y;
-    box.heading = m.heading;
-    box.half_length = std::max(m.params.length, 100.0f) * 0.5f;
-    box.half_width = std::max(m.params.width, 60.0f) * 0.5f + kMargin;
+    auto box = vehicle_box(world_.position(m.slot), m.heading, m.params);
+    box.half_width += kMargin;
     std::vector<ObjectId> out;
     for (const ObstacleSet* set : {&static_obstacles_, &standing}) {
-        set->near(box.x, box.y, box.half_length, [&](const Obstacle& o) {
+        set->near(box.x, box.y, box.half_length + box.half_width, [&](const Obstacle& o) {
             if (overlaps(box, o)) {
                 out.push_back(o.id);
             }
@@ -434,10 +427,19 @@ void Simulation::wait_for_routes() const {
 }
 
 void Simulation::submit_plan(Mover& m, Vec3 target, bool direct_ok, const PathPlan* plan, bool recovery) {
-    // Keep deterministic FIFO deadlines. A local order has one frame of simulation
-    // to plan; network sessions and background recovery retain the longer budget.
+    // Keep deterministic FIFO deadlines. A local order has one tick to plan, and one more for each
+    // search still wanted before it: a tick must not wait for a whole group's searches. Network
+    // sessions and background recovery always have the full budget.
+    constexpr std::uint64_t kTicks = 6; // long enough for most searches, short enough not to be seen
     const bool local_order = !setup_.multiplayer && !recovery;
-    const std::uint64_t delay = local_order ? 1 : 6;
+    std::uint64_t delay = kTicks;
+    if (local_order) {
+        const auto wanted = std::count_if(plan_jobs_.begin(), plan_jobs_.end(), [&](const PlanJob& j) {
+            const Mover* other = world_.mover(j.id);
+            return other && other->planning == j.serial;
+        });
+        delay = std::min(kTicks, 1 + static_cast<std::uint64_t>(wanted));
+    }
     PlanJob job;
     job.id = m.id;
     job.recovery = recovery;
@@ -530,6 +532,7 @@ void Simulation::apply_plans() {
         }
         if (!result.ok) {
             m->route.clear();
+            m->speed = 0; // a local redirect kept its speed for a route that does not exist
             finish_action(*m, false);
             continue;
         }
@@ -552,6 +555,7 @@ void Simulation::apply_plans() {
 
 bool Simulation::search_manoeuvre(MoverClass cls, VehiclePlanRequest& request, VehiclePlanResult& result,
                                  PathPlan* plan) const {
+    request.min_ground_cost = 1; // even a step wholly on the road costs its length
     // A point corridor can hug corners. The hybrid search checks the whole body
     // and may still find a partial approach to a blocked destination.
     if (!nav_mesh_.empty() && request.goal_line.empty() &&
@@ -830,7 +834,6 @@ std::optional<Vec3> Simulation::clear_road(Mover& m, PathPlan* plan, const PlanV
     constexpr float kBefore = 350; // leaves the lane this far before the obstruction
     constexpr float kAfter = 300;  // and is back this far past it
     constexpr int kMaxStretches = 6;
-    constexpr float kTrafficReach = 2400; // farther queues will change before we reach them
     const MoverClass cls = m.params.mover_class;
     if (!m.id || m.traffic || m.chasing || cls == MoverClass::Boat || cls == MoverClass::Ship ||
         (static_obstacles_.empty() && view.vehicles.empty() && !m.route.front().ground)) {
@@ -900,16 +903,8 @@ std::optional<Vec3> Simulation::clear_road(Mover& m, PathPlan* plan, const PlanV
             if (s.segment == 0 && leg.ground) {
                 return !footprint_free(m, s.at, s.heading, view.standing, ignore);
             }
-            Obstacle box;
-            box.x = s.at.x;
-            box.y = s.at.y;
-            box.heading = s.heading;
-            box.half_length = std::max(m.params.length, 100.0f) * 0.5f;
-            box.half_width = std::max(m.params.width, 60.0f) * 0.5f;
-            box.z_min = s.at.z + 30;
-            box.z_max = s.at.z + 150;
-            return static_obstacles_.blocked(box, &ignore) ||
-                   (s.along <= kTrafficReach && view.vehicles.blocked(box, &ignore));
+            const auto box = vehicle_box(s.at, s.heading, m.params);
+            return static_obstacles_.blocked(box, &ignore) || view.vehicles.blocked(box, &ignore);
         };
         // Whether moving over within the lane and a little beyond (what choose_lane_shift may do)
         // gets by from sample `from` to `to`, on one shift from `held` on (the driver weaves between
@@ -921,7 +916,7 @@ std::optional<Vec3> Simulation::clear_road(Mover& m, PathPlan* plan, const PlanV
             const float grid = kStep * slope;
             constexpr int kSide = 24;
             constexpr std::size_t kLevels = 2 * kSide + 1;
-            const float body = std::max(m.params.width, 60.0f) * 0.5f;
+            const float body = m.params.width * 0.5f;
             std::array<bool, kLevels> reach{};
             int start = 0;
             if (from == 0) { // where it stands beside the lane
@@ -965,7 +960,7 @@ std::optional<Vec3> Simulation::clear_road(Mover& m, PathPlan* plan, const PlanV
                         const auto cell = grid_.cell_at(at.x, at.y);
                         const Vec3 along_body = Vec3{std::cos(heading), std::sin(heading), 0} * box.half_length;
                         if ((cell && grid_.water_cell(*cell)) || static_obstacles_.blocked(box, &ignore) ||
-                            (s.along <= kTrafficReach && view.vehicles.blocked(box, &ignore)) ||
+                            view.vehicles.blocked(box, &ignore) ||
                             (level != 0 && !grid_.empty() &&
                              (!grid_.terrain_passable(cls, at.x + along_body.x, at.y + along_body.y) ||
                               !grid_.terrain_passable(cls, at.x - along_body.x, at.y - along_body.y)))) {
@@ -1160,6 +1155,10 @@ void Simulation::detour(Mover& m, Vec3 target, PathPlan* plan, const PlanView& v
     request.turn_radius = std::max(m.params.turn_radius, 120.0f);
     request.goal_radius = kThere * 0.7f;
     request.budget = 60000;
+    // road_share checks cell centres. Include every cell that could touch the arrival circle,
+    // not just the cell under the click: the vehicle may be able to stop on the road.
+    const float extent = request.goal_radius + grid_.cell_size() * 0.5f;
+    request.off_road_goal = grid_.road_share(target, extent, extent, 0) == 0;
     request.sweep = [&](Vec3 a, float ha, Vec3 b, float hb) { return step_free(m, a, ha, b, hb, view); };
     request.ground = [&](Vec3 position, float heading, bool& on_road) {
         if (!pose_free(m, position, heading, view)) {

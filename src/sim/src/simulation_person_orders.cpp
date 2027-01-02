@@ -33,6 +33,8 @@ bool Simulation::apply_person_orders(const CommandMessage& msg) {
                 }
             } else if constexpr (std::is_same_v<T, cmd::InjurePerson>) {
                 if (checks.system_only() && checks.check(c.person)) {
+                    if (const auto* p = persons_.find(c.person); setup_.freeplay && p && !p->injured)
+                        freeplay_.casualty_placements.try_emplace(c.person, false);
                     persons_.injure(c.person, c.reason, person_events_);
                 }
             } else if constexpr (std::is_same_v<T, cmd::KillPerson>) {

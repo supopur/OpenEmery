@@ -271,6 +271,17 @@ void FireObject::Burn() {
     }
 }
 
+void FireObject::SetMaterial(const char* name) {
+    sim::Simulation* s = bridge::simulation();
+    const sim::FireId fid = bridge::as_fire(*this);
+    if (!s || !fid || !name || !*name) {
+        return;
+    }
+    if (const auto info = s->fire().fire(fid)) {
+        bridge::execute(sim::cmd::SetFireMaterial{info->object, fid, name});
+    }
+}
+
 void FireObject::SetTemperature(float temp) {
     sim::Simulation* s = bridge::simulation();
     const sim::FireId fid = bridge::as_fire(*this);
@@ -391,7 +402,8 @@ void FireObject::SetEnergy(float energy) {
 Vehicle::Vehicle() = default;
 
 Vehicle::Vehicle(const Actor* other) {
-    if (bridge::valid_ptr(other) && other->oe_kind_ == bridge::kObject) {
+    if (bridge::valid_ptr(other) && other->oe_kind_ == bridge::kObject &&
+        !bridge::is_other_kind(*other, sim::ObjectKind::Vehicle)) {
         oe_id_ = other->oe_id_;
         oe_kind_ = other->oe_kind_;
     }
@@ -498,7 +510,8 @@ void Vehicle::Damage(float amount) {
 Person::Person() = default;
 
 Person::Person(const Actor* other) {
-    if (bridge::valid_ptr(other) && other->oe_kind_ == bridge::kObject) {
+    if (bridge::valid_ptr(other) && other->oe_kind_ == bridge::kObject &&
+        !bridge::is_other_kind(*other, sim::ObjectKind::Person)) {
         oe_id_ = other->oe_id_;
         oe_kind_ = other->oe_kind_;
     }
@@ -546,7 +559,8 @@ void Person::PopIgnoreEnergy() {
 OpenHouse::OpenHouse() = default;
 
 OpenHouse::OpenHouse(const Actor* other) {
-    if (bridge::valid_ptr(other) && other->oe_kind_ == bridge::kObject) {
+    if (bridge::valid_ptr(other) && other->oe_kind_ == bridge::kObject &&
+        !bridge::is_other_kind(*other, sim::ObjectKind::OpenHouse)) {
         oe_id_ = other->oe_id_;
         oe_kind_ = other->oe_kind_;
     }

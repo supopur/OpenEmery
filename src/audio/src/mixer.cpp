@@ -61,6 +61,11 @@ void Mixer::apply(const MixerCommand& c) noexcept {
         listener_.forward = c.v[2];
         listener_.up = c.v[3];
         return;
+    case CommandType::BusRate:
+        if (c.bus < kBusCount) {
+            bus_rate_[c.bus] = c.value;
+        }
+        break;
     case CommandType::BusVolume:
         if (c.bus < kBusCount) {
             bus_volume_[c.bus] = c.value;
@@ -137,7 +142,8 @@ void Mixer::targets(Voice& v, float dt) noexcept {
     }
     const VoiceParams& p = v.params;
     float gain = p.volume * bus_volume_[static_cast<std::size_t>(p.bus) % kBusCount] * v.fade;
-    float step = static_cast<float>(v.sample_rate) / out_rate_ * p.pitch;
+    float step = static_cast<float>(v.sample_rate) / out_rate_ * p.pitch *
+                 bus_rate_[static_cast<std::size_t>(p.bus) % kBusCount];
     float wide = 1;
     StereoGains point{kInvSqrt2, kInvSqrt2};
     if (p.positional) {
@@ -344,6 +350,10 @@ void Mixer::run_block(float* out, std::size_t n) noexcept {
         auto better = [this](std::uint32_t a, std::uint32_t b) {
             const Voice& va = voices_[a];
             const Voice& vb = voices_[b];
+            // A muted bus or out-of-range source must not take an audible slot.
+            if ((va.loudness > kSilent) != (vb.loudness > kSilent)) {
+                return va.loudness > kSilent;
+            }
             if (va.params.priority != vb.params.priority) {
                 return va.params.priority > vb.params.priority;
             }

@@ -1,4 +1,5 @@
 #include "oe/sim/simulation.hpp"
+#include "bird_flight.hpp"
 #include "simulation_names.hpp"
 #include "simulation_timing.hpp"
 #include "walk_batch.hpp"
@@ -110,6 +111,8 @@ void Simulation::refresh_walk_mesh() {
              m.actions.front().type != Action::Type::FollowPath && m.actions.front().type != Action::Type::Flee)) {
             continue;
         }
+        if (m.actions.front().type == Action::Type::FollowPath && detail::flying_bird(persons_.find(m.id)))
+            continue;
         auto from = world_.position(m.slot);
         for (auto i = m.next; i < m.route.size(); ++i) {
             const auto to = m.route[i].position;
@@ -389,7 +392,7 @@ void Simulation::tick() {
     // An opening sequence can run for minutes before the player gets control.
     // Leave placed fires visible and dispatch scripted events, but hold their simulation.
     if (!(mission_.opening_cutscene && mission_.status.cutscene)) {
-        fire_.update(world_, dt_, fire_events_);
+        fire_.update(world_, persons_, dt_, fire_events_);
     }
     resolve_explosions();
     take_fire_events();
@@ -485,6 +488,7 @@ void Simulation::tick() {
     queue_sim_events();
     dispatch_events();
     dispatch_custom_actions();
+    if (!freeplay_.casualty_placements.empty()) place_accident_casualties();
     take(stats_.events_ms);
     stats_.total_ms = ms_since(t0);
 }

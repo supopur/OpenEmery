@@ -5,7 +5,7 @@
 
 namespace oe::legacy_api {
 
-const std::size_t kFunctionCount = 1982;
+const std::size_t kFunctionCount = 1985;
 
 const FunctionInfo kFunctions[] = {
     {"", "snprintf", "int snprintf(char*, unsigned int, const char*, ...)", true},
@@ -146,7 +146,7 @@ const FunctionInfo kFunctions[] = {
     {"FireObject", "Burn", "void FireObject::Burn()", true},
     {"FireObject", "SetTemperature", "void FireObject::SetTemperature(float)", true},
     {"FireObject", "GetMaxMaterialTemperature", "float FireObject::GetMaxMaterialTemperature() const", true},
-    {"FireObject", "SetMaterial", "void FireObject::SetMaterial(const char*)", false},
+    {"FireObject", "SetMaterial", "void FireObject::SetMaterial(const char*)", true},
     {"FireObject", "Large", "void FireObject::Large()", true},
     {"FireObject", "Small", "void FireObject::Small()", false},
     {"FireObject", "StopLarge", "void FireObject::StopLarge()", false},
@@ -657,9 +657,9 @@ const FunctionInfo kFunctions[] = {
     {"GameObject", "PushActionRiotPickUp", "void GameObject::PushActionRiotPickUp(ActionInsertMode, Actor*)", true},
     {"Input", "GetMouseX", "int Input::GetMouseX()", false},
     {"Input", "GetMouseY", "int Input::GetMouseY()", false},
-    {"Input", "LeftButtonPressed", "bool Input::LeftButtonPressed()", false},
-    {"Input", "RightButtonPressed", "bool Input::RightButtonPressed()", false},
-    {"Input", "MiddleButtonPressed", "bool Input::MiddleButtonPressed()", false},
+    {"Input", "LeftButtonPressed", "bool Input::LeftButtonPressed()", true},
+    {"Input", "RightButtonPressed", "bool Input::RightButtonPressed()", true},
+    {"Input", "MiddleButtonPressed", "bool Input::MiddleButtonPressed()", true},
     {"Input", "GetFloorPos", "Vector Input::GetFloorPos()", false},
     {"Input", "GetFloorPos", "void Input::GetFloorPos(float&, float&, float&)", false},
     {"Input", "PriorityKeyPressed", "bool Input::PriorityKeyPressed()", true},
@@ -1912,6 +1912,9 @@ const FunctionInfo kFunctions[] = {
     {"OEUI", "ArgString", "const char* OEUI::ArgString(const char*, const char*)", true},
     {"OEUI", "Accept", "void OEUI::Accept(const char*)", true},
     {"OEUI", "Reject", "void OEUI::Reject(const char*)", true},
+    {"OEUnit", "GetMeshChildCount", "int OEUnit::GetMeshChildCount(GameObject*)", true},
+    {"OEUnit", "GetMeshChildName", "const char* OEUnit::GetMeshChildName(GameObject*, int)", true},
+    {"OEUnit", "SetChildTransform", "bool OEUnit::SetChildTransform(GameObject*, const char*, const Vector&, const Vector&)", true},
     {"OEUnit", "IsHeadLightOn", "bool OEUnit::IsHeadLightOn(GameObject*)", true},
     {"OEUnit", "IsSelectable", "bool OEUnit::IsSelectable(GameObject*)", true},
     {"OEUnit", "IsHighlighted", "bool OEUnit::IsHighlighted(GameObject*)", true},
@@ -2575,7 +2578,7 @@ const ConstantInfo kConstants[] = {
     {"OEUI", "PART_MESSAGES"},
 };
 
-std::uint64_t g_call_counts[1982] = {};
+std::uint64_t g_call_counts[1985] = {};
 
 void* neutral_object(std::string_view class_name)
 {

@@ -76,6 +76,7 @@ enum ObjectFlag : std::uint32_t {
     kPublicSelection = 1u << 19,
     kHighlighted = 1u << 20, // Mission guidance independent of the selected command
     kAnimalCasualty = 1u << 22, // snapshot only, excludes animals and rescue dogs from HUD totals
+    kSuspectOnRadar = 1u << 23, // snapshot only, includes suspects who are not fleeing
     kCommandabilitySet = 1u << 21, // SetCommandable overrides the squad default, even when false
 };
 
@@ -332,7 +333,7 @@ struct Mover {
     Vec3 plan_target{};             // where that search goes
     Vec3 avoid{};                   // people: the corner they make for, to get round a vehicle
     bool avoiding = false;
-    float avoid_time = 0;           // people: how long they have been going round; too long: straight on
+    float avoid_time = 0;           // people: consecutive seconds blocked by vehicle contact
     bool collides = true;           // vehicles: others keep clear of it (UnitPrototype::collision; not
                                     // KH's parking marker, which its own vehicle drives onto)
     float light_speed = 0;          // driving lights: the speed of the last tick
@@ -424,6 +425,12 @@ struct DoorAnimation {
     float hold = -1;      // >= 0: stays open this long, then shuts by itself (somebody got in or out)
 };
 
+struct ChildTransform {
+    std::int32_t id = 0;
+    Vec3 offset{}, rotation{};
+    bool operator==(const ChildTransform&) const = default;
+};
+
 // What scripts did to an object's animation and children. The viewer plays the animation
 // from here; children not listed are as the prototype makes them (UnitChild::instantiate).
 struct AnimState {
@@ -432,6 +439,7 @@ struct AnimState {
     float time = 0;              // SetAnimationTime: seconds into it
     bool has_time = false;       // time was set
     bool playing = true;         // false: SetAnimationTime(t, false) froze it
+    std::map<std::string, ChildTransform> transforms{}; // folded mesh child name
     std::map<std::string, bool> children;        // lower-case name -> enabled (scripted)
     std::map<std::string, DoorAnimation> doors;  // "type:<n>" or lower-case door name
 };

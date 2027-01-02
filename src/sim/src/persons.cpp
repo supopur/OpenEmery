@@ -49,6 +49,8 @@ void PersonSystem::change_prototype(ObjectId id, const model::PersonPrototype& p
     p->squad_type = prototype.squad_type;
     if (p->role == PersonRole::Squad) {
         p->behaviour = std::max(0, p->squad_type);
+    } else if (p->role == PersonRole::Animal) {
+        p->behaviour = prototype.animal_role;
     }
     p->vest = 0;
     p->vest_from_resistance = false;
@@ -88,11 +90,19 @@ void PersonSystem::add(ObjectId id, const model::PersonPrototype* prototype, con
     }
     if (p.role == PersonRole::Squad) {
         p.behaviour = std::max(0, p.squad_type);
+    } else if (p.role == PersonRole::Animal && prototype) {
+        p.behaviour = prototype->animal_role;
     }
     if (traits) {
         if (traits->role > 0 && traits->role < kPersonRoleCount) {
-            p.role = static_cast<PersonRole>(traits->role);
-            if (traits->behaviour >= 0) p.behaviour = traits->behaviour;
+            const auto placed = static_cast<PersonRole>(traits->role);
+            // Civilian placements also occur on squad and animal prototypes. Only
+            // a gangster template needs demoting to keep a bystander out of police calls.
+            if (placed != PersonRole::Civilian || p.role == PersonRole::Gangster ||
+                p.role == PersonRole::Civilian) {
+                p.role = placed;
+                if (traits->behaviour >= 0) p.behaviour = traits->behaviour;
+            }
         }
         p.health = std::max(0.0f, traits->health);
         p.max_health = std::max(1000.0f, p.health);

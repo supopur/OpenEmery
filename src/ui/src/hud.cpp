@@ -453,25 +453,23 @@ void Hud::place(float width, float height) {
         help_at_.x = width * 0.5f - (r.x0 + r.x1) * 0.5f * k;
         help_at_.y = bar_top - (r.y1 + 6) * k;
     }
-    // Above the navigator on the left: the vehicle list of the open service.
+    // Fit the list and purchase panel together above the navigator. Either picture can be
+    // taller in a mod; reserve both heights even before a pick so the rows don't move.
     Slot& browser = slot(Part::VehicleBrowser);
-    if (!browser.panel.empty()) {
-        browser.at.scale = k;
-        browser.at.x = -browser.frame.x0 * k;
-        browser.at.y = bar_top - browser.frame.y1 * k;
-        browser.shown = service_ != model::Service::Count && !bar_;
-    }
-    // Right of the list, its top at the list's top: the purchase panel of the unit picked in it.
-    // The dialog places its box at x 160 of the screen, where the list (165 wide) ends.
     Slot& buy = slot(Part::VehicleInfo);
-    if (!buy.panel.empty()) {
-        buy.at.scale = k;
-        buy.at.x = browser.panel.empty() ? 0 : browser.at.x;
-        const float top = browser.panel.empty() ? 0 : browser.at.sy(browser.frame.y0);
-        buy.at.y = top - buy.frame.y0 * k;
-        buy.shown = info_panel_.unit != nullptr && (browser.panel.empty() || browser.shown);
+    const float room = std::min(height, bar_top);
+    const float tallest = std::max(browser.frame.height(), buy.frame.height());
+    const float fit = tallest > 0 ? std::clamp(room / tallest, 0.0f, k) : k;
+    const float top = browser.panel.empty() ? 0 : std::max(0.0f, room - tallest * fit);
+    if (!browser.panel.empty()) {
+        browser.at = {-browser.frame.x0 * fit, top - browser.frame.y0 * fit, fit};
+        browser.shown = room > 0 && service_ != model::Service::Count && !bar_;
     }
-    place_purchase(width, height); // the info panel and the buy dialog (hud_purchase.cpp)
+    // The dialog places its box at x 160 of the screen, where the list (165 wide) ends.
+    if (!buy.panel.empty()) {
+        buy.at = {browser.panel.empty() ? 0 : browser.at.x, top - buy.frame.y0 * fit, fit};
+        buy.shown = room > 0 && info_panel_.unit != nullptr && (browser.panel.empty() || browser.shown);
+    }
 }
 
 UiRect Hud::element_rect(Part p, const std::string& id) const {
@@ -1101,12 +1099,8 @@ void Hud::clicked(Part p, const Panel::Hit& hit, bool right, HudEvents& out, con
         if (list < 0) {
             return;
         }
-        auto& n = s.panel.node(list);
-        const int rows = 9;
-        if (eq(id, "btnUp")) {
-            n.first_item = std::max(0, n.first_item - 1);
-        } else if (eq(id, "btnDown")) {
-            n.first_item = std::clamp(n.first_item + 1, 0, std::max(0, static_cast<int>(n.items.size()) - rows));
+        if (eq(id, "btnUp") || eq(id, "btnDown")) {
+            s.panel.scroll_list(list, eq(id, "btnUp") ? -1 : 1, true);
         } else if (hit.node == list && hit.item >= 0) {
             // A unit of the list opens its purchase panel (without one, it is bought at once).
             const auto units = listed_units();
@@ -1136,11 +1130,27 @@ HudEvents Hud::update(const HudInput& input, const HudData& data, float width, f
     mouse_y_ = input.mouse_y;
     camera_slots_ = data.camera_slots;
     callouts_.assign(data.callouts.begin(), data.callouts.end());
-    place(width, height);
+    // Hit testing and drawing must see the same visibility, including the attached info panel.
+    const auto layout = [&] {
+        place(width, height);
+        if (data.browser_hidden) {
+            slot(Part::VehicleBrowser).shown = false;
+            slot(Part::VehicleInfo).shown = false;
+        }
+        place_purchase(width, height);
+    };
+    layout();
     // The buy dialog and the info panel first (hud_purchase.cpp): what they take, the rest does not get.
     if (data.browser_hidden) {
-        slot(Part::VehicleBrowser).shown = false;
-        slot(Part::VehicleInfo).shown = false;
+        // Keep the selection, but never carry a confirmation or a press across a hidden interval.
+        purchase_.trade_kind = Trade::None;
+        purchase_.trade_unit = nullptr;
+        purchase_.held = 0;
+        purchase_.held_hit = {};
+        if (held_part_ == Part::VehicleBrowser || held_part_ == Part::VehicleInfo) {
+            held_part_ = Part::Count;
+            held_ = {};
+        }
     }
     const bool purchase_took = !data.browser_hidden && !data.browser_disabled && update_purchase(input, out);
 
@@ -1159,6 +1169,11 @@ HudEvents Hud::update(const HudInput& input, const HudData& data, float width, f
         }
         if (const Panel::Hit h = s.panel.pick(input.mouse_x, input.mouse_y, s.at)) {
             hover = h;
+            if (p == Part::VehicleBrowser && input.wheel != 0 && held_part_ == Part::Count &&
+                !input.left_down && !input.right_down) {
+                s.panel.scroll_list(s.panel.find("listVehicles"), input.wheel > 0 ? -1 : 1);
+                hover = s.panel.pick(input.mouse_x, input.mouse_y, s.at);
+            }
             hover_part = p;
             break;
         }
@@ -1263,7 +1278,7 @@ HudEvents Hud::update(const HudInput& input, const HudData& data, float width, f
             debug_log_ = d.log;
         }
     }
-    place(width, height); // collapsing or opening may have moved panels
+    layout(); // collapsing or opening may have moved panels
     return out;
 }
 
@@ -1290,20 +1305,19 @@ void Hud::draw(render::UiDrawList& list, double time) const {
                 if (sym.kind != RadarSymbol::MissionSpot && !layers_[static_cast<std::size_t>(layer_of(sym.kind))]) {
                     continue;
                 }
+                const float cx = clip.x0 + (sym.x - world_[0]) / ww * clip.width();
+                const float cy = clip.y0 + (world_[3] - sym.y) / wh * clip.height();
                 const model::UiElement* style = symbol_styles_[static_cast<std::size_t>(sym.kind)];
-                if (!style || !style->look.image) {
-                    continue;
-                }
-                const UiImage* img = resources_->image(*style->look.image);
-                if (!img || img->width <= 0) {
+                const UiImage* img = style && style->look.image ? resources_->image(*style->look.image) : nullptr;
+                if (!img || img->width <= 0 || img->height <= 0) {
+                    if (sym.kind == RadarSymbol::Gangster)
+                        draw_suspect_icon(list, *resources_, cx, cy, s.at.scale, clip);
                     continue;
                 }
                 const float w = static_cast<float>(style->width.value_or(img->width));
                 const float h = static_cast<float>(style->height.value_or(img->height));
                 const float iw = static_cast<float>(style->look.image_width.value_or(img->width));
                 const float ih = static_cast<float>(style->look.image_height.value_or(img->height));
-                const float cx = clip.x0 + (sym.x - world_[0]) / ww * clip.width();
-                const float cy = clip.y0 + (world_[3] - sym.y) / wh * clip.height();
                 const float hw = w * 0.5f * s.at.scale, hh = h * 0.5f * s.at.scale;
                 const std::uint32_t color = style->look.image_color.value_or(model::UiColor{}).packed();
                 list.quad({cx - hw, cy - hh, cx + hw, cy + hh},
