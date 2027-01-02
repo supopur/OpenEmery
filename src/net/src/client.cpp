@@ -66,6 +66,7 @@ void GameClient::reconnect(std::unique_ptr<Connection> connection, std::string n
     connection_ = std::move(connection);
     failed_.clear();
     welcomed_ = joined_ = false;
+    reported_buttons_ = {};
     reconnecting_ = true;
     orders_.clear();
     set_look_ahead();
@@ -86,6 +87,12 @@ void GameClient::set_look_ahead() {
     if (auto* replay = dynamic_cast<ReplayConnection*>(connection_.get())) {
         replay->set_look_ahead(exact_);
     }
+}
+
+void GameClient::report_buttons(sim::MouseButtons buttons) {
+    if (!joined_ || reported_buttons_ == buttons) return;
+    reported_buttons_ = buttons;
+    send(buttons);
 }
 
 void GameClient::send(const ClientMessage& message) {

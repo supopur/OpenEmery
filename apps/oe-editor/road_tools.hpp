@@ -74,6 +74,7 @@ class RoadTools {
     struct Anchor {
         roads::Snap snap;
         float lift = 0;             // metres above the ground, if it makes a node
+        bool manual_height = false; // the next point's height was set, even if back to zero
         std::optional<Vec2> along;  // the way the road goes on from there
         std::optional<Vec2> handle; // set by hand
         std::optional<roads::LanePlace> lane; // under the pointer, where it begins on a road
@@ -133,6 +134,7 @@ class RoadTools {
 
     // --- Drawing roads ---
     void update_stroke();
+    bool follow_deck() const;
     void settle_slip(); // a traced lane that runs into another road's lane
     void place_point(Vec2 handle);
     void continue_from(std::uint32_t node); // draws on from there
@@ -240,6 +242,7 @@ class RoadTools {
     bool started_now_ = false;        // by the press that is still held
     std::optional<Vec2> pen_from_;    // the pen's point while its handle is pulled
     roads::Snap cursor_;
+    float cursor_lift_ = 0; // the point's height, without changing the next road's setting
     bool cursor_ok_ = false;
     std::optional<roads::Draw> stroke_;
     std::optional<roads::LanePlace> cursor_lane_;

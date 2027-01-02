@@ -1,5 +1,6 @@
 // Script-less freeplay director (oe::sim::Simulation, Specs/fp_params_*.xml).
 #include "oe/model/vehicle_type.hpp"
+#include "oe/sim/vec.hpp"
 #include "freeplay_fixture.hpp"
 
 #include "sim_test_maps.hpp"
@@ -109,6 +110,9 @@ TEST_CASE("sim freeplay: the weather walks the climate's chain") {
     rain.name = "rain";
     rain.min_seconds = rain.max_seconds = 2.0f;
     rain.rain = 0.5f;
+    rain.storm = 0.4f;
+    rain.fog = 0.6f;
+    rain.fog_blue = 0.25f;
     rain.change_seconds = 15.0f;
     rain.next = {{"fair", 1.0f}};
     setup.freeplay_params->climate = {rain, fair};
@@ -131,10 +135,153 @@ TEST_CASE("sim freeplay: the weather walks the climate's chain") {
     CHECK(sim.weather().name == "rain");
     CHECK(sim.weather().rain == doctest::Approx(0.5f));
     CHECK(sim.weather().change_seconds == doctest::Approx(15.0f));
-    for (int i = 0; i < 2 * setup.tick_rate + 2; ++i) {
+    const Weather& live = sim.current_weather();
+    CHECK(live.target().rain == doctest::Approx(0.5f));
+    CHECK(live.target().storm == doctest::Approx(0.4f));
+    CHECK(sim.weather().fog < rain.fog); // a gradual change, not a cut
+    for (int i = 0; i < setup.tick_rate; ++i) sim.tick();
+    CHECK(live.now().rain > 0);
+    CHECK(live.now().rain < 0.1f);
+    CHECK(sim.weather().fog > 0);
+    CHECK(sim.weather().fog_blue < 1);
+    CHECK(live.wetness_at(0, 0) > 0);
+    const float during_rain = live.now().rain;
+    for (int i = 0; i < setup.tick_rate + 2; ++i) {
         sim.tick();
     }
     CHECK(sim.weather().name == "fair");
+    CHECK(live.target().rain == 0);
+    CHECK(live.target().storm == 0);
+    CHECK(live.now().rain > during_rain); // interrupted blend resumes from the live value
+}
+
+TEST_CASE("sim freeplay: weather blends the atmosphere, surface and looping sound together") {
+    SimSetup setup = make_freeplay_setup(3, 0, 0);
+    setup.tick_rate = 20;
+    model::FreeplayWeather wet;
+    wet.name = "squall";
+    wet.change_seconds = 2;
+    wet.rain = 0.8f;
+    wet.storm = 0.5f;
+    wet.fog = 0.6f;
+    wet.fog_green = 0.2f;
+    wet.sound = "mod:Audio/Ambient/drizzle.wav";
+    wet.sound2 = "base:Audio/Ambient/wind.wav";
+    auto lighter = wet;
+    lighter.name = "passing";
+    lighter.rain = 0.2f;
+    lighter.storm = 0;
+    lighter.sound = R"(mod:Audio\Ambient\DRIZZLE.wav)";
+    lighter.sound2 = wet.sound; // do not play one file twice
+    model::FreeplayWeather dry;
+    dry.name = "dry";
+    dry.change_seconds = 0;
+    setup.freeplay_params->climate = {wet, lighter, dry};
+    Simulation sim(setup);
+    const auto advance = [&](int ticks) {
+        for (int i = 0; i < ticks; ++i) sim.tick();
+    };
+    sim.tick();
+    REQUIRE(sim.sounds().size() == 2);
+    const auto id = sim.sounds().front().id;
+    CHECK(sim.sounds().front().loop);
+    CHECK_FALSE(sim.sounds().front().positional);
+    CHECK(sim.sounds().back().path == wet.sound2);
+    advance(20);
+    CHECK(sim.current_weather().now().rain == doctest::Approx(0.4f));
+    CHECK(sim.current_weather().now().storm == doctest::Approx(0.25f));
+    CHECK(sim.weather().fog == doctest::Approx(0.3f));
+    CHECK(sim.weather().fog_green == doctest::Approx(0.6f));
+    CHECK(sim.sounds().front().volume == doctest::Approx(0.5f));
+    sim.execute(cmd::SetWeather{lighter.name});
+    advance(20);
+    REQUIRE(sim.sounds().size() == 2);
+    CHECK(sim.sounds().front().id == id);
+    CHECK(sim.sounds().front().volume == doctest::Approx(0.75f));
+    CHECK(sim.sounds().back().volume == doctest::Approx(0.25f));
+    sim.execute(cmd::SetWeather{lighter.name}); // interrupt a fade without cutting the outgoing clip
+    advance(20);
+    REQUIRE(sim.sounds().size() == 2);
+    CHECK(sim.sounds().back().volume == doctest::Approx(0.125f));
+    advance(21);
+    REQUIRE(sim.sounds().size() == 1);
+    CHECK(sim.sounds().front().id == id);
+    CHECK(sim.current_weather().now().rain == doctest::Approx(0.2f));
+    sim.execute(cmd::SetWeather{dry.name});
+    CHECK(sim.sounds().empty());
+    CHECK(sim.weather().fog == 0);
+    CHECK(sim.current_weather().now().rain == 0);
+    CHECK(sim.current_weather().wetness_at(0, 0) > 0);
+}
+
+TEST_CASE("sim freeplay: climate waits for a free sound slot without evicting scripts") {
+    SimSetup setup = make_freeplay_setup(3, 0, 0);
+    model::FreeplayWeather wet;
+    wet.name = "rain";
+    wet.sound = "mod:Audio/Ambient/drizzle.wav";
+    setup.freeplay_params->climate = {wet};
+    Simulation sim(setup);
+    for (std::size_t i = 0; i < kMaxScriptSounds; ++i) {
+        sim.execute(cmd::PlaySound{"mod:alarm.wav", {}, true, true, 0.f, kNoObject});
+    }
+    sim.tick();
+    REQUIRE(sim.sounds().size() == kMaxScriptSounds);
+    CHECK(sim.sounds().back().path == "mod:alarm.wav");
+    sim.execute(cmd::StopSound{sim.sounds().front().id});
+    sim.tick();
+    REQUIRE(sim.sounds().size() == kMaxScriptSounds);
+    CHECK(sim.sounds().back().path == wet.sound);
+}
+
+TEST_CASE("sim freeplay: climate preserves script and host controls until the next weather change") {
+    SimSetup setup = make_freeplay_setup(3, 0, 0);
+    model::FreeplayWeather squall;
+    squall.name = "squall";
+    squall.min_seconds = squall.max_seconds = 1;
+    squall.next = {{"squall", 1}}; // the same forecast must not undo a manual clear
+    squall.rain = 1;
+    squall.storm = 0.5f;
+    squall.fog = 1;
+    squall.sound = "mod:Audio/Ambient/rain.wav";
+    squall.change_seconds = 1;
+    auto snow = squall;
+    snow.name = "snow";
+    snow.rain = 0;
+    snow.snow = 0.8f;
+    snow.change_seconds = 0;
+    snow.sound.clear();
+    setup.freeplay_params->climate = {squall, snow};
+    Simulation sim(setup);
+    const auto& live = sim.current_weather();
+    sim.execute(cmd::SetWeatherTarget{kWeatherAll, {0, 0.4f, 0, 2, 1}, 0});
+    sim.execute(cmd::SetAtmosphere{});
+    sim.tick();
+    CHECK(live.target() == WeatherValues{0, 0.4f, 0, 2, 1});
+    CHECK(sim.sounds().empty());
+    sim.execute(cmd::SetWeather{squall.name});
+    sim.tick();
+    CHECK(live.target() == WeatherValues{1, 0.4f, 0.5f, 2, 1});
+    CHECK(sim.weather().fog > 0);
+    CHECK_FALSE(sim.sounds().empty());
+    sim.execute(cmd::PlaySound{"mod:Audio/siren.wav", {}, true, true, 0.f, kNoObject});
+    const auto siren = sim.sounds().back().id;
+    sim.execute(cmd::SetWeatherTarget{kWeatherAll, {}, 0});
+    sim.execute(cmd::SetAtmosphere{});
+    for (int i = 0; i < 2 * setup.tick_rate; ++i) sim.tick();
+    CHECK(sim.weather().fog == 0);
+    REQUIRE(sim.sounds().size() == 1);
+    CHECK(sim.sounds().front().id == siren);
+    sim.execute(cmd::StopSound{siren});
+    CHECK(live.now() == WeatherValues{});
+    sim.execute(cmd::SetWeather{snow.name});
+    CHECK(live.now().snow == doctest::Approx(0.8f));
+    sim.execute(cmd::SetWeather{squall.name});
+    CHECK(live.target().snow == 0);
+    sim.execute(cmd::SetWeatherTarget{kWeatherSnow, {0, 0.3f}, 0});
+    sim.execute(cmd::SetWeather{squall.name});
+    CHECK(live.target().snow == doctest::Approx(0.3f));
+    sim.execute(cmd::EndFreeplay{});
+    CHECK(sim.sounds().empty());
 }
 
 TEST_CASE("sim freeplay: a challenge ends when the city is far past the limit") {
@@ -564,6 +711,275 @@ TEST_CASE("sim freeplay: a scripted wreck keeps its patient out of play until sh
     CHECK((world.flags(world.slot(patient)) & kHidden) != 0);
     sim.execute(cmd::RemoveEnclosedPerson{wreck});
     CHECK((world.flags(world.slot(patient)) & (kHidden | kInVehicle)) == 0);
+    sim.tick();
+    CHECK(sim.place_free(patient, world.position(world.slot(patient)), 0));
+}
+
+TEST_CASE("sim freeplay: map casualties clear a scripted wreck at startup or when it appears") {
+    SimSetup setup;
+    setup.freeplay = true; // no director and no injury or show commands
+    setup.person_traits = [](const model::MapObject&) {
+        model::PersonTraits traits;
+        traits.injured = true;
+        return traits;
+    };
+    auto map = test::flat_map();
+    const auto place = [&](model::MapObjectKind kind, const char* name, Vec3 point = {}) {
+        auto& o = map.objects.emplace_back();
+        o.id = static_cast<std::uint32_t>(map.objects.size());
+        o.kind = kind;
+        o.name = name;
+        o.position = point;
+        return ObjectId{o.id};
+    };
+    const auto first = place(model::MapObjectKind::Person, "first");
+    const auto wreck = place(model::MapObjectKind::Vehicle, "crash");
+    map.objects.back().object_flags = 17;
+    map.objects.back().linked_object = "driver";
+    const auto driver = place(model::MapObjectKind::Person, "driver");
+    const auto second = place(model::MapObjectKind::Person, "second");
+    const auto pinned = place(model::MapObjectKind::Person, "pinned");
+    map.objects.back().object_flags = 1u << 31;
+    const Vec3 parked{900, 0, 0};
+    place(model::MapObjectKind::Vehicle, "parked", parked);
+    const auto unrelated = place(model::MapObjectKind::Person, "unrelated", parked);
+    Simulation sim(map, setup);
+    const auto& world = sim.world();
+    const auto at = [&](ObjectId id) { return world.position(world.slot(id)); };
+    SUBCASE("initially visible") {}
+    SUBCASE("the wreck is revealed after the injured people") {
+        sim.execute(cmd::SetHidden{wreck, true});
+        sim.tick();
+        REQUIRE(at(first) == at(wreck));
+        REQUIRE(at(second) == at(wreck));
+        sim.execute(cmd::SetHidden{wreck, false});
+    }
+    sim.tick();
+    REQUIRE(world.mover(wreck)->enclosed_person == driver);
+    CHECK(world.mover(driver)->vehicle == wreck);
+    CHECK(at(driver) == at(wreck));
+    CHECK(at(pinned) == at(wreck));
+    CHECK(at(unrelated) == parked);
+    for (const auto id : {first, second}) {
+        CHECK(sim.place_free(id, at(id), 0));
+        CHECK(distance_xy(at(id), at(wreck)) <= 400);
+        CHECK_FALSE(world.mover(id)->vehicle);
+    }
+    CHECK(distance_xy(at(first), at(second)) >= 45);
+
+    sim.execute(cmd::SetPosition{first, at(wreck)});
+    sim.tick();
+    CHECK(at(first) == at(wreck)); // a later scripted placement is authoritative
+}
+
+TEST_CASE("sim freeplay: scripted accident placement waits for the final enclosure and visibility") {
+    SimSetup setup;
+    setup.freeplay = true; // no director
+    Simulation sim(test::flat_map(), setup);
+    const auto& world = sim.world();
+    const auto spawn = [&](ObjectKind kind, bool unplaced = false) {
+        const auto id = world.next_id();
+        sim.execute(cmd::Spawn{kind, "", "", {}, 0, kNoPlayer, unplaced});
+        return id;
+    };
+    const auto at = [&](ObjectId id) { return world.position(world.slot(id)); };
+    const auto wreck = spawn(ObjectKind::Vehicle);
+    const auto driver = spawn(ObjectKind::Person);
+    const auto first = spawn(ObjectKind::Person);
+    const auto second = spawn(ObjectKind::Person);
+    const auto third = spawn(ObjectKind::Person, true);
+    const auto parked = spawn(ObjectKind::Vehicle);
+    const auto unrelated = spawn(ObjectKind::Person);
+    sim.execute(cmd::SetPosition{parked, {1000, 0, 0}});
+    sim.execute(cmd::SetPosition{unrelated, at(parked)});
+    sim.execute(cmd::SetHidden{wreck, true});
+    sim.execute(cmd::SetHidden{second, true});
+    sim.execute(cmd::InjurePerson{second});
+    sim.execute(cmd::InjurePerson{third});
+    sim.tick();
+    CHECK(at(second) == Vec3{});
+
+    sim.execute(cmd::InjurePerson{first});
+    sim.execute(cmd::InjurePerson{unrelated});
+    sim.execute(cmd::SetHidden{second, false});
+    sim.execute(cmd::SetPosition{third, {}});
+    sim.execute(cmd::InjurePerson{driver});
+    sim.execute(cmd::SetHidden{wreck, false});
+    sim.execute(cmd::SetEnclosedPerson{wreck, driver});
+    sim.tick();
+    REQUIRE(world.mover(wreck)->enclosed_person == driver);
+    CHECK(at(unrelated) == at(parked)); // ordinary vehicle, no evidence of an accident
+    CHECK(world.mover(driver)->vehicle == wreck);
+    CHECK(at(driver) == at(wreck));
+    CHECK((world.flags(world.slot(driver)) & (kInVehicle | kHidden)) == (kInVehicle | kHidden));
+    for (const auto id : {first, second, third}) {
+        CHECK(sim.place_free(id, at(id), 0));
+        CHECK_FALSE(world.mover(id)->vehicle);
+        CHECK((world.flags(world.slot(id)) & (kInVehicle | kHidden | kUnplaced)) == 0);
+    }
+    CHECK(distance_xy(at(first), at(second)) >= 40);
+    CHECK(distance_xy(at(first), at(third)) >= 40);
+    CHECK(distance_xy(at(second), at(third)) >= 40);
+
+    // Not a continuous push away from traffic or a rewrite of a script's later placements.
+    const Vec3 clear{500, 300, 0};
+    sim.execute(cmd::RemoveEnclosedPerson{wreck});
+    sim.execute(cmd::SetPosition{driver, clear});
+    sim.execute(cmd::SetPosition{first, at(wreck)});
+    sim.tick();
+    CHECK(at(driver) == clear);
+    CHECK(at(first) == at(wreck));
+}
+
+TEST_CASE("sim freeplay: direct enclosure release respects real and explicit casualty positions") {
+    SimSetup setup;
+    setup.freeplay = true;
+    Simulation sim(test::flat_map(), setup);
+    const auto& world = sim.world();
+    const auto wreck = world.next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "", "", {}, 0, kNoPlayer, true});
+    const auto patient = world.next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "", {}, 0, kNoPlayer, true});
+    const auto slot = world.slot(patient);
+    sim.execute(cmd::InjurePerson{patient});
+    sim.execute(cmd::SetEnclosedPerson{wreck, patient});
+    REQUIRE(world.mover(wreck)->enclosed_person == patient);
+    const Vec3 crash{800, 0, 0};
+
+    SUBCASE("the wreck supplies the first position, then the patient moves clear") {
+        sim.execute(cmd::SetPosition{wreck, crash});
+        sim.execute(cmd::RemoveEnclosedPerson{wreck});
+        CHECK((world.flags(slot) & (kHidden | kInVehicle | kUnplaced)) == 0);
+        CHECK(world.position(slot) == crash);
+        sim.tick();
+        CHECK(distance_xy(world.position(slot), crash) <= 400);
+        CHECK(sim.place_free(patient, world.position(slot), 0));
+    }
+    SUBCASE("an unplaced wreck cannot supply a position") {
+        sim.execute(cmd::RemoveEnclosedPerson{wreck});
+        sim.tick();
+        CHECK((world.flags(slot) & kUnplaced) != 0);
+    }
+    SUBCASE("an explicit height inside the vehicle bounds survives the placement check") {
+        sim.execute(cmd::SetPosition{wreck, crash});
+        sim.execute(cmd::RemoveEnclosedPerson{wreck});
+        const Vec3 raised{crash.x, crash.y, 40};
+        sim.execute(cmd::SetPosition{patient, raised});
+        sim.tick();
+        CHECK(world.position(slot) == raised);
+    }
+}
+
+TEST_CASE("sim freeplay: accident layouts keep clear casualties and move only those overlapping vehicles") {
+    auto setup = casualty_setup();
+    setup.freeplay_params->events.front().name = "EFPEventCarAccident";
+    setup.vehicle_sizes["wreck"] = {360, 96};
+    setup.person_traits = [](const model::MapObject& o) {
+        model::PersonTraits traits;
+        traits.injured = o.name != "ccard_2";
+        return traits;
+    };
+    auto map = test::flat_map();
+    const auto place = [&](model::MapObjectKind kind, const char* name, Vec3 point) {
+        auto& o = map.objects.emplace_back();
+        o.id = static_cast<std::uint32_t>(map.objects.size());
+        o.kind = kind;
+        o.name = name;
+        o.position = point;
+        return ObjectId{o.id};
+    };
+    const auto wreck = place(model::MapObjectKind::Vehicle, "ccar_2", {});
+    map.objects.back().prototype = "wreck";
+    map.objects.back().rotation = rotation_z(kPi / 2);
+    map.objects.back().object_flags = 16; // towable, no OF_PERSON_ENCLOSED
+    map.objects.back().linked_object = "ccarp_2a";
+    const Vec3 blocked{0, 135, 0}, clear{-110, 0, 5};
+    const auto patient = place(model::MapObjectKind::Person, "ccarp_2a", blocked);
+    const auto roadside = place(model::MapObjectKind::Person, "ccarp_2b", clear);
+    const auto pinned = place(model::MapObjectKind::Person, "ccarp_2c", {});
+    map.objects.back().object_flags = 1u << 31; // OF_BLOCKED
+    const auto bystander = place(model::MapObjectKind::Person, "ccard_2", {0, -40, 0});
+    const auto scenery = place(model::MapObjectKind::Vehicle, "ccard_2", {140, 135, 0});
+    map.objects.back().linked_object = "ccarp_2b"; // stray link, no recovery flags
+    Simulation sim(map, setup);
+    const auto& world = sim.world();
+    const auto at = [&](ObjectId id) { return world.position(world.slot(id)); };
+    for (int i = 0; i < 30 && sim.freeplay_events().empty(); ++i) sim.tick();
+    REQUIRE(sim.freeplay_events().size() == 1);
+    CHECK((sim.object_flags(wreck) & 17u) == 16u);
+    CHECK((sim.object_flags(scenery) & 17u) == 0);
+    for (const auto id : {patient, roadside}) {
+        CHECK(sim.persons().find(id)->injured);
+        CHECK_FALSE(world.mover(id)->vehicle);
+        CHECK((world.flags(world.slot(id)) & (kInVehicle | kHidden)) == 0);
+        CHECK(sim.place_free(id, at(id), 0));
+    }
+    CHECK(at(patient) != blocked);
+    CHECK(distance_xy(at(patient), blocked) <= 400);
+    CHECK(at(roadside) == clear);
+    CHECK(at(pinned) == at(wreck));
+    CHECK_FALSE(sim.persons().find(bystander)->injured);
+    CHECK(at(bystander).y == -40);
+
+    sim.execute(cmd::FinishFreeplayEvent{sim.freeplay_events().front().id, false, 0});
+    const auto replacement = world.find_by_name("ccarp_2c");
+    REQUIRE(replacement);
+    CHECK(replacement != pinned);
+    CHECK((sim.object_flags(replacement) & (1u << 31)) != 0);
+}
+
+TEST_CASE("sim freeplay: multi-wreck accidents separate shared casualty and extraction points") {
+    auto setup = casualty_setup();
+    setup.freeplay_params->events.front().name = "EFPEventCarAccident";
+    auto map = test::flat_map();
+    const auto place = [&](model::MapObjectKind kind, const char* name, Vec3 point) {
+        auto& o = map.objects.emplace_back();
+        o.id = static_cast<std::uint32_t>(map.objects.size());
+        o.kind = kind;
+        o.name = name;
+        o.position = point;
+        return ObjectId{o.id};
+    };
+    const auto car = place(model::MapObjectKind::Vehicle, "ccar_9", {});
+    map.objects.back().object_flags = 17;
+    map.objects.back().linked_object = "ccarp_9a";
+    const auto van = place(model::MapObjectKind::Vehicle, "ccars_9", {500, 0, 0});
+    map.objects.back().object_flags = 17;
+    map.objects.back().linked_object = "ccarp_9b";
+    const auto driver = place(model::MapObjectKind::Person, "ccarp_9a", {});
+    const auto passenger = place(model::MapObjectKind::Person, "ccarp_9b", {});
+    const Vec3 roadside{0, 100, 0};
+    const auto first = place(model::MapObjectKind::Person, "ccarp_9c", roadside);
+    const auto second = place(model::MapObjectKind::Person, "ccarp_9d", roadside);
+    const auto inside = place(model::MapObjectKind::Person, "ccarp_9e", {});
+    Simulation sim(map, setup);
+    const auto& world = sim.world();
+    const auto at = [&](ObjectId id) { return world.position(world.slot(id)); };
+    for (int i = 0; i < 30 && sim.freeplay_events().empty(); ++i) sim.tick();
+    REQUIRE(sim.freeplay_events().size() == 1);
+    REQUIRE(world.mover(car)->enclosed_person == driver);
+    REQUIRE(world.mover(van)->enclosed_person == passenger);
+    CHECK(at(driver) == at(car));
+    CHECK(at(passenger) == at(van));
+    CHECK((at(first) == roadside || at(second) == roadside));
+    for (const auto id : {first, second, inside}) {
+        CHECK(sim.place_free(id, at(id), 0));
+        CHECK(distance_xy(at(id), id == inside ? at(car) : roadside) <= 400);
+        CHECK_FALSE(world.mover(id)->vehicle);
+    }
+    CHECK(distance_xy(at(first), at(second)) >= 45);
+    CHECK(distance_xy(at(first), at(inside)) >= 45);
+    CHECK(distance_xy(at(second), at(inside)) >= 45);
+
+    const auto a = at(first), b = at(second);
+    sim.execute(cmd::RemoveEnclosedPerson{car});
+    sim.execute(cmd::SetPosition{driver, roadside});
+    sim.tick();
+    CHECK(at(first) == a);
+    CHECK(at(second) == b);
+    CHECK(world.mover(van)->enclosed_person == passenger);
+    CHECK(sim.place_free(driver, at(driver), 0));
+    for (const auto id : {first, second, inside}) CHECK(distance_xy(at(driver), at(id)) >= 45);
 }
 
 TEST_CASE("sim freeplay: accident needs extraction, patient transport and every wreck recovered") {
@@ -581,6 +997,7 @@ TEST_CASE("sim freeplay: accident needs extraction, patient transport and every 
         return ObjectId{o.id};
     };
     const auto wreck = place(model::MapObjectKind::Vehicle, "CCAR_01");
+    map.objects.back().object_flags = 17; // enclosed and transportable
     map.objects.back().linked_object = "ccarp_01_A";
     map.objects.back().commands = {"CheckWreck"};
     map.objects.back().prototype = "wreck";
@@ -731,6 +1148,8 @@ TEST_CASE("sim freeplay: accident respects safety radius and a lost patient fail
     REQUIRE(sim.freeplay_events().size() == 1);
     CHECK((sim.object_flags(ObjectId{1}) & 1u) == 0);
     CHECK(sim.persons().find(ObjectId{2})->injured);
+    const auto outside = sim.world().position(sim.world().slot(ObjectId{2}));
+    CHECK(sim.place_free(ObjectId{2}, outside, 0));
     CHECK_FALSE(sim.persons().find(ObjectId{3})->injured);
     sim.execute(cmd::KillPerson{ObjectId{2}});
     sim.tick();
@@ -753,6 +1172,7 @@ TEST_CASE("sim freeplay: accident respects safety radius and a lost patient fail
     REQUIRE(sim.persons().find(next));
     CHECK_FALSE(sim.persons().find(next)->dead);
     CHECK(sim.persons().find(next)->injured);
+    CHECK(sim.world().position(sim.world().slot(next)) == outside);
 }
 
 namespace {

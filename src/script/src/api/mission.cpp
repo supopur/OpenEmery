@@ -28,15 +28,6 @@ struct MissionScope {
 };
 } // namespace
 
-int bridge::leaving_house(sim::ObjectId person) {
-    if (person && current_call && current_call->kind == sim::MissionCall::Kind::PostAction &&
-        current_call->object == person && current_call->name == "EActionLeaveHouse" &&
-        current_call->params[0] > 0) {
-        return current_call->params[0];
-    }
-    return -1;
-}
-
 namespace {
 
 std::uint32_t trigger_kind_mask(unsigned int type_filter) {

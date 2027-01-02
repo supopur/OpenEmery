@@ -63,8 +63,8 @@ class HudView {
     // start money). Problems are noted in `scene.notes`; without the UI files the
     // HUD stays off. `catalog_mission` is the campaign mission whose unit catalogue
     // the server uses (0: the general one).
-    void load(AssetLoader& loader, drivers::Renderer& renderer, const std::string& map_path,
-              std::int32_t catalog_mission, Scene& scene);
+    void load(AssetLoader& loader, GpuAssets& assets, drivers::Renderer& renderer, const std::string& map_path,
+              std::int32_t catalog_mission, Scene& scene, bool interactive);
     bool loaded() const { return hud_ != nullptr; }
     // The engine the supervisor window's clips play their sound through (null: silent).
     void set_audio(audio::Engine* engine);
@@ -146,6 +146,7 @@ class HudView {
     std::unique_ptr<ui::HudMessagesPage> messages_;
     std::unique_ptr<ui::HudBuyPage> buy_;
     std::unique_ptr<UnitPictures> pictures_;
+    std::unique_ptr<VehiclePreview> preview_; // classic purchase panel only
     std::unordered_map<std::string, std::string> original_pictures_; // for the buy menu, by prototype
     ui::HudMinimap map_panel_;
     ui::PageRows page_rows_;

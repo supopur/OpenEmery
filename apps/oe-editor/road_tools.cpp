@@ -27,7 +27,6 @@ constexpr float kClick = 5;        // pixels: a press that moved less is a click
 constexpr float kDragOut = 14;     // pixels: a press that moved more draws from there to where it ends
 constexpr float kNodeReach = 13;   // pixels
 constexpr float kBadgeReach = 13;
-constexpr float kMaxLift = 40;     // metres
 float apart(Vec2 a, Vec2 b) { return distance(a, b); }
 } // namespace
 
@@ -345,17 +344,26 @@ std::vector<RoadTools::BadgeAt> RoadTools::badges() const {
 
 // --- Drawing roads -----------------------------------------------------------------------------
 
+bool RoadTools::follow_deck() const {
+    return start_ && !start_->manual_height && settings_.lift == 0 && !ImGui::GetIO().KeyCtrl;
+}
+
 void RoadTools::settle_slip() {
     slip_.reset();
-    if (!stroke_ || !start_ || !settings_.advanced) return;
+    if (!stroke_ || !start_) return;
+    if (follow_deck()) {
+        roads::find_deck(roads(), *stroke_, [&](Vec3 p) { return view_.ground_height(p, {}); });
+    }
+    if (!settings_.advanced || stroke_->deck_t > 0) return;
     slip_ = roads::slip(roads(), *stroke_, start_->lane, cursor_lane_);
     if (slip_) stroke_->curve = slip_->curve;
 }
 
 void RoadTools::update_stroke() {
+    if (pen_from_) return; // the point and its height stay while its handle is pulled
     stroke_.reset(), slip_.reset();
     why_.clear();
-    const auto p = hovered_ || pressed_ ? ground_under(mouse_, settings_.lift) : std::nullopt;
+    auto p = hovered_ || pressed_ ? ground_under(mouse_, settings_.lift) : std::nullopt;
     cursor_ok_ = p.has_value();
     if (!p) {
         return;
@@ -369,8 +377,23 @@ void RoadTools::update_stroke() {
         options.reach = std::clamp(distance(*p, *q), 1.5f * kMetre, 12 * kMetre);
     }
     const RoadNetwork& r = roads();
-    if (pen_from_) {
-        return; // the point stays, its handle is pulled
+    const Ground ground = view_.road_ground();
+    cursor_lift_ = settings_.lift;
+    if (follow_deck()) {
+        // The terrain hit can be well behind the bridge in an oblique view. Test where the ray
+        // crosses the approach's level instead, before a snap to the road underneath can win.
+        const editor::Ray ray = editor::view_ray(view_.view(size_), mouse_);
+        const Vec2 a = start_->snap.point;
+        const float z = ground(a.x, a.y) + start_->lift * kMetre;
+        if (ray.direction.z < -0.02f && ray.origin.z > z) {
+            const Vec2 at = flat(ray.origin) + flat(ray.direction) * ((z - ray.origin.z) / ray.direction.z);
+            const float lift = roads::deck_lift({a.x, a.y, z}, at, ground,
+                                                [&](Vec3 q) { return view_.ground_height(q, {}); });
+            if (lift > 0) {
+                p = at;
+                cursor_lift_ = lift;
+            }
+        }
     }
     const std::optional<Vec2> from = corner_ ? corner_ : start_ ? std::optional(start_->snap.point) : std::nullopt;
     const std::optional<Vec2> along =
@@ -378,15 +401,18 @@ void RoadTools::update_stroke() {
     if (settings_.shape == RoadShapeMode::Smooth || settings_.shape == RoadShapeMode::Pen) {
         options.angle = options.angle && !along;
     }
-    cursor_ = roads::snap(r, *p, options, from, along);
-    if (cursor_.node || cursor_.segment) { // not to a road that passes far below or above
-        const RoadNode* n = r.node(cursor_.node);
-        const RoadSegment* s = r.segment(cursor_.segment);
-        const float there = n ? n->lift : s ? roads::lift_at(r, *s, cursor_.t) : 0;
-        if ((settings_.lift > 0 || cursor_.segment) && std::abs(there - settings_.lift) >= kClearance) {
-            options.roads = options.nodes = false;
-            cursor_ = roads::snap(r, *p, options, from, along);
-        }
+    const bool deck = cursor_lift_ != settings_.lift;
+    const SnapLevel level{ground, ground(p->x, p->y) + cursor_lift_ * kMetre,
+                          !start_ && cursor_lift_ == 0 ? over_node_ : 0};
+    cursor_ = roads::snap(r, *p, options, from, along, level);
+    if (cursor_.node) {
+        cursor_lift_ = r.node(cursor_.node)->lift;
+    } else if (cursor_.segment) {
+        cursor_lift_ = roads::lift_at(r, *r.segment(cursor_.segment), cursor_.t, ground);
+    }
+    if (deck && !cursor_.node && !cursor_.segment) { // the surface was confirmed here, not on a guide
+        cursor_ = {};
+        cursor_.point = *p;
     }
     cursor_lane_ = settings_.advanced && (cursor_.node || cursor_.segment) ? lane_under(mouse_) : std::nullopt;
     if (!start_) {
@@ -396,7 +422,8 @@ void RoadTools::update_stroke() {
     d.from = start_->snap;
     d.to = cursor_;
     d.lift_from = start_->lift;
-    d.lift_to = settings_.lift;
+    d.lift_to = cursor_lift_;
+    d.ground = ground;
     d.style = settings_.style;
     const Vec2 a = start_->snap.point, b = cursor_.point;
     if (distance(a, b) < 1) {
@@ -410,7 +437,7 @@ void RoadTools::update_stroke() {
     }
     stroke_ = d;
     settle_slip();
-    why_ = slip_ ? roads::check(r, slip_->lane) : roads::check(r, d);
+    why_ = slip_ ? roads::check(r, slip_->lane) : roads::check(r, *stroke_);
 }
 
 // A spline through the points, but where a handle was pulled out of one.
@@ -433,7 +460,7 @@ void RoadTools::place_point(Vec2 handle) {
     if (!start_) {
         Anchor a;
         a.snap = cursor_;
-        a.lift = settings_.lift;
+        a.lift = cursor_lift_;
         a.lane = cursor_lane_;
         a.along = cursor_.node ? roads::way_on(roads(), cursor_.node) : std::nullopt;
         if (length(handle) > kMetre) {
@@ -452,6 +479,9 @@ void RoadTools::place_point(Vec2 handle) {
         stroke_->curve.p2 = stroke_->curve.p3 - handle;
         if (!start_->handle && !start_->along) stroke_->curve.p1 = mix(stroke_->curve.p0, stroke_->curve.p2, 1.0f / 3);
         if (slip_) slip_->curve = stroke_->curve;
+        else if (follow_deck()) {
+            roads::find_deck(roads(), *stroke_, [&](Vec3 p) { return view_.ground_height(p, {}); });
+        }
         why_ = slip_ ? roads::check(roads(), slip_->lane) : roads::check(roads(), *stroke_);
     }
     if (stroke_ && lay() && length(handle) > kMetre && start_) {
@@ -590,6 +620,7 @@ void RoadTools::lane_point() {
     if (lane_.points.empty()) {
         lane_.from = lane_over_;
         lane_.style = settings_.style;
+        lane_.ground = view_.road_ground();
         lane_.points = {{*lane_cursor_, settings_.lift}};
         return;
     }
@@ -658,6 +689,7 @@ void RoadTools::step_lift(float by) {
         return;
     }
     settings_.lift = std::clamp(settings_.lift + by * settings_.lift_step, 0.0f, kMaxLift);
+    if (start_) start_->manual_height = true;
 }
 
 // --- The pointer -------------------------------------------------------------------------------
@@ -834,7 +866,9 @@ void RoadTools::drag_to() {
                 onto.reach = 2 * kMetre;
                 const Snap s = roads::snap(there, *ground_under(mouse_, n->lift), onto);
                 const RoadSegment* road = there.segment(s.segment);
-                if (road && std::abs(roads::lift_at(there, *road, s.t) - n->lift) < 1) *p = s.point;
+                if (road && std::abs(roads::lift_at(there, *road, s.t, view_.road_ground()) - n->lift) < 1) {
+                    *p = s.point;
+                }
             }
             for (const RoadNode& other : d.before.nodes) { // onto another node: they become one
                 if (other.id != d.id && std::abs(other.lift - n->lift) < 1 && distance(other.position, *p) < 4 * kMetre) {
@@ -934,22 +968,9 @@ void RoadTools::release(bool clicked) {
     switch (settings_.tool) {
     case RoadTool::Draw:
         if (pen_from_) {
-            const auto p = ground_under(mouse_, settings_.lift);
+            const auto p = ground_under(mouse_, cursor_lift_);
             const Vec2 handle = p && !clicked ? *p - *pen_from_ : Vec2{};
-            const Vec2 at = *pen_from_;
             pen_from_.reset();
-            cursor_.point = at;
-            if (start_ && distance(start_->snap.point, at) > 1) { // the stretch to the point, not to the pointer
-                Draw d;
-                d.from = start_->snap;
-                d.to = cursor_;
-                d.lift_from = start_->lift;
-                d.lift_to = settings_.lift;
-                d.style = settings_.style;
-                d.curve = pen_curve(at);
-                stroke_ = d;
-                settle_slip();
-            }
             place_point(handle);
         } else if (cursor_ok_ && start_) {
             // Dragged out from the first point, or clicked after it.
@@ -972,10 +993,12 @@ void RoadTools::release(bool clicked) {
                 if (into) {
                     change("Join nodes", [&](RoadNetwork& r) { roads::merge_nodes(r, id, into); }, drag_->gesture);
                 } else { // or on a road
-                    for (const Loose& l : roads::loose_places(roads())) {
+                    const Ground ground = view_.road_ground();
+                    for (const Loose& l : roads::loose_places(roads(), ground)) {
                         if (l.node != id || distance(l.at, n->position) > kMetre) continue;
                         const Loose place = l;
-                        change("Join roads", [&](RoadNetwork& r) { into = roads::connect(r, place); }, drag_->gesture);
+                        change("Join roads", [&](RoadNetwork& r) { into = roads::connect(r, place, ground); },
+                               drag_->gesture);
                         if (into) log_.add("Roads joined");
                         break;
                     }
@@ -992,7 +1015,9 @@ void RoadTools::release(bool clicked) {
                 const std::uint32_t id = over_->id;
                 const float t = parameter_near(curve_of(roads(), *roads().segment(id)), flat(over_->point));
                 std::uint32_t made = 0;
-                change("Add node", [&](RoadNetwork& r) { made = roads::split(r, id, t, true); });
+                change("Add node", [&](RoadNetwork& r) {
+                    made = roads::split(r, id, t, true, view_.road_ground());
+                });
                 if (made) select_node(made);
             } else {
                 select_segment(over_->id, add);
@@ -1130,7 +1155,7 @@ void RoadTools::click_junction() {
         if (!p || apart(*p, pointer) > kBadgeReach) continue;
         const Loose place = l;
         std::uint32_t made = 0;
-        change("Join roads", [&](RoadNetwork& r) { made = roads::connect(r, place); });
+        change("Join roads", [&](RoadNetwork& r) { made = roads::connect(r, place, view_.road_ground()); });
         if (made) {
             log_.add("Roads joined");
             select_node(made);

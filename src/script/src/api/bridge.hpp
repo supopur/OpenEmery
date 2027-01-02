@@ -136,10 +136,8 @@ sim::ObjectId order_unit();
 // The mover executing a queued script action, distinct from a synchronous player order.
 sim::ObjectId action_caller();
 bool priority_key();
-bool input_held(std::uint8_t mask);
-// Only the leaving person sees the old house, only inside its post-action callback.
-int leaving_house(sim::ObjectId person);
-// Standalone hosts can also supply modifiers without a connected client.
+// Input::LShiftPressed/RShiftPressed/LCtrlPressed/RCtrlPressed: set by the window thread,
+// read by scripts on the simulation thread.
 std::atomic<bool>& left_shift();
 std::atomic<bool>& right_shift();
 std::atomic<bool>& left_ctrl();

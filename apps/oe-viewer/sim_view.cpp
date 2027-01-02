@@ -19,6 +19,7 @@
 #include "oe/render/animation.hpp"
 #include "oe/render/math.hpp"
 #include "oe/render/person_pose.hpp"
+#include "oe/server/map_source.hpp"
 #include "oe/sim/vec.hpp"
 #include "oe/vfs/path.hpp"
 
@@ -200,7 +201,9 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
         options.script_calls = script_calls_;
         options.script_calls_all = script_calls_all_;
         options.challenge = challenge_;
-        options.time_of_day = static_cast<float>(scene.day_seconds);
+        // The HUD's regular Endless clock must not override the Deluxe mode's start time.
+        if (scene.day_forced || !server::is_deluxe_freeplay(map_path))
+            options.time_of_day = static_cast<float>(scene.day_seconds);
         if (scene.time_gradient) {
             options.day_cycle = scene.day_cycle;
         }
@@ -350,7 +353,6 @@ void SimView::hold(bool on) {
     if (!link_ || on == held()) {
         return;
     }
-    if (on) report_held_input({}, false);
     link_->client().hold(on);
     if (!held()) {
         // What happened meanwhile is not played all at once.
@@ -1029,23 +1031,18 @@ void SimView::sync_spawned(const sim::Snapshot& latest, MapStream& stream, Scene
     shown_spawned_ = latest.spawned;
 }
 
-void SimView::report_held_input(const drivers::InputFrame& in, bool enabled) {
-    if (!link_ || held()) return;
-    using Input = sim::cmd::SetHeldInput;
-    using K = drivers::Key;
-    std::uint8_t bits = 0;
-    if (enabled) {
-        if (in.is_held(K::LShift)) bits |= Input::left_shift;
-        if (in.is_held(K::RShift)) bits |= Input::right_shift;
-        if (in.is_held(K::LCtrl)) bits |= Input::left_ctrl;
-        if (in.is_held(K::RCtrl)) bits |= Input::right_ctrl;
-        if (in.left_button) bits |= Input::left_button;
-        if (in.right_button) bits |= Input::right_button;
-        if (in.middle_button) bits |= Input::middle_button;
+void SimView::script_input(const drivers::InputFrame& input) {
+    if (!link_) return;
+    // HUD buttons can issue an order before the world sees this frame.
+    keys_ = static_cast<std::uint8_t>((input.is_held(drivers::Key::LShift) ? net::kLeftShift : 0) |
+                                      (input.is_held(drivers::Key::RShift) ? net::kRightShift : 0) |
+                                      (input.is_held(drivers::Key::LCtrl) ? net::kLeftCtrl : 0) |
+                                      (input.is_held(drivers::Key::RCtrl) ? net::kRightCtrl : 0));
+    sim::MouseButtons buttons;
+    if (input.pointer_active && !input.debug_ui_mouse && !held()) {
+        buttons = {input.left_button, input.right_button, input.middle_button};
     }
-    if (bits == keys_) return;
-    keys_ = bits;
-    link_->command(Input{bits});
+    link_->client().report_buttons(buttons);
 }
 
 void SimView::script_keys(drivers::InputFrame& input) {

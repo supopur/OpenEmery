@@ -95,8 +95,14 @@ void PersonSystem::add(ObjectId id, const model::PersonPrototype* prototype, con
     }
     if (traits) {
         if (traits->role > 0 && traits->role < kPersonRoleCount) {
-            p.role = static_cast<PersonRole>(traits->role);
-            if (traits->behaviour >= 0) p.behaviour = traits->behaviour;
+            const auto placed = static_cast<PersonRole>(traits->role);
+            // Civilian placements also occur on squad and animal prototypes. Only
+            // a gangster template needs demoting to keep a bystander out of police calls.
+            if (placed != PersonRole::Civilian || p.role == PersonRole::Gangster ||
+                p.role == PersonRole::Civilian) {
+                p.role = placed;
+                if (traits->behaviour >= 0) p.behaviour = traits->behaviour;
+            }
         }
         p.health = std::max(0.0f, traits->health);
         p.max_health = std::max(1000.0f, p.health);

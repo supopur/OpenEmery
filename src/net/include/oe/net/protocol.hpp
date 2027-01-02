@@ -73,8 +73,9 @@ namespace oe::net {
 // 71: the parts of the new interface scripts show (Snapshot::interface_parts, cmd::SetInterface).
 // 72: landing-stage orders and launch areas, liquid activation and water rescue state.
 // 73: script-controlled transforms of model children.
-// 74: script pickups, fire material changes and per-player held input.
-inline constexpr std::uint32_t kProtocolVersion = 74;
+// 74: per-player held mouse buttons and named fire material changes.
+// 75: combines the mouse-button report with the Winterberg command set.
+inline constexpr std::uint32_t kProtocolVersion = 75;
 inline constexpr std::uint8_t kMaxLobbySeats = 16;
 
 // One team per frozen seat. Zero is private, including between two zeroes.
@@ -121,10 +122,7 @@ struct Click {
     std::int32_t door = 0; // door child of the foreground house, validated by the server
 };
 // Keys that command scripts read while they answer.
-inline constexpr auto kLeftShift = sim::cmd::SetHeldInput::left_shift;
-inline constexpr auto kRightShift = sim::cmd::SetHeldInput::right_shift;
-inline constexpr auto kLeftCtrl = sim::cmd::SetHeldInput::left_ctrl;
-inline constexpr auto kRightCtrl = sim::cmd::SetHeldInput::right_ctrl;
+inline constexpr std::uint8_t kLeftShift = 1, kRightShift = 2, kLeftCtrl = 4, kRightCtrl = 8;
 // Runs `command` (empty: the selection's default action) with `units` on what was clicked;
 // on the ground several units spread out. `on_self`: every unit is its own target.
 struct Order {
@@ -243,7 +241,7 @@ struct Disembark {
 using ClientMessage =
     std::variant<Hello, SendCommand, Order, RequestCommandBar, RequestPointer, PickCommand, CallUnit, Control,
                  Watch, RequestFireParams, SpawnSquad, StartCallout, RequestDetails, NavigatorReport,
-                 RequestTargets, RequestPathDebug, LobbyRequest, Disembark>;
+                 RequestTargets, RequestPathDebug, LobbyRequest, Disembark, sim::MouseButtons>;
 
 // --- Server to client ------------------------------------------------------------
 

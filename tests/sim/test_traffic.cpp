@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <limits>
 #include <string>
 #include <thread>
 #include <vector>
@@ -179,6 +180,19 @@ TEST_CASE("simulation: spawn points make traffic that leaves at the end of its p
     spawn.spawn.interval = 2;
     spawn.spawn.limit = 2;
     spawn.spawns = {{"Mod:Units/Car.e4p", 1}, {"Mod:Units/Never.e4p", 0}};
+    float expected = 500;
+    SUBCASE("no speed") {}
+    SUBCASE("town") {
+        spawn.spawn.speed = 6;
+        expected = 300;
+    }
+    SUBCASE("highway") {
+        spawn.spawn.speed = 20;
+        expected = 1000;
+    }
+    SUBCASE("negative speed") { spawn.spawn.speed = -1; }
+    SUBCASE("non-finite speed") { spawn.spawn.speed = std::numeric_limits<float>::quiet_NaN(); }
+    SUBCASE("outside the editor range") { spawn.spawn.speed = 101; }
     map.entities.push_back(spawn);
     map.objects.push_back(placed(model::MapObjectKind::Vehicle, 7, {1500, 2000, 0})); // parked
 
@@ -199,6 +213,8 @@ TEST_CASE("simulation: spawn points make traffic that leaves at the end of its p
                 const Mover* m = sim.world().mover(s->object);
                 REQUIRE(m != nullptr);
                 CHECK(m->params.length == doctest::Approx(600));
+                CHECK(m->params.max_speed == expected);
+                CHECK(m->default_max_speed == expected);
                 CHECK(distance_xy(position_of(sim, s->object), {0, 0, 0}) < 1);
             }
             removed += std::holds_alternative<event::Removed>(e);
@@ -216,6 +232,7 @@ TEST_CASE("simulation: spawn points make traffic that leaves at the end of its p
         CHECK(t.prototype == "Mod:Units/Car.e4p");
     }
     // Parked vehicles never drive off, and are never removed.
+    CHECK(sim.world().mover(ObjectId{7})->params.max_speed == 500);
     CHECK(sim.world().mover(ObjectId{7})->actions.empty());
     CHECK(distance_xy(position_of(sim, ObjectId{7}), parked) < 1);
 
@@ -624,6 +641,10 @@ TEST_CASE("traffic: stuck NPC vehicles are removed unless held by a roadblock") 
     map.entities.push_back(spawn);
     bool expect_removed = true;
     bool roadblock = false;
+    SUBCASE("a deliberately slow stream still makes progress") {
+        map.entities.back().spawn.speed = 0.5f;
+        expect_removed = false;
+    }
     SUBCASE("water across the path") {
         test::set_area(map, 0, 160, 255, 175, 253);
     }
@@ -700,12 +721,14 @@ TEST_CASE("traffic: a named map car on a spawn route is not traffic and stays at
     source.kind = model::MapEntityKind::SpawnPoint;
     source.reference = "through";
     source.spawn.kind = 1;
+    source.spawn.speed = 6;
     source.spawns = {{"car", 1}};
     map.objects.push_back(placed(model::MapObjectKind::Vehicle, 1, {-1100, 0, 0}));
     map.objects.back().path = "through";
     map.objects.back().name = "mission_car";
     Simulation sim(map, {});
     CHECK((sim.world().flags(sim.world().slot(ObjectId{1})) & kTraffic) == 0);
+    CHECK(sim.world().mover(ObjectId{1})->params.max_speed == 500);
     REQUIRE(run_until_idle(sim, ObjectId{1}, 40));
     for (int i = 0; i < 20; ++i) sim.tick();
     CHECK(sim.world().exists(ObjectId{1}));
@@ -721,6 +744,7 @@ TEST_CASE("traffic: a map car on a spawn route waits once for a scripted stop an
     source.kind = model::MapEntityKind::SpawnPoint;
     source.reference = "through";
     source.spawn.kind = 1;
+    source.spawn.speed = 6;
     source.spawns = {{"car", 1}};
     auto& gate = map.entities.emplace_back();
     gate.kind = model::MapEntityKind::VirtualObject;
@@ -739,6 +763,11 @@ TEST_CASE("traffic: a map car on a spawn route waits once for a scripted stop an
     setup.terrain_types = &types;
     Simulation sim(map, setup);
     const ObjectId car{1};
+    CHECK(sim.world().mover(car)->params.max_speed == 300);
+    sim.execute(cmd::SetMaxSpeed{car, 400});
+    CHECK(sim.world().mover(car)->params.max_speed == 400);
+    sim.execute(cmd::SetMaxSpeed{car, 0});
+    CHECK(sim.world().mover(car)->params.max_speed == 300);
     int calls = 0;
     bool ignore = false;
     SUBCASE("the script reopens the lane") {}

@@ -1,6 +1,7 @@
 #include "oe/sim/simulation.hpp"
 #include "oe/sim/vec.hpp"
 #include "command_checks.hpp"
+#include "vehicle_math.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -30,6 +31,35 @@ void Simulation::refresh_visibility(ObjectId id) {
     const auto flags = world_.flags(slot);
     world_.set_flags(slot, hidden ? flags | kHidden : flags & ~kHidden);
     set_in_pathfinder(id, !hidden);
+    if (setup_.freeplay && !hidden && (flags & kHidden)) {
+        if (auto fires = freeplay_.pending_fires.extract(id); !fires.empty()) {
+            for (const auto fire : fires.mapped()) {
+                apply(CommandMessage{kSystemPlayer, cmd::Ignite{id, fire}});
+            }
+        }
+        if (const auto* p = persons_.find(id); p && p->injured) {
+            freeplay_.casualty_placements.try_emplace(id, false);
+        } else if (const auto* car = world_.mover(id); car && car->ground_vehicle() && car->collides) {
+            // A script can reveal the wreck one tick after the victims. Only
+            // reconsider people under it; the final wreck flags are checked later.
+            const auto at = world_.position(slot);
+            const auto body = footprint(world_, *car, at, 150);
+            const float reach = std::hypot(body.half_length, body.half_width) + 60;
+            world_.spatial().for_box(SpatialGroup::Person, at.x - reach, at.y - reach, at.x + reach,
+                                     at.y + reach, [&](const SpatialIndex::Entry& e) {
+                const auto person = world_.id(e.slot);
+                const auto* patient = persons_.find(person);
+                if (!patient || !patient->injured) return;
+                const auto pos = world_.position(e.slot);
+                const auto* m = world_.mover(person);
+                if (!m || pos.z >= body.z_max || pos.z + 60 <= body.z_min) return;
+                const auto f = footprint_of(m, e.slot, pos, m->heading);
+                if (overlaps(body, {pos.x, pos.y, f.half_length, f.half_width, m->heading, pos.z,
+                                    pos.z + 60, person}))
+                    freeplay_.casualty_placements.try_emplace(person, false);
+            });
+        }
+    }
     if (hidden) {
         if (world_.lights(id).blue)
             world_.events().raise({"ResponseInterrupted", id, {}, 0, 0, 0.0f, {}, 0});
@@ -84,6 +114,8 @@ bool Simulation::apply_object_controls(const CommandMessage& msg) {
                         if (msg.issuer == kSystemPlayer && m.ground_vehicle()) {
                             newly_placed_vehicles_.insert(c.object.value);
                         }
+                        if (setup_.freeplay && person && person->injured)
+                            freeplay_.casualty_placements.try_emplace(c.object, false);
                         world_.set_flags(m.slot, world_.flags(m.slot) & ~kUnplaced);
                     }
                 }

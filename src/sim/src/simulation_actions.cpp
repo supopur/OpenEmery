@@ -257,8 +257,17 @@ void Simulation::remove_finished_action(Mover& m, std::size_t index, bool succes
             if (auto it = freeplay_.breakdowns.find(load); it != freeplay_.breakdowns.end()) {
                 it->second.recovered = true;
             }
+            // Scripted tows need not belong to a Freeplay event. Only deliver empty,
+            // transportable vehicles this way, not equipment riding on the same flatbed.
+            constexpr std::uint32_t kTransportable = 16u; // OF_TRANSPORTABLE
+            const Mover* cargo = world_.mover(load);
+            const bool tow = vehicle_type(m.id) == model::vehicle_type::kTowTruck && cargo &&
+                             world_.kind(cargo->slot) == ObjectKind::Vehicle &&
+                             (object_flags(load) & kTransportable) && !cargo->enclosed_person &&
+                             cargo->passengers.empty() && cargo->transports.empty() &&
+                             !cargo->stretcher_patient && !fire_.is_burning(load);
             // Campaign scripts count the wreck leaving via OnMissionLeft.
-            if (freeplay_.wrecks.contains(load) || mission_running() ||
+            if (freeplay_.wrecks.contains(load) || mission_running() || tow ||
                 (vehicle_type(m.id) == model::vehicle_type::kBoatTrailer &&
                  vehicle_type(load) == model::vehicle_type::kRescueBoat)) {
                 doomed_.push_back(load);
@@ -453,6 +462,20 @@ void Simulation::disembark_at(Mover& m, Mover& v, Vec3 door) {
 bool Simulation::start_action(Mover& m, Action& a) {
     const Vec3 pos = world_.position(m.slot);
     const bool inside = static_cast<bool>(m.vehicle);
+    const auto in_body = [&](const Mover& v, Vec3 spot) {
+        const Vec3 at = world_.position(v.slot);
+        return std::abs(at.z - spot.z) <= 300 &&
+               detail::WalkBox(at, v).outside(spot) < detail::kWalkRadius;
+    };
+    // A recessed door can leave even its offset point inside the body.
+    const auto outside_door = [&](const Mover& v, Vec3 door) {
+        return in_body(v, door) ? approach_point(v.id, door, 30) : door;
+    };
+    const auto walk_to_door = [&](const Mover& v, bool rear) {
+        const Vec3 door = outside_door(v, vehicle_door(v, pos, rear));
+        // If the door is cut off, try the side facing the walker, never the vehicle centre.
+        return plan_walk(m, pos, door) || plan_walk(m, pos, approach_point(v.id, pos, detail::kWalkCorner));
+    };
     if (a.type == Action::Type::TurnTo && aerial(m.id) && aerial(m.id)->active()) return false;
     const bool moves = a.type == Action::Type::Move || a.type == Action::Type::Fly ||
                        a.type == Action::Type::FollowPath || a.type == Action::Type::ReturnToBase ||
@@ -575,11 +598,11 @@ bool Simulation::start_action(Mover& m, Action& a) {
             const Vec3 forward{std::cos(v->heading), std::sin(v->heading), 0};
             rear = world_.position(v->slot) - forward * (v->params.length * 0.5f + gap);
         }
-        if (distance_xy(pos, *rear) <= gap) {
+        if (distance_xy(pos, outside_door(*v, *rear)) <= gap) {
             reset_route(m);
             return true;
         }
-        return plan_walk(m, pos, vehicle_door(*v, pos)) || plan_walk(m, pos, world_.position(v->slot));
+        return walk_to_door(*v, false);
     }
     case Action::Type::ReturnToBase: {
         if (world_.kind(m.slot) == ObjectKind::Vehicle) {
@@ -768,8 +791,7 @@ bool Simulation::start_action(Mover& m, Action& a) {
         const PersonState* person = persons_.find(m.id);
         const bool treatment = is_dekon(v->id) && person &&
                                (person->contamination || person->carrying || person->leading);
-        return plan_walk(m, pos, vehicle_door(*v, pos, treatment || uses_rear_door(m))) ||
-               plan_walk(m, pos, world_.position(vs));
+        return walk_to_door(*v, treatment || uses_rear_door(m));
     }
     case Action::Type::LeaveVehicle: {
         Mover* v = world_.mover(m.vehicle);
@@ -781,17 +803,8 @@ bool Simulation::start_action(Mover& m, Action& a) {
         if (exit == CrewExit::Blocked) return false;
         const bool swim = exit == CrewExit::Swim;
         const Vec3 vp = world_.position(v->slot);
-        Vec3 door = vehicle_door(*v, vp, uses_rear_door(m));
+        Vec3 door = outside_door(*v, vehicle_door(*v, vp, uses_rear_door(m)));
         if (swim) door.z = vp.z;
-        const auto in_body = [&](const Mover& o, Vec3 spot) {
-            const Vec3 op = world_.position(o.slot);
-            return std::abs(op.z - spot.z) <= 300 &&
-                   detail::WalkBox(op, o).outside(spot) < detail::kWalkRadius;
-        };
-        // A door set well into the body puts its spot inside it: out across the nearest side.
-        if (in_body(*v, door)) {
-            door = approach_point(m.vehicle, door, 30);
-        }
         // People getting out one after another stand side by side along the vehicle, in
         // further rows where there is no room, and on the other side if a neighbour is in the
         // way. Spots are compared after snapping to walkable ground, which can bring several
@@ -800,58 +813,57 @@ bool Simulation::start_action(Mover& m, Action& a) {
         const float out_x = door.x - vp.x, out_y = door.y - vp.y;
         const float out_len = std::max(1.0f, std::hypot(out_x, out_y));
         const Vec3 away{out_x / out_len, out_y / out_len, 0};
-        const auto walkable = [&](Vec3 spot) {
+        const auto exit_spot = [&](Vec3 spot) -> std::optional<Vec3> {
             if (swim) {
                 spot.z = water_height(spot.x, spot.y).value_or(vp.z);
-                return spot;
-            }
-            const auto cls = m.params.mover_class;
-            const auto p = nav_mesh_.empty() ? grid_.nearest_passable(cls, spot, 300)
-                                             : nav_mesh_.nearest_passable(cls, spot, 300, *nav_scratch_);
-            return p ? *p : spot;
-        };
-        const auto taken = [&](Vec3 spot) {
-            if (swim && (!water_at(spot) || (!grid_.passable(MoverClass::Boat, spot.x, spot.y) &&
-                                             !grid_.passable(MoverClass::Diver, spot.x, spot.y)))) {
-                return true;
-            }
-            return std::any_of(world_.movers().begin(), world_.movers().end(), [&](const Mover& o) {
-                if (o.vehicle_like()) {
-                    return in_body(o, spot);
+                if (!water_at(spot) || (!grid_.passable(MoverClass::Boat, spot.x, spot.y) &&
+                                        !grid_.passable(MoverClass::Diver, spot.x, spot.y))) {
+                    return std::nullopt;
                 }
-                return o.id != m.id && !o.vehicle && distance_xy(world_.position(o.slot), spot) < kPersonSpacing;
-            });
+            } else {
+                if (!nav_mesh_.empty() || !grid_.empty()) {
+                    const auto cls = m.params.mover_class;
+                    const auto p = nav_mesh_.empty()
+                                       ? grid_.nearest_passable(cls, spot, 300)
+                                       : nav_mesh_.nearest_passable(cls, spot, 300, *nav_scratch_);
+                    if (!p) return std::nullopt;
+                    spot = *p;
+                }
+                spot.z = ground_height_near({spot.x, spot.y, vp.z});
+            }
+            if (in_body(*v, spot)) return std::nullopt;
+            for (const Mover& o : world_.movers()) {
+                if (o.id == v->id || o.id == m.id || o.vehicle || o.loaded_on || o.house ||
+                    (world_.flags(o.slot) & (kHidden | kInVehicle | kUnplaced | kCarried))) continue;
+                if (o.vehicle_like()) {
+                    if (o.collides && in_body(o, spot)) return std::nullopt;
+                } else if (distance_xy(world_.position(o.slot), spot) < kPersonSpacing) {
+                    return std::nullopt;
+                }
+            }
+            return spot;
         };
         // The door's mirror image in the vehicle's long axis, for the other side.
         const float ahead = out_x * along.x + out_y * along.y;
         const Vec3 mirrored{vp.x + 2 * ahead * along.x - out_x, vp.y + 2 * ahead * along.y - out_y, door.z};
         const Vec3 mirrored_away = along * (2 * (away.x * along.x + away.y * along.y)) - away;
-        Vec3 stand = walkable(door);
+        auto stand = exit_spot(door);
         // Between parallel cars the normal step out can be too long even
         // when there is room to stand at the door. Try that before shifting
         // along the vehicle or sending the passenger to the other side.
-        if (!swim && taken(stand)) {
-            const Vec3 closer = walkable(approach_point(m.vehicle, door, detail::kWalkCorner));
-            if (!taken(closer)) stand = closer;
-        }
-        for (int k = 0; k < 72 && taken(stand); ++k) {
+        if (!swim && !stand) stand = exit_spot(approach_point(m.vehicle, door, detail::kWalkCorner));
+        for (int k = 1; k < 72 && !stand; ++k) {
             const bool other_side = k >= 36;
             const float shift = static_cast<float>((k % 12 + 1) / 2) * kPersonSpacing * (k % 2 == 1 ? 1.0f : -1.0f);
             const float row = static_cast<float>(k % 36 / 12) * kPersonSpacing;
             const Vec3 from_door = other_side ? mirrored : door;
             const Vec3 outward = other_side ? mirrored_away : away;
-            if (const Vec3 spot = walkable(from_door + along * shift + outward * row); !taken(spot)) {
-                stand = spot;
-            }
+            stand = exit_spot(from_door + along * shift + outward * row);
         }
-        if (swim) {
-            if (taken(stand)) return false;
-        } else {
-            stand.z = ground_height_near({stand.x, stand.y, vp.z});
-            swing_door(*v, stand, uses_rear_door(m));
-        }
+        if (!stand) return false;
+        if (!swim) swing_door(*v, *stand, uses_rear_door(m));
         a.other = m.vehicle; // EActionLeaveCar still needs the source after the person is outside.
-        disembark_at(m, *v, stand);
+        disembark_at(m, *v, *stand);
         return true;
     }
     case Action::Type::ContaminationByObject:

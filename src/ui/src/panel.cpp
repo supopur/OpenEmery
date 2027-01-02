@@ -457,7 +457,9 @@ void Panel::draw_node(render::UiDrawList& list, int i, const UiPlacement& at, co
     Look l = look(n, state, image_override);
 
     // Picture.
-    if (l.image && !l.image->empty()) {
+    if (n.preview_texture) {
+        list.quad(screen, {0, 0, 1, 1}, n.preview_texture, 0xffffffffu, clip);
+    } else if (l.image && !l.image->empty()) {
         const UiImage* img = resources_->image(*l.image);
         std::uint32_t color = l.image_color.packed();
         const bool blink = n.blink || (item && item->blink && image_override);

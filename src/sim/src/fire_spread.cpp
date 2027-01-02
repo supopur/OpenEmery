@@ -35,7 +35,7 @@ void FireSystem::remove_dead(const World& world) {
             material_[i] = material_[last];
             class_[i] = class_[last];
             declared_class_[i] = declared_class_[last];
-            inherits_material_class_[i] = inherits_material_class_[last];
+            class_override_[i] = class_override_[last];
             category_[i] = category_[last];
             flags_[i] = flags_[last];
             q_[i] = q_[last];
@@ -74,7 +74,7 @@ void FireSystem::remove_dead(const World& world) {
         material_.pop_back();
         class_.pop_back();
         declared_class_.pop_back();
-        inherits_material_class_.pop_back();
+        class_override_.pop_back();
         category_.pop_back();
         flags_.pop_back();
         q_.pop_back();
@@ -333,6 +333,20 @@ void FireSystem::spread(const World& world, float dt) {
                         return o && o->kind != ObjectKind::Person && o->kind != ObjectKind::Vehicle;
                     };
                     if (ordinary(owners_[s]) && ordinary(owners_[t])) flux = 0;
+                }
+            } else if (original_ && flux > 0 && (flags_[t] & kOwnFire) &&
+                       !(flags_[t] & (kBurning | kBurntOut | kDisabled))) {
+                const auto& body = materials_[material_[t]];
+                const auto& target = params_.categories[static_cast<std::size_t>(category_[t])];
+                if (body.duration == 1 && body.heat_resistance > 0 && flux > target.critical_flux &&
+                    world.kind(world.slot(owners_[t])) == ObjectKind::Vehicle) {
+                    // One-second bodies use physical ignition. Compare heatres with incoming
+                    // heat in material units, not kW/m^2. Inferred: attenuate only the excess
+                    // flux, bounded by the material ratio limit so strong heat can still ignite.
+                    const float heat = temperature_of(s) * original_falloff();
+                    const float resisted = body.heat_resistance / (heat + body.heat_resistance);
+                    const float floor = 1.0f / std::max(1.0f, params_.mod_ratio_max);
+                    flux = std::lerp(flux, target.critical_flux, resisted * (1.0f - floor));
                 }
             }
             float k_tox = 0.0f;

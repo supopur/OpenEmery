@@ -9,6 +9,7 @@
 #include "oe/vfs/path.hpp"
 
 #include <algorithm>
+#include <cstddef>
 
 namespace oe::server {
 
@@ -68,18 +69,23 @@ struct MapSource {
     bool base;
 };
 
-Result<MapSource> find_map(const vfs::Vfs& vfs, std::string_view path) {
-    const auto parsed = vfs::parse(path);
-    if (!parsed.device.empty() && parsed.device != "base" && parsed.device != "mod") {
-        return make_error(std::string(path) + ": unsupported device");
-    }
-    auto stem = vfs::fold_case(parsed.path);
+std::string map_stem(std::string_view normalized) {
+    auto stem = vfs::fold_case(normalized);
     for (const std::string_view suffix : {".oemap", "/map.toml", ".e4m"}) {
         if (stem.ends_with(suffix)) {
             stem.resize(stem.size() - suffix.size());
             break;
         }
     }
+    return stem;
+}
+
+Result<MapSource> find_map(const vfs::Vfs& vfs, std::string_view path) {
+    const auto parsed = vfs::parse(path);
+    if (!parsed.device.empty() && parsed.device != "base" && parsed.device != "mod") {
+        return make_error(std::string(path) + ": unsupported device");
+    }
+    const auto stem = map_stem(parsed.path);
     std::array keys{stem + ".oemap", stem + "/map.toml", stem + ".e4m"};
     const auto* mount = vfs.find_mount(keys, parsed.device == "base");
     if (!mount) {
@@ -92,6 +98,39 @@ Result<MapSource> find_map(const vfs::Vfs& vfs, std::string_view path) {
 
 bool map_exists(const vfs::Vfs& vfs, std::string_view path) {
     return find_map(vfs, path).ok();
+}
+
+bool is_deluxe_freeplay(std::string_view path) {
+    const auto stem = map_stem(vfs::parse(path).path);
+    const auto name = std::string_view(stem).substr(stem.rfind('/') + 1);
+    return name == "dfreeplay" || name == "freeplay_d";
+}
+
+std::vector<std::string> freeplay_maps(const vfs::Vfs& vfs, std::span<const std::string> maps) {
+    std::vector<std::string> choices;
+    const vfs::Mount* layer = nullptr;
+    std::size_t first = 0;
+    for (const auto& map : maps) {
+        const auto stem = map_stem(map);
+        if (!stem.starts_with("maps/freeplay") && stem != "maps/dfreeplay") continue;
+        const auto source = find_map(vfs, map);
+        if (!source) continue;
+        // Different formats of one map can both be visible in the VFS. Advertise
+        // only the spelling that read_placements will actually open.
+        const auto& keys = source->keys;
+        const bool native = source->mount->find(keys[0]) || source->mount->find(keys[1]);
+        if (vfs::fold_case(map) != keys[native ? 0 : 2]) continue;
+        if (layer != source->mount) {
+            layer = source->mount;
+            first = choices.size();
+        }
+        // Keep the regular map first within a layer, never ahead of a mod's own Deluxe map.
+        if (stem == "maps/freeplay")
+            choices.insert(choices.begin() + static_cast<std::ptrdiff_t>(first), map);
+        else
+            choices.push_back(map);
+    }
+    return choices;
 }
 
 static Result<model::Map> read_placements(const vfs::Vfs& vfs, const std::string& path,

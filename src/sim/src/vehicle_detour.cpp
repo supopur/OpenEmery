@@ -555,6 +555,7 @@ void Simulation::apply_plans() {
 
 bool Simulation::search_manoeuvre(MoverClass cls, VehiclePlanRequest& request, VehiclePlanResult& result,
                                  PathPlan* plan) const {
+    request.min_ground_cost = 1; // even a step wholly on the road costs its length
     // A point corridor can hug corners. The hybrid search checks the whole body
     // and may still find a partial approach to a blocked destination.
     if (!nav_mesh_.empty() && request.goal_line.empty() &&
@@ -1154,6 +1155,10 @@ void Simulation::detour(Mover& m, Vec3 target, PathPlan* plan, const PlanView& v
     request.turn_radius = std::max(m.params.turn_radius, 120.0f);
     request.goal_radius = kThere * 0.7f;
     request.budget = 60000;
+    // road_share checks cell centres. Include every cell that could touch the arrival circle,
+    // not just the cell under the click: the vehicle may be able to stop on the road.
+    const float extent = request.goal_radius + grid_.cell_size() * 0.5f;
+    request.off_road_goal = grid_.road_share(target, extent, extent, 0) == 0;
     request.sweep = [&](Vec3 a, float ha, Vec3 b, float hb) { return step_free(m, a, ha, b, hb, view); };
     request.ground = [&](Vec3 position, float heading, bool& on_road) {
         if (!pose_free(m, position, heading, view)) {

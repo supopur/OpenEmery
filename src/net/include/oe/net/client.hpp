@@ -30,6 +30,7 @@ class GameClient {
 
     // --- To the server ---
     void send(const ClientMessage& message);
+    void report_buttons(sim::MouseButtons buttons);
     void command(sim::Command command) { send(SendCommand{false, {sim::kNoPlayer, std::move(command)}}); }
     // As the game itself (the host's cheats and debug tools).
     void game_command(sim::Command command) {
@@ -162,6 +163,7 @@ class GameClient {
     std::unique_ptr<Connection> connection_;
     Welcome welcome_;
     bool welcomed_ = false, joined_ = false, reconnecting_ = false;
+    sim::MouseButtons reported_buttons_;
     std::string failed_;
 
     SharedState state_; // its snapshot is unused: see history_

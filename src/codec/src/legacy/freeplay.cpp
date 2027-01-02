@@ -133,7 +133,7 @@ void read_climate(const model::PropertyNode& node, std::vector<model::FreeplayWe
         w.name = *name;
         if (auto v = state.get_float("changeduration")) w.change_seconds = std::max(0.0f, *v);
         if (auto v = state.get_float("minduration")) w.min_seconds = std::max(1.0f, *v);
-        if (auto v = state.get_float("maxduration")) w.max_seconds = std::max(w.min_seconds, *v);
+        w.max_seconds = std::max(w.min_seconds, state.get_float("maxduration").value_or(w.max_seconds));
         if (const auto* fog = state.child("fog")) {
             if (auto v = fog->get_float("intensity")) w.fog = *v;
             if (const auto color = fog->get_string("color")) parse_color(*color, w);
@@ -141,12 +141,21 @@ void read_climate(const model::PropertyNode& node, std::vector<model::FreeplayWe
         if (const auto* rain = state.child("rain")) {
             if (auto v = rain->get_float("intensity")) w.rain = *v;
         }
+        if (const auto* snow = state.child("snow")) {
+            w.snow = snow->get_float("intensity");
+        }
         if (const auto* storm = state.child("storm")) {
             if (auto v = storm->get_float("intensity")) w.storm = *v;
             if (auto v = storm->get_float("speed")) w.storm_speed = *v;
         }
         if (const auto* flash = state.child("flash")) {
             if (auto v = flash->get_float("frequencyfactor")) w.flash = *v;
+        }
+        if (const auto* sound = state.child("sound")) {
+            w.sound = sound->get_string("name").value_or("");
+        }
+        if (const auto* sound2 = state.child("sound2")) {
+            w.sound2 = sound2->get_string("name").value_or("");
         }
         for (const auto& c : state.children) {
             const auto next = c.get_string("state");

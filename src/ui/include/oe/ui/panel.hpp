@@ -87,6 +87,7 @@ class Panel {
         bool blink = false;     // blinking texts and buttons
         std::optional<std::string> text;
         std::optional<std::string> image;
+        std::uint32_t preview_texture = 0; // a live picture instead of the file, with the same button
         std::optional<model::UiColor> image_color, text_color;
         float image_rotation = 0; // clockwise radians about the image centre
         int image_x = 0, image_y = 0; // source offset in texels for a stretched picture

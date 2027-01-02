@@ -21,6 +21,7 @@ struct PlayerInterface {
     NavigatorState navigator;
     std::string ordered, targeted_order;
     float mouse_x = 0, mouse_y = 0;
+    MouseButtons mouse_buttons;
     std::uint32_t next_screen_request = 0;
     std::string tutorial_message;
     std::uint32_t briefing_notice = 0; // request whose text follows SetMission until dismissed

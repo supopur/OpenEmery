@@ -128,6 +128,12 @@ TEST_CASE("model prepare: texture references are looked for beside the model and
     CHECK(found[0] == "mod:Models/x/skin.tif");
     CHECK(found[1] == "basedata/skin.tif");
     CHECK(found[2] == "mod:Models/x/skin.dds");
+    const auto shared = render::model_texture_candidates("mod:Models/x/a.v3o", "skin.png");
+    const auto higher = std::find(shared.begin(), shared.end(), "mod:Models/skin.png");
+    REQUIRE(higher != shared.end());
+    CHECK(std::find(shared.begin(), shared.end(), "mod:Models/x/skin.dds") < higher);
+    CHECK(std::find(higher, shared.end(), "mod:Models/skin.dds") != shared.end());
+    CHECK(std::find(shared.begin(), shared.end(), "mod:/skin.png") == shared.end());
     CHECK(render::model_texture_candidates("a.v3o", "0").empty());
 }
 
@@ -189,6 +195,16 @@ TEST_CASE("model prepare: mixed surfaces preserve material slots, triangle order
     CHECK(cutout.materials[1].alpha == render::AlphaMode::Test);
     CHECK(cutout.materials[4].alpha == render::AlphaMode::Blend);
     CHECK(cutout.indices == solid);
+    // A sign can have a hard cutout but no glass. A wholly unused alpha channel is different.
+    atlas.image.data.edit()[7] = 255;
+    auto sign = render::build_render_mesh(source);
+    CHECK(render::apply_material_rules(source, sign, false, atlas).empty());
+    CHECK(sign.materials[1].alpha == render::AlphaMode::Test);
+    atlas.image.data.edit()[7] = 0;
+    auto unused = render::build_render_mesh(source);
+    CHECK(render::apply_material_rules(source, unused, false, atlas).empty());
+    CHECK(unused.materials[1].alpha == render::AlphaMode::Opaque);
+    atlas.image.data.edit()[7] = 128;
     CHECK(render::apply_material_rules(source, reflective, true, atlas).empty());
     for (const auto& m : reflective.materials) {
         CHECK(m.alpha == render::AlphaMode::Opaque);

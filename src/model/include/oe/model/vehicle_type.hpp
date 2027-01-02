@@ -10,6 +10,7 @@ inline constexpr std::int32_t kNone = 0;
 inline constexpr std::int32_t kBkf = 1;                  // VT_THW_FGRR_BKF
 inline constexpr std::int32_t kBridgeLayer = 2;          // VT_THW_FGRB_BLF
 inline constexpr std::int32_t kEkw = 3;                  // VT_THW_FGRI_EKW
+inline constexpr std::int32_t kTowTruck = 4;             // VT_FIREFIGHTERS_ASF
 inline constexpr std::int32_t kDekonP = 5;               // VT_FIREFIGHTERS_DEKONP
 inline constexpr std::int32_t kTurntableLadder = 6;      // VT_FIREFIGHTERS_DLK
 inline constexpr std::int32_t kRw = 7;                   // VT_FIREFIGHTERS_RW

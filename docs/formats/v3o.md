@@ -230,12 +230,14 @@ Used when `[MUSCLE]` is set (`221` base files; always paired with `[MUSCLE_USE_N
   first and then `basedata/`, every texture of `m05` resolves.
 - **Mods:** Bare filenames (`4,229` BFERF, `5,402` KH), `../` relative paths (`643` BFERF, `440` KH, e.g. `../../Wachen/rohr_tex.png`), `mod:`-prefixed paths (`13` BFERF, `13` KH, e.g. `mod:\Models\Vehicles\Feuerwehr\fw_haspel.png`), `Subdir\file` / `Subdir/file`, empty strings (`45` BFERF, `29` KH), and even author machine paths (`S:\...`, `C:\...`, `15` KH). Extensions are predominantly `.png` (`3,662` BFERF, `4,551` KH) and `.dds` (`1,131` BFERF, `1,181` KH), plus `.jpg`, `.bmp`, `.tga`, `.jpeg`.
 
-How the viewer resolves a reference (`apps/oe-viewer/assets.cpp`): a `mod:` path as a
+How the loader and baker resolve a reference (`src/render/src/model_prepare.cpp`): a `mod:` path as a
 virtual path; otherwise relative to the model's folder; then the bare file name in the
 model's folder and in `basedata/`; each first with the given extension, then with
 `.dds`, `.png`, `.tga`, `.jpg`, `.bmp`. This finds all textures of base `m05` and all but
 18 of KH `freeplay` (left: `NoMaterialFound`-style placeholders and `../` paths to
-folders the mod does not ship).
+folders the mod does not ship). For a bare filename only, a last fallback tries
+the same name and extensions one directory above the model, where related models
+sometimes share a texture. It never searches sibling folders.
 
 ## Surface opacity
 
@@ -272,6 +274,10 @@ outside the blended set as solid left black patches there.
 **OpenEmery heuristics.** With alpha reflection off and no replacement material,
 the loader handles these cases as follows.
 
+- For unskinned Blender2v3o mode 0 surfaces without a translucent cover, a decal
+  can have holes even when both triangle centres sample solid pixels. Use the
+  alpha test if the top RGBA8 or BC1/2/3 level has both clear (alpha below 16)
+  and solid (above 239) pixels. Ignore padding and lower mip levels for this test.
 - Mode 0 with a completely blank top texture level uses the alpha test, so invisible
   attachments write neither colour nor depth. Up to 64 × 64, zero alpha throughout
   is enough. Larger textures must also be black throughout to preserve artwork.

@@ -10,12 +10,38 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <future>
 #include <memory>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
 namespace oe::viewer {
+
+class Scene;
+
+// One live view of the selected unit, using the map's GPU assets while the panel is open.
+class VehiclePreview {
+  public:
+    VehiclePreview(AssetLoader& loader, GpuAssets& assets, drivers::Renderer& renderer, bool interactive);
+    ~VehiclePreview();
+    // Empty path closes the view. Zero asks the HUD to draw its normal picture.
+    std::uint32_t draw(const std::string& path, float aspect, double seconds);
+
+  private:
+    void clear();
+    AssetLoader& loader_;
+    GpuAssets& assets_;
+    drivers::Renderer& renderer_;
+    bool interactive_;
+    std::string path_;
+    std::future<std::shared_ptr<const Prototype>> loading_;
+    std::shared_ptr<const Prototype> source_;
+    std::shared_ptr<const Prototype> vehicle_;
+    std::unique_ptr<Scene> scene_;
+    double start_ = 0, last_ = -1;
+    float aspect_ = 0;
+};
 
 // --unit-pictures: draws those of every unit that `folder` does not hold yet. `own`: for a bake, only of
 // prototypes that the last mounted mod brings and under the names a mod ships them with.

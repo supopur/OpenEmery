@@ -186,9 +186,8 @@ int trip_check(const model::Map& map, sim::SimSetup setup, const TripCheckOption
         if (o.siren) s.submit(cmd::SetResponse{car, Response::LightsAndSiren});
         if (o.only >= 0) s.trace_path(car);
         s.submit(cmd::MoveTo{car, to});
-        const double planned = s.stats().planning_ms;
         s.tick();
-        planning.push_back(static_cast<float>(s.stats().planning_ms - planned));
+        planning.push_back(static_cast<float>(s.stats().planning_ms)); // reset at the start of each tick
         m = s.world().mover(car);
         const float top = m ? std::max(100.0f, m->params.max_speed) : 100.0f;
         const float limit = 60 + 4 * trip.ideal / (top * kSpeedShare);

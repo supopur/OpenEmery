@@ -295,12 +295,12 @@ leftover bytes, out-of-range enums and, from clients, numbers that are not finit
 `kProtocolVersion` must change with any change of the encoded form. See
 [`protocol.hpp`](../src/net/include/oe/net/protocol.hpp) for the current version.
 
-Protocol 74 adds `cmd::SetHeldInput` for changes to a player's mouse
-buttons and Shift/Ctrl keys. The server uses the sender's seat and
-discards the state with their view. Orders and hover requests keep a
-snapshot of the input at the time of the request. The server alone can
-issue `cmd::SetFireMaterial` or set the new `GetEquipment::scripted`
-flag. Clients and recordings must match the new protocol.
+Protocol 75 keeps the Winterberg command set and takes protocol 74 of PR #9:
+a client report of held mouse buttons for legacy scripts and `SetFireMaterial`
+with the owning object. Clients report button changes, not every frame.
+The server stores the buttons separately for each player and clears them on disconnect.
+The Ctrl modifier for a priority order is read from the order's own key mask.
+The exception for scripted equipment pickups is local to the server, not a wire flag.
 
 Protocol 71 adds each player's `interface_parts` (what scripts show of the new interface) and
 `cmd::SetInterface`.

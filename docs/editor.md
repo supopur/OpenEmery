@@ -307,6 +307,13 @@ of at most two words.
   often, and which vehicles and people.
 - Snapping to roads, angles, lengths, guide lines and a grid; height with **Q** and **E** for bridges and ramps.
 
+**Drawing over a bridge**: start on the approach at the level you want. At the default height, **Draw** and
+**Trace** follow a visible deck near that level (within 0.5 m) when the ground drops by at least 4.5 m.
+Between two level banks, a confirmed deck gets an editable node on the span. Starting on the lower road
+keeps it below the bridge. A hollow in the terrain alone is not enough. Hold **Ctrl** to draw without
+snapping or automatic height selection, or set the next point's height yourself (**H** for ground).
+Existing nodes keep their heights. For sloping decks or missing surfaces, set the height by hand.
+
 **Advanced mode** (the sliders icon) is for maps whose roads are already painted on the ground's picture. It traces them as
 lanes and rules and has an interface of its own: no presets and no upgrade tool, tables in the **Roads** panel and
 lines over it. A new road there is **Invisible**: it draws no surface and no markings, in the editor or the game, but carries

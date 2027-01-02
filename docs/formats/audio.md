@@ -102,8 +102,16 @@ Facts and quirks (**confirmed**):
   town districts or the sea. OpenEmery mixes one loop per distinct decoded clip.
   Each area marks the map cells whose centres fall within its polygon. Overlapping
   areas using the same clip count each cell once. Names and filenames both address
-  the shared multiplier. See [water audio](../water-fixes.md#map-ambience) for levels
-  and verification. Separately created positional sounds keep their distance curves.
+  the shared multiplier. Inside the outline the viewer holds the area at full
+  coverage regardless of camera angle. Outside it blends back to coverage with horizontal
+  distance from the focus to its polygon, not the centre of the clip's first area.
+  See [water audio](../water-fixes.md#map-ambience) for levels and verification.
+  Separately created positional sounds keep their distance curves.
+- Positional script effects (including dispatch sirens and crowd chants) play
+  at 0.63 times their script volume for headroom. This is a mix choice, not
+  a measured legacy value. It does not lower non-positional weather loops,
+  interface sounds or speech. Only audible voices compete for mix slots;
+  virtual voices keep advancing in time.
 - Every named map sound exists in `Audio/Ambient/` except two in BFERF
   (`refugeecamp02.wav`, `weihnachtsmarkt.wav`: missing from the mod).
 - One Sound entity has an empty file name (base `m09`, `townspeople04`).

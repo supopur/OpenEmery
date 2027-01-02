@@ -567,9 +567,7 @@ std::vector<std::optional<Vec3>> Simulation::free_places(ObjectId who, std::span
                                           (distance_xy(candidate, *entry) <= 1500 && road_entry(*me, candidate)));
         if (afloat) {
             const float z = water_height(x, y).value_or(pos.z);
-            if (!grid_.passable(cls, x, y) || !water_at({x, y, z})) return false;
-            const Obstacle hull{x, y, f.half_length, f.half_width, heading, z + 30, z + 150, who};
-            if (static_obstacles_.blocked(hull)) return false;
+            if (!water_at({x, y, z}) || !vessel_fits(*me, {x, y, z}, heading)) return false;
         } else if (!nav_mesh_.empty()) {
             const float ground = ground_height_near({x, y, pos.z});
             if (!at_spawn &&

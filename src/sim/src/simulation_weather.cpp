@@ -9,6 +9,11 @@ namespace oe::sim {
 
 void Simulation::init_weather(float min_x, float min_y, float max_x, float max_y, const WeatherValues& start) {
     weather_.init(setup_.weather, min_x, min_y, max_x, max_y, start, base_dt_);
+    // Keep an authored starting environment when the director first runs.
+    auto& channels = freeplay_.climate_blend.startup_channels;
+    if (start.rain > 0) channels |= kWeatherRain;
+    if (start.storm > 0) channels |= kWeatherStorm;
+    if (start.snow > 0) channels |= kWeatherSnow;
     sync_wind();
 }
 
@@ -37,9 +42,125 @@ bool Simulation::apply_weather(const CommandMessage& msg) {
         reject("the weather values are not numbers");
         return true;
     }
+    auto& blend = freeplay_.climate_blend;
+    if (freeplay_.weather.name.empty()) blend.startup_channels |= c->channels;
+    if (c->channels & kWeatherSnow) blend.owns_snow = false;
+    if (c->channels & (kWeatherRain | kWeatherStorm)) {
+        // A manual preset may replace the rain while the old named forecast is still active.
+        blend.retry_sounds = false;
+        for (const auto& loop : blend.loops) apply({kSystemPlayer, cmd::StopSound{loop.id}});
+        blend.loops.clear();
+    }
     weather_.set_target(static_cast<std::uint8_t>(c->channels & kWeatherAll), v, c->seconds);
     sync_wind();
     return true;
+}
+
+void Simulation::start_climate(const model::FreeplayWeather& state) {
+    auto& w = freeplay_.weather;
+    auto& blend = freeplay_.climate_blend;
+    // The named state drives event eligibility. Live precipitation blends from the
+    // actual current values, even if a script or the next state interrupts a change.
+    std::uint8_t channels = kWeatherRain | kWeatherStorm;
+    if (state.snow || blend.owns_snow) channels |= kWeatherSnow;
+    if (w.name.empty()) {
+        // OnLoad may already have set individual channels before the first tick.
+        channels &= ~blend.startup_channels;
+    } else {
+        blend.fog_override = false;
+    }
+    blend.owns_snow = (channels & kWeatherSnow) && state.snow.has_value();
+    const auto target = clamp_weather({state.rain, state.snow.value_or(0), state.storm});
+    w.name = state.name;
+    w.rain = target.rain;
+    w.storm = target.storm;
+    w.storm_speed = state.storm_speed;
+    w.flash = state.flash;
+    w.change_seconds = std::isfinite(state.change_seconds) ? std::max(0.f, state.change_seconds) : 0.f;
+    weather_.set_target(channels, target, w.change_seconds);
+
+    blend.fog = std::isfinite(state.fog) ? std::clamp(state.fog, 0.f, 1.f) : 0.f;
+    blend.color = {state.fog_red, state.fog_green, state.fog_blue};
+    blend.remaining = w.change_seconds;
+    if ((channels & (kWeatherRain | kWeatherStorm)) == (kWeatherRain | kWeatherStorm)) {
+        set_climate_sounds(state.sound, state.sound2);
+    }
+    if (blend.remaining < 1e-3f) blend_climate(blend.remaining);
+}
+
+void Simulation::set_climate_sounds(std::string_view first, std::string_view second) {
+    auto& blend = freeplay_.climate_blend;
+    blend.retry_sounds = false;
+    const auto same_clip = [](std::string_view a, std::string_view b) {
+        const auto fold = [](char c) {
+            if (c == '\\') return '/';
+            return c >= 'A' && c <= 'Z' ? static_cast<char>(c + ('a' - 'A')) : c;
+        };
+        return std::ranges::equal(a, b, {}, fold, fold);
+    };
+    if (same_clip(second, first)) second = {};
+    // Keep shared clips playing across changes, including when they swap slots.
+    for (auto& loop : blend.loops) {
+        const auto* sound = find_sound(loop.id);
+        if (!sound) {
+            loop.id = 0;
+        } else if (same_clip(sound->path, first) || same_clip(sound->path, second)) {
+            if (same_clip(sound->path, first)) first = {};
+            else second = {};
+            loop.fading_out = false;
+        } else if (blend.remaining <= 0) {
+            apply({kSystemPlayer, cmd::StopSound{loop.id}});
+            loop.id = 0;
+        } else {
+            loop.fading_out = true;
+        }
+    }
+    std::erase_if(blend.loops, [](const auto& loop) { return !loop.id; });
+    // Let interrupted fades continue from their current levels. If there are more
+    // than two tails, retire the quietest first so rapid changes stay bounded.
+    while (std::ranges::count_if(blend.loops, [](const auto& l) { return l.fading_out; }) > 2) {
+        auto quietest = std::ranges::min_element(blend.loops, {}, [&](const auto& l) {
+            return l.fading_out ? find_sound(l.id)->volume : 2.f;
+        });
+        apply({kSystemPlayer, cmd::StopSound{quietest->id}});
+        blend.loops.erase(quietest);
+    }
+    for (const auto path : {first, second}) {
+        if (path.empty()) continue;
+        if (sounds_.size() >= kMaxScriptSounds) {
+            blend.retry_sounds = true;
+            continue;
+        }
+        const auto id = next_sound_id();
+        apply({kSystemPlayer, cmd::PlaySound{std::string(path), {}, false, true, 0.f, kNoObject}});
+        if (!find_sound(id)) continue;
+        blend.loops.push_back({id, false});
+        if (blend.remaining > 0) apply({kSystemPlayer, cmd::SetSoundVolume{id, 0.f}});
+    }
+}
+
+void Simulation::blend_climate(float dt) {
+    auto& blend = freeplay_.climate_blend;
+    const float fraction = dt >= blend.remaining ? 1.f : dt / blend.remaining;
+    blend.remaining = std::max(0.f, blend.remaining - dt);
+    if (!blend.fog_override) {
+        auto& w = freeplay_.weather;
+        w.fog = std::lerp(w.fog, blend.fog, fraction);
+        w.fog_red = std::lerp(w.fog_red, blend.color.x, fraction);
+        w.fog_green = std::lerp(w.fog_green, blend.color.y, fraction);
+        w.fog_blue = std::lerp(w.fog_blue, blend.color.z, fraction);
+    }
+    std::erase_if(blend.loops, [&](const auto& loop) {
+        const auto* sound = find_sound(loop.id);
+        if (!sound) return true;
+        if (loop.fading_out && blend.remaining == 0) {
+            apply({kSystemPlayer, cmd::StopSound{loop.id}});
+            return true;
+        }
+        const float volume = std::lerp(sound->volume, loop.fading_out ? 0.f : 1.f, fraction);
+        if (volume != sound->volume) apply({kSystemPlayer, cmd::SetSoundVolume{loop.id, volume}});
+        return false;
+    });
 }
 
 void Simulation::update_weather() {

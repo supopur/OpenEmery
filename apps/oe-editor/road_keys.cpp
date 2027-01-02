@@ -162,6 +162,7 @@ void RoadTools::shortcuts() {
                 change("Node height", [&](RoadNetwork& r) { r.node(node_)->lift = 0; });
             } else {
                 settings_.lift = 0;
+                if (start_) start_->manual_height = true;
             }
             break;
         }

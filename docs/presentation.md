@@ -1795,8 +1795,10 @@ Built (D-078): `oe-viewer --sim` draws the original's HUD from the game's (or mo
 
 - **Navigator** (bottom left): service tabs open the **vehicle list** above it (one row
   per vehicle of `Units/`, in folder order, with its picture, price and, in free play, how many
-  are owned; a click opens the unit's **purchase panel** beside it, see "Purchase" below), game
-  speed pause/1×/2×/4× (also P and keypad 1–3) set
+  are owned; a click opens the unit's **purchase panel** beside it, see "Purchase" below).
+  The list and purchase panel shrink together when needed to fit above the navigator,
+  keeping the scroll arrows on screen. Hidden panels cancel held presses and pending trades.
+  Game speed pause/1×/2×/4× (also P and keypad 1–3) set
   the sim's tick rate (for three seconds after a change the game-speed sign,
   `UI/Game/GameSpeedWindow/speed0–2.dds`, shows at layout (160, 150)), money, time of day and
   casualties, the fourth counter (a mission's countdown in red, else free play's score in
@@ -1808,8 +1810,8 @@ Built (D-078): `oe-viewer --sim` draws the original's HUD from the game's (or mo
   open, disable and make its buttons and vehicle rows blink.
 - **Purchase** (`src/ui/src/hud_purchase.cpp`; the original: docs/legacy/ui.md "Vehicle list
   and purchase panel"; the rules: docs/sim.md "Purchase"):
-  - the **purchase panel** (`VehicleInfo.xml`): the vehicle's big picture (the 3D picture is not
-    built), its name, **deployment costs** (its price and its seated crew's), **Deployed n/m**
+  - the **purchase panel** (`VehicleInfo.xml`): a rotating 3D view of the selected vehicle,
+    its name, **deployment costs** (its price and its seated crew's), **Deployed n/m**
     (on the map / owned; without a fleet, how many are in play), **buy (+)** and **sell (−)**
     (free play only; their tooltips name the price: "Buy Cost Price: 30.000,-"), the **seats**
     (who sits in them; empty seats as a dark person icon, **likely**), the **equipment** on board
@@ -1818,6 +1820,11 @@ Built (D-078): `oe-viewer --sim` draws the original's HUD from the game's (or mo
     panel; the status line `textHelp` says so), how many to send (no more than are at the base),
     **Free Spaces** n/35, budget and remaining budget (blinking when short), **send** (they come
     in at the map's entry point, with the crew chosen) and **send to target**.
+    The Classic viewer draws only the selected vehicle, including wheels and attached
+    parts, at up to 30 frames per second. While the model loads on a worker or when
+    the model or off-screen view is unavailable, the panel uses the unit's own portrait
+    or button image. A late result cannot replace a newer selection. The info panel
+    keeps its own picture.
     While targeting, the viewer hides the vehicle browser and replaces the command cursor
     with the mounted `sendto.dds`. Right-click the ground as in the
     [original tutorial](legacy/ui.md#buying-and-dispatching). Escape cancels. The minimap

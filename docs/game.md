@@ -141,6 +141,11 @@ have its own picture or video there ([mod.toml](formats/native-mod.md)). The key
   OpenEmery `mods` folder (not the game's installation), where it is listed on every start. A mod
   of the same name is replaced; the old copy is kept in `mods/.previous`.
 - **Free play** offers Endless and Challenge on installed free play maps.
+  Use **Map** to switch between `freeplay.e4m` and the Deluxe map `dfreeplay.e4m`
+  when both are installed. The active mod's maps come first, with regular Freeplay
+  first if the mod has both. Both menus use the same list. To start Deluxe directly:
+  `oe-viewer --sim "<game>" "<mod>" "mod:Maps/dfreeplay.e4m"` (add `--challenge`
+  before the folders for Challenge; omit the mod folder for the base game).
   The game opens at the map's saved camera when it looks down onto the
   terrain. Otherwise the view starts over the centre. Some mods place
   dispatchers in the opening view. For example, [Helmond](compatibility.md#brandweer-helmond-15)
@@ -227,6 +232,13 @@ loads; its blue lights come on about halfway. A mod can name the vehicles or sho
 ([mod.toml](formats/native-mod.md)). The map is read on a worker, so the
 vehicle keeps turning; uploading to the GPU can still stop it for a moment. With
 `--legacy-ui`, and in `oe-viewer`, the window stays as it was before.
+
+The rotating vehicle keeps mounted child models even with `Instantiate` off,
+as it does in play. Direct model attachments bring their lamps with them;
+script switches still override their initial state. The preview excludes
+detached helpers but keeps long attachments reaching back to the body.
+For a screenshot, `oe-game --page loading --screenshot preview.png <game> <mod>`
+uses the selected mod's loading screen.
 
 ## Session lifetime
 

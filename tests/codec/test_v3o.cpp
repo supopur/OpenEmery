@@ -1,3 +1,4 @@
+#include "oe/codec/legacy/e4p.hpp"
 #include "oe/codec/legacy/units.hpp"
 #include "oe/codec/legacy/v3o.hpp"
 
@@ -219,6 +220,33 @@ TEST_CASE("files that are not models fail") {
     CHECK_FALSE(read_v3o(dds).ok());
     // An empty mesh with only bounds is a valid model (Blender2v3o empty.v3o).
     CHECK(read_v3o(bytes("BOX, 0, 0, 0, 0, 0, 0\nN, 0, 0, 0, 0\nCBOX, 0, 0, 0, 0, 0, 0\n")).ok());
+}
+
+TEST_CASE("open house: navigation loads transformed Walls but not door leaves or the ceiling") {
+    const auto doc = read_e4p(bytes(R"(<Prototype ModelName="floor.v3o">
+        <Walls>
+            <Child Filename="missing.e4p"/>
+            <Child Filename="panel.e4p" Instantiate="1" PosX="10" PosY="20" PosZ="30"
+                   Rotation="0 0 1 1 0 0 0 1 0" ScaleX="4" ScaleY="2"/>
+            <Child Filename="panel.e4p" Instantiate="0" PosX="50"/>
+            <Child Filename="panel.e4p" BurnStatus="2"/>
+        </Walls>
+        <Doors><Child Filename="panel.e4p"><Door Entrance="1"/></Child></Doors>
+        <Ceiling><Child Filename="panel.e4p"/></Ceiling>
+    </Prototype>)"));
+    REQUIRE(doc.ok());
+    const auto parts = open_house_meshes([](const std::string& path) -> std::optional<Bytes> {
+        if (path == "panel.e4p") return bytes(R"(<Prototype ModelName="panel.v3o"/>)");
+        if (path == "floor.v3o" || path == "panel.v3o") return bytes(kQuad);
+        return std::nullopt;
+    }, *doc);
+    REQUIRE(parts.size() == 3);
+    CHECK(parts[0].walkable);
+    CHECK_FALSE(parts[1].walkable);
+    CHECK_FALSE(parts[2].walkable);
+    REQUIRE(parts[1].mesh.vertices.size() == 4);
+    CHECK(parts[1].mesh.vertices[2].position == Vec3{10, 24, 32});
+    CHECK(parts[2].mesh.vertices.front().position.x == 50);
 }
 
 TEST_CASE("jump pad timing uses the mounted clip keys and their playback speed") {

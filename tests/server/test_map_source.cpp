@@ -242,6 +242,137 @@ TEST_CASE("server: a campaign timer changes maps and returns without restarting 
     CHECK(server.simulation().money() == 13);
 }
 
+TEST_CASE("server: free play map choices keep the winning layer and spelling") {
+    auto base = std::make_unique<MapMount>();
+    base->files["maps/freeplay.e4m"] = {};
+    base->files["maps/dfreeplay.e4m"] = {};
+    base->files["maps/dfreeplay_backup.e4m"] = {};
+    base->files["maps/multiplayer.e4m"] = {};
+    vfs::Vfs mounted;
+    mounted.add_mount("base", std::move(base));
+    const std::vector<std::string> both{"maps/freeplay.e4m", "maps/dfreeplay.e4m"};
+    CHECK(server::freeplay_maps(mounted, mounted.list()) == both);
+
+    auto mod = std::make_unique<MapMount>();
+    mod->files["maps/dfreeplay/map.toml"] = {};
+    mounted.add_mount("mod", std::move(mod));
+    const std::vector<std::string> maps{"Maps/DFreePlay.oemap", "maps/dfreeplay.e4m", "maps/freeplay.e4m"};
+    const std::vector<std::string> overridden{maps[0], maps[2]};
+    CHECK(server::freeplay_maps(mounted, maps) == overridden);
+    auto top = std::make_unique<MapMount>();
+    top->files["maps/dfreeplay.e4m"] = {};
+    top->files["maps/dfreeplay.oemap"] = {};
+    mounted.add_mount("top", std::move(top));
+    const std::vector<std::string> mixed{"Maps/dfreeplay.e4m", "Maps/DFreePlay.oemap", "maps/freeplay.e4m"};
+    CHECK(server::freeplay_maps(mounted, mixed) == overridden);
+    CHECK(server::is_deluxe_freeplay("mod:Maps\\DFreePlay.E4M"));
+    CHECK(server::is_deluxe_freeplay("Maps/dfreeplay/map.toml"));
+    CHECK(server::is_deluxe_freeplay("base:Maps/Freeplay_D.oemap"));
+    CHECK_FALSE(server::is_deluxe_freeplay("Maps/dfreeplay_backup.e4m"));
+    CHECK_FALSE(server::is_deluxe_freeplay("Maps/dfreeplay/m01.e4m"));
+}
+
+TEST_CASE("server: free play uses the selected map's parameters, fleet and startup script") {
+    native::NativeMap map;
+    map.map.terrain = {3, 3, 64, {}, std::vector<float>(9, 0)};
+    auto files = native::write_map(map);
+    REQUIRE(files);
+    auto baked = native::bake_map(*files);
+    REQUIRE(baked);
+    auto base = std::make_unique<MapMount>();
+    base->files["maps/dfreeplay.oemap"] = *baked;
+    base->files["maps/freeplay.oemap"] = *baked;
+    put_text(*base, "units/vehicles/fire department/01lf/unit.xml", R"(
+        <unit id="LF"><freeplay><missions value="1"><prototype name="mod:Prototypes/Vehicles/lf.e4p"/>
+        </missions></freeplay></unit>)");
+    put_text(*base, "specs/freeplaybase_d.xml",
+             R"(<freeplaybase><vehicle prototype="Prototypes/Vehicles/lf.e4p" count="2"/></freeplaybase>)");
+    put_text(*base, "specs/fp_params_endless_d.xml", R"(<freeplayparameters>
+        <StartBudget value="200"/><starttime value="08:00"/></freeplayparameters>)");
+    put_text(*base, "specs/fp_params_challenge_d.xml", R"(<freeplayparameters>
+        <StartBudget value="300"/><starttime value="09:00"/></freeplayparameters>)");
+    put_text(*base, "scripts/game/mission/fp_dfreeplay.script",
+             "bool OnLoad() { if (Game::IsFreeplay()) Game::SetGlobalEventFrequencyFactor(2.f);"
+             " return true; }");
+    put_text(*base, "scripts/game/mission/fp_challenge.script",
+             "bool OnLoad() { Game::SetGlobalEventFrequencyFactor(3.f); return true; }");
+    const auto regular = [](MapMount& layer) {
+        put_text(layer, "specs/freeplaybase.xml", R"(<freeplaybase>
+            <vehicle prototype="Prototypes/Vehicles/lf.e4p" count="1"/></freeplaybase>)");
+        put_text(layer, "specs/fp_params_endless.xml", R"(<freeplayparameters>
+            <StartBudget value="100"/><starttime value="07:00"/></freeplayparameters>)");
+        put_text(layer, "scripts/game/mission/fp_freeplay.script",
+                 "bool OnLoad() { Game::SetGlobalEventFrequencyFactor(4.f); return true; }");
+    };
+    regular(*base);
+    vfs::Vfs mounted;
+    mounted.add_mount("base", std::move(base));
+    server::ServerOptions options;
+    options.map = "mod:Maps\\DFreePlay.E4M";
+    int budget = 200, hour = 8, vehicles = 2;
+    float frequency = 2;
+    SUBCASE("Deluxe Endless") {}
+    SUBCASE("explicit start time overrides Deluxe settings") {
+        hour = 17;
+        options.time_of_day = 17 * 3600;
+    }
+    SUBCASE("Deluxe Challenge") {
+        options.challenge = true;
+        budget = 300;
+        hour = 9;
+        frequency = 3;
+    }
+    SUBCASE("regular files also serve a mod's Deluxe map") {
+        auto mod = std::make_unique<MapMount>();
+        mod->files["maps/dfreeplay.oemap"] = *baked;
+        regular(*mod);
+        mounted.add_mount("mod", std::move(mod));
+        budget = 100;
+        hour = 7;
+        vehicles = 1;
+        frequency = 4;
+    }
+    SUBCASE("regular map with both installed") {
+        options.map = "Maps/Freeplay.oemap";
+        budget = 100;
+        hour = 7;
+        vehicles = 1;
+        frequency = 4;
+    }
+    auto game = server::GameServer::create(mounted, options);
+    REQUIRE(game);
+    const auto& sim = (*game)->simulation();
+    CHECK(sim.map_asset() == options.map);
+    CHECK(sim.is_freeplay());
+    CHECK(sim.money() == budget);
+    CHECK(sim.time_of_day() == hour * 3600);
+    CHECK(sim.fleet().owned_total() == vehicles);
+    CHECK(sim.event_frequency_factor() == frequency);
+}
+
+TEST_CASE("server: Deluxe without usable parameters keeps the saved map clock") {
+    native::NativeMap map;
+    map.map.terrain = {3, 3, 64, {}, std::vector<float>(9, 0)};
+    map.map.start_time = 16 * 3600.0;
+    auto files = native::write_map(map);
+    REQUIRE(files);
+    auto baked = native::bake_map(*files);
+    REQUIRE(baked);
+    auto base = std::make_unique<MapMount>();
+    base->files["maps/dfreeplay.oemap"] = *baked;
+    SUBCASE("absent") {}
+    SUBCASE("malformed") {
+        put_text(*base, "specs/fp_params_endless_d.xml", "<broken");
+    }
+    vfs::Vfs mounted;
+    mounted.add_mount("base", std::move(base));
+    server::ServerOptions options;
+    options.map = "Maps/dfreeplay.oemap";
+    auto game = server::GameServer::create(mounted, options);
+    REQUIRE(game);
+    CHECK((*game)->simulation().time_of_day() == 16 * 3600);
+}
+
 TEST_CASE("LAN game: free play selects the multiplayer startup script before any guest arrives") {
     native::NativeMap map;
     map.map.terrain = {3, 3, 64, {}, std::vector<float>(9, 0)};

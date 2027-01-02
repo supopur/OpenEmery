@@ -1770,19 +1770,22 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
             }
         }
     }
+    // Scene::place shows a vehicle's direct model attachments even with Instantiate off.
+    // Give their lamps the same default; explicit script switches still take precedence.
+    const std::string model_name = proto->get_string("ModelName").value_or("");
+    const bool lights_on = child_instantiated || (out.vehicle && depth == 1 && !model_name.empty());
     if (!wheel_mesh && merged_setup && own_setup) {
         if (depth == 0) {
             *merged_setup = std::move(*own_setup);
         } else {
             model::merge_child_light_setup(*merged_setup, *own_setup, parent, scope, attachment,
-                                           child_instantiated, parent_prefix);
+                                           lights_on, parent_prefix);
         }
     }
     if (!wheel_mesh && !source->lamps.empty()) {
-        out.lights.push_back({std::move(source->lamps), parent, depth == 0, attachment, child_instantiated});
+        out.lights.push_back({std::move(source->lamps), parent, depth == 0, attachment, lights_on});
     }
     model::MeshChildNames names(*proto);
-    const std::string model_name = proto->get_string("ModelName").value_or("");
     if (!model_name.empty()) {
         if (auto m = model(model_name, proto->get_int("AlphaReflection").value_or(0) != 0)) {
             // The child setting scales the person's skeleton, even for adult crews in some mods.

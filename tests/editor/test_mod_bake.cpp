@@ -131,6 +131,8 @@ TEST_CASE("mod bake draws the pictures the menus need, and only those") {
     ModFolders::put(f.base, "Maps/freeplay01.e4m", "base map");
     ModFolders::put(f.mod, "Maps/freeplay02.e4m", "mod map");
     ModFolders::put(f.mod, "Maps/freeplay03.e4m", "mod map");
+    ModFolders::put(f.mod, "Maps/DFreeplay.e4m", "Deluxe map");
+    ModFolders::put(f.mod, "Maps/dfreeplay_backup.e4m", "not a menu map");
     ModFolders::put(f.mod, "OpenEmery/Screens/maps.freeplay03.top.jpg", "the mod's own");
     ModFolders::put(f.mod, "mod.toml",
                     "schema = 1\nkind = \"mod\"\n[menu]\nmap = \"Maps/freeplay02.e4m\"\n"
@@ -146,15 +148,17 @@ TEST_CASE("mod bake draws the pictures the menus need, and only those") {
     };
     const auto report = bake::bake_mod(options);
     REQUIRE(report.errors.empty());
-    REQUIRE(drawn.size() == 2);
+    REQUIRE(drawn.size() == 3);
     CHECK(drawn[0] == model::MapPicture{"Maps/freeplay02.e4m", model::MapView::Night});
     CHECK(drawn[1].view == model::MapView::Top);
+    CHECK(drawn[2].view == model::MapView::Top);
     CHECK(std::any_of(report.warnings.begin(), report.warnings.end(),
                       [](const auto& w) { return w.find("UI/gone.png") != std::string::npos; }));
     auto pack = vfs::PackMount::open(options.out);
     REQUIRE(pack.ok());
     CHECK((*pack)->find("openemery/screens/maps.freeplay02.night.jpg"));
     CHECK((*pack)->find("openemery/screens/maps.freeplay02.top.jpg"));
+    CHECK((*pack)->find("openemery/screens/maps.dfreeplay.top.jpg"));
     CHECK_FALSE((*pack)->find("openemery/screens/maps.freeplay01.top.jpg"));
 
     // A picture that cannot be drawn costs the mod nothing; stopping stops the bake.

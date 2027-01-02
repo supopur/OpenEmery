@@ -19,12 +19,17 @@ using detail::Clock;
 using detail::ms_since;
 using detail::kGridBudget;
 using detail::kPersonSpacing;
-using detail::kWalkGiveUp;
 using detail::WalkBox;
 
 namespace {
 
 constexpr float kDoorwayWait = 5;        // seconds somebody waits for room behind a door
+
+// Keep the outdoor tolerance for ramps. Inside, a car on the floor below
+// must not block a responder walking above it.
+float vehicle_height_tolerance(const Mover& m) {
+    return m.house ? 90.f : 300.f;
+}
 
 float person_speed(const Mover& m, float factor) {
     if (m.equipment == model::kEquipShears || m.equipment == model::kEquipChainsaw) {
@@ -79,6 +84,19 @@ bool Simulation::plan_walk(Mover& m, Vec3 from, Vec3 target) {
     const bool swim = !m.house && (dive || (casualty != World::kNoSlot && inside_water(m.id)) ||
                        (world_.find_command(m.slot, "Dive") && (water_at(target) || water_at(from))));
     const MoverClass cls = m.params.mover_class;
+    // Scripted approaches bypass free_stand_spot. Route to the edge of a
+    // parked vehicle before the mesh search, never to a point under it.
+    if (!swim && !vehicle_cells_.empty() && (!m.house || interior_houses_.contains(m.house.value))) {
+        const Vec3 requested = target;
+        for_each_vehicle_near(requested, [&](const Mover& other) {
+            if (!other.ground_vehicle() || other.speed != 0 || target != requested) return;
+            const auto at = world_.position(other.slot);
+            if (std::abs(at.z - (m.house ? from.z : requested.z)) > vehicle_height_tolerance(m) ||
+                WalkBox(at, other).outside(requested) >= detail::kWalkRadius) return;
+            const Vec3 side = distance_sq_xy(at, requested) < 1 ? from : requested;
+            target = approach_point(other.id, side, detail::kWalkCorner);
+        });
+    }
     m.route.clear();
     m.next = 1;
     bool ok = false;
@@ -208,7 +226,7 @@ std::optional<Vec3> Simulation::walk_aim(Mover& m, Vec3 pos) {
     // inside it; the sizes are fixed, so a step along a way does not change which way is shortest.
     constexpr float kBlock = detail::kWalkBlock, kCorner = detail::kWalkCorner, kReached = 8;
     constexpr std::size_t kMost = 6;
-    if (m.house || vehicle_cells_.empty() || m.avoid_time > kWalkGiveUp) {
+    if (vehicle_cells_.empty() || (m.house && !interior_houses_.contains(m.house.value))) {
         m.avoiding = false;
         return std::nullopt;
     }
@@ -228,11 +246,19 @@ std::optional<Vec3> Simulation::walk_aim(Mover& m, Vec3 pos) {
     std::size_t count = 0;
     for_each_vehicle_near(pos, [&](const Mover& o) {
         const Vec3 op = world_.position(o.slot);
-        if (count == kMost || std::abs(op.z - pos.z) > 300 ||
+        if (std::abs(op.z - pos.z) > vehicle_height_tolerance(m) ||
             distance_xy(pos, op) > o.params.length * 0.5f + 350) {
             return;
         }
-        boxes[count++] = WalkBox(op, o);
+        const WalkBox box(op, o);
+        if (count < kMost) {
+            boxes[count++] = box;
+        } else {
+            // In a depot, keep the closest bodies rather than the first six spawned.
+            auto farthest = std::ranges::max_element(
+                boxes, {}, [&](const WalkBox& b) { return b.outside(pos); });
+            if (box.outside(pos) < farthest->outside(pos)) *farthest = box;
+        }
     });
     // A vehicle can cover a bend in the mesh route. Plan round it towards the
     // next uncovered waypoint, but keep the bend until the mesh permits skipping it.
@@ -247,10 +273,10 @@ std::optional<Vec3> Simulation::walk_aim(Mover& m, Vec3 pos) {
     if (rejoin != m.next && walk_clear(m, pos, goal)) {
         m.next = rejoin;
     }
-    // Only the final destination grants access to a vehicle, as in push_out().
+    // Keep steering and the actual collision check in agreement.
     std::size_t kept = 0;
     for (std::size_t k = 0; k < count; ++k) {
-        if (boxes[k].outside(pos) > kBlock && !boxes[k].is_destination(m)) {
+        if (boxes[k].outside(pos) > kBlock && !boxes[k].allows_entry(m)) {
             boxes[kept++] = boxes[k];
         }
     }
@@ -379,22 +405,33 @@ Vec3 Simulation::past_people(const Mover& m, Vec3 pos, Vec3 next) const {
 }
 
 Vec3 Simulation::outside_vehicles(const Mover& m, Vec3 from, Vec3 next) const {
-    if (m.house || m.route.empty() || vehicle_cells_.empty() || m.avoid_time > kWalkGiveUp) {
+    if (m.route.empty() || vehicle_cells_.empty() || (m.house && !interior_houses_.contains(m.house.value))) {
         return next;
     }
+    const Vec3 intended = next;
+    const float vertical_reach = vehicle_height_tolerance(m);
     for_each_vehicle_near(next, [&](const Mover& o) {
         const Vec3 op = world_.position(o.slot);
-        if (std::abs(op.z - next.z) > 300) {
+        if (next == from || std::abs(op.z - next.z) > vertical_reach) {
             return;
         }
         const auto out = WalkBox(op, o).push_out(from, next, m);
         if (out) {
             // If sliding would cross a wall, wait here instead of stepping into the vehicle.
-            const bool clear = walk_clear(m, from, *out) &&
+            const bool clear = *out != from && walk_clear(m, from, *out) &&
                                (m.next >= m.route.size() || walk_clear(m, *out, m.route[m.next].position));
             next = clear ? *out : from;
         }
     });
+    // A later slide can push someone back into a vehicle already checked.
+    if (next != intended && next != from) {
+        for_each_vehicle_near(next, [&](const Mover& o) {
+            const auto at = world_.position(o.slot);
+            if (!o.ground_vehicle() || std::abs(at.z - next.z) > vertical_reach) return;
+            const WalkBox box(at, o);
+            if (box.outside(from) >= 0 && box.blocks(from, next, 0)) next = from;
+        });
+    }
     return next;
 }
 
@@ -462,14 +499,11 @@ bool Simulation::walk(Mover& m, float factor) {
     }
     const Vec3 intended = flight ? pos : past_people(m, began, pos);
     if (!flight) pos = outside_vehicles(m, began, intended);
-    // Count actual time, including NPC ticks between searches and pushback when
-    // no usable corner exists.
-    if (m.avoiding || distance_sq_xy(pos, intended) > 0.0001f) {
-        m.avoid_time += dt;
-        if (m.avoid_time > kWalkGiveUp) m.avoid_time = kWalkGiveUp + 1;
-    } else {
-        m.avoid_time = std::max(0.f, m.avoid_time - 0.5f * dt);
-    }
+    // A collision can undo the final step. Do not consume a waypoint or
+    // complete an interaction from the wrong side of an obstruction.
+    const bool blocked = distance_sq_xy(pos, intended) > 0.0001f;
+    if (blocked) m.next = original_next;
+    m.avoid_time = blocked ? m.avoid_time + dt : 0;
     if (!flight && !freeplay_.trains.empty() && grid_.rail_gate_blocks(p.mover_class, pos) &&
         !grid_.rail_gate_blocks(p.mover_class, began) && waits_at_crossing(m, pos)) {
         m.next = original_next;

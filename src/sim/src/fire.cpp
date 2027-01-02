@@ -1,5 +1,6 @@
 // The fire system: physical combustion, spread, smoke, damage and extinguishing (docs/fire.md).
 #include "fire_internal.hpp"
+#include "oe/sim/persons.hpp"
 #include "oe/sim/weather.hpp"
 #include "oe/sim/world.hpp"
 
@@ -353,6 +354,15 @@ void FireSystem::ignite(const World& world, ObjectId object_id, FireId fire, flo
         if (m.fireproof && !m.script_burns) {
             return false;
         }
+        // Positive-resistance building materials are shared with scenery. Only the
+        // authored child of an actual building gets the extended-burn exception.
+        if (m.fireproof && m.heat_resistance > 0) {
+            const auto* owner = object(owners_[i]);
+            if ((flags_[i] & kOwnFire) || !owner ||
+                (owner->kind != ObjectKind::House && owner->kind != ObjectKind::OpenHouse)) {
+                return false;
+            }
+        }
         wetted_[i] = 0.0f;
         foam_blanket_[i] = 0.0f;
         start_burning(i, events);
@@ -649,14 +659,27 @@ void FireSystem::extinguish_area(Vec3 at, float radius, Agent agent, float amoun
 
 void FireSystem::extinguish_all(std::vector<FireEvent>& events) {
     for (std::uint32_t i = 0; i < ids_.size(); ++i) {
+        put_out(i, events); // may start a live gas cloud timer; cancel it below
+        // Unlike ordinary suppression, clear even the plumes of fires already out.
+        // A vehicle's independent engine smoke belongs to the object, not this point.
+        smoke_[i] = 0.0f;
         residual_heat_[i] = 0.0f;
         gas_cloud_[i] = 0.0f;
         bleve_[i] = 0.0f;
         ignition_dose_[i] = 0.0f;
-        if (flags_[i] & kBurning) {
-            put_out(i, events);
-        }
+        received_[i] = 0.0f;
+        smoke_in_[i] = 0.0f;
     }
+    // Spread spans several ticks, and distant sources contribute for several passes.
+    // Don't publish heat or smoke from before the command on a later tick.
+    heated_.clear();
+    heated_next_.clear();
+    received_next_.clear();
+    smoke_next_.clear();
+    far_touched_.clear();
+    far_received_.clear();
+    far_smoke_.clear();
+    spread_phase_ = 0;
 }
 
 void FireSystem::explode(const World& world, ObjectId id, float force, std::vector<FireEvent>& events) {
@@ -995,15 +1018,16 @@ bool FireSystem::set_value(const World& world, ObjectId object_id, FireId fire, 
     case FireValue::Class:
         for_fires(object_id, fire, [&](std::uint32_t i) {
             done = true;
-            inherits_material_class_[i] = value < -0.5f ? 1 : 0;
             if (value < -0.5f) {
                 declared_class_[i].reset();
+                class_override_[i] = 0;
                 class_[i] = model::category_fire_class(category_[i]);
             } else {
                 const auto c =
                     static_cast<std::size_t>(std::clamp<long>(std::lround(value), 0, kFireClassCount - 1));
                 const auto cls = static_cast<FireClass>(c);
                 declared_class_[i] = cls;
+                class_override_[i] = 1;
                 class_[i] = cls;
                 if (cls == FireClass::Electrical || cls == FireClass::Gas) {
                     live_[i] = 1;
@@ -1167,7 +1191,8 @@ void FireSystem::set_lod(const std::function<LodStep(Vec3)>& step_of, std::uint3
     }
 }
 
-void FireSystem::update(const World& world, float dt, std::vector<FireEvent>& events) {
+void FireSystem::update(const World& world, const PersonSystem& persons, float dt,
+                        std::vector<FireEvent>& events) {
     if (dt <= 0.0f) {
         return;
     }
@@ -1205,6 +1230,25 @@ void FireSystem::update(const World& world, float dt, std::vector<FireEvent>& ev
     const float mpu = std::max(1e-4f, params_.metres_per_unit);
     const float bleve_time_game =
         std::max(1.0f, params_.bleve_time_100l / std::max(0.01f, params_.fire_growth_time_scale));
+
+    // Both material-timed and physical fires spend the same vehicle energy budget.
+    const auto consume_fuel = [&](std::uint32_t i, float amount, float seconds) {
+        const float previous = fuel_[i];
+        fuel_[i] = std::max(0.0f, previous - amount);
+        auto* o = object(owners_[i]);
+        if (!o || o->kind != ObjectKind::Vehicle || o->ignore_energy > 0 || previous <= fuel_[i]) return;
+
+        float total_start = 0.0f;
+        visit_fires(o->id, [&](std::uint32_t fi) { total_start += start_fuel_[fi]; });
+        if (total_start <= 0.0f) return;
+        const float before = o->energy;
+        float lost = o->max_energy * ((previous - fuel_[i]) / total_start);
+        if (lost > 0) lost = gated(o->id, DamageCause::Fire, {}, {}, lost, true, seconds);
+        o->energy = std::max(0.0f, o->energy - lost);
+        o->damaged = true;
+        note_energy(*o, before, DamageCause::Fire, {}, {}, true, events);
+        touch(*o);
+    };
 
     const std::size_t active_n = active_.size();
     for (std::size_t k = 0; k < active_n; ++k) {
@@ -1269,7 +1313,7 @@ void FireSystem::update(const World& world, float dt, std::vector<FireEvent>& ev
             const float growth = declared_class_[i] ? 1.0f : held;
             const float fraction = std::clamp(temp / max_temp_of(i) + growth * fdt / m.charge, 0.0f, 1.0f);
             q_[i] = peak_[i] * fraction;
-            fuel_[i] = std::max(0.0f, fuel_[i] - start_fuel_[i] * fraction * fdt / m.duration);
+            consume_fuel(i, start_fuel_[i] * fraction * fdt / m.duration, fdt);
             smoke_[i] = fraction;
             if (fraction >= 0.9f || suppression > 0) large_[i] = fraction >= 0.9f;
             if ((flags_[i] & kInside) && fraction >= 1 && !flashover_done_[i]) {
@@ -1314,23 +1358,7 @@ void FireSystem::update(const World& world, float dt, std::vector<FireEvent>& ev
 
         if (flags_[i] & kBurning) {
             const float prev_fuel = fuel_[i];
-            const float d_fuel = q_[i] * params_.fire_burnout_time_scale * fdt;
-            fuel_[i] = std::max(0.0f, fuel_[i] - d_fuel);
-
-            if (ObjectFire* o = object(owners_[i]); o && o->kind == ObjectKind::Vehicle && o->ignore_energy <= 0) {
-                float total_start = 0.0f;
-                visit_fires(o->id, [&](std::uint32_t fi) { total_start += start_fuel_[fi]; });
-                if (total_start > 0.0f) {
-                    const float burnt_df = prev_fuel - fuel_[i];
-                    const float before = o->energy;
-                    float lost = o->max_energy * (burnt_df / total_start);
-                    if (lost > 0) lost = gated(o->id, DamageCause::Fire, {}, {}, lost, true, fdt);
-                    o->energy = std::max(0.0f, o->energy - lost);
-                    o->damaged = true;
-                    note_energy(*o, before, DamageCause::Fire, {}, {}, true, events);
-                    touch(*o);
-                }
-            }
+            consume_fuel(i, q_[i] * params_.fire_burnout_time_scale * fdt, fdt);
 
             if (valve_closing_[i]) {
                 const float drop = peak_[i] / std::max(0.5f, params_.gas_valve_close_time) * fdt;
@@ -1501,7 +1529,7 @@ void FireSystem::update(const World& world, float dt, std::vector<FireEvent>& ev
     }
 
     const auto t2 = Clock::now();
-    update_objects(world, dt, events);
+    update_objects(world, persons, dt, events);
     const auto t3 = Clock::now();
 
     stats_.objects_ms = std::chrono::duration<double, std::milli>(t3 - t2).count();
@@ -1515,7 +1543,8 @@ void FireSystem::update(const World& world, float dt, std::vector<FireEvent>& ev
     stats_.burning = nb;
 }
 
-void FireSystem::update_objects(const World& world, float dt, std::vector<FireEvent>& events) {
+void FireSystem::update_objects(const World& world, const PersonSystem& persons, float dt,
+                                std::vector<FireEvent>& events) {
     // Active fireball flux per person & thermal dose / smoke FED on all persons.
     const float mpu = std::max(1e-4f, params_.metres_per_unit);
 
@@ -1537,12 +1566,13 @@ void FireSystem::update_objects(const World& world, float dt, std::vector<FireEv
         if (o.ignore_energy > 0) {
             continue;
         }
-        float flux = 0.0f;
+        const std::uint32_t oi = index_of(o.own);
+        const float ambient = oi != kNone ? received_[oi] : 0.0f;
+        float flux = ambient;
         float k_tox = 0.0f;
         float heatres = 0.0f;
         bool own_burning = false;
-        if (const std::uint32_t oi = index_of(o.own); oi != kNone) {
-            flux = received_[oi];
+        if (oi != kNone) {
             k_tox = smoke_in_[oi];
             heatres = materials_[material_[oi]].heat_resistance;
             own_burning = (flags_[oi] & kBurning) != 0;
@@ -1561,7 +1591,20 @@ void FireSystem::update_objects(const World& world, float dt, std::vector<FireEv
         // SFPE thermal dose: (q - threshold)^(4/3) * dt.
         const float burn_dose = std::max(params_.person_heat_burn_dose, heatres);
         if (flux > params_.person_heat_dose_threshold) {
-            float dose = std::pow(flux - params_.person_heat_dose_threshold, 4.0f / 3.0f) * dt;
+            const auto dose_at = [&](float q) {
+                return std::pow(std::max(0.0f, q - params_.person_heat_dose_threshold), 4.0f / 3.0f) * dt;
+            };
+            float dose = dose_at(flux);
+            // Inferred: the kit and personal protection overlap. Split their ratio on a
+            // log scale so two kits with the same resistance keep their different ratings.
+            // Do not scale what burning clothes or a fireball would cause alone.
+            if (const auto* p = original_ && ambient > 0 ? persons.find(o.id) : nullptr) {
+                const float resistance = p->resistance[static_cast<std::size_t>(InjuryReason::Fire)];
+                if (std::isfinite(resistance) && resistance > burn_dose) {
+                    const float direct = flux > ambient ? dose_at(flux - ambient) : 0.0f;
+                    dose = direct + (dose - direct) * std::sqrt(burn_dose / resistance);
+                }
+            }
             if (damage_gate_) { // the hook sees it as the life it costs
                 const float per_dose = o.max_life / std::max(burn_dose, 0.01f);
                 dose = gated(o.id, DamageCause::Fire, {}, {}, dose * per_dose, true, dt) /

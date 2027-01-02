@@ -221,6 +221,32 @@ TEST_CASE("hud purchase panel: a unit of the list opens it, and its send buttons
     CHECK(quads(list, kPortraitTexture) == 1);
     CHECK(quads(list, kCrewTexture) == 2);
     CHECK(quads(list, kOptionalCrewTexture) == 1);
+    // A rendered vehicle replaces only the portrait and keeps the button's clip and click target.
+    REQUIRE(hud.preview_vehicle());
+    CHECK(hud.preview_vehicle()->id == "RW");
+    const auto icon = hud.element_rect(Part::VehicleInfo, "btnIcon");
+    constexpr std::uint32_t view = 1234;
+    hud.set_vehicle_preview(view);
+    list.clear();
+    hud.draw(list, 0);
+    CHECK(quads(list, view) == 1);
+    CHECK(quads(list, kPortraitTexture) == 0);
+    CHECK(quads(list, kCrewTexture) == 2);
+    for (const auto& batch : list.batches) {
+        if (batch.texture != view) continue;
+        for (auto k = batch.first_index; k < batch.first_index + batch.index_count; ++k) {
+            const auto& v = list.vertices[list.indices[k]];
+            CHECK(v.x >= icon.x0);
+            CHECK(v.x <= icon.x1);
+            CHECK(v.y >= icon.y0);
+            CHECK(v.y <= icon.y1);
+        }
+    }
+    hud.set_vehicle_preview(0);
+    list.clear();
+    hud.draw(list, 0);
+    CHECK(quads(list, kPortraitTexture) == 1);
+    CHECK(quads(list, view) == 0);
     CHECK(hud.info_crew() == std::vector<std::string>{"FF"});
     // The screen-wide pause overlay is hidden: the world keeps the mouse beside the panels.
     frame(hud, data, [] {
@@ -259,6 +285,7 @@ TEST_CASE("hud purchase panel: a unit of the list opens it, and its send buttons
     ev = click(hud, data, hud.element_rect(Part::VehicleInfo, "btnCancel"));
     CHECK(ev.call_unit.empty());
     CHECK(hud.info_unit().empty());
+    CHECK_FALSE(hud.preview_vehicle());
     CHECK(hud.open_info("RW"));
     CHECK_FALSE(hud.open_info("FF")); // not in the list (no free play prototype)
     hud.open_service(model::Service::Police);

@@ -37,6 +37,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
+#include <initializer_list>
 #include <map>
 #include <optional>
 #include <random>
@@ -597,10 +598,26 @@ std::vector<net::Callout> read_callouts(const vfs::Vfs& vfs, const script::Legac
     return out;
 }
 
+// A mod may share its regular files between both maps. Only prefer the Deluxe
+// spelling within a layer: the base game's _d settings must not mask the mod's.
+const char* deluxe_file(const vfs::Vfs& vfs, std::initializer_list<const char*> paths) {
+    for (std::size_t n = vfs.mount_count(); n > 0; --n) {
+        for (const char* path : paths) {
+            if (vfs.mount(n - 1).find(vfs::fold_case(path))) return path;
+        }
+    }
+    return *paths.begin();
+}
+
 // Prefer the mod's multiplayer entry point. Mods with just the regular free play
 // script can still populate stations and check Game::IsMultiplayer in OnLoad.
-void start_free_play(const vfs::Vfs& vfs, Session& session, bool challenge) {
+void start_free_play(const vfs::Vfs& vfs, Session& session, bool challenge, bool deluxe) {
     const char* path = "Scripts/Game/Mission/fp_freeplay.script";
+    if (deluxe) {
+        constexpr auto kDeluxe = "Scripts/Game/Mission/fp_dfreeplay.script";
+        path = challenge ? deluxe_file(vfs, {"Scripts/Game/Mission/fp_challenge.script", kDeluxe, path})
+                         : deluxe_file(vfs, {kDeluxe, path});
+    }
     if (session.simulation->is_multiplayer()) {
         constexpr auto kChallenge = "Scripts/Game/Mission/mp_challenge.script";
         constexpr auto kMultiplayer = "Scripts/Game/Mission/mp_freeplay.script";
@@ -685,9 +702,15 @@ std::optional<model::CampaignMission> campaign_mission(const vfs::Vfs& vfs, cons
 
 // Free play settings of the mod: parameters, event definitions, and starting budget.
 std::optional<model::FreeplayParams> load_freeplay_params(const vfs::Vfs& vfs, std::string_view map_file,
-                                                          bool challenge, std::vector<std::string>& notes) {
+                                                          bool challenge, bool deluxe,
+                                                          std::vector<std::string>& notes) {
     const char* path = "Specs/fp_params_endless.xml";
-    if (challenge) {
+    if (deluxe) {
+        constexpr auto kEndless = "Specs/fp_params_endless_d.xml";
+        path = challenge ? deluxe_file(vfs, {"Specs/fp_params_challenge_d.xml",
+                                             "Specs/fp_params_challenge.xml", kEndless, path})
+                         : deluxe_file(vfs, {kEndless, path});
+    } else if (challenge) {
         path = map_file.starts_with("mp_") ? "Specs/fp_params_challenge_mp.xml" : "Specs/fp_params_challenge.xml";
     } else if (map_file.starts_with("mp_freeplay")) {
         path = "Specs/fp_params_endless_mp.xml";
@@ -726,9 +749,12 @@ std::optional<model::FreeplayParams> load_freeplay_params(const vfs::Vfs& vfs, s
 // parameters: _mp for multiplayer, _d for Deluxe maps). None: the mod has no file.
 std::optional<std::vector<model::FreeplayBaseVehicle>> load_freeplay_base(const vfs::Vfs& vfs,
                                                                           std::string_view map_file,
+                                                                          bool deluxe,
                                                                           std::vector<std::string>& notes) {
     const char* path = "Specs/freeplaybase.xml";
-    if (map_file.starts_with("mp_")) {
+    if (deluxe) {
+        path = deluxe_file(vfs, {"Specs/freeplaybase_d.xml", path});
+    } else if (map_file.starts_with("mp_")) {
         path = "Specs/freeplaybase_mp.xml";
     } else if (map_file.find("_d.") != std::string_view::npos) {
         path = "Specs/freeplaybase_d.xml";
@@ -902,8 +928,10 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
         options.multiplayer && (map_file == "multiplayer.e4m" || map_file == "multiplayer.oemap");
     const std::string_view mode =
         multiplayer_map ? std::string_view{"mp_freeplay"} : std::string_view{map_file};
+    const bool deluxe = is_deluxe_freeplay(options.map);
+    const bool freeplay_map = deluxe || mode.starts_with("freeplay");
     setup.challenge = options.challenge || map_file.find("challenge") != std::string::npos;
-    setup.freeplay = setup.challenge || mode.starts_with("freeplay") || mode.starts_with("mp_freeplay");
+    setup.freeplay = setup.challenge || freeplay_map || mode.starts_with("mp_freeplay");
     setup.vehicle_sizes = codec::legacy::vehicle_sizes(read, *map);
     // Shapes and interiors of every prototype the map places, read on all cores and put in place in
     // map order.
@@ -1073,7 +1101,7 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
         session->unit_roles.emplace(path, Session::UnitRole{unit.mover_class, unit.type, panel});
     }
     session->squad = choose_squad(vfs, setup, session->catalog, crew, compat.squad);
-    setup.freeplay_params = load_freeplay_params(vfs, mode, setup.challenge, session->notes);
+    setup.freeplay_params = load_freeplay_params(vfs, mode, setup.challenge, deluxe, session->notes);
     setup.money = options.money.value_or(mission                  ? mission->dispatch_budget()
                                          : setup.freeplay_params ? setup.freeplay_params->start_budget
                                                                  : 0);
@@ -1178,7 +1206,7 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     // Free play's fleet (docs/sim.md "Purchase"): what the players own at the start, the base's
     // room and the prices, before any script runs.
     if (setup.freeplay && !mission && setup.freeplay_params) {
-        if (const auto base = load_freeplay_base(vfs, mode, session->notes)) {
+        if (const auto base = load_freeplay_base(vfs, mode, deluxe, session->notes)) {
             sim::cmd::SetFleet fleet{sim::make_fleet(session->catalog, *setup.freeplay_params, *base)};
             session->notes.push_back("free play: " + std::to_string(fleet.fleet.owned_total()) + " vehicles owned, " +
                                      std::to_string(fleet.fleet.parking) + " parking spaces");
@@ -1190,6 +1218,10 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     // missions read the time in Start (LA mission 9 sets the day's speed from it) and may set it.
     if (options.time_of_day) {
         sim.execute(sim::cmd::SetTimeOfDay{*options.time_of_day});
+    } else if (deluxe && !setup.freeplay_params) {
+        // The Deluxe viewer defers to the mode clock. If no settings loaded,
+        // use the scene's saved time (noon for a map without a clock).
+        sim.execute(sim::cmd::SetTimeOfDay{static_cast<float>(map->start_time.value_or(12 * 3600.0))});
     }
     if (options.day_cycle) {
         sim.execute(sim::cmd::SetDayCycle{options.day_cycle->night_from, options.day_cycle->night_to});
@@ -1223,8 +1255,8 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     }
     if (session->scripts) {
         session->scripts->set_simulation(&sim);
-        if (mode.starts_with("freeplay") || (options.multiplayer && mode.starts_with("mp_freeplay"))) {
-            start_free_play(vfs, *session, setup.challenge);
+        if (freeplay_map || (options.multiplayer && mode.starts_with("mp_freeplay"))) {
+            start_free_play(vfs, *session, setup.challenge, deluxe);
         }
         if (mission) {
             if (const auto started = session->scripts->start_campaign_mission(mission->script); !started) {

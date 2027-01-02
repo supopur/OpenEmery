@@ -590,7 +590,7 @@ class Simulation {
     }
     const WeatherState& weather() const { return freeplay_.weather; }
     const std::vector<model::LookOverride>& look_overrides() const { return look_overrides_; }
-    // The weather of rain, snow, storm and wind and the ground it wets (not the free play climate above).
+    // Live weather and ground cover, including changes driven by the free play climate above.
     const Weather& current_weather() const { return weather_; }
     std::int32_t next_freeplay_event_id() const { return freeplay_.next_event_id; }
 
@@ -669,7 +669,6 @@ class Simulation {
     ScriptPresentation& script_presentation() { return script_presentation_; }
     void set_script_player(PlayerId player) { script_player_ = player; }
     PlayerId script_player() const { return script_player_; }
-    std::uint8_t held_input() const { return view_of(context_player()).held_input; }
     // Selected by `player`; by anybody with kNoPlayer. kSelected means the latter.
     bool is_selected(ObjectId object, PlayerId player) const;
     // Closed lobbies keep groups for a returning player, including the
@@ -1627,7 +1626,6 @@ class Simulation {
         std::uint32_t jumps = 0;
         model::ScriptCamera camera;            // what scripts asked of this player's camera
         std::uint32_t move_done = 0;           // the last CameraMove whose time has passed
-        std::uint8_t held_input = 0;           // cmd::SetHeldInput, cleared with the view on disconnect
         bool move_report = false;              // the mission is told when the move ends
     };
     PlayerId context_player() const { return script_player_ != kNoPlayer ? script_player_ : kHostPlayer; }
@@ -1813,6 +1811,8 @@ class Simulation {
     PathPlan* begin_plan(const Mover& m, PathPlanner planner, Vec3 from, Vec3 target);
     void end_plan(PathPlan* plan, const Mover& m, bool ok, double milliseconds);
     void sample_explored(PathPlan& plan, const std::vector<std::uint32_t>& expanded, bool cells) const;
+    bool vessel_fits(const Mover& m, Vec3 at, float heading) const;
+    bool vessel_hits_shore(const Mover& m, Vec3 to, float from_heading, float to_heading) const;
     // Give way to another hull and try to navigate around persistent blockers.
     bool vessel_must_wait(Mover& m, Vec3 to, float old_heading);
     void detour_vessel(Mover& m);
@@ -1943,6 +1943,7 @@ class Simulation {
         std::uint32_t path = 0;
         bool vehicles = false;
         float interval = 0, limit = 0;
+        float vehicle_speed = 0; // world units/s; zero keeps the prototype speed
         std::vector<model::MapSpawnChoice> choices;
         float total_weight = 0;
         float timer = 0; // seconds to the next spawn
@@ -1960,6 +1961,7 @@ class Simulation {
     void reset_accident(AccidentScene scene);
     ObjectId start_breakdown(const model::FreeplayEventDef& def);
     ObjectId start_accident(const model::FreeplayEventDef& def);
+    void place_accident_casualties();
     bool accident_finished(const AccidentScene& scene, bool& success);
 
     void set_path_lanes(std::vector<Waypoint>& route) const;
@@ -2320,6 +2322,9 @@ class Simulation {
     void start_thief_escape(ObjectId suspect, GangsterBehaviour behaviour,
                             std::optional<std::uint32_t> path);
     void update_climate(const model::FreeplayParams& params);
+    void start_climate(const model::FreeplayWeather& state);
+    void blend_climate(float dt);
+    void set_climate_sounds(std::string_view first, std::string_view second);
     void update_cleanup(const model::FreeplayParams& params);
     // The <timezones> factor of the time of day for a tag ("vehicletraffic"), else 1.
     float freeplay_time_factor(const char* tag) const;

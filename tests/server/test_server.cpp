@@ -339,6 +339,32 @@ TEST_CASE("server: global and player data, and a player who leaves and rejoins")
     CHECK(next.client->player() == sim::PlayerId{3});
 }
 
+TEST_CASE("server: held mouse buttons change without orders and clear on release or disconnect") {
+    const vfs::Vfs vfs;
+    auto server = flat_server(vfs, sim::ControlPolicy::Shared);
+    Player host(*server, "host", true), guest(*server, "guest", false);
+    step(*server, {&host, &guest});
+    auto& ui = server->simulation().script_presentation();
+    const auto local = host.client->player();
+    const auto remote = guest.client->player();
+    host.client->report_buttons({true, true, false});
+    guest.client->report_buttons({false, false, true});
+    step(*server, {&host, &guest}, 4);
+    CHECK(ui.player(local).mouse_buttons.left);
+    CHECK(ui.player(local).mouse_buttons.right);
+    CHECK_FALSE(ui.player(local).mouse_buttons.middle);
+    CHECK_FALSE(ui.player(remote).mouse_buttons.left);
+    CHECK_FALSE(ui.player(remote).mouse_buttons.right);
+    CHECK(ui.player(remote).mouse_buttons.middle);
+    host.client->report_buttons({});
+    step(*server, {&host, &guest});
+    CHECK(ui.player(local).mouse_buttons == sim::MouseButtons{});
+    CHECK(ui.player(remote).mouse_buttons.middle);
+    guest.client.reset();
+    step(*server, {&host});
+    CHECK(ui.player(remote).mouse_buttons == sim::MouseButtons{});
+}
+
 TEST_CASE("server: overlapping notice numbers and navigator reports are private to each player") {
     const vfs::Vfs vfs;
     auto server = flat_server(vfs, sim::ControlPolicy::Shared);
@@ -650,7 +676,9 @@ TEST_CASE("server: the target highlight names exactly the objects the command's 
         out << "object Poke : CommandScript\n{\n\tPoke() { SetValidTargets(ACTOR_PERSON); }\n"
                "\tbool CheckTarget(GameObject *Caller, Actor *Target, int childID)\n\t{\n"
                "\t\tGameObject obj(Target);\n\t\treturn obj.HasCommand(\"Hurt\");\n\t}\n"
-               "\tvoid PushActions(GameObject *Caller, Actor *Target, int childID) { Caller->AssignCommand(\"Poked\"); }\n};\n";
+               "\tvoid PushActions(GameObject *Caller, Actor *Target, int childID) {\n"
+               "\t\tif (Input::PriorityKeyPressed()) Caller->AssignCommand(\"Priority\");\n"
+               "\t\telse Caller->AssignCommand(\"Poked\");\n\t}\n};\n";
     }
     vfs::Vfs vfs;
     auto mount = vfs::DirectoryMount::open(mod);
@@ -730,6 +758,17 @@ TEST_CASE("server: the target highlight names exactly the objects the command's 
     const auto treated = [&](sim::ObjectId id) { return marked(id, "Treated"); };
     CHECK(treated(medic));
     CHECK(marked(fine, "Poked"));
+    CHECK_FALSE(marked(fine, "Priority"));
+    for (const auto key : {net::kLeftCtrl, net::kRightCtrl}) {
+        host.client->send(net::Order{{fine}, "Poke", patient, false, key});
+        step(server, {&host});
+        CHECK(marked(fine, "Priority"));
+        host.client->game_command(sim::cmd::RemoveCommand{fine, "Priority"});
+        step(server, {&host});
+        host.client->send(net::Order{{fine}, "Poke", patient, false, net::kLeftShift});
+        step(server, {&host});
+        CHECK_FALSE(marked(fine, "Priority"));
+    }
     CHECK_FALSE(treated(fine));
     CHECK_FALSE(marked(medic, "Poked"));
     (void)host.client->take_order_results();

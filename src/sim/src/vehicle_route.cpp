@@ -209,6 +209,34 @@ bool Simulation::plan_vehicle(Mover& m, Vec3 from, Vec3 target) {
         }
     };
     auto done = [&](bool ok) {
+        if (ok && water && distance > 0) {
+            // A shore click describes where the bow should arrive, not where the centre can sit.
+            // Back up along the actual approach, including short final legs of a grid path.
+            ok = false;
+            const float step = std::max(1.f, grid_.cell_size() * 0.5f);
+            float left = 600.f + m.params.length * 0.5f;
+            while (m.route.size() > 1 && left >= 0) {
+                auto& end = m.route.back().position;
+                const Vec3 prev = m.route[m.route.size() - 2].position;
+                const float len = distance_xy(prev, end);
+                const float heading = len > 0 ? heading_to(prev, end) : m.heading;
+                for (float back = 0; back <= left && back < len; back += step) {
+                    Vec3 at = lerp(end, prev, back / len);
+                    at.z = water_height(at.x, at.y).value_or(from.z);
+                    if (!vessel_fits(m, at, heading)) continue;
+                    end = at;
+                    ok = true;
+                    break;
+                }
+                if (ok) break;
+                left -= len;
+                m.route.pop_back();
+            }
+            if (!ok) {
+                note("No room for the hull at the destination.");
+                m.route.clear();
+            }
+        }
         const double ms = ms_since(t0);
         stats_.planning_ms += ms;
         end_plan(plan, m, ok, ms);
@@ -812,8 +840,8 @@ void Simulation::plan_path(Mover& m, const MapPath& path) {
             if (k + 1 < count && ++missed <= 3) {
                 continue;
             }
-            if (escape) {
-                // A failed escape must not cross a wall or report a successful map exit.
+            if (escape || house_mesh) {
+                // Neither a failed escape nor an indoor path may cut through a solid wall.
                 m.route.clear();
                 m.next = 0;
                 return;

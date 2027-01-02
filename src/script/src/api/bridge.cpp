@@ -47,7 +47,6 @@ struct BridgeState {
 
     oe::Vec3 command_pos;
     bool priority_key = false;
-    std::optional<std::uint8_t> order_input;
     sim::ObjectId order_unit;
 
     std::array<std::string, kNameRingSize> names{};
@@ -398,13 +397,6 @@ bool priority_key() {
     return state().priority_key;
 }
 
-bool input_held(std::uint8_t mask) {
-    // A synchronous order can arrive before this tick's queued input changes.
-    if (const auto bits = state().order_input) return (*bits & mask) != 0;
-    const auto* s = simulation();
-    return s && (s->held_input() & mask) != 0;
-}
-
 std::atomic<bool>& left_shift() {
     static std::atomic<bool> held{false};
     return held;
@@ -458,7 +450,6 @@ void set_bridge_simulation(sim::Simulation* sim, bool keep_dialogs) {
         slot.gen = 0;
         slot.items.clear();
     }
-    st.order_input.reset();
     st.list_cursor = 0;
     st.protected_lists.fill(0);
     st.actor_cursor = 0;
@@ -488,10 +479,6 @@ void set_priority_key(bool pressed) {
 
 void set_order_unit(sim::ObjectId unit) {
     legacy_api::bridge::state().order_unit = unit;
-}
-
-void set_order_input(std::optional<std::uint8_t> bits) {
-    legacy_api::bridge::state().order_input = bits;
 }
 
 void set_left_shift(bool pressed) {

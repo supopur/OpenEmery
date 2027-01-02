@@ -188,6 +188,7 @@ GameObject::PushActionAirExtinguish(ActionInsertMode,const Vector&)
 FireObject::IsValid() const
 FireObject::Burn()
 FireObject::SetTemperature(float)
+FireObject::SetMaterial(const char*)
 FireObject::GetMaxMaterialTemperature() const
 FireObject::Stop()
 FireObject::IsBurning()
@@ -290,6 +291,9 @@ PersonList::GetNumPersons() const
 PersonList::GetPerson(int) const
 Game::GetCommandPos()
 Input::PriorityKeyPressed()
+Input::LeftButtonPressed()
+Input::RightButtonPressed()
+Input::MiddleButtonPressed()
 Input::LShiftPressed()
 Input::LeftButtonPressed()
 Input::RightButtonPressed()

@@ -392,7 +392,7 @@ void Simulation::tick() {
     // An opening sequence can run for minutes before the player gets control.
     // Leave placed fires visible and dispatch scripted events, but hold their simulation.
     if (!(mission_.opening_cutscene && mission_.status.cutscene)) {
-        fire_.update(world_, dt_, fire_events_);
+        fire_.update(world_, persons_, dt_, fire_events_);
     }
     resolve_explosions();
     take_fire_events();
@@ -488,6 +488,7 @@ void Simulation::tick() {
     queue_sim_events();
     dispatch_events();
     dispatch_custom_actions();
+    if (!freeplay_.casualty_placements.empty()) place_accident_casualties();
     take(stats_.events_ms);
     stats_.total_ms = ms_since(t0);
 }

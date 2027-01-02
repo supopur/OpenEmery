@@ -334,7 +334,7 @@ struct Mover {
     Vec3 plan_target{};             // where that search goes
     Vec3 avoid{};                   // people: the corner they make for, to get round a vehicle
     bool avoiding = false;
-    float avoid_time = 0;           // people: how long they have been going round; too long: straight on
+    float avoid_time = 0;           // people: consecutive seconds blocked by vehicle contact
     bool collides = true;           // vehicles: others keep clear of it (UnitPrototype::collision; not
                                     // KH's parking marker, which its own vehicle drives onto)
     float light_speed = 0;          // driving lights: the speed of the last tick

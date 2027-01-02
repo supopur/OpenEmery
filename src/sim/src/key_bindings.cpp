@@ -1,6 +1,6 @@
 // Keys scripts bind to actions (`namespace OEInput`): the table's part and its commands. The
-// bindings are part of the World's ScriptUiTable. Clients send bound actions (cmd::KeyPress)
-// and changes to their own held modifiers and pointer buttons (cmd::SetHeldInput).
+// bindings are part of the World's ScriptUiTable, so every view carries them; a client only
+// ever names a bound action (cmd::KeyPress).
 #include "oe/model/text_input.hpp"
 #include "oe/sim/simulation.hpp"
 
@@ -110,12 +110,6 @@ bool ScriptUiTable::press(std::string_view action, PlayerId player, std::uint32_
 }
 
 bool Simulation::apply_key_bindings(const CommandMessage& msg) {
-    if (const auto* held = msg.command.get_if<cmd::SetHeldInput>()) {
-        if (msg.issuer != kNoPlayer && msg.issuer.value <= kMaxPlayerId) {
-            edit_view(msg.issuer).held_input = held->bits;
-        }
-        return true;
-    }
     const auto* bind = msg.command.get_if<cmd::BindKey>();
     const auto* unbind = msg.command.get_if<cmd::UnbindKey>();
     const auto* press = msg.command.get_if<cmd::KeyPress>();

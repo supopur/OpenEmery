@@ -365,8 +365,9 @@ struct SetFireValue {
     FireValue what = FireValue::Temperature;
     float value = 0;
 };
-// Replace one fire point's material without starting or stopping the fire.
+// One fire point. Material indices are local to the running simulation.
 struct SetFireMaterial {
+    ObjectId object;
     FireId fire;
     std::string name;
 };
@@ -692,7 +693,7 @@ struct GetEquipment {
     ObjectId source;
     std::uint32_t equipment = 0;
     ActionInsert insert = ActionInsert::Append;
-    bool scripted = false; // system only: the command script has chosen the item and source
+    bool legacy_script = false; // Local PushActionGetEquipment only; never serialized.
 };
 // The person puts its equipment away (a connected hose comes off first).
 struct RemoveEquipment {
@@ -2016,13 +2017,6 @@ struct SetInterface {
     bool reset = false;       // back to the mods' own; nothing else is looked at
 };
 
-// Per-player held state for script input queries, including during delayed actions.
-struct SetHeldInput {
-    static constexpr std::uint8_t left_shift = 1, right_shift = 2, left_ctrl = 4, right_ctrl = 8;
-    static constexpr std::uint8_t left_button = 16, right_button = 32, middle_button = 64;
-    std::uint8_t bits = 0;
-};
-
 } // namespace cmd
 
 // Unit groups: the digit keys, numbered from 1 (the original has six).
@@ -2093,7 +2087,7 @@ using CommandTypes = detail::TypeList<
     cmd::JoinScene, cmd::CancelScene, cmd::SetUiField, cmd::RemoveUiRows, cmd::SetUiAction,
     cmd::SendUiNote, cmd::UiAction, cmd::HoseOrder, cmd::SwitchParticles,
     cmd::SetInterface, cmd::HitchVehicle, cmd::SetHitchAxle, cmd::SetLiquidActive, cmd::SetChildTransform,
-    cmd::SetFireMaterial, cmd::SetHeldInput>;
+    cmd::SetFireMaterial>;
 
 // A command: one of the alternatives of CommandTypes. Works like a std::variant of them
 // (index(), get_if, holds, get, visit), except that its code lives in commands.cpp.

@@ -800,6 +800,9 @@ TEST_CASE("script presentation follows simulation binding and the calling player
             if (ScriptInterface::IsVehicleOrdered("RW")) flags += 4;
             if (ScriptInterface::IsVehicleOrderedWithTarget("RW")) flags += 8;
             if (x == 11 && y == 22) flags += 16;
+            if (Input::LeftButtonPressed()) flags += 32;
+            if (Input::RightButtonPressed()) flags += 64;
+            if (Input::MiddleButtonPressed()) flags += 128;
             return flags;
         }
     )");
@@ -818,9 +821,15 @@ TEST_CASE("script presentation follows simulation binding and the calling player
     report_vehicle_order("RW", true);
     report_mouse(11, 22);
     check(31, true);
+    local.mouse_buttons = {true, false, true};
+    check(31 + 32 + 128, true);
     first.set_script_player(sim::PlayerId{2});
     check(1, false); // weather belongs to the world
+    first.script_presentation().player(sim::PlayerId{2}).mouse_buttons.right = true;
+    check(1 + 64, false);
     first.set_script_player(sim::kNoPlayer);
+    check(31 + 32 + 128, true);
+    local.mouse_buttons = {};
     host.set_simulation(&second);
     check(0, false);
     host.set_simulation(&first);

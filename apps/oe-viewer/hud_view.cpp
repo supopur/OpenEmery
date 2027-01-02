@@ -384,13 +384,14 @@ void HudView::set_audio(audio::Engine* engine) {
     }
 }
 
-void HudView::load(AssetLoader& loader, drivers::Renderer& renderer, const std::string& map_path,
-                   std::int32_t catalog_mission, Scene& scene) {
+void HudView::load(AssetLoader& loader, GpuAssets& assets, drivers::Renderer& renderer, const std::string& map_path,
+                   std::int32_t catalog_mission, Scene& scene, bool interactive) {
     const auto t0 = std::chrono::steady_clock::now();
     const codec::legacy::FileReader read = [&loader](const std::string& p) { return loader.read(p); };
     radar_info_.clear();
     liveries_.clear();
     resources_ = std::make_unique<HudResources>(loader, renderer);
+    preview_ = std::make_unique<VehiclePreview>(loader, assets, renderer, interactive);
     std::vector<std::string> warnings;
 
     // Texts (US English: the only language of 911: First Responders).
@@ -1817,6 +1818,12 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
     list_.clear();
     if (bar_) { // under the page, which leaves an opening for it
         map_panel_.draw(list_, data, *resources_);
+    } else {
+        const auto* vehicle = hud_->preview_vehicle();
+        const auto box = vehicle ? hud_->element_rect(ui::Hud::Part::VehicleInfo, "btnIcon") : render::UiRect{};
+        const auto texture = box.empty() ? preview_->draw({}, 0, time)
+                                         : preview_->draw(vehicle->prototype, box.width() / box.height(), time);
+        hud_->set_vehicle_preview(texture);
     }
     hud_->draw(list_, time);
     if (supervisor_) {

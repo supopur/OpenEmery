@@ -62,8 +62,8 @@ bool Simulation::apply_fire_orders(const CommandMessage& msg) {
                     checks.reject("no such fire or value");
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetFireMaterial>) {
-                if (checks.system_only() && !fire_.set_material(c.fire, c.name)) {
-                    checks.reject("no such fire");
+                if (checks.system_only() && !fire_.set_material(c.object, c.fire, c.name)) {
+                    checks.reject("no such fire or material");
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetWind>) {
                 if (checks.system_only()) {

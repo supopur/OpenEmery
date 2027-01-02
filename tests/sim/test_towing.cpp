@@ -1,5 +1,6 @@
 // Pulling, crane lifts, loading onto flatbeds and trailers, train waggons, taking prisoners
 // to the base (docs/sim.md "Towing").
+#include "oe/model/vehicle_type.hpp"
 #include "oe/sim/simulation.hpp"
 #include "oe/sim/vec.hpp"
 
@@ -25,7 +26,7 @@ SimSetup tow_setup() {
         s.vehicle_sizes[name] = {300, 120};
     };
     vehicle("crane.e4p", 1);   // VT_THW_FGRR_BKF
-    vehicle("flatbed.e4p", 4); // VT_FIREFIGHTERS_ASF
+    vehicle("flatbed.e4p", model::vehicle_type::kTowTruck);
     vehicle("wreck.e4p", 3);
     vehicle("dozer.e4p", 100); // VT_THW_FGRR_RL
     vehicle("trailer.e4p", 101); // VT_THW_FGRR_TRL
@@ -369,6 +370,65 @@ TEST_CASE("towing: returning at a separate mission exit reports the loaded wreck
     CHECK_FALSE(sim.world().exists(truck));
     CHECK_FALSE(sim.world().exists(wreck));
     CHECK(sim.mission_calls_made(MissionCall::Kind::MissionLeft) == 2);
+}
+
+TEST_CASE("towing: only a completed tow delivers a transportable load outside an incident") {
+    auto setup = tow_setup();
+    setup.freeplay = true;
+    setup.base = Vec3{1000, 1000, 0};
+    Simulation sim(setup);
+    const auto truck = spawn(sim, ObjectKind::Vehicle, "flatbed.e4p", *setup.base, kHostPlayer);
+    const auto wreck = spawn(sim, ObjectKind::Vehicle, "wreck.e4p", {1100, 1000, 0});
+    sim.execute(cmd::SetObjectFlags{wreck, 16u}); // OF_TRANSPORTABLE
+    sim.execute(order(truck, OrderKind::LoadUp, wreck));
+    run(sim, 0.3f);
+    REQUIRE(sim.world().mover(wreck)->loaded_on == truck);
+
+    SUBCASE("return to base") {
+        sim.execute(cmd::ReturnToBase{truck});
+        run(sim, 0.3f);
+        CHECK_FALSE(sim.world().exists(truck));
+        CHECK_FALSE(sim.world().exists(wreck));
+    }
+    SUBCASE("unload before returning") {
+        sim.execute(order(truck, OrderKind::Unload));
+        run(sim, 0.3f);
+        REQUIRE_FALSE(sim.world().mover(wreck)->loaded_on);
+        sim.execute(cmd::ReturnToBase{truck});
+        run(sim, 0.3f);
+        CHECK_FALSE(sim.world().exists(truck));
+        CHECK(sim.world().exists(wreck));
+    }
+    SUBCASE("truck removed without returning") {
+        sim.execute(cmd::Remove{truck});
+        REQUIRE(sim.world().exists(wreck));
+        CHECK_FALSE(sim.world().mover(wreck)->loaded_on);
+    }
+}
+
+TEST_CASE("towing: returning a flatbed does not dispose of equipment or occupants") {
+    auto setup = tow_setup();
+    setup.freeplay = true;
+    Simulation sim(setup);
+    const auto truck = spawn(sim, ObjectKind::Vehicle, "flatbed.e4p", {}, kHostPlayer);
+    ObjectId load;
+    SUBCASE("transportable equipment") {
+        load = spawn(sim, ObjectKind::Object, "container", {500, 0, 0});
+    }
+    SUBCASE("occupied vehicle") {
+        load = spawn(sim, ObjectKind::Vehicle, "wreck.e4p", {500, 0, 0});
+        const auto crew = spawn(sim, ObjectKind::Person, "", {550, 0, 0}, kHostPlayer);
+        sim.execute(cmd::AddPassenger{load, crew});
+        REQUIRE(sim.world().mover(crew)->vehicle == load);
+    }
+    sim.execute(cmd::SetObjectFlags{load, 16u});
+    sim.execute(order(truck, OrderKind::LoadUp, load));
+    run(sim, 0.3f);
+    REQUIRE(sim.world().mover(truck)->carried_objects.size() == 1);
+    sim.execute(cmd::ReturnToBase{truck});
+    run(sim, 0.3f);
+    CHECK_FALSE(sim.world().exists(truck));
+    CHECK(sim.world().exists(load));
 }
 
 TEST_CASE("towing: removing a carrier sets its load down, free again") {

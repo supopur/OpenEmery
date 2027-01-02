@@ -182,6 +182,32 @@ TEST_CASE("nav grid: obstacles stop people, not vehicles, and never the road") {
     }
 }
 
+TEST_CASE("nav grid: thin barriers between centres cover land and lift independently") {
+    auto map = test::flat_map();
+    test::add_street(map, {{-1000, 0, 0}, {1000, 0, 0}}, 80, "road");
+    auto g = NavGrid::build(map);
+    constexpr Vec3 panel{0, 160, 0}; // x=0 lies between columns, y=160 is the road edge
+    constexpr Vec3 a{-256, 224, 0}, b{256, 224, 0};
+    REQUIRE(g.add_obstacle(panel, 2, 80, 0) > 0);
+    CHECK_FALSE(g.line_passable(MoverClass::Civilian, a, b));
+    CHECK(g.line_passable(MoverClass::Car, a, b));
+    CHECK(g.passable(MoverClass::Squad, 0, 96)); // road
+    CHECK(g.passable(MoverClass::Squad, 0, 288)); // beyond the end
+    g.add_obstacle(panel, 2, 80, 0);
+    g.remove_obstacle(panel, 2, 80, 0);
+    CHECK_FALSE(g.line_passable(MoverClass::Squad, a, b));
+    g.remove_obstacle(panel, 2, 80, 0);
+    CHECK(g.line_passable(MoverClass::Squad, a, b));
+
+    // At 45 degrees this cell's centre is more than half a cell from the panel.
+    constexpr Vec3 diagonal{0, 528, 0};
+    REQUIRE(g.add_obstacle(diagonal, 80, 2, kPi / 4) > 0);
+    CHECK_FALSE(g.passable(MoverClass::Squad, 32, 608));
+    g.remove_obstacle(diagonal, 80, 2, kPi / 4);
+    CHECK(g.passable(MoverClass::Squad, 32, 608));
+    CHECK(g.add_obstacle({0, 512, 0}, 4, 4, 0) == 0); // a small post is not a panel
+}
+
 TEST_CASE("road graph: a route starts the way the vehicle faces") {
     auto map = test::flat_map();
     // A ring: south, east, north and west sides. The vehicle stands on the south side near its
@@ -251,6 +277,31 @@ TEST_CASE("vehicle planner: drives round a wall, and turns round for what is beh
     REQUIRE(plan_around(request, result));
     CHECK(result.reached);
     CHECK(result.points.size() > 800 / 75);
+}
+
+TEST_CASE("vehicle planner: leaving a long street for a blocked driveway within the search budget") {
+    ObstacleSet walls;
+    walls.add({600, 280, 90, 50, 0, 0, 130, ObjectId{1}});
+    VehiclePlanRequest request;
+    request.goal = {600, 600, 0};
+    request.goal_radius = 105;
+    request.budget = 2000;
+    request.off_road_goal = true;
+    request.min_ground_cost = 1;
+    const auto body = [](Vec3 p, float heading) { return Obstacle{p.x, p.y, 85, 40, heading, 0, 120, {}}; };
+    request.ground = [&](Vec3 p, float heading, bool& road) {
+        road = std::abs(p.y) <= 150;
+        if (walls.blocked(body(p, heading))) return -1.f;
+        return road ? 1.f : 3.f;
+    };
+    VehiclePlanResult result;
+    REQUIRE(plan_around(request, result));
+    REQUIRE(result.reached);
+    REQUIRE_FALSE(result.points.empty());
+    CHECK(distance_xy(result.points.back(), request.goal) <= request.goal_radius);
+    for (std::size_t i = 0; i < result.points.size(); ++i) {
+        CHECK_FALSE(walls.blocked(body(result.points[i], result.headings[i])));
+    }
 }
 
 TEST_CASE("vehicle planner: rejoins a route line where it meets it, facing along it") {

@@ -147,7 +147,16 @@ bool Simulation::apply_unit_changes(const CommandMessage& msg) {
                         Mover* patient = world_.mover(v->enclosed_person);
                         if (patient && patient->vehicle == c.vehicle) {
                             patient->vehicle = kNoObject;
-                            world_.set_flags(patient->slot, world_.flags(patient->slot) & ~(kHidden | kInVehicle));
+                            auto flags = world_.flags(patient->slot) & ~(kHidden | kInVehicle);
+                            // Direct release can be the patient's first real placement.
+                            if ((flags & kUnplaced) && v->ground_vehicle() &&
+                                !(world_.flags(v->slot) & kUnplaced)) {
+                                world_.set_position(patient->slot, world_.position(v->slot));
+                                flags &= ~kUnplaced;
+                            }
+                            world_.set_flags(patient->slot, flags);
+                            if (setup_.freeplay && v->ground_vehicle())
+                                freeplay_.casualty_placements[patient->id] = true;
                         }
                         v->enclosed_person = kNoObject;
                     }
@@ -158,6 +167,7 @@ bool Simulation::apply_unit_changes(const CommandMessage& msg) {
                     ensure_prototype(c.prototype);
                     const std::uint32_t s = world_.slot(c.object);
                     if (world_.prototype(s) != c.prototype) {
+                        fire_.change_body_material(c.object, c.prototype);
                         dive_placements_.erase(c.object);
                         if (!world_.anim_state(c.object).transforms.empty())
                             world_.edit_anim_state(c.object).transforms.clear();

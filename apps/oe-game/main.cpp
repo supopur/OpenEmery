@@ -9,6 +9,7 @@
 #include "oe/crash/crash.hpp"
 #include "oe/crash/script_errors.hpp"
 #include "oe/crash/send.hpp"
+#include "oe/server/map_source.hpp"
 #include "oe/server/mod_config.hpp"
 #include "oe/vfs/container.hpp"
 #include "oe/vfs/pack.hpp"
@@ -235,7 +236,6 @@ bool Game::mount(std::size_t index) {
     }
     maps.clear();
     assets.clear();
-    freeplay.clear();
     for (auto& name : next.list()) {
         auto key = vfs::fold_case(name);
         // Advertise the same logical name as the session, even for an unpacked native map.
@@ -250,12 +250,11 @@ bool Game::mount(std::size_t index) {
                 }))
                 continue;
             maps.push_back(name);
-            if (key.starts_with("maps/freeplay"))
-                freeplay.push_back(name);
         } else if (kind != model::AssetKind::Model && kind != model::AssetKind::Prototype)
             continue;
         assets.push_back(name);
     }
+    freeplay = server::freeplay_maps(next, maps);
     maps.emplace_back("flat");
     assets.emplace_back("flat");
     prefs.mod = server::load_mod_config(next, viewer::mod_settings_folder(),
@@ -436,7 +435,10 @@ int start(int argc, char** argv) {
         else if (page_arg == "network") game.page = Page::Network;
         else if (page_arg == "host") game.page = Page::Host;
         else if (page_arg == "direct") game.page = Page::Direct;
-        else if (page_arg == "loading") game.show_loading = true;
+        else if (page_arg == "loading") {
+            if (positional.size() > 1) game.mount(game.add_mod(path_of(positional[1])));
+            game.show_loading = true;
+        }
         else if (page_arg == "bug") game.page = Page::Bug;
         else if (page_arg == "pause") game.show_pause = true;
         else if (page_arg == "bug-picture") game.show_bug = true;

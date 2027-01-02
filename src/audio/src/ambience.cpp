@@ -22,13 +22,17 @@ std::string sound_key(std::string_view text, bool file) {
     return out;
 }
 
+float coverage_gain(double coverage) {
+    if (!(coverage > 0)) return 0;
+    const double level = std::min(-700.0, std::round(5000 * (std::log1p(std::expm1(1.0) * coverage) - 1)));
+    return static_cast<float>(std::pow(10.0, level / 2000));
+}
+
 } // namespace
 
 float ambient_gain(std::size_t hits, std::size_t visible, float multiplier) {
-    if (hits <= 10 || hits > visible || !(multiplier > 0)) return 0;
-    const double coverage = static_cast<double>(hits) * multiplier / (static_cast<double>(visible) + 1);
-    const double level = std::min(-700.0, std::round(5000 * (std::log1p(std::expm1(1.0) * coverage) - 1)));
-    return static_cast<float>(std::pow(10.0, level / 2000));
+    if (hits <= 10 || hits > visible) return 0;
+    return coverage_gain(static_cast<double>(hits) * multiplier / (static_cast<double>(visible) + 1));
 }
 
 AmbientMap AmbientMap::load(const model::Map& map, SoundLibrary& library) {
@@ -84,9 +88,12 @@ AmbientMap AmbientMap::build(const model::Map& map, std::vector<AmbientArea> are
         auto it = std::find_if(out.slots.begin(), out.slots.end(),
                                [&](const auto& s) { return s.area.clip == a.clip; });
         if (it == out.slots.end()) {
-            out.slots.push_back({a, {}, {}});
+            out.slots.push_back({a, {}, {}, {}});
             it = out.slots.end() - 1;
         }
+        // Keep the original cells per polygon for distance mixing only on shared clips.
+        if (it->names.size() == 1) it->regions.push_back({it->area.polygon, it->cells});
+        const auto start = std::ssize(it->cells);
         it->names.push_back(sound_key(a.name, false));
         for (std::uint32_t y = 0; y < size.y; ++y) {
             const auto first = out.centres.begin() + std::size_t(y) * size.x;
@@ -107,6 +114,9 @@ AmbientMap AmbientMap::build(const model::Map& map, std::vector<AmbientArea> are
                 for (auto cell = begin; cell != first + size.x && cell->x < crossings[i]; ++cell)
                     it->cells.push_back(static_cast<std::uint32_t>(cell - out.centres.begin()));
             }
+        }
+        if (it->names.size() > 1) {
+            it->regions.push_back({std::move(a.polygon), {it->cells.begin() + start, it->cells.end()}});
         }
     }
     for (auto& s : out.slots) {
@@ -154,11 +164,14 @@ void AmbientField::add_map(AmbientMap map) {
         return item.mapped;
     });
     centres_ = std::move(map.centres);
+    counted_.clear();
     for (auto& slot : map.slots) {
         Item item;
         item.area = std::move(slot.area);
         item.names = std::move(slot.names);
         item.cells = std::move(slot.cells);
+        item.regions = std::move(slot.regions);
+        if (!item.regions.empty()) counted_.resize(centres_.size());
         item.mapped = true;
         add_item(std::move(item));
     }
@@ -219,19 +232,85 @@ void AmbientField::clear(float fade_seconds) {
     }
     items_.clear();
     centres_.clear();
+    counted_.clear();
     inside_ = 0;
 }
 
-void AmbientField::update_map(std::span<const std::uint8_t> visible) {
+float AmbientField::map_gain(Item& item, std::span<const std::uint8_t> visible, std::size_t total, Vec2 focus) {
+    const auto distance = [&](const auto& polygon) {
+        const Vec2 p = nearest_point_in_polygon(polygon, focus);
+        return std::hypot(p.x - focus.x, p.y - focus.y);
+    };
+    const auto fade = [&](float d) {
+        const auto& a = settings_.attenuation;
+        if (d <= a.min_distance) return 1.f;
+        if (d >= a.max_distance) return 0.f;
+        const float t = (d - a.min_distance) / (a.max_distance - a.min_distance);
+        return 1 - t * t * (3 - 2 * t);
+    };
+    // Inside the footprint the listener hears the full area, even if the camera
+    // faces away. Blend back to the visibility mix just outside the nearest edge.
+    const auto local_mix = [&](float exterior) {
+        const float width = std::min(settings_.surround_distance, settings_.attenuation.max_distance);
+        if (item.distance >= width) return exterior;
+        const float t = item.distance / width;
+        return std::lerp(coverage_gain(item.area.volume) * fade(item.distance), exterior, t * t * (3 - 2 * t));
+    };
+    if (item.regions.empty()) {
+        item.distance = distance(item.area.polygon);
+        if (item.distance == 0) return coverage_gain(item.area.volume);
+        const float weight = fade(item.distance);
+        if (weight == 0) return 0;
+        std::size_t hits = 0;
+        for (auto i : item.cells) hits += i < visible.size() && visible[i] != 0;
+        return local_mix(weight * ambient_gain(hits, total, item.area.volume));
+    }
+
+    // Nearest first: a shared cell belongs to the loudest region. Fade only the
+    // increase in coverage gain each region adds, preserving the cap and hit threshold.
+    for (auto& r : item.regions) r.distance = distance(r.polygon);
+    std::sort(item.regions.begin(), item.regions.end(),
+              [](const auto& a, const auto& b) { return a.distance < b.distance; });
+    item.distance = item.regions.front().distance;
+    if (item.distance == 0) return coverage_gain(item.area.volume);
+    std::size_t hits = 0;
+    float previous = 0, gain = 0;
+    for (const auto& r : item.regions) {
+        const float weight = fade(r.distance);
+        if (weight == 0) break;
+        for (auto i : r.cells) {
+            if (i < visible.size() && visible[i] && !counted_[i]) {
+                counted_[i] = 1;
+                ++hits;
+            }
+        }
+        const float level = ambient_gain(hits, total, item.area.volume);
+        gain += weight * (level - previous);
+        previous = level;
+    }
+    for (auto i : item.cells) {
+        if (i < counted_.size()) counted_[i] = 0;
+    }
+    return local_mix(gain);
+}
+
+void AmbientField::update_map(std::span<const std::uint8_t> visible, std::optional<Vec2> focus) {
     if (visible.size() != centres_.size()) return;
     const auto total = static_cast<std::size_t>(std::count_if(visible.begin(), visible.end(),
                                                               [](auto v) { return v != 0; }));
     for (Item& item : items_) {
         if (!item.mapped) continue;
-        std::size_t hits = 0;
-        for (auto i : item.cells) hits += i < visible.size() && visible[i] != 0;
-        const float gain = ambient_gain(hits, total, item.area.volume);
-        item.inside = hits > 0;
+        float gain;
+        if (focus) {
+            gain = map_gain(item, visible, total, *focus);
+            item.inside = item.distance == 0;
+        } else {
+            std::size_t hits = 0;
+            for (auto i : item.cells) hits += i < visible.size() && visible[i] != 0;
+            gain = ambient_gain(hits, total, item.area.volume);
+            item.distance = 0;
+            item.inside = hits > 0;
+        }
         if (gain == 0) {
             if (item.gain > 0) engine_.stop(item.voice, settings_.fade_in_seconds);
             item.voice = {};

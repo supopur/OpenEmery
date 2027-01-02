@@ -1,4 +1,6 @@
 #include "oe/audio/script_sounds.hpp"
+#include "oe/audio/ambience.hpp"
+#include "oe/vfs/path.hpp"
 
 #include <cmath>
 
@@ -19,7 +21,8 @@ void ScriptSoundPlayer::update(std::span<const ScriptSoundState> sounds, bool pa
         if (!(speed <= settings_.max_speed)) {
             velocity = {};
         }
-        const float volume = paused ? 0.0f : s.volume;
+        const bool effect = s.positional && s.bus == Bus::Effects;
+        const float volume = paused ? 0.0f : s.volume * (effect ? settings_.positional_effect_gain : 1.f);
         auto [it, added] = voices_.try_emplace(s.id);
         it->second.seen = update_;
         if (added) {
@@ -27,6 +30,13 @@ void ScriptSoundPlayer::update(std::span<const ScriptSoundState> sounds, bool pa
             p.bus = s.bus;
             p.volume = volume;
             p.priority = settings_.priority;
+            // Weather beds use the same mounted ambient clips as the map. Route once
+            // on voice creation, not on every volume update during a crossfade.
+            if (s.bus == Bus::Effects && s.loop && !s.positional &&
+                vfs::fold_case(vfs::parse(s.path).path).starts_with("audio/ambient/")) {
+                p.bus = Bus::Ambience;
+                p.priority = AmbienceSettings{}.priority;
+            }
             p.loop = s.loop;
             p.positional = s.positional;
             p.position = s.position;

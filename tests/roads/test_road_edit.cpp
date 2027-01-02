@@ -34,6 +34,147 @@ TEST_CASE("roads: a bridge passes over without a junction") {
     CHECK(roads.segments.size() == 2);
 }
 
+TEST_CASE("roads: an overlapping deck node does not hide the underpass when snapping") {
+    RoadNetwork roads;
+    const auto under = test::stroke(roads, {-1500, 0}, {1500, 0});
+    const auto bridge = test::stroke(roads, {0, -1500}, {0, 1500}, test::style(), 6);
+    const auto deck = split(roads, bridge.segments.front(), 0.5f, true, test::flat);
+    REQUIRE(deck != 0);
+    const Vec2 pointer{0, 20}; // on the bridge centreline, just off the underpass centreline
+    const Snap lower = snap(roads, pointer, {}, Vec2{1000, 1000}, {}, {test::flat, 0});
+    CHECK(lower.kind == Snap::Kind::Segment);
+    CHECK(lower.segment == under.segments.front());
+    CHECK(snap(roads, pointer, {}, {}, {}, {test::flat, 6 * kMetre}).node == deck);
+    CHECK(snap(roads, pointer, {}, {}, {}, {test::flat, 0, deck}).node == deck);
+}
+
+TEST_CASE("roads: bridge tracing follows a supported deck only from the upper approach") {
+    // A six-metre cutting, with the road under the bridge a little off centre.
+    const Ground ground = [](float x, float) { return std::abs(x) < 600 ? -200.0f : 100.0f; };
+    const SurfaceHeight deck = [](Vec3 p) -> std::optional<float> {
+        if (std::abs(p.y) > 200) return {};
+        return 100.0f;
+    };
+    const Vec3 bank{-900, 0, 100};
+    const Vec2 middle{0, 0};
+    const float lift = deck_lift(bank, middle, ground, deck);
+    REQUIRE(lift == doctest::Approx(6));
+    CHECK(deck_lift({0, -900, -200}, middle, ground, deck) == 0);
+    CHECK(deck_lift(bank, middle, ground, [](Vec3) { return std::nullopt; }) == 0);
+    CHECK(deck_lift(bank, middle, ground, [](Vec3) { return 200.0f; }) == 0);
+    CHECK(deck_lift(bank, middle, ground, [](Vec3 p) { return std::abs(p.y) < 20 ? 100.0f : -200.0f; }) == 0);
+    CHECK(deck_lift(bank, middle, ground, [](Vec3 p) { return p.x > -100 ? 100.0f : -200.0f; }) == 0);
+
+    RoadNetwork roads;
+    Draw upper;
+    upper.ground = ground;
+    upper.curve = straight(flat(bank), middle);
+    upper.style = test::style();
+    upper.lift_to = lift;
+    const auto under = test::stroke(roads, {-400, -1500}, {-400, 1500});
+    const auto preview = stroke_shape(roads, upper);
+    CHECK(height_at(preview, 500, {-400, 0}, ground) == doctest::Approx(100));
+    CHECK(check(roads, upper).empty()); // no climb, although the lift changes by 6 m in 18 m
+    Draw ramp = upper;
+    ramp.ground = test::flat;
+    CHECK(check(roads, ramp) == "Too steep");
+    const auto made = draw(roads, upper);
+    REQUIRE(made.ok());
+    CHECK(made->junctions == 0);
+    CHECK(roads.node(made->last)->lift == doctest::Approx(6));
+    CHECK(roads.node(under.first)->lift == 0);
+    CHECK(lay_out(roads, ground).loose.empty());
+    // Inserting a point keeps the height of the deck, not half the end node's lift.
+    const auto node = split(roads, made->segments.front(), 0.5f, true, ground);
+    REQUIRE(roads.node(node));
+    CHECK(roads.node(node)->lift == doctest::Approx(6));
+}
+
+TEST_CASE("roads: bridge tracing keeps a bank-to-bank span separate in either drawing order") {
+    RoadNetwork roads;
+    Draw across, below;
+    across.ground = below.ground = [](float x, float) { return std::abs(x) < 600 ? 0.0f : 300.0f; };
+    across.style = below.style = test::style();
+    across.curve = straight({-1000, 0}, {1000, 0});
+    below.curve = straight({-400, -1500}, {-400, 1500});
+    const SurfaceHeight deck = [](Vec3) { return 300.0f; };
+    SUBCASE("deck first") {
+        find_deck(roads, across, deck);
+        const auto first = draw(roads, across);
+        REQUIRE(first.ok());
+        CHECK(first->segments.size() == 2);
+        find_deck(roads, below, deck);
+        CHECK(below.deck_t == 0);
+        const auto next = draw(roads, below);
+        REQUIRE(next.ok());
+        CHECK(next->junctions == 0);
+    }
+    SUBCASE("underpass first") {
+        REQUIRE(draw(roads, below).ok());
+        find_deck(roads, across, deck);
+        const auto next = draw(roads, across);
+        REQUIRE(next.ok());
+        CHECK(next->junctions == 0);
+    }
+    SUBCASE("a depression alone or a single high object is not a bridge") {
+        find_deck(roads, across, [](Vec3) { return 0.0f; });
+        CHECK(across.deck_t == 0);
+        find_deck(roads, across, [](Vec3 p) { return std::abs(p.x) < 100 ? 300.0f : 0.0f; });
+        CHECK(across.deck_t == 0);
+        return;
+    }
+    SUBCASE("a manual height stays set") {
+        across.lift_from = across.lift_to = 1.25f;
+        find_deck(roads, across, deck);
+        CHECK(across.deck_t == 0);
+        const auto made = draw(roads, across);
+        REQUIRE(made.ok());
+        CHECK(roads.node(made->first)->lift == doctest::Approx(1.25));
+        CHECK(roads.node(made->last)->lift == doctest::Approx(1.25));
+        return;
+    }
+    REQUIRE(roads.segments.size() == 3);
+    const auto centre = node_near(roads, {0, 0}, 1);
+    REQUIRE(roads.node(centre));
+    CHECK(roads.node(centre)->lift == doctest::Approx(6));
+    CHECK(segments_at(roads, centre).size() == 2);
+    const Layout layout = lay_out(roads, across.ground);
+    CHECK(layout.loose.empty());
+    int levels = 0;
+    for (const SegmentShape& shape : layout.segments) {
+        const Vec2 at{-400, 0};
+        const auto near = shape.line.nearest(at);
+        if (near.distance < 1) {
+            const bool upper = std::abs(shape.line.direction(near.s).x) > 0.9f;
+            CHECK(height_at(shape, near.s, at, across.ground) == doctest::Approx(upper ? 300 : 0));
+            ++levels;
+        }
+    }
+    CHECK(levels == 2);
+    REQUIRE_FALSE(layout.lanes.empty());
+    for (const LaneRun& lane : layout.lanes) {
+        if (!lane.segment) continue;
+        const auto* shape = layout.shape(lane.segment);
+        REQUIRE(shape);
+        const bool upper = std::abs(shape->line.direction(0).x) > 0.9f;
+        REQUIRE_FALSE(lane.points.empty());
+        for (const Vec3 p : lane.points) CHECK(p.z == doctest::Approx(upper ? 300 : 0));
+    }
+}
+
+TEST_CASE("roads: bridge tracing does not reuse an underpass node for a junction above it") {
+    RoadNetwork roads;
+    const auto under = test::stroke(roads, {0, 0}, {1600, 1600});
+    test::stroke(roads, {0, -1500}, {0, 1500}, test::style(), 6);
+    const auto across = test::stroke(roads, {-1500, 0}, {1500, 0}, test::style(), 6);
+    REQUIRE(across.segments.size() == 2);
+    const auto above = roads.segment(across.segments.front())->b;
+    CHECK(above != under.first);
+    CHECK(roads.node(above)->lift == doctest::Approx(6));
+    CHECK(segments_at(roads, above).size() == 4);
+    CHECK(segments_at(roads, under.first).size() == 1);
+}
+
 TEST_CASE("roads: a refused road leaves the network as it was") {
     RoadNetwork roads = test::cross();
     const RoadNetwork before = roads;

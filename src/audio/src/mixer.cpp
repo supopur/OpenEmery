@@ -350,6 +350,10 @@ void Mixer::run_block(float* out, std::size_t n) noexcept {
         auto better = [this](std::uint32_t a, std::uint32_t b) {
             const Voice& va = voices_[a];
             const Voice& vb = voices_[b];
+            // A muted bus or out-of-range source must not take an audible slot.
+            if ((va.loudness > kSilent) != (vb.loudness > kSilent)) {
+                return va.loudness > kSilent;
+            }
             if (va.params.priority != vb.params.priority) {
                 return va.params.priority > vb.params.priority;
             }

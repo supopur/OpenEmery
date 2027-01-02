@@ -85,11 +85,14 @@ void burn_freeplay(const Mounted& mounted, std::size_t min_houses) {
     REQUIRE(houses.size() >= min_houses);
 
     // Every 10th house set burning, for 15 minutes (real building burnout timescale).
-    std::size_t lit = 0;
+    std::size_t attempted = 0, lit = 0;
     for (std::size_t i = 0; i < houses.size(); i += 10) {
+        CAPTURE(houses[i].value);
+        ++attempted;
         sim.execute(cmd::Ignite{houses[i], {}, 0});
-        CHECK(sim.fire().is_burning(houses[i]));
-        ++lit;
+        const bool burning = sim.fire().is_burning(houses[i]);
+        CHECK(burning);
+        if (burning) ++lit;
     }
     std::size_t caught = 0, full = 0;
     Snapshot snap;
@@ -112,7 +115,7 @@ void burn_freeplay(const Mounted& mounted, std::size_t min_houses) {
             }
         }
     }
-    MESSAGE(lit, " houses set burning; after 15 minutes ", caught, " fires caught, ", full,
+    MESSAGE(lit, " of ", attempted, " houses set burning; after 15 minutes ", caught, " fires caught, ", full,
             " objects fully burned");
     CHECK(caught > lit);
     CHECK(full >= 1);

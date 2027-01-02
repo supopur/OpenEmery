@@ -209,6 +209,26 @@ template <class Visit> bool visit_blocks(const model::Texture& t, Visit visit) {
 
 } // namespace
 
+bool has_cutout_artwork(const model::Texture& t) {
+    if (!has_top_level(t)) return false;
+    bool clear = false, solid = false;
+    const auto more = [&](std::uint8_t alpha) {
+        clear |= alpha < 16;
+        solid |= alpha > 239;
+        return !(clear && solid);
+    };
+    if (t.format == model::PixelFormat::Rgba8) {
+        const auto end = model::texture_level_size(t.format, t.width, t.height);
+        for (std::size_t i = 3; i < end; i += 4) {
+            if (!more(t.data[i])) return true;
+        }
+        return false;
+    }
+    if (t.format != model::PixelFormat::Bc1 && t.format != model::PixelFormat::Bc2 &&
+        t.format != model::PixelFormat::Bc3) return false;
+    return !visit_blocks(t, [&](unsigned, unsigned, const Rgba& p) { return more(p[3]); });
+}
+
 bool invisible_placeholder(const model::Texture& t) {
     if (!has_top_level(t)) {
         return false;

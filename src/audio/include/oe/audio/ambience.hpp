@@ -2,7 +2,8 @@
 // AmbientField: looping sounds that belong to ground areas (a river, a forest, a
 // town square), as the original game's map Sound entities are (docs/formats/audio.md).
 //
-// Map sounds share a loop by clip. Visible polygon coverage sets the gain.
+// Map sounds share a loop by clip. Gain is stable inside the polygon and
+// blends to distance-weighted camera coverage outside it.
 // Separately added spatial areas use the nearest edge and listener distance.
 
 #include "oe/audio/engine.hpp"
@@ -14,6 +15,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -33,10 +35,16 @@ struct AmbientArea {
 // at load time. The viewer supplies visibility, keeping camera code out of audio.
 class SoundLibrary;
 struct AmbientMap {
+    struct Region {
+        std::vector<Vec2> polygon;
+        std::vector<std::uint32_t> cells;
+        float distance = 0;
+    };
     struct Slot {
         AmbientArea area;
         std::vector<std::string> names;
         std::vector<std::uint32_t> cells;
+        std::vector<Region> regions; // only needed when multiple polygons share the clip
     };
     std::vector<Vec3> centres;
     std::vector<Slot> slots;
@@ -48,8 +56,8 @@ float ambient_gain(std::size_t hits, std::size_t visible, float multiplier);
 
 struct AmbienceSettings {
     Attenuation attenuation{300, 6000, 1};
-    // Outside an area, the distance over which the sound narrows from all around
-    // the listener (at the edge) to a point.
+    // Outside an area, distance to blend to visible coverage (map sounds)
+    // or narrow the sound from all around the listener to a point (spatial areas).
     float surround_distance = 1500;
     std::uint8_t priority = 64; // below effects (128): ambience yields first
     float fade_in_seconds = 1;
@@ -68,7 +76,9 @@ public:
     void add(AmbientArea area);
     void add_map(AmbientMap map);
     std::span<const Vec3> map_cells() const { return centres_; }
-    void update_map(std::span<const std::uint8_t> visible);
+    // Focus is the ground point being viewed, not the height of the camera.
+    // Without a focus, use the unattenuated coverage mix.
+    void update_map(std::span<const std::uint8_t> visible, std::optional<Vec2> focus = std::nullopt);
     void clear(float fade_seconds = 0.5f);
 
     // The volume (0 to 1) of the areas with this name, or with this file (`by_file`;
@@ -101,15 +111,18 @@ private:
         float gain = 0;
         std::vector<std::string> names;
         std::vector<std::uint32_t> cells;
+        std::vector<AmbientMap::Region> regions;
         bool mapped = false;
         float distance = 0;
         bool inside = false;
     };
 
     void start(Item& item);
+    float map_gain(Item& item, std::span<const std::uint8_t> visible, std::size_t total, Vec2 focus);
     void add_item(Item item);
     static bool matches(const Item& item, bool by_file, std::string_view key);
     std::vector<Vec3> centres_;
+    std::vector<std::uint8_t> counted_; // scratch for shared clips, reused across camera changes
 
     Engine& engine_;
     AmbienceSettings settings_;

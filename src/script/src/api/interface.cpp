@@ -409,6 +409,19 @@ void ScriptInterface::DisableTutorialMode() {
 }
 
 
+bool Input::LeftButtonPressed() {
+    const auto* ui = script::current_interface();
+    return ui && ui->mouse_buttons.left;
+}
+bool Input::RightButtonPressed() {
+    const auto* ui = script::current_interface();
+    return ui && ui->mouse_buttons.right;
+}
+bool Input::MiddleButtonPressed() {
+    const auto* ui = script::current_interface();
+    return ui && ui->mouse_buttons.middle;
+}
+
 void ScriptInterface::GetMousePos(float& x, float& y) {
     auto& ui = *script::current_interface();
     ui.navigator.mouse_requested = true;
