@@ -108,6 +108,8 @@ struct VehiclePlanRequest {
     std::vector<Vec3> goal_line;
     float goal_heading_tolerance = 0.7f;
     std::vector<Vec3> corridor; // terrain guide only, never driven without checking the pose
+    float min_ground_cost = 0; // lower bound on every passable ground sample
+    bool off_road_goal = false; // no road reaches even the edge of the arrival area
 };
 
 struct VehiclePlanResult {

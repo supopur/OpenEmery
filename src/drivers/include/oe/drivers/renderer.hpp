@@ -361,6 +361,9 @@ class Renderer {
     // ImGui::Image, valid until the next call for that view. Call between debug_ui_begin() and
     // the call that presents or saves the interface.
     static constexpr std::uint32_t kViews = 4;
+    // A view can also be sampled by the game's UiDrawList, without a GPU readback.
+    // These are reserved handles, not owned textures. Never use one in the view drawing itself.
+    static constexpr std::uint32_t view_texture(std::uint32_t view) { return 0xffff0000u + view; }
     virtual Result<std::uint64_t> draw_to_view(std::uint32_t view, const render::FrameParams& frame,
                                                const render::DrawList& list, std::uint32_t width,
                                                std::uint32_t height,

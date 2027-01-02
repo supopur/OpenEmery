@@ -521,8 +521,11 @@ int GameObjectList::GetNumObjects() const {
 
 GameObject* GameObjectList::GetObject(int index) const {
     const auto* items = bridge::read_list(oe_list_id_, oe_list_gen_);
-    if (!items || index < 0 || static_cast<std::size_t>(index) >= items->size()) {
-        return bridge::borrow_game_object(sim::kNoObject);
+    // Unbound scripts can call methods on the neutral handle without a world.
+    if (!items) return bridge::borrow_game_object(sim::kNoObject);
+    if (index < 0 || static_cast<std::size_t>(index) >= items->size()) {
+        // Scripts branch on the pointer itself to decide whether to create a missing object.
+        return nullptr;
     }
     const auto item = (*items)[static_cast<std::size_t>(index)];
     return bridge::borrow_game_object(item.kind == bridge::kObject ? sim::ObjectId{item.id} : sim::kNoObject);

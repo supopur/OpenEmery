@@ -483,7 +483,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
     }
     if (opt.sim && is_map && opt.hud) {
         // Before the simulation: it sets the clock.
-        hud.load(loader, gpu, path, *sequence.catalog_mission, scene);
+        hud.load(loader, assets, gpu, path, *sequence.catalog_mission, scene, opt.screenshot.empty());
         hud.set_debug_overlay(opt.debug_overlay);
         hud.debug_buttons() = opt.debug_buttons;
         hud.set_ui_scale(opt.ui_scale);
@@ -1537,6 +1537,8 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
         const double frame_time = std::chrono::duration<double, std::milli>(now - last).count();
         const float dt = std::min(0.1f, static_cast<float>(frame_time / 1000));
         last = now;
+        // Sample before the HUD consumes the press and before edge scrolling gates pointer_active.
+        sim_view.script_input(in);
         if (!sim_view.running() || !load_reported || scene.camera_pan_locked || opt.edge_scroll == 0)
             in.pointer_active = false;
         bool taking_photo = false;

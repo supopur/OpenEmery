@@ -198,7 +198,9 @@ Result<Drawn> draw(RoadNetwork& roads, const LaneDraw& d) {
     lane.direction = static_cast<std::int8_t>(way);
     style.lanes = {lane};
     // The roads are cut where the lane begins and ends.
-    const auto cut = [&](const LanePlace& p) { return p.node ? p.node : split(roads, p.segment, p.t, true); };
+    const auto cut = [&](const LanePlace& p) {
+        return p.node ? p.node : split(roads, p.segment, p.t, true, d.ground);
+    };
     std::vector<std::uint32_t> nodes(d.points.size());
     if (d.from) {
         nodes.front() = cut(*d.from);
@@ -287,6 +289,7 @@ std::optional<Slip> slip(const RoadNetwork& roads, const Draw& stroke, std::opti
     }
     Slip out;
     out.lane.style = stroke.style;
+    out.lane.ground = stroke.ground;
     out.lane.from = from;
     out.lane.to = to;
     const Vec2 a = from ? from->point : stroke.curve.p0, b = to ? to->point : stroke.curve.p3;
@@ -306,7 +309,7 @@ Result<Drawn> draw(RoadNetwork& roads, const Draw& stroke, const Slip& slip) {
     RoadNetwork before = roads;
     // What the end that hangs on no lane meets.
     const auto meet = [&](const Snap& at) -> std::uint32_t {
-        return at.node ? at.node : at.segment ? split(roads, at.segment, at.t) : 0;
+        return at.node ? at.node : at.segment ? split(roads, at.segment, at.t, false, stroke.ground) : 0;
     };
     const std::uint32_t first = slip.lane.from ? 0 : meet(stroke.from), last = slip.lane.to ? 0 : meet(stroke.to);
     auto made = draw(roads, slip.lane);

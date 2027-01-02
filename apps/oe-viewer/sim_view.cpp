@@ -19,6 +19,7 @@
 #include "oe/render/animation.hpp"
 #include "oe/render/math.hpp"
 #include "oe/render/person_pose.hpp"
+#include "oe/server/map_source.hpp"
 #include "oe/sim/vec.hpp"
 #include "oe/vfs/path.hpp"
 
@@ -200,7 +201,9 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
         options.script_calls = script_calls_;
         options.script_calls_all = script_calls_all_;
         options.challenge = challenge_;
-        options.time_of_day = static_cast<float>(scene.day_seconds);
+        // The HUD's regular Endless clock must not override the Deluxe mode's start time.
+        if (scene.day_forced || !server::is_deluxe_freeplay(map_path))
+            options.time_of_day = static_cast<float>(scene.day_seconds);
         if (scene.time_gradient) {
             options.day_cycle = scene.day_cycle;
         }
@@ -1028,6 +1031,20 @@ void SimView::sync_spawned(const sim::Snapshot& latest, MapStream& stream, Scene
     shown_spawned_ = latest.spawned;
 }
 
+void SimView::script_input(const drivers::InputFrame& input) {
+    if (!link_) return;
+    // HUD buttons can issue an order before the world sees this frame.
+    keys_ = static_cast<std::uint8_t>((input.is_held(drivers::Key::LShift) ? net::kLeftShift : 0) |
+                                      (input.is_held(drivers::Key::RShift) ? net::kRightShift : 0) |
+                                      (input.is_held(drivers::Key::LCtrl) ? net::kLeftCtrl : 0) |
+                                      (input.is_held(drivers::Key::RCtrl) ? net::kRightCtrl : 0));
+    sim::MouseButtons buttons;
+    if (input.pointer_active && !input.debug_ui_mouse && !held()) {
+        buttons = {input.left_button, input.right_button, input.middle_button};
+    }
+    link_->client().report_buttons(buttons);
+}
+
 void SimView::script_keys(drivers::InputFrame& input) {
     if (!link_ || held()) {
         return;
@@ -1132,11 +1149,6 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         }
     }
     const sim::Snapshot& previous = view.previous ? *view.previous : latest;
-    // The keys command scripts read, sent with orders and pointer questions.
-    keys_ = static_cast<std::uint8_t>((in.is_held(drivers::Key::LShift) ? net::kLeftShift : 0) |
-                                      (in.is_held(drivers::Key::RShift) ? net::kRightShift : 0) |
-                                      (in.is_held(drivers::Key::LCtrl) ? net::kLeftCtrl : 0) |
-                                      (in.is_held(drivers::Key::RCtrl) ? net::kRightCtrl : 0));
 
     // What scripts wrote, also on stderr (the HUD shows it too).
     for (const sim::TextMessage& m : latest.messages) {

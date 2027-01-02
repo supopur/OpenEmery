@@ -69,6 +69,9 @@ template <class A> void fields(A& a, StartCallout& m) {
 template <class A> void fields(A& a, RequestDetails& m) {
     a(m.objects);
 }
+template <class A> void fields(A& a, sim::MouseButtons& m) {
+    a(m.left, m.right, m.middle);
+}
 template <class A> void fields(A& a, NavigatorReport& m) {
     a(m.window_open, m.fire_window_open, m.selected_vehicle, m.ambulance_window_open, m.answered_notice, m.accepted,
       m.objectives_open, m.equipment_open, m.targeting, m.crew_count, m.ticker_open, m.mouse_x, m.mouse_y,

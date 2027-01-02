@@ -121,7 +121,7 @@ PathLive Simulation::path_live(bool polygons) {
     } else {
         live.radius = detail::kWalkRadius;
         live.blocked_time = m->avoid_time;
-        live.phasing = m->avoid_time > detail::kWalkGiveUp;
+        live.phasing = false;
         if (!m->house || interior_houses_.contains(m->house.value)) {
             live.forward_refused = !walk_clear(*m, live.position, ahead);
             live.back_refused = !walk_clear(*m, live.position, back);

@@ -38,6 +38,8 @@ struct ScriptSoundSettings {
     float fade_out_seconds = 0.05f;
     // Faster than this is a jump (SetPosition), not a movement: no Doppler for it.
     float max_speed = 5000;
+    // Leave headroom for overlapping nearby effects over a -7 dB map bed.
+    float positional_effect_gain = 0.63f; // about -4 dB
 };
 
 class ScriptSoundPlayer {

@@ -2,6 +2,7 @@
 
 #include "oe/render/mesh_lod.hpp"
 #include "oe/render/mesh_order.hpp"
+#include "oe/render/texture_decode.hpp"
 #include "oe/render/texture_streaming.hpp"
 
 #include <algorithm>
@@ -233,12 +234,20 @@ std::vector<std::string> model_texture_candidates(const std::string& model_path,
     }
     out.push_back(join(dir, file_name(ref)));
     out.push_back("basedata/" + file_name(ref));
-    const std::size_t bases = out.size();
-    for (std::size_t i = 0; i < bases; ++i) {
-        const std::string stem = without_extension(out[i]);
+    const auto alternatives = [&](const std::string& stem) {
         for (const char* ext : {".dds", ".png", ".tga", ".jpg", ".bmp"}) {
             out.push_back(stem + ext);
         }
+    };
+    const std::size_t bases = out.size();
+    for (std::size_t i = 0; i < bases; ++i) alternatives(without_extension(out[i]));
+    // Some vehicle sets share a loose texture one folder up. Never let it displace a local
+    // extension substitute, search other vehicles' folders, or reinterpret an explicit path.
+    const auto shared = parent(dir);
+    if (ref == file_name(ref) && !shared.empty() && shared != dir && shared.back() != ':') {
+        const auto path = join(shared, ref);
+        out.push_back(path);
+        alternatives(without_extension(path));
     }
     return out;
 }
@@ -290,7 +299,13 @@ std::vector<std::uint32_t> apply_material_rules(const model::Mesh& source, Rende
         const model::Texture* texture = textures.pixels(i);
         if (!texture) continue;
         const auto glass = translucent_triangles(mesh, sm, *texture, mask);
-        if (glass.empty()) continue;
+        // A decal can be just two triangles, neither centre on a translucent pixel. Do not
+        // discard a painted facade with an entirely unused, zero-filled alpha channel.
+        if (glass.empty()) {
+            if (extra.get_int("srf7") == 0 && textures.cut_out(i) && has_cutout_artwork(*texture))
+                mesh.materials[i].alpha = AlphaMode::Test;
+            continue;
+        }
         Material cover = mesh.materials[i];
         cover.alpha = AlphaMode::Blend;
         cover.shading = Shading::Glass;

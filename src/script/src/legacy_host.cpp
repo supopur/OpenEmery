@@ -477,6 +477,10 @@ struct LegacyScriptHost::Impl {
     // Scripts, constructors or destructors on the stack. Compiled code is put into use
     // only when there are none.
     std::size_t script_depth = 0;
+    struct MissionContext {
+        const sim::MissionCall* call = nullptr;
+        std::size_t depth = 0;
+    } mission_context;
 
     // Native script compiler state: background compile, disk cache, per-function CINT fallback.
     bool native_enabled = false;
@@ -1854,7 +1858,16 @@ void LegacyScriptHost::bind_simulation(sim::Simulation* sim, bool continuing)
         sim->set_event_handler(
             [](const sim::Simulation::EventCall& call) { detail::run_event_callback(call); });
         sim->set_hook_handler([](const sim::HookCall& call) { return detail::run_hook_callback(call); });
-        sim->set_mission_handler([](const sim::MissionCall& call) { return detail::run_mission_call(call); });
+        sim->set_mission_handler([host = impl_.get()](const sim::MissionCall& call) {
+            // Only the callback itself sees the parameters, not commands it invokes.
+            struct Restore {
+                Impl::MissionContext& context;
+                Impl::MissionContext previous;
+                ~Restore() { context = previous; }
+            } restore{host->mission_context, host->mission_context};
+            host->mission_context = {&call, host->script_depth + 1};
+            return detail::run_mission_call(call);
+        });
         sim->set_ui_handler([](const sim::WidgetInput& input) { detail::run_ui_callback(input); });
         sim->set_callout_handler(
             [](const sim::Simulation::CalloutCall& call) { return detail::run_callout_method(call); });
@@ -2149,6 +2162,12 @@ Result<Value> call_method(ScriptId id, std::string_view object, std::string_view
 ScriptId current_script()
 {
     return g_host != nullptr ? g_host->current : 0;
+}
+
+const sim::MissionCall* current_mission_call()
+{
+    if (g_host == nullptr || g_host->mission_context.depth != g_host->script_depth) return nullptr;
+    return g_host->mission_context.call;
 }
 
 std::string script_mod(ScriptId id)

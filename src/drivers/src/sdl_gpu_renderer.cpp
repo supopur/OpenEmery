@@ -591,6 +591,10 @@ void SdlGpuRenderer::record_ui(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cm
         }
         SDL_GPUTexture* tex =
             b.texture < textures_.size() && textures_[b.texture] ? textures_[b.texture] : textures_[0];
+        const auto view = b.texture - view_texture(0);
+        if (view < kViews && view_targets_[view].ldr) {
+            tex = view_targets_[view].ldr;
+        }
         const SDL_GPUTextureSamplerBinding tsb{tex, b.repeat ? sampler_ : ui_sampler_};
         SDL_BindGPUFragmentSamplers(pass, 0, &tsb, 1);
         SDL_DrawGPUIndexedPrimitives(pass, b.index_count, 1, b.first_index, 0, 0);

@@ -203,6 +203,12 @@ bool has_cutouts(const model::Texture& t) {
 
 bool carries_shine_mask(const model::Texture& x) {
     const std::size_t level = std::min(x.data.size(), model::texture_level_size(x.format, x.width, x.height));
+    // Both BC2 and BC3 store 4x4 blocks. The last row or column can include unused pixels.
+    const auto painted = [&](std::size_t at, std::size_t i) {
+        const std::size_t cols = (std::size_t{x.width} + 3) / 4;
+        return cols && (at / 16 % cols) * 4 + i % 4 < x.width &&
+               (at / 16 / cols) * 4 + i / 4 < x.height;
+    };
     switch (x.format) {
     case model::PixelFormat::Rgba8:
         for (std::size_t at = 3; at < level; at += 4) {
@@ -214,25 +220,29 @@ bool carries_shine_mask(const model::Texture& x) {
     case model::PixelFormat::Bc2: // 8 bytes of 4-bit alpha, then the colours
         for (std::size_t at = 0; at + 16 <= level; at += 16) {
             for (std::size_t i = 0; i < 8; ++i) {
-                if (x.data[at + i] != 0xff) {
-                    return true;
-                }
+                const auto pair = x.data[at + i];
+                if (pair == 0xff) continue;
+                if ((pair & 15) != 15 && painted(at, 2 * i)) return true;
+                if ((pair >> 4) != 15 && painted(at, 2 * i + 1)) return true;
             }
         }
         return false;
     case model::PixelFormat::Bc3: // two alpha ends and 3-bit indices, then the colours
         for (std::size_t at = 0; at + 16 <= level; at += 16) {
-            if (x.data[at] != 255 || x.data[at + 1] != 255) {
-                return true;
-            }
+            // Only selected steps matter. With a <= b, index 7 is always opaque; with two
+            // opaque ends every interpolated step is opaque too, except index 6.
+            const unsigned a = x.data[at], b = x.data[at + 1];
+            unsigned opaque = (a == 255 ? 1U : 0U) | (b == 255 ? 2U : 0U);
+            if (a <= b) opaque |= 1U << 7;
+            if (a == 255 && b == 255) opaque = 0xffU ^ (1U << 6);
             std::uint64_t indices = 0;
             for (std::size_t i = 0; i < 6; ++i) {
                 indices |= std::uint64_t{x.data[at + 2 + i]} << (8 * i);
             }
+            if (indices == 0 && a == 255) continue;
             for (std::size_t i = 0; i < 16; ++i) {
-                if (((indices >> (3 * i)) & 7) == 6) { // with equal ends, 6 is transparent
-                    return true;
-                }
+                if (opaque & (1U << ((indices >> (3 * i)) & 7))) continue;
+                if (painted(at, i)) return true;
             }
         }
         return false;

@@ -922,7 +922,7 @@ class Builder {
                 say(out_.junctions[l.to_junction].node, l.segment, "A lane ends with no way on");
             }
         }
-        out_.loose = loose_places(roads_);
+        out_.loose = loose_places(roads_, ground_);
         for (const Loose& l : out_.loose) {
             say(l.node, l.node ? 0 : l.segment, "Roads not connected");
         }

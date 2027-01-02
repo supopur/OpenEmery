@@ -16,6 +16,7 @@ namespace {
 // How close (world units) a person must be to what it takes equipment from or connects a
 // hose to, beyond the object's own size.
 constexpr float kHandReach = 250;
+constexpr std::uint8_t kScriptedPickup = 1; // GetEquipment action mode
 constexpr float kPadPickupPatience = 5; // seconds out of reach
 constexpr float kPadPickupReach = 70; // measured from the two footprints
 // From a vehicle's connector a hose drops to the ground this far beside the body.
@@ -787,10 +788,11 @@ bool Simulation::apply_equipment(const CommandMessage& msg) {
                     return a;
                 };
                 if constexpr (std::is_same_v<T, cmd::GetEquipment>) {
-                    if (check_person(c.person)) {
+                    if ((!c.legacy_script || system_only()) && check_person(c.person)) {
                         Action a = action(Action::Type::GetEquipment);
                         a.other = c.source;
                         a.path = c.equipment;
+                        a.mode = c.legacy_script ? kScriptedPickup : 0;
                         push_action(c.person, a, c.insert);
                     }
                 } else if constexpr (std::is_same_v<T, cmd::RemoveEquipment>) {
@@ -888,7 +890,7 @@ bool Simulation::start_equipment(Mover& m, Action& a) {
         if (m.vehicle || m.vehicle_like()) {
             return false;
         }
-        if (m.equipment == model::kEquipRoadblock && !a.other) {
+        if (a.type == Action::Type::UseEquipment && m.equipment == model::kEquipRoadblock && !a.other) {
             const Vec3 pos = world_.position(m.slot);
             if (distance_xy(pos, a.target) > kHandReach && !plan_walk(m, pos, a.target)) {
                 return false;
@@ -916,17 +918,30 @@ void Simulation::equipment_step(Mover& m, Action& a) {
     case Action::Type::GetEquipment: {
         const std::uint32_t ss = world_.slot(a.other);
         const std::uint32_t item = a.path;
-        // One item, carried by the source, which is near. Only items that have an OF_HAS_* flag
-        // can be missing from a source: the emergency case (BFERF's and KH's "Notfallrucksack
-        // holen"), pistol and rifle have none, and the mods take them from any vehicle.
-        constexpr std::uint32_t kFlagged = model::kEquipFireExtinguisher | model::kEquipShears |
-                                           model::kEquipChainsaw | model::kEquipFireHose | model::kEquipJumppad |
-                                           model::kEquipRoadblock | model::kEquipFlashGrenade | model::kEquipFireAxe;
-        const bool carried = (item & kFlagged) == 0 || (carried_equipment(a.other) & item) != 0;
-        if (ss == World::kNoSlot || item == 0 || (item & (item - 1)) != 0 || !carried ||
+        if (ss == World::kNoSlot || item == 0 || (item & (item - 1)) != 0 ||
             !in_reach(a.other, world_.position(ss))) {
             finish_action(m, false);
             break;
+        }
+        // Only items with an OF_HAS_* flag can be missing: the emergency case, pistol and
+        // rifle have none, and mods take them from any vehicle.
+        constexpr std::uint32_t kFlagged = model::kEquipFireExtinguisher | model::kEquipShears |
+                                           model::kEquipChainsaw | model::kEquipFireHose | model::kEquipJumppad |
+                                           model::kEquipRoadblock | model::kEquipFlashGrenade | model::kEquipFireAxe;
+        if ((item & kFlagged) != 0 && (carried_equipment(a.other) & item) == 0) {
+            // Legacy scripts use self for dropped gear and track their own vehicle stock.
+            // A disabled locker is different from an item absent from the prototype.
+            const bool script_source = a.mode == kScriptedPickup &&
+                                       (a.other == m.id || world_.kind(ss) == ObjectKind::Vehicle) &&
+                                       (world_.flags(ss) & (kHidden | kUnplaced)) == 0;
+            const auto* u = script_source ? unit(a.other) : nullptr;
+            const bool inactive_child = u && std::ranges::any_of(u->children, [item](const auto& ch) {
+                return !ch.name.empty() && (ch.carries & item) != 0;
+            });
+            if (!script_source || inactive_child) {
+                finish_action(m, false);
+                break;
+            }
         }
         const std::int32_t stock = setup_.hoses.vehicle_stock;
         const std::uint64_t key = (std::uint64_t{a.other.value} << 32) | item;

@@ -328,8 +328,10 @@ public:
                 last_aspect_ = aspect;
                 volume_changed_ = true;
             }
-            if (volume_changed_) {
-                field_.update_map(visible_);
+            if (volume_changed_ || from_camera != last_from_camera_) {
+                const Vec3 focus = from_camera ? eye : t;
+                field_.update_map(visible_, Vec2{focus.x, focus.y});
+                last_from_camera_ = from_camera;
                 volume_changed_ = false;
             }
         }
@@ -444,6 +446,7 @@ private:
     audio::AmbientMap pending_;
     std::vector<std::uint8_t> visible_;
     std::optional<render::Camera> last_view_;
+    bool last_from_camera_ = false;
     float last_aspect_ = 0;
     bool volume_changed_ = false;
     bool ready_ = false;

@@ -122,6 +122,9 @@ template <class A> void fields(A& a, cmd::ExplodeAt& c) {
 template <class A> void fields(A& a, cmd::SetFireValue& c) {
     a(c.object, c.fire, c.what, c.value);
 }
+template <class A> void fields(A& a, cmd::SetFireMaterial& c) {
+    a(c.object, c.fire, c.name);
+}
 template <class A> void fields(A& a, cmd::SetWind& c) {
     a(c.direction, c.speed);
 }
@@ -1444,6 +1447,9 @@ std::string describe(const Command& command) {
         std::string operator()(const cmd::SetFireValue& c) const {
             return "SetFireValue " + id_text(c.object) + fire_text(c.fire) + " " +
                    std::to_string(static_cast<int>(c.what)) + " = " + std::to_string(c.value);
+        }
+        std::string operator()(const cmd::SetFireMaterial& c) const {
+            return "SetFireMaterial " + id_text(c.object) + fire_text(c.fire) + " = " + c.name;
         }
         std::string operator()(const cmd::SetWind& c) const {
             return "SetWind " + vec_text(c.direction) + " " + std::to_string(c.speed) + " m/s";

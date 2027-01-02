@@ -40,6 +40,15 @@ struct Box {
 
 float ease(float t) { return t * t * (3 - 2 * t); }
 
+SegmentShape profile(const Curve& curve, const RoadNode& a, const RoadNode& b, const Ground& ground) {
+    SegmentShape shape;
+    shape.line = Line::of(curve);
+    shape.lifted = a.lift > 0 || b.lift > 0;
+    shape.z_a = ground(a.position.x, a.position.y) + a.lift * kMetre;
+    shape.z_b = ground(b.position.x, b.position.y) + b.lift * kMetre;
+    return shape;
+}
+
 bool same_curve(const RoadNetwork& roads, const RoadSegment& s, const Curve& c) {
     const Curve mine = curve_of(roads, s);
     return distance(mine.at(0.5f), c.at(0.5f)) < 2 * kMetre;
@@ -60,10 +69,22 @@ RoadStyle RoadStyle::of(const RoadSegment& s) { return {s.lanes, s.surface, s.sp
 
 // --- Finding -----------------------------------------------------------------------------------
 
-std::uint32_t node_near(const RoadNetwork& roads, Vec2 p, float reach) {
+bool SnapLevel::accepts(const RoadNode& node) const {
+    if (!ground || node.id == picked_node) return true;
+    const float there = ground(node.position.x, node.position.y) + node.lift * kMetre;
+    return std::abs(there - z) < kClearance * kMetre;
+}
+
+bool SnapLevel::accepts(const RoadNetwork& roads, const RoadSegment& segment, float t, Vec2 at) const {
+    if (!ground) return true;
+    const float there = ground(at.x, at.y) + lift_at(roads, segment, t, ground) * kMetre;
+    return std::abs(there - z) < kClearance * kMetre;
+}
+
+std::uint32_t node_near(const RoadNetwork& roads, Vec2 p, float reach, const SnapLevel& level) {
     std::uint32_t best = 0;
     for (const RoadNode& n : roads.nodes) {
-        if (const float d = distance(p, n.position); d <= reach) {
+        if (const float d = distance(p, n.position); d <= reach && level.accepts(n)) {
             reach = d;
             best = n.id;
         }
@@ -94,7 +115,7 @@ float parameter_near(const Curve& c, Vec2 p) {
     return best;
 }
 
-std::optional<Place> segment_near(const RoadNetwork& roads, Vec2 p, float reach) {
+std::optional<Place> segment_near(const RoadNetwork& roads, Vec2 p, float reach, const SnapLevel& level) {
     std::optional<Place> best;
     for (const RoadSegment& s : roads.segments) {
         const Curve c = curve_of(roads, s);
@@ -103,7 +124,7 @@ std::optional<Place> segment_near(const RoadNetwork& roads, Vec2 p, float reach)
         }
         const float t = parameter_near(c, p);
         const Vec2 at = c.at(t);
-        if (const float d = distance(at, p); d <= reach) {
+        if (const float d = distance(at, p); d <= reach && level.accepts(roads, s, t, at)) {
             reach = d;
             best = Place{0, s.id, t, at, d};
         }
@@ -121,16 +142,23 @@ std::vector<std::uint32_t> segments_at(const RoadNetwork& roads, std::uint32_t n
     return out;
 }
 
-float lift_at(const RoadNetwork& roads, const RoadSegment& s, float t) {
+float lift_at(const RoadNetwork& roads, const RoadSegment& s, float t, const Ground& ground) {
     const RoadNode *a = roads.node(s.a), *b = roads.node(s.b);
-    return a && b ? std::lerp(a->lift, b->lift, ease(std::clamp(t, 0.0f, 1.0f))) : 0;
+    if (!a || !b || (a->lift == 0 && b->lift == 0)) return 0;
+    t = std::clamp(t, 0.0f, 1.0f);
+    if (!ground) return std::lerp(a->lift, b->lift, ease(t));
+    const Curve curve = curve_of(roads, s);
+    const SegmentShape shape = profile(curve, *a, *b, ground);
+    const Vec2 p = curve.at(t);
+    return (height_at(shape, shape.line.nearest(p).s, p, ground) - ground(p.x, p.y)) / kMetre;
 }
 
 namespace {
 
 // The road whose surface is under a point; near its end, the end. A road that `from` lies on does not count:
 // what leaves it at a low angle would never get away.
-std::optional<Place> segment_over(const RoadNetwork& roads, Vec2 p, std::optional<Vec2> from, float& across) {
+std::optional<Place> segment_over(const RoadNetwork& roads, Vec2 p, std::optional<Vec2> from, float& across,
+                                  const SnapLevel& level) {
     std::optional<Place> best;
     for (const RoadSegment& s : roads.segments) {
         const Section section = Section::of(s.lanes);
@@ -146,15 +174,17 @@ std::optional<Place> segment_over(const RoadNetwork& roads, Vec2 p, std::optiona
         if (far - std::abs(side) > 1 || side < section.left() || side > section.right() || (best && far >= best->distance)) {
             continue;
         }
-        across = half;
-        best = Place{0, s.id, t, at, far};
+        Place candidate{0, s.id, t, at, far};
         for (const std::uint32_t end : {s.a, s.b}) {
             const RoadNode* n = roads.node(end);
-            if (n && distance(n->position, at) < half) {
-                best->node = end;
-                best->point = n->position;
+            if (n && distance(n->position, at) < half && level.accepts(*n)) {
+                candidate.node = end;
+                candidate.point = n->position;
             }
         }
+        if (!candidate.node && !level.accepts(roads, s, t, at)) continue;
+        across = half;
+        best = candidate;
     }
     return best;
 }
@@ -162,20 +192,20 @@ std::optional<Place> segment_over(const RoadNetwork& roads, Vec2 p, std::optiona
 } // namespace
 
 Snap snap(const RoadNetwork& roads, Vec2 p, const SnapOptions& o, std::optional<Vec2> from,
-          std::optional<Vec2> along) {
+          std::optional<Vec2> along, const SnapLevel& level) {
     Snap out;
     out.point = p;
     if (o.roads || o.nodes) {
-        if (const std::uint32_t n = node_near(roads, p, o.reach)) {
+        if (const std::uint32_t n = node_near(roads, p, o.reach, level)) {
             out.kind = Snap::Kind::Node;
             out.node = n;
             out.point = roads.node(n)->position;
             return out;
         }
-        auto s = o.roads ? segment_near(roads, p, o.reach) : std::nullopt;
+        auto s = o.roads ? segment_near(roads, p, o.reach, level) : std::nullopt;
         float across = o.reach;
         if (!s) {
-            s = segment_over(roads, p, from, across);
+            s = segment_over(roads, p, from, across, level);
         }
         if (s && s->node) { // close to where that road ends
             out.kind = Snap::Kind::Node;
@@ -189,11 +219,14 @@ Snap snap(const RoadNetwork& roads, Vec2 p, const SnapOptions& o, std::optional<
             out.t = s->t;
             out.point = s->point;
             if (from) { // straight across, if that is near
-                const Curve c = curve_of(roads, *roads.segment(s->segment));
+                const RoadSegment& segment = *roads.segment(s->segment);
+                const Curve c = curve_of(roads, segment);
                 const float t = parameter_near(c, *from);
-                if (t > 0.01f && t < 0.99f && distance(c.at(t), p) <= across) {
+                const Vec2 at = c.at(t);
+                if (t > 0.01f && t < 0.99f && distance(at, p) <= across &&
+                    level.accepts(roads, segment, t, at)) {
                     out.t = t;
-                    out.point = c.at(t);
+                    out.point = at;
                 }
             }
             return out;
@@ -373,7 +406,7 @@ std::uint32_t add_segment(RoadNetwork& roads, std::uint32_t a, std::uint32_t b, 
     return roads.segments.back().id;
 }
 
-std::uint32_t split(RoadNetwork& roads, std::uint32_t id, float t, bool through) {
+std::uint32_t split(RoadNetwork& roads, std::uint32_t id, float t, bool through, const Ground& ground) {
     const RoadSegment* old = roads.segment(id);
     if (!old) {
         return 0;
@@ -382,7 +415,7 @@ std::uint32_t split(RoadNetwork& roads, std::uint32_t id, float t, bool through)
         return t < 0.5f ? old->a : old->b;
     }
     const auto [first, second] = curve_of(roads, *old).split(t);
-    const std::uint32_t node = add_node(roads, first.p3, lift_at(roads, *old, t));
+    const std::uint32_t node = add_node(roads, first.p3, lift_at(roads, *old, t, ground));
     const std::uint32_t added = next_id(roads);
     RoadSegment& s = *roads.segment(id);
     RoadSegment tail = s;
@@ -437,8 +470,95 @@ std::uint32_t split(RoadNetwork& roads, std::uint32_t id, float t, bool through)
     return node;
 }
 
+SegmentShape stroke_shape(const RoadNetwork& roads, const Draw& stroke) {
+    const auto end = [&](const Snap& s, Vec2 p, float lift) {
+        RoadNode n;
+        n.position = p;
+        n.lift = lift;
+        if (const RoadNode* node = s.node ? roads.node(s.node) : nullptr) {
+            n.position = node->position;
+            n.lift = node->lift;
+        } else if (const RoadSegment* seg = s.segment ? roads.segment(s.segment) : nullptr) {
+            n.lift = lift_at(roads, *seg, s.t, stroke.ground);
+        }
+        return n;
+    };
+    SegmentShape shape = profile(stroke.curve, end(stroke.from, stroke.curve.p0, stroke.lift_from),
+                                 end(stroke.to, stroke.curve.p3, stroke.lift_to), stroke.ground);
+    if (stroke.deck_t > 0) shape.lifted = true;
+    return shape;
+}
+
+namespace {
+
+// Trace only a nearly level deck. A high object by itself says nothing about which road we are on.
+constexpr float kDeckTolerance = 0.5f * kMetre;
+
+bool supported(Vec2 p, float z, const SurfaceHeight& surface) {
+    const auto h = surface({p.x, p.y, z});
+    return h && std::abs(*h - z) <= kDeckTolerance;
+}
+
+// At least a lane wide, not the top of a wall or a rail.
+bool lane_wide(Vec2 p, Vec2 way, float z, const SurfaceHeight& surface) {
+    const Vec2 across = right_of(way) * (1.5f * kMetre);
+    return supported(p - across, z, surface) && supported(p + across, z, surface);
+}
+
+} // namespace
+
+float deck_lift(Vec3 from, Vec2 at, const Ground& ground, const SurfaceHeight& surface) {
+    const float below = ground(at.x, at.y);
+    if (from.z - below < kClearance * kMetre || distance(flat(from), at) < kShortest) return 0;
+    const auto z = surface({at.x, at.y, from.z});
+    if (!z || !(std::abs(*z - from.z) <= kDeckTolerance && *z - below >= kClearance * kMetre)) return 0;
+    const float lift = (*z - below) / kMetre;
+    if (lift > kMaxLift || !lane_wide(at, unit(at - flat(from)), *z, surface)) return 0;
+    const Vec2 mid = mix(flat(from), at, 0.5f);
+    if (from.z - ground(mid.x, mid.y) >= kClearance * kMetre && !supported(mid, from.z, surface)) return 0;
+    return lift;
+}
+
+void find_deck(const RoadNetwork& roads, Draw& stroke, const SurfaceHeight& surface) {
+    stroke.deck_t = 0;
+    const SegmentShape shape = stroke_shape(roads, stroke);
+    const Line& line = shape.line;
+    if (shape.lifted || std::abs(shape.z_a - shape.z_b) > kDeckTolerance || line.length() < 2 * kShortest) {
+        return;
+    }
+    // Both ends on the banks: one continuous drop, with a deck across it. Look at terrain first;
+    // checking the meshes is expensive on a large map.
+    float first = -1, last = -1;
+    const float step = std::max(2 * kMetre, line.length() / 128);
+    for (float s = step; s < line.length(); s += step) {
+        const Vec2 p = line.point(s);
+        const float gap = std::min(shape.z_a, shape.z_b) - stroke.ground(p.x, p.y);
+        if (gap > kMaxLift * kMetre) return;
+        if (gap < kClearance * kMetre) continue;
+        if (first < 0) {
+            first = s;
+        } else if (s - last > 1.5f * step) {
+            return;
+        }
+        last = s;
+    }
+    const float centre = (first + last) / 2;
+    if (last - first < kShortest || centre < kShortest || line.length() - centre < kShortest) return;
+    const float t = parameter_near(stroke.curve, line.point(centre));
+    const Vec2 p = stroke.curve.at(t);
+    const float z = std::lerp(shape.z_a, shape.z_b, ease(centre / line.length()));
+    const float lift = (z - stroke.ground(p.x, p.y)) / kMetre;
+    if (!(lift >= kClearance && lift <= kMaxLift) || distance(p, stroke.curve.p0) < kShortest ||
+        distance(p, stroke.curve.p3) < kShortest) return;
+    if (supported(p, z, surface) && supported(line.point(first), z, surface) &&
+        supported(line.point(last), z, surface) && lane_wide(p, line.direction(centre), z, surface)) {
+        stroke.deck_t = t;
+    }
+}
+
 std::string check(const RoadNetwork& roads, const Draw& stroke) {
-    const Line line = Line::of(stroke.curve);
+    const SegmentShape shape = stroke_shape(roads, stroke);
+    const Line& line = shape.line;
     if (line.length() < kShortest) {
         return "Too short";
     }
@@ -448,18 +568,8 @@ std::string check(const RoadNetwork& roads, const Draw& stroke) {
     if (stroke.from.node && stroke.from.node == stroke.to.node) {
         return "Ends where it begins";
     }
-    const auto lift = [&](const Snap& s, float own) {
-        if (const RoadNode* n = roads.node(s.node)) {
-            return n->lift;
-        }
-        if (const RoadSegment* seg = roads.segment(s.segment)) {
-            return lift_at(roads, *seg, s.t);
-        }
-        return own;
-    };
-    const float rise = std::abs(lift(stroke.from, stroke.lift_from) - lift(stroke.to, stroke.lift_to));
-    // An eased ramp is half as steep again in its middle.
-    if (rise * 1.5f / (line.length() / kMetre) > 0.2f) {
+    // An eased ramp is half as steep again in its middle. A drop in the ground is not a rise in the road.
+    if (shape.lifted && std::abs(shape.z_a - shape.z_b) * 1.5f / line.length() > 0.2f) {
         return "Too steep";
     }
     const Section c = Section::of(stroke.style.lanes);
@@ -483,7 +593,7 @@ Result<Drawn> draw(RoadNetwork& roads, const Draw& stroke) {
             return s.node;
         }
         if (s.segment && roads.segment(s.segment)) {
-            return split(roads, s.segment, s.t);
+            return split(roads, s.segment, s.t, false, stroke.ground);
         }
         return add_node(roads, at, lift);
     };
@@ -508,13 +618,16 @@ Result<Drawn> draw(RoadNetwork& roads, const Draw& stroke) {
     curve.p2 = curve.p2 + (last - curve.p3);
     curve.p3 = last;
     // Where it meets the others, in order.
-    const Line line = Line::of(curve);
+    const Ground& ground = stroke.ground;
+    SegmentShape shape = profile(curve, *roads.node(out.first), *roads.node(out.last), ground);
+    if (stroke.deck_t > 0) shape.lifted = true;
+    const Line& line = shape.line;
     const Box box = Box::of(curve);
-    const float lift0 = roads.node(out.first)->lift, lift1 = roads.node(out.last)->lift;
     struct Meeting {
         float s;
         Vec2 point;
         std::uint32_t node = 0;
+        std::uint32_t segment = 0;
     };
     std::vector<Meeting> meetings;
     const float shortest = std::min(kShortest, stroke.reach);
@@ -523,18 +636,22 @@ Result<Drawn> draw(RoadNetwork& roads, const Draw& stroke) {
         if (!box.meets(Box::of(other), stroke.reach)) {
             continue;
         }
-        const Line theirs = Line::of(other);
-        for (const Crossing& x : crossings(line, theirs)) {
-            const float own = std::lerp(lift0, lift1, ease(x.s / line.length()));
-            if (std::abs(own - lift_at(roads, s, x.u / theirs.length())) < kClearance) {
-                meetings.push_back({x.s, x.point, 0});
+        const RoadNode *a = roads.node(s.a), *b = roads.node(s.b);
+        if (!a || !b) continue;
+        const SegmentShape theirs = profile(other, *a, *b, ground);
+        for (const Crossing& x : crossings(line, theirs.line)) {
+            const float own = height_at(shape, x.s, x.point, ground);
+            if (std::abs(own - height_at(theirs, x.u, x.point, ground)) < kClearance * kMetre) {
+                meetings.push_back({x.s, x.point, 0, s.id});
             }
         }
     }
     for (const RoadNode& n : roads.nodes) { // a road that ends beside it, and nodes it runs over
         const auto near = line.nearest(n.position);
-        const float own = std::lerp(lift0, lift1, ease(near.s / line.length()));
-        if (near.distance < 1.5f * kMetre && std::abs(own - n.lift) < kClearance) {
+        if (near.distance >= 1.5f * kMetre) continue;
+        const float own = height_at(shape, near.s, n.position, ground);
+        const float z = ground(n.position.x, n.position.y) + n.lift * kMetre;
+        if (std::abs(own - z) < kClearance * kMetre) {
             meetings.push_back({near.s, n.position, n.id});
         }
     }
@@ -545,12 +662,28 @@ Result<Drawn> draw(RoadNetwork& roads, const Draw& stroke) {
             continue;
         }
         std::uint32_t node = m.node ? m.node : node_near(roads, m.point, stroke.reach);
+        // The nearest node in plan can belong to the other level of this very crossing.
+        const float z = height_at(shape, m.s, m.point, ground);
+        if (node && !m.node) {
+            const RoadNode& n = *roads.node(node);
+            const float there = ground(n.position.x, n.position.y) + n.lift * kMetre;
+            if (std::abs(z - there) >= kClearance * kMetre) node = 0;
+        }
         if (!node) {
-            const auto there = segment_near(roads, m.point, kMetre);
-            if (!there) {
-                continue;
+            const RoadSegment* target = roads.segment(m.segment);
+            if (!target) continue;
+            const Curve other = curve_of(roads, *target);
+            float t = parameter_near(other, m.point);
+            if (distance(other.at(t), m.point) > kMetre) { // already split at an earlier crossing
+                const auto there = segment_near(roads, m.point, kMetre);
+                if (!there) continue;
+                target = roads.segment(there->segment);
+                t = there->t;
+                const float level = ground(there->point.x, there->point.y) +
+                                    lift_at(roads, *target, t, ground) * kMetre;
+                if (std::abs(level - z) >= kClearance * kMetre) continue;
             }
-            node = split(roads, there->segment, there->t);
+            node = split(roads, target->id, t, false, ground);
         }
         if (node == out.first || node == out.last || stops.back().second == node) {
             continue;
@@ -562,6 +695,20 @@ Result<Drawn> draw(RoadNetwork& roads, const Draw& stroke) {
         }
     }
     stops.emplace_back(1.0f, out.last);
+    // The banks themselves need no lift. Keep the deck in the ordinary editable network with one
+    // point between them, independent of any road passing under it.
+    if (stroke.deck_t > 0 && stroke.deck_t < 1) {
+        const Vec2 p = curve.at(stroke.deck_t);
+        const float z = height_at(shape, line.nearest(p).s, p, ground);
+        const float lift = (z - ground(p.x, p.y)) / kMetre;
+        const auto next = std::find_if(stops.begin(), stops.end(), [&](const auto& stop) {
+            return stop.first >= stroke.deck_t;
+        });
+        if (lift >= kClearance && distance(p, curve.at(next->first)) >= shortest &&
+            distance(p, curve.at((next - 1)->first)) >= shortest) {
+            stops.emplace(next, stroke.deck_t, add_node(roads, p, lift));
+        }
+    }
     for (std::size_t i = 0; i + 1 < stops.size(); ++i) {
         const auto [t0, a] = stops[i];
         const auto [t1, b] = stops[i + 1];
@@ -795,14 +942,14 @@ void merge_nodes(RoadNetwork& roads, std::uint32_t from, std::uint32_t into) {
     tidy(roads);
 }
 
-std::vector<Loose> loose_places(const RoadNetwork& roads) {
+std::vector<Loose> loose_places(const RoadNetwork& roads, const Ground& ground) {
     std::vector<Loose> out;
     struct Shape {
         const RoadSegment* s;
         Curve curve;
         Box box;
         Section section;
-        std::optional<Line> line;
+        std::optional<SegmentShape> path;
     };
     std::vector<Shape> shapes;
     std::unordered_map<std::uint32_t, int> uses;
@@ -813,11 +960,11 @@ std::vector<Loose> loose_places(const RoadNetwork& roads) {
             ++uses[s.a], ++uses[s.b];
         }
     }
-    const auto line = [](Shape& s) -> const Line& {
-        if (!s.line) {
-            s.line = Line::of(s.curve);
+    const auto path = [&](Shape& s) -> const SegmentShape& {
+        if (!s.path) {
+            s.path = profile(s.curve, *roads.node(s.s->a), *roads.node(s.s->b), ground);
         }
-        return *s.line;
+        return *s.path;
     };
     for (std::size_t i = 0; i < shapes.size(); ++i) {
         for (std::size_t k = 0; k < shapes.size(); ++k) {
@@ -833,23 +980,25 @@ std::vector<Loose> loose_places(const RoadNetwork& roads) {
                 if (uses[id] != 1 || b.box.distance(n.position) > half) {
                     continue;
                 }
-                const auto near = line(b).nearest(n.position);
-                const float whole = line(b).length();
-                if (near.side >= b.section.left() && near.side <= b.section.right() && near.distance - std::abs(near.side) < 1 &&
-                    std::abs(n.lift - lift_at(roads, *b.s, near.s / std::max(whole, 1.0f))) < 1) {
-                    out.push_back({line(b).point(near.s), id, a.s->id, b.s->id});
+                const auto near = path(b).line.nearest(n.position);
+                const float z = ground(n.position.x, n.position.y) + n.lift * kMetre;
+                if (near.side >= b.section.left() && near.side <= b.section.right() &&
+                    near.distance - std::abs(near.side) < 1 &&
+                    std::abs(z - height_at(path(b), near.s, n.position, ground)) < kMetre) {
+                    out.push_back({path(b).line.point(near.s), id, a.s->id, b.s->id});
                     ends = true;
                 }
             }
             if (ends || k < i) {
                 continue;
             }
-            for (const Crossing& x : crossings(line(a), line(b))) {
-                const float la = lift_at(roads, *a.s, x.s / line(a).length()), lb = lift_at(roads, *b.s, x.u / line(b).length());
+            for (const Crossing& x : crossings(path(a).line, path(b).line)) {
+                const float za = height_at(path(a), x.s, x.point, ground);
+                const float zb = height_at(path(b), x.u, x.point, ground);
                 const bool told = std::any_of(out.begin(), out.end(), [&](const Loose& l) {
                     return l.node && ((l.segment == b.s->id && l.other == a.s->id)) && distance(l.at, x.point) < 2 * half;
                 });
-                if (!told && std::abs(la - lb) < kClearance) {
+                if (!told && std::abs(za - zb) < kClearance * kMetre) {
                     out.push_back({x.point, 0, a.s->id, b.s->id});
                 }
             }
@@ -885,7 +1034,7 @@ std::vector<Loose> loose_places(const RoadNetwork& roads) {
     return out;
 }
 
-std::uint32_t connect(RoadNetwork& roads, const Loose& place) {
+std::uint32_t connect(RoadNetwork& roads, const Loose& place, const Ground& ground) {
     // Where a road is cut, or its end if that is as near as no matter.
     const auto cut = [&](std::uint32_t id) -> std::uint32_t {
         const RoadSegment* s = roads.segment(id);
@@ -897,7 +1046,7 @@ std::uint32_t connect(RoadNetwork& roads, const Loose& place) {
                 return end;
             }
         }
-        return split(roads, id, parameter_near(curve_of(roads, *s), place.at));
+        return split(roads, id, parameter_near(curve_of(roads, *s), place.at), false, ground);
     };
     const std::uint32_t into = cut(place.other), from = place.node ? place.node : cut(place.segment);
     if (!into || !from) {

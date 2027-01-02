@@ -30,6 +30,7 @@
 
 namespace oe::sim {
 
+class PersonSystem;
 class World;
 class Weather;
 using model::FireCategory;
@@ -478,13 +479,15 @@ class FireSystem {
     void build(const World& world, FireSetup setup);
     // Adds the fires of an object created after build() (spawned).
     void add_object(const World& world, ObjectId id);
+    // Rebind an existing person's or vehicle's own point, not its attached fires.
+    void change_body_material(ObjectId id, const std::string& prototype);
     // A prototype that was not in FireSetup (keyed like it); kept if there is one already.
     void add_prototype(std::string key, model::FirePrototype prototype) {
         prototypes_.try_emplace(std::move(key), std::move(prototype));
     }
 
     // One tick of dt seconds. Fires of objects that no longer exist are dropped.
-    void update(const World& world, float dt, std::vector<FireEvent>& events);
+    void update(const World& world, const PersonSystem& persons, float dt, std::vector<FireEvent>& events);
     // Level of detail: gives every fire that is active now its step period (ticks between its
     // steps; 1 = every tick) from where it is. Fires that become active later start at 1 and are
     // set at the next call. Unset: all 1.
@@ -529,6 +532,7 @@ class FireSystem {
     void explode_at(Vec3 at, float force, float radius, ObjectId source, std::vector<FireEvent>& events);
     bool set_value(const World& world, ObjectId object, FireId fire, FireValue what, float value,
                    std::vector<FireEvent>& events);
+    bool set_material(ObjectId object, FireId fire, const std::string& name);
     // Takes `amount` energy from a vehicle (shots; docs/sim.md "Violence"): nothing while it
     // ignores energy (PushIgnoreEnergy) or is destroyed; at 0 it is destroyed. False if the
     // object has no energy.
@@ -676,6 +680,7 @@ class FireSystem {
 
     void compute_base_medians();
     std::uint32_t material_index(const std::string& name);
+    void replace_material(std::uint32_t i, std::uint32_t mat, std::optional<FireClass> override_class);
     std::uint32_t add_fire(ObjectId owner, const std::string& name, Vec3 local, Vec3 world, float inner,
                            float outer, std::uint32_t material, bool inside, std::uint8_t flags,
                            std::optional<FireClass> declared_class = std::nullopt, float model_radius = 0);
@@ -712,7 +717,8 @@ class FireSystem {
     void burn_out(std::uint32_t i, std::vector<FireEvent>& events);
     void trigger_bleve(std::uint32_t i, std::vector<FireEvent>& events);
     void spread(const World& world, float dt);
-    void update_objects(const World& world, float dt, std::vector<FireEvent>& events);
+    void update_objects(const World& world, const PersonSystem& persons, float dt,
+                        std::vector<FireEvent>& events);
     void update_status(ObjectFire& o, std::vector<FireEvent>& events);
     bool original_point(std::uint32_t i) const;
     float time_to_peak_game(std::uint32_t i) const;
@@ -742,6 +748,7 @@ class FireSystem {
     std::vector<std::uint32_t> material_;
     std::vector<FireClass> class_;
     std::vector<std::optional<FireClass>> declared_class_;
+    std::vector<std::uint8_t> class_override_; // prototype or script, not inherited from the material
     std::vector<FireCategory> category_;
     std::vector<std::uint8_t> flags_;
     std::vector<float> q_, peak_, fuel_, start_fuel_, ignition_dose_, residual_heat_;

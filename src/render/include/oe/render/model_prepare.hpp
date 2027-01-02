@@ -20,7 +20,8 @@ namespace oe::render {
 
 // The paths a model's texture reference is looked for under, best first: a virtual path, relative
 // to the model's folder, the bare file name there and in "basedata" (each as written), then each of
-// those with the other image extensions. Empty for no reference ("" or "0").
+// those with the other image extensions. Bare names may also be shared one directory up.
+// Empty for no reference ("" or "0").
 std::vector<std::string> model_texture_candidates(const std::string& model_path, const std::string& reference);
 
 // Beside the resolved texture, independent of its own extension. Shared with the mod exporter.

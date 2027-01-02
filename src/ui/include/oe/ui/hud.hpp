@@ -393,6 +393,9 @@ class Hud {
     // it, with the unit's picture, price, crew, how many to send and the two send buttons.
     // The unit it shows (UnitEntry id), or empty when it is closed.
     const std::string& info_unit() const;
+    // The visible purchase picture only. Supply a texture after update, or zero to keep the portrait.
+    const model::UnitEntry* preview_vehicle() const;
+    void set_vehicle_preview(std::uint32_t texture);
     // Opens it for a unit of the open list (UnitEntry id; empty closes it). False if the unit
     // is not in the list.
     bool open_info(const std::string& unit);

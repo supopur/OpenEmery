@@ -613,11 +613,68 @@ bool Simulation::manoeuvre(Mover& m) {
     return false;
 }
 
+namespace {
+
+// Unlike a car, a boat cannot step over a low wall at the waterline.
+Obstacle hull_box(Vec3 at, float heading, const MoverParams& params) {
+    auto hull = vehicle_box(at, heading, params);
+    hull.z_min = at.z;
+    return hull;
+}
+
+bool hull_moves_into(const MoverParams& params, Vec3 from, Vec3 to, float start, float end,
+                     const Obstacle& body) {
+    const auto now = hull_box(from, start, params);
+    if (body.z_max <= std::min(from.z, to.z) || body.z_min >= std::max(now.z_max, to.z + 150)) return false;
+    const float turn = wrap_angle(end - start);
+    const float travel = distance_xy(from, to) + std::abs(turn) * std::hypot(now.half_length, now.half_width);
+    const float step = std::min(now.half_width, std::max(1.f, body.half_width));
+    const int steps = std::max(1, static_cast<int>(std::ceil(travel / step)));
+    const auto penetration = [&](const Obstacle& hull) {
+        if (body.z_max <= hull.z_min || body.z_min >= hull.z_max || !overlaps(hull, body)) return 0.f;
+        return overlap_depth(hull, body);
+    };
+    float depth = penetration(now);
+    for (int i = 1; i <= steps; ++i) {
+        const float t = static_cast<float>(i) / static_cast<float>(steps);
+        const auto pose = hull_box(lerp(from, to, t), start + turn * t, params);
+        const float overlap = penetration(pose);
+        if (overlap > depth) return true;
+        depth = overlap;
+    }
+    return false;
+}
+
+} // namespace
+
+bool Simulation::vessel_fits(const Mover& m, Vec3 at, float heading) const {
+    const auto hull = hull_box(at, heading, m.params);
+    const float c = std::cos(heading), s = std::sin(heading);
+    for (float x : {-hull.half_length, 0.f, hull.half_length}) {
+        for (float y : {-hull.half_width, 0.f, hull.half_width}) {
+            if (!grid_.passable(m.params.mover_class, at.x + x * c - y * s, at.y + x * s + y * c))
+                return false;
+        }
+    }
+    return !aerial_obstacles_.blocked(hull);
+}
+
+bool Simulation::vessel_hits_shore(const Mover& m, Vec3 to, float from_heading, float to_heading) const {
+    if (!m.collides || aerial_obstacles_.empty()) return false;
+    const Vec3 from = world_.position(m.slot);
+    const float reach = distance_xy(from, to) + 0.5f * std::hypot(m.params.length, m.params.width);
+    bool blocked = false;
+    // The full height index includes low quays and bridge piers omitted by the road filter.
+    aerial_obstacles_.near(from.x, from.y, reach, [&](const Obstacle& body) {
+        if (!blocked && hull_moves_into(m.params, from, to, from_heading, to_heading, body)) blocked = true;
+    });
+    return blocked;
+}
+
 bool Simulation::vessel_must_wait(Mover& m, Vec3 to, float old_heading) {
     if (!m.collides) return false;
     const Vec3 from = world_.position(m.slot);
-    const Obstacle now = vehicle_box(from, old_heading, m.params);
-    const Obstacle next = vehicle_box(to, m.heading, m.params);
+    const Obstacle next = hull_box(to, m.heading, m.params);
     ObjectId blocker;
     const auto check = [&](const SpatialIndex::Entry& e) {
         if (world_.flags(e.slot) & (kHidden | kInVehicle | kInHouse | kUnplaced)) return;
@@ -627,25 +684,8 @@ bool Simulation::vessel_must_wait(Mover& m, Vec3 to, float old_heading) {
         const auto cls = other.params.mover_class;
         if (other.id == m.id || (cls != MoverClass::Boat && cls != MoverClass::Ship) || other.loaded_on ||
             other.vehicle || !other.collides || tows(m, other.id)) return;
-        const Obstacle body = mover_box(world_.position(e.slot), other);
-        if (body.z_max <= next.z_min || body.z_min >= next.z_max) return;
-        // A fast boat can sweep through a whole hull in one tick. Include the motion of the bow.
-        const float turn = wrap_angle(m.heading - old_heading);
-        const float travel = distance_xy(from, to) + std::abs(turn) * std::hypot(now.half_length, now.half_width);
-        const int steps = std::max(1, static_cast<int>(std::ceil(travel / std::min(body.half_width, now.half_width))));
-        float depth = overlaps(now, body) ? overlap_depth(now, body) : 0;
-        bool blocked = false;
-        for (int i = 1; i <= steps; ++i) {
-            const float t = static_cast<float>(i) / static_cast<float>(steps);
-            const auto pose = vehicle_box(lerp(from, to, t), old_heading + turn * t, m.params);
-            const float overlap = overlaps(pose, body) ? overlap_depth(pose, body) : 0;
-            if (overlap > depth) {
-                blocked = true;
-                break;
-            }
-            depth = overlap;
-        }
-        if (!blocked) return;
+        const Obstacle body = hull_box(world_.position(e.slot), other.heading, other.params);
+        if (!hull_moves_into(m.params, from, to, old_heading, m.heading, body)) return;
         if (!blocker || other.id < blocker) blocker = other.id;
     };
     const auto& index = world_.spatial();

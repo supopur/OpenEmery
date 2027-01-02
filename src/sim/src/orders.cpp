@@ -5,6 +5,7 @@
 #include "oe/sim/simulation.hpp"
 #include "oe/sim/vec.hpp"
 #include "movement_rules.hpp"
+#include "walk_vehicle.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -43,6 +44,12 @@ constexpr float kJumpHeight = 80;       // top of the arc above the straight lin
 bool civilian(const PersonSystem& persons, ObjectId id) {
     const PersonState* p = persons.find(id);
     return p && p->role == PersonRole::Civilian && !p->injured && !p->dead && !p->carried_by;
+}
+
+// Keep tracking the target's centre for replanning, but walk up to the body of a vehicle.
+Vec3 interaction_spot(const Simulation& sim, const Mover* target, Vec3 centre, Vec3 from,
+                      float gap = detail::kWalkCorner) {
+    return target && target->ground_vehicle() ? sim.approach_point(target->id, from, gap) : centre;
 }
 
 } // namespace
@@ -130,7 +137,9 @@ bool Simulation::start_order(Mover& m, Action& a) {
         }
         if (a.rounds && m.equipment != model::kEquipThwCase) return false;
         a.value = kPickUpReach + world_.radius_xy(ts);
-        return distance_xy(world_.position(m.slot), a.target) <= a.value || plan_walk(m, world_.position(m.slot), a.target);
+        const Vec3 from = world_.position(m.slot);
+        return distance_xy(from, a.target) <= a.value ||
+               plan_walk(m, from, interaction_spot(*this, world_.mover(a.other), a.target, from));
     }
     case OrderKind::Follow: {
         const std::uint32_t ts = world_.slot(a.other);
@@ -141,7 +150,10 @@ bool Simulation::start_order(Mover& m, Action& a) {
         // The theft needs actual contact. Ordinary followers leave more room.
         if (!freeplay_.pickpocket || freeplay_.pickpocket->action != a.serial)
             a.value = std::max(a.value, kFollowReach);
-        return distance_xy(world_.position(m.slot), a.target) <= a.value || plan_move(m, a.target);
+        const Vec3 from = world_.position(m.slot);
+        const Mover* target = world_.mover(a.other);
+        return distance_xy(from, interaction_spot(*this, target, a.target, from, 0)) <= a.value ||
+               plan_move(m, interaction_spot(*this, target, a.target, from));
     }
     case OrderKind::PickUp: {
         const std::uint32_t ts = world_.slot(a.other);
@@ -680,7 +692,9 @@ void Simulation::order_step(Mover& m, Action& a) {
             break;
         }
         const Vec3 there = world_.position(ts);
-        if (distance_xy(pos, there) <= a.value) {
+        // A long vehicle's centre can be out of reach even at its bumper.
+        const Vec3 nearest = interaction_spot(*this, t, there, pos, 0);
+        if (distance_xy(pos, nearest) <= a.value) {
             m.route.clear();
             m.next = 0;
             finish_action(m, true);
@@ -693,7 +707,7 @@ void Simulation::order_step(Mover& m, Action& a) {
         const bool walked = m.next >= m.route.size() || walk(m, pace);
         if (walked || distance_xy(there, a.target) > kFollowReplan) {
             a.target = there;
-            if (!plan_move(m, there)) {
+            if (!plan_move(m, interaction_spot(*this, t, there, world_.position(m.slot)))) {
                 finish_action(m, false);
             }
         }

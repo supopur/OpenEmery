@@ -3,6 +3,7 @@
 // docs/sim.md, "Unit actions"). Every action becomes a sim command.
 #include "api/bridge.hpp"
 
+#include "host_hooks.hpp"
 #include "legacy_api.hpp"
 #include "oe/script/script_report.hpp"
 #include "oe/sim/hand_reach.hpp"
@@ -685,8 +686,20 @@ int Person::GetEnteredCarID() const {
 }
 
 int Person::GetEnteredHouseID() const {
-    const sim::Mover* m = mover_of(*this);
-    return m && m->house ? static_cast<int>(m->house.value) : -1;
+    sim::ObjectId id;
+    const auto* s = bound(*this, id);
+    const auto* m = s ? s->world().mover(id) : nullptr;
+    if (!m) return -1;
+    if (m->house) return static_cast<int>(m->house.value);
+
+    // The sim clears membership before OnPostAction. The exit target is still in parameter 0.
+    const auto* call = script::detail::current_mission_call();
+    if (call && call->kind == sim::MissionCall::Kind::PostAction && call->object == id &&
+        call->name == "EActionLeaveHouse" && call->params[0] > 0) {
+        const sim::ObjectId house{static_cast<std::uint32_t>(call->params[0])};
+        if (s->world().exists(house)) return call->params[0];
+    }
+    return -1;
 }
 
 // --- Vehicle -----------------------------------------------------------------
@@ -927,8 +940,9 @@ int VehicleList::GetNumVehicles() const {
 
 Vehicle* VehicleList::GetVehicle(int index) const {
     const auto* items = bridge::read_list(oe_list_id_, oe_list_gen_);
-    if (!items || index < 0 || static_cast<std::size_t>(index) >= items->size()) {
-        return bridge::borrow_vehicle(sim::kNoObject);
+    if (!items) return bridge::borrow_vehicle(sim::kNoObject);
+    if (index < 0 || static_cast<std::size_t>(index) >= items->size()) {
+        return nullptr;
     }
     return bridge::borrow_vehicle(sim::ObjectId{(*items)[static_cast<std::size_t>(index)].id});
 }

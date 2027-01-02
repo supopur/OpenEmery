@@ -208,6 +208,7 @@ net::ObjectDetails details_of(const sim::Simulation& sim, sim::ObjectId id) {
 }
 
 void set_keys(std::uint8_t keys) {
+    script::set_priority_key((keys & (net::kLeftCtrl | net::kRightCtrl)) != 0);
     script::set_left_shift((keys & net::kLeftShift) != 0);
     script::set_right_shift((keys & net::kRightShift) != 0);
     script::set_left_ctrl((keys & net::kLeftCtrl) != 0);
@@ -329,6 +330,7 @@ struct GameServer::Impl {
                 left = true;
             }
             if (c->joined) {
+                sim().script_presentation().player(c->player).mouse_buttons = {};
                 sim().execute(sim::cmd::LeavePlayer{c->player});
                 sim().remove_player(c->player, options.lobby.has_value());
                 if (!c->identity.empty()) {
@@ -540,6 +542,8 @@ struct GameServer::Impl {
             c.watched = watch->object;
         } else if (std::holds_alternative<net::RequestFireParams>(message)) {
             c.wants_fire_params = true;
+        } else if (const auto* buttons = std::get_if<sim::MouseButtons>(&message)) {
+            sim().script_presentation().player(c.player).mouse_buttons = *buttons;
         } else if (const auto* report = std::get_if<net::NavigatorReport>(&message)) {
             auto& ui = sim().script_presentation().player(c.player);
             ui.report_mouse(report->mouse_x, report->mouse_y);
@@ -664,7 +668,10 @@ struct GameServer::Impl {
         set_keys(keys);
         session->scripts->set_current_command(c.current_command);
     }
-    void done_answering() { sim().set_script_player(sim::kNoPlayer); }
+    void done_answering() {
+        script::set_priority_key(false);
+        sim().set_script_player(sim::kNoPlayer);
+    }
 
     // Hover and execution resolve one command and one ray hit for the selection.
     int clicked_door(const net::Click& click, sim::ObjectId target) {

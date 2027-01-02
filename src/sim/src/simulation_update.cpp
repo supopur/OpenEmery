@@ -6,6 +6,7 @@
 #include "oe/model/vehicle_type.hpp"
 #include "oe/sim/vec.hpp"
 #include "vehicle_geometry.hpp"
+#include "walk_vehicle.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -26,6 +27,12 @@ constexpr float kHeliLandingTurn = 6;
 constexpr float kClimbRate = 300;        // flying units: height change per second
 constexpr float kFlyTurnRate = 2;        // flying units: radians per second
 constexpr float kKeptActionWalk = 0.6f;  // share of its speed a person walks at while it keeps an action
+
+bool above_landing_surface(const Simulation& sim, const Mover& aircraft, Vec3 pos) {
+    const auto role = sim.vehicle_type(aircraft.id);
+    const bool helicopter = is_service_helicopter(role) || role == model::vehicle_type::kTvHeli;
+    return pos.z > sim.landing_height(pos) + (helicopter ? kHeliGroundClearance : 1.f);
+}
 
 } // namespace
 
@@ -120,9 +127,7 @@ bool Simulation::fly(Mover& m, Action& a) {
     // The timer counts one continuous block, also on a Move action flown by an aircraft.
     if (a.type == Action::Type::Move || a.phase == kFlightCruising)
         a.timer = 0;
-    const auto role = vehicle_type(m.id);
-    const bool helicopter = is_service_helicopter(role) || role == model::vehicle_type::kTvHeli;
-    m.airborne = pos.z > landing_height(pos) + (helicopter ? kHeliGroundClearance : 1.f);
+    m.airborne = above_landing_surface(*this, m, pos);
     place(m, pos);
     world_.set_rotation(m.slot, rotation_z(m.heading));
     world_.set_flags(m.slot, (world_.flags(m.slot) | kUpright) & ~kAirborne);
@@ -138,6 +143,11 @@ void Simulation::turn_step(Mover& m, Action& a, float goal) {
     const float rate = m.vehicle_like() ? detail::kVehicleTurnRate : m.params.turn_rate;
     const float heading = wrap_angle(m.heading + std::clamp(err, -rate * dt_, rate * dt_));
     const Vec3 at = world_.position(m.slot);
+    const auto cls = m.params.mover_class;
+    if ((cls == MoverClass::Boat || cls == MoverClass::Ship) && vessel_hits_shore(m, at, m.heading, heading)) {
+        finish_action(m, false);
+        return;
+    }
     if (a.mode == 0 && m.ground_vehicle() && collides(m, at, at, heading)) {
         // Scripts straighten a vehicle in its station bay, between walls and neighbours. It
         // turns through what is in the way when it fits once turned, or when it already
@@ -192,6 +202,13 @@ void Simulation::update(Mover& m) {
         return;
     }
     Action& a = m.actions.front();
+    if (!m.vehicle_like() && m.avoid_time >= detail::kWalkGiveUp) {
+        // Never disable collision to finish a blocked walk. Abort at the action
+        // boundary, not inside walk(), whose callers still hold a reference to a.
+        m.speed = 0;
+        finish_action(m, false);
+        return;
+    }
     const bool basket_work = a.type == Action::Type::Ladder || a.type == Action::Type::Extinguish ||
                              a.type == Action::Type::Cool || a.type == Action::Type::TurnBase ||
                              a.type == Action::Type::EnterHouse || (a.type == Action::Type::Arrest && a.mode == 1);
@@ -226,9 +243,30 @@ void Simulation::update(Mover& m) {
     if (m.sustained) {
         sustained_step(m); // beside the walk (the queue holds only walking while one is kept)
     }
+    // SetPosition can put an aircraft in the air or back on a pad between flight steps.
+    // Keep the flag used by crew_exit and the snapshot in sync with the boarding check.
+    const auto grounded_for_boarding = [this](Mover& vehicle) {
+        if (vehicle.params.mover_class == MoverClass::Airplane) {
+            const bool airborne = above_landing_surface(*this, vehicle, world_.position(vehicle.slot));
+            if (airborne != vehicle.airborne) {
+                vehicle.airborne = airborne;
+                const auto flags = world_.flags(vehicle.slot);
+                world_.set_flags(vehicle.slot, airborne ? flags | kAirborne : flags & ~kAirborne);
+            }
+        }
+        return !vehicle.airborne;
+    };
     if (!a.started) {
         if (mission_running() && !a.pre_checked) return; // a new front since mission_pre_actions()
         a.started = true;
+        // Check before planning the walk, including boarding from a nearby door.
+        if (a.type == Action::Type::EnterVehicle || a.type == Action::Type::PutInVehicle) {
+            auto* vehicle = world_.mover(a.other);
+            if (!vehicle || !grounded_for_boarding(*vehicle)) {
+                finish_action(m, false);
+                return;
+            }
+        }
         if (!start_action(m, a)) {
             finish_action(m, false);
             return;
@@ -418,7 +456,8 @@ void Simulation::update(Mover& m) {
         const ObjectId pid = a.subject ? a.subject : m.linked;
         Mover* p = world_.mover(pid);
         const std::uint32_t ps = world_.slot(pid);
-        if (!v || !p || ps == World::kNoSlot || world_.kind(ps) != ObjectKind::Person || p->vehicle ||
+        if (!v || !grounded_for_boarding(*v) || !p || ps == World::kNoSlot ||
+            world_.kind(ps) != ObjectKind::Person || p->vehicle ||
             p->vehicle_like() || v->transports.size() >= v->max_transports ||
             distance_xy(world_.position(m.slot), world_.position(v->slot)) > v->params.length * 0.5f + 200) {
             finish_action(m, false);
@@ -596,7 +635,7 @@ void Simulation::update(Mover& m) {
         const ObjectId vehicle_id = a.other;
         Mover* v = world_.mover(vehicle_id);
         const std::uint32_t vs = world_.slot(vehicle_id);
-        if (!v || vs == World::kNoSlot) {
+        if (!v || vs == World::kNoSlot || !grounded_for_boarding(*v)) {
             finish_action(m, false);
             break;
         }
@@ -615,9 +654,20 @@ void Simulation::update(Mover& m) {
             finish_action(m, boarded);
             break;
         }
+        // A script may have seated this very prisoner with AddTransport during the walk.
+        // End the hold as PutInVehicle would, without loading the same person twice.
+        if (me && me->leading && std::ranges::find(v->transports, me->leading) != v->transports.end()) {
+            release_led(m, false);
+        }
         const ObjectId carried = me ? me->carrying : kNoObject;
+        // The last transport place can fill during the walk. Never board the escort
+        // alone: that would break the hold and leave the prisoner outside. A rescue
+        // dog boards by a separate order.
+        const ObjectId led = me && !carried ? me->leading : kNoObject;
+        const auto* companion = persons_.find(led);
+        const bool escort = companion && !companion->rescue_dog;
         if (v->passengers.size() >= v->max_passengers ||
-            (carried && v->transports.size() >= v->max_transports)) {
+            ((carried || escort) && v->transports.size() >= v->max_transports)) {
             finish_action(m, false);
             break;
         }
@@ -632,12 +682,7 @@ void Simulation::update(Mover& m) {
                 team->carrying = carried;
                 patient->carried_by = m.id;
             }
-        }
-        // Someone led along gets in too: the game's EnterCar asks for a free transport place for
-        // them, as for a person carried. A dog's handler boards it with an order of its own.
-        const ObjectId led = me && !carried ? me->leading : kNoObject;
-        if (const PersonState* p = persons_.find(led);
-            p && !p->rescue_dog && v->transports.size() < v->max_transports) {
+        } else if (escort) {
             put_in_transport(*v, led);
         }
         swing_door(*v, world_.position(m.slot), uses_rear_door(m));

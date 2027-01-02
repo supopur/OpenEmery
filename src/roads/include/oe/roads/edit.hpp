@@ -5,6 +5,7 @@
 #include "oe/core/result.hpp"
 #include "oe/roads/layout.hpp"
 
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -31,6 +32,8 @@ struct RoadStyle {
 // Heights this far apart pass over each other, metres.
 inline constexpr float kClearance = 4.5f;
 inline constexpr float kShortest = 4 * kMetre;
+inline constexpr float kMaxLift = 40; // metres
+inline float flat_ground(float, float) { return 0; }
 
 // --- Finding -----------------------------------------------------------------------------------
 
@@ -40,13 +43,23 @@ struct Place {
     Vec2 point;
     float distance = 1e30f;
 };
-std::uint32_t node_near(const RoadNetwork& roads, Vec2 p, float reach);
-std::optional<Place> segment_near(const RoadNetwork& roads, Vec2 p, float reach);
+// Without terrain, search in plan. A node picked explicitly can start a stroke on another level.
+struct SnapLevel {
+    Ground ground;
+    float z = 0; // world height at the pointer
+    std::uint32_t picked_node = 0;
+
+    bool accepts(const model::RoadNode& node) const;
+    bool accepts(const RoadNetwork& roads, const model::RoadSegment& segment, float t, Vec2 at) const;
+};
+std::uint32_t node_near(const RoadNetwork& roads, Vec2 p, float reach, const SnapLevel& level = {});
+std::optional<Place> segment_near(const RoadNetwork& roads, Vec2 p, float reach, const SnapLevel& level = {});
 // The parameter of the curve nearest to a point.
 float parameter_near(const Curve& curve, Vec2 p);
 std::vector<std::uint32_t> segments_at(const RoadNetwork& roads, std::uint32_t node);
-// Height above the ground at a place of a segment, metres.
-float lift_at(const RoadNetwork& roads, const model::RoadSegment& segment, float t);
+// Height above the ground at curve parameter t, metres. Without terrain, assume flat ground.
+float lift_at(const RoadNetwork& roads, const model::RoadSegment& segment, float t,
+              const Ground& ground = {});
 
 struct SnapOptions {
     bool roads = true, angle = true, length = false, guides = true, grid = false;
@@ -64,7 +77,7 @@ struct Snap {
 };
 // `from`: where the stretch begins, for angles and lengths; `along`: the way it starts, if it is set.
 Snap snap(const RoadNetwork& roads, Vec2 p, const SnapOptions& options, std::optional<Vec2> from = {},
-          std::optional<Vec2> along = {});
+          std::optional<Vec2> along = {}, const SnapLevel& level = {});
 
 // --- Curves ------------------------------------------------------------------------------------
 
@@ -86,7 +99,8 @@ std::uint32_t add_node(RoadNetwork& roads, Vec2 p, float lift = 0);
 std::uint32_t add_segment(RoadNetwork& roads, std::uint32_t a, std::uint32_t b, const Curve& curve,
                           const RoadStyle& style);
 // A node in a segment: its id. `through`: only a node to bend it by, so signs hold on beyond it.
-std::uint32_t split(RoadNetwork& roads, std::uint32_t segment, float t, bool through = false);
+std::uint32_t split(RoadNetwork& roads, std::uint32_t segment, float t, bool through = false,
+                    const Ground& ground = {});
 
 struct Draw {
     Curve curve;
@@ -94,7 +108,15 @@ struct Draw {
     float lift_from = 0, lift_to = 0; // metres above the ground, for new nodes
     RoadStyle style;
     float reach = 5 * kMetre; // a crossing this near to a node goes through the node
+    Ground ground = flat_ground;
+    float deck_t = 0; // between two banks: curve parameter of a new node on a confirmed deck
 };
+// The same heights for the preview, grade check and crossings as for the finished road.
+SegmentShape stroke_shape(const RoadNetwork& roads, const Draw& stroke);
+// A visible surface near the given world height. Only follow a deck at the approach's level.
+using SurfaceHeight = std::function<std::optional<float>(Vec3)>;
+float deck_lift(Vec3 from, Vec2 at, const Ground& ground, const SurfaceHeight& surface);
+void find_deck(const RoadNetwork& roads, Draw& stroke, const SurfaceHeight& surface);
 struct Drawn {
     std::vector<std::uint32_t> segments;
     std::uint32_t first = 0, last = 0; // nodes
@@ -122,6 +144,7 @@ struct LaneDraw {
     std::optional<LanePlace> from, to; // nothing: it begins or ends by itself
     std::vector<Point> points;         // with both ends
     RoadStyle style;                   // for a lane that begins and ends by itself
+    Ground ground;                     // for splitting a road where the lane joins it
 };
 std::vector<Curve> lane_curves(const RoadNetwork& roads, const LaneDraw& lane);
 std::string check(const RoadNetwork& roads, const LaneDraw& lane);
@@ -152,8 +175,9 @@ bool join(RoadNetwork& roads, std::uint32_t node, bool only_if_smooth = false);
 void merge_nodes(RoadNetwork& roads, std::uint32_t from, std::uint32_t into);
 void move_node(RoadNetwork& roads, std::uint32_t node, Vec2 to);
 
-std::vector<Loose> loose_places(const RoadNetwork& roads);
-std::uint32_t connect(RoadNetwork& roads, const Loose& place); // the node that joins them
+std::vector<Loose> loose_places(const RoadNetwork& roads, const Ground& ground = flat_ground);
+// The node that joins them.
+std::uint32_t connect(RoadNetwork& roads, const Loose& place, const Ground& ground = {});
 
 // The road goes through a node of two segments in one curve, or straight to it with a corner.
 void smooth_node(RoadNetwork& roads, std::uint32_t node);

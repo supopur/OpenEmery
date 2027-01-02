@@ -379,6 +379,8 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
             const std::optional<model::PersonTraits> traits =
                 setup.person_traits ? setup.person_traits(o) : std::nullopt;
             add_person(id, o.prototype, traits ? &*traits : nullptr, false);
+            // A visible map casualty may never receive an injury or reveal command.
+            if (setup.freeplay && traits && traits->injured) freeplay_.casualty_placements.emplace(id, false);
             if (o.path.empty() && !equal_ci(o.name, "notinhouse")) residents.push_back(id);
             // A mission may wait for a click before promoting a civilian to a squad
             // member. Only offer inspection, and only for commands on this placement.
@@ -436,12 +438,29 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
     // These have map IDs and consume no spawn slots. A named one is the mission's: it stays.
     for (const auto& [id, path] : on_paths) {
         Mover* m = world_.mover(id);
-        if (m && m->ground_vehicle() && !is_player_unit(id) && !script_can_find(world_.name(m->slot)) &&
-            std::ranges::any_of(spawners_, [path](const Spawner& sp) { return sp.vehicles && sp.path == path; })) {
-            m->traffic = true;
-            world_.set_flags(m->slot, world_.flags(m->slot) | kTraffic);
-            traffic_.push_back({id, kNoSpawner, {}});
+        if (!m || !m->ground_vehicle() || is_player_unit(id) || script_can_find(world_.name(m->slot))) {
+            continue;
         }
+        // A placed car has no source ID. Only inherit a speed if the route is unambiguous.
+        bool stream = false;
+        std::optional<float> speed;
+        for (const auto& sp : spawners_) {
+            if (!sp.vehicles || sp.path != path) continue;
+            stream = true;
+            if (!sp.enabled) continue;
+            if (speed && *speed != sp.vehicle_speed) {
+                speed.reset();
+                break;
+            }
+            speed = sp.vehicle_speed;
+        }
+        if (!stream) continue;
+        if (!setup.mover_params && !m->initially_parked && speed && *speed > 0) {
+            m->params.max_speed = m->default_max_speed = *speed;
+        }
+        m->traffic = true;
+        world_.set_flags(m->slot, world_.flags(m->slot) | kTraffic);
+        traffic_.push_back({id, kNoSpawner, {}});
     }
     build_signals(map);
     build_water_air(map);
@@ -464,6 +483,7 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
     for (std::uint32_t s = 0; s < world_.size(); ++s) {
         fire_.add_object(world_, world_.id(s));
     }
+    if (setup_.freeplay) hide_event_layouts(map, map_ids);
     for (const auto& [placement, child, active, burning] : setup.initial_fires) {
         if (placement >= map_ids.size()) continue;
         const ObjectId id = map_ids[placement];
@@ -472,7 +492,11 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
             if (!active) {
                 execute(cmd::SetFireValue{id, fire, FireValue::Active, 0});
             } else if (burning) {
-                execute(cmd::Ignite{id, fire});
+                if (setup_.freeplay && (world_.flags(world_.slot(id)) & kHidden)) {
+                    freeplay_.pending_fires[id].push_back(fire);
+                } else {
+                    execute(cmd::Ignite{id, fire});
+                }
             }
         }
     }
@@ -481,10 +505,7 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
         conditions_ = map.conditions;
         execute(cmd::SetMissionActive{true});
     }
-    if (setup_.freeplay) {
-        hide_event_layouts(map, map_ids);
-        if (setup_.freeplay_params) init_freeplay_trains();
-    }
+    if (setup_.freeplay && setup_.freeplay_params) init_freeplay_trains();
     // Resolve forward references before scripts run. The director owns both sides of
     // hidden ccar layouts and links their occupants only when it activates a scene.
     // Scripted scenes can instead hide just the wreck, leaving its patient aboard.
@@ -614,17 +635,21 @@ void Simulation::hide_event_layouts(const model::Map& map, const std::vector<Obj
         if (const Mover* mover = world_.mover(id)) {
             placement.params = mover->params;
         }
-        if (spec.kind == ObjectKind::Person && setup_.person_traits) {
-            placement.traits = setup_.person_traits(o);
+        if (spec.kind == ObjectKind::Person) {
+            placement.blocked_person = (o.object_flags & kBlockedPerson) != 0;
+            if (setup_.person_traits) placement.traits = setup_.person_traits(o);
         }
+        // As for scripted wrecks, an old link string without OF_PERSON_ENCLOSED
+        // neither traps a patient nor turns vehicle-shaped scenery into a wreck.
+        const bool enclosed = (o.object_flags & 1u) && !o.linked_object.empty();
         if (o.kind == model::MapObjectKind::Person) {
             scene.people.push_back(id);
         } else if (o.kind == model::MapObjectKind::Vehicle &&
-                   (prefix == "ccar" || (o.object_flags & 16u) || !o.linked_object.empty())) {
+                   (prefix == "ccar" || (o.object_flags & 16u) || enclosed)) {
             if (prefix == "ccar") {
                 scene.primary = id;
             }
-            scene.wrecks.push_back({id, o.linked_object, o.object_flags});
+            scene.wrecks.push_back({id, enclosed ? o.linked_object : std::string{}, o.object_flags});
         } else {
             scene.props.push_back(id); // includes vehicle-shaped scenery without OF_TRANSPORTABLE
         }

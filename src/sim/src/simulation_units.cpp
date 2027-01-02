@@ -28,6 +28,47 @@ auto find_prototype(const auto& index, const std::string& path) {
 
 constexpr std::uint32_t kEntranceLocked = 1u << 1;
 
+// Sample only this house's floor, not the terrain that can also be walkable below it.
+// The door pivot and the ends of a straight route need not be at the height underfoot.
+std::optional<float> house_floor(const World& world, const SimSetup& setup, ObjectId house, Vec3 at) {
+    const auto slot = world.slot(house);
+    if (slot == World::kNoSlot || world.kind(slot) != ObjectKind::OpenHouse) return std::nullopt;
+    const auto parts = find_prototype(setup.interior_meshes, world.prototype(slot));
+    if (parts == setup.interior_meshes.end()) return std::nullopt;
+    const auto origin = world.position(slot);
+    const auto& rotation = world.rotation(slot);
+    at = at - origin;
+    std::optional<float> floor;
+    for (const auto& part : parts->second) {
+        if (!part.walkable || part.indices.size() % 3 != 0) continue;
+        const auto& vertices = part.vertices;
+        for (std::size_t i = 0; i < part.indices.size(); i += 3) {
+            const auto ia = part.indices[i], ib = part.indices[i + 1], ic = part.indices[i + 2];
+            if (ia >= vertices.size() || ib >= vertices.size() || ic >= vertices.size()) continue;
+            const auto a = rotate(rotation, vertices[ia]);
+            const auto ab = rotate(rotation, vertices[ib]) - a;
+            const auto ac = rotate(rotation, vertices[ic]) - a;
+            const auto p = at - a;
+            // Same upward, below-45-degree slope test as the walk mesh. Reject slab undersides.
+            const float nz = ab.x * ac.y - ab.y * ac.x;
+            if (!(nz > 0)) continue;
+            const float u = (p.x * ac.y - p.y * ac.x) / nz;
+            const float v = (ab.x * p.y - ab.y * p.x) / nz;
+            constexpr float kEdge = 1e-5f; // round-off at shared triangle edges
+            if (u < -kEdge || v < -kEdge || u + v > 1 + kEdge) continue;
+            const float nx = ab.y * ac.z - ab.z * ac.y;
+            const float ny = ab.z * ac.x - ab.x * ac.z;
+            if (!(nz * nz > nx * nx + ny * ny)) continue;
+            const float z = a.z + u * ab.z + v * ac.z;
+            if (std::isfinite(z) && (!floor || std::abs(z - at.z) < std::abs(*floor - at.z))) {
+                floor = z;
+            }
+        }
+    }
+    if (floor) *floor += origin.z;
+    return floor;
+}
+
 } // namespace
 
 void Simulation::initialize_house_doors(ObjectId house) {
@@ -164,6 +205,20 @@ float Simulation::range_distance_sq(std::uint32_t slot, Vec3 from) const {
 }
 
 void Simulation::place(Mover& m, Vec3 position) {
+    if (!setup_.interior_meshes.empty() && world_.kind(m.slot) == ObjectKind::Person) {
+        ObjectId house = m.house;
+        // Door membership changes only after the crossing. The last step out is outdoors.
+        if (!m.actions.empty()) {
+            const auto& action = m.actions.front();
+            if (action.type == Action::Type::EnterHouse) house = action.other;
+            const bool outside = action.type == Action::Type::LeaveHouse && m.next >= m.route.size();
+            if (action.assigned_track || outside) house = kNoObject;
+        }
+        if (house) {
+            const Vec3 feet{position.x, position.y, world_.position(m.slot).z};
+            if (const auto z = house_floor(world_, setup_, house, feet)) position.z = *z;
+        }
+    }
     world_.set_position(m.slot, position);
 }
 
@@ -605,6 +660,7 @@ void Simulation::remove_object(ObjectId id) {
         if (auto* leader = persons_.find(p->led_by); leader && leader->leading == id) leader->leading = {};
     }
     hidden_actors_.erase(id);
+    freeplay_.pending_fires.erase(id);
     object_flags_.erase(id);
     dive_placements_.erase(id);
     const auto marker = world_.water_air(id).dive_marker;

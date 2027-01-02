@@ -271,6 +271,17 @@ void FireObject::Burn() {
     }
 }
 
+void FireObject::SetMaterial(const char* name) {
+    sim::Simulation* s = bridge::simulation();
+    const sim::FireId fid = bridge::as_fire(*this);
+    if (!s || !fid || !name || !*name) {
+        return;
+    }
+    if (const auto info = s->fire().fire(fid)) {
+        bridge::execute(sim::cmd::SetFireMaterial{info->object, fid, name});
+    }
+}
+
 void FireObject::SetTemperature(float temp) {
     sim::Simulation* s = bridge::simulation();
     const sim::FireId fid = bridge::as_fire(*this);

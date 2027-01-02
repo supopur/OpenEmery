@@ -365,6 +365,12 @@ struct SetFireValue {
     FireValue what = FireValue::Temperature;
     float value = 0;
 };
+// One fire point. Material indices are local to the running simulation.
+struct SetFireMaterial {
+    ObjectId object;
+    FireId fire;
+    std::string name;
+};
 // Wind: direction on the ground and speed in m/s.
 struct SetWind {
     Vec3 direction{1, 0, 0};
@@ -687,6 +693,7 @@ struct GetEquipment {
     ObjectId source;
     std::uint32_t equipment = 0;
     ActionInsert insert = ActionInsert::Append;
+    bool legacy_script = false; // Local PushActionGetEquipment only; never serialized.
 };
 // The person puts its equipment away (a connected hose comes off first).
 struct RemoveEquipment {
@@ -2079,7 +2086,8 @@ using CommandTypes = detail::TypeList<
     cmd::PlaceEffect, cmd::ChangeEffect, cmd::StopEffect, cmd::FreeEnclosedPerson,
     cmd::JoinScene, cmd::CancelScene, cmd::SetUiField, cmd::RemoveUiRows, cmd::SetUiAction,
     cmd::SendUiNote, cmd::UiAction, cmd::HoseOrder, cmd::SwitchParticles,
-    cmd::SetInterface, cmd::HitchVehicle, cmd::SetHitchAxle, cmd::SetLiquidActive, cmd::SetChildTransform>;
+    cmd::SetInterface, cmd::HitchVehicle, cmd::SetHitchAxle, cmd::SetLiquidActive, cmd::SetChildTransform,
+    cmd::SetFireMaterial>;
 
 // A command: one of the alternatives of CommandTypes. Works like a std::variant of them
 // (index(), get_if, holds, get, visit), except that its code lives in commands.cpp.

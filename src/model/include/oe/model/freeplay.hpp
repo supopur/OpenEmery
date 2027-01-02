@@ -78,6 +78,9 @@ struct FreeplayWeather {
     float storm_speed = 0;
     float flash = 0; // lightning frequency factor
     std::vector<FreeplayWeatherNext> next;
+    std::optional<float> snow; // Unset leaves map or script snow alone; zero clears it.
+    std::string sound;
+    std::string sound2;
 };
 
 // One line of Specs/freeplaybase*.xml: how many of a vehicle the players own when free play

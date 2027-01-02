@@ -215,7 +215,11 @@ std::optional<model::PersonTraits> person_traits(const model::MapObject& object)
     if (object.extra.get_int("b_no_hall") == 0) {
         t.message_group = object.extra.get_string("waiting_point").value_or("");
     }
-    if (mode == 5) {
+    if (mode == 1) {
+        // A civilian placement can reuse a gangster prototype as a bystander.
+        const auto block = hex_bytes(object.extra.get_string("person_b").value_or(""));
+        if (block && block->size() == 5) t.role = 1;
+    } else if (mode == 5) {
         // A placed animal can use another behaviour than its prototype.
         const auto block = hex_bytes(object.extra.get_string("person_b").value_or(""));
         if (block && block->size() == 5) {
@@ -1306,6 +1310,31 @@ std::vector<InteriorMesh> open_house_meshes(const FileReader& read, const model:
             out.push_back({std::move(*mesh), true});
         }
     }
+    const auto add_part = [&](const model::PropertyNode& child, const std::string& file, bool walkable) {
+        const auto cdoc = read_prototype_tree(read, file);
+        const auto* cproto = cdoc ? cdoc->root.child("Prototype") : nullptr;
+        if (!cproto) return;
+        const auto model_name = cproto->get_string("ModelName");
+        if (!model_name) return;
+        auto mesh = load_v3o(*model_name);
+        if (!mesh) return;
+        const Mat4 tx = parse_child_transform(child);
+        for (auto& v : mesh->vertices) {
+            v.position = mul_point(tx, v.position);
+        }
+        out.push_back({std::move(*mesh), walkable});
+    };
+    // Walls are structural attachments, not optional Children. As in the viewer, their
+    // filenames and Instantiate do not select them. Leave Doors and Ceiling out of the bake.
+    if (const auto* walls = find_child_ci(*proto, "Walls")) {
+        for (const auto& child : walls->children) {
+            if (!equal_ci(child.name, "Child")) continue;
+            const int mask = child.get_int("BurnStatus").value_or(7) & 7;
+            if (mask && !(mask & 1)) continue; // only visible after burning; zero means all states
+            const auto file = child.get_string("Filename");
+            if (file && !file->empty()) add_part(child, *file, false);
+        }
+    }
     const model::PropertyNode* list = find_child_ci(*proto, "Children");
     if (!list) {
         return out;
@@ -1328,21 +1357,7 @@ std::vector<InteriorMesh> open_house_meshes(const FileReader& read, const model:
         if (!is_wall && !is_floor) {
             continue;
         }
-        const auto cdoc = read_prototype_tree(read, *file);
-        const model::PropertyNode* cproto = cdoc ? cdoc->root.child("Prototype") : nullptr;
-        const auto model_name = cproto ? cproto->get_string("ModelName") : std::nullopt;
-        if (!model_name) {
-            continue;
-        }
-        auto mesh = load_v3o(*model_name);
-        if (!mesh) {
-            continue;
-        }
-        const Mat4 tx = parse_child_transform(child);
-        for (auto& v : mesh->vertices) {
-            v.position = mul_point(tx, v.position);
-        }
-        out.push_back({std::move(*mesh), is_floor});
+        add_part(child, *file, is_floor);
     }
     return out;
 }
