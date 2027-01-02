@@ -1,5 +1,7 @@
 #include "oe/sim/simulation.hpp"
 #include "oe/sim/vec.hpp"
+#include "oe/sim/water_air.hpp"
+#include "oe/model/vehicle_type.hpp"
 #include "command_checks.hpp"
 #include "vehicle_math.hpp"
 
@@ -92,6 +94,20 @@ bool Simulation::apply_object_controls(const CommandMessage& msg) {
                         }
                     }
                     world_.set_position(m.slot, c.position);
+                    // Aircraft flags used by boarding, crew exit and snapshots follow the new height
+                    // at once. Helicopters share the airplane mover class.
+                    if (m.params.mover_class == MoverClass::Airplane) {
+                        const auto role = vehicle_type(c.object);
+                        const bool helicopter =
+                            is_service_helicopter(role) || role == model::vehicle_type::kTvHeli;
+                        const bool airborne =
+                            c.position.z > landing_height(c.position) + (helicopter ? kHeliGroundClearance : 1.f);
+                        if (airborne != m.airborne) {
+                            m.airborne = airborne;
+                            const auto flags = world_.flags(m.slot);
+                            world_.set_flags(m.slot, airborne ? flags | kAirborne : flags & ~kAirborne);
+                        }
+                    }
                     m.staged_in_building = false;
                     // Scripts can stage a suspect at the exact origin of the closed
                     // building identified by their user data. Keep script access but

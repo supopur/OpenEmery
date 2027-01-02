@@ -346,12 +346,6 @@ bool FireObject::IsBurned() {
     return info && info->burnt_out;
 }
 
-void FireObject::SetMaterial(const char* name) {
-    if (const auto id = bridge::as_fire(*this); id && name) {
-        bridge::execute(sim::cmd::SetFireMaterial{id, name});
-    }
-}
-
 void FireObject::SetActive(bool active) {
     sim::Simulation* s = bridge::simulation();
     const sim::FireId fid = bridge::as_fire(*this);

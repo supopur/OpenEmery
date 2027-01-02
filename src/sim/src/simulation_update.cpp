@@ -243,8 +243,8 @@ void Simulation::update(Mover& m) {
     if (m.sustained) {
         sustained_step(m); // beside the walk (the queue holds only walking while one is kept)
     }
-    // SetPosition can put an aircraft in the air or back on a pad between flight steps.
-    // Keep the flag used by crew_exit and the snapshot in sync with the boarding check.
+    // SetPosition already refreshes the aircraft flag. Recheck here in case a
+    // flight step or a landing pad moved the surface under a waiting aircraft.
     const auto grounded_for_boarding = [this](Mover& vehicle) {
         if (vehicle.params.mover_class == MoverClass::Airplane) {
             const bool airborne = above_landing_surface(*this, vehicle, world_.position(vehicle.slot));

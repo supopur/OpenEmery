@@ -332,7 +332,10 @@ The first row of a lane also moves, copies and removes it; the arrows beside its
 | **Road rules** | speed limits, overtaking and no entry along a road, each from a distance to the next junction and for one way. A click at the roadside adds one. A rule is not an object: place the post from the asset browser |
 
 **Junctions** make themselves: start or end a road anywhere on another one (any lane, not only its centre line), or draw across it.
-Heights 4.5 m or more apart pass over each other. Roads that lie on each other but are not joined get a red **+** and are listed
+Heights 4.5 m or more apart pass over each other. On a slope the snap compares height above the ground, so a ground road still
+joins along a hill. A ramp is too steep when its lift changes and the road itself climbs too fast. A road that keeps one lift
+may follow a hill, and a level deck is not a climb.
+Roads that lie on each other but are not joined get a red **+** and are listed
 under **Problems**: click the + with **Junction rules**, or drag the road's end onto the other road with **Lanes**. Without
 **Road snap** a new road still joins the ends of others, but not their middle. Ctrl (Cmd on a Mac) draws without joining at the ends.
 

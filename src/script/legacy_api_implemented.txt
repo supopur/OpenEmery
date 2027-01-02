@@ -194,7 +194,6 @@ FireObject::Stop()
 FireObject::IsBurning()
 FireObject::IsBurned()
 FireObject::SetActive(bool)
-FireObject::SetMaterial(const char*)
 FireObject::Restart()
 FireObject::GetPosition() const
 FireObject::GetEnergy() const
@@ -295,9 +294,6 @@ Input::LeftButtonPressed()
 Input::RightButtonPressed()
 Input::MiddleButtonPressed()
 Input::LShiftPressed()
-Input::LeftButtonPressed()
-Input::RightButtonPressed()
-Input::MiddleButtonPressed()
 Commands::CheckMoveConditions(GameObject*,Actor*,int)
 Commands::IsEnterCarPossible(GameObject*)
 

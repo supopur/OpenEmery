@@ -120,7 +120,7 @@ What the legacy `GameObject::PushAction…` calls of command scripts become
 | Move | `MoveTo` | Vehicles on the road graph, people on the grid; a unit of the airplane class flies there instead. |
 | Turn, wait | `TurnTo`, `Wait` | |
 | Fly | `FlyTo` | Climbs to `kFlyHeight` (1000), turns and flies straight to the point; with `land` it descends. For helicopters, `heading` supplies a fallback landing axis (radians 0..2π, negative for any). Without `land` it stays in the air. A unit in the air is `kAirborne`. |
-| Enter, leave a vehicle | `EnterVehicle`, `LeaveVehicle` | A person walks to the vehicle's person door and gets in if a seat is free (`max_passengers`). Boarding checks that the vehicle is grounded both before the walk and at the door. People leaving stand side by side along the vehicle at that door. Leaving fails while the vehicle is in the air. |
+| Enter, leave a vehicle | `EnterVehicle`, `LeaveVehicle` | A person walks to the vehicle's person door and gets in if a seat is free (`max_passengers`). Boarding checks that the vehicle is grounded both before the walk and at the door. `SetPosition` refreshes an aircraft's airborne flag at once, including helicopters. People leaving stand side by side along the vehicle at that door. Leaving fails while the vehicle is in the air. |
 | Put in a vehicle | `PutInVehicle` | A unit puts the person it leads (or the given person) into a transport place (`max_transports`). Like boarding, this requires a grounded vehicle before the walk and at the door. If the escort is already within 60 units of the rear loading point it loads there. Otherwise it walks to the crew door. Vehicles without a rear door use a point 60 units behind the body. Transports ride along like passengers. |
 | Enter, leave a house | `EnterHouse`, `LeaveHouse` | Entering walks through the first marked entrance after checking reach, lock and space (waiting for room), then updates membership and `kInHouse`; leaving never strands anybody. During `OnPostAction` for `EActionLeaveHouse` the leaving person's `GetEnteredHouseID` can still identify the old house. Simulation membership is already clear. Ladder entry is separate. Inside, people route on the open house's interior floor/wall meshes when loaded (`SimSetup::interior_meshes`), or walk straight lines without one. See [open houses](legacy/open-houses.md). |
 | Return to base | `ReturnToBase` | Drives, walks or flies to `SimSetup::base`, then leaves the game with its passengers (`Removed` events). Without a base (today: no map gives one) it leaves at once. |
@@ -765,7 +765,9 @@ a legacy `.e4m` has the defaults. The initial climate leaves nonzero map precipi
 values and any channels set by startup scripts alone. Wind starts calm.
 
 **Climate sounds.** A state can specify two looping sounds (`sound`, `sound2`). Shared clips
-continue through a transition; the others crossfade. A manual rain or storm override stops
+continue through a transition; the others crossfade. The first climate state still starts
+those loops when `OnLoad` or the map already owns rain or storm, as long as climate still
+owns the other channel. A manual rain or storm override stops
 these loops, as does ending free play. Non-positional loops under `Audio/Ambient/` use the
 ambience volume control. Map sound polygons have their own mixer.
 
@@ -3981,7 +3983,8 @@ Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy
     The patient appears by the firefighter. Stale or broken links do not trap anyone.
     Unflagged scenery vehicles need no tow.
   - **Placement (OpenEmery rule):** after the tick's scripts, check visible civilian
-    accident patients and newly freed occupants once, in ID order. Keep clear positions
+    accident patients and newly freed occupants once, in ID order, including while paused.
+    Keep clear positions
     and leave carried, escorted or explicitly blocked patients in place.
     If a patient's footprint overlaps a solid ground vehicle at the same height, look
     within 400 world units for dry, passable ground clear of vehicles and other people.

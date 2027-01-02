@@ -749,6 +749,7 @@ class FireSystem {
     std::vector<FireClass> class_;
     std::vector<std::optional<FireClass>> declared_class_;
     std::vector<std::uint8_t> class_override_; // prototype or script, not inherited from the material
+    std::vector<std::uint8_t> class_from_script_; // SetFireValue Class, kept across ChangePrototype
     std::vector<FireCategory> category_;
     std::vector<std::uint8_t> flags_;
     std::vector<float> q_, peak_, fuel_, start_fuel_, ignition_dose_, residual_heat_;

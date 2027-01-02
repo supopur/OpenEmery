@@ -216,6 +216,7 @@ void Simulation::tick() {
         dispatch_custom_actions();
         refresh_walk_mesh();
         newly_placed_vehicles_.clear();
+        if (!freeplay_.casualty_placements.empty()) place_accident_casualties();
         stats_.total_ms = ms_since(t0);
         return;
     }

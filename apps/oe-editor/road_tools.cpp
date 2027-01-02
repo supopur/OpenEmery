@@ -288,8 +288,11 @@ std::uint32_t RoadTools::node_under(Vec2 mouse, bool junctions_only) const {
     std::uint32_t best = 0;
     float reach = kNodeReach;
     const Vec2 pointer = from_ + mouse;
+    const float want = settings_.tool == RoadTool::Draw ? cursor_lift_ : settings_.lift;
     for (const Junction& j : layout().junctions) {
         if (junctions_only && !j.joins()) continue;
+        const RoadNode* n = roads().node(j.node);
+        if (!n || std::abs(n->lift - want) >= roads::kClearance) continue;
         if (const auto p = screen(node_at(j.node))) {
             if (const float d = apart(*p, pointer); d < reach) {
                 reach = d;
@@ -302,7 +305,9 @@ std::uint32_t RoadTools::node_under(Vec2 mouse, bool junctions_only) const {
     }
     for (const Junction& j : layout().junctions) { // anywhere on it
         if (!j.real()) continue;
-        if (const auto p = ground_under(mouse, roads().node(j.node)->lift); p && distance(*p, j.centre) < j.radius) {
+        const RoadNode* n = roads().node(j.node);
+        if (!n || std::abs(n->lift - want) >= roads::kClearance) continue;
+        if (const auto p = ground_under(mouse, n->lift); p && distance(*p, j.centre) < j.radius) {
             return j.node;
         }
     }
@@ -858,13 +863,18 @@ void RoadTools::drag_to() {
             for (const std::uint32_t id : segments_at(d.before, d.id)) {
                 std::erase_if(others.segments, [&](const RoadSegment& s) { return s.id == id; });
             }
-            *p = roads::snap(others, *p, options).point;
+            const Ground ground = view_.road_ground();
+            const SnapLevel level{ground, ground(p->x, p->y) + n->lift * kMetre, 0, *p};
+            *p = roads::snap(others, *p, options, {}, {}, level).point;
             if (segments_at(d.before, d.id).size() == 1 && settings_.snap.roads) { // an end onto a road
                 RoadNetwork there = others;
                 SnapOptions onto;
                 onto.angle = onto.guides = false;
                 onto.reach = 2 * kMetre;
-                const Snap s = roads::snap(there, *ground_under(mouse_, n->lift), onto);
+                const auto on = ground_under(mouse_, n->lift);
+                const float onto_z = on ? ground(on->x, on->y) + n->lift * kMetre : level.z;
+                const SnapLevel onto_level{ground, onto_z, 0, on.value_or(*p)};
+                const Snap s = roads::snap(there, on.value_or(*p), onto, {}, {}, onto_level);
                 const RoadSegment* road = there.segment(s.segment);
                 if (road && std::abs(roads::lift_at(there, *road, s.t, view_.road_ground()) - n->lift) < 1) {
                     *p = s.point;
@@ -1100,10 +1110,14 @@ Vec2 RoadTools::ring_centre(Vec2 at) const {
     std::optional<Vec2> junction;
     for (const RoadNode& n : roads().nodes) {
         const float d = distance(n.position, at);
-        if (d < best && segments_at(roads(), n.id).size() >= 3) best = d, junction = n.position;
+        if (d < best && std::abs(n.lift - settings_.lift) < roads::kClearance &&
+            segments_at(roads(), n.id).size() >= 3)
+            best = d, junction = n.position;
     }
     if (junction) return *junction;
-    const auto road = roads::segment_near(roads(), at, 1.5f * ring_radius(at));
+    const Ground ground = view_.road_ground();
+    const SnapLevel level{ground, ground(at.x, at.y) + settings_.lift * kMetre, 0, at};
+    const auto road = roads::segment_near(roads(), at, 1.5f * ring_radius(at), level);
     return road ? road->point : at;
 }
 

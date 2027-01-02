@@ -206,6 +206,7 @@ std::uint32_t FireSystem::add_fire(ObjectId owner, const std::string& name, Vec3
     class_.push_back(decl.value_or(model::category_fire_class(cat)));
     declared_class_.push_back(decl);
     class_override_.push_back(declared_class.has_value());
+    class_from_script_.push_back(0);
     category_.push_back(cat);
     flags_.push_back(static_cast<std::uint8_t>(flags | (inside ? kInside : 0)));
 
@@ -316,12 +317,16 @@ void FireSystem::change_body_material(ObjectId id, const std::string& prototype)
     const auto it = prototypes_.find(lower(prototype));
     if (it == prototypes_.end()) return;
     const auto& proto = it->second;
-    if (proto.material.empty() && o->kind == ObjectKind::Vehicle) return;
+    // An empty material is not a request to install the default body or kit.
+    if (proto.material.empty()) return;
     const auto mat = material_index(proto.material);
     // Missing materials cannot provide a replacement. A cosmetic change with
     // the same material must not undo a script's class or fuel overrides.
-    if ((!proto.material.empty() && mat == 0) || mat == material_[i]) return;
-    replace_material(i, mat, proto.fire_class);
+    if (mat == 0 || mat == material_[i]) return;
+    // A script's fire class survives a body or kit swap. A class that only came
+    // from the previous prototype follows the new one.
+    const auto keep = class_from_script_[i] ? declared_class_[i] : proto.fire_class;
+    replace_material(i, mat, keep);
 }
 
 bool FireSystem::set_material(ObjectId owner, FireId fire, const std::string& name) {
@@ -396,6 +401,7 @@ void FireSystem::build(const World& world, FireSetup setup) {
     class_.clear();
     declared_class_.clear();
     class_override_.clear();
+    class_from_script_.clear();
     category_.clear();
     flags_.clear();
     q_.clear();

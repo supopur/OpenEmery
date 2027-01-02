@@ -685,6 +685,7 @@ TEST_CASE("fire: a burning vehicle retains relative fire intensity and scripted 
     const auto after = sim.fire().fire(body);
     REQUIRE(after);
     CHECK(after->material == "WoodCrate");
+    CHECK(after->fire_class == FireClass::Liquid);
     CHECK(after->burning);
     CHECK(after->intensity == doctest::Approx(before->intensity));
     CHECK(after->fuel_mj == doctest::Approx(1.5f * after->start_fuel_mj));

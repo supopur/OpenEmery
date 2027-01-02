@@ -82,7 +82,7 @@ void Simulation::start_climate(const model::FreeplayWeather& state) {
     blend.fog = std::isfinite(state.fog) ? std::clamp(state.fog, 0.f, 1.f) : 0.f;
     blend.color = {state.fog_red, state.fog_green, state.fog_blue};
     blend.remaining = w.change_seconds;
-    if ((channels & (kWeatherRain | kWeatherStorm)) == (kWeatherRain | kWeatherStorm)) {
+    if (channels & (kWeatherRain | kWeatherStorm)) {
         set_climate_sounds(state.sound, state.sound2);
     }
     if (blend.remaining < 1e-3f) blend_climate(blend.remaining);
@@ -120,7 +120,9 @@ void Simulation::set_climate_sounds(std::string_view first, std::string_view sec
     // than two tails, retire the quietest first so rapid changes stay bounded.
     while (std::ranges::count_if(blend.loops, [](const auto& l) { return l.fading_out; }) > 2) {
         auto quietest = std::ranges::min_element(blend.loops, {}, [&](const auto& l) {
-            return l.fading_out ? find_sound(l.id)->volume : 2.f;
+            if (!l.fading_out) return 2.f;
+            const auto* sound = find_sound(l.id);
+            return sound ? sound->volume : 0.f;
         });
         apply({kSystemPlayer, cmd::StopSound{quietest->id}});
         blend.loops.erase(quietest);

@@ -197,13 +197,15 @@ separate direct assignments from later damage, ignition and cleanup.
   optional OpenEmery `FireClass` on prototype or `FireChild`.
 
 When a script uses `ChangePrototype` to change a person's kit or swap a vehicle body,
-an existing body fire point follows a different resolved material and its fire class.
-The point keeps its identity, relative fuel and intensity. A person's heat dose
+an existing body fire point follows a different resolved material. The point keeps
+its identity, relative fuel and intensity. A fire class set by a script stays.
+A class that only came from the previous prototype follows the new prototype, or
+the new material when the prototype names none. A person's heat dose
 keeps the same fraction of the burn threshold, so changing gear cannot count old
 damage a second time. Smoke exposure is unchanged. The change does
 not reset health or energy, rebuild fire children or add/remove vehicle fire points.
-Unknown prototypes or unresolved names leave the point alone. A person with no material
-uses the default as at spawn. A model-only change does not change protection.
+Unknown prototypes, empty materials or unresolved names leave the point alone.
+A model-only change does not change protection.
 The person's separate `Resistance` entry for fire is not the material's `heatres`;
 how the original combines them for ambient heat remains unverified.
 

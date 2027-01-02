@@ -36,6 +36,7 @@ void FireSystem::remove_dead(const World& world) {
             class_[i] = class_[last];
             declared_class_[i] = declared_class_[last];
             class_override_[i] = class_override_[last];
+            class_from_script_[i] = class_from_script_[last];
             category_[i] = category_[last];
             flags_[i] = flags_[last];
             q_[i] = q_[last];
@@ -75,6 +76,7 @@ void FireSystem::remove_dead(const World& world) {
         class_.pop_back();
         declared_class_.pop_back();
         class_override_.pop_back();
+        class_from_script_.pop_back();
         category_.pop_back();
         flags_.pop_back();
         q_.pop_back();

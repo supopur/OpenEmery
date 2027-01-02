@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <initializer_list>
 #include <utility>
 
 namespace oe::sim {
@@ -13,6 +14,7 @@ using detail::equal_ci;
 using detail::fold_ascii;
 using detail::lower_ascii;
 using detail::rotate;
+using detail::unrotate;
 
 namespace {
 
@@ -37,24 +39,33 @@ std::optional<float> house_floor(const World& world, const SimSetup& setup, Obje
     if (parts == setup.interior_meshes.end()) return std::nullopt;
     const auto origin = world.position(slot);
     const auto& rotation = world.rotation(slot);
-    at = at - origin;
+    // Test in the house's own space: the query is unrotated once, not every vertex.
+    at = unrotate(rotation, at - origin);
     std::optional<float> floor;
+    constexpr float kEdge = 1e-5f; // round-off at shared triangle edges
     for (const auto& part : parts->second) {
         if (!part.walkable || part.indices.size() % 3 != 0) continue;
         const auto& vertices = part.vertices;
         for (std::size_t i = 0; i < part.indices.size(); i += 3) {
             const auto ia = part.indices[i], ib = part.indices[i + 1], ic = part.indices[i + 2];
             if (ia >= vertices.size() || ib >= vertices.size() || ic >= vertices.size()) continue;
-            const auto a = rotate(rotation, vertices[ia]);
-            const auto ab = rotate(rotation, vertices[ib]) - a;
-            const auto ac = rotate(rotation, vertices[ic]) - a;
+            const auto& a = vertices[ia];
+            const auto& b = vertices[ib];
+            const auto& c = vertices[ic];
+            const float min_x = std::min({a.x, b.x, c.x}), max_x = std::max({a.x, b.x, c.x});
+            const float min_y = std::min({a.y, b.y, c.y}), max_y = std::max({a.y, b.y, c.y});
+            if (at.x < min_x - kEdge || at.x > max_x + kEdge || at.y < min_y - kEdge ||
+                at.y > max_y + kEdge) {
+                continue;
+            }
+            const auto ab = b - a;
+            const auto ac = c - a;
             const auto p = at - a;
             // Same upward, below-45-degree slope test as the walk mesh. Reject slab undersides.
             const float nz = ab.x * ac.y - ab.y * ac.x;
             if (!(nz > 0)) continue;
             const float u = (p.x * ac.y - p.y * ac.x) / nz;
             const float v = (ab.x * p.y - ab.y * p.x) / nz;
-            constexpr float kEdge = 1e-5f; // round-off at shared triangle edges
             if (u < -kEdge || v < -kEdge || u + v > 1 + kEdge) continue;
             const float nx = ab.y * ac.z - ab.z * ac.y;
             const float ny = ab.z * ac.x - ab.x * ac.z;
@@ -65,7 +76,7 @@ std::optional<float> house_floor(const World& world, const SimSetup& setup, Obje
             }
         }
     }
-    if (floor) *floor += origin.z;
+    if (floor) *floor = origin.z + rotate(rotation, {at.x, at.y, *floor}).z;
     return floor;
 }
 

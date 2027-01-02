@@ -1021,6 +1021,7 @@ bool FireSystem::set_value(const World& world, ObjectId object_id, FireId fire, 
             if (value < -0.5f) {
                 declared_class_[i].reset();
                 class_override_[i] = 0;
+                class_from_script_[i] = 0;
                 class_[i] = model::category_fire_class(category_[i]);
             } else {
                 const auto c =
@@ -1028,6 +1029,7 @@ bool FireSystem::set_value(const World& world, ObjectId object_id, FireId fire, 
                 const auto cls = static_cast<FireClass>(c);
                 declared_class_[i] = cls;
                 class_override_[i] = 1;
+                class_from_script_[i] = 1;
                 class_[i] = cls;
                 if (cls == FireClass::Electrical || cls == FireClass::Gas) {
                     live_[i] = 1;

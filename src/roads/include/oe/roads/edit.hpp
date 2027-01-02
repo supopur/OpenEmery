@@ -48,6 +48,7 @@ struct SnapLevel {
     Ground ground;
     float z = 0; // world height at the pointer
     std::uint32_t picked_node = 0;
+    Vec2 pointer{}; // plan position of the pointer, for height above the ground
 
     bool accepts(const model::RoadNode& node) const;
     bool accepts(const RoadNetwork& roads, const model::RoadSegment& segment, float t, Vec2 at) const;
