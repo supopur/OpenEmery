@@ -40,6 +40,31 @@ constexpr std::int32_t kDoctorPersonType = 12; // legacy PersonType of the emerg
 
 } // namespace
 
+bool Simulation::can_extinguish_at(const Mover& m, Vec3 pos, ObjectId target, FireId fire) const {
+    if (m.vehicle_like() || in_basket(m)) {
+        return true;
+    }
+    const ObjectId building = m.house ? m.house : open_house_at(pos);
+    if (!building) {
+        return true;
+    }
+    if (fire) {
+        const auto f = fire_.fire(fire);
+        return f && f->inside && (f->object == building || in_building(building, f->position, false));
+    }
+    if (target == building) {
+        return fire_.is_burning_inside(building);
+    }
+    const std::uint32_t ts = world_.slot(target);
+    if (ts == World::kNoSlot) {
+        return false;
+    }
+    if (const Mover* tm = world_.mover(target)) {
+        return tm->house == building;
+    }
+    return in_building(building, world_.position(ts), false);
+}
+
 void Simulation::extinguish_step(Mover& m, Action& a) {
     if (in_basket(m) && !aim_ladder(m.vehicle, a.target)) return; // the ladder is still turning
     if (a.auto_extinguish) {
@@ -52,7 +77,8 @@ void Simulation::extinguish_step(Mover& m, Action& a) {
         if (!can_auto_extinguish(m) || !fire || !fire->burning || !world_.exists(a.other) ||
             (world_.flags(world_.slot(a.other)) & kHidden) ||
             distance_xy(at, fire->position) > reach ||
-            !line_of_sight(world_, at, fire->position)) {
+            !line_of_sight(world_, at, fire->position) ||
+            !can_extinguish_at(m, at, a.other, a.fire)) {
             finish_action(m, true);
             return;
         }
@@ -60,8 +86,14 @@ void Simulation::extinguish_step(Mover& m, Action& a) {
     }
     if (static_cast<ExtinguishMode>(a.mode) == ExtinguishMode::Air) {
         if (!fly(m, a)) return;
-    } else if (water_attack(m, a)) {
-        return;
+    } else {
+        if (!can_extinguish_at(m, world_.position(m.slot), a.other, a.fire)) {
+            finish_action(m, false);
+            return;
+        }
+        if (water_attack(m, a)) {
+            return;
+        }
     }
     // Still on the way into reach.
     if (m.next < m.route.size()) {

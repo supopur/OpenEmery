@@ -416,7 +416,7 @@ void Simulation::auto_extinguish(Mover& m) {
         const float distance = distance_xy(at, point);
         if (distance > best || (distance == best && spray.fire && id >= spray.fire) || owner == m.id ||
             !world_.exists(owner) || (world_.flags(world_.slot(owner)) & kHidden) ||
-            !line_of_sight(world_, at, point)) {
+            !line_of_sight(world_, at, point) || !can_extinguish_at(m, at, owner, id)) {
             return;
         }
         best = distance;
@@ -1117,6 +1117,10 @@ void Simulation::equipment_step(Mover& m, Action& a) {
 
 void Simulation::cool_step(Mover& m, Action& a) {
     if (in_basket(m) && !aim_ladder(m.vehicle, a.target)) return; // the ladder is still turning
+    if (!can_extinguish_at(m, world_.position(m.slot), a.other, a.fire)) {
+        finish_action(m, false);
+        return;
+    }
     if (water_attack(m, a)) return;
     // On the way into reach, as an extinguishing action.
     if (m.next < m.route.size()) {

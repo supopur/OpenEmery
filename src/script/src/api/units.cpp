@@ -162,11 +162,28 @@ oe::Vec3 target_point_of(const Actor& target, const Actor* caller, TargetPoint t
     const sim::ObjectId tid = bridge::as_object(target);
     const sim::ObjectId cid = bridge::valid_ptr(caller) ? bridge::as_object(*caller) : sim::kNoObject;
     const auto& fp = s->fire().params();
-    const float reach = (is_kind(*s, cid, sim::ObjectKind::Vehicle) ? fp.cannon_range
-                                                                    : sim::hand_reach(fp, s->hose_of(cid))) *
-                        kHoseStandOff;
+    const float full_reach = [&] {
+        if (is_kind(*s, cid, sim::ObjectKind::Vehicle)) return fp.cannon_range;
+        if (const auto* h = s->hose_of(cid); h && h->size != sim::HoseSize::None) {
+            return s->nozzle_reach(*h);
+        }
+        return sim::hand_reach(fp, s->hose_of(cid));
+    }();
+    const float reach = full_reach * kHoseStandOff;
+    const bool extinguish_tp = tp == TARGET_EXTINGUISH || tp == TARGET_EXTINGUISH_PERSON ||
+                               tp == TARGET_ENGINE_EXTINGUISH || tp == TARGET_DLK_EXTINGUISH;
     if (tid) {
         const oe::Vec3 from = cid ? world_pos(*s, cid) : world_pos(*s, tid);
+        if (extinguish_tp && cid) {
+            const std::uint32_t ts = s->world().slot(tid);
+            const float dist_sq = ts != sim::World::kNoSlot ? s->range_distance_sq(ts, from)
+                                                            : sim::distance_sq_xy(from, world_pos(*s, tid));
+            const sim::Mover* cm = s->world().mover(cid);
+            if (dist_sq <= full_reach * full_reach &&
+                (!cm || s->can_extinguish_at(*cm, from, tid, sim::kNoFire))) {
+                return from;
+            }
+        }
         if (tp == TARGET_MEGAPHONE_DISTANCE && cid) {
             // Stand outside the two footprints, with room for the final turn.
             const auto& w = s->world();
@@ -201,6 +218,11 @@ oe::Vec3 target_point_of(const Actor& target, const Actor* caller, TargetPoint t
         // In reach of the fire, on the caller's side.
         const oe::Vec3 from = world_pos(*s, cid);
         const float d = sim::distance_xy(from, info->position);
+        const sim::Mover* cm = s->world().mover(cid);
+        if (extinguish_tp && d <= full_reach &&
+            (!cm || s->can_extinguish_at(*cm, from, info->object, fid))) {
+            return from;
+        }
         oe::Vec3 p = d > reach && d > 1 ? info->position + (from - info->position) * (reach / d) : from;
         p.z = s->ground_height(p.x, p.y);
         return p;
@@ -286,8 +308,34 @@ void push_move(const Actor& self, ActionInsertMode mode, oe::Vec3 target, const 
                 return;
             }
         }
-        const auto into = interaction == TARGET_MEGAPHONE_DISTANCE
-                              ? sim::kNoObject : resolve_target_house(*s, target_actor, target);
+        const bool extinguish_move = interaction == TARGET_EXTINGUISH ||
+                                     interaction == TARGET_EXTINGUISH_PERSON ||
+                                     interaction == TARGET_ENGINE_EXTINGUISH ||
+                                     interaction == TARGET_DLK_EXTINGUISH ||
+                                     interaction == TARGET_HOUSE_SAFE_DISTANCE;
+        sim::ObjectId into = interaction == TARGET_MEGAPHONE_DISTANCE
+                                 ? sim::kNoObject : resolve_target_house(*s, target_actor, target);
+        if (extinguish_move && into) {
+            const sim::ObjectId tid = bridge::as_object(*target_actor);
+            const sim::FireId fid = bridge::as_fire(*target_actor);
+            const bool hose_or_outside =
+                s->hose_of(id) != nullptr || (m->equipment & model::kEquipFireHose) != 0 ||
+                interaction == TARGET_ENGINE_EXTINGUISH || interaction == TARGET_DLK_EXTINGUISH ||
+                interaction == TARGET_HOUSE_SAFE_DISTANCE;
+            bool allow_inside = false;
+            if (!hose_or_outside) {
+                if (fid) {
+                    const auto info = s->fire().fire(fid);
+                    allow_inside = info && info->inside && info->object == into && s->open_house_at(target) == into;
+                } else if (tid == into && is_kind(*s, tid, sim::ObjectKind::OpenHouse)) {
+                    allow_inside = s->fire().is_burning_inside(tid) && !s->fire().is_burning_outside(tid) &&
+                                   s->open_house_at(target) == into;
+                }
+            }
+            if (!allow_inside) {
+                into = sim::kNoObject;
+            }
+        }
         if (into != from) {
             const oe::Vec3 here = world_pos(*s, id);
             bool chained = false;

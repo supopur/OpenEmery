@@ -1019,6 +1019,10 @@ class Simulation {
     bool in_building(ObjectId building, Vec3 point, bool picked = true) const;
     // The open house whose footprint contains `point`, or none.
     ObjectId open_house_at(Vec3 point) const;
+    // Whether `m` standing at `pos` may extinguish/cool `target`/`fire` (blocks fighting outside fires from inside a building).
+    bool can_extinguish_at(const Mover& m, Vec3 pos, ObjectId target, FireId fire) const;
+    // Throw reach of a pressure-driven hose nozzle in world units.
+    float nozzle_reach(const Hose& hose) const;
     // The object stands in water (as SetInsideWater says, else by its position: a water cell, not on a deck).
     bool inside_water(ObjectId object) const;
     // The legacy vehicle type of the object (0 if not a vehicle with one).
@@ -1593,7 +1597,6 @@ class Simulation {
     void submit_water();
     void finish_water();
     bool water_safe(Vec3 position) const;
-    float nozzle_reach(const Hose& hose) const;
     std::vector<AgentJet> jets_; // this tick's
     std::vector<NumberedEvent> recent_fire_events_;
     std::uint64_t event_seq_ = 0;
