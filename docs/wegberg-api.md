@@ -1,21 +1,20 @@
 # Wegberg 8 and the legacy API
 
 See the [callout and player guide](wegberg.md) for dispatch IDs, scene
-variants and return conditions. This audit compares the installed scripts
-with the OE implementation by reading source and data only. No play session,
-build or tests were run. The findings describe this working tree, including
-local changes already present during the investigation. They establish what
-OE does in the branches below. They don't establish the original engine's
-behaviour or how often players reach each branch.
+variants and return conditions. The original audit compared installed scripts
+with source and data only. The notes below distinguish the mod's checks from
+the current implementation. Engine tests cover the pickup, input, house and
+material APIs; they do not establish original engine behaviour or verify
+a playthrough of these incidents.
 
 | Symptom | First place to look | Evidence |
 |---|---|---|
 | A tool disappears from stock but the firefighter can't use it | [Source flags and pickup](#equipment-discrepancies) | Twelve inventory conflicts across seven vehicles. Ground pickups also pass the person as the source. |
-| Spreader or shears won't work on a prepared wreck | [Hydraulic rescue tools](#hydraulic-rescue-tools) | The hydraulic unit has connectors but lacks the flag needed to supply the hose. |
+| Spreader or shears won't work on a prepared wreck | [Hydraulic rescue tools](#hydraulic-rescue-tools) | Check hose pickup, the connector and the mod's own conditions separately. |
 | A tool is missing from the menu or the firefighter walks to an odd door | [Equipment tables](#stock-and-compartments) | Lookup fallback, special controls and a mistyped compartment key. |
-| The ladder moves in bursts or won't slow down | [Mouse buttons](#ladder-controls) | Both button queries always return false. |
-| A building stays locked or the roof stays hidden | [Leaving a house](#leaving-a-house) | OE clears the house ID before the script reads it. |
-| Cooled rubbish or straw can still burn | [Fire state](#fire-and-water) | The material change is a no-op. Actual reignition remains unconfirmed. |
+| The ladder moves in bursts or won't slow down | [Mouse buttons](#ladder-controls) | Check held button state during the motion timer. |
+| A building stays locked or the roof stays hidden | [Leaving a house](#leaving-a-house) | The exit callback needs the ID of the house just left. |
+| Cooled rubbish or straw can still burn | [Fire state](#fire-and-water) | Check the named material and the separate stop order. |
 | Wrong incident, empty scene or stuck return | [Mission state](#from-dispatch-to-mission_spawn) and [script conditions](#script-and-data-oddities) | Check the selected variant, secondary targets and the mod's own counters. |
 
 ## Equipment discrepancies
@@ -36,13 +35,13 @@ and fail to obtain the third.
    `PushActionGetEquipment` with the vehicle and immediately assigns
    `HasSaege`, `HasSchlauch`, `HasLoescher` or `HasAxt`. This [API call](../src/script/src/api/equipment.cpp)
    returns `void`. No pickup result is available at that point.
-4. [Simulation::equipment_step](../src/sim/src/equipment.cpp) (916–940)
-   checks a single item, a valid source, reach from the source centre
-   (including vehicle size), availability of flagged items and any enabled
-   OE stock limit. Failure aborts the action before writing the item.
-   `GetEquipment()` then returns the previous item, normally `EQUIP_NONE`,
-   and `IsEquipped()` is false for empty hands. The assignment sites don't
-   roll back the command or refund the stock on failure.
+4. [Simulation::equipment_step](../src/sim/src/equipment.cpp) checks
+   a single item, a valid source, reach (including vehicle size) and any
+   enabled OE stock limit. An explicit scripted pickup from a nearby,
+   placed, visible vehicle can supply an item missing from its flags.
+   Disabling the locker carrying that item still prevents the pickup.
+   On failure the previous equipment stays in hand; the assignment sites
+   don't roll back the command or refund the stock.
 5. `UseChainsaw.CheckTarget` requires both `EQUIP_CHAINSAW` and
    `Schnittschutz`. The person path in `extinguish.CheckTarget` requires
    the actual extinguisher or a hose with a nonzero `GetFirehoseID()`.
@@ -76,21 +75,14 @@ covering all four items. This checks initial sources only. A prototype
 change, a different eligible truck, an inactive compartment or a failed
 walk can change the result in play.
 
-**Picking equipment back up** has a separate problem.
-`Equipment_Wegberg.geraet_auf` (1463–1557) passes the firefighter as
-both recipient and source for dropped extinguishers, hoses, axes, spreaders
-(`EQUIP_SHEARS`) and chainsaws. It queues deletion of the dropped object
-independently. The inspected FWM_A, FWM_CD, FWM_BD and AGT prototypes
-lack the corresponding carry flags. A self-pickup passes the distance
-check but fails availability on those sources. This can explain a missing
-ground object and empty hands even when the original truck was suitable.
-
-The compatibility question is whether an explicit legacy scripted pickup
-can grant a flagged item independently of the source inventory, including
-self-pickup. Keep that question separate from the rules for offering a
-normal equipment command. A global removal of source checks would also
-affect other mods. Many custom tools use `PlaceObjectInRightHand` and
-commands alone. An empty native slot is expected for those props.
+**Picking equipment back up** uses the firefighter as both recipient
+and source. `Equipment_Wegberg.geraet_auf` (1463–1557) does this for
+extinguishers, hoses, axes, spreaders (`EQUIP_SHEARS`) and chainsaws.
+It queues deletion of the dropped object independently. A scripted
+self-pickup no longer needs a matching carry flag on the person. Neither
+exception changes what normal equipment commands offer. Some custom
+tools use only `PlaceObjectInRightHand` and commands; an empty native
+slot is expected for those props.
 
 ### Hydraulic rescue tools
 
@@ -109,9 +101,9 @@ further conflict outside the 12 stock entries above.
 3. When connecting to an **existing** unit, step 2 of `AttacheAggregat`
    takes the hose from the unit itself. The `aggregat_dummy` prototype
    has `connector0` and `connector1`. Its flags and those of their
-   `gtf_tube_super` prototype are zero. OE therefore rejects this pickup
-   even with a free connector. [The coupling action](../src/sim/src/equipment.cpp)
-   (1006–1022) needs the native hose to establish a connection.
+   `gtf_tube_super` prototype are zero. Missing flags alone no longer
+   block scripted pickup from a vehicle. [Coupling](../src/sim/src/equipment.cpp)
+   still needs the actual hose and a free connector.
 4. `useshears.UseShears.CheckTarget` (21–38) rejects **both** tools if
    `GetFirehoseID()` returns zero. This happens before it checks wreck
    state 3, the door or roof and the matching tool command. A free port
@@ -157,19 +149,17 @@ in `equipxml.xml` already has a reader workaround in this tree.
 
 ## Ladder controls
 
-[OE's generated stubs](../src/script/generated/legacy_api_stubs.cpp)
-(118–119) return **false** for `Input::LeftButtonPressed()` and
-`RightButtonPressed()`. Both the VM and CINT call these implementations.
-This affects several independent stages.
+[Button queries](../src/script/src/api/interface.cpp) now read held
+left, middle and right buttons for the current player, or the host for
+unscoped calls. Previously these queries always returned false.
 
 - `dlk_special.DLK_Stuetzen` (2336) repeats manual outrigger adjustment
   while left is held and motion is possible. Automatic operation with
   `DummyIsLocked` bypasses this condition.
 - `WgbSim.updateLadderMotion` (9570, 9830–9835) uses right for fine
   adjustment (base speed 0.3 instead of 0.5 or 0.9). Holding left keeps
-  the motion timer going. OE always takes the released path, incrementing
-  a counter up to 10 unless stowing. A click can start movement even
-  though holding the button cannot sustain it.
+  the motion timer going. Releasing it increments a counter up to
+  10 unless stowing.
 - This matters for window alignment in 8–10, conversions from 26–28,
   chimney work, branches, cats, platform and construction rescues, roof
   work and loose tiles. Other paths such as the portable ladder have
@@ -189,17 +179,12 @@ asks the person for `GetEnteredHouseID()`, resolves the actor, removes
 `DummyIsLocked` and queues `hideCeiling` with child ID 1 after half a
 second. It expects to find **the house just left**.
 
-[Simulation::cross_house](../src/sim/src/simulation_walk.cpp) (530–535)
-clears the person's house before calling
-[finish_action](../src/sim/src/simulation_actions.cpp) (196–206).
-Successful action callbacks are deferred.
-[Person::GetEnteredHouseID](../src/script/src/api/units.cpp) (639)
-now returns **−1**. The old ID is still the target of the action and
-[fill_params](../src/sim/src/mission.cpp) puts that target in slots 0
-and 3, but this branch never reads them. The lock and ceiling work can
-therefore miss the building while the person regains auto-targeting.
-This is a callback timing issue. The same −1 is useful elsewhere, e.g.
-when deciding whether a firefighter can attack furniture from outside.
+[Simulation::cross_house](../src/sim/src/simulation_walk.cpp) clears
+the person's house before the deferred callback runs. During a successful
+`EActionLeaveHouse` post-action only, [GetEnteredHouseID](../src/script/src/api/units.cpp)
+can recover the target house for that person if it still exists. A current
+house takes precedence. Outside the callback a person outdoors still returns
+−1, including when deciding whether to attack furniture from outside.
 
 ## Fire and water
 
@@ -216,9 +201,10 @@ when deciding whether a firefighter can attack furniture from outside.
   `DUMMYpuempchen`. An extinguisher bypasses the ordinary nozzle checks.
 - `WGB_Lib.PCmdSchaumLogik` (3521–3570) and `Use.useDunghacke`
   (1849–1865, 2231–2241) request `NoBurn` on fire children of bins,
-  sacks or straw. [FireObject::SetMaterial](../src/script/generated/legacy_api_stubs.cpp)
-  (29) does nothing. A separate `StopBurning` can still put the current
-  fire out. The intended change in how the material burns is lost.
+  sacks or straw. [FireObject::SetMaterial](../src/script/src/api/fire.cpp)
+  now looks up the requested name in the active material table. Unknown
+  names have no effect. `StopBurning` is a separate action; whether a
+  cooled object can reignite depends on the replacement material.
 - [GetNumBurningObjects](../src/script/src/api/objects.cpp) counts burning
   parents in the supplied list. Wegberg separately maintains `burningID`
   and `countBurning` via fire callbacks. `CheckBurningObjects` revisits

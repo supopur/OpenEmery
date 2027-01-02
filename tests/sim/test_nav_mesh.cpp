@@ -326,6 +326,64 @@ TEST_CASE("nav_mesh walkers detour around narrow buildings and explicit prop sha
     CHECK(sim.world().position(walker->slot).x == east.x);
 }
 
+TEST_CASE("nav_mesh only fixed ground-level street panels block walkers by bounds") {
+    using namespace oe::sim;
+    auto map = flat_map();
+    auto& panel = map.objects.emplace_back();
+    panel.kind = oe::model::MapObjectKind::Object;
+    panel.prototype = "Street/Panel";
+    panel.position = {0, 256, -32};
+    panel.bounds = {{-4, 176, -32}, {4, 336, 96}};
+    oe::model::TerrainTypes types;
+    types.types.emplace_back().name = "Passable";
+    types.types.back().speed.fill(1);
+    SimSetup setup;
+    setup.terrain_types = &types;
+    setup.collision.try_emplace("street/panel"); // imported without shapes
+    setup.units["street/panel"].surface_terrain = "Barricade";
+    bool blocks = false;
+    SUBCASE("a solid fence between grid centres") {
+        blocks = true;
+    }
+    SUBCASE("collision is explicitly disabled") {
+        setup.units["street/panel"].collision = false;
+    }
+    SUBCASE("the importer did not retain the collision flag") {
+        setup.units.clear();
+    }
+    SUBCASE("an animated gate") {
+        setup.units["street/panel"].animations = {"open", "close"};
+    }
+    SUBCASE("the surface allows walking") {
+        setup.units["street/panel"].surface_terrain = "Passable";
+    }
+    SUBCASE("a wide street piece") {
+        panel.bounds.min.x = -72;
+        panel.bounds.max.x = 72;
+    }
+    SUBCASE("a raised sign") {
+        panel.bounds.min.z += 64;
+        panel.bounds.max.z += 64;
+    }
+    SUBCASE("the panel crosses a road between grid centres") {
+        street(map, west, east);
+    }
+    Simulation sim(map, setup);
+    CHECK(sim.grid().line_passable(squad, west, east) == !blocks);
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "walker", west, 0, kNoPlayer});
+    const auto id = sim.world().find_by_name("walker");
+    sim.submit(cmd::MoveTo{id, east});
+    sim.tick();
+    const auto* walker = sim.world().mover(id);
+    REQUIRE(walker);
+    REQUIRE_FALSE(walker->route.empty());
+    CHECK(walker->route.back().position.x == east.x);
+    const bool detour = std::ranges::any_of(walker->route, [](const auto& point) {
+        return std::abs(point.position.y - west.y) >= 80;
+    });
+    CHECK(detour == blocks);
+}
+
 TEST_CASE("nav_mesh rebuilds only the obstructed corridor tile and counts overlapping buildings") {
     auto map = flat_map();
     for (int row = 0; row < 256; ++row) {
@@ -714,6 +772,68 @@ TEST_CASE("nav_mesh a traffic pedestrian turned suspect cannot escape through a 
     CHECK(sim.world().mover(id)->actions.empty());
 }
 
+TEST_CASE("nav_mesh open house patrols use the doorway or stop at a sealed partition") {
+    using namespace oe::sim;
+    auto map = flat_map();
+    auto& house = map.objects.emplace_back();
+    house.kind = oe::model::MapObjectKind::OpenHouse;
+    house.prototype = "hall";
+    house.name = "hall";
+    house.position = {8, 256, -32};
+    house.bounds = {{-376, -256, -32}, {392, 768, 180}};
+    constexpr Vec3 start{-200, 256, -32}, goal{200, 256, -32};
+    auto& path = map.entities.emplace_back();
+    path.kind = oe::model::MapEntityKind::Path;
+    path.name = "patrol";
+    path.points = {start, goal};
+
+    SimSetup setup;
+    auto& parts = setup.interior_meshes[house.prototype];
+    parts.push_back({{{-384, -512, 0}, {384, -512, 0}, {384, 512, 0}, {-384, 512, 0}},
+                     {0, 1, 2, 0, 2, 3}, true});
+    // Thin panels reach both map edges. The lintel leaves a door at world y = 384..512.
+    const auto panel = [&](float y0, float y1, float bottom) {
+        parts.push_back({{{0, y0, bottom}, {0, y1, bottom}, {0, y1, 200}, {0, y0, 200}},
+                         {0, 1, 2, 0, 2, 3}, false});
+    };
+    panel(-512, 128, 0);
+    panel(256, 512, 0);
+    bool sealed = false;
+    SUBCASE("with a door") { panel(128, 256, 160); }
+    SUBCASE("without a door") {
+        panel(128, 256, 0);
+        sealed = true;
+    }
+
+    Simulation sim(map, setup);
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "walker", start, 0, kNoPlayer});
+    const auto id = sim.world().find_by_name("walker");
+    const auto hall = sim.world().find_by_name("hall");
+    REQUIRE(hall);
+    sim.execute(cmd::SetPersonBehaviour{id, cmd::BehaviourSetting::EnteredHouse, 0, false, {}, hall});
+    const auto* walker = sim.world().mover(id);
+    REQUIRE(walker);
+    REQUIRE(walker->house == hall);
+    sim.submit(cmd::FollowPath{id, "patrol"});
+    Vec3 previous = start;
+    for (int i = 0; i < 600; ++i) {
+        sim.tick();
+        const auto pos = sim.world().position(walker->slot);
+        if (previous.x < house.position.x && pos.x >= house.position.x) {
+            REQUIRE_FALSE(sealed);
+            const float t = (house.position.x - previous.x) / (pos.x - previous.x);
+            const float y = previous.y + t * (pos.y - previous.y);
+            CHECK(y >= 384);
+            CHECK(y <= 512);
+        }
+        previous = pos;
+        if (walker->actions.empty()) break;
+    }
+    CHECK(walker->actions.empty());
+    if (sealed) CHECK(previous.x < house.position.x);
+    else CHECK(distance_xy(previous, goal) < 1);
+}
+
 TEST_CASE("nav_mesh scripted flight stays marked and takes a walkable route to the map edge") {
     using namespace oe::sim;
     auto map = flat_map();
@@ -833,8 +953,18 @@ TEST_CASE("nav_mesh open house interior meshes route around partitions at interi
 
     SimSetup setup;
     setup.interior_meshes["open_house.e4p"] = {floor, wall};
+    bool garage = false;
+    float car_z = 200;
+    SUBCASE("partition and doorway") {}
+    SUBCASE("garage floor") {
+        garage = true;
+        setup.interior_meshes["open_house.e4p"] = {floor};
+        SUBCASE("parked on this floor") {}
+        SUBCASE("parked below") { car_z = 0; }
+    }
     Simulation sim(map, setup);
 
+    if (garage) sim.execute(cmd::Spawn{ObjectKind::Vehicle, "", "car", {0, -100, car_z}, 0, kNoPlayer});
     sim.execute(cmd::Spawn{ObjectKind::Person, "", "walker", {-300, -100, 200}, 0, kNoPlayer});
     const ObjectId person = sim.world().find_by_name("walker");
     REQUIRE(person);
@@ -843,6 +973,7 @@ TEST_CASE("nav_mesh open house interior meshes route around partitions at interi
 
     bool routed_through_doorway = false;
     bool hit_wall = false;
+    bool crossed_car = false;
     float min_z = 1e9f;
     for (int i = 0; i < 600; ++i) {
         sim.tick();
@@ -851,12 +982,17 @@ TEST_CASE("nav_mesh open house interior meshes route around partitions at interi
         const Vec3 p = sim.world().position(mover->slot);
         min_z = std::min(min_z, p.z);
         if (std::abs(p.x) < 16 && p.y < 140) hit_wall = true;
+        if (std::abs(p.x) < 120 && std::abs(p.y + 100) < 55) crossed_car = true;
         if (p.y > 150) routed_through_doorway = true;
         if (mover->actions.empty()) break;
     }
     const Vec3 end = sim.world().position(sim.world().slot(person));
-    CHECK_FALSE(hit_wall);
-    CHECK(routed_through_doorway);
+    if (garage) {
+        CHECK(crossed_car == (car_z == 0));
+    } else {
+        CHECK_FALSE(hit_wall);
+        CHECK(routed_through_doorway);
+    }
     CHECK(min_z > 180.0f);
     CHECK(distance_xy(end, {300, -100, 200}) < 40.0f);
 }

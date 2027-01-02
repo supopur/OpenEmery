@@ -93,6 +93,8 @@ model::FirePrototype open_house_proto() {
 struct FireWorld {
     Simulation sim;
 
+    explicit FireWorld(const SimSetup& config) : sim(config) {}
+
     explicit FireWorld(FireParams params = {}, const model::FireMaterials* mats = nullptr,
                        const model::FireMaterials* base_mats = nullptr)
         : sim(setup(params, mats, base_mats)) {}
@@ -228,6 +230,57 @@ TEST_CASE("fire: scripted vehicle smoke gives time to cool before ignition") {
     }
 }
 
+TEST_CASE("fire: ExtinguishAll stops exposure even partway through a spread pass") {
+    for (bool distant : {false, true}) {
+        CAPTURE(distant);
+        auto config = FireWorld::setup({});
+        config.lod.enabled = distant;
+        FireWorld w(config);
+        const auto crate = w.spawn(ObjectKind::Object, "crate.e4p", {});
+        const auto person = w.spawn(ObjectKind::Person, "person.e4p", {100, 0, 0});
+        if (distant) {
+            w.sim.submit({PlayerId{1}, cmd::ReportCamera{{50000, 0, 400}, {0, 0, -1}}});
+        }
+        w.sim.execute(cmd::SetFireValue{crate, {}, FireValue::HeatRelease, 2});
+        w.run(0.30f); // one full spread pass and the first slice of the next
+        if (distant) REQUIRE(w.sim.stats().lod.fire_tier_count[2] > 0);
+        const float smoke = w.fire().smoke_fed(person);
+        const float heat = w.fire().heat_dose(person);
+        REQUIRE(smoke > 0);
+        REQUIRE(heat > 0);
+
+        w.sim.execute(cmd::ExtinguishAll{});
+        CHECK(w.fire().smoke_fed(person) == smoke);
+        CHECK(w.fire().heat_dose(person) == heat);
+        w.run(0.5f);
+        CHECK(w.fire().smoke_fed(person) < smoke);
+        CHECK(w.fire().heat_dose(person) < heat);
+    }
+}
+
+TEST_CASE("fire: ExtinguishAll leaves scripted smoke alone and does not rearm a gas fire") {
+    FireParams params;
+    params.agents_enabled = 1;
+    params.gas_cloud_delay = 0.25f;
+    FireWorld w(params);
+    const auto car = w.spawn(ObjectKind::Vehicle, "car.e4p", {3000, 0, 0});
+    const auto gas = w.spawn(ObjectKind::Object, "gas.e4p", {});
+    w.sim.execute(cmd::SetFireValue{car, {}, FireValue::Smoking, 1});
+    w.sim.execute(cmd::Ignite{gas, {}});
+    w.sim.tick();
+    REQUIRE(w.fire().is_burning(gas));
+
+    w.sim.execute(cmd::ExtinguishAll{});
+    w.run(1);
+    CHECK_FALSE(w.fire().is_burning(gas));
+    Snapshot s;
+    w.sim.write_snapshot(s);
+    REQUIRE(s.fire_emitters.size() == 1);
+    CHECK(s.fire_emitters.front().object == car);
+    CHECK(s.fire_emitters.front().intensity == 0);
+    CHECK(s.fire_emitters.front().smoke > 0);
+}
+
 TEST_CASE("fire: a bigger model holds more fuel") {
     model::Map map;
     for (int i = 0; i < 2; ++i) {
@@ -250,6 +303,68 @@ TEST_CASE("fire: a bigger model holds more fuel") {
         return info->start_fuel_mj;
     };
     CHECK(fuel(2) > 3.5f * fuel(1));
+}
+
+TEST_CASE("fire: a material swap changes one point without replacing it or restarting its fire") {
+    for (const bool original : {false, true}) {
+        CAPTURE(original);
+        auto config = FireWorld::setup({});
+        config.fire.original = original;
+        FireWorld w(config);
+        const auto house = w.spawn(ObjectKind::OpenHouse, "openhouse.e4p", {});
+        const auto first = w.fire().fire_child(house, 0);
+        const auto second = w.fire().fire_child(house, 1);
+        const auto other = w.spawn(ObjectKind::OpenHouse, "openhouse.e4p", {2000, 0, 0});
+        w.sim.execute(cmd::SetFireValue{house, first, FireValue::Fuel, 0.45f});
+        w.sim.execute(cmd::Ignite{house, first, 0});
+        const auto before = w.fire().fire(first);
+        REQUIRE(before);
+        REQUIRE(before->burning);
+        w.sim.execute(cmd::SetFireMaterial{house, first, "cOnCrEtE"});
+        const auto after = w.fire().fire(first);
+        REQUIRE(after);
+        CHECK(after->material == "Concrete");
+        CHECK(after->inside);
+        CHECK(after->burning);
+        CHECK(after->fuel == doctest::Approx(before->fuel));
+        CHECK(after->intensity == doctest::Approx(before->intensity));
+        CHECK(w.fire().fire(second)->material == "HouseSmall");
+        CHECK(w.fire().fire(w.fire().fire_child(other, 0))->material == "HouseInterior");
+
+        w.sim.execute(cmd::StopBurning{house, first});
+        w.sim.execute(cmd::SetFireMaterial{house, first, "unknown"});
+        w.sim.execute(cmd::SetFireMaterial{other, first, "WoodCrate"});
+        w.sim.execute(cmd::SetFireMaterial{house, {}, "WoodCrate"});
+        w.sim.execute(CommandMessage{PlayerId{1}, cmd::SetFireMaterial{house, first, "WoodCrate"}});
+        CHECK(w.fire().fire(first)->material == "Concrete");
+        w.sim.execute(cmd::Ignite{house, first, 1.0e8f});
+        w.sim.execute(cmd::Ignite{house, first, 0});
+        w.sim.execute(cmd::Ignite{house, second, 0});
+        w.run(2);
+        CHECK_FALSE(w.fire().fire(first)->burning);
+        CHECK(w.fire().fire(second)->burning);
+        w.sim.execute(cmd::SetFireMaterial{house, first, "WoodCrate"});
+        w.sim.execute(cmd::Ignite{house, first, 0});
+        CHECK(w.fire().fire(first)->burning);
+    }
+}
+
+TEST_CASE("fire: a replacement inherits its material class unless the point has an explicit class") {
+    auto config = FireWorld::setup({});
+    config.fire.prototypes["openhouse.e4p"].children[1].fire_class = FireClass::Gas;
+    FireWorld w(config);
+    const auto house = w.spawn(ObjectKind::OpenHouse, "openhouse.e4p", {});
+    const auto first = w.fire().fire_child(house, 0);
+    const auto second = w.fire().fire_child(house, 1);
+    w.sim.execute(cmd::SetFireMaterial{house, first, "Petrol"});
+    CHECK(w.fire().fire(first)->declared_class == FireClass::Liquid);
+    w.sim.execute(cmd::SetFireMaterial{house, first, "Kitchen"});
+    CHECK(w.fire().fire(first)->declared_class == FireClass::CookingOil);
+    w.sim.execute(cmd::SetFireValue{house, first, FireValue::Class, static_cast<float>(FireClass::CookingOil)});
+    w.sim.execute(cmd::SetFireMaterial{house, first, "Petrol"});
+    CHECK(w.fire().fire(first)->declared_class == FireClass::CookingOil);
+    w.sim.execute(cmd::SetFireMaterial{house, second, "Petrol"});
+    CHECK(w.fire().fire(second)->declared_class == FireClass::Gas);
 }
 
 TEST_CASE("fire: burn status weights fire points equally and persists after refuelling") {
@@ -354,6 +469,227 @@ TEST_CASE("fire: original fire points respect their heat range for people too") 
     CHECK(sim.fire().smoke_fed(far_person) > 0);
 }
 
+TEST_CASE("fire: ambient heat uses current fire resistance without stacking it with gear") {
+    for (bool original : {false, true}) {
+        auto setup = FireWorld::setup({});
+        setup.fire.original = original;
+        auto& kit = setup.units["firefighter.e4p"].person.emplace();
+        kit.resistance[static_cast<std::size_t>(InjuryReason::Fire)] = 3000;
+        Simulation sim(setup);
+        const auto source = sim.world().next_id();
+        sim.execute(cmd::Spawn{ObjectKind::Object, "crate.e4p", "", {}, 0, kNoPlayer});
+        const auto a = sim.world().next_id();
+        sim.execute(cmd::Spawn{ObjectKind::Person, "firefighter.e4p", "", {60, 0, 0}, 0, kNoPlayer});
+        const auto b = sim.world().next_id();
+        sim.execute(cmd::Spawn{ObjectKind::Person, "firefighter.e4p", "", {-60, 0, 0}, 0, kNoPlayer});
+        sim.execute(cmd::SetPersonResistance{b, InjuryReason::Fire, 0});
+        sim.execute(cmd::SetFireValue{source, {}, FireValue::HeatRelease, 1});
+        for (int i = 0; i < 20; ++i) sim.tick();
+        const float first_a = sim.fire().heat_dose(a);
+        const float first_b = sim.fire().heat_dose(b);
+        REQUIRE(first_b > 0);
+        if (!original) {
+            CHECK(first_a == doctest::Approx(first_b)); // physical model remains material-based
+            continue;
+        }
+        CHECK(first_a == doctest::Approx(first_b * std::sqrt(1200.f / 3000))); // same 1200 material
+
+        // Change protection mid-exposure. A value below the material does not weaken the kit.
+        sim.execute(cmd::SetPersonResistance{a, InjuryReason::Fire, 250});
+        sim.execute(cmd::SetPersonResistance{b, InjuryReason::Fire, 6000});
+        for (int i = 0; i < 20; ++i) sim.tick();
+        const float added_a = sim.fire().heat_dose(a) - first_a;
+        REQUIRE(added_a > 0);
+        CHECK(sim.fire().heat_dose(b) - first_b == doctest::Approx(added_a * std::sqrt(1200.f / 6000)));
+        for (int i = 0; i < 400 && !sim.fire().injured(a); ++i) sim.tick();
+        REQUIRE(sim.fire().injured(a));
+        REQUIRE(sim.persons().find(b));
+        CHECK_FALSE(sim.persons().find(b)->injured);
+    }
+}
+
+TEST_CASE("fire: a stronger material still helps with the same high fire resistance") {
+    auto setup = FireWorld::setup({});
+    setup.fire.original = true;
+    setup.fire.params.spread_interval = 0.05f; // refresh the exposure field every tick during cooldown
+    FireWorld w(setup);
+    const auto fire = w.spawn(ObjectKind::Object, "crate.e4p", {});
+    const auto light = w.spawn(ObjectKind::Person, "person.e4p", {60, 0, 0});
+    const auto heavy = w.spawn(ObjectKind::Person, "firefighter.e4p", {-60, 0, 0});
+    for (const auto id : {light, heavy}) {
+        w.sim.execute(cmd::SetPersonResistance{id, InjuryReason::Fire, 3000});
+    }
+    w.sim.execute(cmd::SetFireValue{fire, {}, FireValue::HeatRelease, 1});
+    w.run(1);
+    const float before = w.fire().heat_dose(heavy);
+    REQUIRE(before > 0);
+    CHECK(before / 1200 < w.fire().heat_dose(light) / 290);
+    w.sim.execute(cmd::ExtinguishAll{});
+    w.sim.execute(cmd::SetPersonResistance{heavy, InjuryReason::Fire, 0});
+    CHECK(w.fire().heat_dose(heavy) == before);
+    w.run(1);
+    CHECK(w.fire().heat_dose(heavy) < before);
+    CHECK(w.fire().heat_dose(heavy) > 0);
+}
+
+TEST_CASE("fire: personal fire resistance is not a mask or immunity to scripted heat") {
+    auto setup = FireWorld::setup({});
+    setup.fire.original = true;
+    FireWorld w(setup);
+    const auto source = w.spawn(ObjectKind::Object, "crate.e4p", {});
+    const auto id = w.spawn(ObjectKind::Person, "person.e4p", {60, 0, 0});
+    const auto control = w.spawn(ObjectKind::Person, "person.e4p", {-60, 0, 0});
+    w.sim.execute(cmd::SetPersonResistance{id, InjuryReason::Fire, 999999});
+    w.sim.execute(cmd::SetFireValue{source, {}, FireValue::HeatRelease, 1});
+    w.run(1);
+    CHECK(w.fire().heat_dose(id) > 0);
+    CHECK(w.fire().smoke_fed(id) > 0);
+
+    // Burning clothes still contribute their full dose next to the crate.
+    const auto isolated = w.spawn(ObjectKind::Person, "person.e4p", {3000, 0, 0});
+    const float prior = w.fire().heat_dose(id);
+    const float prior_control = w.fire().heat_dose(control);
+    w.sim.execute(cmd::Ignite{id, {}});
+    w.sim.execute(cmd::Ignite{control, {}});
+    w.sim.execute(cmd::Ignite{isolated, {}});
+    w.sim.tick();
+    const float direct = w.fire().heat_dose(isolated);
+    const float mixed = w.fire().heat_dose(control) - prior_control;
+    REQUIRE(direct > 0);
+    REQUIRE(mixed > direct);
+    const float expected = direct + (mixed - direct) * std::sqrt(290.f / 999999);
+    CHECK(w.fire().heat_dose(id) - prior == doctest::Approx(expected));
+    REQUIRE_FALSE(w.fire().injured(id));
+    w.sim.execute(cmd::ReceivePersonEnergy{id, false, 290});
+    CHECK(w.fire().injured(id));
+}
+
+TEST_CASE("fire: repeated gear swaps cannot recharge old damage during cooldown") {
+    for (bool original : {false, true}) {
+        auto setup = FireWorld::setup({});
+        setup.fire.original = original;
+        setup.units["person.e4p"].person.emplace();
+        setup.units["firefighter.e4p"].person.emplace();
+        Simulation sim(setup);
+        const auto id = sim.world().next_id();
+        sim.execute(cmd::Spawn{ObjectKind::Person, "person.e4p", "", {}, 0, kNoPlayer});
+        sim.execute(cmd::ReceivePersonEnergy{id, false, 200});
+        sim.tick();
+        REQUIRE(sim.persons().find(id));
+        const float health = sim.persons().find(id)->health;
+        REQUIRE(health > 0);
+        REQUIRE(health < sim.persons().find(id)->max_health);
+        for (int cycle = 0; cycle < 3; ++cycle) {
+            for (const auto* kit : {"firefighter.e4p", "person.e4p"}) {
+                sim.execute(cmd::ChangePrototype{id, kit});
+                sim.tick();
+                CHECK_FALSE(sim.persons().find(id)->injured);
+                CHECK(sim.persons().find(id)->health == doctest::Approx(health));
+            }
+        }
+        CHECK(sim.fire().heat_dose(id) > 0);
+        CHECK(sim.fire().heat_dose(id) < 200);
+    }
+}
+
+TEST_CASE("fire: changing gear updates heat protection without replacing the person or clearing exposure") {
+    for (bool original : {false, true}) {
+        auto setup = FireWorld::setup({});
+        setup.fire.original = original;
+        setup.units["person.e4p"].person.emplace();
+        setup.units["firefighter.e4p"].person.emplace();
+        Simulation sim(setup);
+        const auto id = sim.world().next_id();
+        sim.execute(cmd::Spawn{ObjectKind::Person, "person.e4p", "", {}, 0, kNoPlayer});
+        const auto body = sim.fire().own_fire(id);
+        sim.execute(cmd::ReceivePersonEnergy{id, false, 80});
+        sim.execute(cmd::ChangePrototype{id, "Firefighter.e4p"});
+        REQUIRE(sim.fire().own_fire(id) == body);
+        REQUIRE(sim.fire().fire(body));
+        CHECK(sim.fire().fire(body)->material == "Firefighter");
+        CHECK(sim.fire().heat_dose(id) / 1200 == doctest::Approx(80.f / 290));
+        sim.execute(cmd::ReceivePersonEnergy{id, false, 230});
+        sim.tick();
+        CHECK_FALSE(sim.fire().injured(id));
+        const float fraction = sim.fire().heat_dose(id) / 1200;
+        sim.execute(cmd::ChangePrototype{id, "person.e4p"});
+        CHECK(sim.fire().fire(body)->material == "Person");
+        CHECK(sim.fire().heat_dose(id) / 290 == doctest::Approx(fraction));
+        sim.execute(cmd::ReceivePersonEnergy{id, false, 1});
+        CHECK_FALSE(sim.fire().injured(id));
+        sim.execute(cmd::ReceivePersonEnergy{id, false, 160});
+        CHECK(sim.fire().injured(id));
+        sim.execute(cmd::ChangePrototype{id, "firefighter.e4p"});
+        CHECK(sim.fire().injured(id));
+    }
+}
+
+TEST_CASE("fire: a mask swap stops new smoke intake without clearing prior exposure") {
+    auto setup = FireWorld::setup({});
+    setup.fire.original = true;
+    setup.fire.prototypes["small"] = single_child_proto("LegacyKitchen", 30, 80);
+    Simulation sim(setup);
+    const auto source = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Object, "small", "", {}, 0, kNoPlayer});
+    const auto id = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "person.e4p", "", {140, 0, 0}, 0, kNoPlayer});
+    sim.execute(cmd::Ignite{source, {}});
+    for (int i = 0; i < 80; ++i) sim.tick();
+    const float prior = sim.fire().smoke_fed(id);
+    REQUIRE(prior > 0);
+    sim.execute(cmd::ChangePrototype{id, "firefighter.e4p"});
+    CHECK(sim.fire().smoke_fed(id) == prior);
+    for (int i = 0; i < 20; ++i) sim.tick();
+    CHECK(sim.fire().smoke_fed(id) < prior);
+    sim.execute(cmd::ChangePrototype{id, "person.e4p"});
+    for (int i = 0; i < 20; ++i) sim.tick();
+    CHECK(sim.fire().smoke_fed(id) > prior);
+}
+
+TEST_CASE("fire: changing a vehicle body keeps its energy and uses the new material") {
+    FireWorld w;
+    const auto car = w.spawn(ObjectKind::Vehicle, "car.e4p", {});
+    const auto body = w.fire().own_fire(car);
+    w.sim.execute(cmd::SetFireValue{car, {}, FireValue::Energy, 63});
+    w.sim.execute(cmd::ChangePrototype{car, "train.e4p"});
+    REQUIRE(w.fire().own_fire(car) == body);
+    REQUIRE(w.fire().fire(body));
+    CHECK(w.fire().fire(body)->material == "Train");
+    CHECK(w.fire().energy(car) == doctest::Approx(63));
+    w.sim.execute(cmd::Ignite{car, {}, 0});
+    CHECK_FALSE(w.fire().is_burning(car));
+    w.sim.execute(cmd::ChangePrototype{car, "missing.e4p"});
+    CHECK(w.fire().fire(body)->material == "Train");
+}
+
+TEST_CASE("fire: a burning vehicle retains relative fire intensity and scripted fuel across a body swap") {
+    auto setup = FireWorld::setup({});
+    setup.fire.prototypes["paint"].material = "CarExplosive";
+    setup.fire.prototypes["missing"].material = "UnknownMaterial";
+    setup.fire.prototypes["truck"].material = "WoodCrate";
+    Simulation sim(setup);
+    const auto id = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "car.e4p", "", {}, 0, kNoPlayer});
+    const auto body = sim.fire().own_fire(id);
+    sim.execute(cmd::Ignite{id, {}, 0});
+    sim.execute(cmd::SetFireValue{id, {}, FireValue::Fuel, 1.5f});
+    sim.execute(cmd::SetFireValue{id, {}, FireValue::Class, static_cast<float>(FireClass::Liquid)});
+    sim.execute(cmd::ChangePrototype{id, "paint"});
+    sim.execute(cmd::ChangePrototype{id, "missing"});
+    const auto before = sim.fire().fire(body);
+    REQUIRE(before);
+    REQUIRE(before->burning);
+    CHECK(before->material == "CarExplosive");
+    CHECK(before->fire_class == FireClass::Liquid);
+    sim.execute(cmd::ChangePrototype{id, "truck"});
+    const auto after = sim.fire().fire(body);
+    REQUIRE(after);
+    CHECK(after->material == "WoodCrate");
+    CHECK(after->burning);
+    CHECK(after->intensity == doctest::Approx(before->intensity));
+    CHECK(after->fuel_mj == doctest::Approx(1.5f * after->start_fuel_mj));
+}
+
 TEST_CASE("fire: mission counts exclude burning people and vehicles") {
     FireWorld w;
     const auto object = w.spawn(ObjectKind::Object, "crate.e4p", {});
@@ -368,6 +704,82 @@ TEST_CASE("fire: mission counts exclude burning people and vehicles") {
     CHECK(w.sim.mission_counter("Burning Houses") == 1);
     w.sim.execute(cmd::StopBurning{object, {}});
     CHECK(w.sim.mission_counter("Burning Objects") == 0);
+}
+
+TEST_CASE("fire: original one-second vehicle bodies resist radiant ignition without becoming immune") {
+    const auto exposure = [](bool original, float resistance, float outer, bool wait_for_ignition = false) {
+        const model::FireMaterials materials{{
+            material("WoodCrate", 2000, 1000, 120, 10, 20),
+            material("Car", 32000, 7000, 1, 3, 450, resistance),
+        }};
+        auto setup = FireWorld::setup({}, &materials, &materials);
+        setup.fire.original = original;
+        setup.fire.prototypes["source"] = single_child_proto("WoodCrate", 40, outer);
+        setup.fire.prototypes["car.e4p"].material = "Car";
+        FireWorld w(setup);
+        const auto source = w.spawn(ObjectKind::Object, "source", {});
+        const auto car = w.spawn(ObjectKind::Vehicle, "car.e4p", {110, 0, 0});
+        w.sim.execute(cmd::SetFireValue{source, {}, FireValue::HeatRelease, 3});
+        w.run(1);
+        const float dose = w.fire().ignition_dose(car);
+        REQUIRE(dose > 0);
+        REQUIRE_FALSE(w.fire().is_burning(car));
+        if (wait_for_ignition) {
+            REQUIRE(w.run_until([&] { return w.fire().is_burning(car); }, 100) >= 0);
+            w.run(5);
+            CHECK(w.fire().is_burning(car)); // still uses the physical burn duration
+        }
+        return dose;
+    };
+    const float bare = exposure(true, 0, 600);
+    const float light = exposure(true, 150, 600);
+    const float medium = exposure(true, 2000, 600);
+    const float heavy = exposure(true, 49999, 600);
+    const float extreme = exposure(true, 999999, 600, true);
+    CHECK(bare > light);
+    CHECK(light > medium);
+    CHECK(medium > heavy);
+    CHECK(heavy > extreme);
+    // At the same radiant flux, less of a short-range source's material heat reaches the body.
+    const float short_range = exposure(true, 2000, 80);
+    CHECK(short_range < medium);
+    const float realistic = exposure(false, 0, 600);
+    const float realistic_heavy = exposure(false, 49999, 600);
+    CHECK(realistic == doctest::Approx(realistic_heavy));
+}
+
+TEST_CASE("fire: a timed vehicle fire spends only the energy for the fuel burned without protection") {
+    const model::FireMaterials materials{{material("CustomBody", 10000, 2000, 30, 1, 50)}};
+    auto setup = FireWorld::setup({}, &materials, &materials);
+    setup.fire.original = true;
+    setup.fire.prototypes["truck"].material = "CustomBody";
+    FireWorld w(setup);
+    const auto truck = w.spawn(ObjectKind::Vehicle, "truck", {});
+    const auto body = w.fire().own_fire(truck);
+    const float full = w.fire().max_energy(truck);
+    w.sim.execute(cmd::Ignite{truck, body, 0});
+    w.run(10);
+    const auto burning = w.fire().fire(body);
+    REQUIRE(burning);
+    REQUIRE(burning->fuel > 0.5f);
+    REQUIRE(burning->fuel < 0.9f);
+    CHECK(w.fire().energy(truck) == doctest::Approx(full * burning->fuel).epsilon(0.0001));
+    CHECK_FALSE(w.fire().exploded(truck));
+
+    const auto before = w.fire().energy(truck);
+    w.sim.execute(cmd::SetFireValue{truck, {}, FireValue::IgnoreEnergy, 1});
+    w.run(2);
+    CHECK(w.fire().energy(truck) == before);
+    const auto protected_fuel = w.fire().fire(body)->fuel;
+    CHECK(protected_fuel < burning->fuel);
+    w.sim.execute(cmd::SetFireValue{truck, {}, FireValue::IgnoreEnergy, -1});
+    w.run(2);
+    const float spent = protected_fuel - w.fire().fire(body)->fuel;
+    CHECK(w.fire().energy(truck) == doctest::Approx(before - full * spent).epsilon(0.0001));
+    w.sim.execute(cmd::StopBurning{truck, body});
+    const float after = w.fire().energy(truck);
+    w.run(2);
+    CHECK(w.fire().energy(truck) == after);
 }
 
 TEST_CASE("fire: a longer charge time does not make a one-second vehicle body burn out immediately") {
@@ -539,6 +951,65 @@ TEST_CASE("fire: detached house radiation threshold and wind") {
     windy.sim.execute(cmd::SetFireValue{wa, {}, FireValue::HeatRelease, 10.0f});
     CHECK(windy.run_until([&] { return windy.fire().is_burning(wb); }, 300.0f) >= 0.0f);
     CHECK_FALSE(windy.fire().is_burning(wc));
+}
+
+TEST_CASE("fire: extended building materials allow explicit ignition only on house children") {
+    const model::FireMaterials mod{{material("HouseVerySmall", 1500000, 3000, 600, 30, 100, 80)}};
+    for (bool original : {false, true}) {
+        CAPTURE(original);
+        auto setup = FireWorld::setup({}, &mod, &test_materials());
+        setup.fire.original = original;
+        setup.fire.prototypes["body.e4p"].material = "HouseVerySmall";
+        FireWorld w(setup);
+
+        const auto house = w.spawn(ObjectKind::House, "smallhouse.e4p", {});
+        const auto point = w.fire().fire_child(house, std::size_t{0});
+        REQUIRE(point);
+        w.sim.execute(cmd::Ignite{house, point, 2000000});
+        CHECK_FALSE(w.fire().is_burning(house));
+        w.sim.execute(cmd::Ignite{house, {}, 0});
+        CHECK(w.fire().is_burning(house));
+
+        const auto open = w.spawn(ObjectKind::OpenHouse, "smallhouse.e4p", {});
+        const auto child = w.fire().fire_child(open, std::size_t{0});
+        REQUIRE(child);
+        w.sim.execute(cmd::SetFireValue{open, child, FireValue::Active, 0});
+        w.sim.execute(cmd::Ignite{open, child, 0});
+        CHECK_FALSE(w.fire().is_burning(open));
+        w.sim.execute(cmd::SetFireValue{open, child, FireValue::Active, 1});
+        w.sim.execute(cmd::Ignite{open, child, 0});
+        CHECK(w.fire().is_burning(open));
+
+        // A prop may use the very same prototype. The owner of the point decides.
+        const auto prop = w.spawn(ObjectKind::Object, "smallhouse.e4p", {});
+        const auto body = w.spawn(ObjectKind::House, "body.e4p", {});
+        REQUIRE(w.fire().num_active_fire_children(prop) == 1);
+        REQUIRE(w.fire().own_fire(body));
+        w.sim.execute(cmd::Ignite{prop, {}, 0});
+        w.sim.execute(cmd::Ignite{body, {}, 0});
+        CHECK_FALSE(w.fire().is_burning(prop));
+        CHECK_FALSE(w.fire().is_burning(body));
+    }
+}
+
+TEST_CASE("fire: extended building ignition requires a burnable base and sustained nonexplosive fuel") {
+    model::FireMaterials base{{material("HouseVerySmall", 10000, 2000, 100, 15, 100, 30)}};
+    model::FireMaterials mod{{material("HouseVerySmall", 1500000, 3000, 600, 30, 100, 80)}};
+    auto& m = mod.materials.front();
+    SUBCASE("no matching base material") { base.materials.clear(); }
+    SUBCASE("fireproof base") { base.materials.front().ignition_heat = m.ignition_heat; }
+    SUBCASE("explosive base") { base.materials.front().explodes = true; }
+    SUBCASE("unchanged burn time") { m.burn_time = base.materials.front().burn_time; }
+    SUBCASE("no growth") { m.growth_time = 0; }
+    SUBCASE("no usable heat output") { m.heat_output = 1; }
+    SUBCASE("explosive override") { m.explodes = true; }
+    SUBCASE("fireproof resistance") { m.heat_resistance = FireParams{}.fireproof_heat_resistance; }
+
+    FireWorld w({}, &mod, &base);
+    const auto house = w.spawn(ObjectKind::House, "smallhouse.e4p", {});
+    REQUIRE(w.fire().num_active_fire_children(house) == 1);
+    w.sim.execute(cmd::Ignite{house, {}, 0});
+    CHECK_FALSE(w.fire().is_burning(house));
 }
 
 TEST_CASE("fire: fireproof materials and mod/base ratios") {
@@ -1154,6 +1625,36 @@ TEST_CASE("fire: a map starts only the specified placement and fire child") {
         REQUIRE(outside);
         CHECK_FALSE(inside->burning);
         CHECK(outside->burning);
+    }
+}
+
+TEST_CASE("fire: Freeplay keeps a staged fire dormant until the incident prop is first revealed") {
+    model::Map map;
+    auto& prop = map.objects.emplace_back();
+    prop.id = 42;
+    prop.name = "ccard_12";
+    prop.prototype = "openhouse.e4p";
+    prop.kind = model::MapObjectKind::OpenHouse;
+    const ObjectId id{42};
+    for (bool original : {false, true}) {
+        auto setup = FireWorld::setup({});
+        setup.freeplay = true;
+        setup.fire.original = original;
+        setup.initial_fires = {{0, 0, false, false}, {0, 1}};
+        Simulation sim(map, setup);
+        sim.tick();
+        CHECK_FALSE(sim.fire().is_burning(id));
+        Snapshot snap;
+        sim.write_snapshot(snap);
+        CHECK(snap.fire_emitters.empty());
+
+        sim.execute(cmd::SetHidden{id, false});
+        CHECK_FALSE(sim.fire().fire(sim.fire().fire_child(id, 0))->active);
+        CHECK(sim.fire().fire(sim.fire().fire_child(id, 1))->burning);
+        sim.execute(cmd::ExtinguishAll{});
+        sim.execute(cmd::SetHidden{id, true});
+        sim.execute(cmd::SetHidden{id, false});
+        CHECK_FALSE(sim.fire().is_burning(id));
     }
 }
 

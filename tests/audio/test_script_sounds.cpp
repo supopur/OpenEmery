@@ -1,5 +1,6 @@
 // ScriptSoundPlayer: voices follow the list of sounds scripts have started.
 #include "oe/audio/script_sounds.hpp"
+#include "oe/audio/ambience.hpp"
 #include "oe/codec/audio/sound.hpp"
 #include "oe/vfs/vfs.hpp"
 
@@ -34,6 +35,8 @@ struct Sounds {
         const auto bytes = oe::codec::audio::write_wav(clip);
         std::ofstream(root / "Audio" / "siren.wav", std::ios::binary)
             .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        fs::create_directories(root / "Audio" / "Ambient");
+        fs::copy_file(root / "Audio" / "siren.wav", root / "Audio" / "Ambient" / "shower.wav");
         auto mount = oe::vfs::DirectoryMount::open(root);
         REQUIRE(mount);
         vfs.add_mount("base", std::move(*mount));
@@ -154,6 +157,101 @@ TEST_CASE("script sounds: start, follow their position and stop with the list") 
     level(engine);
     std::tie(l, r) = level(engine);
     CHECK(l + r < 0.001f);
+}
+
+TEST_CASE("script sounds: ambient weather loops and vehicle effects use separate volume controls") {
+    Sounds files;
+    EngineConfig config;
+    config.streaming_thread = false;
+    Engine engine(config);
+    SoundLibrary library(files.vfs);
+    ScriptSoundPlayer player(engine, library);
+    engine.set_listener({{}, {}, {0, 1, 0}, {0, 0, 1}});
+    ScriptSoundState rain;
+    rain.id = 1;
+    rain.loop = true;
+    rain.positional = false;
+    rain.path = R"(base:Audio\Ambient\shower.wav)";
+    ScriptSoundState siren;
+    siren.id = 2;
+    siren.loop = true;
+    siren.position = {300, 0, 0};
+    siren.path = "mod:Audio/siren.wav";
+    std::vector<ScriptSoundState> list{rain, siren};
+    player.update(list);
+    REQUIRE(player.playing() == 2);
+    const auto voice = player.voice(siren.id);
+    level(engine);
+    const auto [left, right] = level(engine);
+    CHECK(left > 0.05f);
+    CHECK(right > left);
+
+    engine.set_bus_volume(Bus::Ambience, 0);
+    level(engine);
+    const auto [dry_left, dry_right] = level(engine);
+    CHECK(dry_left < 0.001f);
+    CHECK(dry_right > 0.05f);
+    engine.set_bus_volume(Bus::Ambience, 1);
+    engine.set_bus_volume(Bus::Effects, 0);
+    level(engine);
+    const auto [rain_left, rain_right] = level(engine);
+    CHECK(rain_left > 0.05f);
+    CHECK(rain_left == doctest::Approx(rain_right));
+
+    engine.set_bus_volume(Bus::Effects, 1);
+    siren.position = {-300, 0, 0};
+    player.update({&siren, 1});
+    CHECK(player.voice(siren.id) == voice);
+    level(engine);
+    const auto [final_left, final_right] = level(engine);
+    CHECK(final_left > 0.05f);
+    CHECK(final_right < 0.001f);
+}
+
+TEST_CASE("script sounds: local ambience survives a camera turn with rain, a siren and a crowd") {
+    Sounds files;
+    EngineConfig config;
+    config.streaming_thread = false;
+    config.max_mixed = 4;
+    Engine engine(config);
+    SoundLibrary library(files.vfs);
+    ScriptSoundPlayer player(engine, library);
+    engine.set_listener({{}, {}, {0, 1, 0}, {0, 0, 1}});
+    oe::model::Map map;
+    map.terrain.width = map.terrain.height = 6;
+    map.terrain.spacing = 1;
+    map.terrain.origin = {};
+    map.terrain.heights.resize(36);
+    AmbientArea area;
+    area.polygon = {{0, 0}, {5, 0}, {5, 5}, {0, 5}};
+    area.clip = library.clip("mod:Audio/Ambient/shower.wav");
+    AmbienceSettings settings;
+    settings.fade_in_seconds = 0;
+    AmbientField field(engine, settings);
+    field.add_map(AmbientMap::build(map, {area}));
+    field.update_map(std::vector<std::uint8_t>(25, 1), oe::Vec2{1, 1});
+    const auto bed = level(engine).first;
+    REQUIRE(bed > 0.1f);
+
+    std::vector<ScriptSoundState> sounds{
+        {1, "mod:Audio/Ambient/shower.wav", {}, {}, false, true, 0.25f},
+        {2, "mod:Audio/siren.wav", {300, 0, 0}, {}, true, true, 1},
+        {3, "mod:Audio/siren.wav", {300, 0, 0}, {}, true, false, 0.5f},
+        {4, "mod:Audio/siren.wav", {8000, 0, 0}, {}, true, true, 1}};
+    player.update(sounds);
+    const auto [left, right] = level(engine);
+    CHECK(engine.stats().mixed == 4);
+    CHECK(left > bed); // non-positional rain plus the map area
+    const float effect = 16000.f / 32768 * ScriptSoundSettings{}.positional_effect_gain;
+    CHECK(right - left == doctest::Approx(1.5f * effect).epsilon(0.002));
+    field.update_map(std::vector<std::uint8_t>(25, 0), oe::Vec2{4.9f, 4.9f});
+    sounds[1].volume = 0.5f;
+    player.update(sounds);
+    const auto [after_left, after_right] = level(engine);
+    CHECK(after_left == doctest::Approx(left).epsilon(0.002));
+    CHECK(after_right - after_left == doctest::Approx(effect).epsilon(0.002));
+    player.update(sounds, true);
+    CHECK(level(engine).first == doctest::Approx(bed).epsilon(0.002));
 }
 
 TEST_CASE("script sounds: releasing a loop finishes the current pass on the same voice") {

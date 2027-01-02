@@ -232,6 +232,13 @@ Open houses: the map places only the `*_floor.e4p`; its walls, doors and roof ar
 `boutique01_floor.e4p`). OpenEmery does not draw the `Ceiling` list while a player's unit is
 inside or a script has opened the ceiling.
 
+For [open-house navigation](../legacy/open-houses.md), OpenEmery uses the normal-state
+`Walls` children as static blockers, with each child's position, rotation and scale.
+As in the viewer, the list identifies these parts regardless of filename or `Instantiate`.
+The mesh uses the actual wall triangles, not a solid rectangle across doorways. Neither
+`Doors` nor `Ceiling` is a static blocker. Inside a house with a navigation mesh, an
+unreachable patrol endpoint fails the path instead of sending the walker through a wall.
+
 ### Unit data (vehicles, people, open houses)
 
 Read by `codec::legacy::unit_prototype()` (`src/codec/src/legacy/units.cpp`) into

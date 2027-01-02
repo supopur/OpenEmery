@@ -20,9 +20,9 @@ using Part = ui::Hud::Part;
 
 class TestResources final : public ui::UiResources {
   public:
-    TestResources() {
+    explicit TestResources(int info_height = 475) {
         add("bg", 165, 600, 1);
-        add("infobg", 318, 475, 2);
+        add("infobg", 318, info_height, 2);
         add("addbg", 300, 475, 3);
         add("tradebg", 400, 200, 4);
         add("icon_ff", 36, 23, 5);
@@ -226,6 +226,82 @@ TEST_CASE("hud purchase: money as the original writes it") {
     CHECK(ui::money_text(0) == "0,-");
     CHECK(ui::money_text(-2000) == "-2.000,-");
     CHECK(ui::money_text(1234567) == "1.234.567,-");
+}
+
+TEST_CASE("hud purchase: the list and its panel fit above the navigator and keep rows clickable") {
+    model::UnitCatalog units;
+    for (int i = 0; i < 9; ++i) {
+        auto& unit = units.units.emplace_back();
+        unit.id = "unit" + std::to_string(i);
+        unit.prototype = unit.id;
+    }
+    for (const int info_height : {475, 650}) {
+        CAPTURE(info_height);
+        TestResources res(info_height);
+        auto d = dialogs();
+        d.navigator = read(R"(<dialog version="1" id="navigator" width="630" height="168"/>)");
+        ui::Hud hud(std::move(d), res, &units);
+        ui::HudData data;
+        hud.open_service(model::Service::Fire);
+        for (const float scale : {1.0f, 1.25f, 1.5f}) {
+            CAPTURE(scale);
+            hud.set_ui_scale(scale);
+            REQUIRE(hud.open_info(""));
+            frame(hud, data);
+            const auto list = hud.element_rect(Part::VehicleBrowser, "listVehicles");
+            REQUIRE_FALSE(list.empty());
+            const float k = list.height() / 600;
+            const float bottom = hud.screen_rect(Part::Navigator).y0;
+            CHECK(list.y0 >= 0);
+            CHECK(list.y1 <= bottom + 0.001f);
+            // The first and last of nine rows, each 61 high below the 14-pixel inset.
+            click(hud, data, list.x0 + 80 * k, list.y0 + 44 * k);
+            REQUIRE(hud.info_unit() == "unit0");
+            CHECK(hud.element_rect(Part::VehicleBrowser, "listVehicles") == list);
+            const auto info = hud.screen_rect(Part::VehicleInfo);
+            CHECK(info.y0 == doctest::Approx(list.y0));
+            CHECK(info.y1 <= bottom + 0.001f);
+            CHECK(info.height() == doctest::Approx(static_cast<float>(info_height) * k));
+            CHECK(info.x0 == doctest::Approx(160 * k));
+            click(hud, data, list.x0 + 80 * k, list.y0 + (44 + 8 * 61) * k);
+            CHECK(hud.info_unit() == "unit8");
+        }
+    }
+}
+
+TEST_CASE("hud purchase: hiding the browser suppresses overlays and cancels pending confirmation") {
+    Fixture f;
+    REQUIRE(f.hud.add_info_unit() == "RW");
+    click_info(f.hud, f.data, "btnFreeplayBuy");
+    REQUIRE(f.hud.trade() == ui::Hud::Trade::Buy);
+    const auto ok = f.hud.trade_rect("btnOk");
+    REQUIRE_FALSE(ok.empty());
+    ui::HudInput in;
+    in.mouse_x = (ok.x0 + ok.x1) / 2;
+    in.mouse_y = (ok.y0 + ok.y1) / 2;
+    in.left_pressed = in.left_down = true;
+    frame(f.hud, f.data, in);
+    f.data.browser_hidden = true;
+    in.left_pressed = false;
+    frame(f.hud, f.data, in);
+    CHECK(f.hud.screen_rect(Part::VehicleBrowser).empty());
+    CHECK(f.hud.screen_rect(Part::VehicleInfo).empty());
+    CHECK(f.hud.add_info_rect("btnCloseAddInfo").empty());
+    CHECK(f.hud.trade_rect("btnOk").empty());
+    CHECK_FALSE(f.hud.captures_mouse());
+    render::UiDrawList list;
+    f.hud.draw(list, 0);
+    CHECK(list.empty());
+
+    f.data.browser_hidden = false;
+    in.left_down = false;
+    in.left_released = true;
+    CHECK(frame(f.hud, f.data, in).buy_unit.empty());
+    CHECK(f.hud.trade() == ui::Hud::Trade::None);
+    CHECK_FALSE(f.hud.screen_rect(Part::VehicleBrowser).empty());
+    CHECK(f.hud.info_unit() == "RW");
+    CHECK(f.hud.add_info_unit() == "RW");
+    CHECK(click_info(f.hud, f.data, "btnOk").call_unit == "RW");
 }
 
 TEST_CASE("hud purchase: buying asks in a dialog that takes every click until it closes") {

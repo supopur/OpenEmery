@@ -35,6 +35,10 @@ DXGI formats are read too, though no game file uses them.
 `tests/image/test_dds_game_data.cpp` reads all 4,669 base-game files and checks the
 format counts above.
 
+For models using `AlphaReflection`, a completely opaque image has no shine mask.
+The renderer checks actual top-level texels, not the padding in edge blocks of
+DXT3 or DXT5. DXT5 can store unused alpha endpoints; only the selected steps count.
+
 The codec returns colours as stored. The renderer treats colour textures as sRGB
 (sampled through `*_SRGB` formats, so it lights in linear space, D-014); the original
 engine lights the same values in gamma space (**likely**: it predates sRGB-aware

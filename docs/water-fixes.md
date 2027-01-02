@@ -56,7 +56,21 @@ The ambience bus and master gain still apply.
 |---|---:|---:|---:|---:|---:|---:|---:|
 | Level in dB | silent | −41.42 | −32.28 | −19.22 | −8.88 | −7 | −7 |
 
-The viewer tests cell centres against the camera frustum. The exact set of cells
+The viewer tests cell centres against the camera frustum. A shallow view can include
+distant sound polygons, so the viewer also supplies its ground focus (the camera
+position in first person). Inside a polygon the shared loop uses full coverage
+(`x = multiplier`, silent for a zero multiplier), independent of how many cells
+are visible. This keeps small areas and the far side of a venue audible when
+turning the camera. Outside, a smoothstep over 1500 world units blends back
+to the visible-cell mix. Both contributions fade with horizontal distance
+from 300 to 6000 units. These defaults are not measured legacy cutoffs.
+Only horizontal distance counts: zooming out does not by itself mute a nearby area.
+For a shared clip the nearest polygon contributes first, then each additional
+polygon contributes only its increase in coverage gain, faded by its own distance.
+Overlapping cells count once. With no focus supplied, audio-only coverage checks
+still use the original table above.
+
+The exact set of cells
 marked by the original renderer and its transition to silence are unknown. The
 FUBMP test loads the real map and sound library, finds ten distinct clips, and
 controls the visible cell set to measure the Fluss gain. A separate constant-signal

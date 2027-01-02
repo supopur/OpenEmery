@@ -2,6 +2,7 @@
 #include "oe/script/legacy_api_table.hpp"
 #include "oe/script/legacy_host.hpp"
 #include "oe/script/legacy_preprocess.hpp"
+#include "oe/sim/simulation.hpp"
 #include "oe/vfs/vfs.hpp"
 
 #include <doctest/doctest.h>
@@ -243,6 +244,50 @@ int Search() {
     const auto result = host.call_function(*id, "Search", {});
     REQUIRE(result);
     CHECK(std::get<std::int64_t>(*result) == 31);
+}
+
+TEST_CASE("legacy host: FireObject SetMaterial uses the mod's material table")
+{
+    namespace sim = oe::sim;
+    oe::model::FireMaterial old_mat;
+    old_mat.name = "Straw";
+    old_mat.heat_output = 1600;
+    auto new_mat = old_mat;
+    new_mat.name = "NoBurn";
+    new_mat.heat_output = 100;
+    new_mat.ignition_heat = 1000000;
+    new_mat.heat_resistance = 1000;
+    oe::model::FireMaterials materials{{old_mat, new_mat}};
+    sim::SimSetup setup;
+    setup.fire.materials = &materials;
+    auto& child = setup.fire.prototypes["box.e4p"].children.emplace_back();
+    child.material = old_mat.name;
+    sim::Simulation world(setup);
+    const auto box = world.world().next_id();
+    world.execute(sim::cmd::Spawn{sim::ObjectKind::Object, "box.e4p", "box", {}, 0, sim::kNoPlayer});
+    const auto point = world.fire().fire_child(box, 0);
+    REQUIRE(world.fire().fire(point));
+    oe::vfs::Vfs vfs;
+    auto created = LegacyScriptHost::create(vfs);
+    REQUIRE(created);
+    auto& host = **created;
+    host.set_simulation(&world);
+    const auto id = host.load_source("material.script", R"(
+        int Change() {
+            GameObjectList boxes = Game::GetGameObjects("box");
+            GameObject box(boxes.GetObject(0));
+            FireObject f = box.GetFireChild(0);
+            f.SetMaterial("NoBurn");
+            f.Burn();
+            return f.IsBurning() ? 0 : 1;
+        }
+    )");
+    REQUIRE(id);
+    const auto result = host.call_function(*id, "Change", {});
+    REQUIRE(result);
+    CHECK(std::get<std::int64_t>(*result) == 1);
+    CHECK(world.fire().fire(point)->material == new_mat.name);
+    CHECK(world.fire().fire(point)->max_temperature == new_mat.heat_output);
 }
 
 TEST_CASE("loop compilation reports an undefined local only on a taken branch")
@@ -860,6 +905,87 @@ std::int64_t call_int(LegacyScriptHost& host, ScriptId id, const char* method, s
 }
 
 } // namespace
+
+TEST_CASE("legacy host: only the leaving person's post action sees the house just left")
+{
+    namespace sim = oe::sim;
+    sim::Simulation world(sim::SimSetup{});
+    const auto person = world.world().next_id();
+    world.execute(sim::cmd::Spawn{sim::ObjectKind::Person, "", "leaving", {}, 0, sim::kNoPlayer});
+    world.execute(sim::cmd::Spawn{sim::ObjectKind::Person, "", "outside", {}, 0, sim::kNoPlayer});
+    const auto house = world.world().next_id();
+    world.execute(sim::cmd::Spawn{sim::ObjectKind::OpenHouse, "", "first", {}, 0, sim::kNoPlayer});
+    world.execute(sim::cmd::EnterHouse{person, house});
+    world.tick();
+    REQUIRE(world.world().mover(person));
+    REQUIRE(world.world().mover(person)->house == house);
+
+    oe::vfs::Vfs vfs;
+    auto created = LegacyScriptHost::create(vfs);
+    REQUIRE(created);
+    auto& host = **created;
+    host.set_simulation(&world);
+    const auto id = host.load_source("Scripts/Game/Mission/exit.script", R"(
+        object ReadHouse : CommandScript {
+            void PushActions(GameObject *caller, Actor *target, int child) {
+                Person p(caller);
+                Mission::SetCounter("nested", p.GetEnteredHouseID());
+            }
+        };
+        object ExitMission : MissionScript {
+            ActionCallbackResult OnPostAction(const char *name, ActionCallback *action) {
+                if (StrCompare(name, "EActionLeaveHouse") != 0) return ACTION_CONTINUE;
+                Person p(action->Owner);
+                GameObjectList others = Game::GetGameObjects("outside");
+                Person other(others.GetObject(0));
+                if (other.IsValid()) Mission::SetCounter("other", other.GetEnteredHouseID());
+                Game::ExecuteCommand("ReadHouse", action->Owner);
+                Mission::SetCounter("left", p.GetEnteredHouseID());
+                int next = Mission::GetCounter("relocate");
+                if (next > 0) {
+                    p.SetEnteredHouseID(next);
+                    Mission::SetCounter("changed", p.GetEnteredHouseID());
+                }
+                return ACTION_CONTINUE;
+            }
+            void OnAbortAction(const char *name, ActionCallback *action) {
+                Person p(action->Owner);
+                Mission::SetCounter("aborted", p.GetEnteredHouseID());
+            }
+        };
+        int CurrentHouse() {
+            GameObjectList people = Game::GetGameObjects("leaving");
+            Person p(people.GetObject(0));
+            return p.GetEnteredHouseID();
+        }
+    )");
+    REQUIRE(id);
+    world.execute(sim::cmd::SetMissionActive{true});
+    sim::ObjectId expected = sim::kNoObject;
+    SUBCASE("the person stays outside") {}
+    SUBCASE("a new house takes precedence even inside the callback")
+    {
+        expected = world.world().next_id();
+        world.execute(sim::cmd::Spawn{sim::ObjectKind::OpenHouse, "", "next", {}, 0, sim::kNoPlayer});
+        world.execute(sim::cmd::SetMissionCounter{"relocate", static_cast<int>(expected.value)});
+    }
+    world.execute(sim::cmd::LeaveHouse{person, {}});
+    world.tick();
+    REQUIRE(world.world().mover(person));
+    CHECK(world.world().mover(person)->house == expected);
+    const int current = expected ? static_cast<int>(expected.value) : -1;
+    CHECK(world.mission_counter("left") == static_cast<int>(house.value));
+    CHECK(world.mission_counter("other") == -1);
+    CHECK(world.mission_counter("nested") == -1);
+    if (current > 0) CHECK(world.mission_counter("changed") == current);
+    const auto result = host.call_function(*id, "CurrentHouse");
+    REQUIRE(result);
+    CHECK(std::get<std::int64_t>(*result) == current);
+
+    world.execute(sim::cmd::LeaveHouse{person, house}); // Already outside or in a different house.
+    world.tick();
+    CHECK(world.mission_counter("aborted") == current);
+}
 
 TEST_CASE("strings compare by text in switch, == and != (tests/script/scripts/string_compare.script)")
 {

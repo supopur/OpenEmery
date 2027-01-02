@@ -120,8 +120,8 @@ What the legacy `GameObject::PushAction…` calls of command scripts become
 | Move | `MoveTo` | Vehicles on the road graph, people on the grid; a unit of the airplane class flies there instead. |
 | Turn, wait | `TurnTo`, `Wait` | |
 | Fly | `FlyTo` | Climbs to `kFlyHeight` (1000), turns and flies straight to the point; with `land` it descends. For helicopters, `heading` supplies a fallback landing axis (radians 0..2π, negative for any). Without `land` it stays in the air. A unit in the air is `kAirborne`. |
-| Enter, leave a vehicle | `EnterVehicle`, `LeaveVehicle` | A person walks to the vehicle's person door and gets in if a seat is free (`max_passengers`). People leaving stand side by side along the vehicle at that door. Leaving fails while the vehicle is in the air. |
-| Put in a vehicle | `PutInVehicle` | A unit puts the person it leads (or the given person) into a transport place (`max_transports`). If the escort is already within 60 units of the rear loading point it loads there. Otherwise it walks to the crew door. Vehicles without a rear door use a point 60 units behind the body. Transports ride along like passengers. |
+| Enter, leave a vehicle | `EnterVehicle`, `LeaveVehicle` | A person walks to the vehicle's person door and gets in if a seat is free (`max_passengers`). Boarding checks that the vehicle is grounded both before the walk and at the door. People leaving stand side by side along the vehicle at that door. Leaving fails while the vehicle is in the air. |
+| Put in a vehicle | `PutInVehicle` | A unit puts the person it leads (or the given person) into a transport place (`max_transports`). Like boarding, this requires a grounded vehicle before the walk and at the door. If the escort is already within 60 units of the rear loading point it loads there. Otherwise it walks to the crew door. Vehicles without a rear door use a point 60 units behind the body. Transports ride along like passengers. |
 | Enter, leave a house | `EnterHouse`, `LeaveHouse` | Entering walks through the first marked entrance after checking reach, lock and space (waiting for room), then updates membership and `kInHouse`; leaving never strands anybody. Ladder entry is separate. Inside, people route on the open house's interior floor/wall meshes when loaded (`SimSetup::interior_meshes`), or walk straight lines without one. See [open houses](legacy/open-houses.md). |
 | Return to base | `ReturnToBase` | Drives, walks or flies to `SimSetup::base`, then leaves the game with its passengers (`Removed` events). Without a base (today: no map gives one) it leaves at once. |
 | Delete | `DeleteOwner` | Leaves the game when the action is reached; any object. |
@@ -242,6 +242,12 @@ Chain 4 of [legacy/scripts.md](legacy/scripts.md) (`src/sim/src/equipment.cpp`, 
   reads those bits and `ToggleFlag` flips each requested bit independently.
   Either `OF_HIDDEN` or an explicit `Hide` hides the actor. Clearing the flag leaves
   the actor hidden until `Show` or a queued reveal clears an explicit hide.
+- **Scripted pickup:** An explicit legacy `PushActionGetEquipment` can take a
+  missing-flag item from the person themselves (dropped gear) or a nearby
+  vehicle (script-managed stock). The source must be visible and placed.
+  An inactive named compartment carrying the item still blocks this fallback.
+  The single-item, reach and stock checks below still apply. Ordinary orders
+  and the items offered in menus do not get this exception.
 - **Hydrants:** `UnitPrototype::hydrant` (from the prototype name); in use while a hose is
   on it (`hydrant_in_use()`).
 - **Vehicle connectors:** `UnitPrototype::connectors`, the `connector0..N` children of the
@@ -262,7 +268,7 @@ Chain 4 of [legacy/scripts.md](legacy/scripts.md) (`src/sim/src/equipment.cpp`, 
 | Action | Command | What it does |
 |---|---|---|
 | Take equipment | `GetEquipment` | One `EQUIP_*` bit that the source carries (and has left, `vehicle_stock`); an item with no `OF_HAS_*` flag (emergency case, pistol, rifle) every source gives (BFERF's and KH's `GetEmcase` take the case from their own vehicle, which has no flag for it; **likely** the original does the same, since they work there); the person must stand within the source's half size + 250. Drops any hose it held, then holds the item. |
-| Put equipment away | `RemoveEquipment` | Takes the hose off what it is on, holds nothing. |
+| Put equipment away | `RemoveEquipment` | Takes the hose off what it is on, holds nothing. A held roadblock is put away in place; only placing it needs a route to a point. |
 | Use equipment | `UseEquipment` | A hose connects to a hydrant or the nearest free vehicle connector on the first update after walking. Removal also ignores the duration and requires the same source within 500 units of the worker’s edge (`keep_hose_after_disconnect`). Timed tools such as shears use seconds. |
 | Check connector | `CheckFreeConnector` | Fails, and clears the rest of the queue, when the vehicle has no free connector. |
 | Walk with the hose | `MoveWithHose` | All three `PushActionMove` overloads queue this action when a person holds a connected hose. Carrying an unconnected hose still queues `Move`. The hose limit below applies to every walk. |
@@ -731,23 +737,31 @@ What the original engine knows by name and the game's files do not say: `model::
 `Simulation::current_weather()` (`oe/sim/weather.hpp`, D-120, stage 0b of [graphics-plan.md](graphics-plan.md))
 is the weather of the game: **rain, snow, storm** (intensities 0 to 1) and **wind** (a velocity on
 the ground in m/s), and what they leave on the ground. It is simulation state, so every client sees
-the same and the fire model reads it ([fire.md](fire.md) "Rain"). It is not the free play climate
-(`Simulation::weather()`, `cmd::SetWeather`, a named state of the mod's `<climate>`): that one is
-still its own, and is **not linked to this one yet** (a one-line hook in `apply_freeplay` would turn
-a climate state's `rain` and `storm` into targets here).
+the same and the fire model reads it ([fire.md](fire.md) "Rain"). In free play the mode's
+`Specs/fp_params_*.xml` can drive it. The named climate state (`Simulation::weather()`,
+`cmd::SetWeather`) supplies rain and storm targets and a blend time. Fog intensity and colour
+blend over the same interval. The legacy storm speed is not a wind vector.
 
 **Values.** Each value has a current number and a target; `cmd::SetWeatherTarget{channels, values,
 seconds}` sets the target of the channels named (`kWeatherRain`, `Snow`, `Storm`, `Wind`) and the
 value moves there in a straight line over `seconds` (0: at once). Wind blends as a vector, so
 turning it passes through calm. Game only (a client's command is refused), values must be numbers
-and are clamped (0..1; wind at most 60 m/s). **No automatic weather cycle.** Who sets it: the map,
-scripts (`OEWeather`, [openemery-api.md](modding/openemery-api.md)) and the debug panel Sim/Weather.
+and are clamped (0..1; wind at most 60 m/s). Without a climate there is no automatic cycle.
+Scripts (`OEWeather`, [openemery-api.md](modding/openemery-api.md)) and the debug panel
+Sim/Weather can override channels. Repeating the same state on the schedule does not undo an
+override. A new named state takes control of rain and storm again; wind stays independent.
 The host's **Clear** preset also sends `cmd::SetAtmosphere{}` to clear free play fog and hail
 immediately, and resets the viewer's fog light amount. It does not cancel scripted events
 (a free play hailstorm goes on until its time is up) or prevent the next climate transition. Map distance haze is a separate rendering setting.
 
 **Start values** come from the map's `model::MapEnvironment` (`rain`, `snow`, `storm_intensity`);
-a legacy `.e4m` has the defaults, so it starts clear. Wind starts calm.
+a legacy `.e4m` has the defaults. The initial climate leaves nonzero map precipitation and storm
+values and any channels set by startup scripts alone. Wind starts calm.
+
+**Climate sounds.** A state can specify two looping sounds (`sound`, `sound2`). Shared clips
+continue through a transition; the others crossfade. A manual rain or storm override stops
+these loops, as does ending free play. Non-positional loops under `Audio/Ambient/` use the
+ambience volume control. Map sound polygons have their own mixer.
 
 **Wind is the fire model's wind.** The weather passes its current wind to the fire model each tick
 it changes; the older `cmd::SetWind` (fire panel, `oe-sim --wind`) now sets the weather's wind at
@@ -940,7 +954,10 @@ built, at `Spawn` and for traffic people:
   the same way, and `RemoveTransport` takes it off a team's stretcher. Entering a vehicle with a free transport place
   (`EnterVehicle`) loads the carried person into it, as `PutInVehicle` does, and also a person led
   along (**likely**: the game's `EnterCar` asks for a free transport place for both; a rescue dog
-  has its own order). Without a free place the one led stays outside. A paramedic team
+  has its own order). At the door, an escort and prisoner need both a passenger seat and
+  a transport place. If either is full, both stay outside, still linked. If a script already
+  seated that prisoner in the same vehicle with `AddTransport`, the hold ends without
+  releasing the prisoner from arrest. Only the officer needs a free seat. A paramedic team
   carrying someone becomes its `<prototype>injured.e4p` (the team with the casualty on its
   stretcher; `begin_stretcher`, `update_stretchers`) through `ChangePrototype`, so scripts read
   that name as in the original, and its own prototype again once it carries nobody, with the
@@ -1285,8 +1302,9 @@ design; the original's chasing was script-driven and every number here is a choi
   a pursuer left far behind steers back into the wall it is backing away from. (Until 2026-12-21 the
   re-plan counter, a byte, wrapped to 255 during a manoeuvre, and the pursuer drove on for 12.75 s
   to where the quarry had been.) Top speed 1.15x, 1.3x over 600 behind, 1.45x over 1500; lights and
-  siren on; no waiting at junctions; goes round slower traffic. In a chase corners are taken at
-  twice the grip of ordinary driving (900 instead of 450, "Vehicles: local driving") and the turning
+  siren on; no waiting at junctions; goes round slower traffic. A responding pursuer keeps its
+  speed through clear turns. Evaders use twice the grip of ordinary driving (900 instead of
+  450, "Vehicles: local driving"). The turning
   radius is 0.75x for police and 0.6x for evaders, with the tail drawn sliding out (`Mover::slide`).
   Nobody passes through a vehicle in a chase, and a stuck pursuer recovers like a player's vehicle
   (a local manoeuvre, "Vehicles: leaving the road"); the getaway car is not an obstacle to its
@@ -1387,7 +1405,7 @@ vehicle drives. The driving values are written into the mover's `MoverParams` (w
 so ordinary driving, pursuits (their factors multiply) and the manoeuvre searches all use them; a
 search on another thread works on a copy of the mover. `Mover::handling` remembers which were set, for
 reset and `ChangePrototype`. The turning radius is at least 120, the least the searches plan with.
-Corner grip is read in driving only: default 450, doubled in a chase. The response settings override
+Corner grip limits non-response driving only: default 450, doubled in a chase. The response settings override
 the data keys `oe.response.approach` and `oe.response.yield`, which still work when unset. Nothing is
 replicated: clients see only the movement. All ranges are **choices to tune**.
 
@@ -1417,8 +1435,11 @@ Order kinds `Pull`, `StopPull`, `LoadUp`, `Unload`, `LiftWithCrane`, `DropWithCr
   (crane, boat trailer loading a boat). Unload uses the water side of the requested
   [boat launch](boat-launch.md) or sets the load down behind the vehicle. A vehicle
   that rolled off a transporter is commandable again. DropWithCrane puts it at the point.
-- Removing a carrier (returning to base, a script's removal, stuck traffic) sets its load down where
-  the carrier stood, free again, unless the same removal takes the load too.
+- On a successful return to base, a tow truck (type 4) takes its empty, non-burning
+  `OF_TRANSPORTABLE` vehicle off the map even when a script supplied it outside a Freeplay
+  incident. This does not award incident credit. Event wrecks, campaign loads and rescue
+  boats on boat trailers keep their own delivery rules. Otherwise removing a carrier
+  sets its load down where the carrier stood, free again.
 - Trains: `SetTrainWaggon` couples waggons (`Mover::waggons`, one train each); they line up straight
   behind the train, spaced by their bounding radii.
 - `PutInBase` delivers a carried patient or an escorted prisoner (not a rescue dog). A vehicle delivers its
@@ -2125,8 +2146,8 @@ land within this range can look the same.
   script set) keeps the authored sharp bends. Its heading change per tick is limited
   by the distance rolled on a radius of 0.6 wheelbases. Collision slides use the same
   radius with a small allowance.
-  This keeps a right turn from flipping the car round in one tick. A pursuit uses 0.75 of the usual 180-unit radius. Speed by the steering angle (an aim
-  nearly behind: 50 at most), the curves of the lane ahead by grip (below), the end of the
+  This keeps a right turn from flipping the car round in one tick. A pursuit uses 0.75 of the usual
+  180-unit radius. Speed depends on response mode, steering and curve grip (below), the end of the
   route, the free way the local planner found, and the gap to the vehicle ahead, looked for
   along the lane curve so a vehicle just round a bend is seen (a
   spatial hash of vehicles, 1,024-unit cells). Speed is negative while backing up.
@@ -2489,7 +2510,13 @@ what stands in it without bumping into it.
   can reach cruise in 0.55 s. This is a tuning choice, not an original-game measurement.
   The speed target still includes braking, grip, approach and traffic limits. Following a
   map path, overtaking, avoiding nearby traffic, reversing and chasing keep their own rates.
-- **Speed for curves**: at each point of the lane the radius of its curve sets a speed,
+- **Response turns**: a road unit responding with lights alone or lights and siren
+  keeps 100% of its speed target through a clear bend. Neither steering angle nor
+  upcoming curvature lowers that target. This does not force a minimum speed:
+  passing, obstacles, traffic, a turn back toward an aim behind the vehicle,
+  planned manoeuvres and the final approach still limit it. Steering radius and
+  collision checks are unchanged. This is a tuning choice, not a retail measurement.
+- **Other driving**: at each point of the lane the radius of its curve sets a speed,
   √(grip × radius), with grip 450 units/s² (a chase 900); the vehicle brakes in time to be at
   that speed there, and for route corners beyond the lane by the old angle rule.
   Map paths and entry lanes use the angle rule throughout. Their one-unit corner rounding
@@ -2573,6 +2600,14 @@ The coarse distance field (`WayToGoal`, cells of 60 units or more, a cell being 
 vehicle fits anywhere in it in one of four directions) counts what the ground costs, and ends
 1,500 units past the start. When it does not come near the start at all, the search gets 6,000
 poses instead of its full budget: one of the two is shut in.
+
+For a final approach whose arrival circle is entirely off the road, the search counts the
+unavoidable kerb cost in the estimate while still on the road. It drops out of the estimate
+when the step pays it. This avoids exploring long stretches of street before trying the exit.
+The check includes cells touching the edge of the arrival area. It does not apply to a lane
+rejoin or when the coarse field cannot reach the start. A step that cannot improve the cost
+of a known pose even on the cheapest ground needs no footprint checks. Otherwise the endpoint
+price can still rule it out before testing the midpoint and sweep.
 
 **Which street a place belongs to** (`Simulation::access`): the nearest one is often behind a wall.
 If the straight way there is blocked, `GroundFlood` (60-unit cells, 2,400 units around) measures
@@ -2728,14 +2763,26 @@ spawned earlier in the same tick. Spawned objects carry `kTraffic`, follow the p
 `Removed`) at its end. The snapshot lists the traffic alive with its prototype, so
 views create and drop what they draw.
 
+Vehicle spawn points set the initial cruising speed of their own traffic, using
+the [script speed](#script-speeds) scale of 50 world units/s per speed unit
+(an inference, not a measured retail conversion for spawn points). A speed of
+6 requests 300 units/s; 16 requests 800. Zero, missing or invalid values outside
+the editor range (0 to 100) keep the vehicle's normal speed. This does not set
+pedestrian speeds or replace drawn road limits, later script orders, braking or
+collision avoidance. Resetting the speed restores the vehicle's initial value.
+
 Maps can also place civilian cars partway along a vehicle spawn route. Montana's
 mission map does this on ten routes. These cars retire with the stream at the exit,
-retain their map IDs and use no spawn slots. The snapshot omits them from the list
+retain their map IDs and use no spawn slots. They inherit the route's vehicle spawn
+speed only if its active sources agree and the car is neither parked nor given
+custom placement parameters. The snapshot omits them from the list
 of newly spawned objects. A parked car or a unit on a separate patrol stays independent,
 and so does a named map vehicle (a name other than "Unnamed"): scripts find it by that
 name, so it is never traffic and stays at the end of its path.
 
-**Stuck traffic and gridlock recovery.** Spawned traffic leaves on successful completion
+**Stuck traffic and gridlock recovery.** The 800-unit progress test below is capped
+at 15 seconds of travel at the vehicle's maximum speed so that a deliberately slow
+stream is not considered stuck. Spawned traffic leaves on successful completion
 of its final non-repeating path, or when its path fails. Untouched NPC traffic (spawned
 vehicles and pedestrians, plus placed unnamed NPC vehicles following a map path) that
 stays within 800 units (vehicles) or 300 units (pedestrians) for 30 s is removed
@@ -2754,6 +2801,9 @@ plan a collision-free detour around parked cars and rejoin its route.
 
 **Failed way-around searches back off** (5, 10, 20, then 40 s) until a search succeeds or a
 new route is planned, so vehicles that stay jammed do not search all the time.
+The near-goal jam timeout only ends a move while the vehicle is still crawling
+or shunting. A vehicle that has regained speed can finish its approach even
+while the previous jam time is counting down.
 
 **Unstuck player vehicles** (`SimSetup::unstuck_player_vehicles`, D-149). The host's
 "Unstuck Vehicles" option, on by default (`oe-viewer --no-unstuck`). A player's vehicle
@@ -2796,15 +2846,18 @@ shortest (choosing a corner by where the walker stands made them turn back and f
 can cover an intermediate waypoint, as at Montana's control panel. The walker then aims around
 the vehicle towards the next uncovered point. It skips the covered bend only once the walk mesh
 allows the shortcut. Steering still skirts the vehicle when the stand point is
-right beside a door on the far side. Only an endpoint inside the steering box
-(the body plus 12 units, as for the boarding fallback) permits entry.
-If sliding around a corner would cross a wall, the walker waits.
+right beside a door on the far side. In a crowded depot the six closest footprints supply
+detour corners; the step itself checks nearby vehicles even if not selected for steering.
+The same checks apply on an open house's interior mesh, with a tighter height tolerance so
+vehicles on another floor do not block the walker.
 
-The walker has an 18-unit radius and slides past vehicle corners. Both steering around a corner
-and being pushed out of a footprint count towards the 20-second recovery timer, including when
-no corner is reachable. Time spent walking freely reduces the timer by half a second per second.
-At the limit the walker can pass through vehicles for two seconds. Clearing the route resets
-the timer and the remembered corner.
+The walker has an 18-unit radius. Recessed doors and scripted targets inside a parked
+ground vehicle route to the exterior. Use and follow actions measure the approach to the body.
+Boarding is a separate action; if there is no safe exit a passenger stays aboard.
+Water and air rescues can still target their craft. A ground vehicle covering a waypoint
+after planning remains solid. A step crossing its body or sliding into a wall or another
+vehicle waits instead of completing the walk. After 20 consecutive seconds of obstruction,
+the action fails instead of passing through the vehicle. An unobstructed step resets the timer.
 
 ### Closures and signals
 
@@ -3129,6 +3182,17 @@ their commands. What the engine does for that (D-090):
   challenge mode, then `mp_freeplay.script`, then the regular `fp_freeplay.script` if
   the multiplayer entry point is absent. This fallback is an OpenEmery choice. Guests
   receive the result through replication. The base game ships no free play startup script.
+- **Deluxe free play.** `dfreeplay` and `freeplay_d` (case-insensitive, including native maps)
+  keep their own map paths. OpenEmery looks for `Specs/fp_params_endless_d.xml` or
+  `fp_params_challenge_d.xml` and `Specs/freeplaybase_d.xml`. For each, the active mod's
+  regular file takes precedence over an inherited Deluxe file. Within a layer, Challenge
+  tries its Deluxe and regular settings before the two Endless files. The server takes
+  the start time from these settings unless `--time-of-day` overrides it. If the
+  settings cannot be loaded, the map's saved time is used, or noon if absent.
+  In `Scripts/Game/Mission`, Challenge tries `fp_challenge.script` first, then both modes
+  try `fp_dfreeplay.script` and `fp_freeplay.script` in that order. The same mod priority
+  applies, and multiplayer entry points still take precedence. These fallbacks are
+  OpenEmery compatibility choices, not verified original-engine behaviour.
 - **FUBMP** uses [purchased antennas](multiplayer.md#fubmp) to assign stations.
   Hidden commandable vehicles can be selected by scripts and recalled by the player
   through a group. They remain hidden from picking. Ownership changes under the
@@ -3353,6 +3417,10 @@ transport seats. UnfastenPerson hands the patient over on the ground.
 local ground height with a 15-unit tolerance. OpenEmery approximates the
 winch sequence with a three-second delay, keeps the engineer aboard during
 hoisting and still uses ordinary transport seats for medical helicopter lifts.
+
+Ordinary boarding and manual loading use the aircraft's current height above the
+landing surface, even after a script moves it with `SetPosition`. These checks
+refresh the flight flag used for leaving. They do not apply to rope rescues.
 
 HeliFollow reports arrival once, within 1000 horizontal
 units and more than 15 units above the ground. In free play a police
@@ -3626,7 +3694,9 @@ panel prints `path: unit ... pos x y, heading d deg`) is reproduced without the 
 street (`*` in its line), orders it to another such place, both of which an exhaustive search finds
 connected to a street, and reports whether it arrived, stopped short, refused or got stuck, the way
 driven against the shortest, time standing, below a third of top speed (summary only) and off the road, shunts (changes of direction) and the
-time to plan. `--trips N`, `--seed N`, `--traffic`, `--siren`, `--strict` (no driving through
+time spent planning in the order's tick. This tool plans synchronously; that time is not a
+measurement of a live game's wait for its route worker. `--trips N`, `--seed N`, `--traffic`,
+`--siren`, `--strict` (no driving through
 others), `--vehicle <e4p>`, `--run N` only that trip with its searches in words, `--verbose` with
 its state every half second. Without a filter it also picks what cannot drive a road (trains,
 barges, an aeroplane).
@@ -3674,8 +3744,8 @@ the water network. The 64-unit grid retains `deck_height`, `shut_to_traffic`,
   requests and immutable mesh data. The tick resolves standing spots in mover
   order before running the batch, so crowded moves to the same point still
   pathfind in parallel. Changed
-  destinations and action-specific walks query synchronously. Inside a house
-  people still walk straight.
+  destinations and action-specific walks query synchronously. People in houses without
+  usable interior navigation still walk straight.
 - The mesh owns a heightfield copy and a terrain table. Each tile retains its
   resolved terrain, underlying ground or road, sparse deck heights and a border.
   The temporary fine grid can then be released. A rebuild rasterizes only that
@@ -3702,6 +3772,10 @@ the water network. The 64-unit grid retains `deck_height`, `shut_to_traffic`,
 - An empty mesh enables grid fallback, including after a build failure or
   exhaustion of the area table. A failed search on a valid mesh never retries
   on the grid.
+- On the fallback grid, long thin barriers cover at least one cell across their width;
+  removal uses the same dimensions. Road cells stay open. With no explicit shape, a
+  stationary, narrow, upright street panel away from roads can also block walking.
+  This bounds-based inference is a heuristic, not a decoded router flag.
 - `nav_mesh.cpp` rotates Z-up (x, y, z) to Recast's Y-up (x, z, −y) and back. Each tile
   covers 64 × 64 cells of 16 units (1,024 units across). Its four-cell border
   lets neighbouring tiles erode the same ground before trimming their edges.
@@ -3888,24 +3962,38 @@ Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy
   and checks `SafetyRadius` around the primary wreck for player units (**likely** metres).
   A layout is unavailable while its call is open. If none are available the director skips this event.
   - **Reuse (OpenEmery rule):** on success or failure, `FinishFreeplayEvent` restores the hidden
-    layout. Each replacement wreck and patient gets a fresh ID, the original placement, commands
-    and person traits. Completed tasks keep the old IDs. Surviving static debris is hidden in
-    place so the same map collision shapes can be switched on again. The next selection still
+    layout. Each replacement wreck and patient gets a fresh ID and its original placement,
+    commands, person traits and blocked-person flag. Completed tasks keep the old IDs.
+    Surviving static debris is hidden in place so the same map collision shapes can be
+    switched on again. The next selection still
     respects the configured event interval and safety radius. There is no separate per-scene
     delay. The original game's reuse timing is **unknown**.
-  - Visible casualties need medical care. A wreck's named patient stays inside, hidden but
-    losing life (`LifeDrain` in life per second, **likely**), until a firefighter finishes
-    `UseEquipment` with shears within reach. The patient appears beside the firefighter.
-    A broken link leaves the casualty outside. Unflagged scenery vehicles need no tow.
+  - Visible casualties need medical care. As for scripted layouts, the director requires
+    [the enclosure flag](legacy/freeplay.md) and a named patient in the same scene.
+    A trapped patient stays hidden but loses life (`LifeDrain` in life per second,
+    **likely**) until a firefighter finishes `UseEquipment` with shears within reach.
+    The patient appears by the firefighter. Stale or broken links do not trap anyone.
+    Unflagged scenery vehicles need no tow.
+  - **Placement (OpenEmery rule):** after the tick's scripts, check visible civilian
+    accident patients and newly freed occupants once, in ID order. Keep clear positions
+    and leave carried, escorted or explicitly blocked patients in place.
+    If a patient's footprint overlaps a solid ground vehicle at the same height, look
+    within 400 world units for dry, passable ground clear of vehicles and other people.
+    Keep the requested position if no spot fits. For script-managed calls without a
+    director layout, an initially injured, newly injured, shown or first-placed patient needs an overlapping
+    wreck (occupied by a trapped person, towable, reserved for recovery or destroyed)
+    to trigger this search. When a wreck is shown later, overlapping patients are checked
+    again. Confirmed accident patients and extractions sharing a roadside spot are separated
+    after the vehicle overlaps are resolved. Later traffic does not displace a patient.
   - **Confirmed by play observation:** transport the patients and remove the wrecks to finish.
     A loaded wreck leaves with its carrier on `ReturnToBase`. The usual automatic wreck
     cleanup skips active accident wrecks.
     **OpenEmery rule:** as with medical calls, losing more than half the patients fails
     the call. A patient who disappears without rescue counts as lost. The call still waits
     for the remaining living patients and every wreck. The original failure threshold is unknown.
-  - Tests in `test_freeplay.cpp` cover timed extraction, treatment, transport, towing,
-    safety distance, a broken link and reuse after success and failure. `test_sim_game_data.cpp`
-    cycles the installed maps three times, checking the trapped patients and object counts.
+  - Tests in `test_freeplay.cpp` cover mixed scripted and prepared placements, rotated
+    wrecks, stale and broken links, timed extraction, treatment, transport, towing,
+    safety distance and reuse after success and failure.
 - **Medical calls** (`freeplay_incidents.cpp`). The director picks an available civilian
   already on the map, including a resident of an open house. Falls and shock start at
   75% of maximum life, food poisoning and circulatory collapse at 50%, heart attacks and
@@ -3945,7 +4033,7 @@ Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy
 - **Loading:** the server reads `Specs/fp_params_endless.xml` of the mod (else the game's); a file that does not load gives a note and **no director at all** (no calls, weather, clean-up or start budget). Comments end at their first `-->` ([formats/specs-xml.md](formats/specs-xml.md)): counting nested `<!--` made BFERF's and KH's files fail (BFERF free play had no calls; fixed 2026-12-17). Tests: `tests/codec/test_freeplay_params.cpp`, and `BFERF: the engine's director sends calls...` in `tests/script/test_freeplay_start_game_data.cpp` (the harness loads the params only with `start(mod, true)`).
 - **Script API:** `Game::ShowEvent` creates an active freeplay event and returns its id; `Game::SetEventFinished` closes an active event and updates score; `Game::Get/SetGlobalEventFrequencyFactor` read and update the simulation's frequency factor.
 - **Time of day (`<timezones>`, **likely**):** each block holds from its `starttime` until the next one; before the first of the day the day's last holds. A block's factor multiplies the event's `AverageFrequency` (pickpocketing, runningamok, murderer, shoplifting, bomber, rowdy, hostagetaking, arsonist, rabiddog, demonstration, bankrobbery; other events are not scaled), and `vehicletraffic` / `persontraffic` divide the wait between NPC spawns (0 stops them). The map's spawn limit stays.
-- **Weather (`<climate>`, **likely**):** starts in `initial`, stays a random `minduration`..`maxduration` seconds, then moves along a weighted `transition` (`cmd::SetWeather`, the game only). `Snapshot::weather` carries the target state (fog and its colour, rain, storm and wind speed, lightning factor, `changeduration` seconds). The viewer applies fog colour. Climate audio (`sound`, `sound2`) and coupling to fire remain open.
+- **Weather (`<climate>`, likely):** starts in `initial`, stays a random `minduration`..`maxduration` seconds, then moves along a weighted `transition` (`cmd::SetWeather`, the game only). `Snapshot::weather` carries the named state and current fog; the live values, ground wetness and sound loops follow the transition as described under [Weather](#weather).
 - **Clean-up (`<cleanup>`, **likely**):** once a second, destroyed vehicles and dead people that belong to no player are removed `wait min`..`max` seconds after they appear, once no player unit is within `deletewreck` / `killedperson` `safetyradius` (metres, 62.5 units; a huge value such as KH's 2000000000 means never). Occupied, towed, loaded and carried ones stay. `choppedtree`, `deleteobject`, `unburnobject`, `restoreposition` and `sliceablecar` are read or ignored but not applied.
 - **Challenge:** `ServerOptions::challenge` (`oe-viewer --challenge`), or a map with `challenge` in its name, loads `fp_params_challenge(_mp).xml`. The rating limits rise by `TimeFactor` each tick (the file's own comment). When the rating exceeds `UpperLimitHard` (risen) by `ChallengeAbortRatingDifference` (**likely**), `cmd::EndFreeplay` sets `Snapshot::freeplay_over`, shows a message of our own text and stops the director. The clock and the units keep running; there is no end screen.
 - **Pickpocketing and shoplifting** (`freeplay_theft.cpp`). Both need two distinct civilians.

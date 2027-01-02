@@ -55,6 +55,7 @@ TEST_CASE("material editor saves to its file and is then clean") {
     CHECK_FALSE(e->dirty());
     std::ifstream in(disk, std::ios::binary);
     const std::string text{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+    in.close(); // Windows needs the handle released before removing the temporary folder.
     auto again = codec::native::read_material(kFile, reader_of(text), {});
     REQUIRE(again);
     CHECK(again->metallic_value == 1.0f);

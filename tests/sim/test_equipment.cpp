@@ -7,6 +7,7 @@
 #include <doctest/doctest.h>
 
 #include <cmath>
+#include <vector>
 
 using namespace oe;
 using namespace oe::sim;
@@ -148,6 +149,161 @@ TEST_CASE("sim equipment: taking and putting away equipment") {
 
     // Players may take equipment; only the game sets it directly.
     sim.execute(CommandMessage{PlayerId{1}, cmd::SetEquipment{ff, model::kEquipFireAxe}});
+    CHECK(sim.equipment(ff) == 0);
+}
+
+TEST_CASE("sim equipment: a centre marker on a rotated truck ends on the firefighter's side") {
+    Simulation sim(setup());
+    const auto truck = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "gtf.e4p", "", {}, kPi / 2, kNoPlayer});
+    const auto ff = spawn(sim, ObjectKind::Person, "", {500, 0, 0});
+    sim.watch(ff);
+    sim.execute(cmd::MoveTo{ff, pos(sim, truck)});
+    sim.execute(cmd::TurnTo{ff, pos(sim, truck), ActionInsert::Append});
+    sim.execute(cmd::GetEquipment{ff, truck, model::kEquipFireHose});
+    sim.tick();
+    Snapshot snap;
+    sim.write_snapshot(snap);
+    REQUIRE(snap.watched_route.size() >= 2);
+    CHECK(snap.watched_route.back().x >= 78);
+    REQUIRE(run_until_idle(sim, ff, 10));
+    CHECK(pos(sim, ff).x >= 78);
+    CHECK(sim.equipment(ff) == model::kEquipFireHose);
+}
+
+TEST_CASE("sim equipment: following a long truck reaches its rear and advances to pickup") {
+    Simulation sim(setup());
+    const auto truck = spawn(sim, ObjectKind::Vehicle, "gtf.e4p", {});
+    const auto ff = spawn(sim, ObjectKind::Person, "", {-1000, 0, 0});
+    cmd::PushOrder follow;
+    follow.object = ff;
+    follow.kind = OrderKind::Follow;
+    follow.target = truck;
+    sim.execute(follow);
+    sim.execute(cmd::GetEquipment{ff, truck, model::kEquipFireExtinguisher});
+    sim.tick();
+    sim.execute(cmd::SetPosition{truck, {300, 0, 0}}); // force a new approach
+    REQUIRE(run_until_idle(sim, ff, 20));
+    CHECK(pos(sim, ff).x <= -18);
+    CHECK(sim.equipment(ff) == model::kEquipFireExtinguisher);
+}
+
+TEST_CASE("sim equipment: putting away a roadblock needs no route to the origin") {
+    for (const float origin_x : {-1024.0f, 1024.0f}) {
+        CAPTURE(origin_x);
+        model::Map map;
+        map.terrain = {17, 9, 128, {origin_x, -256}, std::vector<float>(17 * 9, -32)};
+        map.cell_grid.resize(256 * 256);
+        Simulation sim(map, {});
+        const Vec3 at{origin_x + 512, 256, -32};
+        const auto officer = spawn(sim, ObjectKind::Person, "", at);
+        sim.execute(cmd::SetEquipment{officer, model::kEquipRoadblock});
+        REQUIRE(sim.equipment(officer) == model::kEquipRoadblock);
+
+        sim.execute(cmd::RemoveEquipment{officer, ActionInsert::NewList});
+        sim.tick();
+        CHECK(last_action(sim, officer, Action::Type::RemoveEquipment, true));
+        CHECK(sim.equipment(officer) == 0);
+        CHECK(pos(sim, officer) == at);
+    }
+}
+
+TEST_CASE("sim equipment: scripted pickup does not advertise equipment or relax ordinary actions") {
+    auto s = setup();
+    s.units["gtf.e4p"].carries = 0;
+    s.units["gtf.e4p"].object_flags = 0;
+    Simulation sim(s);
+    const auto truck = spawn(sim, ObjectKind::Vehicle, "gtf.e4p", {});
+    const auto ff = spawn(sim, ObjectKind::Person, "", {-140, 150, 0});
+
+    sim.execute(cmd::GetEquipment{ff, ff, model::kEquipShears});
+    sim.tick();
+    CHECK(last_action(sim, ff, Action::Type::GetEquipment, false));
+    sim.execute(cmd::GetEquipment{ff, ff, model::kEquipShears, ActionInsert::Append, true});
+    sim.tick();
+    CHECK(sim.equipment(ff) == model::kEquipShears);
+    CHECK(sim.carried_equipment(ff) == 0);
+
+    sim.execute(cmd::GetEquipment{ff, truck, model::kEquipFireHose});
+    sim.tick();
+    CHECK(last_action(sim, ff, Action::Type::GetEquipment, false));
+    CHECK(sim.equipment(ff) == model::kEquipShears);
+    sim.execute(cmd::GetEquipment{ff, truck, model::kEquipFireHose, ActionInsert::Append, true});
+    sim.tick();
+    REQUIRE(sim.equipment(ff) == model::kEquipFireHose);
+    CHECK(sim.carried_equipment(truck) == 0);
+    CHECK((sim.object_flags(truck) & (1u << 19)) == 0);
+    sim.execute(cmd::UseEquipment{ff, truck, 0, {}, 0, ActionInsert::NewList});
+    sim.tick();
+    REQUIRE(sim.hose_of(ff));
+    CHECK(sim.hose_of(ff)->source == truck);
+}
+
+TEST_CASE("sim equipment: scripted pickup respects the source, reach, compartments and stock") {
+    auto s = setup();
+    s.hoses.vehicle_stock = 1;
+    model::UnitChild locker;
+    locker.name = "locker";
+    locker.instantiate = true;
+    locker.carries = model::kEquipChainsaw;
+    s.units["van.e4p"].children.push_back(locker);
+    Simulation sim(s);
+    const auto van = spawn(sim, ObjectKind::Vehicle, "van.e4p", {});
+    const auto far = spawn(sim, ObjectKind::Vehicle, "van.e4p", {3000, 0, 0});
+    const auto ff = spawn(sim, ObjectKind::Person, "", {0, 150, 0});
+    const auto other = spawn(sim, ObjectKind::Person, "", {100, 150, 0});
+    const auto crate = spawn(sim, ObjectKind::Object, "crate.e4p", {0, 250, 0});
+    const auto unplaced = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "van.e4p", "", {}, 0, kNoPlayer, true});
+    const auto denied = [&](ObjectId source, std::uint32_t item) {
+        sim.execute(cmd::GetEquipment{ff, source, item, ActionInsert::NewList, true});
+        sim.tick();
+        CHECK(last_action(sim, ff, Action::Type::GetEquipment, false));
+        CHECK(sim.equipment(ff) == 0);
+    };
+    denied(kNoObject, model::kEquipFireAxe);
+    denied(other, model::kEquipFireAxe);
+    denied(crate, model::kEquipFireAxe);
+    denied(unplaced, model::kEquipFireAxe);
+    denied(far, model::kEquipFireAxe);
+    denied(van, 0);
+    denied(van, model::kEquipFireAxe | model::kEquipChainsaw);
+
+    sim.execute(cmd::SetChildEnabled{van, "locker", false});
+    denied(van, model::kEquipChainsaw);
+    sim.execute(cmd::SetChildEnabled{van, "locker", true});
+    sim.execute(cmd::GetEquipment{ff, van, model::kEquipChainsaw});
+    sim.tick();
+    CHECK(sim.equipment(ff) == model::kEquipChainsaw);
+
+    // The script stocks axes independently of the van's prototype and its locker.
+    sim.execute(cmd::GetEquipment{ff, van, model::kEquipFireAxe, ActionInsert::Append, true});
+    sim.tick();
+    CHECK(sim.equipment(ff) == model::kEquipFireAxe);
+    sim.execute(cmd::GetEquipment{other, van, model::kEquipFireAxe, ActionInsert::Append, true});
+    sim.tick();
+    CHECK(last_action(sim, other, Action::Type::GetEquipment, false));
+    CHECK(sim.equipment(other) == 0);
+}
+
+TEST_CASE("sim equipment: scripted pickup authority is local to the game") {
+    Simulation sim(setup());
+    const auto ff = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "", {}, 0, PlayerId{1}});
+    const cmd::GetEquipment pickup{ff, ff, model::kEquipFireAxe, ActionInsert::Append, true};
+    sim.execute(CommandMessage{PlayerId{1}, pickup});
+    CHECK_FALSE(sim.take_rejection().empty());
+    sim.tick();
+    CHECK(sim.equipment(ff) == 0);
+
+    Bytes bytes;
+    encode({kSystemPlayer, pickup}, bytes);
+    ByteReader reader(bytes);
+    auto decoded = decode(reader);
+    REQUIRE(decoded.ok());
+    sim.execute(*decoded);
+    sim.tick();
+    CHECK(last_action(sim, ff, Action::Type::GetEquipment, false));
     CHECK(sim.equipment(ff) == 0);
 }
 
@@ -446,6 +602,47 @@ TEST_CASE("sim equipment: the placeholder rules can be switched") {
     REQUIRE(sim.world().mover(c)->vehicle);
     sim.tick();
     CHECK(sim.equipment(c) == model::kEquipFireHose);
+}
+
+TEST_CASE("sim vehicle doors: boarding and loading approach a recessed crew door from outside") {
+    auto s = setup();
+    s.vehicle_sizes["gtf.e4p"] = {600, 240};
+    s.units["gtf.e4p"].doors = {{{0, -25, 50}, model::DoorUse::Person, false}};
+    s.units["gtf.e4p"].transports = 1;
+    Simulation sim(s);
+    const auto truck = spawn(sim, ObjectKind::Vehicle, "gtf.e4p", {});
+    const auto crew = spawn(sim, ObjectKind::Person, "", {0, 450, 0});
+    ObjectId passenger = crew;
+    SUBCASE("boarding") { sim.execute(cmd::EnterVehicle{crew, truck}); }
+    SUBCASE("loading") {
+        passenger = spawn(sim, ObjectKind::Person, "", {0, 520, 0});
+        sim.execute(cmd::PutInVehicle{crew, truck, passenger});
+    }
+    sim.tick();
+    const auto* walker = sim.world().mover(crew);
+    REQUIRE_FALSE(walker->route.empty());
+    CHECK(walker->route.back().position.y <= -138);
+    REQUIRE(run_until_idle(sim, crew, 20));
+    CHECK(sim.world().mover(passenger)->vehicle == truck);
+    if (passenger != crew) CHECK(pos(sim, crew).y <= -138);
+}
+
+TEST_CASE("sim vehicle doors: a trapped passenger stays aboard until an exit is clear") {
+    Simulation sim(setup());
+    const auto truck = spawn(sim, ObjectKind::Vehicle, "gtf.e4p", {});
+    const auto neighbour = spawn(sim, ObjectKind::Vehicle, "gtf.e4p", {0, -140, 0});
+    spawn(sim, ObjectKind::Vehicle, "gtf.e4p", {0, 140, 0});
+    const auto ff = spawn(sim, ObjectKind::Person, "", {});
+    sim.execute(cmd::AddPassenger{truck, ff});
+    sim.execute(cmd::LeaveVehicle{ff});
+    sim.tick();
+    CHECK(last_action(sim, ff, Action::Type::LeaveVehicle, false));
+    REQUIRE(sim.world().mover(ff)->vehicle == truck);
+    sim.execute(cmd::SetPosition{neighbour, {0, -800, 0}});
+    sim.execute(cmd::LeaveVehicle{ff});
+    sim.tick();
+    CHECK_FALSE(sim.world().mover(ff)->vehicle);
+    CHECK(pos(sim, ff).y <= -78);
 }
 
 TEST_CASE("sim vehicle doors: boarding swings the door, a script's door type reaches the leaf") {

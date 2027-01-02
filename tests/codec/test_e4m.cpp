@@ -679,6 +679,11 @@ TEST_CASE("e4m: person traits from the person record") {
     CHECK(t->medical_life_gain == 7);
     CHECK(t->blood_puddle);
     CHECK(t->role == 0);
+    p.extra.set("pmode", std::int32_t{1});
+    p.extra.set("person_b", std::string(10, '0'));
+    CHECK(oe::codec::legacy::person_traits(p)->role == 1);
+    p.extra.set("person_b", std::string(8, '0'));
+    CHECK(oe::codec::legacy::person_traits(p)->role == 0);
     p.extra.set("pmode", std::int32_t{3});
     std::string block(96, '0');
     block[51] = '5'; // behaviour 5 at offset 25

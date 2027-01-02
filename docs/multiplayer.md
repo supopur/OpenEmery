@@ -295,6 +295,12 @@ leftover bytes, out-of-range enums and, from clients, numbers that are not finit
 `kProtocolVersion` must change with any change of the encoded form. See
 [`protocol.hpp`](../src/net/include/oe/net/protocol.hpp) for the current version.
 
+Protocol 74 adds a client report of held mouse buttons for legacy scripts and the
+`SetFireMaterial` command for server scripts. Clients report changes, not every frame.
+The server stores the buttons separately for each player and clears them on disconnect.
+The Ctrl modifier for a priority order is read from the order's own key mask.
+The exception for scripted equipment pickups is local to the server, not a wire flag.
+
 Protocol 71 adds each player's `interface_parts` (what scripts show of the new interface) and
 `cmd::SetInterface`.
 

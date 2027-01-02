@@ -1,7 +1,9 @@
 // Unit actions of the legacy API in the simulation: doors and seats from unit
 // prototypes, flying, houses, putting people in, going back to base, removal.
+#include "oe/model/vehicle_type.hpp"
 #include "oe/sim/simulation.hpp"
 #include "oe/sim/vec.hpp"
+#include "oe/sim/water_air.hpp"
 
 #include <doctest/doctest.h>
 
@@ -318,6 +320,117 @@ TEST_CASE("unit actions: a helicopter takes off, flies and lands") {
     CHECK(pos(sim, rtw).y == doctest::Approx(1000));
 }
 
+TEST_CASE("unit actions: ordinary boarding cannot follow a helicopter into the air") {
+    Simulation sim(unit_setup());
+    const auto heli = spawn(sim, ObjectKind::Vehicle, "rhc.e4p", "rhc", {});
+    const auto medic = spawn(sim, ObjectKind::Person, "", "medic", {0, -100, 0}, kHostPlayer);
+
+    SUBCASE("a queued order reaches the nearby door after takeoff") {
+        sim.execute(cmd::Wait{medic, 5});
+        sim.execute(cmd::EnterVehicle{medic, heli, ActionInsert::Append});
+        sim.execute(cmd::FlyTo{heli, {}, false, -1});
+        REQUIRE(run_until_idle(sim, heli, 6));
+        REQUIRE(sim.world().mover(heli)->airborne);
+        REQUIRE_FALSE(sim.world().mover(medic)->actions.empty());
+        REQUIRE(run_until_idle(sim, medic, 6));
+    }
+    SUBCASE("the flight starts during the walk to the door") {
+        sim.execute(cmd::SetPosition{medic, {0, -1500, 0}});
+        sim.execute(cmd::EnterVehicle{medic, heli});
+        sim.tick();
+        REQUIRE_FALSE(sim.world().mover(medic)->actions.empty());
+        REQUIRE(sim.world().mover(medic)->actions.front().started);
+        sim.execute(cmd::FlyTo{heli, {}, false, -1});
+        REQUIRE(run_until_idle(sim, heli, 6));
+        REQUIRE(sim.world().mover(heli)->airborne);
+        REQUIRE(run_until_idle(sim, medic, 30));
+    }
+    SUBCASE("a script placed the helicopter aloft before its first flight step") {
+        sim.execute(cmd::SetPosition{heli, {0, 0, Simulation::kFlyHeight}});
+        const Vec3 start{0, -1500, 0};
+        sim.execute(cmd::SetPosition{medic, start});
+        sim.execute(cmd::EnterVehicle{medic, heli});
+        sim.tick();
+        CHECK(sim.world().mover(medic)->actions.empty());
+        CHECK(pos(sim, medic) == start);
+    }
+    CHECK_FALSE(sim.world().mover(medic)->vehicle);
+    CHECK(sim.world().mover(heli)->passengers.empty());
+    CHECK((sim.world().flags(sim.world().slot(medic)) & (kHidden | kInVehicle)) == 0);
+    CHECK(pos(sim, medic).z == doctest::Approx(0));
+}
+
+TEST_CASE("unit actions: manual loading needs a grounded helicopter at the start and the door") {
+    auto setup = unit_setup();
+    setup.units["phc.e4p"] = helicopter();
+    setup.units.at("phc.e4p").type = model::vehicle_type::kPoliceHeli;
+    Simulation sim(setup);
+    const auto heli = spawn(sim, ObjectKind::Vehicle, "phc.e4p", "phc", {});
+    const Vec3 start{0, -1500, 0};
+    const auto officer = spawn(sim, ObjectKind::Person, "", "officer", start, kHostPlayer);
+    const auto prisoner = spawn(sim, ObjectKind::Person, "", "prisoner", {50, -1500, 0});
+    sim.execute(cmd::PutInVehicle{officer, heli, prisoner});
+
+    SUBCASE("already aloft when the order starts") {
+        sim.execute(cmd::SetPosition{heli, {0, 0, Simulation::kFlyHeight}});
+        sim.tick();
+        CHECK(sim.world().mover(officer)->actions.empty());
+        CHECK(pos(sim, officer) == start);
+    }
+    SUBCASE("takes off while the officer approaches") {
+        sim.tick();
+        REQUIRE_FALSE(sim.world().mover(officer)->actions.empty());
+        REQUIRE(sim.world().mover(officer)->actions.front().started);
+        sim.execute(cmd::FlyTo{heli, {}, false, -1});
+        REQUIRE(run_until_idle(sim, heli, 6));
+        REQUIRE(sim.world().mover(heli)->airborne);
+        REQUIRE(run_until_idle(sim, officer, 30));
+    }
+    SUBCASE("remains on the ground") {
+        REQUIRE(run_until_idle(sim, officer, 30));
+        CHECK(sim.world().mover(heli)->transports == std::vector{prisoner});
+        CHECK(sim.world().mover(prisoner)->vehicle == heli);
+        return;
+    }
+    CHECK_FALSE(sim.world().mover(prisoner)->vehicle);
+    CHECK(sim.world().mover(heli)->transports.empty());
+    CHECK((sim.world().flags(sim.world().slot(prisoner)) & (kHidden | kInVehicle)) == 0);
+}
+
+TEST_CASE("unit actions: a grounded helicopter accepts boarding after landing") {
+    Simulation sim(unit_setup());
+    const auto heli = spawn(sim, ObjectKind::Vehicle, "rhc.e4p", "rhc", {});
+    SUBCASE("a completed flight") {
+        sim.execute(cmd::FlyTo{heli, {}, false, -1});
+        REQUIRE(run_until_idle(sim, heli, 6));
+        REQUIRE(sim.world().mover(heli)->airborne);
+        sim.execute(cmd::FlyTo{heli, {}, true, -1});
+        REQUIRE(run_until_idle(sim, heli, 10));
+        REQUIRE_FALSE(sim.world().mover(heli)->airborne);
+    }
+    SUBCASE("a script returns a hovering helicopter to the ground") {
+        sim.execute(cmd::FlyTo{heli, {}, false, -1});
+        REQUIRE(run_until_idle(sim, heli, 6));
+        REQUIRE(sim.world().mover(heli)->airborne);
+        sim.execute(cmd::SetPosition{heli, {}});
+    }
+    SUBCASE("parked at the helicopter ground clearance limit") {
+        sim.execute(cmd::SetPosition{heli, {0, 0, kHeliGroundClearance}});
+        REQUIRE(pos(sim, heli).z == doctest::Approx(kHeliGroundClearance));
+    }
+    REQUIRE(helicopter_on_ground(sim, heli));
+    const auto medic = spawn(sim, ObjectKind::Person, "", "medic", {0, -100, 0}, kHostPlayer);
+    sim.execute(cmd::EnterVehicle{medic, heli});
+    REQUIRE(run_until_idle(sim, medic, 10));
+    CHECK(sim.world().mover(medic)->vehicle == heli);
+    CHECK(sim.world().mover(heli)->passengers == std::vector{medic});
+    CHECK_FALSE(sim.world().mover(heli)->airborne);
+    CHECK((sim.world().flags(sim.world().slot(heli)) & kAirborne) == 0);
+    sim.execute(cmd::LeaveVehicle{medic});
+    REQUIRE(run_until_idle(sim, medic, 5));
+    CHECK_FALSE(sim.world().mover(medic)->vehicle);
+}
+
 TEST_CASE("unit actions: people go into a house and come out") {
     Simulation sim(unit_setup());
     const ObjectId h = spawn(sim, ObjectKind::OpenHouse, "house.e4p", "house", {0, 0, 0});
@@ -566,6 +679,85 @@ TEST_CASE("open house: grouped leaves rotate with the building and share locks")
     CHECK(sim.object_flags(h) == 64);
     CHECK(sim.world().house_state(h).doors.at(42).first);
     CHECK_FALSE(sim.world().house_state(h).doors.contains(77));
+}
+
+TEST_CASE("open house: walking height follows the raised landing and ramp from entry to exit") {
+    model::Map map;
+    map.terrain = {17, 17, 128, {-1024, -1024}, std::vector<float>(17 * 17, 0)};
+    map.cell_grid.resize(256 * 256);
+    auto& building = map.objects.emplace_back();
+    building.id = 41;
+    building.kind = model::MapObjectKind::OpenHouse;
+    building.prototype = "House.e4p";
+    building.position = {100, -50, 20};
+    building.rotation = rotation_z(kPi / 2);
+    building.bounds = {{-200, -250, 20}, {400, 150, 300}};
+    auto setup = unit_setup();
+    // The entrance pivot is at local z=0. The floor is above both it and the terrain.
+    auto& floor = setup.interior_meshes["house.e4p"].emplace_back();
+    floor.vertices = {{-200, -300, 32}, {200, -300, 32}, {-200, -100, 32}, {200, -100, 32},
+                      {-200, 100, 72},  {200, 100, 72},  {-200, 300, 72},  {200, 300, 72}};
+    floor.indices = {0, 1, 3, 0, 3, 2, 2, 3, 5, 2, 5, 4, 4, 5, 7, 4, 7, 6};
+    Simulation sim(map, setup);
+    const ObjectId home{41};
+    const Vec3 front{460, -50, 0}, landing{340, -50, 0}, goal{-100, -50, 0};
+    const auto walker = spawn(sim, ObjectKind::Person, "", "walker", front);
+    sim.execute(cmd::EnterHouse{walker, home});
+    REQUIRE(run_until_idle(sim, walker, 5));
+    REQUIRE(sim.world().mover(walker)->house == home);
+    CHECK(distance_xy(pos(sim, walker), landing) < 1);
+    CHECK(pos(sim, walker).z == doctest::Approx(52));
+
+    sim.execute(cmd::MoveTo{walker, goal}); // a click at terrain height
+    bool on_ramp = false;
+    for (int i = 0; i < 600; ++i) {
+        sim.tick();
+        const auto p = pos(sim, walker);
+        const float rise = std::clamp(200.f - p.x, 0.f, 200.f) * 0.2f;
+        if (rise > 0 && rise < 40) on_ramp = true;
+        REQUIRE(p.z == doctest::Approx(52 + rise));
+        if (sim.world().mover(walker)->actions.empty()) break;
+    }
+    CHECK(on_ramp);
+    CHECK(distance_xy(pos(sim, walker), goal) < 1);
+    CHECK(sim.ground_height(goal.x, goal.y) == doctest::Approx(0));
+    sim.execute(cmd::MoveTo{walker, landing});
+    sim.execute(cmd::LeaveHouse{walker, home, ActionInsert::Append});
+    REQUIRE(run_until_idle(sim, walker, 15));
+    CHECK_FALSE(sim.world().mover(walker)->house);
+    CHECK(distance_xy(pos(sim, walker), front) < 1);
+    CHECK(pos(sim, walker).z == doctest::Approx(0));
+}
+
+TEST_CASE("open house: walking height stays on the occupant's floor without a navigation mesh") {
+    auto setup = unit_setup();
+    auto& parts = setup.interior_meshes["house.e4p"];
+    const auto layer = [&](float z, bool walkable) {
+        parts.push_back({{{-200, -300, z}, {200, -300, z}, {0, 300, z}}, {0, 1, 2}, walkable});
+    };
+    layer(5, false); // a blocker, not a floor
+    layer(10, true);
+    parts.back().indices = {0, 2, 1}; // underside of the lower slab
+    layer(15, true);
+    parts.back().indices = {0, 1, 3}; // invalid triangle
+    layer(40, true);
+    layer(240, true);
+    Simulation sim(setup);
+    const auto home = spawn(sim, ObjectKind::OpenHouse, "house.e4p", "home", {});
+    const auto walk = [&](const char* name, float start, bool inside, float expected) {
+        const auto person = spawn(sim, ObjectKind::Person, "", name, {0, -180, start});
+        if (inside) {
+            sim.execute(cmd::SetPersonBehaviour{person, cmd::BehaviourSetting::EnteredHouse,
+                                                0, false, {}, home});
+        }
+        sim.execute(cmd::MoveTo{person, {0, 100, 0}});
+        REQUIRE(run_until_idle(sim, person, 10));
+        CHECK(pos(sim, person).y == doctest::Approx(100));
+        CHECK(pos(sim, person).z == doctest::Approx(expected));
+    };
+    walk("outside", 0, false, 0);
+    walk("downstairs", 0, true, 40);
+    walk("upstairs", 240, true, 240);
 }
 
 TEST_CASE("open house: placement lock, distance and removal prevent crossing and dependent walks") {

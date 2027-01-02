@@ -157,8 +157,12 @@ Subtype suffixes immediately follow `sub_ver`:
     the 20 campaign maps all 11 placements in mode 4 (five in mission 12,
     two in 13 and four in 14) are injured with drowning reason 4 (**confirmed**).
     All six in missions 13 and 14 have assigned drowning paths. Reason 4 alone
-    also occurs on people in mode 1 in missions 8 and 20. OpenEmery keeps the
-    prototype role for modes other than 3, 4 and 5.
+    also occurs on people in mode 1 in missions 8 and 20.
+  - **Likely** mode 1 on a gangster prototype means a civilian bystander.
+    Mission 16 and mod concert crowds place spectators this way. OpenEmery
+    honours a five-byte mode-1 block for these people, leaving other prototype
+    roles alone: mode 1 also occurs on squad members and on an animal in
+    mission 9. Script spawns without placement data retain the prototype role.
   - **Likely** mode 5 gives an animal's behaviour in the little-endian word at
     offset 1 of the five-byte `person_b`. The base maps place `bird01` with 9,
     `bird02` with 7 and `bird03` with either 8 or 7. A placement can thus differ

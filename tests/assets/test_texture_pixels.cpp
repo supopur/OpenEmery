@@ -75,6 +75,15 @@ TEST_CASE("vehicle equipment keeps nested hose switches independent of its root 
     write_prototype(temp.path / "engine.e4p", R"(<Prototype><Children>
         <Child ID="5" Name="kit" Filename="mod:kit.e4p" Instantiate="1"/>
     </Children></Prototype>)");
+    fs::create_directories(temp.path / "Prototypes/Vehicles");
+    write_prototype(temp.path / "bar.e4p", R"(<Prototype ModelName="mod:hose.v3o">
+        <lights><light id="1" corona="1" coronatex="flash.tga"/></lights>
+    </Prototype>)");
+    const char* mounted = R"(<Prototype><Children>
+        <Child ID="7" Name="bar" Filename="mod:bar.e4p" Instantiate="0"/>
+    </Children></Prototype>)";
+    write_prototype(temp.path / "Prototypes/Vehicles/truck.e4p", mounted);
+    write_prototype(temp.path / "object.e4p", mounted);
     vfs::Vfs files;
     auto mount = vfs::DirectoryMount::open(temp.path);
     REQUIRE(mount);
@@ -91,6 +100,15 @@ TEST_CASE("vehicle equipment keeps nested hose switches independent of its root 
     CHECK(hose.burn_states == 7);
     CHECK(engine->parts[2].initially_visible());
     CHECK(engine->parts[2].burn_states == 7);
+    const auto truck = loader.prototype("mod:Prototypes/Vehicles/truck.e4p");
+    REQUIRE(truck->parts.size() == 1);
+    CHECK_FALSE(truck->parts[0].child_instantiated); // preserve the file's switch
+    REQUIRE(truck->lights.size() == 1);
+    CHECK(truck->lights[0].attachment == "bar");
+    CHECK(truck->lights[0].default_enabled);
+    const auto object = loader.prototype("mod:object.e4p");
+    REQUIRE(object->lights.size() == 1);
+    CHECK_FALSE(object->lights[0].default_enabled);
 }
 
 TEST_CASE("particle prototypes respect every attachment switch and the fire signal") {

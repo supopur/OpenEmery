@@ -39,6 +39,12 @@ supply `Scripts/Game/Mission/mp_freeplay.script`.
   `Game::SetEventFinished`. OpenEmery runs the default event lifecycle in the engine and
   leaves custom incidents to mod scripts. Exactly when the original reuses a layout is **unknown**.
 - **Confirmed on the installed freeplay maps:** the base game has 12 primary wrecks and 20 named vehicle-to-person links. BFERF has 28 primary wrecks and 50 links. Secondary wrecks can be named `ccard_*` or `ccars_*`. Some `ccard_*` vehicles in BFERF have zero flags and no patient. OpenEmery treats these as scenery (**likely**).
+- **Confirmed on the base freeplay map** (`tools/e4m_survey.py`): all 20 linked vehicles
+  have placement flags 2449, including bit 0 (`OF_PERSON_ENCLOSED`). The two unlinked
+  vehicles (`ccard_4`, `ccard_10`) have 2448. Both scenes also place a person with the
+  same name as that vehicle. In scene 10 their saved bounding boxes overlap; this alone
+  does not establish entrapment. **Inferred:** a name without the flag is not an
+  enclosure instruction. Explicit script calls to `SetEnclosedPerson` are separate.
 - **KH also has prepared accidents.** The installed KH map uses `FCM_*` scene names. Its `FOXCallManager` script assigns trapped victims and its `UseShears` script handles extraction. Some vehicles still have old `ccarp_*` link strings. Those strings alone do not identify a director scene.
 - **confirmed:** BFERF still keeps several `EFPEvent*` entries enabled in `Specs/fp_params_endless*.xml` (medical, fire, accidents, some police, plus Deluxe `EFPBirdFlu` and `EFPZombie`).
 
@@ -178,6 +184,11 @@ Each `<timezone starttime="...">` scales ambient traffic and crime event frequen
 
 ### `<climate initial="fair">`
 Present in all files. Defines 6 `<weather>` states (`fair`, `cloudy`, `misty`, `light rain`, `heavy rain`, `thunderstorm`) with `changeduration`, `minduration`, `maxduration`, plus child tags `<fog intensity color/>`, `<rain intensity/>`, `<storm intensity speed/>`, `<flash frequencyfactor/>`, `<sound name/>`, `<sound2 name/>`, and weighted Markov `<transition state weight/>` (**confirmed**).
+
+OpenEmery uses the active mode's climate for [live weather](../sim.md#weather). Optional
+`<snow intensity="..."/>` is an OpenEmery extension, not an observed stock tag. A state
+without it clears snow started by the previous climate state, but leaves independent map
+or script snow alone. An explicit intensity of zero requests a thaw.
 
 ---
 

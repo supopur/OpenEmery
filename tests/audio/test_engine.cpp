@@ -232,6 +232,30 @@ TEST_CASE("voice limit: the highest priorities are mixed, the rest are virtual")
     CHECK(out[2 * 1500] == doctest::Approx(4 * 0.1 * kHalf).epsilon(0.002));
 }
 
+TEST_CASE("voice limit: inaudible priority effects cannot silence audible ambience") {
+    Engine e(offline(1));
+    VoiceParams bed;
+    bed.bus = Bus::Ambience;
+    bed.loop = true;
+    bed.priority = 64;
+    e.play(constant(0.1f, 480), bed);
+    VoiceParams effect;
+    effect.bus = Bus::Effects;
+    effect.loop = true;
+    effect.priority = 160;
+    effect.positional = true;
+    effect.attenuation = {1, 5, 1};
+    effect.position = {30, 0, 0};
+    const auto voice = e.play(constant(-0.2f, 480), effect);
+    CHECK(render(e, 2048)[3000] > 0);
+    e.set_position(voice, {0, 1, 0}, {});
+    CHECK(render(e, 2048)[3000] < 0);
+    e.set_bus_volume(Bus::Effects, 0);
+    CHECK(render(e, 2048)[3000] > 0);
+    CHECK(e.stats().mixed == 1);
+    CHECK(e.stats().voices == 2);
+}
+
 TEST_CASE("equal priorities: the loudest voices are mixed") {
     Engine e(offline(2));
     VoiceParams p;
@@ -411,6 +435,94 @@ TEST_CASE("map ambience: overlapping water zones share one capped loop and honou
              {11, -4142}, {25, -3228}, {50, -1922}, {75, -888}, {90, -700}, {100, -700}}) {
         CAPTURE(hits);
         CHECK(ambient_gain(hits, 100, 1) == doctest::Approx(std::pow(10., level / 2000.)));
+    }
+}
+
+TEST_CASE("map ambience: stable inside, fading to distance-weighted coverage outside") {
+    oe::model::Map map;
+    map.terrain.width = 21;
+    map.terrain.height = 6;
+    map.terrain.origin = {};
+    map.terrain.spacing = 1;
+    map.terrain.heights.resize(21 * 6);
+    const std::vector<std::uint8_t> visible(20 * 5, 1);
+    AmbientArea west;
+    west.name = "stage";
+    west.clip = constant(0.5f, 4800);
+    west.polygon = {{0, 0}, {5, 0}, {5, 5}, {0, 5}};
+
+    Engine e(offline());
+    AmbienceSettings settings;
+    settings.fade_in_seconds = 0;
+    settings.attenuation = {1, 5, 1};
+    settings.surround_distance = 2;
+    const float full = ambient_gain(100, 100, 1);
+    AmbientField field(e, settings);
+    const auto volume = [&] {
+        std::vector<AmbientField::AreaInfo> areas;
+        field.areas(areas);
+        REQUIRE(areas.size() == 1);
+        return areas.front().volume;
+    };
+
+    SUBCASE("turning away or moving inside a small area cannot mute or restart the loop") {
+        west.polygon = {{0, 0}, {2, 0}, {2, 2}, {0, 2}};
+        field.add_map(AmbientMap::build(map, {west}));
+        field.update_map(visible, oe::Vec2{0.1f, 0.1f});
+        CHECK(volume() == doctest::Approx(full));
+        std::vector<AmbientField::AreaInfo> areas;
+        field.areas(areas);
+        const auto voice = areas.front().voice;
+        REQUIRE(voice.valid());
+        const std::vector<std::uint8_t> hidden(visible.size(), 0);
+        field.update_map(hidden, oe::Vec2{1.99f, 1.99f});
+        field.areas(areas);
+        CHECK(areas.front().voice == voice);
+        CHECK(volume() == doctest::Approx(full));
+        field.set_volume("stage", false, 0.5f);
+        field.update_map(hidden, oe::Vec2{1, 1});
+        CHECK(volume() > 0);
+        CHECK(volume() < full);
+        field.set_volume("stage", false, 0);
+        field.update_map(hidden, oe::Vec2{1, 1});
+        CHECK(volume() == 0);
+    }
+
+    SUBCASE("a visible loop fades smoothly from the edge and resumes on return") {
+        field.add_map(AmbientMap::build(map, {west}));
+        const float coverage = ambient_gain(25, visible.size(), 1);
+        field.update_map(visible, oe::Vec2{2.5f, 2.5f});
+        CHECK(volume() == doctest::Approx(full));
+        CHECK(render(e, 2048)[3000] > 0);
+        field.update_map(visible, oe::Vec2{6, 2.5f});
+        CHECK(volume() == doctest::Approx((full + coverage) / 2));
+        field.update_map(visible, oe::Vec2{7, 2.5f});
+        CHECK(volume() == doctest::Approx(coverage * 27 / 32)); // one quarter through the smoothstep
+        field.update_map(visible, oe::Vec2{8, 2.5f});
+        CHECK(volume() == doctest::Approx(coverage * 0.5f));
+        field.update_map(visible, oe::Vec2{11, 2.5f});
+        CHECK(volume() == 0);
+        CHECK(render(e, 2048)[3000] == 0);
+        field.update_map(visible, oe::Vec2{2.5f, 2.5f});
+        CHECK(volume() == doctest::Approx(full));
+        CHECK(render(e, 2048)[3000] == doctest::Approx(0.5 * kHalf * full).epsilon(0.001));
+    }
+
+    SUBCASE("a shared loop counts overlapping cells once and excludes distant visible polygons") {
+        AmbientArea overlap = west;
+        overlap.polygon = {{3, 0}, {8, 0}, {8, 5}, {3, 5}};
+        AmbientArea east = west;
+        east.polygon = {{15, 0}, {20, 0}, {20, 5}, {15, 5}};
+        field.add_map(AmbientMap::build(map, {west, overlap, east}));
+        field.update_map(visible, oe::Vec2{4, 2.5f});
+        CHECK(volume() == doctest::Approx(full));
+        field.update_map(visible, oe::Vec2{17.5f, 2.5f});
+        CHECK(volume() == doctest::Approx(full));
+        // Two equidistant polygons west of the listener overlap in ten cells.
+        field.update_map(visible, oe::Vec2{4, 8});
+        CHECK(volume() == doctest::Approx(ambient_gain(40, visible.size(), 1) * 0.5f));
+        field.update_map(visible, oe::Vec2{17.5f, 8});
+        CHECK(volume() == doctest::Approx(ambient_gain(25, visible.size(), 1) * 0.5f));
     }
 }
 

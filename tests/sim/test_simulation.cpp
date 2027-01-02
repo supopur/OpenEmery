@@ -561,6 +561,39 @@ TEST_CASE("simulation: people go round parked vehicles without jittering") {
     }
 }
 
+TEST_CASE("simulation: vehicle collision follows changes during a walk") {
+    SimSetup setup;
+    setup.vehicle_sizes["truck"] = {400, 180};
+    setup.units["marker"].collision = false;
+    Simulation sim(setup);
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "crew", {0, -500, 0}, 0, PlayerId{1}});
+    const ObjectId person = sim.world().find_by_name("crew");
+    sim.submit(cmd::MoveTo{person, {}});
+    sim.tick();
+    REQUIRE_FALSE(sim.world().mover(person)->actions.empty());
+    // The destination was clear when the order was issued.
+    bool solid = true, leaves = false;
+    SUBCASE("a truck stays on the destination") {}
+    SUBCASE("a truck moves away again") { leaves = true; }
+    SUBCASE("a non-colliding script marker") { solid = false; }
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, solid ? "truck" : "marker", "parked", {}, 0, kNoPlayer});
+    const auto parked = sim.world().find_by_name("parked");
+    const int departure = static_cast<int>(7 / sim.dt());
+    for (int i = 0; i < static_cast<int>(30 / sim.dt()); ++i) {
+        const bool waiting = solid && (!leaves || i < departure);
+        if (leaves && i == departure) {
+            sim.execute(cmd::SetPosition{parked, {1000, 0, 0}});
+        }
+        sim.tick();
+        if (waiting) REQUIRE(position_of(sim, person).y <= -90);
+        if (sim.world().mover(person)->actions.empty()) break;
+    }
+    REQUIRE(sim.world().mover(person)->actions.empty());
+    REQUIRE(last_finished(sim));
+    CHECK(last_finished(sim)->success == (!solid || leaves));
+    if (!solid || leaves) CHECK(distance_xy(position_of(sim, person), {}) < 1);
+}
+
 TEST_CASE("simulation: buildings without bounds still load and leave the ground clear") {
     auto map = test::flat_map();
     auto house = placed(model::MapObjectKind::House, 1, {});

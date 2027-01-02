@@ -140,6 +140,7 @@ TEST_CASE("net: client messages survive encoding") {
         RequestTargets{7, {sim::ObjectId{4}, sim::ObjectId{9}}, "Extinguish", {100, -200, 30}, 6400, kLeftShift},
         RequestPathDebug{sim::ObjectId{6}, 12, true},
         Disembark{sim::ObjectId{4}, sim::ObjectId{7}},
+        sim::MouseButtons{true, false, true},
     };
     for (const ClientMessage& message : messages) {
         const Bytes bytes = encode(message);
