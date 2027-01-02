@@ -241,6 +241,7 @@ struct MoverParams {
     float turn_rate = 10;     // people: radians per second
     float turn_radius = 0;    // vehicles: smallest turning circle radius; 0 for people
     float length = 0, width = 0; // vehicles: footprint on the ground
+    float center_x = 0, center_y = 0; // local XY offset of the footprint's centre from the origin
 };
 
 // How one vehicle drives, as a script set it (vehicle_handling.cpp, docs/sim.md "Vehicle

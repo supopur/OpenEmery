@@ -163,6 +163,9 @@ struct UnitPrototype {
     // The prototype's `Collision` attribute: false for things that only mark a place (KH's
     // parking marker `pos_maker.e4p`), which nothing parks clear of.
     bool collision = true;
+    // Floor placement mode (`Placement` in .e4p): 0 = none, 1..4 = floor-aligned, 5 = physics,
+    // 6 = custom placement. Applied when a script moves a newly spawned object until overridden.
+    std::int32_t placement = 0;
     // Hose connectors (a water tender's outlets), in prototype space; the index is the
     // connector's number.
     std::vector<Vec3> connectors;

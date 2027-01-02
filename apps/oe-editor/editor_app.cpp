@@ -36,7 +36,8 @@ std::string to_utf8(const std::filesystem::path& path) {
 EditorApp::EditorApp(drivers::Renderer& renderer, editor::Preferences& preferences, Log& log,
                      WorkspaceSetup setup)
     : renderer_(renderer), preferences_(preferences), log_(log), setup_(std::move(setup)) {
-    apply_theme(ImGui::GetStyle().FontScaleDpi);
+    apply_ui_scale(preferences_.ui_scale);
+    applied_ui_scale_ = preferences_.ui_scale;
     browser_.set_folder_mode(preferences_.asset_folders);
     // 31 was every kind before materials.
     browser_.set_kinds(preferences_.asset_kinds == 31 ? editor::kAllAssetKinds : preferences_.asset_kinds);
@@ -453,6 +454,10 @@ void EditorApp::frame(double time, float dt) {
         tools_->keys(dt);
     }
     restore_camera();
+    if (applied_ui_scale_ != preferences_.ui_scale) {
+        apply_ui_scale(preferences_.ui_scale);
+        applied_ui_scale_ = preferences_.ui_scale;
+    }
     menu_bar(); // before the dock space, which fills what the bar leaves
     dock_space();
     if (bake_job_.valid() && bake_job_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
@@ -545,6 +550,7 @@ void EditorApp::frame(double time, float dt) {
     poll_gltf_reimport(time);
     about_popup();
     bug_dialog_.draw();
+    settings_.draw(preferences_, tool_settings_, browser_);
     recovery_popup();
     unsaved_popup();
     marker_popup();
@@ -906,75 +912,75 @@ void EditorApp::edit_menu() {
                             Action::Copy, Action::Paste, Action::Duplicate, Action::DuplicateGrab,
                             Action::Delete, Action::SelectAll, Action::Deselect, Action::Hide,
                             Action::UnhideAll, Action::Lock}) menu_item(action);
-        ImGui::EndMenu();
-        return;
-    }
-    const bool map = view_ && view_->document();
-    editor::CommandStack* history = map          ? view_->history()
-                                    : lights_    ? &lights_->history()
-                                    : editable() ? &document_->history()
-                                                 : nullptr;
-    const bool undo = history && history->can_undo(), redo = history && history->can_redo();
-    const std::string undo_text = undo ? "Undo " + history->label(history->position() - 1) : "Undo";
-    const std::string redo_text = redo ? "Redo " + history->label(history->position()) : "Redo";
-    if (ImGui::MenuItem(undo_text.c_str(), key_text(binding(Action::Undo).chord).c_str(), false, undo)) {
-        run(Action::Undo);
-    }
-    ui_mark("action.Undo");
-    if (ImGui::MenuItem(redo_text.c_str(), key_text(binding(Action::Redo).chord).c_str(), false, redo)) {
-        run(Action::Redo);
-    }
-    ImGui::Separator();
-    if (lights_) {
-        for (const Action a :
-             {Action::ModalGrab, Action::ModalRotate, Action::ModalScale, Action::Cut, Action::Copy,
-              Action::Paste, Action::Duplicate, Action::DuplicateGrab, Action::Mirror, Action::Delete,
-              Action::SelectAll, Action::Deselect, Action::EditShapes, Action::Extrude, Action::Subdivide,
-              Action::Flatten, Action::DropToSurface}) {
-            ImGui::BeginDisabled(!lights_->can(a));
-            menu_item(a);
+    } else {
+        const bool map = view_ && view_->document();
+        editor::CommandStack* history = map          ? view_->history()
+                                        : lights_    ? &lights_->history()
+                                        : editable() ? &document_->history()
+                                                     : nullptr;
+        const bool undo = history && history->can_undo(), redo = history && history->can_redo();
+        const std::string undo_text = undo ? "Undo " + history->label(history->position() - 1) : "Undo";
+        const std::string redo_text = redo ? "Redo " + history->label(history->position()) : "Redo";
+        if (ImGui::MenuItem(undo_text.c_str(), key_text(binding(Action::Undo).chord).c_str(), false, undo)) {
+            run(Action::Undo);
+        }
+        ui_mark("action.Undo");
+        if (ImGui::MenuItem(redo_text.c_str(), key_text(binding(Action::Redo).chord).c_str(), false, redo)) {
+            run(Action::Redo);
+        }
+        ImGui::Separator();
+        if (lights_) {
+            for (const Action a :
+                 {Action::ModalGrab, Action::ModalRotate, Action::ModalScale, Action::Cut, Action::Copy,
+                  Action::Paste, Action::Duplicate, Action::DuplicateGrab, Action::Mirror, Action::Delete,
+                  Action::SelectAll, Action::Deselect, Action::EditShapes, Action::Extrude, Action::Subdivide,
+                  Action::Flatten, Action::DropToSurface}) {
+                ImGui::BeginDisabled(!lights_->can(a));
+                menu_item(a);
+                ImGui::EndDisabled();
+            }
+        } else if (!map) {
+            ImGui::BeginDisabled(!history || document_->document().selection().empty());
+            menu_item(Action::Delete);
+            ImGui::EndDisabled();
+        } else {
+            ImGui::BeginDisabled(!tools_);
+            for (const Action a : {Action::ModalGrab, Action::ModalRotate, Action::ModalScale, Action::Cut,
+                                   Action::Copy, Action::Paste, Action::Duplicate, Action::DuplicateGrab,
+                                   Action::Delete, Action::SelectAll, Action::Deselect}) {
+                menu_item(a);
+            }
+            ImGui::Separator();
+            for (const Action a : {Action::Group, Action::Ungroup, Action::Hide, Action::UnhideAll, Action::Lock,
+                                   Action::DropToSurface}) {
+                menu_item(a);
+            }
+            const bool align = ImGui::BeginMenu("Align");
+            ui_mark("menu.align");
+            if (align) {
+                for (int a = static_cast<int>(Action::AlignMinX); a <= static_cast<int>(Action::AlignMaxZ); ++a) {
+                    menu_item(static_cast<Action>(a));
+                }
+                ImGui::EndMenu();
+            }
+            if (ImGui::BeginMenu("Distribute")) {
+                for (int a = static_cast<int>(Action::DistributeX); a <= static_cast<int>(Action::DistributeGapsZ);
+                     ++a) {
+                    menu_item(static_cast<Action>(a));
+                }
+                ImGui::EndMenu();
+            }
+            ImGui::Separator();
+            menu_item(Action::Place);
+            menu_item(Action::Palette);
             ImGui::EndDisabled();
         }
-        ImGui::EndMenu();
-        return;
-    }
-    if (!map) {
-        ImGui::BeginDisabled(!history || document_->document().selection().empty());
-        menu_item(Action::Delete);
-        ImGui::EndDisabled();
-        ImGui::EndMenu();
-        return;
-    }
-    ImGui::BeginDisabled(!tools_);
-    for (const Action a : {Action::ModalGrab, Action::ModalRotate, Action::ModalScale, Action::Cut,
-                           Action::Copy, Action::Paste, Action::Duplicate, Action::DuplicateGrab,
-                           Action::Delete, Action::SelectAll, Action::Deselect}) {
-        menu_item(a);
     }
     ImGui::Separator();
-    for (const Action a : {Action::Group, Action::Ungroup, Action::Hide, Action::UnhideAll, Action::Lock,
-                           Action::DropToSurface}) {
-        menu_item(a);
+    if (ImGui::MenuItem("Settings...")) {
+        settings_.open(preferences_.ui_scale);
     }
-    const bool align = ImGui::BeginMenu("Align");
-    ui_mark("menu.align");
-    if (align) {
-        for (int a = static_cast<int>(Action::AlignMinX); a <= static_cast<int>(Action::AlignMaxZ); ++a) {
-            menu_item(static_cast<Action>(a));
-        }
-        ImGui::EndMenu();
-    }
-    if (ImGui::BeginMenu("Distribute")) {
-        for (int a = static_cast<int>(Action::DistributeX); a <= static_cast<int>(Action::DistributeGapsZ);
-             ++a) {
-            menu_item(static_cast<Action>(a));
-        }
-        ImGui::EndMenu();
-    }
-    ImGui::Separator();
-    menu_item(Action::Place);
-    menu_item(Action::Palette);
-    ImGui::EndDisabled();
+    ui_mark("menu.settings");
     ImGui::EndMenu();
 }
 

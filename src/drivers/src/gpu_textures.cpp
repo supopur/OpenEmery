@@ -203,23 +203,43 @@ void SdlGpuRenderer::stream_textures(const render::FrameParams& frame, const ren
         }
     }
     const bool wait = upload_limit == UINT64_MAX;
-    // Few at a time are read in advance, so that a fast camera leaves no long queue of old wishes.
+    // Few at a time are read in advance, so that a fast camera leaves no long queue of old wishes
+    // and a high-resolution photo does not hold every full-size texture in RAM at once.
     constexpr std::size_t kFetchAtOnce = 24;
     std::size_t fetching = 0;
     for (StreamedTexture& s : streamed_) {
         const bool wanted = s.used == stream_frame_ && s.wanted < s.resident;
-        if (wait && wanted) {
-            s.source->prepare(); // all at once, on the source's threads
-        } else if (s.fetching && !wanted) {
+        if (s.fetching && !wanted) {
             s.fetching = !s.source->fetch(false); // no longer needed: takes and drops what was read
         }
         fetching += s.fetching;
     }
+    std::size_t next_prepare = 0;
+    std::size_t prepared = 0;
+    const auto prepare_ahead = [&](std::size_t from) {
+        if (next_prepare < from) {
+            next_prepare = from;
+        }
+        while (prepared < kFetchAtOnce && next_prepare < streamed_.size()) {
+            StreamedTexture& t = streamed_[next_prepare++];
+            if (t.used == stream_frame_ && t.wanted < t.resident) {
+                t.source->prepare();
+                ++prepared;
+            }
+        }
+    };
     std::uint64_t uploaded = 0;
-    for (StreamedTexture& s : streamed_) {
+    for (std::size_t i = 0; i < streamed_.size(); ++i) {
+        StreamedTexture& s = streamed_[i];
         if (s.used != stream_frame_ || s.wanted >= s.resident || uploaded >= upload_limit ||
             (!wait && !s.fetching && fetching >= kFetchAtOnce)) {
             continue;
+        }
+        if (wait) {
+            prepare_ahead(i);
+            if (prepared > 0) {
+                --prepared;
+            }
         }
         const bool was_fetching = s.fetching;
         const std::uint64_t grow = render::texture_bytes_from(s.source->shape(), s.wanted) - s.bytes;
@@ -238,6 +258,9 @@ void SdlGpuRenderer::stream_textures(const render::FrameParams& frame, const ren
         }
         if (streamed_bytes_ + grow <= streaming_budget_ && set_resident(s, s.wanted, wait)) {
             uploaded += s.bytes;
+        } else if (wait) {
+            // Do not leave a prepared full-size texture stranded in RAM when it did not fit.
+            s.fetching = !s.source->fetch(false);
         }
         if (s.fetching && !was_fetching) {
             ++fetching;

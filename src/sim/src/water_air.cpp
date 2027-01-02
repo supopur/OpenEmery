@@ -969,7 +969,7 @@ void Simulation::water_air_step(Mover& m, Action& a) {
         const Vec3 tp = world_.position(ts);
         const float distance = distance_xy(pos, tp);
         const float above = pos.z - landing_height(pos);
-        const bool aloft = above > kHeliGroundClearance;
+        const bool aloft = m.airborne && above > kHeliGroundClearance;
         if (!a.phase && aloft && distance <= kFollowArrival) {
             a.phase = 1;
             MissionCall call;

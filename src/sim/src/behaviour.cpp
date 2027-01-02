@@ -306,6 +306,9 @@ bool Simulation::runs_now(const Mover& m) const {
         p->arrested) {
         return false;
     }
+    if (p->fleeing && p->role != PersonRole::Squad) {
+        return true;
+    }
     if (p->role == PersonRole::Squad) {
         if (r.squad_always_run) return true;
         // Look through the approach, including a turn, door animation or wait.
@@ -462,6 +465,16 @@ void Simulation::update_behaviour() {
         }
         const bool running = !m->actions.empty() && m->actions.front().type == Action::Type::Flee;
         if (p.fleeing) {
+            if (p.role == PersonRole::Squad) {
+                p.fleeing = false;
+                continue;
+            }
+            // Scripts (e.g. KREMP KREFFAlarm) call SetFleeing(true, false) so a civilian runs
+            // along its own queued actions instead of walking. Do not hijack that queue with a
+            // random flight.
+            if (!p.flee_panic && !m->actions.empty()) {
+                continue;
+            }
             // A script can start flight and supply both the approach and the escape
             // path. Inserting a separate flight here sent suspects away, then back to
             // the start, and cleared their radar marker when that first run ended.

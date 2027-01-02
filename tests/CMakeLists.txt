@@ -46,6 +46,7 @@ if(TARGET oe_assets)
     SOURCES
       assets/test_person_scale.cpp
       assets/test_baked_mesh.cpp
+      assets/test_doors.cpp
       assets/test_material_maps.cpp
       assets/test_openings.cpp
       assets/test_texture_pixels.cpp

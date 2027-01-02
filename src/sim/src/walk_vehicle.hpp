@@ -16,13 +16,17 @@ inline constexpr float kWalkCorner = 22;
 inline constexpr float kWalkGiveUp = 20; // seconds blocked before failing the action
 
 struct WalkBox {
+    ObjectId id;
+    float c = 1, s = 0, hl = 0, hw = 0;
     Vec3 centre;
-    float c, s, hl, hw;
-    bool ground;
+    bool ground = false;
     WalkBox() = default;
     WalkBox(Vec3 at, const Mover& vehicle)
-        : centre(at), c(std::cos(vehicle.heading)), s(std::sin(vehicle.heading)),
-          hl(vehicle.params.length * 0.5f), hw(vehicle.params.width * 0.5f), ground(vehicle.ground_vehicle()) {}
+        : id(vehicle.id), c(std::cos(vehicle.heading)), s(std::sin(vehicle.heading)),
+          hl(vehicle.params.length * 0.5f), hw(vehicle.params.width * 0.5f),
+          centre{at.x + vehicle.params.center_x * c - vehicle.params.center_y * s,
+                 at.y + vehicle.params.center_x * s + vehicle.params.center_y * c, at.z},
+          ground(vehicle.ground_vehicle()) {}
 
     Vec3 local(Vec3 q) const {
         return {(q.x - centre.x) * c + (q.y - centre.y) * s, -(q.x - centre.x) * s + (q.y - centre.y) * c, 0};

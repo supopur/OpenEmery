@@ -32,7 +32,7 @@ layout(set = 3, binding = 0) uniform Lighting {
     uvec4 light_count;   // x; y: 1 when `daylight` lights the surfaces
     Light lights[MAX_LIGHTS];
     uvec4 char_count;    // x: fire char patches (render::CharSource)
-    vec4 fire_params;    // x: vents (render::FireVent); y: time (s)
+    vec4 fire_params;    // x: vents (render::FireVent); y: time (s); z: water_z_min; w: water_z_span
     vec4 daylight[8];    // rgb: the time-of-day light from away from the sun to towards it
     vec4 view_x;         // the camera's right, up and backward axes (xyz)
     vec4 view_y;
@@ -605,7 +605,7 @@ vec3 sky_radiance(vec3 dir) {
 #ifdef GROUND_MAP
 layout(set = 2, binding = GROUND_MAP) uniform sampler2D ground_grid_map; // r: wetness, g: snow cover
 layout(set = 2, binding = GROUND_MAP + 1) uniform sampler2D slush_map;   // r: where traffic drove
-layout(set = 2, binding = GROUND_MAP + 2) uniform sampler2D water_mask;  // r: 1 on the map's water
+layout(set = 2, binding = GROUND_MAP + 2) uniform sampler2D water_mask;  // r: water, g: water height, b: building shelter
 // Tiling noise and rain rings made on the CPU (render/weather_textures.hpp); one fetch each replaces
 // what used to be five value noises and two procedural ripple layers.
 layout(set = 2, binding = GROUND_MAP + 3) uniform sampler2DArray weather_maps;
@@ -635,10 +635,20 @@ vec2 ground_cover(vec3 p) {
         vec2 g = textureLod(ground_grid_map, uv, 0.0).rg;
         cover = vec2(ground_params.x < 0.0 ? g.x : cover.x, ground_params.y < 0.0 ? g.y : cover.y);
     }
-    // Water gets neither: the terrain under a river is seen through the water surface.
+    // Water gets neither (terrain under a river is seen through the water, while bridges above it
+    // stay exposed); sheltered ground under a building roof gets neither either.
     if (ground_water.z > 0.0 && (cover.x > 0.0 || cover.y > 0.0)) {
-        float water = textureLod(water_mask, (p.xy - ground_water.xy) * ground_water.zw, 0.0).r;
-        cover *= 1.0 - smoothstep(0.15, 0.85, water);
+        vec3 m = textureLod(water_mask, (p.xy - ground_water.xy) * ground_water.zw, 0.0).rgb;
+        float submerged = 1.0;
+        if (fire_params.w > 0.0) {
+            float water_z = fire_params.z + m.g * fire_params.w;
+            submerged = 1.0 - smoothstep(water_z + 15.0, water_z + 45.0, p.z);
+        }
+        float blocked = smoothstep(0.15, 0.85, m.r) * submerged;
+        if (surface_snow > -1.5) {
+            blocked = max(blocked, smoothstep(0.35, 0.75, m.b));
+        }
+        cover *= 1.0 - blocked;
     }
 #endif
     return cover;

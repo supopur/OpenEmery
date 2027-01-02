@@ -383,22 +383,32 @@ int Actor::GetUserData() const {
 
 float Actor::GetBoundingRadius() {
     sim::Simulation* s = bridge::simulation();
-    const sim::ObjectId oid = bridge::as_object(*this);
-    if (!s || !oid) {
+    if (!s) {
         return 0.0f;
     }
-    const std::uint32_t slot = s->world().slot(oid);
-    return slot != sim::World::kNoSlot ? s->world().radius(slot) : 0.0f;
+    if (const sim::ObjectId oid = bridge::as_object(*this)) {
+        const std::uint32_t slot = s->world().slot(oid);
+        return slot != sim::World::kNoSlot ? s->world().radius(slot) : 0.0f;
+    }
+    if (const auto area = bridge::as_area(*this)) {
+        return s->virtual_object_radius(*area);
+    }
+    return 0.0f;
 }
 
 float Actor::GetBoundingRadiusXY() {
     sim::Simulation* s = bridge::simulation();
-    const sim::ObjectId oid = bridge::as_object(*this);
-    if (!s || !oid) {
+    if (!s) {
         return 0.0f;
     }
-    const std::uint32_t slot = s->world().slot(oid);
-    return slot != sim::World::kNoSlot ? s->world().radius_xy(slot) : 0.0f;
+    if (const sim::ObjectId oid = bridge::as_object(*this)) {
+        const std::uint32_t slot = s->world().slot(oid);
+        return slot != sim::World::kNoSlot ? s->world().radius_xy(slot) : 0.0f;
+    }
+    if (const auto area = bridge::as_area(*this)) {
+        return s->virtual_object_radius_xy(*area);
+    }
+    return 0.0f;
 }
 
 float Actor::GetBoundingRadiusDistXYToObject(Actor* other) {

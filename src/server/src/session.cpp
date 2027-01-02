@@ -474,9 +474,14 @@ void load_command_scripts(const vfs::Vfs& vfs, const ServerOptions& options, Ses
     }
     const auto t0 = std::chrono::steady_clock::now();
     std::size_t files = 0, failed = 0;
+    constexpr std::string_view kCommandDir = "scripts/game/command/";
     for (const auto& path : vfs.list()) {
         const std::string folded = lower_ascii(path);
-        if (!folded.starts_with("scripts/game/command/") || !folded.ends_with(".script")) {
+        if (!folded.starts_with(kCommandDir) || !folded.ends_with(".script")) {
+            continue;
+        }
+        const std::string_view rel = std::string_view(folded).substr(kCommandDir.size());
+        if (rel.starts_with("disabled/") || rel.starts_with("old/")) {
             continue;
         }
         ++files;
@@ -932,7 +937,11 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     const bool freeplay_map = deluxe || mode.starts_with("freeplay");
     setup.challenge = options.challenge || map_file.find("challenge") != std::string::npos;
     setup.freeplay = setup.challenge || freeplay_map || mode.starts_with("mp_freeplay");
-    setup.vehicle_sizes = codec::legacy::vehicle_sizes(read, *map);
+    {
+        auto footprints = codec::legacy::vehicle_footprints(read, *map);
+        setup.vehicle_sizes = std::move(footprints.sizes);
+        setup.vehicle_centers = std::move(footprints.centers);
+    }
     // Shapes and interiors of every prototype the map places, read on all cores and put in place in
     // map order.
     struct Shapes {

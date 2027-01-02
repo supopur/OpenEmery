@@ -996,3 +996,124 @@ TEST_CASE("nav_mesh open house interior meshes route around partitions at interi
     CHECK(min_z > 180.0f);
     CHECK(distance_xy(end, {300, -100, 200}) < 40.0f);
 }
+
+TEST_CASE("nav_mesh pedestrians steer around vehicles, stop outside targets inside them, and step out") {
+    using namespace oe::sim;
+    auto map = flat_map();
+    Simulation sim(map, SimSetup{});
+
+    // Spawn a parked vehicle at (0, 0) (default size 240 x 110).
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "", "truck", {0, 0, 0}, 0, kHostPlayer});
+    const ObjectId truck = sim.world().find_by_name("truck");
+    REQUIRE(truck);
+
+    // 1. Walking past the vehicle must stay outside its footprint.
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "ff1", {-300, 0, 0}, 0, kHostPlayer});
+    const ObjectId ff1 = sim.world().find_by_name("ff1");
+    REQUIRE(ff1);
+    sim.submit(cmd::MoveTo{ff1, {300, 0, 0}});
+    for (int i = 0; i < 600; ++i) {
+        sim.tick();
+        const Vec3 p = sim.world().position(sim.world().slot(ff1));
+        const bool inside = std::abs(p.x) < 120.0f && std::abs(p.y) < 55.0f;
+        CHECK_FALSE(inside);
+        if (sim.world().mover(ff1)->actions.empty()) break;
+    }
+    CHECK(sim.world().position(sim.world().slot(ff1)).x > 250.0f);
+
+    // 2. Ordering a MoveTo directly inside the vehicle stops cleanly outside it.
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "ff2", {-250, 10, 0}, 0, kHostPlayer});
+    const ObjectId ff2 = sim.world().find_by_name("ff2");
+    REQUIRE(ff2);
+    sim.submit(cmd::MoveTo{ff2, {0, 0, 0}});
+    for (int i = 0; i < 300; ++i) {
+        sim.tick();
+        if (sim.world().mover(ff2)->actions.empty()) break;
+    }
+    const Vec3 end2 = sim.world().position(sim.world().slot(ff2));
+    CHECK(std::abs(end2.x) >= 120.0f);
+
+    // 3. A person already inside a vehicle (e.g. driven over) steps back out when walking.
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "ff3", {0, 10, 0}, 0, kHostPlayer});
+    const ObjectId ff3 = sim.world().find_by_name("ff3");
+    REQUIRE(ff3);
+    sim.submit(cmd::MoveTo{ff3, {0, 200, 0}});
+    for (int i = 0; i < 120; ++i) {
+        sim.tick();
+        if (sim.world().mover(ff3)->actions.empty()) break;
+    }
+    CHECK(sim.world().position(sim.world().slot(ff3)).y >= 55.0f);
+}
+
+TEST_CASE("nav_mesh U-shaped elevator (Aufzug) remains enterable from the front") {
+    using namespace oe::sim;
+    auto map = flat_map();
+    oe::model::MapObject elev;
+    elev.kind = oe::model::MapObjectKind::Object;
+    elev.id = 20;
+    elev.name = "Aufzug";
+    elev.prototype = "aufzug.e4p";
+    elev.position = {0, 0, 0};
+    elev.rotation = rotation_z(0.64f);
+    elev.bounds = {{-80, -80, 0}, {80, 80, 150}};
+    map.objects.push_back(elev);
+
+    SimSetup setup;
+    // Exact Geom dimensions from FUBMP's Aufzug.e4p.
+    setup.collision["aufzug.e4p"] = {
+        {oe::model::CollisionShape::Type::Box, {-0.85f, -55.69f, 75.0f}, {125.57f * 0.5f, 21.79f * 0.5f, 75.38f}, rotation_z(0)},
+        {oe::model::CollisionShape::Type::Box, {-0.80f, 54.10f, 75.0f}, {125.57f * 0.5f, 21.79f * 0.5f, 75.38f}, rotation_z(0)},
+        {oe::model::CollisionShape::Type::Box, {-57.15f, -2.81f, 75.0f}, {8.28f * 0.5f, 110.15f * 0.5f, 75.38f}, rotation_z(0)},
+    };
+    Simulation sim(map, setup);
+
+    const float c = std::cos(0.64f), s = std::sin(0.64f);
+    const Vec3 front{103.0f * c, 103.0f * s, 0};
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "ff", front, 0, kHostPlayer});
+    const ObjectId ff = sim.world().find_by_name("ff");
+    REQUIRE(ff);
+    sim.submit(cmd::MoveTo{ff, {0, 0, 0}});
+    for (int i = 0; i < 200; ++i) {
+        sim.tick();
+        if (sim.world().mover(ff)->actions.empty()) break;
+    }
+    const Vec3 end = sim.world().position(sim.world().slot(ff));
+    CHECK(distance_xy(end, {0, 0, 0}) < 25.0f);
+}
+
+TEST_CASE("nav_mesh off-center vehicle footprint stays on the model instead of projecting in front") {
+    using namespace oe::sim;
+    auto map = flat_map();
+    SimSetup setup;
+    // Like AUBMP's RE1/RE2 trains: 3000 units long, centred at (-1941, 0) behind the origin.
+    setup.vehicle_sizes["train.e4p"] = {3000.0f, 116.0f};
+    setup.vehicle_centers["train.e4p"] = {-1941.0f, 0.0f};
+    Simulation sim(map, setup);
+
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "train.e4p", "train", {0, 0, 0}, 0, kNoPlayer});
+    REQUIRE(sim.world().find_by_name("train"));
+
+    // Walking on the +X side (in front of the train's origin, e.g. station concourse) must be free.
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "ff", {200, -200, 0}, 0, kHostPlayer});
+    const ObjectId ff = sim.world().find_by_name("ff");
+    REQUIRE(ff);
+    sim.submit(cmd::MoveTo{ff, {200, 200, 0}});
+    for (int i = 0; i < 300; ++i) {
+        sim.tick();
+        if (sim.world().mover(ff)->actions.empty()) break;
+    }
+    CHECK(distance_xy(sim.world().position(sim.world().slot(ff)), {200, 200, 0}) < 10.0f);
+
+    // Walking across the actual train body at x = -1941 must steer around it.
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "ff_body", {-1941, -200, 0}, 0, kHostPlayer});
+    const ObjectId ff_body = sim.world().find_by_name("ff_body");
+    REQUIRE(ff_body);
+    sim.submit(cmd::MoveTo{ff_body, {-1941, 200, 0}});
+    for (int i = 0; i < 400; ++i) {
+        sim.tick();
+        const Vec3 p = sim.world().position(sim.world().slot(ff_body));
+        const bool inside = p.x > -3441.0f && p.x < -441.0f && std::abs(p.y) < 58.0f;
+        CHECK_FALSE(inside);
+        if (sim.world().mover(ff_body)->actions.empty()) break;
+    }
+}

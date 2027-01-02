@@ -128,6 +128,37 @@ std::span<const BeaconPreset> beacon_presets() {
     return presets;
 }
 
+std::span<const LampPreset> lamp_presets() {
+    static const std::array<LampPreset, 12> presets = [] {
+        const auto make = [](model::LightGroup group, model::LightSchedule schedule = model::LightSchedule::Always,
+                             float corona_size = 25.0f, float flash_hz = 0.0f) {
+            model::Light l;
+            l.group = group;
+            l.schedule = schedule;
+            l.flash.rate_hz = flash_hz;
+            l.corona = model::Corona{"__glow", corona_size};
+            return l;
+        };
+        using G = model::LightGroup;
+        using S = model::LightSchedule;
+        return std::array<LampPreset, 12>{{
+            {"Headlight", make(G::Head, S::Always, 25)},
+            {"Brake light", make(G::Brake, S::Always, 20)},
+            {"Left turn signal", make(G::BlinkerLeft, S::Always, 20, 1.5f)},
+            {"Right turn signal", make(G::BlinkerRight, S::Always, 20, 1.5f)},
+            {"Blue light", make(G::Blue, S::Always, 25)},
+            {"Special light", make(G::Special, S::Always, 25)},
+            {"Always on", make(G::Standard, S::Always, 25)},
+            {"Night light", make(G::Standard, S::Night, 25)},
+            {"Random night", make(G::Standard, S::RandomNight, 25)},
+            {"Traffic green", make(G::TrafficGreen, S::Always, 20)},
+            {"Traffic yellow", make(G::TrafficYellow, S::Always, 20)},
+            {"Traffic red", make(G::TrafficRed, S::Always, 20)},
+        }};
+    }();
+    return presets;
+}
+
 std::uint64_t LightTools::field_gesture() {
     if (field_ == 0) {
         field_ = edit_->new_gesture();
@@ -543,7 +574,8 @@ void LightTools::list_rows() {
     if (searching) {
         ImGui::SetNextItemOpen(true);
     }
-    if (list_section("Lamps", own.size(), nullptr, "", setup().lights.empty(), add)) {
+    if (list_section("Lamps", own.size(), "Add a lamp: then click on the model", "lights.add_lamp",
+                     setup().lights.empty(), add)) {
         for (const std::size_t i : own) {
             const model::Light& lamp = lamps()[i];
             const std::uint32_t count = editor::lamp_count(lamps(), lamp.id);
@@ -556,6 +588,22 @@ void LightTools::list_rows() {
                     "Lamps of one number switch together. Double click: use it in patterns", true);
             }
         }
+    }
+    if (add) {
+        ImGui::OpenPopup("new_lamp");
+    }
+    if (ImGui::BeginPopup("new_lamp")) {
+        const auto presets = lamp_presets();
+        for (std::size_t i = 0; i < presets.size(); ++i) {
+            if (i == 6 || i == 9) {
+                ImGui::Separator();
+            }
+            if (ImGui::MenuItem(presets[i].name)) {
+                lamp_preset_ = i;
+                placing_ = Placing::Lamp;
+            }
+        }
+        ImGui::EndPopup();
     }
 }
 
@@ -988,13 +1036,29 @@ void LightTools::lamp_fields() {
     }
     ui_mark("lamp.flash");
     tip("0: steady");
-    if (lamp.corona) {
-        float size = lamp.corona->size;
-        if (ImGui::DragFloat(prop("Corona"), &size, 0.5f, 0, 500, "%.0f")) {
-            change([&](model::Light& l) { l.corona->size = size; }, "Change lamp");
+    if (lamp.flash.rate_hz > 0) {
+        model::Flash flash = lamp.flash;
+        ImGui::Indent();
+        bool fchanged = ImGui::DragFloat(prop("Phase"), &flash.phase, 0.01f, 0, 1, "%.2f");
+        fchanged = ImGui::DragFloat(prop("Cut-off"), &flash.threshold, 0.01f, 0, 1, "%.2f") || fchanged;
+        fchanged = ImGui::Checkbox(prop("Full on"), &flash.full) || fchanged;
+        ImGui::Unindent();
+        if (fchanged) {
+            change([&](model::Light& l) { l.flash = flash; }, "Change lamp");
         }
-        ui_mark("lamp.corona");
     }
+    std::optional<model::Corona> corona = lamp.corona;
+    if (optional_field("Corona", corona, model::Corona{"__glow", 25},
+                       [this](const char*, model::Corona& c) {
+                           bool did = ImGui::DragFloat("##size", &c.size, 0.5f, 0, 500, "%.0f");
+                           ImGui::Indent();
+                           did = selector("Texture", c.texture, Choices::Corona) || did;
+                           ImGui::Unindent();
+                           return did;
+                       })) {
+        change([&](model::Light& l) { l.corona = corona; }, "Change lamp");
+    }
+    ui_mark("lamp.corona");
     const int pressed = button_row({{"Duplicate", nullptr, "lamp.duplicate"},
                                     {"Delete", nullptr, "lamp.delete", true, true}});
     if (pressed == 0) {
@@ -1624,6 +1688,15 @@ void LightTools::header() {
     box("Special", special_, "preview.special", "Special lights");
     box("Left", left_, "preview.left", "Left blinker");
     box("Right", right_, "preview.right", "Right blinker");
+    const bool any_traffic = std::any_of(lamps().begin(), lamps().end(), [](const model::Light& l) {
+        return l.group == model::LightGroup::TrafficGreen || l.group == model::LightGroup::TrafficYellow ||
+               l.group == model::LightGroup::TrafficRed;
+    });
+    if (any_traffic) {
+        box("Green", traffic_green_, "preview.traffic_green", "Traffic green");
+        box("Yellow", traffic_yellow_, "preview.traffic_yellow", "Traffic yellow");
+        box("Red", traffic_red_, "preview.traffic_red", "Traffic red");
+    }
     box("Beacons", beacons_on_, "preview.beacons", "Rotating beacons");
     box("Handles", handles_, "preview.handles", "");
     help("Drag: box select. Ctrl or Shift: add. Tab: edit the polygons. A light moves with its polygons, "

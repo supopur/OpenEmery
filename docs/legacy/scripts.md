@@ -876,7 +876,10 @@ sorted ascending) and `GetClosestObjectInRange` (with optional min distance) fol
 `true` on empty test worlds). `IsCommandInRange` checks XY distance to the active command
 position (**likely**), and `CanStopAction` is `true` when the mover has a front action
 other than `DeleteOwner` (**likely**). `Game::FindFreePosition` searches concentric
-rings for a passable, non-overlapping point (**likely**); `Game::FindAvailablePosition`
+rings for a passable, non-overlapping point (**likely**). For a person the
+result Z is the open-house floor at that XY when it is nearer to the requested
+height than the terrain or a bridge deck ([open-house floors](open-house-floors.md)).
+`Game::FindAvailablePosition`
 prefers `RoadGraph::nearest` for road/water vehicles and falls back to ring search /
 `NavGrid::nearest_passable` (**likely**); `Game::GetPotentialCollisions` collects
 non-hidden/outside-vehicle objects whose XY bounding radius + margin overlaps (**likely**);
@@ -907,8 +910,9 @@ real): `GameObject::ChangePrototype` and `ChangeModel` update `World::prototype`
 world). `ChangePrototype` also gives the object the new prototype's commands in place of all
 old ones and a person its role (**likely**: KH's `VehicleOut` turns volunteers into crew this
 way and re-assigns the one command it keeps). `SetFlag` / `ClearFlag` with `OF_HIDDEN` hide
-and show the object. `FindFreePosition` for a person only keeps clear of other people and
-impassable ground, so there is room beside a vehicle. `Vehicle::SetMaxPassengers`, `SetMaxTransports`, `RemovePassenger`,
+and show the object. `FindFreePosition` for a person keeps clear of other people, colliding
+vehicle bodies (by their oriented box, not their round `radius_xy`), and impassable ground,
+so there is room beside a vehicle without placing people inside one. `Vehicle::SetMaxPassengers`, `SetMaxTransports`, `RemovePassenger`,
 `AddTransport` and `RemoveTransport` update `Mover::passengers` / `Mover::transports` and
 their limits through sim commands (**likely**: `force == false` keeps the cap at or above
 the current count instead of evicting occupants). `Vehicle::HasEnclosedPerson`,

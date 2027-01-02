@@ -111,9 +111,22 @@ const CommandInfo* usable(LegacyScriptHost& host, const sim::Simulation& sim, si
     return host.find_command(name);
 }
 
+bool can_use_dlk_cannon(const sim::Simulation& sim, sim::ObjectId unit) {
+    if (!sim.in_basket(unit)) {
+        return false;
+    }
+    const sim::Mover* m = sim.world().mover(unit);
+    if (!m || !m->vehicle) {
+        return false;
+    }
+    const sim::LadderState& l = sim.world().ladder(m->vehicle);
+    return l.installed && !l.busy && !l.basket_moving;
+}
+
 // The caller types the command allows (SetPossibleCallers) and the equipment a person must hold
 // (SetPossibleEquipment): a unit that fails them has no button for the command.
-bool caller_allowed(const sim::World& w, const CommandInfo& c, sim::ObjectId unit) {
+bool caller_allowed(const sim::Simulation& sim, const CommandInfo& c, sim::ObjectId unit) {
+    const sim::World& w = sim.world();
     if (const auto callers = c.settings.possible_callers; callers && *callers != 0) {
         const std::uint32_t type = actor_type(w, unit);
         if (type != 0 && (*callers & type) == 0) {
@@ -121,7 +134,7 @@ bool caller_allowed(const sim::World& w, const CommandInfo& c, sim::ObjectId uni
         }
     }
     // The equipment a person must hold (SetPossibleEquipment): EQUIP_NONE (0) requires empty hands,
-    // otherwise one of the mask's items.
+    // otherwise one of the mask's items (or standing in an installed DLK basket for Extinguish/Cool).
     if (const auto equipment = c.settings.possible_equipment;
         equipment && *equipment != 0xFFFFFFFFu && actor_type(w, unit) == kActorPerson) {
         const sim::Mover* m = w.mover(unit);
@@ -130,7 +143,10 @@ bool caller_allowed(const sim::World& w, const CommandInfo& c, sim::ObjectId uni
             if (held != 0) {
                 return false;
             }
-        } else if ((*equipment & held) == 0) {
+        } else if ((*equipment & held) == 0 &&
+                   !(held == 0 &&
+                     (*equipment & (model::kEquipFireExtinguisher | model::kEquipFireHose)) != 0 &&
+                     can_use_dlk_cannon(sim, unit))) {
             return false;
         }
     }
@@ -183,7 +199,7 @@ bool check_possible(LegacyScriptHost& host, const CommandInfo& c, sim::ObjectId 
 
 // The caller types the command allows, then SetPossibleExists and CheckPossible.
 bool possible(LegacyScriptHost& host, const sim::Simulation& sim, const CommandInfo& c, sim::ObjectId unit) {
-    return caller_allowed(sim.world(), c, unit) && possible_exists_allows(sim, c) && check_possible(host, c, unit);
+    return caller_allowed(sim, c, unit) && possible_exists_allows(sim, c) && check_possible(host, c, unit);
 }
 
 // SetNeedsConnectedHose: 1 = a hose holder only while it is connected, 2 = not while connected.
@@ -324,7 +340,7 @@ std::vector<CommandButton> selection_bar(LegacyScriptHost& host, sim::Simulation
         bool shared = true;
         for (const auto unit : units) {
             const auto* entry = w.exists(unit) ? w.find_command(w.slot(unit), name) : nullptr;
-            if (!entry || !caller_allowed(w, *c, unit) || empty_boat_trailer(sim, unit, name)) {
+            if (!entry || !caller_allowed(sim, *c, unit) || empty_boat_trailer(sim, unit, name)) {
                 shared = false;
                 break;
             }

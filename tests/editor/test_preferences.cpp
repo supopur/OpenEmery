@@ -18,6 +18,7 @@ TEST_CASE("editor preferences survive writing and reading") {
     p.grid_m = 0.25f;
     p.roads_advanced = true;
     p.asset_icon = 8.5f;
+    p.ui_scale = 1.25f;
     p.set_camera("mod:Maps/a b.e4m", "1 2 3 4 0 0 0 1 0 ");
     p.set_camera("mod:Maps/a b.e4m", "5 2 3 4 0 0 0 1 0 ");
     CHECK(p.cameras.size() == 1);
@@ -31,6 +32,7 @@ TEST_CASE("editor preferences keep the defaults for what a damaged file says") {
     const Preferences defaults;
     CHECK(parse_preferences("") == defaults);
     CHECK(parse_preferences("window_width = -5\nwindow_height = 99999999\nshow_log = maybe\n"
+                            "ui_scale = 0.1\nui_scale = 5\nui_scale = nan\n"
                             "unknown = 1\nwindow_width\n=\nwindow_width = 800x\n") == defaults);
     CHECK(parse_preferences("  window_width=800\r\nshow_log = false\r\n").window_width == 800);
 }

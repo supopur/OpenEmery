@@ -448,6 +448,7 @@ model::UnitPrototype unit_prototype(const model::PropertyDocument& doc) {
     out.jumppad = equal_ci(out.label, "Jump Pad 02");
     out.surface_terrain = proto->get_string("TerrainNameN").value_or("");
     out.collision = proto->get_int("Collision").value_or(1) != 0;
+    out.placement = static_cast<std::int32_t>(proto->get_int("Placement").value_or(0));
     // Hose connectors: attached children named connector0, connector1, … (the GTF's
     // superstructures), in any child list.
     for (const char* list : {"Superstructures", "Children", "Doors", "Wheels"}) {

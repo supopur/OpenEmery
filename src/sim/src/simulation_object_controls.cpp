@@ -1,7 +1,7 @@
+#include "oe/model/vehicle_type.hpp"
 #include "oe/sim/simulation.hpp"
 #include "oe/sim/vec.hpp"
 #include "oe/sim/water_air.hpp"
-#include "oe/model/vehicle_type.hpp"
 #include "command_checks.hpp"
 #include "vehicle_math.hpp"
 

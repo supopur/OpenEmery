@@ -215,7 +215,8 @@ void Simulation::update_vehicle_snow(float dt) {
         if (fire_.is_burning(m.id)) {
             v.amount -= step / std::max(p.vehicle_burn_seconds, 0.1f);
         }
-        if (snowing) {
+        const bool indoors = open_house_at(world_.position(m.slot)) != kNoObject;
+        if (snowing && !indoors) {
             if (v.still_seconds >= p.vehicle_still_seconds) {
                 v.amount += now.snow * step / std::max(p.vehicle_snow_seconds, 1.0f);
             }

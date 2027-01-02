@@ -42,9 +42,8 @@ std::optional<Aabb> prototype_model_bounds(const FileReader& read, const std::st
     return mesh->bounds;
 }
 
-std::unordered_map<std::string, std::pair<float, float>> vehicle_sizes(const FileReader& read,
-                                                                        const model::Map& map) {
-    std::unordered_map<std::string, std::pair<float, float>> out;
+VehicleFootprints vehicle_footprints(const FileReader& read, const model::Map& map) {
+    VehicleFootprints out;
     std::unordered_map<std::string, bool> tried;
     struct Wanted {
         std::string key;
@@ -75,10 +74,17 @@ std::unordered_map<std::string, std::pair<float, float>> vehicle_sizes(const Fil
         4);
     for (Wanted& w : wanted) {
         if (const auto& b = w.bounds) {
-            out.emplace(std::move(w.key), std::pair{b->max.x - b->min.x, b->max.y - b->min.y});
+            out.sizes.emplace(w.key, std::pair{b->max.x - b->min.x, b->max.y - b->min.y});
+            out.centers.emplace(std::move(w.key),
+                                std::pair{(b->min.x + b->max.x) * 0.5f, (b->min.y + b->max.y) * 0.5f});
         }
     }
     return out;
+}
+
+std::unordered_map<std::string, std::pair<float, float>> vehicle_sizes(const FileReader& read,
+                                                                        const model::Map& map) {
+    return vehicle_footprints(read, map).sizes;
 }
 
 } // namespace oe::codec::legacy

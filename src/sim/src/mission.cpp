@@ -10,6 +10,7 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <map>
 #include <string_view>
 #include <utility>
 #include <variant>
@@ -999,6 +1000,123 @@ std::vector<ObjectId> Simulation::trigger_objects(std::string_view name, std::ui
     return out;
 }
 
+bool Simulation::trigger_matches(std::uint32_t slot, const MapTrigger& t, std::uint32_t filter) const {
+    constexpr std::uint32_t kObject = 1, kVehicle = 2, kPerson = 4, kName = 8;
+    constexpr std::uint32_t kSquadVehicle = 16, kSquadPerson = 32;
+    if (world_.flags(slot) & (kHidden | kUnplaced)) return false;
+    const ObjectId id = world_.id(slot);
+    if (filter != kName) {
+        switch (world_.kind(slot)) {
+        case ObjectKind::Object:
+            if (!(filter & kObject)) return false;
+            break;
+        case ObjectKind::Vehicle:
+            if (!(filter & kVehicle)) {
+                if (!(filter & kSquadVehicle)) return false;
+                const auto type = vehicle_type(id);
+                // NPC traffic, getaway cars and the TV helicopter are not squad vehicles.
+                namespace vt = model::vehicle_type;
+                if (type == vt::kNone || (type >= vt::kTaxi && type <= vt::kTvHeli)) return false;
+            }
+            break;
+        case ObjectKind::Person:
+            if (!(filter & kPerson)) {
+                if (!(filter & kSquadPerson)) return false;
+                const auto* person = persons_.find(id);
+                if (!person || person->role != PersonRole::Squad) return false;
+            }
+            break;
+        default: return false;
+        }
+    }
+    if ((filter & kName) && !same_ci(world_.name(slot), filter == kName ? t.name : t.target)) return false;
+    return overlaps_trigger(slot, t);
+}
+
+bool Simulation::trigger_occupied(const MapTrigger& t) const {
+    constexpr std::uint32_t kObject = 1, kVehicle = 2, kPerson = 4, kName = 8;
+    constexpr std::uint32_t kSquadVehicle = 16, kSquadPerson = 32;
+    constexpr auto kKnown = kObject | kVehicle | kPerson | kName | kSquadVehicle | kSquadPerson;
+    const auto filter = t.filter & kKnown;
+    if (!t.active || !filter || t.polygon.empty()) return false;
+    Vec3 low = t.polygon.front(), high = low;
+    for (const Vec3& p : t.polygon) {
+        low = {std::min(low.x, p.x), std::min(low.y, p.y), 0};
+        high = {std::max(high.x, p.x), std::max(high.y, p.y), 0};
+    }
+    bool found = false;
+    const auto scan = [&](SpatialGroup group, bool wanted) {
+        if (found || (!wanted && filter != kName)) return;
+        const float reach = std::max(1600.0f, world_.spatial().max_reach(group));
+        world_.spatial().for_box(group, low.x - reach, low.y - reach, high.x + reach, high.y + reach,
+                                 [&](const SpatialIndex::Entry& e) {
+                                     if (!found && trigger_matches(e.slot, t, filter)) found = true;
+                                 });
+    };
+    scan(SpatialGroup::Object, (filter & kObject) != 0);
+    scan(SpatialGroup::Vehicle, (filter & (kVehicle | kSquadVehicle)) != 0);
+    scan(SpatialGroup::Person, (filter & (kPerson | kSquadPerson)) != 0);
+    scan(SpatialGroup::House, false);
+    return found;
+}
+
+void Simulation::bind_auto_gates() {
+    auto_gates_.clear();
+    std::map<std::string, std::vector<std::size_t>> by_name;
+    for (std::size_t i = 0; i < triggers_.size(); ++i) {
+        const std::string key = fold(triggers_[i].name);
+        if (key.size() > 5 && key.starts_with("gate_")) {
+            by_name[key].push_back(i);
+        }
+    }
+    if (by_name.empty()) return;
+    std::map<std::string, std::vector<ObjectId>> objects;
+    for (std::uint32_t slot = 0; slot < world_.size(); ++slot) {
+        if (world_.kind(slot) != ObjectKind::Object) continue;
+        const std::string key = fold(world_.name(slot));
+        if (!by_name.contains(key)) continue;
+        if (const auto unit = setup_.units.find(fold(world_.prototype(slot))); unit != setup_.units.end()) {
+            const auto& clips = unit->second.animations;
+            if (std::ranges::find(clips, "open") == clips.end() ||
+                std::ranges::find(clips, "close") == clips.end()) {
+                continue;
+            }
+        }
+        objects[key].push_back(world_.id(slot));
+    }
+    for (auto& [key, trigger_indices] : by_name) {
+        const auto it = objects.find(key);
+        if (it == objects.end() || it->second.empty()) continue;
+        auto_gates_.push_back({std::move(trigger_indices), std::move(it->second), false});
+    }
+}
+
+void Simulation::update_auto_gates() {
+    for (AutoGate& gate : auto_gates_) {
+        bool want_open = false;
+        for (const std::size_t idx : gate.triggers) {
+            if (idx < triggers_.size() && trigger_occupied(triggers_[idx])) {
+                want_open = true;
+                break;
+            }
+        }
+        if (want_open == gate.open) continue;
+        gate.open = want_open;
+        for (const ObjectId obj : gate.objects) {
+            const std::uint32_t slot = world_.slot(obj);
+            if (slot == World::kNoSlot || (world_.flags(slot) & (kHidden | kUnplaced)) || fire_.destroyed(obj)) {
+                continue;
+            }
+            apply(CommandMessage{kSystemPlayer,
+                                 cmd::SetObjectAnimation{obj, cmd::AnimOp::Play, want_open ? "open" : "close"}});
+            if (setup_.gate_seconds > 0) {
+                apply(CommandMessage{kSystemPlayer, cmd::PlaySound{setup_.gate_motor, world_.position(slot), true,
+                                                                   false, setup_.gate_seconds, obj}});
+            }
+        }
+    }
+}
+
 void Simulation::update_trigger_events() {
     constexpr std::uint32_t kObject = 1, kVehicle = 2, kPerson = 4, kName = 8;
     constexpr std::uint32_t kSquadVehicle = 16, kSquadPerson = 32;
@@ -1009,36 +1127,6 @@ void Simulation::update_trigger_events() {
         const auto filter = t.filter & kKnown;
         if (!t.active || !filter) continue;
         matches.clear();
-        const auto consider = [&](std::uint32_t slot) {
-            if (world_.flags(slot) & (kHidden | kUnplaced)) return;
-            const ObjectId id = world_.id(slot);
-            if (filter != kName) {
-                switch (world_.kind(slot)) {
-                case ObjectKind::Object:
-                    if (!(filter & kObject)) return;
-                    break;
-                case ObjectKind::Vehicle:
-                    if (!(filter & kVehicle)) {
-                        if (!(filter & kSquadVehicle)) return;
-                        const auto type = vehicle_type(id);
-                        // NPC traffic, getaway cars and the TV helicopter are not squad vehicles.
-                        namespace vt = model::vehicle_type;
-                        if (type == vt::kNone || (type >= vt::kTaxi && type <= vt::kTvHeli)) return;
-                    }
-                    break;
-                case ObjectKind::Person:
-                    if (!(filter & kPerson)) {
-                        if (!(filter & kSquadPerson)) return;
-                        const auto* person = persons_.find(id);
-                        if (!person || person->role != PersonRole::Squad) return;
-                    }
-                    break;
-                default: return;
-                }
-            }
-            if ((filter & kName) && !same_ci(world_.name(slot), filter == kName ? t.name : t.target)) return;
-            if (overlaps_trigger(slot, t)) matches.push_back(id);
-        };
         // Only what stands near the polygon: this runs for every trigger on every tick.
         if (t.polygon.empty()) continue;
         Vec3 low = t.polygon.front(), high = low;
@@ -1051,7 +1139,9 @@ void Simulation::update_trigger_events() {
             // Half the longest vehicle (vehicle_params clamps at 3000), or what the index knows.
             const float reach = std::max(1600.0f, world_.spatial().max_reach(group));
             world_.spatial().for_box(group, low.x - reach, low.y - reach, high.x + reach, high.y + reach,
-                                     [&](const SpatialIndex::Entry& e) { consider(e.slot); });
+                                     [&](const SpatialIndex::Entry& e) {
+                                         if (trigger_matches(e.slot, t, filter)) matches.push_back(world_.id(e.slot));
+                                     });
         };
         scan(SpatialGroup::Object, (filter & kObject) != 0);
         scan(SpatialGroup::Vehicle, (filter & (kVehicle | kSquadVehicle)) != 0);

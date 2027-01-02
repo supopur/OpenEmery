@@ -567,9 +567,17 @@ bool area_wash(const model::Light& l) {
 
 enum class PolygonPass { Lens, Brighten, Darken };
 
+bool is_traffic_light(model::LightGroup group) {
+    return group == model::LightGroup::TrafficGreen || group == model::LightGroup::TrafficYellow ||
+           group == model::LightGroup::TrafficRed;
+}
+
 PolygonPass polygon_pass(const model::LitPolygon& poly, model::LightGroup group, bool scenery) {
     if (poly.blend == model::PolygonBlend::Darken) return PolygonPass::Darken;
     if (group == model::LightGroup::Blue) return PolygonPass::Lens;
+    // Traffic light polygons brighten a painted lens underneath (often with a neutral grey/white
+    // colour or over an arrow/pedestrian mask), so additive emission would wash them out to white.
+    if (is_traffic_light(group)) return PolygonPass::Brighten;
     // Small, flat panels are the luminous faces themselves (e.g. taxiway
     // markers). A window, lightmap or stage wash should retain surface detail.
     if (scenery && poly.blend == model::PolygonBlend::Brighten && poly.texture.empty() &&

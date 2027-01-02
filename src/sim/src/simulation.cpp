@@ -482,6 +482,7 @@ void Simulation::tick() {
     update_script_camera(); // before the mission, which hears of a move that ended
     take(stats_.sound_ms);
     update_mission();
+    update_auto_gates();
     update_freeplay();
     resolve_explosions();
     run_callouts();

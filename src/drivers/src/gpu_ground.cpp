@@ -21,8 +21,8 @@ bool same_bytes(const std::vector<std::uint8_t>& held, const std::uint8_t* given
 // Null bytes are zeros; no bytes at all make a 1 x 1 texture of zeros, which the shader never reads.
 void SdlGpuRenderer::upload_ground_texture(SDL_GPUCommandBuffer* cmd, GroundTexture& t, std::uint32_t width,
                                            std::uint32_t height, const std::uint8_t* r, const std::uint8_t* g,
-                                           bool& any_r, bool& any_g) {
-    if (!r && !g) {
+                                           bool& any_r, bool& any_g, const std::uint8_t* b) {
+    if (!r && !g && !b) {
         width = height = 1;
     }
     const std::size_t n = std::size_t{width} * height;
@@ -30,7 +30,7 @@ void SdlGpuRenderer::upload_ground_texture(SDL_GPUCommandBuffer* cmd, GroundText
         return;
     }
     if (t.texture && t.width == width && t.height == height && same_bytes(t.held_r, r, n) &&
-        same_bytes(t.held_g, g, n)) {
+        same_bytes(t.held_g, g, n) && same_bytes(t.held_b, b, n)) {
         return;
     }
     if (!t.texture || t.width != width || t.height != height) {
@@ -68,7 +68,7 @@ void SdlGpuRenderer::upload_ground_texture(SDL_GPUCommandBuffer* cmd, GroundText
     for (std::size_t i = 0; i < n; ++i) {
         p[i * 4] = r ? r[i] : 0;
         p[i * 4 + 1] = g ? g[i] : 0;
-        p[i * 4 + 2] = 0;
+        p[i * 4 + 2] = b ? b[i] : 0;
         p[i * 4 + 3] = 255;
         any_r |= p[i * 4] != 0;
         any_g |= p[i * 4 + 1] != 0;
@@ -92,6 +92,10 @@ void SdlGpuRenderer::upload_ground_texture(SDL_GPUCommandBuffer* cmd, GroundText
     t.held_g.assign(g ? g : nullptr, g ? g + n : nullptr);
     if (!g) {
         t.held_g.assign(n, 0);
+    }
+    t.held_b.assign(b ? b : nullptr, b ? b + n : nullptr);
+    if (!b) {
+        t.held_b.assign(n, 0);
     }
 }
 
@@ -257,10 +261,11 @@ void SdlGpuRenderer::upload_ground(SDL_GPUCommandBuffer* cmd, const render::Grou
                           ground_any_snow_);
     upload_tracks(cmd, ground.slush);
     bool unused = false;
-    const bool water = ground.water && ground.water_width > 0 && ground.water_height > 0;
+    const bool mask = (ground.water || ground.water_shelter) && ground.water_width > 0 && ground.water_height > 0;
     bool water_any = false;
-    upload_ground_texture(cmd, water_mask_, water ? ground.water_width : 0, water ? ground.water_height : 0,
-                          water ? ground.water : nullptr, nullptr, water_any, unused);
+    upload_ground_texture(cmd, water_mask_, mask ? ground.water_width : 0, mask ? ground.water_height : 0,
+                          mask ? ground.water : nullptr, mask ? ground.water_z : nullptr, water_any, unused,
+                          mask ? ground.water_shelter : nullptr);
     if (!grid) {
         ground_any_wet_ = ground_any_snow_ = false;
     }

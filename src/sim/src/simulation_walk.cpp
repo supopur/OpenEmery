@@ -415,12 +415,17 @@ Vec3 Simulation::outside_vehicles(const Mover& m, Vec3 from, Vec3 next) const {
         if (next == from || std::abs(op.z - next.z) > vertical_reach) {
             return;
         }
-        const auto out = WalkBox(op, o).push_out(from, next, m);
+        const WalkBox box(op, o);
+        const auto out = box.push_out(from, next, m);
         if (out) {
             // If sliding would cross a wall, wait here instead of stepping into the vehicle.
             const bool clear = *out != from && walk_clear(m, from, *out) &&
                                (m.next >= m.route.size() || walk_clear(m, *out, m.route[m.next].position));
-            next = clear ? *out : from;
+            if (clear) {
+                next = *out;
+            } else if (box.outside(from) >= 0) {
+                next = from;
+            }
         }
     });
     // A later slide can push someone back into a vehicle already checked.

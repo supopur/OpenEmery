@@ -21,6 +21,7 @@
 #include "bug_dialog.hpp"
 #include "new_map_dialog.hpp"
 #include "package_dialog.hpp"
+#include "settings_dialog.hpp"
 #include "view_nav.hpp"
 #include "workspace.hpp"
 
@@ -401,6 +402,8 @@ class EditorApp {
     bool reset_layout_ = false;
     bool open_about_ = false;
     BugDialog bug_dialog_{renderer_, log_};
+    SettingsDialog settings_;
+    float applied_ui_scale_ = 1.0f;
     bool quit_ = false;
     editor::ScrollSource scroll_source_;
     float pinch_ = 1;

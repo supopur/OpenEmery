@@ -17,14 +17,13 @@ void SdlGpuRenderer::bind_shadow_maps(SDL_GPURenderPass* pass, const render::Sha
     const SDL_GPUTextureSamplerBinding atlases[2] = {{hero_atlas_, shadow_clamp_},
                                                      {vehicle_atlas_, shadow_clamp_}};
     SDL_BindGPUFragmentSamplers(pass, 6, atlases, 2);
-    if (ground_grid_.texture && water_mask_.texture && weather_maps_) {
-        const SDL_GPUTextureSamplerBinding ground[5] = {{ground_grid_.texture, clamp_linear_},
-                                                        {slush_any_ ? slush_ : textures_[black_], clamp_linear_},
-                                                        {water_mask_.texture, clamp_linear_},
-                                                        {weather_maps_, weather_wrap_},
-                                                        sky_binding()};
-        SDL_BindGPUFragmentSamplers(pass, 8, ground, 5);
-    }
+    const SDL_GPUTextureSamplerBinding ground[5] = {
+        {ground_grid_.texture ? ground_grid_.texture : textures_[black_], clamp_linear_},
+        {slush_any_ && slush_ ? slush_ : textures_[black_], clamp_linear_},
+        {water_mask_.texture ? water_mask_.texture : textures_[black_], clamp_linear_},
+        {weather_maps_ ? weather_maps_ : shadow_dummy_, weather_wrap_},
+        sky_binding()};
+    SDL_BindGPUFragmentSamplers(pass, 8, ground, 5);
     // Burn damage; the material's surface map (slot 14) is bound per draw.
     const auto burn = burn_texture_ < textures_.size() && textures_[burn_texture_] ? textures_[burn_texture_]
                                                                                   : textures_[black_];

@@ -192,3 +192,17 @@ TEST_CASE("behaviour: a civilian flees from a threat before a nearer officer in 
         CHECK(sim.persons().find(civ)->flee_from == pos(sim, thug));
     }
 }
+
+TEST_CASE("behaviour: SetFleeing(true, false) with a queued move runs to the target instead of fleeing") {
+    Simulation sim(path_map(), behaviour_setup());
+    const ObjectId civ = spawn(sim, "civil.e4p", {0, 0, 0});
+    spawn(sim, "cop.e4p", {200, 0, 0}); // in front of the target: fleeing would run toward -X
+    set(sim, civ, cmd::BehaviourSetting::Fleeing, 0, true);
+    sim.execute(cmd::MoveTo{civ, {600, 0, 0}, ActionInsert::NewList});
+    run(sim, 1.5f);
+    const Mover* m = sim.world().mover(civ);
+    REQUIRE(m != nullptr);
+    REQUIRE_FALSE(m->actions.empty());
+    CHECK(m->actions.front().type == Action::Type::Move);
+    CHECK(pos(sim, civ).x > 100);
+}

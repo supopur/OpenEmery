@@ -67,7 +67,7 @@ struct LightingUniforms {
     std::uint32_t light_count[4];
     LightUniform lights[render::kMaxLights];
     std::uint32_t char_count[4]; // x
-    float fire_params[4];        // x: vents; y: time (s, wraps)
+    float fire_params[4];        // x: vents; y: time (s, wraps); z: water_z_min; w: water_z_span
     float daylight[render::kDaylightColumns][4];
     float view_axes[3][4];
     std::uint32_t cluster_grid[4];
@@ -627,7 +627,7 @@ class SdlGpuRenderer final : public Renderer {
     struct GroundTexture {
         SDL_GPUTexture* texture = nullptr;
         std::uint32_t width = 0, height = 0;
-        std::vector<std::uint8_t> held_r, held_g;
+        std::vector<std::uint8_t> held_r, held_g, held_b;
     };
     SDL_GPUTexture* slush_ = nullptr;
     std::uint64_t slush_generation_ = 0, slush_revision_ = 0;
@@ -645,7 +645,7 @@ class SdlGpuRenderer final : public Renderer {
     bool ground_any_wet_ = false, ground_any_snow_ = false, slush_any_ = false;
     void upload_ground_texture(SDL_GPUCommandBuffer* cmd, GroundTexture& t, std::uint32_t width,
                                std::uint32_t height, const std::uint8_t* r, const std::uint8_t* g,
-                               bool& any_r, bool& any_g);
+                               bool& any_r, bool& any_g, const std::uint8_t* b = nullptr);
     void upload_ground(SDL_GPUCommandBuffer* cmd, const render::GroundWeatherFrame& ground);
     SDL_GPUTextureSamplerBinding sky_binding() const;
     WaterUniforms water_{};

@@ -558,7 +558,7 @@ bool Simulation::start_action(Mover& m, Action& a) {
         if (inside || m.params.mover_class != MoverClass::Airplane) return false;
         const auto role = vehicle_type(m.id);
         const bool helicopter = is_service_helicopter(role) || role == model::vehicle_type::kTvHeli;
-        if (helicopter && pos.z <= landing_height(pos) + kHeliGroundClearance &&
+        if (helicopter && !m.airborne &&
             (!a.land || distance_xy(pos, a.target) > 1)) {
             a.phase = kFlightStarting;
             a.timer = rotor_wait(unit(m.id), role, true, setup_.compat.rotor_animations);

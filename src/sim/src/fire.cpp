@@ -226,7 +226,7 @@ void FireSystem::put_out(std::uint32_t i, std::vector<FireEvent>& events) {
     if (agent_cls == FireClass::Gas && live_[i] && !valve_closing_[i]) {
         gas_cloud_[i] = params_.gas_cloud_delay;
     }
-    if (original_point(i)) {
+    if (original_point(i) || (original_ && !declared_class_[i])) {
         residual_heat_[i] = 0;
         large_[i] = 0;
     }

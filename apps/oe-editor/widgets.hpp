@@ -76,6 +76,8 @@ bool search_combo(const char* label, const char* preview,
 void warning(const char* text);
 // The colours, spacing and font of the whole editor.
 void apply_theme(float scale);
+// Applies `ui_scale` (clamped to [0.5, 3.0]) on top of the display's DPI scale.
+void apply_ui_scale(float ui_scale);
 
 // `text` on one line from `left` to `right` at height `top`, ending in "..." where it does not fit.
 void ellipsis_text(float left, float top, float right, const char* text);

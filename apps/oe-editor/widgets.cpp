@@ -489,31 +489,49 @@ void apply_theme(float s) {
     c[ImGuiCol_NavCursor] = accent;
 
     // The system's own interface font: narrower and easier to read than the built-in one, which stays
-    // where none is found.
-    std::vector<std::filesystem::path> fonts;
+    // where none is found. Load it once per ImGui context so changing UI scale does not add duplicates.
+    static ImGuiContext* font_context = nullptr;
+    if (font_context != ImGui::GetCurrentContext()) {
+        font_context = ImGui::GetCurrentContext();
+        std::vector<std::filesystem::path> fonts;
 #if defined(_WIN32)
-    const char* windir = std::getenv("WINDIR");
-    fonts.push_back(std::filesystem::path(windir ? windir : "C:\\Windows") / "Fonts" / "segoeui.ttf");
+        const char* windir = std::getenv("WINDIR");
+        fonts.push_back(std::filesystem::path(windir ? windir : "C:\\Windows") / "Fonts" / "segoeui.ttf");
 #elif defined(__APPLE__)
-    fonts = {"/System/Library/Fonts/SFNS.ttf", "/System/Library/Fonts/Supplemental/Arial.ttf"};
+        fonts = {"/System/Library/Fonts/SFNS.ttf", "/System/Library/Fonts/Supplemental/Arial.ttf"};
 #else
-    fonts = {"/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf", "/usr/share/fonts/noto/NotoSans-Regular.ttf",
-             "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/TTF/DejaVuSans.ttf",
-             "/usr/share/fonts/dejavu/DejaVuSans.ttf"};
+        fonts = {"/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf", "/usr/share/fonts/noto/NotoSans-Regular.ttf",
+                 "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", "/usr/share/fonts/TTF/DejaVuSans.ttf",
+                 "/usr/share/fonts/dejavu/DejaVuSans.ttf"};
 #endif
-    ImGuiIO& io = ImGui::GetIO();
-    for (const auto& path : fonts) {
-        std::error_code missing;
-        if (!std::filesystem::is_regular_file(path, missing)) {
-            continue;
-        }
-        const std::u8string name = path.u8string();
-        if (ImFont* font = io.Fonts->AddFontFromFileTTF(reinterpret_cast<const char*>(name.c_str()))) {
-            io.FontDefault = font;
-            style.FontSizeBase = 14;
-            break;
+        ImGuiIO& io = ImGui::GetIO();
+        for (const auto& path : fonts) {
+            std::error_code missing;
+            if (!std::filesystem::is_regular_file(path, missing)) {
+                continue;
+            }
+            const std::u8string name = path.u8string();
+            if (ImFont* font = io.Fonts->AddFontFromFileTTF(reinterpret_cast<const char*>(name.c_str()))) {
+                io.FontDefault = font;
+                style.FontSizeBase = 14;
+                break;
+            }
         }
     }
+}
+
+void apply_ui_scale(float ui_scale) {
+    ui_scale = std::clamp(ui_scale, 0.5f, 3.0f);
+    ImGuiStyle& style = ImGui::GetStyle();
+    const float dpi = style.FontScaleDpi > 0 ? style.FontScaleDpi : 1.0f;
+    const float base_font = style.FontSizeBase;
+    ImGuiStyle fresh;
+    fresh.FontScaleDpi = dpi;
+    fresh.FontSizeBase = base_font;
+    fresh.FontScaleMain = ui_scale;
+    fresh.ScaleAllSizes(dpi * ui_scale);
+    style = fresh;
+    apply_theme(dpi * ui_scale);
 }
 
 void tip(const char* text) {

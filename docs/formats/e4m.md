@@ -31,10 +31,9 @@ None of the 65 surveyed files are wrapped in the `D3 C0 37 13` zlib container (u
 - **`lstr8`**: `u32 char_count` + `char_count` Latin-1 bytes + `u8 0x00` null terminator (**confirmed** `33/33`; empty string = `5` bytes).
 - **`lstr16`**: `u32 char_count` + `char_count * 2` UTF-16LE bytes + `u16 0x0000` null terminator (**confirmed** `32/32`; empty string = `6` bytes). Differs from [`.e4p`](e4p.md), which omits the null terminator.
 - **`bbox`**: `6 × f32` (`min_x, min_y, min_z, max_x, max_y, max_z`), 24 bytes (**confirmed**).
-- **`poly` (`always_bbox` parameter)**:
-  - `u32 ver` (`0x101` or `0x102`), `u32 count`, `count × 3 × f32` points (12 bytes/point), `u8 flag`.
-  - If `flag != 0` or `always_bbox` is true: `3` bytes (`0xff 0xff 0xff` or `0xa0 0xa0 0xa0`, **unknown**) + `6 × f32` AABB (`27` extra bytes, **confirmed** `32/32`).
-  - **Quirk**: `always_bbox` holds inside `0x20` Liquids (always reads the 27-byte tail even when `flag == 0`, **confirmed**).
+- **`poly`**:
+  - `u32 ver` (`0x101` or `0x102`), `u32 count`, `count × 3 × f32` points (12 bytes/point), `u8 flag` (closed flag: `1` closed, `0` open).
+  - If `ver >= 0x102`: `3` bytes (`0xff 0xff 0xff` or `0xa0 0xa0 0xa0`, **unknown**) + `6 × f32` AABB (`27` extra bytes, **confirmed** across base, BFERF, KH and KREMP — including open `flag == 0` liquids and detail polygons). `0x101` omits the 27-byte tail.
 
 ### Version Variants & Quirks
 
@@ -271,7 +270,7 @@ Unless noted, each counted list begins with `u32 count`, and each actor entry be
 
 | Order | Flag / Kind | Surveyed Total | Record Layout (after `actor_hdr` unless noted) | Confidence |
 |---|---|---|---|---|
-| 1 | `0x20` Liquid | 141 | `28B` (bbox + `u32`) + `poly(always_bbox=True)` + `12B` + `lstr8` (type/mat) + `6B` | **confirmed** |
+| 1 | `0x20` Liquid | 141 | `28B` (bbox + `u32`) + `poly` + `12B` + `lstr8` (type/mat) + `6B` | **confirmed** |
 | 2 | `0x40` VirtualObject | 3,337 | `24B` bbox + `u32 vover` + `4B` (height) + `lstr8` (terrain) + `poly` + tail (see below) | **confirmed** in base maps |
 | 3 | `0x100` Path | 1,357 | `32B` (bbox + `8B`) + `u32 cnt` + `cnt×12B` (`3f` pts) + `28B` + `u32 pm` + `4*(seg+1)+1` B (`seg = cnt` if `pm==2` else `max(0, cnt-1)`). The `28B` look like a polygon tail: `u8` flag, 3-byte tint (`a0 a0 a0`), bbox (**likely**, from samples). Field meanings: see "Streets, paths and the area grid" | **confirmed** |
 | 4 | `0x80` FireObject | 58 | `48B` (`6f` bounds + `u32` ver `0x104` + `3f` position + `f32` `inner_radius` + `f32` `outer_radius`) + `lstr8 mat` (e.g. `"kazonka8"`) + `4B` + `u32 c1` + `c1×(lstr8+24B)` + `u32 c2` + `c2×(lstr8+24B)` (particles) | **confirmed** |

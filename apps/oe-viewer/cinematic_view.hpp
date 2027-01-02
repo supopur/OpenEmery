@@ -3,7 +3,8 @@
 // held, studio::CinematicCamera films the selected vehicle. It changes the picture only.
 //
 // The game must go on seeing the player's camera (it is reported to the server): call restore() at the
-// top of each frame and frame() after SimView::frame() and Scene::control().
+// top of each frame and frame() from SimView::frame()'s `before_draw` hook (after Scene::control() and
+// camera sync, before culling, animation and lights read scene.camera).
 
 #include "oe/render/camera.hpp"
 #include "oe/sim/ids.hpp"

@@ -591,6 +591,32 @@ TEST_CASE("server: errors of a mod's scripts are collected with their code, for 
     fs::remove_all(mod.parent_path());
 }
 
+TEST_CASE("server: disabled and old command script folders are skipped") {
+    namespace fs = std::filesystem;
+    const fs::path mod = fs::temp_directory_path() / "oe_server_disabled_cmd_test" / "mymod";
+    fs::remove_all(mod);
+    fs::create_directories(mod / "Scripts" / "Game" / "Command" / "disabled");
+    fs::create_directories(mod / "Scripts" / "Game" / "Command" / "old");
+    fs::create_directories(mod / "Scripts" / "Game" / "Command" / "OECore");
+    std::ofstream(mod / "Scripts" / "Game" / "Command" / "disabled" / "Broken.script")
+        << "/* unterminated comment\n";
+    std::ofstream(mod / "Scripts" / "Game" / "Command" / "old" / "OldBroken.script")
+        << "object OldBroken : CommandScript { OldBroken() { Missing(1); } };\n";
+    std::ofstream(mod / "Scripts" / "Game" / "Command" / "OECore" / "ValidCore.script")
+        << "object ValidCore : CommandScript { ValidCore() {} };\n";
+    vfs::Vfs vfs;
+    auto mount = vfs::DirectoryMount::open(mod);
+    REQUIRE(mount);
+    vfs.add_mount("mod1", std::move(*mount));
+    server::ServerOptions options;
+    options.map = "flat";
+    options.log = [](const std::string&) {};
+    auto srv = server::GameServer::create(vfs, std::move(options));
+    REQUIRE(srv);
+    CHECK(crash::script_error_count() == 0);
+    fs::remove_all(mod.parent_path());
+}
+
 TEST_CASE("server: command scripts read the game's texts while they load, and every button shows") {
     // KH's alarm board (FOXAlarmMenuFIRE*.script) gives each vehicle's button its own group,
     // read from a game text in the command's constructor. Without the texts while the scripts
@@ -677,6 +703,7 @@ TEST_CASE("server: the target highlight names exactly the objects the command's 
                "\tbool CheckTarget(GameObject *Caller, Actor *Target, int childID)\n\t{\n"
                "\t\tGameObject obj(Target);\n\t\treturn obj.HasCommand(\"Hurt\");\n\t}\n"
                "\tvoid PushActions(GameObject *Caller, Actor *Target, int childID) {\n"
+               "\t\tif (Game::GetCommandPos().z > 200.0f) Caller->AssignCommand(\"HighClick\");\n"
                "\t\tif (Input::PriorityKeyPressed()) Caller->AssignCommand(\"Priority\");\n"
                "\t\telse Caller->AssignCommand(\"Poked\");\n\t}\n};\n";
     }
@@ -771,6 +798,11 @@ TEST_CASE("server: the target highlight names exactly the objects the command's 
     }
     CHECK_FALSE(treated(fine));
     CHECK_FALSE(marked(medic, "Poked"));
+    CHECK_FALSE(marked(fine, "HighClick"));
+    const net::Click elevated{hurt, {500, 0, 250}, true, {500, 0, 0}, {}};
+    host.client->send(net::Order{{fine}, "Poke", elevated, false, 0});
+    step(server, {&host});
+    CHECK(marked(fine, "HighClick"));
     (void)host.client->take_order_results();
     host.client->game_command(sim::cmd::RemoveCommand{medic, "Treated"});
     host.client->game_command(sim::cmd::AssignCommand{fine, "Treat"});

@@ -484,18 +484,20 @@ bool SdlGpuRenderer::ensure_buffer(SDL_GPUBuffer*& buffer, std::uint32_t& capaci
     if (buffer && needed <= capacity) {
         return true;
     }
+    const std::uint32_t next_capacity = std::max<std::uint32_t>(needed + needed / 2, 64 * 1024);
+    SDL_GPUBufferCreateInfo bi{};
+    bi.usage = usage;
+    bi.size = next_capacity;
+    SDL_GPUBuffer* made = SDL_CreateGPUBuffer(device_, &bi);
+    if (!made) {
+        return false;
+    }
     if (buffer) {
         SDL_ReleaseGPUBuffer(device_, buffer);
     }
-    capacity = std::max<std::uint32_t>(needed + needed / 2, 64 * 1024);
-    SDL_GPUBufferCreateInfo bi{};
-    bi.usage = usage;
-    bi.size = capacity;
-    buffer = SDL_CreateGPUBuffer(device_, &bi);
-    if (!buffer) {
-        capacity = 0;
-    }
-    return buffer != nullptr;
+    buffer = made;
+    capacity = next_capacity;
+    return true;
 }
 
 bool SdlGpuRenderer::ensure_transfer(SDL_GPUTransferBuffer*& buffer, std::uint32_t& capacity,

@@ -291,18 +291,20 @@ bool GpuLights::ensure(Buffer& b, std::uint32_t bytes, SDL_GPUBufferUsageFlags u
     if (b.buffer && bytes <= b.capacity) {
         return true;
     }
+    const std::uint32_t next_capacity = exact ? bytes : std::max<std::uint32_t>(bytes + bytes / 2, 64 * 1024);
+    SDL_GPUBufferCreateInfo bi{};
+    bi.usage = usage;
+    bi.size = next_capacity;
+    SDL_GPUBuffer* made = SDL_CreateGPUBuffer(device_, &bi);
+    if (!made) {
+        return false; // keep the previous buffer valid so later binds never pass null
+    }
     if (b.buffer) {
         SDL_ReleaseGPUBuffer(device_, b.buffer);
     }
-    b.capacity = exact ? bytes : std::max<std::uint32_t>(bytes + bytes / 2, 64 * 1024);
-    SDL_GPUBufferCreateInfo bi{};
-    bi.usage = usage;
-    bi.size = b.capacity;
-    b.buffer = SDL_CreateGPUBuffer(device_, &bi);
-    if (!b.buffer) {
-        b.capacity = 0;
-    }
-    return b.buffer != nullptr;
+    b.buffer = made;
+    b.capacity = next_capacity;
+    return true;
 }
 
 namespace {

@@ -203,12 +203,14 @@ void scope_mesh_children(std::span<PrototypePart> parts, model::MeshChildNames& 
                          const std::string& prefix, std::span<model::GlowSurface> links);
 const model::GlowSurface* mesh_light(const PrototypePart& part, const model::LightSetup& setup);
 
-// The swing of a house's door without authored motion (an entry of the "Doors" list with a plain
-// hinge about Z): from closed (phase 0) to its OpenAngle. Its channel is empty.
+// The swing of a door without authored motion (an entry of the "Doors" list with a plain
+// hinge about its Door AxisX/AxisY/AxisZ): from closed (phase 0) to its OpenAngle. Its channel is empty.
 std::optional<render::PartTrack> hinge_track(const model::PropertyNode& child, float max_degrees = 180);
 // How far a vehicle's plain hinged door opens: `parts` are its models, placed in the vehicle's space.
-// A side door (it runs along the vehicle) stops at what a car door does; a rear one keeps its own.
+// A side door (Z-hinge running along the vehicle) stops at what a car door does; rear doors and
+// non-vertical hinges (trunks/hatches) keep their own angle up to 180 degrees.
 float door_swing_limit(std::span<const PrototypePart> parts);
+float door_hinge_limit(const model::PropertyNode& child, std::span<const PrototypePart> parts, bool movable);
 
 // The lights of the prototype or of one attached to it, placed like a part.
 struct PrototypeLights {

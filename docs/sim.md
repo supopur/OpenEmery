@@ -136,8 +136,9 @@ What the legacy `GameObject::PushAction…` calls of command scripts become
 - Scripts open doors by type or name (`Vehicle::PlayAnimOpenDoor`). The snapshot names each leaf
   `door:<child id>`; hinged doors other than `Special` swing in at most 0.35 s. Script events keep the
   script's time.
-- A plain hinge about Z (no morph clip, no `Motion`) turns by its `OpenAngle`. A side door stops at
-  68 degrees; a rear door keeps its angle. Hinges about Y (hatches) do not swing yet.
+- A plain hinge (`Door` with `Type` 0 and `AxisX`/`AxisY`/`AxisZ`, no morph clip, no `Motion`) turns
+  by its `OpenAngle`. A side door (Z-hinge) stops at 68 degrees; a rear door or non-vertical hinge
+  (trunk/hatch) keeps its angle up to 180 degrees.
 - Shutting a vehicle door plays the compat rules' `door_close_sound` (`OpenEmery/compat.toml`);
   empty, it is silent.
 
@@ -604,8 +605,10 @@ lets this vehicle through while the area stays closed for others.
 **Legacy clock speed, terrain and placement.** `Game::SetTimeSpeed(n)` sets how many clock
 seconds pass per simulated second (**likely**). `Actor::SetTerrain` changes a mover's
 `MoverClass`. `GameObject::SetPlacement` is remembered and applied when a script next moves the
-object: onto the floor if within 200 units of it, tilted with the slope except for axis-aligned
-(**likely**).
+object (otherwise the prototype's `Placement` applies): onto the floor if below it or within
+200 units above it, tilted with the slope except for axis-aligned and persons (**likely**).
+`Actor::GetBoundingRadius` and `GetBoundingRadiusXY` also report the radius of a virtual object
+from its polygon centre.
 
 **A mod's own dialogs** (legacy `GameDialog`) replicate their file path and up to 512
 element overrides per dialog. `Load` resets the overrides. `Show`, `StaticText_SetText`
@@ -1191,7 +1194,10 @@ person stops fleeing). Code: `src/sim/src/behaviour.cpp`.
   closer squad member. Ties within a priority go by distance then object ID.
   A gangster flees from the nearest squad member, and one with CIVILUNARMED prefers
   safe spots with civilians around (it hides among them), until it is `BehaviourRules::flee_range` (1500) plus `safe_margin` (150) away.
-  A flight is a `Flee` action (inserted before what it was doing). Persons with
+  A flight is a `Flee` action (inserted before what it was doing), except when the second
+  argument is `false` and the person already has queued actions (e.g. volunteer firefighters
+  running along a scripted `Move`, which run at fleeing pace without an automatic flight), or
+  once the person's role is `Squad`. Persons with
   `SetCivilsFleeing(true)` make every civilian within their `civils_flee_range` (default
   1500, **likely**) flee from them. Civilians also flee from attacking gangsters and from
   shots ("Gangsters and crowds").
@@ -4091,6 +4097,13 @@ Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy
   drivers brake at the crossing. The arms reopen and the lamps go dark when
   the train clears the route. Gate changes leave the walk mesh and any
   script edits to the underlying terrain intact.
+- **Automatic gates** (`mission.cpp`). Map triggers named `gate_*` (case-insensitive,
+  such as base HQ `gate_amb`/`gate_fir` or mod barriers like `gate_bf1`/`gate_bf1_2`)
+  open every `Object` of the same name whose prototype defines `open` and `close`
+  animations while any active trigger with that name holds a matching actor (using the
+  trigger's own filter flags, e.g. `kSquadVehicle`), and close them again once all
+  matching triggers are clear. Runs in both free play and missions, playing `gate01.wav`
+  at the gate on each transition.
 - **Traffic light failure** (`EFPEventTrafficLightFailure`). The director
   chooses a visible, intact lamp in a signal group, excluding burning lamps,
   active event targets and objects already marked usable. The lamp stays dark
@@ -4595,6 +4608,11 @@ See [open houses](legacy/open-houses.md) for entry, visibility and regression co
   call 512. Its script calls `UpdatePlacement` before injuring the technician,
   then adds 500 to the Z returned by `FindFreePosition`, with no further update.
   The technician and 179 other AUBMP person prototypes use placement mode 6.
+  Person placement and `FindFreePosition` use an open-house floor when that
+  floor is nearer to the requested height than the terrain (see
+  [open-house floors](legacy/open-house-floors.md)). AUBMP's drunk-person call
+  copies a civilian onto such a floor; snapping that copy to the terrain put
+  the person under the building.
 - Script closest-object searches measure to a building's footprint (0 inside it), not to its
   origin (**likely**: Montana searches 20 units for an open house around a point deep inside one).
 - An open house is drawn without its ceiling while an active squad member is inside or after

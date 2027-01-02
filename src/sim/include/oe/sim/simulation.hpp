@@ -182,6 +182,7 @@ struct SimSetup {
     // Length (along the heading) and width of vehicle prototypes, keyed by the
     // prototype path in ASCII lower case; the app fills it from the models.
     std::unordered_map<std::string, std::pair<float, float>> vehicle_sizes;
+    std::unordered_map<std::string, std::pair<float, float>> vehicle_centers;
     // Collision shapes of the prototypes the map places, keyed like vehicle_sizes. Buildings and
     // props with none keep their map bounds.
     std::unordered_map<std::string, std::vector<model::CollisionShape>> collision;
@@ -759,6 +760,10 @@ class Simulation {
     float ground_height(float x, float y) const;
     // The ground on the level of `at`: the terrain for a point under a bridge (MapGeometry).
     float ground_height_near(Vec3 at) const;
+    // Walkable height for a person at `at`: an open-house floor at this XY when it is
+    // nearer to `at.z` than the ground, else ground_height_near. Scripts that copy a
+    // civilian's position, or search from it, stay on that floor.
+    float floor_height_near(Vec3 at) const;
     bool under_bridge_possible(float x, float y) const;
     // The terrain alone, without bridges.
     float terrain_height(float x, float y) const;
@@ -998,6 +1003,8 @@ class Simulation {
     ObjectId nearest_by_road(Vec3 to, QueryFilter filter, int max_candidates);
     // The middle of its polygon's area (**likely** the original's position of it).
     Vec3 virtual_object_position(std::size_t index) const;
+    float virtual_object_radius(std::size_t index) const;
+    float virtual_object_radius_xy(std::size_t index) const;
     // The map's spawn points (legacy SpawnPoint actors, script-visible): name and position.
     std::size_t num_spawn_points() const { return spawn_points_.size(); }
     std::string_view spawn_point_name(std::size_t index) const; // "" past the end
@@ -2340,6 +2347,18 @@ class Simulation {
     };
     std::vector<MapTrigger> triggers_;
     bool overlaps_trigger(std::uint32_t slot, const MapTrigger& trigger) const;
+    // Trigger-driven automatic gates: a trigger named `gate_*` opens every matching
+    // Object of the same name (case-insensitive) while occupied and closes it once clear.
+    struct AutoGate {
+        std::vector<std::size_t> triggers;
+        std::vector<ObjectId> objects;
+        bool open = false;
+    };
+    std::vector<AutoGate> auto_gates_;
+    void bind_auto_gates();
+    void update_auto_gates();
+    bool trigger_matches(std::uint32_t slot, const MapTrigger& trigger, std::uint32_t filter) const;
+    bool trigger_occupied(const MapTrigger& trigger) const;
     std::vector<model::MapCondition> conditions_;
     std::string default_message_group_;
     // Reply groups by folded name, with the lines their people answer with.

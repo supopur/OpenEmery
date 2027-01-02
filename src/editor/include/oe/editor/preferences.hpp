@@ -40,6 +40,7 @@ struct Preferences {
     std::uint32_t asset_kinds = 63, asset_from = 0;
     std::string asset_folder;
     float asset_icon = 6; // the size of the asset browser's pictures, in text heights
+    float ui_scale = 1.0f; // interface scale on top of the display's DPI scale
     // "<numbers> <path>", the latest first: where the camera was left in each view.
     std::vector<std::string> cameras;
 

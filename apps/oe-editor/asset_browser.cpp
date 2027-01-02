@@ -130,7 +130,7 @@ void AssetBrowser::draw(Workspace* workspace) {
         folders_.build(*shown_, kinds_, from_);
         dirty_ = false;
     }
-    const float scale = ImGui::GetStyle().FontScaleDpi;
+    const float scale = ImGui::GetStyle().FontScaleDpi * ImGui::GetStyle().FontScaleMain;
     const float spacing = ImGui::GetStyle().ItemSpacing.x;
     float width = ImGui::GetContentRegionAvail().x;
     const float side = std::clamp(width * 0.26f, 180 * scale, 380 * scale);

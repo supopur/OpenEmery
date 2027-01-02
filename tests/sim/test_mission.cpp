@@ -1196,3 +1196,71 @@ TEST_CASE("mission counters see slot reuse, live flag edits and signed offsets i
     sim.execute(cmd::SetMissionCounter{std::string(100, 'A'), 2});
     CHECK(sim.mission_counter_positive(std::string(100, 'a')));
 }
+
+TEST_CASE("sim auto gates: gate_ triggers open and close matching gates by filter") {
+    model::Map map;
+    auto add_trigger = [&](std::uint32_t id, const char* name, float cx, int flags) {
+        model::MapEntity e;
+        e.kind = model::MapEntityKind::Trigger;
+        e.id = id;
+        e.name = name;
+        e.area = model::MapPolygon{{{cx - 100, -100, 0}, {cx + 100, -100, 0}, {cx + 100, 100, 0}, {cx - 100, 100, 0}},
+                                   {},
+                                   {}};
+        e.extra.set("flags", flags);
+        map.entities.push_back(std::move(e));
+    };
+    // Two triggers sharing one name (case-insensitive vs object) with SquadVehicle filter (0x10).
+    add_trigger(1, "gate_Pol3", 0, 16);
+    add_trigger(2, "gate_pol3", 300, 16);
+
+    model::MapObject gate;
+    gate.kind = model::MapObjectKind::Object;
+    gate.id = 10;
+    gate.name = "gate_pol3";
+    gate.prototype = "gate_proto";
+    gate.position = {150, 0, 0};
+    map.objects.push_back(gate);
+
+    // Unrelated prop sharing the name without open/close animations must be ignored.
+    model::MapObject switch_box;
+    switch_box.kind = model::MapObjectKind::Object;
+    switch_box.id = 11;
+    switch_box.name = "gate_pol3";
+    switch_box.prototype = "box_proto";
+    switch_box.position = {160, 40, 0};
+    map.objects.push_back(switch_box);
+
+    SimSetup setup;
+    setup.freeplay = true; // no mission script running
+    setup.units["gate_proto"].animations = {"open", "close"};
+    setup.units["box_proto"] = {};
+    setup.units["fire_truck"].type = model::vehicle_type::kTlf;
+    setup.units["civil_car"].type = model::vehicle_type::kTaxi;
+
+    Simulation sim(map, setup);
+    const ObjectId gate_id{10};
+    const ObjectId box_id{11};
+
+    // Civilian vehicle in the SquadVehicle trigger does not open the gate.
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "civil_car", "civ", {0, 0, 0}, 0, kNoPlayer});
+    sim.tick();
+    CHECK(sim.world().anim_state(gate_id).animation.empty());
+
+    // Squad vehicle entering the first trigger opens the gate (and ignores the switch box).
+    const ObjectId truck = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "fire_truck", "tlf", {0, 0, 0}, 0, PlayerId{1}});
+    sim.tick();
+    CHECK(sim.world().anim_state(gate_id).animation == "open");
+    CHECK(sim.world().anim_state(box_id).animation.empty());
+
+    // Moving to the second trigger of the same name keeps it open.
+    sim.execute(cmd::SetPosition{truck, {300, 0, 0}});
+    sim.tick();
+    CHECK(sim.world().anim_state(gate_id).animation == "open");
+
+    // Leaving both triggers closes the gate.
+    sim.execute(cmd::SetPosition{truck, {800, 0, 0}});
+    sim.tick();
+    CHECK(sim.world().anim_state(gate_id).animation == "close");
+}

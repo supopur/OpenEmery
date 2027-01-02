@@ -160,8 +160,7 @@ SimView::Aim SimView::aim_at(const Ray& ray, const sim::Snapshot& snapshot, cons
             aim.id = id;
             aim.door = door;
             aim.scenery = true; // resolve a contextual target, with ground as a fallback
-            const auto* state = snapshot.find(id);
-            aim.point = state ? state->position : ray.origin + ray.direction * distance;
+            aim.point = ray.origin + ray.direction * distance;
         } else if (id != aim.id && std::find(aim.behind.begin(), aim.behind.end(), id) == aim.behind.end()) {
             aim.behind.push_back(id);
             if (aim.behind.size() == net::kMaxClickBehind) {

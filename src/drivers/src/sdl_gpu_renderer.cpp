@@ -1065,12 +1065,27 @@ Result<model::Image> SdlGpuRenderer::draw_to_image(const render::FrameParams& fr
         SDL_SubmitGPUCommandBuffer(cmd);
         return r.error();
     }
-    return submit_and_download(cmd, image_target_.ldr, width, height);
+    auto result = submit_and_download(cmd, image_target_.ldr, width, height);
+    // Do not keep huge photo targets (4K/8K) and their transfer buffers allocated after a one-shot capture.
+    if (std::uint64_t{width} * height > std::uint64_t{2048} * 2048) {
+        release_target(image_target_);
+        if (download_) {
+            SDL_ReleaseGPUTransferBuffer(device_, download_);
+            download_ = nullptr;
+            download_capacity_ = 0;
+        }
+    }
+    return result;
 }
 
 Result<model::Image> SdlGpuRenderer::submit_and_download(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* texture,
                                                          std::uint32_t width, std::uint32_t height) {
-    const std::uint32_t bytes = width * height * 4;
+    const std::uint64_t total = std::uint64_t{width} * height * 4;
+    if (width == 0 || height == 0 || total > UINT32_MAX) {
+        SDL_SubmitGPUCommandBuffer(cmd);
+        return make_error("picture size is invalid");
+    }
+    const auto bytes = static_cast<std::uint32_t>(total);
     if (bytes > download_capacity_) { // the fence below is waited for: nothing still writes it
         if (download_) {
             SDL_ReleaseGPUTransferBuffer(device_, download_);
@@ -1105,7 +1120,11 @@ Result<model::Image> SdlGpuRenderer::submit_and_download(SDL_GPUCommandBuffer* c
     model::Image img;
     img.width = width;
     img.height = height;
-    img.rgba.resize(bytes);
+    try {
+        img.rgba.resize(bytes);
+    } catch (const std::bad_alloc&) {
+        return make_error("not enough memory for the picture");
+    }
     if (const void* p = SDL_MapGPUTransferBuffer(device_, tb, false)) {
         std::memcpy(img.rgba.data(), p, bytes);
         SDL_UnmapGPUTransferBuffer(device_, tb);

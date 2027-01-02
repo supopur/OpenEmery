@@ -304,6 +304,11 @@ std::optional<std::size_t> VehicleEdit::add(std::string_view group, std::string 
             auto& door = append(child, "Door");
             door.set("ActionType", 2);
             door.set("Entrance", 0);
+            door.set("Type", 0);
+            door.set("AxisX", 0.0f);
+            door.set("AxisY", 0.0f);
+            door.set("AxisZ", 1.0f);
+            door.set("OpenAngle", 90.0f);
         } else if (type == 2) {
             append(child, "VehicleWheel").set("Steering", 0);
         } else if (type == 4) {

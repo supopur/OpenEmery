@@ -468,6 +468,39 @@ TEST_CASE("e4m: virtual object names after the polygon keep the next actor align
     CHECK_FALSE(read_e4m(*bytes).ok());
 }
 
+TEST_CASE("e4m: open 0x102 detail polygons still carry tint and bounds") {
+    auto m = minimal_map();
+    auto detail = entity(MapEntityKind::DetailPolygon, 24);
+    model::MapPolygon open;
+    open.points = {{0, 0, 0}, {10, 0, 0}};
+    open.bounds = Aabb{{0, 0, 0}, {10, 0, 0}};
+    set_ints(open.extra, {{"version", 0x102}, {"flag", 0}});
+    open.extra.set("tint", std::string("ffffff"));
+    detail.area = open;
+    set_hex(detail.extra, "b28", 28);
+    set_hex(detail.extra, "b20", 20);
+    set_hex(detail.extra, "b5", 5);
+    detail.mesh.emplace();
+    detail.mesh->materials.emplace_back().texture = "dp_cbble_8.dds";
+    m.entities.push_back(detail);
+
+    // 0x101 polygon omits tint and bounds.
+    model::MapPolygon v101;
+    set_ints(v101.extra, {{"version", 0x101}, {"flag", 0}});
+    m.boundaries[1] = v101;
+
+    auto bytes = write_e4m(m);
+    REQUIRE(bytes.ok());
+    auto back = read_e4m(*bytes);
+    REQUIRE(back.ok());
+    REQUIRE(back->entities.size() == 1);
+    REQUIRE(back->entities[0].mesh);
+    CHECK(back->entities[0].mesh->materials[0].texture == "dp_cbble_8.dds");
+    CHECK(back->entities[0].area->bounds == open.bounds);
+    CHECK_FALSE(back->boundaries[1].bounds.has_value());
+    CHECK(canonical(*back) == canonical(m));
+}
+
 TEST_CASE("e4m: the closing lane offset comes after the path speed") {
     auto m = minimal_map();
     auto path = entity(MapEntityKind::Path, 20);

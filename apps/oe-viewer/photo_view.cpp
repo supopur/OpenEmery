@@ -199,7 +199,10 @@ bool PhotoView::frame(const drivers::InputFrame& input, std::uint32_t width, std
 
 render::FrameParams::Part PhotoView::part() const {
     const auto& r = mode_.picture();
-    return {static_cast<std::uint32_t>(r.x0), static_cast<std::uint32_t>(r.y0),
+    if (r.width() <= 0 || r.height() <= 0) {
+        return {};
+    }
+    return {static_cast<std::uint32_t>(std::max(0.0f, r.x0)), static_cast<std::uint32_t>(std::max(0.0f, r.y0)),
             static_cast<std::uint32_t>(r.width()), static_cast<std::uint32_t>(r.height())};
 }
 

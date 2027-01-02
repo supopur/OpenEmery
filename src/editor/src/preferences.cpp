@@ -3,6 +3,7 @@
 #include "oe/editor/file_io.hpp"
 
 #include <charconv>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -44,6 +45,8 @@ struct NumberKey {
 struct RealKey {
     std::string_view name;
     float Preferences::* member;
+    float min = 1e-6f;
+    float max = 1000.0f;
 };
 constexpr TextKey kTexts[] = {{"game_dir", &Preferences::game_dir},
                               {"last_project", &Preferences::last_project},
@@ -55,7 +58,8 @@ constexpr NumberKey kNumbers[] = {{"tool", &Preferences::tool, 3},
                                   {"asset_from", &Preferences::asset_from, 2}};
 constexpr RealKey kReals[] = {{"grid_m", &Preferences::grid_m},
                               {"angle_degrees", &Preferences::angle_degrees},
-                              {"asset_icon", &Preferences::asset_icon}};
+                              {"asset_icon", &Preferences::asset_icon},
+                              {"ui_scale", &Preferences::ui_scale, 0.5f, 3.0f}};
 constexpr FlagKey kFlags[] = {{"last_was_map", &Preferences::last_was_map},
                               {"tool_local", &Preferences::tool_local},
                               {"tool_snap", &Preferences::tool_snap},
@@ -151,7 +155,8 @@ Preferences parse_preferences(std::string_view text) {
             const std::string digits(value);
             char* stop = nullptr;
             const float n = std::strtof(digits.c_str(), &stop);
-            if (key == k.name && !digits.empty() && stop == digits.c_str() + digits.size() && n > 0 && n <= 1000) {
+            if (key == k.name && !digits.empty() && stop == digits.c_str() + digits.size() &&
+                std::isfinite(n) && n >= k.min && n <= k.max) {
                 out.*k.member = n;
             }
         }

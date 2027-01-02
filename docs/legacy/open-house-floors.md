@@ -13,7 +13,15 @@ This is an approximation, not a confirmed rule of the original engine.
 
 This works with loaded floor geometry even without a navigation mesh. Without
 a matching triangle the route height stands. The last step out uses outdoor
-ground. This does not change script placements, terrain queries or routing.
+ground.
+
+Script placement of a person uses the same floors. `SetPosition`,
+`UpdatePlacement` and `Game::FindFreePosition` / `FindAvailablePosition` take
+the house floor at that XY when it is nearer to the requested height than the
+terrain or a bridge deck. A person copied onto a raised interior therefore
+stays on that floor; a point whose height is the ground under the floor stays
+on the ground. `Game::GetFloorHeight` and `GetGroundHeight` still report
+terrain and street decks only.
 
 The simulation tests named `open house: walking height` cover a rotated entrance,
 a raised landing, a ramp, exit, overlapping floors and a walker outside.

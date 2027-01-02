@@ -832,7 +832,8 @@ and fog are switched on in the viewer: `--wet <0..1>`, `--fog <amount>` (1: a li
   what it hits, with the closed integral of 1/distance² per lamp; the fixed lamps from the lamp
   map over the ray's last stretch. Rain alone adds a little mist.
 - **Bloom** (`bloom_down.frag`, `bloom_up.frag`, `drivers/gpu_bloom`): six halved levels of
-  R11G11B10 from what is brighter than the display's white, plus the coronas four times as
+  R11G11B10 from what is brighter than the threshold (`1.0` in classic, `4.5` in photographic
+  where `CAMERA_WHITE = 6` puts sunlit surfaces at `1.5–3.9`), plus the coronas four times as
   bright as their sprites. NaN pixels of the source count as black, so that they do not spread
   through the chain.
 - **Light sidecars** (step 8, [modder page](modding/vehicle-lights.md)): `<name>.oelights.toml`
@@ -1044,8 +1045,10 @@ pattern clock, priorities, flash and halogen fade as `light_common.glsl`. A ligh
 several lamps uses the brightest current level. The light gate and script visibility are
 independent. Mounted lightbars qualify light IDs and child names when they are assembled.
 
-The mesh shader adds base colour times the chosen intensity times the lamp level, keeping
-texture alpha and any existing emissive map. The light itself illuminates the surroundings.
+The mesh shader adds base colour times the chosen intensity times the lamp level (scaled by
+4× in enhanced mode, matching lit lamp polygons so default-intensity lenses bloom and tone-map
+like emitters), keeping texture alpha and any existing emissive map. The light itself illuminates
+the surroundings.
 The 64-byte instance keeps heat in 0–1 and adds twice the emission rounded to 1/1024 units
 in the same word. The shader separates them before weather and fire calculations.
 Material-wide links and separate light-head model files remain planned.
@@ -1187,7 +1190,7 @@ on burning objects each frame). Char and damage stay dark after the fire and col
 instance; vertex attribute 7 is now `vec3 burn, heat, snow`): below 0 (the default) the instance is
 ground, road or building and takes the grid's snow where it stands; 0..1 is its own snow on its
 up-facing surfaces (a vehicle's roof, the simulation's value); 0 none. The viewer's `Scene::place`
-gives 0 to people, vehicles (until the simulation view sets theirs) and **static parts with a
+gives 0 to people, vehicles (until the simulation view sets theirs), **open-house interiors** (non-ceiling parts of prototypes with a `Ceiling` list, and open-house floor meshes) and **static parts with a
 footprint under 4 x 4 m** (props, trees, lamps): the prototypes have no type to tell a building from
 a prop, so size stands in (decision of this session: it may later be replaced with a per-prototype
 flag). Roads, pavements and terrain take the grid's snow. Static parts above the footprint get
@@ -1201,7 +1204,7 @@ where terrain and roads (the default `kSnowFromGround`, -1) take puddles on thei
 | **Wet ground** | `wet_quality` 0 off, 1 darker albedo (30%) and a subtle sky mirror that grows towards grazing angles (Fresnel; a quarter as strong on coloured ground such as grass, which only darkens), 2 also the lamps' streaks (the cluster loop's images, as before) and rain ripples. Only on flat surfaces (normal.z above 0.9), patchy while it dries (a noise threshold on the grid's value), none under snow |
 | **Puddles** (`puddles`) | Standing water, only where the surface is **grey or black like asphalt or concrete**: a colour mask on the surface's own albedo (before the weather: saturation `(max - min) / max` under ~0.14 fading out by 0.30, luminance under ~0.30 fading out by 0.50, both soft so the texture's pixels do not show), multiplied with the noise and the wetness. Grass, dirt, sand and any coloured surface get none, however wet; no game data classifies anything. On terrain and roads (`kSnowFromGround`), and on **flat roofs only** (scenery with the world normal above ~0.97, about 14 degrees, fading in from 0.965; pitched roofs get none) that also pass the mask. Never on alpha-tested surfaces (foliage), props, people or vehicles. Wetness above 0.45 fills them (full at 1: up to about a quarter of the grey ground). Darker, mirror-like (sky at a strong Fresnel, much sharper lamp streaks), and at `wet_quality` 2 with rain falling, ripple rings ("Rings" above). No height lookup yet: noise stands for the low spots; SSR (stage 5) replaces the sky reflection |
 | **Snow** (`snow_cover`) | Surfaces facing up (normal.z 0.55 to 0.85 for ground, roads and roofs; 0.78 to 0.93 for a vehicle's own) mix to snow white by the grid's cover, with a ragged edge from the weather noise (two octaves baked into one channel): patches at low cover, everywhere at 1 |
-| **Water** | The map's water (`render::WaterMask`, built from the area grid's value 253 when the map loads, 256 x 256 bytes over the terrain) gets no snow, wetness or slush: the terrain under a river is seen through the semi-transparent water and would turn it white. A third small texture, sampled at the same place as the grid. Known gap: a bridge over water gets none either (no heights to tell a deck from the bed). A map with no area grid shows snow on its water |
+| **Water and shelter** | `render::WaterMask` (512 × 512 RGBA8 over the terrain) packs three channels into one fetch: `R` is mapped water (area grid 253), `G` is the rasterised liquid surface height (`z_min` + `g * z_span` in `fire_params.zw`) so only surfaces at or below the water surface are suppressed while bridges above a river keep snow, wetness and slush, and `B` is sheltered ground stamped from placed building roofs (`stamp_shelter_mesh`) so terrain and overlays inside buildings (including open houses with `kRoofOff`) stay dry and snow-free while the buildings' own roofs still collect snow. Vehicles parked inside an open house also stay snow-free (`update_vehicle_snow`) |
 | **Slush** (`slush`) | `render::SlushMap` traces each visible, attached wheel between interpolated vehicle poses. The hub and radius set the path and width. Ruts reveal some road through compacted snow and fade in about four minutes. Airborne vehicles, hidden parts, stationary vehicles, jumps of 300 units or more per wheel and models without wheel parts leave none. Uses the viewer's wheel animation distance cutoff. Client-only, never replicated. |
 | **Vehicle roof snow** (`vehicle_snow`) | The simulation's per-vehicle value ([sim.md](sim.md) "Snow on vehicles"), replicated; `SimView` writes it to `set_snow` of the vehicle's instances each frame |
 
@@ -2416,7 +2419,8 @@ Built (D-020, `src/audio`):
   Mods can set `rotor_samples` and `technical_rotor_samples` under `[lists]`
   in `OpenEmery/compat.toml`. Each takes three mounted audio paths in startup,
   loop and shutdown order. Incomplete lists fall back to the stock paths.
-  With the defaults, startup plays 02. Above 15 units of clearance, 01 loops once startup has finished.
+  With the defaults, startup plays 02. Once airborne (above 15 units of clearance
+  in flight, not when placed idle above ground), 01 loops once startup has finished.
   Touchdown replaces the current voice with 03. The server reads each sample's
   frame count and rate once from the mounted audio. A missing startup sample
   allows the loop to begin as soon as the aircraft clears the ground.

@@ -118,6 +118,28 @@ Result<model::PropertyDocument> read_legacy_xml(ByteView data) {
     pugi::xml_document doc;
     const unsigned options = pugi::parse_default & ~pugi::parse_wconv_attribute;
     pugi::xml_parse_result res = doc.load_buffer(utf8.data(), utf8.size(), options, pugi::encoding_utf8);
+    // A missing opening quote on an attribute value (KREMP Specs/terrain.xml:
+    // `<offroad value=1.0" />`): insert the matching quote before the value.
+    for (int fixed = 0; res.status == pugi::status_bad_attribute && fixed < 32; ++fixed) {
+        std::size_t at = static_cast<std::size_t>(res.offset);
+        while (at < utf8.size() && (utf8[at] == ' ' || utf8[at] == '\t')) {
+            ++at;
+        }
+        if (at >= utf8.size() || utf8[at] == '"' || utf8[at] == '\'') {
+            break;
+        }
+        std::size_t end = at;
+        while (end < utf8.size() && utf8[end] != '"' && utf8[end] != '\'' && utf8[end] != '>' &&
+               utf8[end] != '<' && utf8[end] != ' ' && utf8[end] != '\t' && utf8[end] != '\r' &&
+               utf8[end] != '\n') {
+            ++end;
+        }
+        if (end == at || end >= utf8.size() || (utf8[end] != '"' && utf8[end] != '\'')) {
+            break;
+        }
+        utf8.insert(at, 1, utf8[end]);
+        res = doc.load_buffer(utf8.data(), utf8.size(), options, pugi::encoding_utf8);
+    }
     // A closing tag inside an element that closes no element open there is dropped: a block
     // commented out by its start tag only ("<!--<EFPBomber> <!-- ... -->" ... "</EFPBomber>-->"),
     // whose end tag stays behind. OpenEmery's leniency; whether the original's reader takes it

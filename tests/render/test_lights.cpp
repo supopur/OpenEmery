@@ -198,6 +198,27 @@ TEST_CASE("scenery: overlays retain their maps and darken polygons do not emit")
     CHECK(lib.set(*vehicle).brighten_count == 18);
 }
 
+TEST_CASE("scenery: traffic light polygons stay multiplicative so painted lenses keep their colour") {
+    std::vector<model::Light> part{
+        lamp(model::LightGroup::TrafficRed, {}, false, 1),
+        lamp(model::LightGroup::TrafficYellow, {}, false, 2),
+        lamp(model::LightGroup::TrafficGreen, {}, false, 3),
+    };
+    for (auto& l : part) {
+        auto panel = quad_polygon();
+        panel.color = {200, 200, 200, 255};
+        l.polygons.push_back(panel);
+    }
+    const PlacedLights placed[] = {{&part, Mat4{}}};
+    LightLibrary lib;
+    const auto set = lib.add(placed, kBox, textures, nullptr, {.scenery = true, .peak = std::nullopt});
+    REQUIRE(set);
+    const auto& s = lib.set(*set);
+    CHECK(s.emissive_count == 0);
+    CHECK(s.brighten_count == 18);
+    CHECK(s.wash_count == 18);
+}
+
 TEST_CASE("light library: coronas first, triangles, textures and bounds") {
     std::vector<model::Light> part;
     part.push_back(lamp(model::LightGroup::Brake, {-190, 30, 60}, false, 5));

@@ -7,8 +7,7 @@
 namespace oe::drivers {
 namespace {
 
-constexpr float kStrength = 1.0f;  // of the levels' average
-constexpr float kThreshold = 1.0f; // of the exposed frame: what the display cannot show brighter
+constexpr float kStrength = 1.0f; // of the levels' average
 
 struct BloomUniforms {
     float params[4]; // xy: a texel of the source; z: exposure, 0: not the first level; w: threshold
@@ -131,7 +130,7 @@ bool GpuBloom::ensure(std::uint32_t width, std::uint32_t height, std::uint32_t l
 SDL_GPURenderPass* GpuBloom::draw(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipeline,
                                   SDL_GPUTexture* source, std::uint32_t source_width,
                                   std::uint32_t source_height, std::uint32_t level, bool keep,
-                                  float exposure) {
+                                  float exposure, float threshold) {
     SDL_GPUColorTargetInfo color{};
     color.texture = levels_[level];
     color.load_op = keep ? SDL_GPU_LOADOP_LOAD : SDL_GPU_LOADOP_DONT_CARE;
@@ -147,28 +146,29 @@ SDL_GPURenderPass* GpuBloom::draw(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipe
     const SDL_GPUTextureSamplerBinding binding{source, linear_};
     SDL_BindGPUFragmentSamplers(pass, 0, &binding, 1);
     const BloomUniforms u{{1.0f / static_cast<float>(source_width), 1.0f / static_cast<float>(source_height),
-                           exposure, kThreshold}};
+                           exposure, threshold}};
     SDL_PushGPUFragmentUniformData(cmd, 0, &u, sizeof(u));
     SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
     return pass;
 }
 
 SDL_GPURenderPass* GpuBloom::begin(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* hdr, std::uint32_t width,
-                                   std::uint32_t height, float exposure, std::uint32_t levels) {
+                                   std::uint32_t height, float exposure, std::uint32_t levels,
+                                   float threshold) {
     if (!down_ || !ensure(width, height, levels)) {
         return nullptr;
     }
-    return draw(cmd, down_, hdr, width, height, 0, false, exposure);
+    return draw(cmd, down_, hdr, width, height, 0, false, exposure, threshold);
 }
 
 void GpuBloom::finish(SDL_GPUCommandBuffer* cmd) {
     for (std::uint32_t i = 1; i < count_; ++i) {
-        if (auto* pass = draw(cmd, down_, levels_[i - 1], widths_[i - 1], heights_[i - 1], i, false, 0)) {
+        if (auto* pass = draw(cmd, down_, levels_[i - 1], widths_[i - 1], heights_[i - 1], i, false, 0, 0)) {
             SDL_EndGPURenderPass(pass);
         }
     }
     for (std::uint32_t i = count_; i-- > 1;) {
-        if (auto* pass = draw(cmd, up_, levels_[i], widths_[i], heights_[i], i - 1, true, 0)) {
+        if (auto* pass = draw(cmd, up_, levels_[i], widths_[i], heights_[i], i - 1, true, 0, 0)) {
             SDL_EndGPURenderPass(pass);
         }
     }

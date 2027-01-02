@@ -45,6 +45,13 @@ struct BeaconPreset {
 };
 std::span<const BeaconPreset> beacon_presets();
 
+// What a new lamp can start as.
+struct LampPreset {
+    const char* name;
+    model::Light lamp;
+};
+std::span<const LampPreset> lamp_presets();
+
 // The names of all command scripts of the mounted files, sorted. Reads every script: once is enough.
 std::vector<std::string> script_commands(assets::AssetLoader& loader);
 
@@ -289,6 +296,7 @@ class LightTools {
     void set_position(Vec3 position, std::uint64_t gesture);
     // New things at a place; a light or beacon goes into a group, so that it can be seen.
     void add_light_at(Vec3 position);
+    void add_lamp_at(Vec3 position, const model::Light& preset);
     void add_beacon_at(Vec3 position, const model::Beacon& preset);
     void into_group(const std::string& group, const std::string& light);
     void remove_picked();
@@ -380,12 +388,13 @@ class LightTools {
     std::string shown_pattern_; // in the sequencer
 
     // The viewport.
-    enum class Placing : std::uint8_t { None, Light, Beacon, Polygon, Fire };
+    enum class Placing : std::uint8_t { None, Light, Lamp, Beacon, Polygon, Fire };
     editor::FirePlacement fire_placement_;
     std::optional<Vec3> fire_hit_;
     float fire_inner_ = 0, fire_outer_ = 0;
     Placing placing_ = Placing::None;
-    std::size_t preset_ = 0;   // of the next beacon
+    std::size_t preset_ = 0;      // of the next beacon
+    std::size_t lamp_preset_ = 0; // of the next lamp
     std::vector<Vec3> points_; // of the polygon being placed
     std::optional<editor::GizmoDrag> drag_;
     Vec3 drag_start_;
@@ -411,6 +420,7 @@ class LightTools {
     std::vector<std::string> groups_on_; // previewed
     bool switch_blue_ = false, head_ = false, brake_ = false, special_ = false;
     bool left_ = false, right_ = false, beacons_on_ = true, handles_ = true;
+    bool traffic_green_ = false, traffic_yellow_ = false, traffic_red_ = false;
 };
 
 } // namespace oe::editor_app

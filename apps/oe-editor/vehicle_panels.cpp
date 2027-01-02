@@ -274,14 +274,16 @@ void LightTools::assemble(model::LightSetup merged_setup) {
             if (open > 0) {
                 const auto tracks = assets::child_tracks(placed);
                 if (!tracks.empty()) {
-                    local = tracks.front().sample(open) * local;
+                    for (const auto& track : tracks) {
+                        local = track.sample(open) * local;
+                    }
                 } else if (std::none_of(attached->parts.begin(), attached->parts.end(), [](const auto& part) {
                                return part.model && !part.model->mesh.morph_animations.empty();
                            })) {
                     std::vector<assets::PrototypePart> leaf = attached->parts;
                     const Mat4 at = assets::child_transform(placed);
                     for (auto& part : leaf) part.transform = at * part.transform;
-                    const float limit = prototype_->movable ? assets::door_swing_limit(leaf) : 180.0f;
+                    const float limit = assets::door_hinge_limit(placed, leaf, prototype_->movable);
                     if (const auto swing = assets::hinge_track(placed, limit)) {
                         local = swing->sample(open) * local;
                     }
@@ -935,6 +937,40 @@ void LightTools::vehicle_inspector() {
             }
             flag(detail, "Entrance", "Entrance", 0);
             ui_mark("vehicle.entrance");
+            float axis[3]{detail.get_float("AxisX").value_or(0.0f), detail.get_float("AxisY").value_or(0.0f),
+                          detail.get_float("AxisZ").value_or(0.0f)};
+            int preset = (axis[0] == 0.0f && axis[1] == 0.0f && axis[2] == 1.0f)   ? 0
+                         : (axis[0] == 0.0f && axis[1] == 1.0f && axis[2] == 0.0f) ? 1
+                         : (axis[0] == 1.0f && axis[1] == 0.0f && axis[2] == 0.0f) ? 2
+                                                                                   : 3;
+            if (ImGui::Combo(prop("Hinge axis"), &preset,
+                             "Z (side door)\0Y (trunk / hatch)\0X (side / hood)\0Custom\0")) {
+                if (preset == 0) {
+                    axis[0] = 0.0f;
+                    axis[1] = 0.0f;
+                    axis[2] = 1.0f;
+                } else if (preset == 1) {
+                    axis[0] = 0.0f;
+                    axis[1] = 1.0f;
+                    axis[2] = 0.0f;
+                } else if (preset == 2) {
+                    axis[0] = 1.0f;
+                    axis[1] = 0.0f;
+                    axis[2] = 0.0f;
+                }
+                detail.set("AxisX", axis[0]);
+                detail.set("AxisY", axis[1]);
+                detail.set("AxisZ", axis[2]);
+            }
+            if (preset == 3 && ImGui::DragFloat3(prop("Axis"), axis, 0.05f, -1.0f, 1.0f, "%.2f")) {
+                detail.set("AxisX", axis[0]);
+                detail.set("AxisY", axis[1]);
+                detail.set("AxisZ", axis[2]);
+            }
+            float angle = detail.get_float("OpenAngle").value_or(0.0f);
+            if (ImGui::DragFloat(prop("Open angle"), &angle, 1.0f, -180.0f, 180.0f, "%.1f deg")) {
+                detail.set("OpenAngle", angle);
+            }
         } else if (detail.name == "VehicleWheel") {
             flag(detail, "Steering", "Steering flag", 0);
         }

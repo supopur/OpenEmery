@@ -760,6 +760,19 @@ TEST_CASE("open house: walking height stays on the occupant's floor without a na
     walk("upstairs", 240, true, 240);
 }
 
+TEST_CASE("open house: floor height near a point prefers the floor at that height") {
+    auto setup = unit_setup();
+    auto& floor = setup.interior_meshes["house.e4p"].emplace_back();
+    floor.vertices = {{-200, -200, 140}, {200, -200, 140}, {-200, 200, 140}, {200, 200, 140}};
+    floor.indices = {0, 1, 3, 0, 3, 2};
+    Simulation sim(setup);
+    spawn(sim, ObjectKind::OpenHouse, "house.e4p", "home", {});
+    CHECK(sim.ground_height(0, 0) == doctest::Approx(0));
+    CHECK(sim.floor_height_near({0, 0, 140}) == doctest::Approx(140));
+    CHECK(sim.floor_height_near({0, 0, 0}) == doctest::Approx(0));
+    CHECK(sim.floor_height_near({400, 0, 140}) == doctest::Approx(0));
+}
+
 TEST_CASE("open house: placement lock, distance and removal prevent crossing and dependent walks") {
     model::Map map;
     auto& o = map.objects.emplace_back();

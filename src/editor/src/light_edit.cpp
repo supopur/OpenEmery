@@ -276,6 +276,36 @@ std::string LightEdit::unique_group_name(std::string_view wanted) const {
 
 // --- Lamps and properties ------------------------------------------------------------------------
 
+namespace {
+
+std::uint32_t next_lamp_id(std::span<const model::Light> lamps) {
+    std::uint32_t next = 0;
+    for (const model::Light& l : lamps) {
+        next = std::max(next, l.id + 1);
+    }
+    return next;
+}
+
+void mirror_shapes_y(std::vector<model::LitPolygon>& polygons, std::optional<model::GroundGlow>& glow) {
+    for (model::LitPolygon& polygon : polygons) {
+        for (Vec3& v : polygon.points) {
+            v.y = -v.y;
+        }
+        std::reverse(polygon.points.begin(), polygon.points.end()); // it still faces out
+    }
+    if (glow) {
+        // Left and right corners change places too, so that the texture is not turned over.
+        const std::array<Vec3, 4> c = glow->corners;
+        for (const auto& [to, from_corner] : {std::pair{0, 1}, {1, 0}, {2, 3}, {3, 2}}) {
+            glow->corners[static_cast<std::size_t>(to)] = {c[static_cast<std::size_t>(from_corner)].x,
+                                                          -c[static_cast<std::size_t>(from_corner)].y,
+                                                          c[static_cast<std::size_t>(from_corner)].z};
+        }
+    }
+}
+
+} // namespace
+
 bool LightEdit::change_lamps(std::span<const std::size_t> indices,
                              const std::function<void(model::Light&)>& edit, std::string_view label,
                              std::uint64_t gesture) {
@@ -347,10 +377,7 @@ bool LightEdit::remove_lamps(std::span<const std::size_t> indices) {
 
 std::vector<std::size_t> LightEdit::duplicate_lamps(std::span<const std::size_t> indices) {
     const auto& lamps = document_.lamps();
-    std::uint32_t next = 0;
-    for (const model::Light& l : lamps) {
-        next = std::max(next, l.id + 1);
-    }
+    std::uint32_t next = next_lamp_id(lamps);
     std::vector<LightChange> changes;
     std::vector<std::size_t> made;
     std::size_t at = lamps.size();
@@ -363,6 +390,43 @@ std::vector<std::size_t> LightEdit::duplicate_lamps(std::span<const std::size_t>
         }
     }
     if (!push(std::move(changes), made.size() == 1 ? "Duplicate lamp" : "Duplicate lamps")) {
+        made.clear();
+    }
+    return made;
+}
+
+std::optional<std::size_t> LightEdit::add_lamp(model::Light lamp, std::string_view label) {
+    const auto& lamps = document_.lamps();
+    if (lamps.size() >= 4096) {
+        return std::nullopt;
+    }
+    lamp.id = next_lamp_id(lamps);
+    const std::size_t at = lamps.size();
+    return push({added(std::move(lamp), at)}, std::string(label)) ? std::optional<std::size_t>(at) : std::nullopt;
+}
+
+std::vector<std::size_t> LightEdit::mirror_lamps(std::span<const std::size_t> indices) {
+    const auto& lamps = document_.lamps();
+    std::uint32_t next = next_lamp_id(lamps);
+    std::vector<LightChange> changes;
+    std::vector<std::size_t> made;
+    std::size_t at = lamps.size();
+    for (const std::size_t i : indices) {
+        if (i < lamps.size() && at < 4096) {
+            model::Light copy = lamps[i];
+            copy.id = next++;
+            copy.position.y = -copy.position.y;
+            if (copy.group == model::LightGroup::BlinkerLeft) {
+                copy.group = model::LightGroup::BlinkerRight;
+            } else if (copy.group == model::LightGroup::BlinkerRight) {
+                copy.group = model::LightGroup::BlinkerLeft;
+            }
+            mirror_shapes_y(copy.polygons, copy.glow);
+            changes.push_back(added(std::move(copy), at));
+            made.push_back(at++);
+        }
+    }
+    if (!push(std::move(changes), made.size() == 1 ? "Mirror lamp" : "Mirror lamps")) {
         made.clear();
     }
     return made;
@@ -845,21 +909,7 @@ std::optional<std::size_t> LightEdit::mirror_light(std::size_t i, Vec3 position,
     }
     copy.legacy.clear(); // the lamps stay where they are: the other side gets a light of its own
     copy.position = Vec3{position.x, -position.y, position.z};
-    for (model::LitPolygon& polygon : copy.polygons) {
-        for (Vec3& v : polygon.points) {
-            v.y = -v.y;
-        }
-        std::reverse(polygon.points.begin(), polygon.points.end()); // it still faces out
-    }
-    if (copy.glow) {
-        // Left and right corners change places too, so that the texture is not turned over.
-        const std::array<Vec3, 4> c = copy.glow->corners;
-        for (const auto& [to, from_corner] : {std::pair{0, 1}, {1, 0}, {2, 3}, {3, 2}}) {
-            copy.glow->corners[static_cast<std::size_t>(to)] = {c[static_cast<std::size_t>(from_corner)].x,
-                                                                -c[static_cast<std::size_t>(from_corner)].y,
-                                                                c[static_cast<std::size_t>(from_corner)].z};
-        }
-    }
+    mirror_shapes_y(copy.polygons, copy.glow);
     if (copy.direction) {
         copy.direction->y = -copy.direction->y;
     }

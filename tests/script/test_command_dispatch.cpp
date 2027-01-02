@@ -1,5 +1,6 @@
 // The command bar, default actions and running commands (legacy_command_dispatch.hpp)
 // against small command scripts (scripts/dispatch.script).
+#include "oe/model/vehicle_type.hpp"
 #include "oe/script/legacy_command_dispatch.hpp"
 #include "oe/script/legacy_dispatch.hpp"
 #include "oe/script/legacy_host.hpp"
@@ -927,6 +928,73 @@ TEST_CASE("command dispatch: RESTRICT_SELFEXECUTE, hidden targets, and UpdatePla
     CHECK(sim.world().position(sim.world().slot(car)).z == doctest::Approx(0.0f));
 }
 
+TEST_CASE("script: virtual object bounding radius and prototype floor placement on SetPosition") {
+    model::Map map;
+    map.terrain.width = 4;
+    map.terrain.height = 4;
+    map.terrain.spacing = 500.0f;
+    map.terrain.origin = {-1000.0f, -1000.0f};
+    map.terrain.heights.assign(16, -900.0f);
+
+    model::MapEntity vo;
+    vo.kind = model::MapEntityKind::VirtualObject;
+    vo.name = "FELD5";
+    vo.area.emplace().points = {
+        {-200.0f, -300.0f, -1025.0f},
+        {200.0f, -300.0f, -1025.0f},
+        {200.0f, 300.0f, -1025.0f},
+        {-200.0f, 300.0f, -1025.0f},
+    };
+    map.entities.push_back(vo);
+
+    sim::SimSetup setup;
+    model::UnitPrototype grass_proto;
+    grass_proto.placement = 3; // PLACEMENT_ALIGNED_CORNERS
+    setup.units.emplace("mod:prototypes/grass.e4p", grass_proto);
+    sim::Simulation sim(map, setup);
+
+    vfs::Vfs vfs;
+    auto created = LegacyScriptHost::create(vfs);
+    REQUIRE(created);
+    LegacyScriptHost& host = **created;
+    host.set_simulation(&sim);
+    const auto sid = host.load_source("mod:Scripts/Game/Command/field_fire.script", R"(
+        float FieldRadiusXY() {
+            ActorList al("FELD5");
+            if (al.GetNumActors() == 0) return -1.0f;
+            return al.GetActor(0)->GetBoundingRadiusXY();
+        }
+        void SpawnGrass() {
+            ActorList al("FELD5");
+            Actor feld = *al.GetActor(0);
+            Vector pos = feld.GetPosition() + Vector(10.0f, 20.0f, 1.0f);
+            GameObject g = Game::CreateObject("mod:Prototypes/grass.e4p", "grass_floor");
+            g.SetPosition(pos);
+            GameObject raw = Game::CreateObject("mod:Prototypes/grass.e4p", "grass_raw");
+            raw.SetPlacementNone();
+            raw.SetPosition(pos);
+        }
+    )");
+    REQUIRE(sid);
+
+    const auto rad = host.call_function(*sid, "FieldRadiusXY");
+    REQUIRE(rad);
+    const double* r = std::get_if<double>(&*rad);
+    REQUIRE(r);
+    CHECK(*r == doctest::Approx(std::hypot(200.0, 300.0)));
+
+    REQUIRE(host.call_function(*sid, "SpawnGrass"));
+    sim::ObjectId floor_id, raw_id;
+    for (std::uint32_t s = 0; s < sim.world().size(); ++s) {
+        if (sim.world().name(s) == "grass_floor") floor_id = sim.world().id(s);
+        if (sim.world().name(s) == "grass_raw") raw_id = sim.world().id(s);
+    }
+    REQUIRE(floor_id);
+    REQUIRE(raw_id);
+    CHECK(sim.world().position(sim.world().slot(floor_id)).z == doctest::Approx(-900.0f));
+    CHECK(sim.world().position(sim.world().slot(raw_id)).z == doctest::Approx(-1024.0f));
+}
+
 TEST_CASE("script: IsCurrentAnimation sees procedural extinguish clip and roadblock queries work") {
     sim::SimSetup setup;
     model::UnitPrototype ff_proto;
@@ -1267,4 +1335,207 @@ TEST_CASE("script: PushActionMove for extinguish stays put in reach and never en
     for (const auto& a : far_m->actions) {
         CHECK(a.type != sim::Action::Type::EnterHouse);
     }
+}
+
+TEST_CASE("command dispatch: hidden spawned panel vehicle can be selected and update display icons") {
+    sim::SimSetup setup;
+    model::UnitPrototype desk, panel;
+    desk.type = 7;
+    desk.commands = {"ShowBeds", "InitPanel"};
+    panel.type = 7;
+    panel.commands = {"Bed1", "Bed2"};
+    setup.units.emplace("desk.e4p", desk);
+    setup.units.emplace("panel.e4p", panel);
+
+    sim::Simulation sim(setup);
+    const sim::ObjectId desk_id = sim.world().next_id();
+    sim.execute(sim::cmd::Spawn{sim::ObjectKind::Vehicle, "desk.e4p", "desk", {0, 0, 0}, 0, sim::kHostPlayer});
+    sim.execute(sim::cmd::SetCommandable{desk_id, true});
+    sim.execute(sim::CommandMessage{sim::kHostPlayer, sim::cmd::SetSelected{desk_id, true}});
+    REQUIRE(sim.is_selected(desk_id, sim::kHostPlayer));
+
+    vfs::Vfs fs;
+    auto created = LegacyScriptHost::create(fs);
+    REQUIRE(created);
+    auto& host = **created;
+    host.set_simulation(&sim);
+    const auto sid_panel = host.load_source("mod:Scripts/Game/Command/panel.script", R"(
+        Vehicle PanelObj;
+        int pc = 0;
+
+        object InitPanel : CommandScript {
+            InitPanel() { SetRestrictions(RESTRICT_SELFEXECUTE); }
+            bool CheckTarget(GameObject *Caller, Actor *Target, int ChildID) { return true; }
+            void PushActions(GameObject *Caller, Actor *Target, int ChildID) {
+                PanelObj = Game::CreateVehicle("panel.e4p", "panel");
+                PanelObj.Hide();
+            }
+        };
+
+        object ShowBeds : CommandScript {
+            ShowBeds() { SetRestrictions(RESTRICT_SELFEXECUTE); }
+            bool CheckPossible(GameObject *Caller) {
+                bool r = pc < 2;
+                pc = 0;
+                return r;
+            }
+            bool CheckTarget(GameObject *Caller, Actor *Target, int ChildID) {
+                bool r = false;
+                if (Caller->GetID() == Target->GetID()) {
+                    if (pc == 1) {
+                        GameObjectList gl = Game::GetSelectedGameObjects();
+                        for (int k = 0; k < gl.GetNumObjects(); k++)
+                            GameObject(gl.GetObject(k)).Deselect();
+                        PanelObj.Select();
+                        r = true;
+                    }
+                    pc++;
+                }
+                return r;
+            }
+            void PushActions(GameObject *Caller, Actor *Target, int ChildID) {}
+        };
+    )");
+    REQUIRE(sid_panel);
+
+    const auto sid_display = host.load_source("mod:Scripts/Game/Command/display.script", R"(
+        char buf[64];
+        bool updated = false;
+
+        class Helper : CommandScript {
+            void Init() { SetIcon("bed_0"); }
+            void SetBedIcon(int count) {
+                snprintf(buf, 64, "bed_%i", count);
+                SetIcon(buf);
+            }
+            bool CheckPossible(GameObject *Caller) {
+                if (!updated) {
+                    updated = true;
+                    Bed1.SetBedIcon(4);
+                    Bed2.SetBedIcon(7);
+                }
+                return false;
+            }
+        };
+
+        object Bed1 : CommandScript {
+            Bed1() { Helper::Init(); }
+            void SetBedIcon(int count) { Helper::SetBedIcon(count); }
+            bool CheckPossible(GameObject *Caller) { return Helper::CheckPossible(Caller); }
+        };
+
+        object Bed2 : CommandScript {
+            Bed2() { Helper::Init(); }
+            void SetBedIcon(int count) { Helper::SetBedIcon(count); }
+            bool CheckPossible(GameObject *Caller) { return Helper::CheckPossible(Caller); }
+        };
+    )");
+    REQUIRE(sid_display);
+
+    sim.set_script_player(sim::kHostPlayer);
+    REQUIRE(press_command(host, sim, "InitPanel", desk_id).ran);
+    const sim::ObjectId panel_id = sim.world().find_by_name("panel");
+    REQUIRE(panel_id);
+    CHECK((sim.world().flags(sim.world().slot(panel_id)) & sim::kHidden) != 0);
+
+    // Evaluate bar on desk (resets pc = 0), then press ShowBeds.
+    const sim::ObjectId desk_units[] = {desk_id};
+    auto desk_bar = command_bar(host, sim, desk_units);
+    REQUIRE_FALSE(desk_bar.empty());
+    const CommandRun run = press_command(host, sim, "ShowBeds", desk_id);
+    CHECK(run.ran);
+    CHECK_FALSE(sim.is_selected(desk_id, sim::kHostPlayer));
+    CHECK(sim.is_selected(panel_id, sim::kHostPlayer));
+
+    // Querying the panel's command bar updates the display icons via Helper::SetBedIcon.
+    const sim::ObjectId panel_units[] = {panel_id};
+    const auto bar = settled_command_bar(host, sim, panel_units, {});
+    REQUIRE(bar.size() == 2);
+    CHECK(bar[0].name == "Bed1");
+    CHECK(bar[0].icon == "bed_4");
+    CHECK_FALSE(bar[0].possible);
+    CHECK(bar[1].name == "Bed2");
+    CHECK(bar[1].icon == "bed_7");
+    CHECK_FALSE(bar[1].possible);
+}
+
+TEST_CASE("command dispatch: Extinguish and Cool appear in an installed DLK basket with empty hands") {
+    sim::SimSetup setup;
+    model::UnitPrototype dlk, ff;
+    dlk.type = model::vehicle_type::kTurntableLadder;
+    dlk.animations = {"dlk_support_out", "dlk_support_in"};
+    dlk.mover_class = model::MoverClass::Car;
+    dlk.passengers = 2;
+    ff.commands = {"Extinguish", "Cool"};
+    setup.units.emplace("dlk.e4p", dlk);
+    setup.units.emplace("ff.e4p", ff);
+
+    sim::Simulation sim(setup);
+    const sim::ObjectId dlk_id = sim.world().next_id();
+    sim.execute(sim::cmd::Spawn{sim::ObjectKind::Vehicle, "dlk.e4p", "dlk", {0, 0, 0}, 0, sim::kHostPlayer});
+    const sim::ObjectId ff_id = sim.world().next_id();
+    sim.execute(sim::cmd::Spawn{sim::ObjectKind::Person, "ff.e4p", "ff", {100, 0, 0}, 0, sim::kHostPlayer});
+    const sim::ObjectId crate_id = sim.world().next_id();
+    sim.execute(sim::cmd::Spawn{sim::ObjectKind::Object, "", "crate", {300, 0, 0}, 0, sim::kNoPlayer});
+    sim.execute(sim::cmd::Ignite{crate_id, 0u});
+
+    vfs::Vfs fs;
+    auto created = LegacyScriptHost::create(fs);
+    REQUIRE(created);
+    auto& host = **created;
+    host.set_simulation(&sim);
+
+    const auto sid = host.load_source("mod:Scripts/Game/Command/dlk_extinguish.script", R"(
+        object Extinguish : CommandScript {
+            Extinguish() {
+                SetPossibleCallers(ACTOR_PERSON | ACTOR_VEHICLE);
+                SetPossibleEquipment(EQUIP_FIRE_EXTINGUISHER | EQUIP_FIREHOSE);
+            }
+            bool CheckTarget(GameObject *Caller, Actor *Target, int ChildID) {
+                Person p(Caller);
+                return p.CanUseDLKCannon();
+            }
+            void PushActions(GameObject *Caller, Actor *Target, int ChildID) {}
+        };
+        object Cool : CommandScript {
+            Cool() {
+                SetPossibleCallers(ACTOR_PERSON | ACTOR_VEHICLE);
+                SetPossibleEquipment(EQUIP_FIRE_EXTINGUISHER | EQUIP_FIREHOSE);
+            }
+            bool CheckTarget(GameObject *Caller, Actor *Target, int ChildID) {
+                Person p(Caller);
+                return p.CanUseDLKCannon();
+            }
+            void PushActions(GameObject *Caller, Actor *Target, int ChildID) {}
+        };
+    )");
+    REQUIRE(sid);
+
+    const sim::ObjectId units[] = {ff_id};
+    // On foot with empty hands: Extinguish and Cool are hidden.
+    CHECK(command_bar(host, sim, units).empty());
+
+    // Install DLK and enter the basket.
+    sim.execute(sim::cmd::PushLadder{dlk_id, sim::LadderOp::Install, sim::kNoObject, {}, -1, false,
+                                     sim::ActionInsert::NewList});
+    sim.execute(sim::cmd::PushLadder{ff_id, sim::LadderOp::EnterBasket, dlk_id, {}, -1, false,
+                                     sim::ActionInsert::NewList});
+    for (int i = 0; i < 400 && !sim.in_basket(ff_id); ++i) {
+        sim.tick();
+    }
+    REQUIRE(sim.in_basket(ff_id));
+    REQUIRE(sim.world().ladder(dlk_id).installed);
+    REQUIRE_FALSE(sim.world().ladder(dlk_id).basket_moving);
+
+    // In the installed DLK basket with empty hands: Extinguish and Cool are shown and usable.
+    const auto bar = command_bar(host, sim, units);
+    REQUIRE(bar.size() == 2);
+    CHECK(bar[0].name == "Extinguish");
+    CHECK(bar[0].possible);
+    CHECK(bar[1].name == "Cool");
+    CHECK(bar[1].possible);
+
+    const auto choice = choose_command(host, sim, units, crate_id, {300, 0, 0}, false, "Extinguish");
+    CHECK(choice.check.valid);
+    CHECK(choice.command == "Extinguish");
 }

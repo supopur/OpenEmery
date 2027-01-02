@@ -506,6 +506,7 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
         execute(cmd::SetMissionActive{true});
     }
     if (setup_.freeplay && setup_.freeplay_params) init_freeplay_trains();
+    bind_auto_gates();
     // Resolve forward references before scripts run. The director owns both sides of
     // hidden ccar layouts and links their occupants only when it activates a scene.
     // Scripted scenes can instead hide just the wreck, leaving its patient aboard.
@@ -662,6 +663,10 @@ MoverParams Simulation::vehicle_params(const std::string& prototype) const {
     const std::string key = lower_ascii(prototype);
     if (const auto it = setup_.vehicle_sizes.find(key); it != setup_.vehicle_sizes.end()) {
         set_vehicle_size(p, it->second);
+    }
+    if (const auto it = setup_.vehicle_centers.find(key); it != setup_.vehicle_centers.end()) {
+        if (std::isfinite(it->second.first)) p.center_x = it->second.first;
+        if (std::isfinite(it->second.second)) p.center_y = it->second.second;
     }
     if (const auto it = setup_.units.find(key); it != setup_.units.end() && it->second.speed > 0) {
         // unit.xml / vehicles.xml nominal speed (e.g. 120 for NEF/STW) -> world units/s:

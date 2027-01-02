@@ -1228,6 +1228,35 @@ G__value G__getfunction_libp(const char* item, G__FastAllocString& funcname,
          G__tagdefining = -1;
          G__exec_memberfunc = 1;
          G__memberfunc_tagnum = G__tagnum;
+         if (G__tagnum != -1 && G__struct.type[G__tagnum] != 'n' &&
+             G__struct.iscpplink[G__tagnum] != G__CPPLINK && G__struct.size[G__tagnum] > 0) {
+            int caller_tag = (store_tagnum != -1) ? store_tagnum : store_memberfunc_tagnum;
+            bool need_singleton = (store_struct_offset == 0 || caller_tag == -1);
+            if (!need_singleton && G__tagnum != caller_tag &&
+                G__ispublicbase(G__tagnum, caller_tag, store_struct_offset) == -1) {
+               need_singleton = true;
+               if (G__struct.size[G__tagnum] <= G__struct.size[caller_tag] && G__struct.baseclass[G__tagnum]) {
+                  struct G__inheritance* base = G__struct.baseclass[G__tagnum];
+                  for (int bi = 0; bi < base->basen; ++bi) {
+                     int bt = base->herit[bi]->basetagnum;
+                     if (base->herit[bi]->baseoffset == 0 &&
+                         G__struct.iscpplink[bt] == G__CPPLINK &&
+                         G__ispublicbase(bt, caller_tag, store_struct_offset) == 0) {
+                        need_singleton = false;
+                        break;
+                     }
+                  }
+               }
+            }
+            if (need_singleton) {
+#ifdef G__ASM
+               if (G__asm_noverflow) {
+                  G__abortbytecode();
+               }
+#endif
+               G__store_struct_offset = G__oe_class_singleton(G__tagnum);
+            }
+         }
          break;
       default:
          G__hash(funcname, hash, i);
@@ -2609,6 +2638,35 @@ G__value G__getfunction(const char* item, int* known3, int memfunc_flag)
          G__tagdefining = -1;
          G__exec_memberfunc = 1;
          G__memberfunc_tagnum = G__tagnum;
+         if (G__tagnum != -1 && G__struct.type[G__tagnum] != 'n' &&
+             G__struct.iscpplink[G__tagnum] != G__CPPLINK && G__struct.size[G__tagnum] > 0) {
+            int caller_tag = (store_tagnum != -1) ? store_tagnum : store_memberfunc_tagnum;
+            bool need_singleton = (store_struct_offset == 0 || caller_tag == -1);
+            if (!need_singleton && G__tagnum != caller_tag &&
+                G__ispublicbase(G__tagnum, caller_tag, store_struct_offset) == -1) {
+               need_singleton = true;
+               if (G__struct.size[G__tagnum] <= G__struct.size[caller_tag] && G__struct.baseclass[G__tagnum]) {
+                  struct G__inheritance* base = G__struct.baseclass[G__tagnum];
+                  for (int bi = 0; bi < base->basen; ++bi) {
+                     int bt = base->herit[bi]->basetagnum;
+                     if (base->herit[bi]->baseoffset == 0 &&
+                         G__struct.iscpplink[bt] == G__CPPLINK &&
+                         G__ispublicbase(bt, caller_tag, store_struct_offset) == 0) {
+                        need_singleton = false;
+                        break;
+                     }
+                  }
+               }
+            }
+            if (need_singleton) {
+#ifdef G__ASM
+               if (G__asm_noverflow) {
+                  G__abortbytecode();
+               }
+#endif
+               G__store_struct_offset = G__oe_class_singleton(G__tagnum);
+            }
+         }
          break;
    }
 #ifdef G__DUMPFILE

@@ -132,6 +132,32 @@ Vec3 Simulation::virtual_object_position(std::size_t index) const {
     return {o.x + static_cast<float>(x / (3 * area)), o.y + static_cast<float>(y / (3 * area)), height};
 }
 
+float Simulation::virtual_object_radius(std::size_t index) const {
+    if (!virtual_object_alive(index)) return 0.0f;
+    const std::vector<Vec3>& poly = virtual_areas_[index].polygon;
+    if (poly.empty()) return 0.0f;
+    const Vec3 centre = virtual_object_position(index);
+    float max_sq = 0.0f;
+    for (const Vec3& p : poly) {
+        const float dx = p.x - centre.x, dy = p.y - centre.y, dz = p.z - centre.z;
+        max_sq = std::max(max_sq, dx * dx + dy * dy + dz * dz);
+    }
+    return std::sqrt(max_sq);
+}
+
+float Simulation::virtual_object_radius_xy(std::size_t index) const {
+    if (!virtual_object_alive(index)) return 0.0f;
+    const std::vector<Vec3>& poly = virtual_areas_[index].polygon;
+    if (poly.empty()) return 0.0f;
+    const Vec3 centre = virtual_object_position(index);
+    float max_sq = 0.0f;
+    for (const Vec3& p : poly) {
+        const float dx = p.x - centre.x, dy = p.y - centre.y;
+        max_sq = std::max(max_sq, dx * dx + dy * dy);
+    }
+    return std::sqrt(max_sq);
+}
+
 bool Simulation::colliding_with_virtual_object(ObjectId id, std::string_view name) const {
     const std::uint32_t s = world_.slot(id);
     if (s == World::kNoSlot || (world_.flags(s) & kHidden) != 0) {

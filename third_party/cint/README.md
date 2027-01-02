@@ -277,6 +277,22 @@ OpenEmery may change CINT wherever it helps (maintainer's decision); list the ch
   `tests/script/test_legacy_host.cpp` checks both the unmatched iterations
   and a later match.
 
+- **Static-style calls to interpreted class methods** (`src/func.cxx`,
+  `src/scrupto.cxx`, `src/fproto.h`). Legacy mod scripts (such as BFE's
+  `Wasserlogik.script` `Verwaltung::init()`) call non-static member functions
+  of an interpreted helper class using `ClassName::method()` syntax without
+  an instance. Upstream left `G__store_struct_offset` pointing at the caller's
+  `this` pointer (e.g., an 8-byte `CommandScript` object), causing member
+  writes in `Verwaltung::init()` (32 bytes) to overflow the heap allocation.
+  When `G__scopeoperator` resolves `G__CLASSSCOPE` for an interpreted class
+  that is neither the caller's class nor a public base class of it (except
+  when both share a compiled `G__CPPLINK` base at offset 0 and the target
+  class is no larger than the caller, as in `CommandScript` mixin helpers),
+  `G__getfunction` now aborts any active bytecode compilation and binds
+  `G__store_struct_offset` to a zero-initialized per-tag singleton buffer
+  (`G__oe_class_singleton`), freed when `G__free_struct_upto` unloads the tag.
+  Covered by `tests/script/test_legacy_host.cpp`.
+
 ## Speed changes
 
 None of these may change what a script does. Test: `tests/script/test_cint_caches.cpp`.

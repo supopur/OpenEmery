@@ -81,12 +81,14 @@ bool is_air_class(sim::MoverClass c) {
     return c == sim::MoverClass::Airplane || c == sim::MoverClass::HeliLanding;
 }
 
-// A person asking for room is only in the way of other people: they walk and stand inside the
-// round footprint of a vehicle or object (walls are the grid's business), and a firefighter
-// beside an engine must find room to put something down.
+// People may stand beside a vehicle or object (outside its actual body, while
+// walls are the grid's business), so vehicles block people by their oriented
+// body box rather than their oversized round radius_xy.
 struct Blocker {
     Vec3 center;
-    float clearance_sq;
+    float clearance_sq = 0;
+    // Non-zero half-extents mark an oriented vehicle box instead of a circle.
+    float c = 1, s = 0, hl = 0, hw = 0, margin = 0;
 };
 
 // Collect once for the whole search, including objects whose centres lie beyond its boundary.
@@ -100,16 +102,40 @@ std::vector<Blocker> blockers_in(const sim::World& world, sim::ObjectId ignore, 
     const auto& index = world.spatial();
     for (const auto group : {sim::SpatialGroup::Person, sim::SpatialGroup::Vehicle,
                              sim::SpatialGroup::House, sim::SpatialGroup::Object}) {
-        if (person && group != sim::SpatialGroup::Person) {
+        if (person && group != sim::SpatialGroup::Person && group != sim::SpatialGroup::Vehicle) {
             continue;
         }
         const float reach = radius + obj_radius + index.max_reach(group);
         index.for_box(group, center.x - reach, center.y - reach, center.x + reach, center.y + reach,
                       [&](const sim::SpatialIndex::Entry& entry) {
             const auto slot = entry.slot;
-            if (world.id(slot) == ignore ||
+            const sim::ObjectId id = world.id(slot);
+            if (id == ignore ||
                 (world.flags(slot) & (sim::kHidden | sim::kInVehicle | sim::kInHouse)) != 0) {
                 return;
+            }
+            if (person && group == sim::SpatialGroup::Vehicle) {
+                const sim::Mover* m = world.mover(id);
+                if (!m || !m->vehicle_like() || !m->collides) {
+                    return;
+                }
+                const Vec3 at = world.position(slot);
+                if (std::abs(at.z - center.z) > 300.0f) {
+                    return;
+                }
+                const float c = std::cos(m->heading);
+                const float s = std::sin(m->heading);
+                const float hl = m->params.length * 0.5f;
+                const float hw = m->params.width * 0.5f;
+                if (hl > 0.0f && hw > 0.0f) {
+                    const Vec3 box_center{at.x + m->params.center_x * c - m->params.center_y * s,
+                                          at.y + m->params.center_x * s + m->params.center_y * c, at.z};
+                    const float limit = radius + obj_radius + std::hypot(hl, hw);
+                    if (sim::distance_sq_xy(center, box_center) <= limit * limit) {
+                        blockers.push_back({box_center, 0.0f, c, s, hl, hw, obj_radius});
+                    }
+                    return;
+                }
             }
             const float clearance = obj_radius + world.radius_xy(slot);
             const float limit = radius + clearance;
@@ -123,8 +149,25 @@ std::vector<Blocker> blockers_in(const sim::World& world, sim::ObjectId ignore, 
 
 bool has_overlap_xy(const std::vector<Blocker>& blockers, Vec3 pos) {
     return std::any_of(blockers.begin(), blockers.end(), [&](const Blocker& b) {
+        if (b.hl > 0.0f && b.hw > 0.0f) {
+            const float dx = pos.x - b.center.x;
+            const float dy = pos.y - b.center.y;
+            const float lx = dx * b.c + dy * b.s;
+            const float ly = -dx * b.s + dy * b.c;
+            return std::max(std::abs(lx) - b.hl, std::abs(ly) - b.hw) < b.margin;
+        }
         return sim::distance_sq_xy(pos, b.center) < b.clearance_sq;
     });
+}
+
+float placement_height(const sim::Simulation& s, sim::ObjectId obj_id, Vec3 at, float requested_z) {
+    if (obj_id) {
+        const auto slot = s.world().slot(obj_id);
+        if (slot != sim::World::kNoSlot && s.world().kind(slot) == sim::ObjectKind::Person) {
+            return s.floor_height_near({at.x, at.y, requested_z});
+        }
+    }
+    return s.ground_height(at.x, at.y);
 }
 
 bool placement_terrain(const sim::Simulation& s, sim::MoverClass mc, Vec3 pos) {
@@ -502,7 +545,7 @@ bool FindFreePosition(GameObject* obj, Vector& pos, float radius) {
     if (is_water_class(mc)) {
         out.z = s->water_height(out.x, out.y).value_or(center.z);
     } else if (!s->grid().empty()) {
-        out.z = s->ground_height(out.x, out.y);
+        out.z = placement_height(*s, obj_id, out, center.z);
     }
     pos = bridge::vec_to_legacy(out);
     return true;
@@ -529,7 +572,7 @@ bool FindAvailablePosition(GameObject* obj, Vector& pos, float radius, bool chec
         if (is_water_class(mc)) {
             p.z = s->water_height(p.x, p.y).value_or(p.z);
         } else if (!s->grid().empty()) {
-            p.z = s->ground_height(p.x, p.y);
+            p.z = placement_height(*s, obj_id, p, center.z);
         }
         pos = bridge::vec_to_legacy(p);
         return true;

@@ -144,8 +144,10 @@ class SimView {
     void set_catalog_mission(std::int32_t index) { catalog_mission_ = index; }
     // Input, then the placed movers moved to the latest simulation state; traffic
     // the simulation spawned or removed is added to or dropped from the stream.
+    // `before_draw`: runs after the player's camera is synced and reported, before
+    // culling, animation and lights read `scene.camera` (the cinematic camera).
     void frame(const drivers::InputFrame& input, MapStream& stream, Scene& scene, drivers::Renderer& renderer,
-               std::uint32_t width, std::uint32_t height);
+               std::uint32_t width, std::uint32_t height, const std::function<void()>& before_draw = {});
     // Studio: a recording in place of a server. Before start(): what to join; afterwards: another
     // one of the same map, shown from its beginning once its first state is there.
     void play(std::shared_ptr<const net::Replay> replay);

@@ -1356,3 +1356,49 @@ object NonTrivialCmd : CommandScript
     REQUIRE(host.call_method(*id, "NonTrivialCmd", "PushActions", three));
     CHECK(real->settings.priority == 99);
 }
+
+TEST_CASE("cint: static-style call to unrelated class method uses per-class singleton") {
+    oe::vfs::Vfs vfs;
+    LegacyScriptHost::Options opts;
+    std::vector<std::string> logs;
+    opts.on_message = [&](const ScriptMessage& m) { logs.push_back(m.text); };
+    auto created = LegacyScriptHost::create(vfs, opts);
+    REQUIRE(created);
+    auto& host = **created;
+    const std::string src = R"(
+class HelperState {
+    int a;
+    int b;
+    int c;
+    int d;
+    void init(int v) {
+        a = v;
+        b = v + 1;
+        c = v + 2;
+        d = v + 3;
+    }
+    int sum() {
+        return a + b + c + d;
+    }
+};
+object CallerCmd : CommandScript {
+    CallerCmd() {}
+    bool CheckTarget(GameObject* Caller, Actor* Target, int childID) { return true; }
+    void PushActions(GameObject* Caller, Actor* Target, int childID) {
+        if (childID == 0) {
+            HelperState::init(10);
+        } else {
+            System::Log("sum=%d", HelperState::sum());
+        }
+    }
+};
+)";
+    auto id = host.load_source("singleton_call.script", src);
+    REQUIRE(id);
+    const Value call0[] = {neutral("GameObject"), neutral("Actor"), std::int64_t{0}};
+    const Value call1[] = {neutral("GameObject"), neutral("Actor"), std::int64_t{1}};
+    REQUIRE(host.call_method(*id, "CallerCmd", "PushActions", call0));
+    REQUIRE(host.call_method(*id, "CallerCmd", "PushActions", call1));
+    REQUIRE(logs.size() == 1);
+    CHECK(logs[0] == "sum=46");
+}

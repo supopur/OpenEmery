@@ -22,12 +22,17 @@ struct GroundWeatherFrame {
     // Sparse tyre tracks over the same rectangle.
     const class SlushMap* slush = nullptr;
 
-    // Where the map's water is (render/water_mask.hpp): `water_width` x `water_height` bytes over the
-    // rectangle from (water_origin_x, water_origin_y) of size (water_size_x, water_size_y). Water
-    // gets no snow and no wetness: it is seen through the water surface. Null: none.
+    // Where the map's water and building roofs are (render/water_mask.hpp): `water_width` x
+    // `water_height` bytes over the rectangle from (water_origin_x, water_origin_y) of size
+    // (water_size_x, water_size_y). `water` (R): 255 on water; `water_z` (G): surface height in
+    // [water_z_min, water_z_min + water_z_span] so bridges above water stay exposed; `water_shelter`
+    // (B): 255 on ground under a building roof. Any channel may be null.
     std::uint32_t water_width = 0, water_height = 0;
     float water_origin_x = 0, water_origin_y = 0, water_size_x = 0, water_size_y = 0;
+    float water_z_min = 0, water_z_span = 0;
     const std::uint8_t* water = nullptr;
+    const std::uint8_t* water_z = nullptr;
+    const std::uint8_t* water_shelter = nullptr;
 
     // Values that replace the grid's: >= 0 everywhere (`--wet`, `--snow-cover`, the editor), < 0
     // read the grid.

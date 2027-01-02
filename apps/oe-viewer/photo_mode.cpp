@@ -278,7 +278,7 @@ PhotoMode::Answer PhotoMode::frame(const drivers::InputFrame& input, std::uint32
     right_was_ = input.right_button;
     kit_.begin(assets_, in, w, h, time_);
 
-    const float panel_from = hidden_ ? w : w - kPanelWidth * kit_.scale();
+    const float panel_from = std::max(0.0f, hidden_ ? w : w - kPanelWidth * kit_.scale());
     const bool on_panel = input.mouse_x >= panel_from;
     if (input.left_pressed) {
         left_on_panel_ = input.left_down_x >= panel_from;
@@ -349,7 +349,7 @@ PhotoMode::Answer PhotoMode::frame(const drivers::InputFrame& input, std::uint32
     compose(); // with what the panel changed
 
     // What the panel changed shows at once.
-    picture_ = framed(hidden_ ? w : w - kPanelWidth * kit_.scale(), h, aspect(w, h));
+    picture_ = framed(std::max(0.0f, hidden_ ? w : w - kPanelWidth * kit_.scale()), h, aspect(w, h));
 
     if (answer.take) {
         const float shape = aspect(w, h);

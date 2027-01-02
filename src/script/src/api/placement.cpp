@@ -150,7 +150,7 @@ void GameObject::UpdatePlacement() {
         return;
     }
     oe::Vec3 at = s->world().position(slot);
-    const float floor = s->ground_height(at.x, at.y);
+    const float floor = is_person ? s->floor_height_near(at) : s->ground_height(at.x, at.y);
     const float diff = std::fabs(at.z - floor);
     if (std::isfinite(floor) && diff > 1.0f && (is_person || diff < 200.0f)) {
         at.z = floor;
@@ -243,22 +243,24 @@ void set_position(sim::ObjectId id, oe::Vec3 position) {
     int mode = new_person ? PLACEMENT_CUSTOM_PLACEMENT : PLACEMENT_NONE;
     if (const auto found = placement().find(id.value); found != placement().end()) {
         mode = found->second;
+    } else if (const model::UnitPrototype* u = s->unit(id)) {
+        mode = u->placement;
     }
     const bool to_floor = (mode >= PLACEMENT_AXISALIGNED && mode <= PLACEMENT_ALIGNED_SAMPLED) ||
                           mode == PLACEMENT_CUSTOM_PLACEMENT;
     bool placed = false;
     if (to_floor && std::isfinite(position.z)) {
-        const float floor = s->ground_height(position.x, position.y);
-        const bool near = std::fabs(position.z - floor) < 200.0f;
-        const bool drop = new_person && mode == PLACEMENT_CUSTOM_PLACEMENT && position.z >= floor + 200.0f &&
+        const float floor = person ? s->floor_height_near(position) : s->ground_height_near(position);
+        const bool near_or_below = position.z < floor + 200.0f;
+        const bool drop = new_person && mode == PLACEMENT_CUSTOM_PLACEMENT && !near_or_below &&
                           can_drop_person(*s, id, {position.x, position.y, floor});
-        if (std::isfinite(floor) && (near || drop)) {
+        if (std::isfinite(floor) && (near_or_below || drop)) {
             position.z = floor;
             placed = true;
         }
     }
     execute(sim::cmd::SetPosition{id, position});
-    if (!placed || mode == PLACEMENT_AXISALIGNED || new_person) {
+    if (!placed || mode == PLACEMENT_AXISALIGNED || person) {
         return;
     }
     // Tilted with the slope, keeping the way it faces.

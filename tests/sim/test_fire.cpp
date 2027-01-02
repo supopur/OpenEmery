@@ -797,6 +797,30 @@ TEST_CASE("fire: a longer charge time does not make a one-second vehicle body bu
     CHECK(sim.fire().energy(car) < sim.fire().max_energy(car));
 }
 
+TEST_CASE("fire: an extinguished legacy vehicle body stays out without re-igniting") {
+    const model::FireMaterials materials{{material("Car", 130000, 35000, 1, 1, 200, 150)}};
+    auto setup = FireWorld::setup({}, &materials);
+    setup.fire.original = true;
+    setup.fire.params.reignite_delay = 1.0f;
+    setup.fire.prototypes["car.e4p"].material = "Car";
+    Simulation sim(setup);
+    const auto car = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "car.e4p", "", {}, 0, kNoPlayer});
+    sim.execute(cmd::Ignite{car, {}, 0});
+    for (int i = 0; i < 300; ++i) sim.tick(); // build up heat / residual_heat
+    REQUIRE(sim.fire().is_burning(car));
+
+    for (int i = 0; i < 600 && sim.fire().is_burning(car); ++i) {
+        sim.execute(cmd::Extinguish{car, {}, Agent::WaterSpray, 1.0f, {}});
+        sim.tick();
+    }
+    REQUIRE_FALSE(sim.fire().is_burning(car));
+    CHECK_FALSE(sim.fire().is_smouldering(car));
+
+    for (int i = 0; i < 200; ++i) sim.tick(); // well past reignite_delay (1s)
+    CHECK_FALSE(sim.fire().is_burning(car));
+}
+
 TEST_CASE("fire: a hand line works through fast charging original fire points") {
     const model::FireMaterials materials{{material("Hall", 400000, 3000, 360, 120, 400)}};
     auto setup = FireWorld::setup({}, &materials);

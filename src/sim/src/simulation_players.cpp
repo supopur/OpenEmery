@@ -141,7 +141,11 @@ bool Simulation::selectable_by(PlayerId player, ObjectId object) const {
     if (world_.flags(s) & kHidden) {
         // Mods hide command vehicles that serve as dispatch panels. A script
         // selects the panel and stores it in the player's recall group.
-        if (world_.kind(s) != ObjectKind::Vehicle || !(world_.flags(s) & kCommandable)) {
+        // Spawned squad-typed panels (e.g. BFERF/KH's Leitstelle_KH) are hidden
+        // without an explicit SetCommandable(true).
+        const bool commandable = (world_.flags(s) & kCommandable) ||
+                                 (!(world_.flags(s) & kCommandabilitySet) && is_squad_unit(object));
+        if (world_.kind(s) != ObjectKind::Vehicle || !commandable) {
             return false;
         }
         if (player == kSystemPlayer)

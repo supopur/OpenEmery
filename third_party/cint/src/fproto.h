@@ -364,6 +364,8 @@ int G__scopeoperator(char *name,int *phash,G__long *pstruct_offset,int *ptagnum)
 int G__cmp(G__value buf1,G__value buf2);
 int G__oe_string_operands(const G__value* a,const G__value* b); /* OpenEmery */
 int G__oe_string_equal(const G__value* a,const G__value* b); /* OpenEmery */
+G__long G__oe_class_singleton(int tagnum); /* OpenEmery */
+void G__oe_free_class_singleton(int tagnum); /* OpenEmery */
 int G__getunaryop(const char unaryop,const char *expression,char *buf,G__value *preg);
 int G__overloadopr(int operatorin,G__value expressionin,G__value *defined);
 int G__parenthesisovldobj(G__value *result3,G__value *result,const char *realname,struct G__param *libp,int flag);

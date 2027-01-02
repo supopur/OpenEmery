@@ -82,6 +82,29 @@ std::optional<float> house_floor(const World& world, const SimSetup& setup, Obje
 
 } // namespace
 
+float Simulation::floor_height_near(Vec3 at) const {
+    const float ground = ground_height_near(at);
+    if (setup_.interior_meshes.empty() || !std::isfinite(at.x) || !std::isfinite(at.y) ||
+        !std::isfinite(at.z)) {
+        return ground;
+    }
+    std::optional<float> house;
+    for (std::uint32_t slot = 0; slot < world_.size(); ++slot) {
+        if (world_.kind(slot) != ObjectKind::OpenHouse) {
+            continue;
+        }
+        if (const auto z = house_floor(world_, setup_, world_.id(slot), at)) {
+            if (!house || std::abs(*z - at.z) < std::abs(*house - at.z)) {
+                house = z;
+            }
+        }
+    }
+    if (house && std::abs(*house - at.z) <= std::abs(ground - at.z)) {
+        return *house;
+    }
+    return ground;
+}
+
 void Simulation::initialize_house_doors(ObjectId house) {
     const auto* u = unit(house);
     if (!u) return;

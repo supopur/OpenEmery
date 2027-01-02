@@ -234,6 +234,9 @@ void Simulation::add_obstacles(const model::Map& map, const std::vector<ObjectId
         if (building) {
             continue; // already covered by the building footprint
         }
+        if (surface_lets_in(o.prototype, {MoverClass::Civilian, MoverClass::Squad})) {
+            continue; // prototype explicitly lets people walk through (e.g. station doors)
+        }
         const Aabb& b = o.bounds;
         const float dz = b.max.z - b.min.z;
         if (!std::isfinite(dz) || dz < 80 || !std::isfinite(b.min.x) || !std::isfinite(b.max.x) ||

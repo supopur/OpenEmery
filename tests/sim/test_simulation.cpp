@@ -141,6 +141,22 @@ TEST_CASE("simulation: everyone can inspect a map control until a player is assi
     sim.execute(cmd::SetOwner{panel, guest});
     CHECK(sim.may_command(guest, panel));
     CHECK_FALSE(sim.selectable_by(kHostPlayer, panel));
+
+    // A script-spawned squad-typed panel vehicle (e.g. Leitstelle_KH) is hidden
+    // without an explicit SetCommandable(true) and selected by kSystemPlayer.
+    const ObjectId kh_panel = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "desk", "FOXKH", {}, 0, kNoPlayer, true});
+    sim.execute(cmd::SetHidden{kh_panel, true});
+    CHECK(sim.selectable_by(kSystemPlayer, kh_panel));
+    CHECK_FALSE(sim.selectable_by(kHostPlayer, kh_panel));
+    sim.execute(cmd::SetCommandable{kh_panel, false});
+    CHECK_FALSE(sim.selectable_by(kSystemPlayer, kh_panel));
+
+    // A hidden non-squad vehicle remains unselectable even for scripts.
+    const ObjectId hidden_wreck = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "wreck", "wreck", {}, 0, kNoPlayer, true});
+    sim.execute(cmd::SetHidden{hidden_wreck, true});
+    CHECK_FALSE(sim.selectable_by(kSystemPlayer, hidden_wreck));
 }
 
 TEST_CASE("simulation: who may command what") {

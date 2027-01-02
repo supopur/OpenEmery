@@ -14,6 +14,9 @@ namespace {
 
 // Hero maps that moving vehicles' emergency shadows may take (they are drawn every frame too).
 constexpr std::uint32_t kMovingFromHeroes = 2;
+// Linear radiance scale of linked mesh lenses in the enhanced look, matching kEmissivePeakRadiance
+// in gpu_lights.cpp so default-intensity (1.0) LEDs pass the bloom threshold and tone-map as emitters.
+constexpr float kMeshLightRadiance = 4.0f;
 
 } // namespace
 
@@ -115,7 +118,8 @@ void ViewLights::add(const Prototype& prototype, const Mat4& world, render::Ligh
         if (!meshes->slots.empty() && link.part >= meshes->slots.size())
             continue;
         const auto id = meshes->slots.empty() ? meshes->first + link.part : meshes->slots[link.part];
-        meshes->instances.set_mesh_light(id, level > 0, level * link.intensity);
+        const float scale = enhanced ? kMeshLightRadiance : 1.0f;
+        meshes->instances.set_mesh_light(id, level > 0, level * link.intensity * scale);
     }
 }
 

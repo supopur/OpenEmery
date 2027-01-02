@@ -713,7 +713,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
                     }
                 }
             }
-            if (scene.water_mask) { // the river stays water: no snow or wet ground on it
+            if (scene.water_mask) { // water (with height for bridges) and sheltered ground under roofs
                 const oe::render::WaterMask& w = *scene.water_mask;
                 g.water_width = w.width;
                 g.water_height = w.height;
@@ -721,7 +721,11 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
                 g.water_origin_y = w.origin_y;
                 g.water_size_x = w.size_x;
                 g.water_size_y = w.size_y;
-                g.water = w.bytes.data();
+                g.water_z_min = w.z_min;
+                g.water_z_span = w.z_span;
+                g.water = w.bytes.empty() ? nullptr : w.bytes.data();
+                g.water_z = w.water_z.empty() ? nullptr : w.water_z.data();
+                g.water_shelter = w.shelter.empty() ? nullptr : w.shelter.data();
             }
             if (opt.wet_given) {
                 g.wet_all = std::min(opt.extras.wet, 1.0f);
@@ -1707,8 +1711,14 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             time_ms += static_cast<double>(world_dt) * 1000.0;
         }
         sim_view.set_target_highlight(graphics.target_highlight.on);
-        sim_view.frame(in, stream, scene, gpu, w, h);
-        cinematic.frame(cinematic_held, dt, scene, sim_view, &stream);
+        bool cinematic_done = false;
+        sim_view.frame(in, stream, scene, gpu, w, h, [&] {
+            cinematic.frame(cinematic_held, dt, scene, sim_view, &stream);
+            cinematic_done = true;
+        });
+        if (!cinematic_done) {
+            cinematic.frame(cinematic_held, dt, scene, sim_view, &stream);
+        }
         shot_view.apply_time(scene);
         if (game_hud && !photo.open() && !cinematic.active() && !exit_open && (!benchmark || !pending_shot.empty()))
             hud.draw_markers(sim_view, scene, stream, static_cast<float>(w), static_cast<float>(h));

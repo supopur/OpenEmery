@@ -46,6 +46,11 @@ TEST_CASE("archive names: raw DOS and Mac Central European extractions match una
     CHECK(decode_german_archive_names(ordinary).empty());
     CHECK(decode_german_archive_names(partial).empty());
     CHECK(decode_german_archive_names(mixed).empty());
+    const std::string_view dos_extra[] = {"M\x81ller", "B\x84r", "H\x94he", "Stra\xe1" "e", "45\xf8.v3o", "\xd2LW.v3o"};
+    const std::vector<std::string> expected_extra = {"Müller", "Bär", "Höhe", "Straße", "45°.v3o", "ÊLW.v3o"};
+    CHECK(decode_german_archive_names(dos_extra) == expected_extra);
+    const std::string_view dos_mixed[] = {"M\x81ller", "B\x84r", "H\x94he", "Stra\xe1" "e", "Straße"};
+    CHECK(decode_german_archive_names(dos_mixed).empty());
 }
 
 TEST_CASE("Encoding detection") {

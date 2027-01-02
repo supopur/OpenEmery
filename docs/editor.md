@@ -62,7 +62,8 @@ run still needs a GPU and a desktop session (the window exists, it is only not s
 
 - **Menu bar:** File (New mod, Open mod, Recent mods, Close mod, Open map, Close map, Save, Quit),
   Edit (Undo and Redo with the step's name; with a map or lights also Grab, Rotate, Scale, Cut,
-  Copy, Paste, Duplicate, Delete, Select all, Hide and the rest), View (Outliner, Properties, Asset browser, Log, Problems, Layers,
+  Copy, Paste, Duplicate, Delete, Select all, Hide and the rest; **Settings...** for UI scale,
+  asset icon size, camera/input and tool grid defaults), View (Outliner, Properties, Asset browser, Log, Problems, Layers,
   Camera, Frame selection, Frame all, Reset layout), Help (Report a bug, [crash-reports.md](crash-reports.md#bug-reports); About). The open mod's name and the open document's
   name (with `*` when it has unsaved changes) are in the menu bar and the window title.
 - **Mode tabs**, after the menus: **Map**, **Prototype**, **Lights**. The lit one is what is being
@@ -733,8 +734,8 @@ list with pictures, the same rows as the New prototype window (`asset_rows.cpp`)
 
 **Doors** (the shelf, while a vehicle has any) swings every door open or closed in the preview. A
 selected door has a **Preview open** slider. A door with its own motion or morph clip plays that; a
-plain hinge (`Door` with `AxisZ` 1) turns by its `OpenAngle`, a vehicle's side door by at most 68
-degrees, as in the game (docs/sim.md "Vehicle doors"). Nothing of it is saved.
+plain hinge (`Door` with `Type` 0 and `AxisX`/`AxisY`/`AxisZ`) turns by its `OpenAngle`, a vehicle's
+side door by at most 68 degrees, as in the game (docs/sim.md "Vehicle doors"). Nothing of it is saved.
 
 ## Lights
 
@@ -761,7 +762,7 @@ written until Save is pressed.
 
 **The preview** is the viewer's own light code (`ViewLights`) fed with the lamps and the setup
 saving would write, so it shows what `oe-viewer` shows from the file. Patterns always run. Above the
-picture: the legacy switches (blue, head, brake, special, blinkers), beacons on or off,
+picture: the legacy switches (blue, head, brake, special, blinkers, and traffic green/yellow/red when the prototype has any), beacons on or off,
 handles on or off; in the Outliner a checkbox per group switches it in the preview.
 Environment sets the time of day (night), rain and fog.
 
@@ -771,8 +772,8 @@ version. The version tracks changes within one library.
 
 | Panel | What it does |
 |---|---|
-| Outliner | **Patterns** (makes patterns from the blue and special lamps), a search box; collapsing sections Groups, Lights, Beacons (with presets), Patterns and Lamps (the prototype's lamps no light has taken over; double-click: use it in patterns). **Add** on a section's header (a light or beacon: then click on the model; a group or pattern: a menu, see below); **x** on a row removes it, a right click gives Edit shapes, Grab, Rotate, Add to group, New pattern, Duplicate, Mirror, Copy, Paste, Delete. A group's row says what is in it, a pattern's which groups play it |
-| Inspector | the selected light (position, colour, range, intensity, shape, direction, cone, LED or halogen, flash, corona, groups, polygons and glow), lamp (switch group, schedule, position, flash, corona size, polygons and glow, Delete, Duplicate, Use in patterns), beacon (colour, speed, beams, cone, range, shape, sweep, freeze angle, corona, groups, lamps it hides), pattern or group (name, priority, blue light switch, members); with nothing selected: sync, the blue light switch, what keeps lights dark, and the prototype's **Properties** as a tree (every property of the `.e4p`, editable; a variant marks each value `own` or `base`, with **Reset**) |
+| Outliner | **Patterns** (makes patterns from the blue and special lamps), a search box; collapsing sections Groups, Lights, Beacons (with presets), Patterns and Lamps (the prototype's lamps no light has taken over; double-click: use it in patterns). **Add** on a section's header (a light or beacon: then click on the model; a lamp: a menu of presets — headlight, brake light, left/right turn signal, blue, special, always/night/random night, traffic green/yellow/red — then click on the model, Shift-click to keep placing; a group or pattern: a menu, see below); **x** on a row removes it, a right click gives Edit shapes, Grab, Rotate, Add to group, New pattern, Duplicate, Mirror, Copy, Paste, Delete. A group's row says what is in it, a pattern's which groups play it |
+| Inspector | the selected light (position, colour, range, intensity, shape, direction, cone, LED or halogen, flash, corona, groups, polygons and glow), lamp (switch group, schedule, position, flash, corona size and texture, polygons and glow, Delete, Duplicate, Use in patterns), beacon (colour, speed, beams, cone, range, shape, sweep, freeze angle, corona, groups, lamps it hides), pattern or group (name, priority, blue light switch, members); with nothing selected: sync, the blue light switch, what keeps lights dark, and the prototype's **Properties** as a tree (every property of the `.e4p`, editable; a variant marks each value `own` or `base`, with **Reset**) |
 | Sequencer | the step grid of a pattern: the groups that play it, steps a minute, step count, rows of lights painted by dragging, **Head** and **Tail wig-wag**; the framed column is the step that is on now |
 | Viewport | a dot per lamp and light, a diamond with its beam per beacon; click to select, drag the arrows or press G to move (Ctrl: in steps of 5 units), right click a dot for its menu, Tab for edit mode. The column on the left has Select, Move, Rotate, Scale, Edit shapes and Add polygon, in edit mode also Extrude and Subdivide |
 
@@ -1122,7 +1123,7 @@ on Linux `~/.local/share/OpenEmery/oe-editor/`):
 | File | Content |
 |---|---|
 | `layout.ini` | Dear ImGui's window positions and docking; written every few seconds and at exit |
-| `preferences.ini` | window size, which panels are shown, the game folder, recent mods, the last session (above); `key = value` lines (a `writable_legacy_mod` line of an older editor is ignored) |
+| `preferences.ini` | window size, UI scale (`ui_scale`, 0.5 to 3.0), which panels are shown, the game folder, recent mods, the last session (above); `key = value` lines (a `writable_legacy_mod` line of an older editor is ignored) |
 | `cache/` | asset index and thumbnails of the base game and of legacy mods |
 | `crashes/` | reports of crashes ([crash-reports.md](crash-reports.md)) |
 
@@ -1140,6 +1141,7 @@ water, bloom, fog light, wet roads of the viewport); a `--hidden` or `--config-d
 |---|---|
 | `apps/oe-editor/main.cpp` | arguments, mounting, renderer, main loop |
 | `apps/oe-editor/editor_app.{hpp,cpp}` | menu, mod dialogs, panels and workspace changes |
+| `apps/oe-editor/settings_dialog.{hpp,cpp}` | Edit > Settings dialog (UI scale, camera & input, tools & grid) |
 | `apps/oe-editor/editor_viewport.cpp` | viewport drawing, camera controls and flight |
 | `apps/oe-editor/editor_reimport.cpp` | glTF change detection and model reloads between frames |
 | `apps/oe-editor/editor_map_files.cpp` | map folders, save checks and asset renaming |

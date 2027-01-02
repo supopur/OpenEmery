@@ -75,6 +75,10 @@ class LightEdit {
     bool remove_lamps(std::span<const std::size_t> indices);
     // Copies of lamps, each given an id no lamp has; returns the places of the copies.
     std::vector<std::size_t> duplicate_lamps(std::span<const std::size_t> indices);
+    // Adds a lamp with an id no lamp has; returns its place.
+    std::optional<std::size_t> add_lamp(model::Light lamp, std::string_view label = "Add lamp");
+    // Mirrors lamps across the vehicle's centre (y = -y, swaps left/right blinkers); returns the places of the copies.
+    std::vector<std::size_t> mirror_lamps(std::span<const std::size_t> indices);
 
     // A property of the tree: `path` is the node's child indexes, `index` the property's place in
     // it. A value of another type than the one there is refused.

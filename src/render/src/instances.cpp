@@ -399,7 +399,7 @@ void InstanceSet::set_mesh_light(Id id, bool on, float emission) {
     }
     float& packed = gpu_[id].heat;
     const float heat = packed - 2 * std::floor(packed * 0.5f);
-    packed = heat + 2 * std::round(std::clamp(emission, 0.0f, 20.0f) * 1024);
+    packed = heat + 2 * std::round(std::clamp(emission, 0.0f, 80.0f) * 1024);
 }
 
 Aabb InstanceSet::bounds() const {

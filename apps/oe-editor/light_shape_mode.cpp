@@ -156,9 +156,6 @@ void LightTools::duplicate_shapes(bool grab) {
     } else if (grab) {
         grab_made(next, made, "Duplicate polygons", false);
     } else {
-        // Beside the old one, along the shape.
-        const Vec3 aside = editor::object_axis(editor::shape_axes(next, made.front().shape), 0) * 10.0f;
-        editor::move_points(next, made, [&](Vec3 p) { return p + aside; });
         if (set_shapes(next, "Duplicate polygons")) {
             points_on_ = made;
         }

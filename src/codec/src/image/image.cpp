@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <climits>
 #include <cstring>
+#include <new>
 #include <string>
 
 // stb is third-party code: compile it here only, without our warning flags.
@@ -87,10 +88,23 @@ Result<ImageSize> image_size(ByteView data) {
 }
 
 namespace {
+struct AppendState {
+    Bytes* out = nullptr;
+    bool failed = false;
+};
+
 void append(void* context, void* bytes, int size) {
-    auto* out = static_cast<Bytes*>(context);
+    auto* state = static_cast<AppendState*>(context);
+    if (state->failed || size <= 0) {
+        return;
+    }
     const auto* p = static_cast<const std::uint8_t*>(bytes);
-    out->insert(out->end(), p, p + size);
+    try {
+        state->out->insert(state->out->end(), p, p + size);
+    } catch (const std::bad_alloc&) {
+        state->out->clear();
+        state->failed = true;
+    }
 }
 } // namespace
 
@@ -209,13 +223,19 @@ Result<GrayImage> read_gray_png(ByteView data, int bits) {
 }
 
 Result<Bytes> write_png(const model::Image& image) {
-    if (!image.valid() || image.width == 0 || image.height == 0) {
+    if (!image.valid() || image.width == 0 || image.height == 0 ||
+        image.width > static_cast<std::uint32_t>(INT_MAX / 4) ||
+        image.height > static_cast<std::uint32_t>(INT_MAX)) {
         return make_error("invalid image");
     }
     Bytes out;
+    AppendState state{&out, false};
     const int ok =
-        stbi_write_png_to_func(append, &out, static_cast<int>(image.width), static_cast<int>(image.height), 4,
+        stbi_write_png_to_func(append, &state, static_cast<int>(image.width), static_cast<int>(image.height), 4,
                                image.rgba.data(), static_cast<int>(image.width * 4));
+    if (state.failed) {
+        return make_error("not enough memory to encode PNG");
+    }
     if (!ok) {
         return make_error("PNG encoding failed");
     }
@@ -223,13 +243,19 @@ Result<Bytes> write_png(const model::Image& image) {
 }
 
 Result<Bytes> write_jpeg(const model::Image& image, int quality) {
-    if (!image.valid() || image.width == 0 || image.height == 0) {
+    if (!image.valid() || image.width == 0 || image.height == 0 ||
+        image.width > static_cast<std::uint32_t>(INT_MAX) ||
+        image.height > static_cast<std::uint32_t>(INT_MAX)) {
         return make_error("invalid image");
     }
     Bytes out;
-    if (!stbi_write_jpg_to_func(append, &out, static_cast<int>(image.width), static_cast<int>(image.height), 4,
+    AppendState state{&out, false};
+    if (!stbi_write_jpg_to_func(append, &state, static_cast<int>(image.width), static_cast<int>(image.height), 4,
                                 image.rgba.data(), quality)) {
-        return make_error("JPEG encoding failed");
+        return make_error(state.failed ? "not enough memory to encode JPEG" : "JPEG encoding failed");
+    }
+    if (state.failed) {
+        return make_error("not enough memory to encode JPEG");
     }
     return out;
 }

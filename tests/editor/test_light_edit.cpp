@@ -858,3 +858,37 @@ TEST_CASE("editor lights: a light's colour is carried to its shapes that had the
     CHECK(l.polygons[0].color == model::Color8{255, 0, 0, 120}); // the opacity stays
     CHECK(l.polygons[1].color == model::Color8{255, 255, 255, 200});
 }
+
+TEST_CASE("editor prototype: lamps are added, mirrored across y and undone") {
+    Fixture f;
+    model::Light head;
+    head.group = model::LightGroup::Head;
+    head.position = {120, 45, 30};
+    head.corona = model::Corona{"__glow", 25};
+    const auto head_at = f.edit.add_lamp(head, "Add Headlight");
+    REQUIRE(head_at.has_value());
+    CHECK(*head_at == 0);
+    CHECK(f.d.lamps().size() == 1);
+    CHECK(f.d.lamps()[0].group == model::LightGroup::Head);
+
+    model::Light blinker;
+    blinker.group = model::LightGroup::BlinkerLeft;
+    blinker.position = {115, 52, 28};
+    blinker.flash.rate_hz = 1.5f;
+    const auto blinker_at = f.edit.add_lamp(blinker, "Add Left turn signal");
+    REQUIRE(blinker_at.has_value());
+    CHECK(f.d.lamps()[*blinker_at].id > f.d.lamps()[*head_at].id);
+
+    const std::size_t indices[] = {*head_at, *blinker_at};
+    const std::vector<std::size_t> mirrored = f.edit.mirror_lamps(indices);
+    REQUIRE(mirrored.size() == 2);
+    CHECK(f.d.lamps()[mirrored[0]].group == model::LightGroup::Head);
+    CHECK(f.d.lamps()[mirrored[0]].position.y == doctest::Approx(-45));
+    CHECK(f.d.lamps()[mirrored[1]].group == model::LightGroup::BlinkerRight);
+    CHECK(f.d.lamps()[mirrored[1]].position.y == doctest::Approx(-52));
+
+    CHECK(f.history.undo());
+    CHECK(f.d.lamps().size() == 2);
+    CHECK(f.history.redo());
+    CHECK(f.d.lamps().size() == 4);
+}

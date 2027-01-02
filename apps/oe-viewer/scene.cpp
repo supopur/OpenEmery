@@ -270,6 +270,8 @@ std::optional<render::InstanceSet::Id> Scene::place(GpuAssets& gpu, const Protot
     std::optional<render::InstanceSet::Id> first;
     const std::size_t first_part = parts ? parts->size() : 0;
     const bool vehicle = p.vehicle;
+    const bool has_ceiling = std::ranges::any_of(p.parts, &PrototypePart::ceiling);
+    const bool building = !dynamic && !p.movable && (p.house || has_ceiling);
     for (std::size_t index = 0; index < p.parts.size(); ++index) {
         const PrototypePart& part = p.parts[index];
         const GpuModel& g = acquired ? gpu.held(*part.model) : gpu.model(*part.model);
@@ -282,10 +284,11 @@ std::optional<render::InstanceSet::Id> Scene::place(GpuAssets& gpu, const Protot
         const auto id = instances.add(g.mesh, world * offset, g.bounds, palette, mobility, p.casts_shadow);
         // Snow (docs/presentation.md "Weather"): ground, roads and the roofs of big static objects take
         // the weather grid's snow; people and vehicles have their own (vehicles get theirs from the
-        // simulation view), props and small things none. "Big" is a footprint of about 4 x 4 m: the
-        // prototypes carry no type to tell a building from a prop with.
+        // simulation view), props, small things and building interiors none. "Big" is a footprint of
+        // about 4 x 4 m: the prototypes carry no type to tell a building from a prop with.
         const Vec3 extent = g.bounds.max - g.bounds.min;
-        if (mobility == render::Mobility::Dynamic || extent.x * extent.y < kSnowFootprint) {
+        if (mobility == render::Mobility::Dynamic || extent.x * extent.y < kSnowFootprint ||
+            (has_ceiling && !part.ceiling) || part.model->render.ground) {
             instances.set_snow(id, 0.0f);
         } else {
             // Buildings: snow and wet, no puddles; a house's windows may also reflect.
@@ -297,6 +300,18 @@ std::optional<render::InstanceSet::Id> Scene::place(GpuAssets& gpu, const Protot
         // once a script switches it on.
         const bool off = hidden ? (index < hidden->size() && (*hidden)[index])
                                 : (!vehicle && part.child >= 0 && !part.child_instantiated);
+        // Mark the ground beneath a building roof as sheltered so terrain/floors inside stay dry
+        // and snow-free even when an open house's ceiling is hidden.
+        if (building && mobility == render::Mobility::Static && (part.burn_states & 1) &&
+            (part.ceiling || (!has_ceiling && !off && part.initially_visible() && part.door == 0 && !part.wheel) ||
+             part.model->render.ground)) {
+            if (!water_mask && terrain) {
+                water_mask = render::make_shelter_mask(*terrain);
+            }
+            if (water_mask) {
+                render::stamp_shelter_mesh(*water_mask, part.model->render, world * offset);
+            }
+        }
         if (p.light_setup && assets::mesh_light(part, *p.light_setup)) instances.set_mesh_light(id, false, 0);
         if (off || !part.initially_visible() || !(part.burn_states & 1)) {
             instances.set_visible(id, false); // kept, so the parts stay in step with the prototype's

@@ -247,11 +247,13 @@ std::shared_ptr<const model::Texture> TexturePixels::all() {
         }
     }
     std::shared_ptr<const model::Texture> again;
-    {
+    try {
         const std::shared_lock lock(link_->mutex);
         if (link_->loader) {
             again = link_->loader->read_texture(path_);
         }
+    } catch (const std::bad_alloc&) {
+        return {};
     }
     // The file may have been replaced since (live reload): the new one belongs to a new texture.
     if (again && (again->format != shape_.format || again->width != shape_.width ||
@@ -365,7 +367,13 @@ std::vector<render::PartTrack> child_tracks(const model::PropertyNode& child) {
 
 std::optional<render::PartTrack> hinge_track(const model::PropertyNode& child, float max_degrees) {
     const auto* d = child.child("Door");
-    if (!d || d->get_int("Type").value_or(0) != 0 || d->get_float("AxisZ").value_or(0) != 1) {
+    if (!d || d->get_int("Type").value_or(0) != 0) {
+        return std::nullopt;
+    }
+    const Vec3 raw_axis{d->get_float("AxisX").value_or(0), d->get_float("AxisY").value_or(0),
+                        d->get_float("AxisZ").value_or(0)};
+    const Vec3 axis = render::normalize(raw_axis);
+    if (render::length(axis) == 0) {
         return std::nullopt;
     }
     const float angle = std::clamp(d->get_float("OpenAngle").value_or(0), -max_degrees, max_degrees) *
@@ -375,12 +383,9 @@ std::optional<render::PartTrack> hinge_track(const model::PropertyNode& child, f
     }
     const Vec3 hinge{child.get_float("PosX").value_or(0), child.get_float("PosY").value_or(0),
                      child.get_float("PosZ").value_or(0)};
-    Mat3 turn;
-    turn.m[0][0] = turn.m[1][1] = std::cos(angle);
-    turn.m[1][0] = std::sin(angle);
-    turn.m[0][1] = -turn.m[1][0];
+    const render::Quat q = render::axis_angle(axis, angle);
     const Mat4 pivot = render::affine({}, hinge);
-    return render::PartTrack{{}, {{pivot}, {render::affine(turn, hinge)}}, render::inverse_rigid(pivot)};
+    return render::PartTrack{{}, {{pivot}, {render::matrix_from(q, hinge)}}, render::inverse_rigid(pivot)};
 }
 
 // Only a compact, single-piece fixture can have a candidate lens tip.
@@ -422,6 +427,16 @@ float door_swing_limit(std::span<const PrototypePart> parts) {
         }
     }
     return high.x - low.x >= high.y - low.y ? kCarDoor : 180.0f;
+}
+
+float door_hinge_limit(const model::PropertyNode& child, std::span<const PrototypePart> parts, bool movable) {
+    if (!movable) return 180.0f;
+    const auto* d = child.child("Door");
+    const float az = std::abs(d ? d->get_float("AxisZ").value_or(0) : 0.0f);
+    const float ax = std::abs(d ? d->get_float("AxisX").value_or(0) : 0.0f);
+    const float ay = std::abs(d ? d->get_float("AxisY").value_or(0) : 0.0f);
+    if (az < std::max(ax, ay)) return 180.0f;
+    return door_swing_limit(parts);
 }
 
 std::string parent_path(const std::string& path) {
@@ -1810,6 +1825,7 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
     // and Superstructures, each placed relative to this prototype. A broken child
     // is skipped (its warning is logged).
     std::size_t child_ordinal = 0;
+    int door_ordinal = 0;
     for (const auto& list : proto->children) {
         for (const auto& c : list.children) {
             const std::string file = c.name == "Child" ? c.get_string("Filename").value_or("") : "";
@@ -1876,7 +1892,10 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
             if (depth == 0) {
                 auto motion = child_tracks(c);
                 if (vfs::fold_case(list.name) == "doors") {
-                    const auto child_id = c.get_int("ID").value_or(0);
+                    if (c.child("Door")) {
+                        ++door_ordinal;
+                    }
+                    const auto child_id = c.get_int("ID").value_or(door_ordinal);
                     for (auto k = first_part; k < out.parts.size(); ++k)
                         out.parts[k].door = child_id;
                     // A hinged house door turns about the child origin. Keep authored tracks.
@@ -1886,7 +1905,7 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
                         return part.model && !part.model->mesh.morph_animations.empty();
                     });
                     if (motion.empty() && child_id > 0 && !(out.movable && morphs)) {
-                        if (auto swing = hinge_track(c, out.movable ? door_swing_limit(leaf) : 180.0f)) {
+                        if (auto swing = hinge_track(c, door_hinge_limit(c, leaf, out.movable))) {
                             swing->channel = (out.movable ? "door:" : "house:") + std::to_string(child_id);
                             motion.push_back(std::move(*swing));
                         }

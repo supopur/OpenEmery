@@ -705,6 +705,9 @@ TEST_CASE("water air: technical helicopter holds one rope patient separately unt
         CHECK(w.mover(heli)->stretcher_patient == patient);
     }
     SUBCASE("carry, refuse to drop aloft and then unfasten on landing") {
+        sim.execute(cmd::FlyTo{heli, {900, 1400, 0}});
+        run(sim, 3);
+        REQUIRE(w.mover(heli)->airborne);
         sim.execute(cmd::SetPosition{heli, {900, 1400, 16}});
         sim.execute(cmd::Release{heli, ActionInsert::NewList, true});
         run(sim, 0.2f);

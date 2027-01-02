@@ -749,6 +749,47 @@ void LightTools::add_light_at(Vec3 position) {
     }
 }
 
+void LightTools::add_lamp_at(Vec3 position, const model::Light& preset) {
+    model::Light lamp = preset;
+    lamp.position = position;
+    const auto at = edit_->add_lamp(std::move(lamp), "Add " + std::string(lamp_presets()[lamp_preset_].name));
+    if (!at) {
+        return;
+    }
+    select_lamp(*at);
+    switch (lamps()[*at].group) {
+    case model::LightGroup::Head:
+        head_ = true;
+        break;
+    case model::LightGroup::Brake:
+        brake_ = true;
+        break;
+    case model::LightGroup::Blue:
+        switch_blue_ = true;
+        break;
+    case model::LightGroup::Special:
+        special_ = true;
+        break;
+    case model::LightGroup::BlinkerLeft:
+        left_ = true;
+        break;
+    case model::LightGroup::BlinkerRight:
+        right_ = true;
+        break;
+    case model::LightGroup::TrafficGreen:
+        traffic_green_ = true;
+        break;
+    case model::LightGroup::TrafficYellow:
+        traffic_yellow_ = true;
+        break;
+    case model::LightGroup::TrafficRed:
+        traffic_red_ = true;
+        break;
+    case model::LightGroup::Standard:
+        break;
+    }
+}
+
 void LightTools::add_beacon_at(Vec3 position, const model::Beacon& preset) {
     model::Beacon beacon = preset;
     beacon.position = position;
@@ -797,9 +838,30 @@ void LightTools::remove_picked() {
 }
 
 void LightTools::mirror_picked() {
-    const std::vector<std::string> made = edit_->mirror(selected_ids(), lamps());
-    if (!made.empty()) {
-        select_ids(made);
+    const std::vector<std::string> ids = selected_ids();
+    const std::vector<std::size_t> lamp_indices = selected_lamps();
+    if (ids.empty() && lamp_indices.empty()) {
+        return;
+    }
+    const bool both = !ids.empty() && !lamp_indices.empty();
+    if (both) {
+        history().seal();
+        history().begin("Mirror");
+    }
+    const std::vector<std::string> made = edit_->mirror(ids, lamps());
+    const std::vector<std::size_t> made_lamps = edit_->mirror_lamps(lamp_indices);
+    if (both) {
+        history().end();
+    }
+    if (!made.empty() || !made_lamps.empty()) {
+        selection_.clear();
+        for (const std::string& id : made) {
+            selection_.push_back({light_index(id) ? Kind::Light : Kind::Beacon, id});
+        }
+        for (const std::size_t at : made_lamps) {
+            selection_.push_back(lamp_pick(at));
+        }
+        picked_ = anchor_ = selection_.back();
     }
 }
 
@@ -941,7 +1003,10 @@ void LightTools::light(render::FrameParams& params, float aspect, std::uint32_t 
                                    {brake_, "brake"},
                                    {special_, "special"},
                                    {left_, "left"},
-                                   {right_, "right"}}) {
+                                   {right_, "right"},
+                                   {traffic_green_, "green"},
+                                   {traffic_yellow_, "yellow"},
+                                   {traffic_red_, "red"}}) {
         if (on) {
             forced += forced.empty() ? name : std::string(",") + name;
         }
@@ -983,6 +1048,9 @@ std::string LightTools::hint() const {
     }
     if (placing_ == Placing::Light) {
         return "Click: light · Right: stop";
+    }
+    if (placing_ == Placing::Lamp) {
+        return "Click: " + std::string(lamp_presets()[lamp_preset_].name) + " · Shift: keep placing · Right: stop";
     }
     if (placing_ == Placing::Beacon) {
         return "Click: beacon · Right: stop";
@@ -1098,6 +1166,8 @@ void LightTools::viewport(Vec2 from, Vec2 size) {
                 const editor::Ray ray = editor::view_ray(view, mouse_);
                 if (placing_ == Placing::Light) {
                     add_light_at(*hit - ray.direction * 2.0f);
+                } else if (placing_ == Placing::Lamp) {
+                    add_lamp_at(*hit - ray.direction * 2.0f, lamp_presets()[lamp_preset_].lamp);
                 } else {
                     add_beacon_at(*hit + Vec3{0, 0, 8}, beacon_presets()[preset_].beacon);
                 }
@@ -1362,10 +1432,10 @@ bool LightTools::can(Action action) const {
         return picked_.kind != Kind::None;
     case Action::Duplicate:
     case Action::DuplicateGrab:
+    case Action::Mirror:
         return !selected_ids().empty() || !selected_lamps().empty();
     case Action::Cut:
     case Action::Copy:
-    case Action::Mirror:
         return !selected_ids().empty();
     case Action::ModalGrab:
     case Action::ModalRotate:
@@ -1471,7 +1541,7 @@ bool LightTools::run(Action action) {
     case Action::Duplicate: {
         history().seal();
         history().begin("Duplicate");
-        duplicate_selected(false);
+        duplicate_selected(true);
         history().end();
         return true;
     }

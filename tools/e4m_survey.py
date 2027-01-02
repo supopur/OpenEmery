@@ -119,7 +119,7 @@ class Reader:
             raise ParseError(f"Expected lstr16 null terminator at {self.p - 2:#x}")
         return s
 
-    def poly(self, always_bbox: bool = False) -> tuple[int, int, int]:
+    def poly(self) -> tuple[int, int, int]:
         pos = self.p
         ver = self.u32()
         if ver not in (0x101, 0x102):
@@ -131,7 +131,7 @@ class Reader:
         self.last_points = [pts[i:i + 3] for i in range(0, len(pts), 3)]
         flag = self.u8()
         self.last_tail = b""
-        if flag != 0 or always_bbox:
+        if ver >= 0x102:
             self.last_tail = self.raw(27)
         return ver, cnt, flag
 
@@ -323,7 +323,7 @@ def parse_e4m(data: bytes) -> dict:
     for _ in range(r.u32()):
         _, _, aid, name = _read_actor_header(r, actor_counts)
         head = r.raw(28)
-        r.poly(always_bbox=True)
+        r.poly()
         points, tail = r.last_points, r.last_tail
         b12 = r.raw(12)
         ref = r.lstr8()

@@ -1131,7 +1131,8 @@ void SimView::shortcuts(const drivers::InputFrame& input, const sim::Snapshot& l
 }
 
 void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& scene,
-                    drivers::Renderer& renderer, std::uint32_t width, std::uint32_t height) {
+                    drivers::Renderer& renderer, std::uint32_t width, std::uint32_t height,
+                    const std::function<void()>& before_draw) {
     if (!link_) {
         return;
     }
@@ -1321,6 +1322,9 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         }
     }
     stream.pump(scene, 2); // places spawned objects whose prototype has loaded
+    if (before_draw) {
+        before_draw();
+    }
 
     // Move the placed vehicles and persons to their interpolated states.
     // Legs and action clocks advance with the positions, including time scaling, pause and stalls.
@@ -1772,7 +1776,8 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
                         continue;
                     }
                     for (const auto& motion : children->doors) {
-                        if (track.channel != motion.attachment)
+                        if (track.channel != motion.attachment &&
+                            !(part.door && motion.attachment == "door:" + std::to_string(part.door)))
                             continue;
                         const float phase = motion.pose(light_time_);
                         local = track.sample(phase) * local;

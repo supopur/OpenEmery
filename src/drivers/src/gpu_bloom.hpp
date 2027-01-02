@@ -21,10 +21,12 @@ class GpuBloom {
     // The textures' format, for what else is drawn into the first level.
     SDL_GPUTextureFormat format() const { return format_; }
 
-    // Writes the bright parts of `hdr` (width x height) into the first level and returns its
-    // pass, still open, for the caller to add to and end; null if there is nothing to draw into.
+    // Writes the bright parts of `hdr` (width x height) above `threshold` (exposed linear) into
+    // the first level and returns its pass, still open, for the caller to add to and end; null if
+    // there is nothing to draw into.
     SDL_GPURenderPass* begin(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* hdr, std::uint32_t width,
-                             std::uint32_t height, float exposure, std::uint32_t levels);
+                             std::uint32_t height, float exposure, std::uint32_t levels,
+                             float threshold = 1.0f);
     // After that pass has ended: the chain down and up again.
     void finish(SDL_GPUCommandBuffer* cmd);
 
@@ -40,7 +42,7 @@ class GpuBloom {
     void release_textures();
     SDL_GPURenderPass* draw(SDL_GPUCommandBuffer* cmd, SDL_GPUGraphicsPipeline* pipeline,
                             SDL_GPUTexture* source, std::uint32_t source_width, std::uint32_t source_height,
-                            std::uint32_t level, bool keep, float exposure);
+                            std::uint32_t level, bool keep, float exposure, float threshold);
 
     SDL_GPUDevice* device_ = nullptr;
     SDL_GPUSampler* linear_ = nullptr;

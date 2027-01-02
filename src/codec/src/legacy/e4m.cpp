@@ -485,28 +485,28 @@ void x_nodes(IO& io, PropertyNode& parent, const char* name, std::size_t min_siz
     }
 }
 
-template <class IO> void polygon(IO& io, MapPolygon& p, bool always_bounds) {
+template <class IO> void polygon(IO& io, MapPolygon& p) {
     const std::uint32_t version = x_u32(io, p.extra, "version");
     if (io.ok() && version != 0x101 && version != 0x102) {
         io.fail("unknown polygon version " + hex(version));
         return;
     }
     list(io, p.points, 12, [&](Vec3& v) { vec3(io, v); });
-    const std::uint8_t flag = x_u8(io, p.extra, "flag");
-    if (flag != 0 || always_bounds) {
+    x_u8(io, p.extra, "flag");
+    if (version >= 0x102) {
         x_bytes(io, p.extra, "tint", 3);
         optional_aabb(io, p.bounds);
     }
 }
 
-template <class IO> void optional_polygon(IO& io, std::optional<MapPolygon>& p, bool always_bounds = false) {
+template <class IO> void optional_polygon(IO& io, std::optional<MapPolygon>& p) {
     if constexpr (IO::kReading) {
         p.emplace();
     } else if (!p) {
         io.fail("missing polygon");
         return;
     }
-    polygon(io, *p, always_bounds);
+    polygon(io, *p);
 }
 
 // --- Terrain ---------------------------------------------------------------------
@@ -1025,7 +1025,7 @@ template <class IO> void map_layout(IO& io, Map& m) {
         return;
     }
     for (auto& p : m.boundaries) {
-        polygon(io, p, false);
+        polygon(io, p);
     }
 
     // Object and precache counts come first, then the precache list, then the objects.
@@ -1049,7 +1049,7 @@ template <class IO> void map_layout(IO& io, Map& m) {
         actor_header(io, e);
         optional_aabb(io, e.bounds);
         x_u32(io, e.extra, "u0");
-        optional_polygon(io, e.area, true);
+        optional_polygon(io, e.area);
         // An open liquid stores two transverse widths and a centreline flag.
         // Closed polygons keep the same record but use their outline directly.
         if constexpr (IO::kReading) {

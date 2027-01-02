@@ -218,10 +218,23 @@ void Simulation::build_vehicle_index() {
             (world_.flags(v.slot) & (kHidden | kInVehicle))) {
             continue;
         }
+        const float c = std::cos(v.heading), s = std::sin(v.heading);
         const Vec3 p = world_.position(v.slot);
-        const auto cx = static_cast<std::uint32_t>(static_cast<std::int32_t>(std::floor(p.x / kVehicleCell)) + 1024);
-        const auto cy = static_cast<std::uint32_t>(static_cast<std::int32_t>(std::floor(p.y / kVehicleCell)) + 1024);
-        vehicle_cells_.emplace_back((cy << 16) | (cx & 0xffff), i);
+        const float px = p.x + v.params.center_x * c - v.params.center_y * s;
+        const float py = p.y + v.params.center_x * s + v.params.center_y * c;
+        const float ex = std::abs(c) * v.params.length * 0.5f + std::abs(s) * v.params.width * 0.5f;
+        const float ey = std::abs(s) * v.params.length * 0.5f + std::abs(c) * v.params.width * 0.5f;
+        const auto x0 = static_cast<std::int32_t>(std::floor((px - ex) / kVehicleCell)) + 1024;
+        const auto x1 = static_cast<std::int32_t>(std::floor((px + ex) / kVehicleCell)) + 1024;
+        const auto y0 = static_cast<std::int32_t>(std::floor((py - ey) / kVehicleCell)) + 1024;
+        const auto y1 = static_cast<std::int32_t>(std::floor((py + ey) / kVehicleCell)) + 1024;
+        for (std::int32_t cy = y0; cy <= y1; ++cy) {
+            for (std::int32_t cx = x0; cx <= x1; ++cx) {
+                vehicle_cells_.emplace_back((static_cast<std::uint32_t>(cy) << 16) |
+                                                (static_cast<std::uint32_t>(cx) & 0xffff),
+                                            i);
+            }
+        }
     }
     std::sort(vehicle_cells_.begin(), vehicle_cells_.end());
     std::sort(people_cells_.begin(), people_cells_.end());

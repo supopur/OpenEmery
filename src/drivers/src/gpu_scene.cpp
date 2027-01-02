@@ -455,7 +455,8 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
         }
         const float wet_all = gw.wet_all >= 0 ? gw.wet_all : grid ? -1.0f : frame.wetness;
         const float snow_all = gw.snow_all >= 0 ? gw.snow_all : grid && gw.snow ? -1.0f : 0.0f;
-        if (gw.water && gw.water_width > 0 && gw.water_height > 0 && gw.water_size_x > 0 && gw.water_size_y > 0) {
+        if ((gw.water || gw.water_shelter) && gw.water_width > 0 && gw.water_height > 0 && gw.water_size_x > 0 &&
+            gw.water_size_y > 0) {
             lu.ground_water[0] = gw.water_origin_x;
             lu.ground_water[1] = gw.water_origin_y;
             lu.ground_water[2] = 1.0f / gw.water_size_x;
@@ -497,6 +498,8 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
     const std::uint32_t vents = std::min(frame.fire_vent_count, render::kMaxFireVents);
     lu.fire_params[0] = static_cast<float>(vents);
     lu.fire_params[1] = static_cast<float>(std::fmod(frame.time, 3600.0));
+    lu.fire_params[2] = frame.ground.water_z_min;
+    lu.fire_params[3] = frame.ground.water_z_span;
     for (std::uint32_t i = 0; i < vents; ++i) {
         const render::FireVent& v = frame.fire_vents[i];
         set3(fire.fire_vents[3 * i], v.center, v.half_width);
@@ -817,9 +820,14 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
         const auto seen = [detail](std::uint32_t size) {
             return std::max(static_cast<std::uint32_t>(std::lround(static_cast<float>(size) / detail)), 2u);
         };
+        // In the photographic curve (CAMERA_WHITE = 6), sunlit surfaces and warm mod time gradients
+        // sit around 1.5..3.9 after exposure; 1.0 (designed for pbr_neutral) would bloom every lit
+        // surface. Night emitters (lamps, windows, fire) are boosted by auto-exposure above 4.5, and
+        // coronas are drawn directly into the first bloom level.
+        const float threshold = frame.photographic && frame.ray_debug == 0 ? 4.5f : 1.0f;
         if (SDL_GPURenderPass* first =
                 gpu_bloom_.begin(cmd, lens_picture_ ? lens_picture_ : target.hdr, seen(target.width),
-                                 seen(target.height), frame.exposure, frame.bloom_levels)) {
+                                 seen(target.height), frame.exposure, frame.bloom_levels, threshold)) {
             Result<void> glow;
             if (!lens_coronas_) {
                 glow = gpu_lights_.record_coronas(cmd, first, target.dist, gpu_bloom_.format(), true);
@@ -893,9 +901,15 @@ void SdlGpuRenderer::sort_glass(const render::FrameParams& frame, const render::
 }
 
 void SdlGpuRenderer::draw_depth(SDL_GPURenderPass* pass, const std::vector<DepthItem>& items) {
+    if (!instances_) {
+        return;
+    }
     std::uint32_t bound_block = 0xffffffff;
     for (const DepthItem& item : items) {
         const GpuMesh& m = meshes_[item.mesh];
+        if (m.block >= blocks_.size() || !blocks_[m.block].vertices || !blocks_[m.block].indices) {
+            continue;
+        }
         if (m.block != bound_block) {
             const Block& b = blocks_[m.block];
             const SDL_GPUBufferBinding vbs[2] = {{b.vertices, 0}, {instances_, 0}};
@@ -919,6 +933,9 @@ int SdlGpuRenderer::overlay_layer(const DrawItem& item) const {
 void SdlGpuRenderer::draw_items(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,
                                 std::span<const DrawItem> items, bool bind_materials, float alpha_cutoff,
                                 int only_layer, MapBindings maps) {
+    if (!instances_) {
+        return;
+    }
     std::uint32_t bound_block = 0xffffffff;
     SDL_GPUTexture* bound_texture = nullptr;
     MaterialUniforms bound_material{{-1, -1, -1, -1}, {}, {}};
@@ -927,6 +944,9 @@ void SdlGpuRenderer::draw_items(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* c
     SDL_GPUTexture* bound_response = nullptr;
     for (const DrawItem& item : items) {
         const GpuMesh& m = meshes_[item.mesh];
+        if (m.block >= blocks_.size() || !blocks_[m.block].vertices || !blocks_[m.block].indices) {
+            continue;
+        }
         const auto& sm = m.parts(item.level)[item.submesh];
         const render::Material mat =
             sm.material < m.materials.size() ? m.materials[sm.material] : render::Material{};

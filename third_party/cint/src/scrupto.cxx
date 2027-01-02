@@ -15,8 +15,41 @@
 
 #include "common.h"
 #include "Api.h"
+#include <map>
+
+namespace {
+std::map<int, void*>& oe_class_singletons() {
+   static std::map<int, void*> map;
+   return map;
+}
+} // namespace
 
 extern "C" {
+
+G__long G__oe_class_singleton(int tagnum)
+{
+   if (tagnum < 0 || tagnum >= G__struct.alltag || G__struct.size[tagnum] <= 0) {
+      return 0;
+   }
+   std::map<int, void*>& map = oe_class_singletons();
+   std::map<int, void*>::iterator it = map.find(tagnum);
+   if (it != map.end()) {
+      return (G__long) it->second;
+   }
+   void* mem = calloc(1, (size_t) G__struct.size[tagnum]);
+   map[tagnum] = mem;
+   return (G__long) mem;
+}
+
+void G__oe_free_class_singleton(int tagnum)
+{
+   std::map<int, void*>& map = oe_class_singletons();
+   std::map<int, void*>::iterator it = map.find(tagnum);
+   if (it != map.end()) {
+      free(it->second);
+      map.erase(it);
+   }
+}
 
 //______________________________________________________________________________
 //______________________________________________________________________________
@@ -408,6 +441,7 @@ static int G__free_struct_upto(int tagnum)
    //  Destroy all static data members and namespace members.
    //
    for (int ialltag = G__struct.alltag - 1; ialltag >= tagnum; --ialltag) {
+      G__oe_free_class_singleton(ialltag);
       // Free the defining shared library name.
       if (G__struct.libname[ialltag]) {
          free((void*) G__struct.libname[ialltag]);

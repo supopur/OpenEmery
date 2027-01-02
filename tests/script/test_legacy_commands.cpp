@@ -387,3 +387,36 @@ TEST_CASE("script object lists preserve occupants, carried props and saved scene
     }
     (*host)->set_simulation(nullptr);
 }
+
+TEST_CASE("FindFreePosition keeps people outside vehicle bodies while allowing spots beside them")
+{
+    model::Map map;
+    map.terrain.width = map.terrain.height = 4;
+    map.terrain.spacing = 500;
+    map.terrain.origin = {-1000, -1000};
+    map.terrain.heights.assign(16, 0);
+    map.cell_grid.assign(256 * 256, 254);
+    sim::SimSetup setup;
+    setup.vehicle_sizes["engine.e4p"] = {300, 100};
+    sim::Simulation sim(map, setup);
+    vfs::Vfs files;
+    auto host = LegacyScriptHost::create(files);
+    REQUIRE(host);
+    (*host)->set_simulation(&sim);
+
+    auto engine = api::Game::CreateVehicle("engine.e4p", "engine");
+    engine.SetPosition(api::Vector(0, 0, 0));
+    auto person = api::Game::CreatePerson("person", "crew");
+
+    api::Vector inside(0, 0, 0);
+    REQUIRE(api::Game::FindFreePosition(&person, inside, 150));
+    CHECK((std::abs(inside.x) >= 150 || std::abs(inside.y) >= 50));
+
+    // Beside the long side: inside the vehicle's round radius_xy (~158) but outside its 300x100 body.
+    api::Vector beside(0, 80, 0);
+    REQUIRE(api::Game::FindFreePosition(&person, beside, 150));
+    CHECK(beside.x == doctest::Approx(0));
+    CHECK(beside.y == doctest::Approx(80));
+
+    (*host)->set_simulation(nullptr);
+}
