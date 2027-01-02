@@ -561,6 +561,39 @@ TEST_CASE("simulation: people go round parked vehicles without jittering") {
     }
 }
 
+TEST_CASE("simulation: vehicle collision follows changes during a walk") {
+    SimSetup setup;
+    setup.vehicle_sizes["truck"] = {400, 180};
+    setup.units["marker"].collision = false;
+    Simulation sim(setup);
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "crew", {0, -500, 0}, 0, PlayerId{1}});
+    const ObjectId person = sim.world().find_by_name("crew");
+    sim.submit(cmd::MoveTo{person, {}});
+    sim.tick();
+    REQUIRE_FALSE(sim.world().mover(person)->actions.empty());
+    // The destination was clear when the order was issued.
+    bool solid = true, leaves = false;
+    SUBCASE("a truck stays on the destination") {}
+    SUBCASE("a truck moves away again") { leaves = true; }
+    SUBCASE("a non-colliding script marker") { solid = false; }
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, solid ? "truck" : "marker", "parked", {}, 0, kNoPlayer});
+    const auto parked = sim.world().find_by_name("parked");
+    const int departure = static_cast<int>(7 / sim.dt());
+    for (int i = 0; i < static_cast<int>(30 / sim.dt()); ++i) {
+        const bool waiting = solid && (!leaves || i < departure);
+        if (leaves && i == departure) {
+            sim.execute(cmd::SetPosition{parked, {1000, 0, 0}});
+        }
+        sim.tick();
+        if (waiting) REQUIRE(position_of(sim, person).y <= -90);
+        if (sim.world().mover(person)->actions.empty()) break;
+    }
+    REQUIRE(sim.world().mover(person)->actions.empty());
+    REQUIRE(last_finished(sim));
+    CHECK(last_finished(sim)->success == (!solid || leaves));
+    if (!solid || leaves) CHECK(distance_xy(position_of(sim, person), {}) < 1);
+}
+
 TEST_CASE("simulation: buildings without bounds still load and leave the ground clear") {
     auto map = test::flat_map();
     auto house = placed(model::MapObjectKind::House, 1, {});
@@ -864,4 +897,63 @@ TEST_CASE("simulation: squad_always_run and unit speed scaling") {
     CHECK(snap.find(civ)->speed == doctest::Approx(75.0f));
     CHECK(snap.find(sq)->speed == doctest::Approx(always_run ? 150.0f : 75.0f));
     CHECK(((snap.find(sq)->pose.bits & kPoseRunning) != 0) == always_run);
+}
+
+TEST_CASE("simulation: dynamic squads run on approach to a vehicle task") {
+    SimSetup setup;
+    setup.behaviour.squad_always_run = false;
+    setup.units["squad"].person.emplace().role = static_cast<std::int32_t>(PersonRole::Squad);
+    Simulation sim(setup);
+    const ObjectId v = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "", "v", {1200, 0, 0}, 0, PlayerId{1}});
+    const ObjectId sq = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "squad", "sq", {}, 0, PlayerId{1}});
+    sim.execute(cmd::MoveTo{sq, {1000, 0, 0}});
+    CHECK(sim.movement_speed(sq) == 100);
+    sim.execute(cmd::TurnTo{sq, {}, ActionInsert::Append});
+    sim.execute(cmd::Wait{sq, 0.1f, ActionInsert::Append});
+    SUBCASE("boarding") { sim.execute(cmd::EnterVehicle{sq, v, ActionInsert::Append}); }
+    SUBCASE("equipment") { sim.execute(cmd::GetEquipment{sq, v, model::kEquipEmergencyCase}); }
+    SUBCASE("scripted locker") {
+        cmd::ExecuteCommand locker;
+        locker.object = sq;
+        locker.command = "OpenLocker";
+        locker.target = v;
+        locker.insert = ActionInsert::Append;
+        sim.execute(locker);
+    }
+    CHECK(sim.movement_speed(sq) == 200);
+    sim.tick();
+    Snapshot snap;
+    sim.write_snapshot(snap);
+    REQUIRE(snap.find(sq));
+    CHECK((snap.find(sq)->pose.bits & kPoseRunning) != 0);
+    sim.execute(cmd::MoveTo{sq, {1000, 0, 0}});
+    CHECK(sim.movement_speed(sq) == 100);
+}
+
+TEST_CASE("simulation: a person's explicit speed sets the run pace and zero stops travel") {
+    SimSetup setup;
+    SUBCASE("running") { setup.behaviour.squad_always_run = true; }
+    SUBCASE("walking") { setup.behaviour.squad_always_run = false; }
+    const float expected = setup.behaviour.squad_always_run ? 140.5f : 70.25f;
+    Simulation sim(setup);
+    const ObjectId id = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "crew", {}, 0, PlayerId{1}});
+    sim.execute(cmd::SetMaxSpeed{id, 140.5f});
+    CHECK(sim.movement_speed(id) == doctest::Approx(expected));
+    sim.execute(cmd::MoveTo{id, {1000, 0, 0}});
+    for (int i = 0; i < 20; ++i) sim.tick();
+    const auto at = position_of(sim, id);
+    for (int i = 0; i < 20; ++i) sim.tick();
+    CHECK(distance_xy(at, position_of(sim, id)) == doctest::Approx(expected));
+
+    sim.execute(cmd::SetMaxSpeed{id, 0});
+    const auto stopped = position_of(sim, id);
+    for (int i = 0; i < 10; ++i) sim.tick();
+    CHECK(sim.movement_speed(id) == 0);
+    CHECK(distance_xy(stopped, position_of(sim, id)) == 0);
+    sim.execute(cmd::SetMaxSpeed{id, 140.5f});
+    sim.tick();
+    CHECK(distance_xy(stopped, position_of(sim, id)) > 0);
 }

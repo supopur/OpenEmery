@@ -38,6 +38,37 @@ std::vector<std::string> names(const std::vector<CommandButton>& bar) {
 
 } // namespace
 
+TEST_CASE("command dispatch: a self-executing button with floor targets also competes on the map") {
+    sim::SimSetup setup;
+    setup.units["truck"].commands = {"Toggle", "Direct"};
+    sim::Simulation sim(setup);
+    const auto truck = sim.world().next_id();
+    sim.execute(sim::cmd::Spawn{sim::ObjectKind::Vehicle, "truck", "", {}, 0, sim::PlayerId{1}});
+    const auto other = sim.world().next_id();
+    sim.execute(sim::cmd::Spawn{sim::ObjectKind::Vehicle, "truck", "", {500, 0, 0}, 0, sim::PlayerId{1}});
+    vfs::Vfs fs;
+    auto created = LegacyScriptHost::create(fs);
+    REQUIRE(created);
+    auto& host = **created;
+    host.set_simulation(&sim);
+    REQUIRE(host.load_source("mod:Scripts/Game/Command/map.script", R"(
+        object Toggle : CommandScript {
+            Toggle() { SetRestrictions(RESTRICT_SELFEXECUTE); SetValidTargets(ACTOR_VEHICLE); }
+            void PushActions(GameObject *c, Actor *t, int n) {}
+        };
+        object Direct : CommandScript {
+            Direct() { SetRestrictions(RESTRICT_SELFEXECUTE); SetValidTargets(ACTOR_FLOOR | ACTOR_OBJECT); }
+            void PushActions(GameObject *c, Actor *t, int n) {}
+        };
+    )"));
+    CHECK(press_command(host, sim, "Direct", truck).ran);
+    CHECK(default_command(host, sim, truck, sim::kNoObject, {}) == "Direct");
+    CHECK(run_command(host, sim, "Direct", truck, sim::kNoObject, {}).ran);
+    CHECK_FALSE(check_target(host, sim, "Direct", truck, other, {}).valid);
+    CHECK_FALSE(check_target(host, sim, "Toggle", truck, other, {}).valid);
+    CHECK_FALSE(run_command(host, sim, "Toggle", truck, sim::kNoObject, {}).ran);
+}
+
 TEST_CASE("command dispatch: bar, default actions, running commands") {
     sim::SimSetup setup;
     model::UnitPrototype truck, medic;
@@ -714,6 +745,36 @@ TEST_CASE("command dispatch: SetRestrictions filters targets before CheckTarget"
     CHECK_FALSE(takes("Arrest", other));
 }
 
+TEST_CASE("script vehicle creation: a station toggle parks a fresh response vehicle with its lights off") {
+    sim::SimSetup setup;
+    setup.units["engine"].type = 8;
+    setup.units["taxi"].type = 25;
+    sim::Simulation sim(setup);
+    vfs::Vfs vfs;
+    auto created = LegacyScriptHost::create(vfs);
+    REQUIRE(created);
+    auto& host = **created;
+    host.set_simulation(&sim);
+    auto id = host.load_source("station.script", R"(
+        int Park() {
+            Vehicle car = Game::CreateVehicle("taxi", "cab");
+            Vehicle unit = Game::CreateVehicle("engine", "unit");
+            if (car.IsBlueLightEnabled()) return 1;
+            if (!unit.IsBlueLightEnabled()) return 2;
+            unit.EnableBlueLights(false);
+            return 0;
+        }
+    )");
+    REQUIRE(id);
+    auto result = host.call_function(*id, "Park");
+    REQUIRE(result);
+    CHECK(std::get<std::int64_t>(*result) == 0);
+    const auto unit = sim.world().find_by_name("unit");
+    REQUIRE(sim.world().mover(unit));
+    CHECK(sim.world().mover(unit)->response == sim::Response::None);
+    CHECK(sim.world().lights(unit).groups() == 0);
+}
+
 TEST_CASE("script presentation follows simulation binding and the calling player") {
     reset_navigator();
     change_navigator([](auto& state) { state.hidden = true; });
@@ -739,6 +800,9 @@ TEST_CASE("script presentation follows simulation binding and the calling player
             if (ScriptInterface::IsVehicleOrdered("RW")) flags += 4;
             if (ScriptInterface::IsVehicleOrderedWithTarget("RW")) flags += 8;
             if (x == 11 && y == 22) flags += 16;
+            if (Input::LeftButtonPressed()) flags += 32;
+            if (Input::RightButtonPressed()) flags += 64;
+            if (Input::MiddleButtonPressed()) flags += 128;
             return flags;
         }
     )");
@@ -757,9 +821,15 @@ TEST_CASE("script presentation follows simulation binding and the calling player
     report_vehicle_order("RW", true);
     report_mouse(11, 22);
     check(31, true);
+    local.mouse_buttons = {true, false, true};
+    check(31 + 32 + 128, true);
     first.set_script_player(sim::PlayerId{2});
     check(1, false); // weather belongs to the world
+    first.script_presentation().player(sim::PlayerId{2}).mouse_buttons.right = true;
+    check(1 + 64, false);
     first.set_script_player(sim::kNoPlayer);
+    check(31 + 32 + 128, true);
+    local.mouse_buttons = {};
     host.set_simulation(&second);
     check(0, false);
     host.set_simulation(&first);
@@ -1106,4 +1176,95 @@ TEST_CASE("command dispatch: SetPossibleEquipment(EQUIP_NONE), SetPossibleExists
     CHECK(is_possible("BoardDlk"));
     CHECK(is_possible("BreakIn"));
     CHECK(is_possible("PutOut"));
+}
+
+TEST_CASE("script: same-name vehicle and crew keep their lookup order after unrelated removal") {
+    sim::Simulation sim(sim::SimSetup{});
+    const auto temporary = sim.world().next_id();
+    sim.execute(sim::cmd::Spawn{sim::ObjectKind::Object, "", "", {}, 0, sim::kNoPlayer});
+    const auto vehicle = sim.world().next_id();
+    sim.execute(sim::cmd::Spawn{sim::ObjectKind::Vehicle, "", "unit", {}, 0, sim::kNoPlayer});
+    sim.execute(sim::cmd::Spawn{sim::ObjectKind::Person, "", "unit", {}, 0, sim::kNoPlayer});
+
+    vfs::Vfs fs;
+    auto created = LegacyScriptHost::create(fs);
+    REQUIRE(created);
+    auto& host = **created;
+    host.set_simulation(&sim);
+    const auto sid = host.load_source("lookup.script", R"(
+        int FirstUnit() {
+            GameObjectList units = Game::GetGameObjects("unit");
+            return units.GetObject(0)->GetID();
+        }
+    )");
+    REQUIRE(sid);
+    const auto check_first = [&] {
+        const auto result = host.call_function(*sid, "FirstUnit");
+        REQUIRE(result);
+        CHECK(std::get<std::int64_t>(*result) == vehicle.value);
+    };
+    check_first();
+    sim.execute(sim::cmd::Remove{temporary}); // Moves the crew member into the first slot.
+    check_first();
+}
+
+TEST_CASE("script: PushActionMove for extinguish stays put in reach and never enters an open house for outside fire") {
+    sim::SimSetup setup;
+    model::UnitPrototype house_proto;
+    house_proto.doors = {{{0, -100, 0}, model::DoorUse::None, true, {}, {}, 7700, 0, {0, -1, 0}}};
+    setup.units["house.e4p"] = house_proto;
+
+    model::FirePrototype house_fire;
+    model::FireChildSpec fc;
+    fc.name = "roof";
+    fc.material = "wood";
+    fc.inside = false;
+    house_fire.children.push_back(fc);
+    setup.fire.prototypes["house.e4p"] = house_fire;
+
+    sim::Simulation sim(setup);
+    const auto house = sim.world().next_id();
+    sim.execute(sim::cmd::Spawn{sim::ObjectKind::OpenHouse, "house.e4p", "house", {0, 0, 0}, 0, sim::kNoPlayer});
+    sim.execute(sim::cmd::SetFireValue{house, {}, sim::FireValue::Temperature, 1000.0f});
+
+    const auto ff_near = sim.world().next_id();
+    sim.execute(sim::cmd::Spawn{sim::ObjectKind::Person, "", "ff_near", {350, 0, 0}, 0, sim::PlayerId{1}});
+    sim.execute(sim::cmd::SetEquipment{ff_near, model::kEquipFireExtinguisher});
+
+    const auto ff_far = sim.world().next_id();
+    sim.execute(sim::cmd::Spawn{sim::ObjectKind::Person, "", "ff_far", {800, 0, 0}, 0, sim::PlayerId{1}});
+    sim.execute(sim::cmd::SetEquipment{ff_far, model::kEquipFireExtinguisher});
+
+    vfs::Vfs fs;
+    auto created = LegacyScriptHost::create(fs);
+    REQUIRE(created);
+    auto& host = **created;
+    host.set_simulation(&sim);
+    const auto sid = host.load_source("ext_move.script", R"(
+        void OrderMoveNear() {
+            GameObjectList units = Game::GetGameObjects("ff_near");
+            GameObjectList houses = Game::GetGameObjects("house");
+            units.GetObject(0)->PushActionMove(ACTION_NEWLIST, houses.GetObject(0), TARGET_EXTINGUISH_PERSON);
+        }
+        void OrderMoveFar() {
+            GameObjectList units = Game::GetGameObjects("ff_far");
+            GameObjectList houses = Game::GetGameObjects("house");
+            units.GetObject(0)->PushActionMove(ACTION_NEWLIST, houses.GetObject(0), TARGET_EXTINGUISH_PERSON);
+        }
+    )");
+    REQUIRE(sid);
+
+    REQUIRE(host.call_function(*sid, "OrderMoveNear"));
+    const sim::Mover* near_m = sim.world().mover(ff_near);
+    REQUIRE(near_m);
+    REQUIRE(near_m->actions.size() == 1);
+    CHECK(near_m->actions.front().type == sim::Action::Type::Move);
+    CHECK(sim::distance_xy(near_m->actions.front().target, {350, 0, 0}) < 1.0f);
+
+    REQUIRE(host.call_function(*sid, "OrderMoveFar"));
+    const sim::Mover* far_m = sim.world().mover(ff_far);
+    REQUIRE(far_m);
+    for (const auto& a : far_m->actions) {
+        CHECK(a.type != sim::Action::Type::EnterHouse);
+    }
 }

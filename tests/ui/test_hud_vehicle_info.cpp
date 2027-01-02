@@ -50,7 +50,9 @@ class TestResources final : public ui::UiResources {
 const char* kBrowser = R"(<?xml version="1.0"?>
 <dialog version="1" id="Dialog_VehicleBrowser" x="0" y="0" width="165" height="600">
   <button id="btnClose" x="152" y="229" width="13" height="93"/>
-  <em3vehiclelist id="listVehicles" x="0" y="0" width="165" height="600" contentTopEdge="14" elementHeight="61" numDisplayElements="9">
+  <em3vehiclelist id="listVehicles" x="0" y="0" width="165" height="600" contentTopEdge="14" elementHeight="61" numDisplayElements="4">
+    <prev id="btnUp" x="14" y="563" width="31" height="19"/>
+    <next id="btnDown" x="95" y="563" width="31" height="19"/>
     <element id="vehicle">
       <button id="btnSelect" x="10" y="0" width="140" height="58"/>
     </element>
@@ -156,6 +158,38 @@ int quads(const render::UiDrawList& list, std::uint32_t texture) {
 
 } // namespace
 
+TEST_CASE("hud vehicle list: wheel steps, page buttons and picked rows share the dialog layout") {
+    TestResources res;
+    model::UnitCatalog units;
+    for (int i = 0; i < 10; ++i) {
+        auto& unit = units.units.emplace_back();
+        unit.id = "unit" + std::to_string(i);
+        unit.prototype = unit.id;
+    }
+    ui::HudDialogs dialogs;
+    dialogs.vehicle_browser = read(kBrowser);
+    ui::Hud hud(std::move(dialogs), res, &units);
+    ui::HudData data;
+    hud.open_service(model::Service::Fire);
+    frame(hud, data);
+    const auto list = hud.element_rect(Part::VehicleBrowser, "listVehicles");
+    ui::HudInput in;
+    in.mouse_x = list.x0 + 80;
+    in.mouse_y = list.y0 + 44;
+    in.wheel = -1;
+    frame(hud, data, in);
+    CHECK(click_row(hud, data, 0).call_unit == "unit1");
+    click(hud, data, hud.element_rect(Part::VehicleBrowser, "btnDown"));
+    CHECK(click_row(hud, data, 0).call_unit == "unit5");
+    click(hud, data, hud.element_rect(Part::VehicleBrowser, "btnDown"));
+    CHECK(click_row(hud, data, 3).call_unit == "unit9");
+    click(hud, data, hud.element_rect(Part::VehicleBrowser, "btnUp"));
+    CHECK(click_row(hud, data, 0).call_unit == "unit2");
+    in.wheel = 1;
+    frame(hud, data, in);
+    CHECK(click_row(hud, data, 0).call_unit == "unit1");
+}
+
 TEST_CASE("hud purchase panel: a unit of the list opens it, and its send buttons buy") {
     TestResources res;
     const model::UnitCatalog units = catalog();
@@ -187,6 +221,32 @@ TEST_CASE("hud purchase panel: a unit of the list opens it, and its send buttons
     CHECK(quads(list, kPortraitTexture) == 1);
     CHECK(quads(list, kCrewTexture) == 2);
     CHECK(quads(list, kOptionalCrewTexture) == 1);
+    // A rendered vehicle replaces only the portrait and keeps the button's clip and click target.
+    REQUIRE(hud.preview_vehicle());
+    CHECK(hud.preview_vehicle()->id == "RW");
+    const auto icon = hud.element_rect(Part::VehicleInfo, "btnIcon");
+    constexpr std::uint32_t view = 1234;
+    hud.set_vehicle_preview(view);
+    list.clear();
+    hud.draw(list, 0);
+    CHECK(quads(list, view) == 1);
+    CHECK(quads(list, kPortraitTexture) == 0);
+    CHECK(quads(list, kCrewTexture) == 2);
+    for (const auto& batch : list.batches) {
+        if (batch.texture != view) continue;
+        for (auto k = batch.first_index; k < batch.first_index + batch.index_count; ++k) {
+            const auto& v = list.vertices[list.indices[k]];
+            CHECK(v.x >= icon.x0);
+            CHECK(v.x <= icon.x1);
+            CHECK(v.y >= icon.y0);
+            CHECK(v.y <= icon.y1);
+        }
+    }
+    hud.set_vehicle_preview(0);
+    list.clear();
+    hud.draw(list, 0);
+    CHECK(quads(list, kPortraitTexture) == 1);
+    CHECK(quads(list, view) == 0);
     CHECK(hud.info_crew() == std::vector<std::string>{"FF"});
     // The screen-wide pause overlay is hidden: the world keeps the mouse beside the panels.
     frame(hud, data, [] {
@@ -225,6 +285,7 @@ TEST_CASE("hud purchase panel: a unit of the list opens it, and its send buttons
     ev = click(hud, data, hud.element_rect(Part::VehicleInfo, "btnCancel"));
     CHECK(ev.call_unit.empty());
     CHECK(hud.info_unit().empty());
+    CHECK_FALSE(hud.preview_vehicle());
     CHECK(hud.open_info("RW"));
     CHECK_FALSE(hud.open_info("FF")); // not in the list (no free play prototype)
     hud.open_service(model::Service::Police);

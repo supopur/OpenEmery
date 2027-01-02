@@ -557,6 +557,37 @@ TEST_CASE("particle objects draw their effect, while fires keep their own look")
     CHECK(count_kind(fx.particles(), ParticleKind::Authored) == 0);
 }
 
+TEST_CASE("removing a fire emitter stops its smoke without silencing a chimney") {
+    const auto view = view_at({0, -1500, 1200}, {});
+    const std::string name = "smokingobj01"; // also the fallback for a fire with no flame
+    for (bool authored : {false, true}) {
+        CAPTURE(authored);
+        auto lib = std::make_shared<render::ParticleLibrary>();
+        lib->fires = authored;
+        model::ParticleLayer layer;
+        layer.rate = 4;
+        layer.limit = 64;
+        layer.lifetime = 15;
+        layer.prewarm = true;
+        lib->add(name, layer, 0);
+        FireEffects fx;
+        fx.set_library(lib);
+        model::FireFrame frame;
+        frame.authored.push_back({7, &name, {100, 0, 0}, 0});
+        frame.emitters.push_back(fire(1, {}));
+        frame.emitters.front().intensity = 0;
+        fx.update(frame, view, 1, 0.05f);
+        REQUIRE(count_kind(fx.particles(), ParticleKind::Authored) == (authored ? 2u : 1u));
+        REQUIRE(count_kind(fx.particles(), ParticleKind::Smoke) == (authored ? 0u : 1u));
+
+        frame.emitters.clear();
+        fx.update(frame, view, 1.05, 0.05f);
+        REQUIRE(fx.particles().emitters.size() == 1);
+        CHECK(count_kind(fx.particles(), ParticleKind::Authored) == 1);
+        CHECK(fx.particles().emitters.front().origin[0] == 100);
+    }
+}
+
 TEST_CASE("an offscreen chimney stays active while its plume can drift into view") {
     auto lib = std::make_shared<render::ParticleLibrary>();
     model::ParticleLayer smoke;

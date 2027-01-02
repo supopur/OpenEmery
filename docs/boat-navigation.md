@@ -58,10 +58,20 @@ persistent blocker prompts a detour after five seconds. The boat backs
 off, checks passing lanes on either side against the grid and the blocking
 hull and rejoins its route. Both parties try starboard first. The five
 seconds and manoeuvre are OpenEmery rules. A channel too narrow for a
-detour can remain blocked. Bank tests use the navigation grid at the
-centre of the hull. A side can still overhang the shoreline. Static
-geometry is checked at free placement. Navigation uses terrain, class
-and deck clearance and does not model every underwater obstacle.
+detour can remain blocked. Free placement and the end of a water route
+check the centre, corners and side midpoints against the vessel's navigation
+grid. A shore order backs the destination up along the approach until the
+hull fits. While underway or turning in place, the hull checks static
+collision shapes from the waterline up, including low quays and bridge
+piers, but not a deck high enough to pass underneath. A fixed obstruction
+stops the boat; it does not plan a detour around unmapped scenery. When
+a quay prevents the first turn away from a berth, the boat can back up
+once if there is room behind it. If a fixed obstruction still blocks the
+route, the action fails at the last clear position. A blocked `ReturnToBase`
+leaves the boat on the map with its patients aboard and counts no rescues.
+Intermediate water waypoints still use the centre for grid navigation, so
+an unshaped bank can overhang the route on a tight bend. Script-assigned
+tracks continue to follow their authored path.
 
 Checks include the island and shallow channel tests in `test_navigation.cpp`,
 a sloped river and a moving pickup. In `test_water_air.cpp` moored and

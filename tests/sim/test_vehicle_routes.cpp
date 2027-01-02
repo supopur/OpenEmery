@@ -84,6 +84,24 @@ TEST_CASE("simulation: a blocked final approach preserves the street around a bl
     }));
 }
 
+TEST_CASE("simulation: a blocked exit can finish on the road for a click just beyond the kerb") {
+    auto map = test::flat_map();
+    test::add_street(map, {{-1800, 0, 0}, {1800, 0, 0}}, 150);
+    const ObjectId car{7};
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, car.value, {-1500, -70, 0}));
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, 8, {1000, 0, 0}));
+    Simulation sim(map, {});
+    const Vec3 goal{1000, 380, 0};
+    REQUIRE_FALSE(sim.grid().deck_height(goal.x, goal.y));
+    sim.submit(cmd::MoveTo{car, goal});
+    sim.tick();
+    const auto& route = sim.world().mover(car)->route;
+    REQUIRE_FALSE(route.empty());
+    const Vec3 end = route.back().position;
+    CHECK(distance_xy(end, goal) <= 105);
+    CHECK(sim.grid().deck_height(end.x, end.y).has_value());
+}
+
 TEST_CASE("simulation: road plans avoid stopped NPCs and only nearby moving traffic") {
     float x = 0;
     bool moving = false;
@@ -330,6 +348,27 @@ TEST_CASE("simulation: shared vehicle orders reserve a line and close a diverted
     if (sim.world().config().empty()) CHECK(position_of(sim, last).y < -170);
 }
 
+TEST_CASE("simulation: a blocked line of vehicles does not send the next arrival blocks away") {
+    auto map = test::flat_map();
+    test::add_street(map, {{-2000, 0, 0}, {2000, 0, 0}}, 50);
+    const ObjectId car{7};
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, car.value, {-1500, -900, 0}));
+    std::uint32_t id = 8;
+    for (float x = -1600; x <= 0; x += 400)
+        map.objects.push_back(placed(model::MapObjectKind::Vehicle, id++, {x, 0, 0}));
+    SUBCASE("room ahead of the click") {}
+    SUBCASE("both ends blocked") {
+        for (float x = 400; x <= 1600; x += 400)
+            map.objects.push_back(placed(model::MapObjectKind::Vehicle, id++, {x, 0, 0}));
+    }
+    Simulation sim(map, {});
+    sim.submit(cmd::MoveTo{car, {}});
+    sim.tick();
+    const auto point = sim.world().mover(car)->parking.point;
+    CHECK(distance_xy(point, {}) > 240);
+    CHECK(distance_xy(point, {}) < 800);
+}
+
 TEST_CASE("simulation: a vehicle sent beside a street parks parallel to it") {
     auto map = test::flat_map();
     // Short pieces, as the maps draw them: the last one alone is no room for a lane change.
@@ -389,6 +428,35 @@ TEST_CASE("simulation: a blocked parking place beside a street preserves the way
     }));
     // Never farther from the target than the street beside it, but for a queue on the street itself.
     CHECK(distance_xy(route.back().position, target) < 700);
+}
+
+TEST_CASE("simulation: a vehicle back up to speed after a queue keeps driving to its goal") {
+    auto map = test::flat_map();
+    const ObjectId car{7}, parked{8};
+    const Vec3 goal{1000, 0, 0};
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, car.value, {}));
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, parked.value, goal));
+    Simulation sim(map, {});
+    // Occupy the destination after the route is planned, so recovery cannot park there either.
+    sim.submit(cmd::SetHidden{parked, true});
+    sim.submit(cmd::SetMaxSpeed{car, 60});
+    sim.submit(cmd::MoveTo{car, goal});
+    sim.tick();
+    sim.submit(cmd::SetHidden{parked, false});
+    for (int i = 0; i < static_cast<int>(8 / sim.dt()); ++i) sim.tick();
+    REQUIRE(sim.world().mover(car)->jam_time > 4);
+    REQUIRE(distance_xy(position_of(sim, car), goal) > 400);
+
+    sim.submit(cmd::SetHidden{parked, true});
+    sim.submit(cmd::SetMaxSpeed{car, 300});
+    for (int i = 0; i < 100 && distance_xy(position_of(sim, car), goal) >= 400; ++i) sim.tick();
+    REQUIRE(distance_xy(position_of(sim, car), goal) < 400);
+    REQUIRE(sim.world().mover(car)->jam_time > 4);
+    REQUIRE(sim.world().mover(car)->speed >= 100);
+    sim.tick();
+    CHECK_FALSE(sim.world().mover(car)->actions.empty());
+    REQUIRE(run_until_idle(sim, car, 10));
+    CHECK(distance_xy(position_of(sim, car), goal) < 100);
 }
 
 TEST_CASE("simulation: a vehicle stuck just short of its goal gives up there") {

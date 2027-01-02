@@ -140,6 +140,7 @@ TEST_CASE("net: client messages survive encoding") {
         RequestTargets{7, {sim::ObjectId{4}, sim::ObjectId{9}}, "Extinguish", {100, -200, 30}, 6400, kLeftShift},
         RequestPathDebug{sim::ObjectId{6}, 12, true},
         Disembark{sim::ObjectId{4}, sim::ObjectId{7}},
+        sim::MouseButtons{true, false, true},
     };
     for (const ClientMessage& message : messages) {
         const Bytes bytes = encode(message);
@@ -822,7 +823,8 @@ TEST_CASE("net: children a script switched reach the client, then only what chan
         s.snapshot.child_states.write() = std::move(children);
         return s;
     };
-    const SharedState first = state({{sim::ObjectId{4}, {28614}, {}, {}, 8, {{"boom", .45f}, {"slide", .2f}}}});
+    SharedState first = state({{sim::ObjectId{4}, {28614}, {-2}, {}, 8, {{"boom", .45f}, {"slide", .2f}}}});
+    first.snapshot.child_states.write().front().transforms.push_back({-2, {1, 2, 3}, {0, 0, 45}});
     SharedState client;
     sim::NavigatorState navigator;
     REQUIRE(read_state(payload(nullptr, first, nullptr, {}, {}), true, client, navigator));
@@ -1173,6 +1175,137 @@ TEST_CASE("net: a paused game shows its newest state as it is") {
     CHECK(view.latest->tick == 5);
     CHECK(view.alpha == doctest::Approx(1.0f));
     CHECK(client.paused());
+}
+
+// --- Holding the picture still (photo mode) --------------------------------------------------
+
+namespace {
+
+WorldObject named_house(std::uint32_t id, const char* name) {
+    WorldObject o;
+    o.id = sim::ObjectId{id};
+    o.kind = sim::ObjectKind::House;
+    o.name = name;
+    return o;
+}
+
+// A client at 20 ticks a second, fed states as the test goes on.
+struct HeldGame {
+    std::unique_ptr<FedConnection> owned = std::make_unique<FedConnection>();
+    FedConnection* feed = owned.get();
+    GameClient client{std::move(owned), "test"};
+    TestClock::time_point t0 = TestClock::now();
+    SharedState previous;
+    sim::Snapshot player;
+    sim::NavigatorState navigator;
+    std::shared_ptr<const ObjectList> objects = std::make_shared<const ObjectList>();
+    std::uint64_t next = 0;
+
+    HeldGame() {
+        feed->now = t0;
+        Welcome welcome;
+        welcome.tick_rate = 20;
+        feed->queue.push_back({encode(ServerMessage{welcome}), t0});
+    }
+
+    // Sends `count` more ticks, one every 50 ms, updating the client with each.
+    void run(int count) {
+        for (int i = 0; i < count; ++i, ++next) {
+            feed->now = t0 + std::chrono::milliseconds(50 * static_cast<std::int64_t>(next));
+            SharedState state = car_at(next);
+            state.objects = objects;
+            State message;
+            message.full = next == 0;
+            message.payload = next == 0 ? payload(nullptr, state, nullptr, player, navigator)
+                                        : payload(&previous, state, &player, player, navigator);
+            feed->queue.push_back({encode(ServerMessage{std::move(message)}), feed->now});
+            previous = std::move(state);
+            REQUIRE(client.update(feed->now));
+        }
+    }
+};
+
+// Where the view shows the car of car_at().
+double shown_x(const GameClient::View& view) {
+    const sim::ObjectState* a = view.previous->find(sim::ObjectId{5});
+    const sim::ObjectState* b = view.latest->find(sim::ObjectId{5});
+    REQUIRE(a);
+    REQUIRE(b);
+    return static_cast<double>(a->position.x) +
+           static_cast<double>(b->position.x - a->position.x) * static_cast<double>(view.alpha);
+}
+
+} // namespace
+
+TEST_CASE("net: a held picture stays while states arrive, and steps on a tick at a time") {
+    HeldGame game;
+    game.run(20);
+    game.client.hold(true);
+    REQUIRE(game.client.held());
+    const GameClient::View held = game.client.view();
+    const double x = shown_x(held);
+    game.run(30);
+    const GameClient::View view = game.client.view();
+    CHECK(view.previous == held.previous);
+    CHECK(view.latest == held.latest);
+    CHECK(view.newest == held.latest);
+    CHECK(view.alpha == held.alpha);
+    CHECK(shown_x(view) == x);
+
+    std::uint64_t tick = view.latest->tick;
+    while (game.client.step_held()) {
+        CHECK(game.client.view().latest->tick <= tick + 1);
+        CHECK(game.client.view().latest->tick >= tick);
+        tick = game.client.view().latest->tick;
+    }
+    CHECK(tick == 49);
+    CHECK(shown_x(game.client.view()) == doctest::Approx(490));
+}
+
+TEST_CASE("net: releasing a held picture reports what changed meanwhile") {
+    HeldGame game;
+    game.objects = std::make_shared<const ObjectList>(ObjectList{named_house(12, "a"), named_house(13, "b")});
+    game.run(10);
+    game.client.take_changed_objects();
+    game.client.hold(true);
+    const double x = shown_x(game.client.view());
+    game.objects = std::make_shared<const ObjectList>(ObjectList{named_house(12, "burnt"), named_house(14, "c")});
+    game.run(30);
+    CHECK(game.client.take_changed_objects().empty());
+    REQUIRE(game.client.object(sim::ObjectId{13}));
+    CHECK(game.client.object(sim::ObjectId{12})->name == "a");
+    CHECK_FALSE(game.client.object(sim::ObjectId{14}));
+
+    game.client.hold(false);
+    REQUIRE(game.client.update(game.feed->now));
+    std::vector<sim::ObjectId> changed = game.client.take_changed_objects();
+    std::sort(changed.begin(), changed.end());
+    const std::vector<sim::ObjectId> expected{sim::ObjectId{12}, sim::ObjectId{13}, sim::ObjectId{14}};
+    CHECK(changed == expected);
+    CHECK(game.client.object(sim::ObjectId{12})->name == "burnt");
+    CHECK_FALSE(game.client.object(sim::ObjectId{13}));
+    // The live picture at once, a little behind the newest tick, not the held one.
+    const GameClient::View view = game.client.view();
+    CHECK(view.newest->tick == 39);
+    CHECK(view.latest->tick >= 36);
+    CHECK(shown_x(view) >= x);
+}
+
+TEST_CASE("net: a held client keeps a bounded number of states") {
+    HeldGame game;
+    game.run(10);
+    game.client.hold(true);
+    const std::shared_ptr<const sim::Snapshot> shown = game.client.view().latest;
+    const std::uint64_t shown_tick = shown->tick;
+    game.run(400);
+    CHECK(shown->tick == shown_tick); // never reused
+    int steps = 0;
+    while (game.client.step_held()) {
+        ++steps;
+    }
+    CHECK(steps <= 200);
+    CHECK(steps >= 190);
+    CHECK(game.client.view().latest->tick == 409);
 }
 
 TEST_CASE("net: incremental object tables stay sorted and preserve earlier snapshots") {

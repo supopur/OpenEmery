@@ -9,6 +9,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <string>
 
@@ -142,6 +143,30 @@ TEST_CASE("command scripts: settings, names without case, commands of objects")
         CHECK(host.current_command().empty());
     }
 
+    SUBCASE("scripts can distinguish a missing named marker from an existing one")
+    {
+        const auto query = host.load_source("lookup.script", R"(
+            int Lookup(const char* name) {
+                VehicleList vehicles(name);
+                GameObjectList objects = Game::GetGameObjects(name);
+                if (vehicles.GetVehicle(-1) || objects.GetObject(1)) return -1;
+                int found = 0;
+                if (vehicles.GetVehicle(0)) found += 1;
+                if (objects.GetObject(0)) found += 2;
+                return found;
+            }
+        )");
+        REQUIRE(query);
+        const Value missing[] = {std::string("not placed")};
+        const Value present[] = {std::string("LF 1")};
+        const auto none = host.call_function(*query, "Lookup", missing);
+        const auto both = host.call_function(*query, "Lookup", present);
+        REQUIRE(none);
+        REQUIRE(both);
+        CHECK(std::get<std::int64_t>(*none) == 0);
+        CHECK(std::get<std::int64_t>(*both) == 3);
+    }
+
     SUBCASE("unloading a script forgets its commands")
     {
         host.unload(*id);
@@ -149,4 +174,77 @@ TEST_CASE("command scripts: settings, names without case, commands of objects")
         CHECK(host.commands().empty());
     }
     host.set_simulation(nullptr);
+}
+
+TEST_CASE("command scripts: PushActionGetEquipment queues self and vehicle pickups without carry flags")
+{
+    sim::Simulation sim(sim::SimSetup{});
+    vfs::Vfs files;
+    auto host = LegacyScriptHost::create(files);
+    REQUIRE(host);
+    (*host)->set_simulation(&sim);
+    auto person = api::Game::CreatePerson("person", "worker");
+    person.SetPosition(api::Vector(100, 150, 0));
+    auto vehicle = api::Game::CreateVehicle("van", "source");
+    vehicle.SetPosition(api::Vector(100, 0, 0));
+
+    person.PushActionGetEquipment(api::ACTION_NEWLIST, &person, api::EQUIP_SHEARS);
+    CHECK_FALSE(person.IsEquipped());
+    sim.tick();
+    CHECK(person.GetEquipment() == api::EQUIP_SHEARS);
+    person.PushActionGetEquipment(api::ACTION_APPEND, &vehicle, api::EQUIP_FIRE_EXTINGUISHER);
+    CHECK(person.GetEquipment() == api::EQUIP_SHEARS);
+    sim.tick();
+    CHECK(person.GetEquipment() == api::EQUIP_FIRE_EXTINGUISHER);
+    (*host)->set_simulation(nullptr);
+}
+
+TEST_CASE("script placement: first ground position, explicit height and later moves")
+{
+    model::Map map;
+    map.terrain.width = map.terrain.height = 4;
+    map.terrain.spacing = 500;
+    map.terrain.origin = {-1000, -1000};
+    map.terrain.heights.assign(16, -780);
+    map.cell_grid.assign(256 * 256, 254);
+    std::fill_n(map.cell_grid.begin(), 128 * 256, 253); // water below y = -250
+    sim::Simulation sim(map, {});
+    vfs::Vfs files;
+    auto host = LegacyScriptHost::create(files);
+    REQUIRE(host);
+    (*host)->set_simulation(&sim);
+
+    const auto& world = sim.world();
+    const auto id = world.next_id();
+    auto person = api::Game::CreatePerson("person", "worker");
+    REQUIRE(world.exists(id));
+    const auto slot = world.slot(id);
+    person.UpdatePlacement();
+    CHECK((world.flags(slot) & sim::kUnplaced) != 0);
+
+    const api::Vector above(100, 150, -280);
+    SUBCASE("a new person defaults to ground placement") {
+        person.SetPosition(above);
+        CHECK(world.position(slot).z == -780);
+    }
+    SUBCASE("keep the height over water") {
+        REQUIRE(sim.water_at({100, -500, -780}));
+        person.SetPosition(api::Vector(100, -500, -280));
+        CHECK(world.position(slot).z == -280);
+    }
+    SUBCASE("custom placement takes the floor only on the first high placement") {
+        person.SetPlacement(api::PLACEMENT_CUSTOM_PLACEMENT);
+        person.SetPosition(above);
+        CHECK(world.position(slot) == Vec3{100, 150, -780});
+        person.SetPosition(above);
+        CHECK(world.position(slot).z == -280);
+    }
+    SUBCASE("disabled placement keeps the script height") {
+        person.SetPlacementNone();
+        person.SetPosition(above);
+        person.UpdatePlacement();
+        CHECK(world.position(slot).z == -280);
+    }
+    CHECK((world.flags(slot) & sim::kUnplaced) == 0);
+    (*host)->set_simulation(nullptr);
 }

@@ -295,6 +295,12 @@ leftover bytes, out-of-range enums and, from clients, numbers that are not finit
 `kProtocolVersion` must change with any change of the encoded form. See
 [`protocol.hpp`](../src/net/include/oe/net/protocol.hpp) for the current version.
 
+Protocol 74 adds a client report of held mouse buttons for legacy scripts and the
+`SetFireMaterial` command for server scripts. Clients report changes, not every frame.
+The server stores the buttons separately for each player and clears them on disconnect.
+The Ctrl modifier for a priority order is read from the order's own key mask.
+The exception for scripted equipment pickups is local to the server, not a wire flag.
+
 Protocol 71 adds each player's `interface_parts` (what scripts show of the new interface) and
 `cmd::SetInterface`.
 
@@ -536,7 +542,10 @@ Each frame can carry the following updates.
   by id); `PersonState::bleeding` also travels with the persons. Blood pools, holes and sounds are each client's own,
 - the prototype children a script switched on or off (protocol 24, `GameObject::SetChildEnabled`; BFERF's
   doctor / police / obese signs on an ambulance): `Snapshot::child_states`, `{id, on, off}` by child ID, keyed by
-  object; children not listed are as the prototype or map makes them,
+  object. Children outside the list keep their prototype or map defaults. Protocol 73
+  adds `ChildStates::transforms`, sorted by child ID, with object-space offsets and XYZ
+  rotations in degrees. Mesh IDs start at −2 and skip reserved IDs. Clients derive
+  linked visibility and emission from the same light switches and clock as the lamps,
 - the free play weather and whether a challenge is lost ([sim.md](sim.md) "Freeplay", protocol version 10),
 - what scripts ask of the cameras and the music ([sim.md](sim.md) "Script camera and sound", protocol version 11); each client carries it out with its own camera and mixer; the camera is per player (a script's move reaches only its target, D-111) and travels in the per-player part,
 - events of the tick,
@@ -649,8 +658,11 @@ cover what the camera shows. Not done: smoothing a coarse object's steps on the 
   belong to the calling player. Changing the owner of a seat clears its interface.
 - **Control policy**, checked on the server against the issuer: `Shared` (server default),
   `Owner` (viewer multiplayer), or any rule through `SimSetup::control` / `ServerOptions::control` (roles).
-  Orders, the command bar and the pointer check the policy (`Simulation::may_command`); a raw
-  command of a player also needs the object to be commandable.
+  Orders, command buttons, pointer actions and target highlights all use `Simulation::may_command`.
+  It excludes injured and dead people from player orders, even in a mixed selection. They remain
+  selectable for inspection and can still be targets of other units. The viewer clears the picked
+  command and cached buttons as soon as the last selected responder goes down. A raw player
+  command also requires the object to be commandable.
 
 ### Placed controls
 

@@ -113,7 +113,7 @@ in the header, which saving, "Custom", clamping and the debug HUD's panel all re
   `--bloom`, `--light-shadows`, `--emergency-shadows`, `--beacons`) are applied on top of the tier,
   whatever their order on the command line. `main.cpp` copies the settings to the scene, the lights
   and the fire effects at the start of every frame, so a flag, the **View/Graphics** panel and a
-  loaded file all take one path. The keys `O` (shadows) and `H` (water) write back into the settings.
+  loaded file all take one path. What the debug HUD changes in the scene (shadows, water) is written back into the settings.
 - **Live changes in F12.** **View → Graphics** applies the preset and MSAA controls on
   the next frame. The panel shows the active sample count and any higher request the GPU
   could not support. Save writes the request for future sessions. A switch may briefly
@@ -121,7 +121,7 @@ in the header, which saving, "Custom", clamping and the debug HUD's panel all re
   builds replacement mesh and light polygon pipelines, depth buffers and multisampled
   colour targets before releasing the old ones. Failure keeps the previous set. Resolved
   images, shadow caches, uploaded assets and the simulation stay in place.
-  **F11** toggles enhanced and legacy lighting independently during play.
+  F12 → **Lights → Better look** toggles enhanced and legacy lighting independently during play.
   See the [BFERF measurements](performance.md#bferf-graphics-presets).
 - **`oe-editor`.** Reads the saved file at start (not with `--hidden` or `--config-dir`): its MSAA
   samples, mesh detail, sun shadows, water, bloom, fog light and wet roads. It has no panel for it; change them
@@ -204,6 +204,11 @@ pre-pass (`prepass_alpha.frag`, a texture read and nothing else); the lighting t
 pixel with an equal-depth test, as for solid surfaces. Before, every leaf card in front of another
 paid for the whole lighting shader.
 
+The loader and mod bake share [the rules for invisible attachments and lightbar
+covers](formats/v3o.md#surface-opacity). A mixed surface gets a separate glass draw for the translucent
+triangles so the housing can still write depth and cast shadows. Both draws share the
+texture and point to the same material slot in the editor.
+
 ### Animation only where it shows
 
 `render::ViewCut` says how large an object looks, 0 out of view (with a margin of 800 units for its
@@ -222,6 +227,15 @@ shadow). It changes the picture only, never the simulation (`sim_view.cpp`):
 Morph clips of objects are sampled finely enough not to jerk (`render::morph_pose_sample`): a one-shot
 clip in steps of at most 8 ms (30 to 4000 steps), a looping one in steps of about 16 ms (60 to 600).
 Positions and normals are both blended between the two nearest keys.
+
+An object's script animation also drives matching clips on its enabled children,
+including named ones. Named doors and other independent attachments keep their own
+timelines. AUBMP's roll-off trucks illustrate why this distinction matters. The
+sliding frame and the selected container both carry `wlf_ab` and `wlf_auf` clips.
+After ten seconds of unloading the script hides the container child and creates
+a separate vehicle 379.26 units behind the truck. On pickup it enables the child
+again in the lowered pose. The viewer uses the current snapshot's child switches
+so it skips the other container models and poses a newly enabled one immediately.
 
 ### Turntable ladder
 
@@ -349,8 +363,8 @@ roads, light in fog) are built; step 8 is not.
   mapper keeps dark values on such maps. The sun itself does not move (**assumption**).
 - **Clock:** the map's start time (free play: the mod's `starttime`), then the simulation's.
   Night is while the gradient's sunlit column is darker than half (the common base gradient:
-  07:07 and 18:06; **assumption**). The sim switches headlights on at night for traffic and
-  vehicles with somebody on board.
+  07:07 and 18:06; **assumption**). Vehicle headlights have separate hours, 20:00 through
+  08:00, for traffic and vehicles with somebody on board.
 - **Reflective materials:** `AlphaReflection` prototypes add `Textures/alpha_spec.dds`, seen as
   on a mirrored ball, times the texture's alpha. As in the original it ignores all lights.
 - **Choices the original's data does not settle** (check against the original):
@@ -369,8 +383,7 @@ roads, light in fog) are built; step 8 is not.
   distance with a small tolerance, so quads at ground height do not fight with the ground.
 - **Enhanced look** (default, D-084): [as designed below](#better-look-lights-legacy--enhanced),
   with what differs noted there.
-- **Viewer:** `oe-viewer --sim`: B blue lights, F7 headlights, F8 blinkers of the selected
-  vehicles. F11 switches between the enhanced and the original look (`--lights legacy`). `--lights blue,head,brake,special,left,right,hazard,green,yellow,red` shows groups
+- **Viewer:** `oe-viewer --sim`: F12 → **Lights → Better look** switches between the enhanced and the original look (`--lights legacy`). `--lights blue,head,brake,special,left,right,hazard,green,yellow,red` shows groups
   switched on in a model or prototype view (`--time <ms>` is the time since) or on every
   vehicle of a map with `--sim`. `--time-of-day HH:MM` sets a map's clock (or lights a model or
   lineup view by the base gradient), `off` gives the plain sun.
@@ -451,7 +464,7 @@ the one place that converts them.
   pattern starts from its beginning, as in the original), single lights switched off
   (`GameObject::SetLightEnabled`) and, for the extension, the active patterns.
 - Rules the game applies without a script: brake lights while slowing down, blinkers before a
-  turn, headlights on at night for vehicles with a driver (which vehicles: working
+  turn, headlights from 20:00 through 08:00 or in poor visibility for driven vehicles (which vehicles: working
   assumption).
 - **Night** is `time of day` inside the map's `DayCycle`. The map loader derives the cycle
   from the time gradient (where its sunlit column crosses half brightness: 07:07 and 18:00
@@ -499,7 +512,7 @@ on that projection. The triangles retain the original 3D positions and texture c
 | Lit polygons | MSAA scene pass, after opaque geometry | multiply, depth tested, depth bias, no depth or distance write |
 | Radiation quads | single-sample pass after the scene, before particles | multiply, flat at their height, tested against the scene distance target (D-072) |
 | Coronas | tone-mapping pass, after the frame and before the interface | additive in display space; one instanced draw; world-sized; visibility from a few taps of the distance target at the corona's centre, in the vertex shader, faded |
-| Reflective materials | the mesh shader | add `alpha_spec.dds`, sphere-mapped, times the texture's alpha; alpha is not opacity there |
+| Reflective materials | the mesh shader | `AlphaReflection` uses the alpha for a sphere-mapped highlight. A [separate mask](modding/materials.md#reflective-paint-on-models) instead returns local light toward its source and keeps alpha for opacity |
 
 - **Night needs the time-of-day light:** surfaces are lit from the map's time gradient
   (by the sun-facing of the normal and the time), as the original does.
@@ -564,6 +577,11 @@ This lifts dark room and stage textures without putting a translucent veil over
 the scene. Both passes use the same light record, switches and schedule. Darkening
 polygons still run last.
 
+Vehicle previews and lineups place the floor at the lowest visible tyre.
+This keeps helper models below ground, such as the two warning children 144 units
+below FUBMP's MTW, from raising the vehicle. Without wheels the preview uses the
+whole model's lower bound. On a map, the simulation sets vehicle height.
+
 #### Headlights and surface lighting
 
 Graphics setting `lights.headlights` (`--headlights original|new`, default new). **Original**: the
@@ -624,6 +642,10 @@ Two grids (`cluster_common.glsl`, D-158):
    object with lights occupied a multiple of eight slots.
 2. `cluster_expand.comp` evaluates schedules and flash patterns, transforms the lights
    into world space and computes tile, depth and ground bounds. Dark lights get empty bounds.
+   The first depth slice extends to the camera. The 200-unit start of logarithmic spacing
+   only sets the slice scale. Rejecting a sphere by depth requires its entire reach to lie
+   behind the eye. Otherwise a spotlight aimed toward the camera can lose its pool of
+   light on the ground during a close zoom while its corona stays visible.
 3. `ground_bin.comp` runs a group of 64 threads per 8 × 8 cells, `cluster_bin.comp` one per tile. They test
    up to 512 bounds at a time, recording hits in a shared bit mask. Then each cell or slice scans
    set bits in ascending order, checks the light against itself and writes the
@@ -757,7 +779,19 @@ unshadowed.
 
 #### Retroreflection
 
-Masked areas light up in the same cluster light loop, so no pass and no light is added:
+**Separate masks.** A model texture with a [`_refmask` image](modding/materials.md#reflective-paint-on-models)
+uses its linear red channel for retroreflection. This replaces the legacy effect per material.
+Ambient light, sun, sky, radiation quads and the fixed highlight picture contribute no
+extra return. Ordinary diffuse lighting and weather still apply.
+
+The shader compares the directions from the surface to the lamp and to the eye.
+The response peaks when they coincide. A narrow central peak and wider shoulder
+fall off as the camera moves away from the beam, fading out by about 41°.
+These widths are visual tuning for an elevated game camera. Light colour, range,
+beam shape, shadowing, surface angle, snow and damage affect the result. The baked
+lamp map uses its average light direction. A soft cap limits bleaching at close range.
+
+**Legacy alpha masks.** Masked areas light up in the same cluster light loop, so no pass and no light is added:
 `mask · mix(texture colour, white, 0.3) · light colour · level · attenuation · facing · beam ·
 gain`, where `facing` is how much the surface faces the lamp and `beam` the cone of a directed
 lamp (headlights). The texture's colour keeps blue and yellow stripes blue and yellow under
@@ -766,8 +800,8 @@ dependence on the camera), so stripes show from the game's high view whenever a 
 them. The gain is high enough that stripes are the brightest thing on a dark vehicle at night,
 about a quarter of that by day. Baked street lamps feed it through the light texture.
 
-**Where the mask comes from:** only the original's way, the alpha of the diffuse textures of a
-prototype flagged `AlphaReflection`. Each attached part (doors, superstructures) is its own
+Without a separate mask, the source is the diffuse alpha of a prototype flagged
+`AlphaReflection`. Each attached part (doors, superstructures) is its own
 prototype with its own flag. A livery without such an alpha channel does not reflect, and no
 mask is guessed (project decision). A texture that is opaque everywhere (JPEG, a PNG without alpha,
 DXT1, or an alpha of 255 throughout) counts as unmasked, so that one flagged prototype with a
@@ -1003,26 +1037,18 @@ approximation from the shared point; a per-lamp map is the later answer if that 
 
 #### Emissive surfaces from glTF models
 
-Lit polygons stay supported (drawn and creatable), but they are hard to make. A modder can
-instead use real model geometry as the glowing part of a light (project decision, 2026-12-16):
+The editor links named mesh children or attachments to lights and beacons through
+[`lights.surface`](modding/vehicle-lights.md#glowing-model-surfaces). The viewer resolves
+the record indices once per prototype. For linked parts it evaluates the same switches,
+pattern clock, priorities, flash and halogen fade as `light_common.glsl`. A light covering
+several lamps uses the brightest current level. The light gate and script visibility are
+independent. Mounted lightbars qualify light IDs and child names when they are assembled.
 
-- **Source:** either a separate small light-head glTF attached to the vehicle at a point
-  (reusable across vehicles), or meshes/materials inside the vehicle's own glTF. glTF only;
-  legacy `.v3o` models keep coronas and polygons.
-- **Marking:** picked in the editor (prototype editor, editor phase 8); stored in the sidecar
-  as a list of surfaces, each naming its mesh or material and the light it follows.
-- **Look:** the surface's own texture becomes the glow, tinted by the linked light's colour and
-  scaled by an intensity; a glTF emissive texture is used instead when the material has one.
-  The surface is **hidden while its light is off**.
-- **Behaviour:** a surface only follows a linked light's on/off (and halogen fade); it is not a
-  light of its own in patterns or groups.
-- **Only glow:** it adds glow and bloom, no light on the surroundings; the linked light does
-  that.
-- **With legacy lights:** a vehicle's lit polygon for that light is hidden, its corona still
-  flashes on top.
-
-This needs glTF models in the engine (editor phase 5); step 8 only reserves the sidecar fields
-and draws surfaces once glTF meshes exist.
+The mesh shader adds base colour times the chosen intensity times the lamp level, keeping
+texture alpha and any existing emissive map. The light itself illuminates the surroundings.
+The 64-byte instance keeps heat in 0–1 and adds twice the emission rounded to 1/1024 units
+in the same word. The shader separates them before weather and fire calculations.
+Material-wide links and separate light-head model files remain planned.
 
 #### Not in step 8
 
@@ -1247,7 +1273,7 @@ edge is a world-space noise, so it swims while the vehicle drives (it is melting
   surface under them. Use a constant scale on clip-space Z across each triangle.
   The old minimum pull could double Z behind the eye, making large clipped floor
   polygons appear over parked trucks as the camera turned.
-- [Translucent covers](formats/v3o.md) draw after decals at their own depth,
+- [Translucent covers](formats/v3o.md#surface-opacity) draw after decals at their own depth,
   even with decals disabled. They test depth without writing it or casting solid
   shadows. Overlapping covers use mesh submission order.
 - GPU particles: built for fire, smoke and water spray (see "Fire" below). Later:
@@ -1769,8 +1795,10 @@ Built (D-078): `oe-viewer --sim` draws the original's HUD from the game's (or mo
 
 - **Navigator** (bottom left): service tabs open the **vehicle list** above it (one row
   per vehicle of `Units/`, in folder order, with its picture, price and, in free play, how many
-  are owned; a click opens the unit's **purchase panel** beside it, see "Purchase" below), game
-  speed pause/1×/2×/4× (also P and keypad 1–3) set
+  are owned; a click opens the unit's **purchase panel** beside it, see "Purchase" below).
+  The list and purchase panel shrink together when needed to fit above the navigator,
+  keeping the scroll arrows on screen. Hidden panels cancel held presses and pending trades.
+  Game speed pause/1×/2×/4× (also P and keypad 1–3) set
   the sim's tick rate (for three seconds after a change the game-speed sign,
   `UI/Game/GameSpeedWindow/speed0–2.dds`, shows at layout (160, 150)), money, time of day and
   casualties, the fourth counter (a mission's countdown in red, else free play's score in
@@ -1782,8 +1810,8 @@ Built (D-078): `oe-viewer --sim` draws the original's HUD from the game's (or mo
   open, disable and make its buttons and vehicle rows blink.
 - **Purchase** (`src/ui/src/hud_purchase.cpp`; the original: docs/legacy/ui.md "Vehicle list
   and purchase panel"; the rules: docs/sim.md "Purchase"):
-  - the **purchase panel** (`VehicleInfo.xml`): the vehicle's big picture (the 3D picture is not
-    built), its name, **deployment costs** (its price and its seated crew's), **Deployed n/m**
+  - the **purchase panel** (`VehicleInfo.xml`): a rotating 3D view of the selected vehicle,
+    its name, **deployment costs** (its price and its seated crew's), **Deployed n/m**
     (on the map / owned; without a fleet, how many are in play), **buy (+)** and **sell (−)**
     (free play only; their tooltips name the price: "Buy Cost Price: 30.000,-"), the **seats**
     (who sits in them; empty seats as a dark person icon, **likely**), the **equipment** on board
@@ -1792,6 +1820,11 @@ Built (D-078): `oe-viewer --sim` draws the original's HUD from the game's (or mo
     panel; the status line `textHelp` says so), how many to send (no more than are at the base),
     **Free Spaces** n/35, budget and remaining budget (blinking when short), **send** (they come
     in at the map's entry point, with the crew chosen) and **send to target**.
+    The Classic viewer draws only the selected vehicle, including wheels and attached
+    parts, at up to 30 frames per second. While the model loads on a worker or when
+    the model or off-screen view is unavailable, the panel uses the unit's own portrait
+    or button image. A late result cannot replace a newer selection. The info panel
+    keeps its own picture.
     While targeting, the viewer hides the vehicle browser and replaces the command cursor
     with the mounted `sendto.dds`. Right-click the ground as in the
     [original tutorial](legacy/ui.md#buying-and-dispatching). Escape cancels. The minimap
@@ -1868,14 +1901,16 @@ Built (D-078): `oe-viewer --sim` draws the original's HUD from the game's (or mo
   extension. The video ([formats/mpeg.md](formats/mpeg.md)) is decoded on a worker thread a few
   pictures ahead, its pictures go to a streamed texture drawn in the dialog's `supervisor` picture
   (stretched over it: BFERF's is 148 × 85), its sound plays on the voice bus. A clip with no file shows
-  its text alone.
+  its text alone. The whole window stays hidden until the first video frame or still picture
+  is ready. When playback ends, the frame and button disappear and stop taking mouse input.
+  Collapsing the window during playback limits both drawing and input to the button at the
+  right edge, even when a mod places it inside the pager artwork.
   - **A still picture** (OpenEmery): a `.png`, `.jpg`, `.dds`, `.tga` or `.bmp` file in place of the
     video, by path or under a key in the same folders, stays for its seconds (default 6).
   - **Behaviour, ours where the original's is not known:** a new clip waits for the one that plays
     (**unknown**; `SupervisorSettings::queue`), at most 4 wait and the oldest waiting is dropped; a
-    collapsed window opens when a clip starts (**unknown**); between clips the screen shows the
-    background's empty screen (**likely**); collapsed, only the button stays at the right edge
-    (**likely**). The clips play on while the game is paused (**unknown**).
+    collapsed window opens when a clip starts (**unknown**). The clips play on while the game
+    is paused (**unknown**).
   - Cost: the clip's file is read and opened on the worker; per frame one 77 KB copy into the texture
     when a new picture is due (25 a second), no allocation.
 
@@ -2031,9 +2066,7 @@ budgets, scene depth and lighting.
 - `oe-viewer --fire off|low|high`; `--fire-demo <n>` lights n fires on a map; `--fire-test <type|all>`
   lights one fire of the given type (or all 7 in a row) on open ground at the camera
   target with fixed time for repeatable shots (`--fire-test-agent`, `--fire-test-event`
-  exercise agents and events); keys X (set the object at the cursor burning, again: put it out),
-  M (next fire type), C (explosion), U (hose on the fire at the cursor; again: spray, foam,
-  powder, CO2, off). `OE_FIRE_DEMO_AGENTS=1` starts the demo with every agent in use and the
+  exercise agents and events); the debug HUD's Fire panel lights, hoses and clears them. `OE_FIRE_DEMO_AGENTS=1` starts the demo with every agent in use and the
   demo's stand-in reactions (water on fuel fires flares up, on electrical fires arcs).
 - **Sound** (`audio::FireSounds`): crackle and roar loops per cluster of fires, mixed
   by size and fire type; the loudest 10 clusters heard; heard to about 70 m
@@ -2091,10 +2124,10 @@ draws what such a fire looks like from outside (the reference photos, [fire-visu
 
 Not drawn yet: arcs (water on live equipment: the sim raises no event), air drops (one tick, no jet), a model swap
 for fully burnt objects (only char), the aim of a ladder cannon (it sprays along the base heading),
-`IsWaterCannonActive` (an unimplemented script stub), smoke from persons and ignition progress (only the F6
+`IsWaterCannonActive` (an unimplemented script stub), smoke from persons and ignition progress (only the debug
 overlay), flashover and flare-up events at an emitter's raw sim position (they are not snapped to the object),
-events older than the last 64 or missed by a frame slower than that. `oe-viewer --sim` keys: numpad 5 sets the object
-under the cursor burning, `C` explodes at the cursor, F6 toggles the debug overlay (off by default), `--fire-demo
+events older than the last 64 or missed by a frame slower than that. In `oe-viewer --sim` the debug HUD's Fire panel
+ignites and explodes at the cursor and toggles the debug overlay (off by default), `--fire-demo
 <n>` sets the n houses nearest the camera on fire through the sim, `--sim-speed <x>` runs the sim faster; `--input`
 scripts have `key <letter>` and `command <name>`.
 
@@ -2143,9 +2176,19 @@ holder's hand.
 - **Missing:** floors inside houses (the simulation has none yet: a holder indoors is hidden
   and the hose ends at the door).
 
-**Ends.** A coupling sits at both ends. A hose in hand rises to it over the last steps; one
-whose holder a script hid (KH's stand-in at a splitter) or who is indoors lies flat on the
-ground to the holder's place (`Snapshot::HoseLine::in_hand`).
+**Ends.** A coupling sits at both ends. A hose in hand rises to it over the last steps.
+A hidden holder leaves the hose on the ground (`Snapshot::HoseLine::in_hand`). Indoors
+or in a vehicle the hose ends at the door.
+
+**Splitters.** AUBMP and FUBMP equipment scripts hide the original firefighter holding
+the feed hose, store the splitter's ID in the holder's user data and place the splitter
+35 units ahead. Its body is a decorative door offset about 23–27 units sideways.
+The numbered connectors are outlets. For an ordinary hose linked to this kind of
+nearby wheelless fixture, `Simulation::hose_end` estimates the inlet by projecting
+the holder onto the door's forward axis and moving the coupling 3 units towards the
+body for overlap. Both the laid path and the snapshot use this point. The holder
+stays where the script put it. A missing, distant or wheeled target leaves the end
+at the holder.
 
 
 ## Dents

@@ -51,6 +51,8 @@ void fill(const ModFolders& f) {
     // A base file names a texture the mod replaces.
     ModFolders::put(f.base, "Specs/things.xml", "<a tex=\"mod:Textures/Shadowed/base.dds\"/>");
     ModFolders::put(f.mod, "Textures/Shadowed/base.dds", "x");
+    ModFolders::put(f.mod, "Textures/Shadowed/base_refmask.png", "x");
+    ModFolders::put(f.mod, "Textures/Shadowed/unused_refmask.png", "x");
     ModFolders::put(f.mod, "Scripts/Game/Command/a.script",
                     "object A : CommandScript {\n"
                     "    // \"Sounds/commented.wav\"\n"
@@ -83,11 +85,12 @@ TEST_CASE("mod usage scan keeps what is referred to and drops the rest") {
     for (const char* kept : {"Textures/Shadowed/base.dds", "Sounds/direct.wav", "Sounds/Folder/one.wav",
                              "Sounds/Folder/two.wav", "Sounds/fire_1.wav", "Sounds/fire_2.wav", "Sounds/part_b.wav",
                              "Sounds/from_xml.wav", "Sounds/from_toml.wav", "Sounds/kept_by_list.wav",
-                             "Prototypes/p.oeproto.toml", "Sounds/transitive.wav"}) {
+                             "Prototypes/p.oeproto.toml", "Sounds/transitive.wav", "Textures/Shadowed/base_refmask.png"}) {
         CAPTURE(kept);
         CHECK_FALSE(dropped(report, kept));
     }
-    for (const char* gone : {"Sounds/commented.wav", "Sounds/in_comment.wav", "Sounds/unused.wav", "Sounds/old.bak"}) {
+    for (const char* gone : {"Sounds/commented.wav", "Sounds/in_comment.wav", "Sounds/unused.wav",
+                             "Sounds/old.bak", "Textures/Shadowed/unused_refmask.png"}) {
         CAPTURE(gone);
         CHECK(dropped(report, gone));
     }
@@ -128,6 +131,8 @@ TEST_CASE("mod bake draws the pictures the menus need, and only those") {
     ModFolders::put(f.base, "Maps/freeplay01.e4m", "base map");
     ModFolders::put(f.mod, "Maps/freeplay02.e4m", "mod map");
     ModFolders::put(f.mod, "Maps/freeplay03.e4m", "mod map");
+    ModFolders::put(f.mod, "Maps/DFreeplay.e4m", "Deluxe map");
+    ModFolders::put(f.mod, "Maps/dfreeplay_backup.e4m", "not a menu map");
     ModFolders::put(f.mod, "OpenEmery/Screens/maps.freeplay03.top.jpg", "the mod's own");
     ModFolders::put(f.mod, "mod.toml",
                     "schema = 1\nkind = \"mod\"\n[menu]\nmap = \"Maps/freeplay02.e4m\"\n"
@@ -143,15 +148,17 @@ TEST_CASE("mod bake draws the pictures the menus need, and only those") {
     };
     const auto report = bake::bake_mod(options);
     REQUIRE(report.errors.empty());
-    REQUIRE(drawn.size() == 2);
+    REQUIRE(drawn.size() == 3);
     CHECK(drawn[0] == model::MapPicture{"Maps/freeplay02.e4m", model::MapView::Night});
     CHECK(drawn[1].view == model::MapView::Top);
+    CHECK(drawn[2].view == model::MapView::Top);
     CHECK(std::any_of(report.warnings.begin(), report.warnings.end(),
                       [](const auto& w) { return w.find("UI/gone.png") != std::string::npos; }));
     auto pack = vfs::PackMount::open(options.out);
     REQUIRE(pack.ok());
     CHECK((*pack)->find("openemery/screens/maps.freeplay02.night.jpg"));
     CHECK((*pack)->find("openemery/screens/maps.freeplay02.top.jpg"));
+    CHECK((*pack)->find("openemery/screens/maps.dfreeplay.top.jpg"));
     CHECK_FALSE((*pack)->find("openemery/screens/maps.freeplay01.top.jpg"));
 
     // A picture that cannot be drawn costs the mod nothing; stopping stops the bake.
@@ -246,6 +253,7 @@ TEST_CASE("mod bake stores the levels of detail beside a model") {
     struct NoTextures final : render::MaterialTextures {
         bool usable(std::size_t) const override { return false; }
         bool cut_out(std::size_t) const override { return false; }
+        bool invisible(std::size_t) const override { return false; }
         bool shine_mask(std::size_t) const override { return false; }
         const model::Texture* pixels(std::size_t) const override { return nullptr; }
     };

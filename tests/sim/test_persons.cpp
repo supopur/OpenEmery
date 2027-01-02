@@ -1,12 +1,15 @@
 // Casualties in the simulation: health, injury, life drain and gain, death, treatment,
 // lifting, carrying, putting down and loading into a vehicle (docs/sim.md, "Casualties").
+#include "oe/model/vehicle_type.hpp"
 #include "oe/sim/simulation.hpp"
 #include "sim_test_maps.hpp"
+#include "oe/sim/treatment.hpp"
 #include "oe/sim/vec.hpp"
 
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 using namespace oe;
@@ -270,6 +273,72 @@ TEST_CASE("persons: a doctor treats an injured person until life is full") {
     CHECK(person(sim, pat).life == full);
 }
 
+TEST_CASE("persons: the doctor sets down and retrieves the emergency case during treatment") {
+    Simulation sim(person_setup());
+    const ObjectId doc = spawn(sim, ObjectKind::Person, "doctor.e4p", {}, PlayerId{1});
+    const ObjectId pat = spawn(sim, ObjectKind::Person, "civil.e4p", {50, 0, 0});
+    sim.execute(cmd::InjurePerson{pat});
+    sim.execute(cmd::SetPersonValue{pat, PersonValue::Life, 930});
+    sim.execute(cmd::SetEquipment{doc, model::kEquipEmergencyCase});
+    sim.execute(cmd::Heal{doc, pat});
+    using P = TreatmentPhase;
+    Snapshot snap;
+    SUBCASE("a scripted prop takes precedence") {
+        sim.execute(cmd::PlaceInRightHand{doc, "custom bag"});
+        run(sim, 2);
+        sim.write_snapshot(snap);
+        REQUIRE(snap.find(doc));
+        CHECK(snap.find(doc)->hand_model != 0);
+        CHECK_FALSE(case_on_ground(static_cast<P>(snap.find(doc)->pose.phase)));
+        CHECK((snap.find(doc)->pose.bits & kPoseActionClip) == 0);
+        CHECK(sim.being_treated(pat));
+    }
+    SUBCASE("a script puts its own case down for this treatment only") {
+        sim.execute(cmd::PlaceInRightHand{doc, "custom bag"});
+        run(sim, 2);
+        sim.execute(cmd::PlaceInRightHand{doc, {}});
+        run(sim, 40);
+        sim.write_snapshot(snap);
+        const auto* state = snap.find(doc);
+        REQUIRE(state);
+        CHECK(state->hand_model == 0);
+        CHECK(state->equipment == model::kEquipEmergencyCase);
+        CHECK(static_cast<P>(state->pose.phase) == P::ScriptedCase);
+        CHECK((state->pose.bits & kPoseActionClip) == 0);
+        CHECK(sim.being_treated(pat));
+        sim.execute(cmd::ClearActions{doc});
+        sim.write_snapshot(snap);
+        REQUIRE(snap.find(doc));
+        CHECK(static_cast<P>(snap.find(doc)->pose.phase) != P::ScriptedCase);
+    }
+    SUBCASE("the native case follows treatment phases") {
+        constexpr std::array names{"putobj", "putobj_b", "kneeldown", "treatinjured1", "standup", "putobj",
+                                   "putobj_b", "idleequipped"};
+        std::size_t next = 0;
+        for (int tick = 0; tick < 500 && next < names.size(); ++tick) {
+            sim.tick();
+            sim.write_snapshot(snap);
+            const auto* state = snap.find(doc);
+            REQUIRE(state);
+            if (state->pose.phase == next) continue;
+            REQUIRE(state->pose.phase == next + 1);
+            CHECK((state->pose.bits & kPoseActionClip) != 0);
+            CHECK(sim.animation_name(state->animation) == names[next]);
+            CHECK(case_on_ground(static_cast<P>(state->pose.phase)) == (next >= 1 && next <= 5));
+            CHECK(state->equipment == model::kEquipEmergencyCase);
+            ++next;
+        }
+        CHECK(next == names.size());
+        CHECK(person(sim, pat).stable);
+        CHECK(sim.being_treated(pat));
+        sim.execute(cmd::ClearActions{doc});
+        sim.write_snapshot(snap);
+        REQUIRE(snap.find(doc));
+        CHECK((snap.find(doc)->pose.bits & kPoseActionClip) == 0);
+        CHECK(snap.find(doc)->equipment == model::kEquipEmergencyCase);
+    }
+}
+
 TEST_CASE("persons: a medic at a fully treated patient lets go when it is lifted") {
     Simulation sim(person_setup());
     const ObjectId doc = spawn(sim, ObjectKind::Person, "doctor.e4p", {}, PlayerId{1});
@@ -504,6 +573,82 @@ TEST_CASE("persons: an arrested person follows the officer, rides in the car and
     CHECK(sim.world().mover(crook)->vehicle == rtw);
     CHECK(person(sim, crook).arrested);
     CHECK(v->transports == std::vector{crook});
+}
+
+TEST_CASE("persons: boarding an escort and prisoner requires both places on arrival") {
+    auto setup = person_setup();
+    auto& officer = setup.units["officer"].person.emplace();
+    officer.role = static_cast<int>(PersonRole::Squad);
+    officer.squad_type = 2;
+    auto& van = setup.units["van"];
+    van.type = model::vehicle_type::kPoliceMtw;
+    van.passengers = 2;
+    van.transports = 1;
+    Simulation sim(setup);
+    const auto cop = spawn(sim, ObjectKind::Person, "officer", {}, kHostPlayer);
+    const auto suspect = spawn(sim, ObjectKind::Person, "civil.e4p", {300, 0, 0});
+    const auto car = spawn(sim, ObjectKind::Vehicle, "van", {0, 1500, 0}, kHostPlayer);
+    const auto other = spawn(sim, ObjectKind::Person, "civil.e4p", {500, -600, 0});
+    sim.execute(cmd::Arrest{cop, suspect, false, ActionInsert::NewList});
+    run(sim, 8);
+    REQUIRE(person(sim, cop).leading == suspect);
+    sim.execute(cmd::EnterVehicle{cop, car, ActionInsert::NewList});
+    sim.tick();
+    REQUIRE_FALSE(sim.world().mover(cop)->actions.empty());
+    REQUIRE_FALSE(sim.world().mover(cop)->vehicle);
+
+    SUBCASE("another prisoner takes the last transport place during the walk") {
+        sim.execute(cmd::AddTransport{car, other});
+        run(sim, 30);
+        CHECK(sim.world().mover(cop)->actions.empty());
+        CHECK(sim.world().mover(car)->transports == std::vector{other});
+        CHECK(sim.world().mover(car)->passengers.empty());
+        CHECK_FALSE(sim.world().mover(cop)->vehicle);
+        CHECK_FALSE(sim.world().mover(suspect)->vehicle);
+        CHECK(person(sim, cop).leading == suspect);
+        CHECK(person(sim, suspect).led_by == cop);
+        CHECK(sim.world().mover(cop)->linked == suspect);
+    }
+    SUBCASE("the prisoner and officer board together") {
+        SUBCASE("both places stay free") {}
+        SUBCASE("a script seats the same prisoner during the walk") {
+            SUBCASE("the prisoner takes the last place") {}
+            SUBCASE("a second transport place is still free") {
+                sim.execute(cmd::SetMaxTransports{car, 2, true});
+            }
+            sim.execute(cmd::AddTransport{car, suspect});
+            REQUIRE(sim.world().mover(suspect)->vehicle == car);
+        }
+        run(sim, 30);
+        CHECK(sim.world().mover(car)->transports == std::vector{suspect});
+        CHECK(sim.world().mover(car)->passengers == std::vector{cop});
+        CHECK(sim.world().mover(cop)->vehicle == car);
+        CHECK(sim.world().mover(suspect)->vehicle == car);
+        CHECK_FALSE(sim.world().mover(cop)->linked);
+        CHECK_FALSE(person(sim, cop).leading);
+        CHECK_FALSE(person(sim, suspect).led_by);
+    }
+    CHECK(person(sim, suspect).arrested);
+}
+
+TEST_CASE("persons: a rescue dog does not reserve a transport place when its handler boards") {
+    auto setup = person_setup();
+    auto& dog = setup.units["dog"].person.emplace();
+    dog.role = static_cast<int>(PersonRole::Squad);
+    dog.rescue_dog = true;
+    Simulation sim(setup);
+    const auto handler = spawn(sim, ObjectKind::Person, "", {}, kHostPlayer);
+    const auto partner = spawn(sim, ObjectKind::Person, "dog", {50, 0, 0}, kHostPlayer);
+    const auto car = spawn(sim, ObjectKind::Vehicle, "", {0, 150, 0}, kHostPlayer);
+    REQUIRE(sim.world().mover(car)->max_transports == 0);
+    sim.execute(cmd::CallDog{handler, partner});
+    sim.tick();
+    REQUIRE(person(sim, handler).leading == partner);
+    sim.execute(cmd::EnterVehicle{handler, car});
+    run(sim, 3);
+    CHECK(sim.world().mover(handler)->vehicle == car);
+    CHECK_FALSE(sim.world().mover(partner)->vehicle);
+    CHECK(sim.world().mover(car)->transports.empty());
 }
 
 TEST_CASE("persons: a hurt officer lets the arrested person go, a link does not arrest") {
@@ -959,7 +1104,7 @@ TEST_CASE("persons: DekonP waits through a pause and finishes only after stoppin
     CHECK_FALSE(sim.world().mover(id)->vehicle);
 }
 
-TEST_CASE("persons: placed gangster role and behaviour override the civilian prototype") {
+TEST_CASE("persons: map roles distinguish bystanders from gangsters sharing a prototype") {
     PersonSystem persons;
     const model::PersonPrototype civilian;
     model::PersonTraits traits;
@@ -970,6 +1115,21 @@ TEST_CASE("persons: placed gangster role and behaviour override the civilian pro
     REQUIRE(dealer);
     CHECK(dealer->role == PersonRole::Gangster);
     CHECK(dealer->behaviour == 4);
+
+    model::PersonPrototype prototype;
+    prototype.role = 3;
+    model::PersonTraits bystander;
+    bystander.role = 1;
+    persons.add(ObjectId{2}, &prototype, &bystander, false);
+    CHECK(persons.find(ObjectId{2})->role == PersonRole::Civilian);
+    persons.add(ObjectId{3}, &prototype, nullptr, false);
+    CHECK(persons.find(ObjectId{3})->role == PersonRole::Gangster);
+    prototype.role = 2;
+    persons.add(ObjectId{4}, &prototype, &bystander, false);
+    CHECK(persons.find(ObjectId{4})->role == PersonRole::Squad);
+    prototype.role = 5;
+    persons.add(ObjectId{5}, &prototype, &bystander, false);
+    CHECK(persons.find(ObjectId{5})->role == PersonRole::Animal);
 }
 
 TEST_CASE("persons: animal damage drains maximum life and spends one update in coma") {

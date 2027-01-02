@@ -208,6 +208,47 @@ TEST_CASE("local driving: the speed for a bend is set by grip, braking before it
     CHECK(in_bend > 150);   // but does not crawl round it
 }
 
+TEST_CASE("local driving: a clear response turn keeps full speed until the final approach") {
+    for (const auto response : {Response::Lights, Response::LightsAndSiren}) {
+        for (const float side : {-1.f, 1.f}) {
+            CAPTURE(static_cast<int>(response));
+            CAPTURE(side);
+            auto map = test::flat_map();
+            test::add_street(map, {{-1900, 0, 0}, {}, {0, 1900 * side, 0}}, 150, "bend");
+            map.objects.push_back(placed(model::MapObjectKind::Vehicle, 7, {-1800, -150, 0}));
+            SimSetup setup;
+            setup.response.siren_off_distance = 650;
+            Simulation sim(map, setup);
+            const ObjectId car{7};
+            const Vec3 goal{150 * side, 1600 * side, 0};
+            constexpr float speed = 500;
+            sim.submit(cmd::SetOwner{car, PlayerId{1}});
+            sim.submit(cmd::SetMaxSpeed{car, speed});
+            sim.submit(cmd::SetResponse{car, response});
+            sim.submit(cmd::MoveTo{car, goal});
+            bool turning = false, approached = false;
+            for (int i = 0; i < 400; ++i) {
+                sim.tick();
+                const auto& m = *sim.world().mover(car);
+                const Vec3 p = position_of(sim, car);
+                if (p.x > -800 && side * p.y < 800) {
+                    if (side * m.heading > 0.4f && side * m.heading < 1.2f) turning = true;
+                    CHECK(m.speed == doctest::Approx(speed));
+                }
+                const float remaining = distance_xy(p, goal);
+                if (remaining < 400 && remaining > 200 && m.speed > 0 &&
+                    m.speed <= speed * setup.response.approach_speed) approached = true;
+                if (m.actions.empty()) break;
+            }
+            CHECK(turning);
+            CHECK(approached);
+            CHECK(sim.world().mover(car)->actions.empty());
+            CHECK(distance_xy(position_of(sim, car), goal) < 100);
+            CHECK(sim.driving_stats().phasings == 0);
+        }
+    }
+}
+
 TEST_CASE("local driving: a car on the run moves over round a parked car without swinging its nose to the kerb") {
     // A play-test (2026-12-21): the getaway turned its nose into the planters at
     // the kerb. Moving over at a fixed sideways speed swung a car's body across the lane, and
@@ -783,4 +824,31 @@ TEST_CASE("local driving: a siren takes a junction without waiting for crossing 
     CHECK(slowest > 80);
     CHECK(off_lane < 70); // it keeps its lane, not the middle of the road
     CHECK(sim.driving_stats().vehicle_blocks == 0);
+}
+
+TEST_CASE("local driving: choose a clear line before reaching a parked car beside a fence") {
+    auto map = test::flat_map();
+    test::add_street(map, {{-2000, 0, 0}, {2000, 0, 0}}, 100);
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, 7, {-1700, -100, 0}));
+    map.objects.push_back(placed(model::MapObjectKind::House, 9, {0, 115, 0}, {1700, 10, 0}));
+    SUBCASE("the lane limit fits between the parked car and fence") {
+        map.objects.push_back(placed(model::MapObjectKind::Vehicle, 8, {0, -110, 0}));
+    }
+    SUBCASE("the parked car lies beyond the initial traffic horizon") {
+        map.objects.push_back(placed(model::MapObjectKind::Vehicle, 8, {1100, -100, 0}));
+    }
+    SUBCASE("a tree instead of a parked car") {
+        map.objects.push_back(placed(model::MapObjectKind::House, 8, {0, -100, 0}, {18, 18, 0}));
+    }
+    Simulation sim(map, {});
+    const ObjectId car{7};
+    sim.execute(cmd::SetOwner{car, PlayerId{1}});
+    sim.execute(cmd::MoveTo{car, {1700, -100, 0}});
+    REQUIRE(run_until_idle(sim, car, 20));
+    CHECK(distance_xy(position_of(sim, car), {1700, -100, 0}) < 200);
+    const auto& stats = sim.driving_stats();
+    CHECK(stats.static_blocks == 0);
+    CHECK(stats.vehicle_blocks == 0);
+    CHECK(stats.ghosts == 0);
+    CHECK(stats.phasings == 0);
 }

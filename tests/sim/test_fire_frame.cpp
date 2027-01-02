@@ -122,6 +122,49 @@ TEST_CASE("fire frame: a hand line puts out a fire and shows a jet while it does
     CHECK(snapshot(sim).agent_jets.empty());
 }
 
+TEST_CASE("fire frame: ExtinguishAll clears active and fading fire smoke but not placed smoke") {
+    for (bool original : {false, true}) {
+        CAPTURE(original);
+        auto config = setup();
+        config.fire.original = original;
+        config.fire.params.smoke_decay_time = 2;
+        config.fire.params.smoke_emitter_full_soot = 0.1f;
+        Simulation sim(config);
+        const auto crate = spawn(sim, ObjectKind::Object, "crate.e4p", {});
+        cmd::PlaceEffect mist;
+        mist.kind = static_cast<std::uint8_t>(model::PlacedKind::Smoke);
+        sim.execute(mist);
+        sim.execute(cmd::SetFireValue{crate, {}, FireValue::HeatRelease, 2});
+        sim.tick();
+        sim.execute(cmd::StopBurning{crate, {}});
+        const auto stopped = snapshot(sim);
+        REQUIRE(stopped.fire_emitters.size() == 1);
+        CHECK(stopped.fire_emitters.front().intensity == 0);
+
+        model::FireFrame frame;
+        sim.tick();
+        const auto fading = snapshot(sim);
+        REQUIRE(fading.fire_emitters.size() == 1);
+        CHECK(fading.fire_emitters.front().smoke < stopped.fire_emitters.front().smoke);
+        write_fire_frame(fading, kNoPlaces, UINT64_MAX, frame);
+        REQUIRE(frame.emitters.size() == 1);
+        CHECK(frame.emitters.front().smoke > 0);
+
+        const auto other = spawn(sim, ObjectKind::Object, "crate.e4p", {3000, 0, 0});
+        sim.execute(cmd::SetFireValue{other, {}, FireValue::HeatRelease, 2});
+        sim.tick();
+        REQUIRE(snapshot(sim).fire_emitters.size() == 2);
+        sim.execute(cmd::ExtinguishAll{});
+        const auto cleared = snapshot(sim);
+        CHECK(cleared.fire_emitters.empty());
+        CHECK(cleared.effects.size() == 1);
+        write_fire_frame(cleared, kNoPlaces, UINT64_MAX, frame);
+        CHECK(frame.emitters.empty());
+        sim.tick();
+        CHECK(snapshot(sim).fire_emitters.empty());
+    }
+}
+
 TEST_CASE("fire frame: cooling a place that does not burn is a jet that hits no fire") {
     Simulation sim(setup());
     const ObjectId crate = spawn(sim, ObjectKind::Object, "crate.e4p", {600, 0, 0});

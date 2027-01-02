@@ -157,8 +157,17 @@ Subtype suffixes immediately follow `sub_ver`:
     the 20 campaign maps all 11 placements in mode 4 (five in mission 12,
     two in 13 and four in 14) are injured with drowning reason 4 (**confirmed**).
     All six in missions 13 and 14 have assigned drowning paths. Reason 4 alone
-    also occurs on people in mode 1 in missions 8 and 20. OpenEmery keeps the
-    prototype role for modes other than 3 and 4.
+    also occurs on people in mode 1 in missions 8 and 20.
+  - **Likely** mode 1 on a gangster prototype means a civilian bystander.
+    Mission 16 and mod concert crowds place spectators this way. OpenEmery
+    honours a five-byte mode-1 block for these people, leaving other prototype
+    roles alone: mode 1 also occurs on squad members and on an animal in
+    mission 9. Script spawns without placement data retain the prototype role.
+  - **Likely** mode 5 gives an animal's behaviour in the little-endian word at
+    offset 1 of the five-byte `person_b`. The base maps place `bird01` with 9,
+    `bird02` with 7 and `bird03` with either 8 or 7. A placement can thus differ
+    from its prototype. OpenEmery accepts 0–13 and keeps the prototype default
+    for an invalid value or block.
   - **Likely** the placed person role. Across 25 base, three old KH and four BFERF
     maps, all 58 people with mode 2 have `u_placed = 10`. The little-endian word at
     offset 1 in the five-byte `person_b` block matches squad behaviour values
@@ -247,6 +256,14 @@ ambulance signs, seen off on 2026-12-17, are presumably switched off by its scri
 them later with `SetChildEnabled`, which the viewer follows (`Snapshot::child_states`). Child names
 are matched without case (BFERF's `hide_childs` switches `baby` off for the child `Baby`; whether
 the original ignores case is **unknown**).
+
+The vehicle exception applies only to the root list. For instance, nine AUBMP
+vehicle prototypes including `1_HLF_1` attach the Weber rescue set as `TH`.
+The set itself marks both hose connectors (`h0`, `h1`) and tools (`SC`, `SP`)
+`Instantiate 0`. OpenEmery keeps these nested switches independent of `TH`.
+A script can show a named part such as `TH/h0` while its parent is visible.
+An unnamed, disabled entry below the root has no map or script switch. Its
+meshes, lamps and particles stay hidden in every burn state.
 
 ### Sequential Sections After Placed Objects (`32/32` files)
 

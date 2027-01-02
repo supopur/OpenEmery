@@ -8,6 +8,7 @@
 
 #include <cstdint>
 #include <limits>
+#include <variant>
 #include <vector>
 
 using namespace oe;
@@ -1022,6 +1023,133 @@ TEST_CASE("water air: a launch rechecks the stage and trailer before releasing t
     CHECK(sim.world().mover(boat)->loaded_on == trailer);
     CHECK((sim.world().flags(sim.world().slot(boat)) & kCommandable) == 0);
     CHECK((sim.world().flags(sim.world().slot(boat)) & kNotSelectable) != 0);
+}
+
+TEST_CASE("water navigation: a shore order keeps the ends of the hull afloat") {
+    auto map = water_map();
+    test::set_area(map, 0, 0, 127, 255, 253);
+    test::set_area(map, 128, 0, 255, 255, 254);
+    Simulation sim(map, setup());
+    const auto boat = spawn(sim, ObjectKind::Vehicle, "boat.e4p", {-1100, 0, 0});
+    CHECK_FALSE(sim.place_free(boat, {-120, 0, 0}, 0));
+    CHECK(sim.place_free(boat, {-120, 0, 0}, kPi / 2));
+    Vec3 goal{-20, 0, 0};
+    SUBCASE("centre in water") {}
+    SUBCASE("centre ashore") { goal.x = 100; }
+    sim.execute(cmd::MoveTo{boat, goal});
+    run(sim, 15);
+    const auto* mover = sim.world().mover(boat);
+    CHECK(mover->actions.empty());
+    const float x = sim.world().position(mover->slot).x;
+    CHECK(x < -299);
+    CHECK(x > -360);
+}
+
+TEST_CASE("water navigation: a low quay blocks the bow but a high span clears it") {
+    auto map = water_map();
+    test::set_area(map, 0, 0, 255, 255, 253);
+    auto& quay = map.objects.emplace_back();
+    quay.kind = model::MapObjectKind::Object;
+    quay.prototype = "quay";
+    auto settings = setup();
+    bool high = false;
+    bool turn = false;
+    SUBCASE("low landing in mapped water") {}
+    SUBCASE("overhead deck") { high = true; }
+    SUBCASE("turn alongside the quay") { turn = true; }
+    settings.collision["quay"].push_back(
+        {model::CollisionShape::Type::Box, {30, 0, high ? 200.f : 10.f}, {30, 500, 10}, {}});
+    Simulation sim(map, settings);
+    const auto boat = spawn(sim, ObjectKind::Vehicle, "boat.e4p", {turn ? -120.f : -1100.f, 0, 0});
+    const auto* mover = sim.world().mover(boat);
+    CHECK(sim.place_free(boat, {-200, 0, 0}, 0) == high);
+    if (turn) {
+        sim.execute(cmd::SetHeading{boat, kPi / 2});
+        sim.execute(cmd::TurnTo{boat, {600, 0, 0}});
+        run(sim, 5);
+        CHECK(mover->heading > 1.3f);
+    } else {
+        sim.execute(cmd::MoveTo{boat, {900, 0, 0}});
+        run(sim, 15);
+        const float x = sim.world().position(mover->slot).x;
+        if (high) {
+            CHECK(x == doctest::Approx(900));
+        } else {
+            CHECK(x <= -300);
+            CHECK(x > -400);
+        }
+    }
+    CHECK(mover->actions.empty());
+}
+
+TEST_CASE("water navigation: a blocked return to base leaves the boat and its patient on the map") {
+    auto map = water_map();
+    test::set_area(map, 0, 0, 255, 255, 253);
+    auto& quay = map.objects.emplace_back();
+    quay.kind = model::MapObjectKind::Object;
+    quay.prototype = "quay";
+    auto settings = setup();
+    settings.water_base = Vec3{900, 0, 0};
+    settings.collision["quay"].push_back(
+        {model::CollisionShape::Type::Box, {30, 0, 10}, {30, 500, 10}, {}});
+    Simulation sim(map, settings);
+    const auto boat = spawn(sim, ObjectKind::Vehicle, "boat.e4p", {-1100, 0, 0});
+    const auto patient = spawn(sim, ObjectKind::Person, "p.e4p", {-1100, 0, 0});
+    sim.execute(cmd::SetMaxTransports{boat, 1, true});
+    sim.execute(cmd::AddTransport{boat, patient});
+    const auto& world = sim.world();
+    REQUIRE(world.mover(patient)->vehicle == boat);
+
+    sim.execute(cmd::ReturnToBase{boat});
+    bool failed = false;
+    for (int i = 0; i < static_cast<int>(15 / sim.dt()); ++i) {
+        sim.tick();
+        for (const auto& e : sim.events()) {
+            const auto* f = std::get_if<event::ActionFinished>(&e);
+            if (f && f->object == boat && f->action == Action::Type::ReturnToBase) {
+                CHECK_FALSE(f->success);
+                failed = !f->success;
+            }
+        }
+    }
+    CHECK(failed);
+    REQUIRE(world.mover(boat));
+    REQUIRE(world.mover(patient));
+    CHECK(world.mover(boat)->actions.empty());
+    CHECK(world.mover(boat)->transports == std::vector{patient});
+    CHECK(world.mover(patient)->vehicle == boat);
+    const float x = world.position(world.mover(boat)->slot).x;
+    CHECK(x <= -300);
+    CHECK(x > -400);
+}
+
+TEST_CASE("water navigation: a boat can leave bow-first mooring without swinging into the quay") {
+    auto map = water_map();
+    test::set_area(map, 0, 0, 255, 255, 253);
+    auto& quay = map.objects.emplace_back();
+    quay.kind = model::MapObjectKind::Object;
+    quay.prototype = "quay";
+    auto settings = setup();
+    auto& walls = settings.collision["quay"];
+    walls.push_back({model::CollisionShape::Type::Box, {30, 0, 10}, {30, 500, 10}, {}});
+    bool clear = true;
+    SUBCASE("room to back away") {}
+    SUBCASE("another wall immediately behind the stern") {
+        walls.push_back({model::CollisionShape::Type::Box, {-635, 0, 10}, {30, 500, 10}, {}});
+        clear = false;
+    }
+    Simulation sim(map, settings);
+    const auto boat = spawn(sim, ObjectKind::Vehicle, "boat.e4p", {-301, 0, 0});
+    const auto* mover = sim.world().mover(boat);
+    sim.execute(cmd::MoveTo{boat, {-1300, 0, 0}});
+    for (int i = 0; i < static_cast<int>(15 / sim.dt()); ++i) {
+        sim.tick();
+        const auto at = sim.world().position(mover->slot);
+        REQUIRE(sim.place_free(boat, at, mover->heading));
+        if (mover->actions.empty()) break;
+    }
+    CHECK(mover->actions.empty());
+    CHECK(sim.world().position(mover->slot).x == doctest::Approx(clear ? -1300 : -301));
 }
 
 TEST_CASE("water navigation: opposing vessels pass without touching") {

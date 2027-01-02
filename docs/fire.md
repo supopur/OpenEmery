@@ -22,7 +22,9 @@ before mission scripts run. The codec resolves each marked fire child by prototy
 The simulation disables or ignites the selected child on that instance only.
 Disabled children ignore ignition and spread until reactivated. Missing children
 are skipped. Mission 2 therefore starts with three burning objects and one burning house
-when the script first checks the tyre yard.
+when the script first checks the tyre yard. In Freeplay, a saved ignition on a hidden
+incident prop waits for its first reveal. Hiding and showing it again does not restart
+an extinguished fire. Visible map fires and campaign starts are unchanged.
 
 ### Original
 
@@ -66,14 +68,33 @@ The [911 checks](#fire-checks-in-911) confirm the strict cutoff. Aircraft share 
 People, one-second placeholder body materials such as Car, and points missing usable
 timings keep the physical behaviour. A vehicle body with a one-second burn time stays
 on the physical model even with a longer charge time. Montana's three-second charge
-otherwise consumes all the fuel in about 2.45 seconds and bypasses vehicle energy loss. Explicit OpenEmery fire classes retain agent
+otherwise consumes all the fuel in about 2.45 seconds. Both material-timed and physical
+vehicle fires deduct energy in proportion to the fuel used across all points,
+respecting script damage checks and periods of ignored energy.
+Explicit OpenEmery fire classes retain agent
 effectiveness and hazard rules. Smoke exposure, health and vehicle energy remain shared.
 See [presentation](presentation.md#fire) for the corresponding effects.
+
+For an unlit one-second vehicle body in Original mode, positive material heat
+resistance reduces incoming flux above the ignition threshold. **Inferred:**
+the fraction removed from that excess is `heatres / (heat + heatres)` times
+`1 - 1 / max(1, mod_ratio_max)`, with heat the source temperature after distance
+falloff. This bounds protection without granting immunity. It does not change
+child fire points, explicit ignition, the burn duration or Realistic mode.
 
 ### Realistic
 
 The SI calibration and physical growth, spread and suppression parameters below
 describe Realistic. It keeps the procedural particle effects and opening placement.
+
+## Changing a material from a script
+
+`FireObject::SetMaterial(name)` targets one fire on its owner. The server resolves
+the name in the active material table. A missing name, a missing fire or a mismatched
+owner leaves the fire alone. Changing the material keeps the fire ID, relative fuel,
+relative intensity and any explicit fire class. A burnt-out fire stays burnt out.
+For people, accumulated heat exposure keeps its fraction of the burn threshold.
+Changing a material is not a request to stop burning: use `StopBurning` for that.
 
 ## Scripted incident placement
 
@@ -162,6 +183,22 @@ separate direct assignments from later damage, ignition and cleanup.
   small objects), `SmokeLevelDuration` on vehicles, `<FireChild>` children (`Pos`,
   `InnerRadius`, `OuterRadius`, `Material`, `Inhouse`, `Unlink`) (**confirmed**), and
   optional OpenEmery `FireClass` on prototype or `FireChild`.
+
+When a script uses `ChangePrototype` to change a person's kit or swap a vehicle body,
+an existing body fire point follows a different resolved material and its fire class.
+The point keeps its identity, relative fuel and intensity. A person's heat dose
+keeps the same fraction of the burn threshold, so changing gear cannot count old
+damage a second time. Smoke exposure is unchanged. The change does
+not reset health or energy, rebuild fire children or add/remove vehicle fire points.
+Unknown prototypes or unresolved names leave the point alone. A person with no material
+uses the default as at spawn. A model-only change does not change protection.
+The person's separate `Resistance` entry for fire is not the material's `heatres`;
+how the original combines them for ambient heat remains unverified.
+
+The host's **Extinguish All Fires** and the script command `ExtinguishAllFires`
+put fires out and clear their lingering plumes, pending heat and smoke spread.
+Ordinary firefighting still leaves smoke to dissipate. Independent vehicle smoke
+and authored particles such as chimneys are not fires.
 
 ## Session ownership and boundaries
 
@@ -258,11 +295,16 @@ and base `base:Specs/materials.xml`. Each material gets relative multipliers (`b
 of that category for mod-invented material names), clamped to `[mod_ratio_min, mod_ratio_max]`
 (`[0.25, 4.0]`). Materials with `combustion >= fireproof_combustion` (`1,000,000`) or `>= 999,999`
 with `heatres >= 99,999` (`Train`) never ignite from heat. An explicit `Burn()`
-(zero heat in `cmd::Ignite`) does not light them either, with one exception: a material
+(zero heat in `cmd::Ignite`) does not light them either, with two exceptions: a material
 above the threshold that is authored as a fire (no heat resistance, not explosive, burn
 time and temperature above 1). In the base game that is only `heapm01`, the wood pile
 mission 1 ignites when the falling debris strikes a burning barrel (**likely** the reason
-for its values). Disabled and burnt-out fire points stay off.
+for its values). The second applies only to a fire child of a house or open house:
+a mod can extend a burnable base building material's burn time while raising
+combustion above the spread cutoff. Both materials must be non-explosive fires
+with burn time and temperature above 1; the override must have positive growth
+time and resistance below the fireproof threshold. Other scenery sharing that
+positive-resistance material stays protected. Disabled and burnt-out fire points stay off.
 
 ### Fuel by size
 
@@ -326,6 +368,17 @@ the status to normal restores the original geometry and removes the damage layer
   to `K * tox`, accumulates `0.22 * K * tox * dt / 60` (`Endangered{Smoke}` at 0.3 FED, `Injured{Smoke}`
   at 1.0 FED). Firefighters with `heatres >= mask_heatres` (`800`) take 0 smoke FED. `PushIgnoreEnergy`
   blocks damage.
+- **Personal fire resistance (inferred, Original mode only):** Keep the calibrated burn dose
+  `B = max(person_heat_burn_dose, heatres)` (D-033). Gear can raise both the material
+  rating and the person's `INJUREREASON_FIRE` resistance `R`. When `R > B`, use the
+  geometric mean of the two thresholds for ambient heat: multiply only the new ambient
+  dose by `sqrt(B / R)` before the damage hook. This keeps the material as a floor and
+  avoids making upgraded and ordinary gear identical when both share a higher `R`. Thus a
+  script changing resistance affects the next exposure without rescaling past injury.
+  The dose from burning clothes or a fireball alone stays intact, even during simultaneous
+  exposure. Smoke, explicit `ReceiveEnergy` and per-hit damage keep their own rules.
+  The original conversion is **unknown**. In particular, smaller script values such as
+  [150 and 250](legacy/scripts-bferf.md) do not change the default 290 threshold here.
 
 ### Extinguishing agents, overhaul and hazards (D-065)
 
@@ -426,8 +479,8 @@ The original cooling threshold is unknown.
 - **KH `freeplay` map benchmark** (`oe-sim fire-bench`, 7,697 fires total):
   - `120` houses lit (`352` burning, `1,044` active): `0.0880 ms` avg, `0.1374 ms` p99, `0.3678 ms` max, 0 ticks > 1 ms.
   - `400` houses (`325` houses lit, `925` burning, `2,663` active): `0.2737 ms` avg, `0.4143 ms` p99, `0.4747 ms` max, 0 ticks > 1 ms.
-- **Viewer debug (`oe-viewer --sim`)**: press **numpad 5** to ignite the burnable object/map fire under the cursor
-  and **F6** to toggle the 3D fire debug overlay (heat release pillars, ignition dose progress rings, burn status).
+- **Viewer debug (`oe-viewer --sim`)**: the debug HUD's Fire panel (F12) ignites the burnable object/map fire under the cursor
+  and toggles the 3D fire debug overlay (heat release pillars, ignition dose progress rings, burn status).
 
 ## Open questions
 

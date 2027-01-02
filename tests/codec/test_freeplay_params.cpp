@@ -126,11 +126,48 @@ TEST_CASE("codec: read_freeplay_params reads time zones and the climate") {
     CHECK(w.fog == doctest::Approx(0.3f));
     CHECK(w.fog_green == doctest::Approx(127.0f / 255.0f));
     CHECK(w.rain == doctest::Approx(0.2f));
+    CHECK_FALSE(w.snow.has_value());
+    CHECK(w.sound.empty());
+    CHECK(w.sound2.empty());
     CHECK(w.storm_speed == doctest::Approx(0.4f));
     CHECK(w.flash == doctest::Approx(1.0f));
     CHECK(w.max_seconds == doctest::Approx(180.0f));
     REQUIRE(w.next.size() == 1);
     CHECK(w.next[0].state == "misty");
+}
+
+TEST_CASE("codec: read_freeplay_params preserves weather intensities, sound paths and duration ranges") {
+    constexpr std::string_view kXml = R"(<freeplayparameters>
+    <climate initial="flurries">
+        <weather name="flurries" minduration="86400">
+            <snow intensity="1.25"/>
+            <sound name="mod:Audio/Weather/Cold Wind.wav"/>
+            <sound2 name="base:Audio/Weather/Gust.ogg"/>
+        </weather>
+        <weather name="thaw" minduration="90" maxduration="30">
+            <snow intensity="0"/>
+        </weather>
+        <weather name="overcast">
+            <snow/>
+        </weather>
+    </climate>
+</freeplayparameters>)";
+    const auto parsed = read_freeplay_params(bytes_of(kXml));
+    REQUIRE(parsed.ok());
+    REQUIRE(parsed->climate.size() == 3);
+    const auto& flurries = parsed->climate[0];
+    REQUIRE(flurries.snow.has_value());
+    CHECK(*flurries.snow == doctest::Approx(1.25f));
+    CHECK(flurries.sound == "mod:Audio/Weather/Cold Wind.wav");
+    CHECK(flurries.sound2 == "base:Audio/Weather/Gust.ogg");
+    CHECK(flurries.min_seconds == doctest::Approx(86400.0f));
+    CHECK(flurries.max_seconds == doctest::Approx(86400.0f));
+
+    const auto& thaw = parsed->climate[1];
+    CHECK(thaw.snow == 0.0f);
+    CHECK(thaw.max_seconds == doctest::Approx(90.0f));
+    CHECK_FALSE(parsed->climate[2].snow.has_value());
+    CHECK(parsed->climate[2].max_seconds == doctest::Approx(180.0f));
 }
 
 TEST_CASE("codec: read_freeplay_params reads the rescue reward and the events' scores") {

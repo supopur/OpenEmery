@@ -1,4 +1,5 @@
 #include "oe/render/texture_streaming.hpp"
+#include "oe/render/texture_decode.hpp"
 
 #include <doctest/doctest.h>
 
@@ -47,12 +48,22 @@ TEST_CASE("translucency follows the cover UVs on a shared atlas") {
     mesh.vertices[1].uv = {-0.5f, 0};
     mesh.vertices[2].uv = {0.9f, 0};
     mesh.indices = {0, 0, 0, 1, 1, 1, 2, 2, 2};
-    CHECK_FALSE(render::samples_translucency(mesh, {0, 3, 0}, atlas));
-    CHECK(render::samples_translucency(mesh, {3, 3, 1}, atlas));
-    CHECK_FALSE(render::samples_translucency(mesh, {6, 3, 2}, atlas));
-    CHECK_FALSE(render::samples_translucency(mesh, {0, 9, 0}, atlas));
+    CHECK(render::translucent_triangles(mesh, {0, 3, 0}, atlas).empty());
+    CHECK(render::translucent_triangles(mesh, {3, 3, 1}, atlas) == std::vector<std::uint32_t>{3});
+    CHECK(render::translucent_triangles(mesh, {6, 3, 2}, atlas).empty());
+    CHECK(render::translucent_triangles(mesh, {0, 9, 0}, atlas).empty());
+    // The top level of a compressed atlas uses the same UVs, even with a solid lower mip.
+    model::Texture bc{model::PixelFormat::Bc2, 4, 4, std::vector<std::uint8_t>(32, 255), 2};
+    bc.data.edit()[1] = 0xf8;
+    CHECK(render::translucent_triangles(mesh, {3, 3, 1}, bc).size() == 1);
+    bc.format = model::PixelFormat::Bc3;
+    bc.data.edit()[1] = 128;
+    bc.data.edit()[2] = 1 << 6; // texel 2 uses alpha endpoint 1
+    bc.data.edit()[3] = 0;
+    CHECK(render::translucent_triangles(mesh, {3, 3, 1}, bc).size() == 1);
+    CHECK(render::translucent_triangles(mesh, {0, 3, 0}, bc).empty());
     atlas.data.edit().pop_back();
-    CHECK_FALSE(render::samples_translucency(mesh, {3, 3, 1}, atlas));
+    CHECK(render::translucent_triangles(mesh, {3, 3, 1}, atlas).empty());
 }
 
 TEST_CASE("only textures with texels below one half have cutouts") {
@@ -60,12 +71,45 @@ TEST_CASE("only textures with texels below one half have cutouts") {
         return model::Texture{format, 4, 4, std::move(data), 1};
     };
     using F = model::PixelFormat;
-    std::vector<std::uint8_t> rgba(64, 255);
+    std::vector<std::uint8_t> rgba(64);
+    CHECK(render::invisible_placeholder(texture(F::Rgba8, rgba)));
+    rgba.back() = 1;
+    CHECK_FALSE(render::invisible_placeholder(texture(F::Rgba8, rgba)));
+    CHECK_FALSE(render::invisible_placeholder(texture(F::Rgba8, {})));
+    // Tiny dummy pictures can have RGB data. Protect larger artwork with an unused alpha channel.
+    rgba.back() = 0;
+    rgba.front() = 255;
+    CHECK(render::invisible_placeholder(texture(F::Rgba8, rgba)));
+    model::Texture artwork{F::Rgba8, 128, 128, std::vector<std::uint8_t>(128 * 128 * 4)};
+    CHECK(render::invisible_placeholder(artwork));
+    artwork.data.edit()[0] = 255;
+    CHECK_FALSE(render::invisible_placeholder(artwork));
+    CHECK_FALSE(render::has_cutout_artwork(artwork));
+    artwork.data.edit()[7] = 255;
+    CHECK(render::has_cutout_artwork(artwork));
+    CHECK_FALSE(render::has_cutout_artwork(texture(F::Rgba8, {})));
+    std::fill(rgba.begin(), rgba.end(), 255);
     CHECK_FALSE(render::has_cutouts(texture(F::Rgba8, rgba)));
     rgba[7] = 128;
     CHECK_FALSE(render::has_cutouts(texture(F::Rgba8, rgba)));
     rgba[7] = 127;
     CHECK(render::has_cutouts(texture(F::Rgba8, rgba)));
+    CHECK(render::invisible_placeholder(texture(F::Bc1, {1, 0, 2, 0, 255, 255, 255, 255})));
+    CHECK_FALSE(render::invisible_placeholder(texture(F::Bc1, {1, 0, 2, 0, 255, 255, 255, 254})));
+    CHECK(render::has_cutout_artwork(texture(F::Bc1, {1, 0, 2, 0, 255, 255, 255, 254})));
+    CHECK_FALSE(render::has_cutout_artwork(texture(F::Bc1, {2, 0, 1, 0, 255, 255, 255, 254})));
+    auto digits = std::vector<std::uint8_t>(16, 0);
+    digits[0] = 0xf0;
+    CHECK(render::has_cutout_artwork(texture(F::Bc2, digits)));
+    CHECK_FALSE(render::has_cutout_artwork(model::Texture{F::Bc2, 1, 1, digits}));
+    digits[0] = 0x0f;
+    CHECK_FALSE(render::carries_shine_mask(model::Texture{F::Bc2, 1, 1, digits}));
+    CHECK(render::carries_shine_mask(model::Texture{F::Bc2, 2, 1, digits}));
+    CHECK(render::carries_shine_mask(model::Texture{F::Bc2, 1, 2, digits}));
+    for (const auto format : {F::Bc2, F::Bc3}) {
+        CHECK(render::invisible_placeholder(texture(format, std::vector<std::uint8_t>(16))));
+        CHECK_FALSE(render::invisible_placeholder(texture(format, std::vector<std::uint8_t>(16, 255))));
+    }
     // BC1: index 3 is transparent only when the first colour is not above the second.
     CHECK_FALSE(render::has_cutouts(texture(F::Bc1, {2, 0, 1, 0, 0xff, 0xff, 0xff, 0xff})));
     CHECK(render::has_cutouts(texture(F::Bc1, {1, 0, 2, 0, 0, 0, 0xc0, 0})));
@@ -76,12 +120,24 @@ TEST_CASE("only textures with texels below one half have cutouts") {
     std::vector<std::uint8_t> bc3(16, 0);
     bc3[0] = 255;
     CHECK_FALSE(render::has_cutouts(texture(F::Bc3, bc3))); // every index 0: opaque
+    CHECK_FALSE(render::carries_shine_mask(texture(F::Bc3, bc3)));
     bc3[2] = 1;
     CHECK(render::has_cutouts(texture(F::Bc3, bc3))); // index 1: alpha 0
+    CHECK(render::carries_shine_mask(texture(F::Bc3, bc3)));
+    CHECK(render::has_cutout_artwork(texture(F::Bc3, bc3)));
+    bc3[2] = 8; // only the second column is transparent
+    CHECK_FALSE(render::carries_shine_mask(model::Texture{F::Bc3, 1, 4, bc3}));
+    CHECK(render::carries_shine_mask(model::Texture{F::Bc3, 2, 4, bc3}));
     bc3[0] = bc3[1] = 200;
     CHECK_FALSE(render::has_cutouts(texture(F::Bc3, bc3)));
     bc3[2] = 6;
     CHECK(render::has_cutouts(texture(F::Bc3, bc3))); // equal ends: 6 is transparent
+    CHECK(render::carries_shine_mask(texture(F::Bc3, bc3)));
+    std::fill(bc3.begin() + 2, bc3.begin() + 8, 255);
+    CHECK_FALSE(render::carries_shine_mask(texture(F::Bc3, bc3))); // all select constant 255
+    bc3[0] = bc3[1] = 255;
+    bc3[2] = 6;
+    CHECK(render::carries_shine_mask(texture(F::Bc3, bc3)));
 }
 
 namespace {

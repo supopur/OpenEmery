@@ -72,13 +72,62 @@ switch to a mod that brings its own panels, which the new interface cannot show,
 Vehicle pictures, people pictures and service buttons can each be *Rendered* from the 3D models or *Original*. Rendered is the default.
 What the new interface shows: [presentation.md](presentation.md#new-interface).
 
+## Photo mode and Studio
+
+The keys below are the defaults, see [Keys](#keys).
+
+**Photo mode** (`F9`) holds the picture and gives you a free camera with a real lens; in single-player the game
+pauses. `F` takes a photo as PNG, `Esc` leaves. What you see beside the panel is the whole photo.
+
+**Recording** is off until you switch it on in **Settings → Studio**. While playing: `F5` saves the last minutes,
+`F8` (or `Shift` + `F5`) starts and stops a recording, `Ctrl` + `F5` sets a bookmark. A red circle at the top left
+shows that a recording runs. Hold `Z` with a vehicle selected
+for the cinematic camera.
+
+**Studio** in the main menu makes a film of a recording. Move the camera by dragging in the picture or with
+`W` `A` `S` `D`, `Q` and `E`; the wheel or a pinch goes closer. Set a keyframe, move the playhead, move the camera
+again. A value's stopwatch makes it change over time as well. You hear the world from where the camera is.
+
+For wet roads after a storm, select a clip and open **Effect Controls → World**. Leave **Rain** at
+`0`, turn on **Puddles** and drag **Road wetness** to `1`. Puddles start filling above `0.45` on
+flat surfaces such as asphalt. Turn off **Puddles** to keep just the wet sheen. Both controls have
+stopwatches. Before you edit wetness, the number shows the recording at the camera's focus point.
+An edit applies across the scene for that clip. Reset restores the recording's local wetness.
+
+Finished videos are in the folder `OpenEmery` of your **Videos** (macOS: **Movies**), photos in `OpenEmery` of your
+**Pictures**. After an export, **Folder** opens the place and **Play** the video; photo mode has a **Folder** button
+too. Recordings and films are listed in **Studio** itself. Their files are in `replays` and `films`, next to the
+settings: `%APPDATA%\OpenEmery` (Windows), `~/Library/Application Support/OpenEmery` (macOS),
+`~/.local/share/OpenEmery` (Linux).
+
+**Units** in a clip's Effect Controls hides a unit or holds its blue lights on or off. **Best** quality in the export
+window makes real depth of field and motion blur from many pictures a frame: about 9 minutes for 30 seconds of 1080p
+on a Mac. Film grain is lost in it.
+
+| Key | |
+|---|---|
+| `Space`, `J` `K` `L` | Play and pause; back a second, pause, play (again: faster) |
+| `←` `→`, with `Shift` | One frame, five frames |
+| `↑` `↓` | Previous, next cut or keyframe |
+| `V`, `C` | Selection, razor |
+| `F` | Camera keyframe |
+| `G` | Curves: drag keyframes and the handles of the picked one (`Alt`: one side alone); a double click adds a keyframe |
+| `B` | Lightning at the playhead |
+| `1` to `9` | Switch to this camera from here on |
+| `Q`, `W` (timeline clicked last) | Trim the clip up to, or from, the playhead |
+| `Ctrl`/`Cmd` + `K` | Cut at the playhead |
+| `S`, `/` | Snap, fit the film to the timeline |
+| `Delete` | Delete what is picked |
+| `Ctrl`/`Cmd` + `Z`, `S`, `M` | Undo (with `Shift`: redo), save, export |
+| `` ` `` | Picture alone |
+
 ## Main menu
 
 The picture behind the menus is the first view of the current game's or mod's free play map at night.
 OpenEmery renders it itself the first time, which takes some seconds, and keeps it in the preferences
 folder under `backdrops`; free play and campaign maps get their pictures the same way. Deleting the
 folder is safe. A baked mod brings them along ([packaging](modding/packaging.md#pictures)), and a mod can
-have its own picture or video there ([mod.toml](formats/native-mod.md)). The keyboard works everywhere: Tab and the arrows move, Enter chooses, Esc goes back.
+have its own picture or video there ([mod.toml](formats/native-mod.md)). The keyboard works everywhere: the arrows go to the neighbour on that side, Tab goes through everything in order, Enter chooses, Esc goes back. Left and right change a slider. In the settings, Page Up and Page Down switch pages.
 
 - A mod is a folder or one baked `.oemod` file ([packaging](modding/packaging.md)) in the same
   places; its name and icon come from its `mod.toml`, or `e4mod.info` and `e4mod.dds`, either way. With both
@@ -92,6 +141,11 @@ have its own picture or video there ([mod.toml](formats/native-mod.md)). The key
   OpenEmery `mods` folder (not the game's installation), where it is listed on every start. A mod
   of the same name is replaced; the old copy is kept in `mods/.previous`.
 - **Free play** offers Endless and Challenge on installed free play maps.
+  Use **Map** to switch between `freeplay.e4m` and the Deluxe map `dfreeplay.e4m`
+  when both are installed. The active mod's maps come first, with regular Freeplay
+  first if the mod has both. Both menus use the same list. To start Deluxe directly:
+  `oe-viewer --sim "<game>" "<mod>" "mod:Maps/dfreeplay.e4m"` (add `--challenge`
+  before the folders for Challenge; omit the mod folder for the base game).
   The game opens at the map's saved camera when it looks down onto the
   terrain. Otherwise the view starts over the centre. Some mods place
   dispatchers in the opening view. For example, [Helmond](compatibility.md#brandweer-helmond-15)
@@ -126,10 +180,27 @@ below are relative to OpenEmery's preferences folder.
 
 | Page | Controls |
 |---|---|
-| Game | Fullscreen, window size, vertical sync, game interface visibility and scale, civilian traffic, player name and the [in-game interface](#in-game-interface) |
+| Game | Fullscreen, window size, vertical sync, game interface visibility and scale, edge scrolling, civilian traffic, player name and the [in-game interface](#in-game-interface) |
+| Controls | [Keys](#keys), a primary and a secondary one for each action |
 | Graphics | Quality presets and individual renderer settings, shared with the F12 Graphics panel through `graphics/graphics.toml` |
 | Sound | Enable audio, master volume, effects, ambience, music, voice, interface and Doppler scale |
 | Mods | Settings declared by the active mod through [OEConfig](sim.md#mod-settings), loaded by the server at game start |
+
+**Game → Edge scrolling** controls how fast the camera pans when you hold the pointer
+at a screen edge. Choose Slow, Medium (the default), Fast or Off. Corners move the view
+diagonally. Hold **Shift** to scroll four times faster. The setting is local to each
+player and leaves keyboard and drag controls unchanged.
+
+### Keys
+
+**Settings → Controls** lists the actions with their two keys. Enter or a click on a key, then the new key, sets it;
+Esc cancels. Delete, Backspace or a right click clears it. A key has one action: the one that had it loses it, and the
+page says which. **Reset page** brings all keys of the game or mod back.
+
+The page starts from the key map of the game or mod in use (`Specs/keys.xml`). Only your changes are kept, in `[keys]` of
+`oe-game/game.toml`, and they apply to every mod. Esc is always the menu. The mouse, the keys inside photo mode and
+Studio, the developer keys (`F10` to `F12`) and keys that mods' scripts bind are not on the page; if you give an action
+a key that a script uses, yours wins. `--legacy-ui` has no Controls page, but uses your keys.
 
 Under **Graphics → Appearance**, choose [Photographic](presentation.md#photographic-shading)
 for enhanced shading on any map or Classic for the original lighting.
@@ -161,6 +232,13 @@ loads; its blue lights come on about halfway. A mod can name the vehicles or sho
 ([mod.toml](formats/native-mod.md)). The map is read on a worker, so the
 vehicle keeps turning; uploading to the GPU can still stop it for a moment. With
 `--legacy-ui`, and in `oe-viewer`, the window stays as it was before.
+
+The rotating vehicle keeps mounted child models even with `Instantiate` off,
+as it does in play. Direct model attachments bring their lamps with them;
+script switches still override their initial state. The preview excludes
+detached helpers but keeps long attachments reaching back to the body.
+For a screenshot, `oe-game --page loading --screenshot preview.png <game> <mod>`
+uses the selected mod's loading screen.
 
 ## Session lifetime
 
